@@ -22,6 +22,7 @@ build:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
     # this one is for clang:
 #    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+    - make
     - cd ../../../
   script:
     - pwd
