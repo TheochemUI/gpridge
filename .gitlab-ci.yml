@@ -125,7 +125,7 @@ build-gcc-9_3:
       - gpr_gcc9.3.out
 
 # clang-7
-build-gcc-9_3:
+build-clang-7:
   image: gcc:9.3
   dependencies:
     - config-clang-7
@@ -159,6 +159,15 @@ unit-test-gcc-9_3:
   stage: test
   script:
     - ./gpr_gcc9.3.out
+
+# clang-7
+unit-test-gcc-9_3:
+  image: gcc:9.3
+  dependencies:
+    - build-clang-7
+  stage: test
+  script:
+    - ./gpr_clang7.out
 
 
 ###############################################
