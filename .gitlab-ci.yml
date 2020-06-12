@@ -15,7 +15,7 @@ build:
     - git submodule update
     - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
-    - patch -p0 -R < ../../cmake_gtest.patch
+    - patch < ../../cmake_gtest.patch
     - mkdir -p build
     - cd build
     - rm -rf *
