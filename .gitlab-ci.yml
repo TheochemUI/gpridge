@@ -33,7 +33,7 @@ config-gcc-7_3:
   #     - googletest/googletest/build/lib/libgtest.a
 
 # Config stage for gcc:7.3
-config-clang-10:
+config-gcc-9_3:
   image: gcc:9.3
   stage: config
   before_script:
@@ -70,10 +70,10 @@ build-gcc-7_3:
       - gpr.out
 
 # Build against clang-10
-build-clang-10:
+build-gcc-9_3:
   image: gcc:9.3
   dependencies:
-    - config-gcc-7_3
+    - config-gcc-9_3
   stage: build
   script:
     - make clean
@@ -93,10 +93,10 @@ unit-test-gcc-7_3:
     - ./gpr.out
 
 # Test the code compiled with clang-10
-unit-test-gcc-7_3:
+unit-test-gcc-9_3:
   image: gcc:9.3
   dependencies:
-    - build-gcc-7_3
+    - build-gcc-9_3
   stage: test
   script:
     - ./gpr.out
