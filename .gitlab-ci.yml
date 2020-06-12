@@ -1,5 +1,6 @@
 # Default stages that should be passed every time
 stages:
+    - pre_config
     - config
     - build
     - test
