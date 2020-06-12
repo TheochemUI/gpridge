@@ -1,0 +1,66 @@
+# Just a helper
+RM := rm -rf
+
+# List of libraries and additional header files
+LIBS_PATHS := -L/Users/maxim/Pragma/googletest/googletest/build/lib
+INCS_PATHS := -I/Users/maxim/Pragma/googletest/googletest/include
+LIBS := -lgtest -lgtest_main
+INCL :=
+
+# Compiler options
+CXXFLAGS := -O3 -std=c++11
+
+# Additional options
+EXTRA_OPTS :=
+
+# Name of the compiled executable
+EXE_NAME := gpr.out
+
+# List of source files
+SRCS := \
+	tests/vector_test.cpp \
+	backend/vector.cpp \
+	main.cpp
+
+# Filter of source files
+FILTER :=
+
+# Directory for object files
+OBJDIR = ./obj
+
+# Object files
+OBJECTS = $(patsubst %.cpp, $(OBJDIR)/%.o,$(SRCS))
+
+# All Target
+all: $(OBJECTS) make_exec
+
+$(OBJECTS): | obj
+
+# Create all necessary directories for the object files
+obj:
+	@mkdir -p $(OBJDIR)
+	@mkdir -p $(OBJDIR)/backend
+	@mkdir -p $(OBJDIR)/tests
+	@echo ' '
+	@echo 'Building options:'
+	@echo -e '   Compiler:        $(CXX)'
+	@echo -e '   Flags:           $(CXXFLAGS)'
+	@echo -e '   Extra options:   $(EXTRA_OPTS)'
+	@echo -e '   Executable name: $(EXE_NAME)'
+	@echo ' '
+
+# Build object files and print out their names
+$(OBJDIR)/%.o: %.cpp
+	@echo 'Building file: $<'
+	@$(CXX) $(filter $@.cpp,$(FILTER)) $(CXXFLAGS) $(INCS_PATH) $(INCL) $(EXTRA_OPTS) -c $< -o $@
+
+# Create lib file
+make_exec: $(OBJECTS)
+	$(CXX) -o $(EXE_NAME) $(OBJECTS) $(LIBS_PATHS) $(LIBS)
+
+# Other targets
+clean:
+	-$(RM) $(OBJDIR) $(EXE_NAME)
+
+.PHONY: all clean
+.SECONDARY:
