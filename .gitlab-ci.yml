@@ -8,7 +8,8 @@ stages:
 config-gcc-7_3:
   image: gcc:7.3
   stage: config
-  tags: gcc
+  tags: 
+    - gcc
   before_script:
     # cleanup to prevent potential issues in the future
     - rm -rf googletest
@@ -40,7 +41,8 @@ build-gcc-7_3:
   dependencies:
     - config-gcc-7_3
   stage: build
-  tags: gcc
+  tags: 
+    - gcc
   script:
     - make clean
     - make
@@ -53,7 +55,8 @@ unit-test-gcc-7_3:
   dependencies:
     - build-gcc-7_3
   stage: test
-  tags: gcc
+  tags: 
+    - gcc
   script:
     - ./gpr.out
 
