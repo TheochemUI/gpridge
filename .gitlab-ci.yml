@@ -9,6 +9,8 @@ build:
   # instead of calling g++ directly you can also use some build toolkit like make
   # install the necessary build tools when needed
   before_script:
+    - git submodule init
+    - git submodule update
     - apt update && apt -y install make autoconf cmake
   script:
     - pwd
