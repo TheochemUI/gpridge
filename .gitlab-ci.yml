@@ -22,6 +22,7 @@ config-gcc-7_3:
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build
+    - mkdir -p build_gcc7.3
     - cd build
     - rm -rf *
   script:
@@ -46,6 +47,7 @@ config-gcc-9_3:
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build
+    - mkdir -p build_gcc9.3
     - cd build
     - rm -rf *
   script:
