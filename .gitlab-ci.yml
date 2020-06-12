@@ -12,12 +12,16 @@ build:
     - git submodule init
     - git submodule update
     - apt update && apt -y install make autoconf cmake
+    - cd googletest/googletest
+    - mkdir build
+    - cd build
+    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
   script:
     - pwd
     - ls
     - ls googletest
-#    - make clean
-#    - make
+    - make clean
+    - make
 #  artifacts:
 #    paths:
 #      - gpr.out
