@@ -62,9 +62,9 @@ build-gcc-7_3:
     - config-gcc-7_3
   stage: build
   script:
+    - g++ --version
     - make clean
     - make
-    - g++ --version
   artifacts:
     paths:
       - gpr.out
@@ -76,9 +76,9 @@ build-gcc-9_3:
     - config-gcc-9_3
   stage: build
   script:
+    - g++ --version
     - make clean
     - make
-    - clang --version
   artifacts:
     paths:
       - gpr.out
