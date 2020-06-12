@@ -13,8 +13,9 @@ build:
     - git submodule update
     - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
-    - mkdir build
+    - mkdir -p build
     - cd build
+    - rm -rf *
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
     # this one is for clang:
 #    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
