@@ -1,7 +1,14 @@
-image: gcc:7.3
+# Default stages that should be passed every time
+stages:
+    - config
+    - build
+    - test
 
-build:
-  stage: build
+# Config stage for gcc:7.3
+config-gcc-7_3:
+  image: gcc:7.3
+  stage: config
+  tags: gcc
   before_script:
     # cleanup to prevent potential issues in the future
     - rm -rf googletest
@@ -18,17 +25,64 @@ build:
 #    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
     - make
     - cd ../../../
+      #  script:
+      #    - make clean
+      #    - make
+  artifacts:
+    paths:
+      - googletest/googletest/build/lib/gtest.a
+
+build-gcc-7_3:
+  image: gcc:7.3
+  dependencies:
+    - config-gcc-7_3
+  stage: build
+  tags: gcc
   script:
-    - pwd
-    - ls
     - make clean
     - make
   artifacts:
     paths:
       - gpr.out
 
-# run unit tests
-unit test:
+unit-test-gcc-7_3:
+  image: gcc:7.3
+  dependencies:
+    - build-gcc-7_3
   stage: test
+  tags: gcc
   script:
     - ./gpr.out
+
+# build:
+#   stage: build
+#   before_script:
+#     # cleanup to prevent potential issues in the future
+#     - rm -rf googletest
+#     - git submodule init
+#     - git submodule update
+#     - apt update && apt -y install make autoconf cmake
+#     - cd googletest/googletest
+#     - patch < ../../cmake_gtest.patch
+#     - mkdir -p build
+#     - cd build
+#     - rm -rf *
+#     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
+#     # this one is for clang:
+# #    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+#     - make
+#     - cd ../../../
+#   script:
+#     - pwd
+#     - ls
+#     - make clean
+#     - make
+#   artifacts:
+#     paths:
+#       - gpr.out
+# 
+# # run unit tests
+# unit tests:
+#   stage: test
+#   script:
+#     - ./gpr.out
