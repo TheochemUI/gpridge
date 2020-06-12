@@ -76,10 +76,13 @@ config-clang-7:
     - pre_config
   stage: config
   variables: 
+    DOCKER_HOST: tcp://docker:2376
+    DOCKER_TLS_CERTDIR: "/certs"
     DOCKER_BUILD: 1
   services:
     - docker:dind
   before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
     - docker info
   script:
     - echo "===== BUILD DOCKER IMAGE ======="
