@@ -52,7 +52,7 @@ obj:
 # Build object files and print out their names
 $(OBJDIR)/%.o: %.cpp
 	@echo 'Building file: $<'
-	@$(CXX) $(filter $@.cpp,$(FILTER)) $(CXXFLAGS) $(INCS_PATH) $(INCL) $(EXTRA_OPTS) -c $< -o $@
+	@$(CXX) $(filter $@.cpp,$(FILTER)) $(CXXFLAGS) $(INCS_PATHS) $(INCL) $(EXTRA_OPTS) -c $< -o $@
 
 # Create lib file
 make_exec: $(OBJECTS)
