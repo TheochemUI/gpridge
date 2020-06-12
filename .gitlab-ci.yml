@@ -131,8 +131,8 @@ build-clang-7:
     - config-clang-7
   stage: build
   script:
-    - clang++-7 --version
     - ls /usr/bin
+    - clang++-7 --version
     - make clean OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out
     - make CXX=clang++-7 OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out LIBS_PATHS=-L./googletest/googletest/build_clang7/lib
   artifacts:
