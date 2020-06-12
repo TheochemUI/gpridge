@@ -13,13 +13,16 @@ stages:
 pre_config:
   image: gcc:7.3
   stage: config
-  before_script:
+  # before_script:
+  #   # cleanup to prevent potential issues in the future
+  #   - rm -rf googletest
+  #   - git submodule init
+  #   - git submodule update
+  script:
     # cleanup to prevent potential issues in the future
     - rm -rf googletest
     - git submodule init
     - git submodule update
-  script:
-    -
   artifacts:
     paths:
       - googletest/
