@@ -10,15 +10,13 @@ stages:
 # 3) During the test stage we are running all varieties of tests
 # 4) During the example stage we are running an example
 
-# General pre-config stage (common for all)
+###############################################
+###############  Config stages  ###############
+###############################################
+# General pre-config stage (common for all other config stages)
 pre_config:
   image: gcc:7.3
   stage: pre_config
-  # before_script:
-  #   # cleanup to prevent potential issues in the future
-  #   - rm -rf googletest
-  #   - git submodule init
-  #   - git submodule update
   script:
     # cleanup to prevent potential issues in the future
     - rm -rf googletest
@@ -28,21 +26,16 @@ pre_config:
     paths:
       - googletest/
 
-# Config stage for gcc:7.3
+# GCC-7.3
 config-gcc-7_3:
   image: gcc:7.3
   dependencies:
     - pre_config
   stage: config
   before_script:
-    # cleanup to prevent potential issues in the future
-    # - rm -rf googletest
-    # - git submodule init
-    # - git submodule update
     - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
-    # - mkdir -p build
     - mkdir -p build_gcc7.3
     - cd build_gcc7.3
     - rm -rf *
@@ -50,12 +43,11 @@ config-gcc-7_3:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
     - make
     - cd ../../../
-    - pwd
   artifacts:
     paths:
       - googletest/googletest/build_gcc7.3/
 
-# Config stage for gcc:9.3
+# GCC-9.3
 config-gcc-9_3:
   image: gcc:9.3
   dependencies:
@@ -63,13 +55,9 @@ config-gcc-9_3:
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
-    - rm -rf googletest
-    - git submodule init
-    - git submodule update
     - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
-    # - mkdir -p build
     - mkdir -p build_gcc9.3
     - cd build_gcc9.3
     - rm -rf *
@@ -77,12 +65,37 @@ config-gcc-9_3:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
     - make
     - cd ../../../
-    - pwd
   artifacts:
     paths:
       - googletest/googletest/build_gcc9.3/
 
-# Build against gcc-7.3
+# clang-10
+config-gcc-9_3:
+  image: gcc:9.3
+  dependencies:
+    - pre_config
+  stage: config
+  before_script:
+    # cleanup to prevent potential issues in the future
+    - apt update && apt -y install make autoconf cmake clang-7
+    - cd googletest/googletest
+    - patch < ../../cmake_gtest.patch
+    - mkdir -p build_clang7
+    - cd build_clang7
+    - rm -rf *
+  script:
+    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+    - make
+    - cd ../../../
+  artifacts:
+    paths:
+      - googletest/googletest/build_clang7/
+
+
+###############################################
+###############  Build stages  ################
+###############################################
+# GCC-7.3
 build-gcc-7_3:
   image: gcc:7.3
   dependencies:
@@ -97,7 +110,7 @@ build-gcc-7_3:
     paths:
       - gpr_gcc7.3.out
 
-# Build against gcc-9.3
+# GCC-9.3
 build-gcc-9_3:
   image: gcc:9.3
   dependencies:
@@ -111,7 +124,11 @@ build-gcc-9_3:
     paths:
       - gpr_gcc9.3.out
 
-# Test the code compiled with gcc-7.3
+
+###############################################
+################  Test stages  ################
+###############################################
+# GCC-7.3
 unit-test-gcc-7_3:
   image: gcc:7.3
   dependencies:
@@ -120,7 +137,7 @@ unit-test-gcc-7_3:
   script:
     - ./gpr_gcc7.3.out
 
-# Test the code compiled with gcc-9.3
+# GCC-9.3
 unit-test-gcc-9_3:
   image: gcc:9.3
   dependencies:
@@ -129,7 +146,10 @@ unit-test-gcc-9_3:
   script:
     - ./gpr_gcc9.3.out
 
-##########
+
+###############################################
+################  ...........  ################
+###############################################
 
 
 # build:
