@@ -71,25 +71,38 @@ config-gcc-9_3:
 
 # clang-7
 config-clang-7:
-  image: gcc:9.3
+  image: docker:stable
   dependencies:
     - pre_config
   stage: config
+  variables: 
+    DOCKER_BUILD: 1
+  services:
+    - docker:dind
   before_script:
-    # cleanup to prevent potential issues in the future
-    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
-    - cd googletest/googletest
-    - patch < ../../cmake_gtest.patch
-    - mkdir -p build_clang7
-    - cd build_clang7
-    - rm -rf *
+    - docker info
   script:
-    - cmake -DCMAKE_CXX_COMPILER="clang++-7" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
-    - make
-    - cd ../../../
+    - echo "===== BUILD DOCKER IMAGE ======="
+    - echo $DOCKER_USERNAME
+    - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+    - docker build -t clang10 -f Dockerfile misc/
+    # - docker push $DOCKERHUB_PATH
+
+  # before_script:
+  #   # cleanup to prevent potential issues in the future
+  #   - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
+  #   - cd googletest/googletest
+  #   - patch < ../../cmake_gtest.patch
+  #   - mkdir -p build_clang7
+  #   - cd build_clang7
+  #   - rm -rf *
+  # script:
+  #   - cmake -DCMAKE_CXX_COMPILER="clang++-7" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+  #   - make
+  #   - cd ../../../
   artifacts:
     paths:
-      - googletest/googletest/build_clang7/
+      - googletest/googletest/build_clang10/
 
 
 ###############################################
@@ -124,22 +137,22 @@ build-gcc-9_3:
     paths:
       - gpr_gcc9.3.out
 
-# clang-7
-build-clang-7:
-  image: gcc:9.3
-  dependencies:
-    - config-clang-7
-  stage: build
-  before_script:
-    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
-  script:
-    - ls /usr/bin
-    - clang++-7 --version
-    - make clean OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out
-    - make CXX=clang++-7 OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out LIBS_PATHS=-L./googletest/googletest/build_clang7/lib
-  artifacts:
-    paths:
-      - gpr_clang7.out
+# # clang-7
+# build-clang-7:
+#   image: gcc:9.3
+#   dependencies:
+#     - config-clang-7
+#   stage: build
+#   before_script:
+#     - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
+#   script:
+#     - ls /usr/bin
+#     - clang++-7 --version
+#     - make clean OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out
+#     - make CXX=clang++-7 OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out LIBS_PATHS=-L./googletest/googletest/build_clang7/lib
+#   artifacts:
+#     paths:
+#       - gpr_clang7.out
 
 
 ###############################################
