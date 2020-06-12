@@ -130,7 +130,10 @@ build-clang-7:
   dependencies:
     - config-clang-7
   stage: build
+  before_script:
+    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
   script:
+    - ls /usr/bin
     - clang++-7 --version
     - make clean OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out
     - make CXX=clang++-7 OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out LIBS_PATHS=-L./googletest/googletest/build_clang7/lib
@@ -161,7 +164,7 @@ unit-test-gcc-9_3:
     - ./gpr_gcc9.3.out
 
 # clang-7
-unit-test-gcc-9_3:
+unit-test-clang-7:
   image: gcc:9.3
   dependencies:
     - build-clang-7
