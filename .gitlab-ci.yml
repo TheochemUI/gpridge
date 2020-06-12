@@ -34,7 +34,7 @@ config-gcc-7_3:
 
 # Config stage for gcc:7.3
 config-clang-10:
-  image: clang:10
+  image: gcc:9.3
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
@@ -71,7 +71,7 @@ build-gcc-7_3:
 
 # Build against clang-10
 build-clang-10:
-  image: clang:10
+  image: gcc:9.3
   dependencies:
     - config-gcc-7_3
   stage: build
@@ -94,7 +94,7 @@ unit-test-gcc-7_3:
 
 # Test the code compiled with clang-10
 unit-test-gcc-7_3:
-  image: clang:10
+  image: gcc:9.3
   dependencies:
     - build-gcc-7_3
   stage: test
