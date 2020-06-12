@@ -69,43 +69,43 @@ config-gcc-9_3:
     paths:
       - googletest/googletest/build_gcc9.3/
 
-# clang-7
-config-clang-7:
-  image: docker:stable
-  dependencies:
-    - pre_config
-  stage: config
-  variables: 
-    DOCKER_HOST: tcp://docker:2376
-    DOCKER_TLS_CERTDIR: "/certs"
-    DOCKER_BUILD: 1
-  services:
-    - docker:dind
-  before_script:
-    # - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    - docker info
-  script:
-    - echo "===== BUILD DOCKER IMAGE ======="
-    - echo $DOCKER_USERNAME
-    - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
-    - docker build -t clang10 -f Dockerfile misc/
-    # - docker push $DOCKERHUB_PATH
+# # clang-7
+# config-clang-7:
+#   image: docker:stable
+#   dependencies:
+#     - pre_config
+#   stage: config
+#   variables: 
+#     DOCKER_HOST: tcp://docker:2376
+#     DOCKER_TLS_CERTDIR: "/certs"
+#     DOCKER_BUILD: 1
+#   services:
+#     - docker:dind
+#   before_script:
+#     # - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+#     - docker info
+#   script:
+#     - echo "===== BUILD DOCKER IMAGE ======="
+#     - echo $DOCKER_USERNAME
+#     - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+#     - docker build -t clang10 -f Dockerfile misc/
+#     # - docker push $DOCKERHUB_PATH
 
-  # before_script:
-  #   # cleanup to prevent potential issues in the future
-  #   - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
-  #   - cd googletest/googletest
-  #   - patch < ../../cmake_gtest.patch
-  #   - mkdir -p build_clang7
-  #   - cd build_clang7
-  #   - rm -rf *
-  # script:
-  #   - cmake -DCMAKE_CXX_COMPILER="clang++-7" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
-  #   - make
-  #   - cd ../../../
-  artifacts:
-    paths:
-      - googletest/googletest/build_clang10/
+#   # before_script:
+#   #   # cleanup to prevent potential issues in the future
+#   #   - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
+#   #   - cd googletest/googletest
+#   #   - patch < ../../cmake_gtest.patch
+#   #   - mkdir -p build_clang7
+#   #   - cd build_clang7
+#   #   - rm -rf *
+#   # script:
+#   #   - cmake -DCMAKE_CXX_COMPILER="clang++-7" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+#   #   - make
+#   #   - cd ../../../
+#   artifacts:
+#     paths:
+#       - googletest/googletest/build_clang10/
 
 
 ###############################################
