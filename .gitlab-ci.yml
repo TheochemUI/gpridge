@@ -176,50 +176,16 @@ unit-test-gcc-9_3:
   script:
     - ./gpr_gcc9.3.out
 
-# clang-7
-unit-test-clang-7:
-  image: gcc:9.3
-  dependencies:
-    - build-clang-7
-  stage: test
-  script:
-    - ./gpr_clang7.out
+# # clang-7
+# unit-test-clang-7:
+#   image: gcc:9.3
+#   dependencies:
+#     - build-clang-7
+#   stage: test
+#   script:
+#     - ./gpr_clang7.out
 
 
 ###############################################
 ################  ...........  ################
 ###############################################
-
-
-# build:
-#   stage: build
-#   before_script:
-#     # cleanup to prevent potential issues in the future
-#     - rm -rf googletest
-#     - git submodule init
-#     - git submodule update
-#     - apt update && apt -y install make autoconf cmake
-#     - cd googletest/googletest
-#     - patch < ../../cmake_gtest.patch
-#     - mkdir -p build
-#     - cd build
-#     - rm -rf *
-#     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
-#     # this one is for clang:
-# #    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
-#     - make
-#     - cd ../../../
-#   script:
-#     - pwd
-#     - ls
-#     - make clean
-#     - make
-#   artifacts:
-#     paths:
-#       - gpr.out
-# 
-# # run unit tests
-# unit tests:
-#   stage: test
-#   script:
-#     - ./gpr.out
