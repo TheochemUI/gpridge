@@ -161,7 +161,7 @@ unit-test-gcc-9_3:
     - ./gpr_gcc9.3.out
 
 # clang-7
-unit-test-gcc-9_3:
+unit-test-clang-7:
   image: gcc:9.3
   dependencies:
     - build-clang-7
