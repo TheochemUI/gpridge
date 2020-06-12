@@ -84,8 +84,7 @@ config-clang-7:
     - cd build_clang7
     - rm -rf *
   script:
-    - ls /usr/bin
-    - cmake -DCMAKE_CXX_COMPILER="clang++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+    - cmake -DCMAKE_CXX_COMPILER="clang-7++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
     - make
     - cd ../../../
   artifacts:
