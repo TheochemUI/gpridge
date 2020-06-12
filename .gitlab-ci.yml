@@ -13,7 +13,7 @@ stages:
 # General pre-config stage (common for all)
 pre_config:
   image: gcc:7.3
-  stage: config
+  stage: pre_config
   # before_script:
   #   # cleanup to prevent potential issues in the future
   #   - rm -rf googletest
