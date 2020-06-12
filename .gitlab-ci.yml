@@ -77,7 +77,7 @@ config-clang-7:
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
-    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev  libc++-dev
+    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_clang7
