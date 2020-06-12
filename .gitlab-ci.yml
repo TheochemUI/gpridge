@@ -95,21 +95,21 @@ build-gcc-7_3:
     - make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
   artifacts:
     paths:
-      - gpr.out
+      - gpr_gcc7.3.out
 
-# # Build against gcc-9.3
-# build-gcc-9_3:
-#   image: gcc:9.3
-#   dependencies:
-#     - config-gcc-9_3
-#   stage: build
-#   script:
-#     - g++ --version
-#     - make clean
-#     - make
-#   artifacts:
-#     paths:
-#       - gpr.out
+# Build against gcc-9.3
+build-gcc-9_3:
+  image: gcc:9.3
+  dependencies:
+    - config-gcc-9_3
+  stage: build
+  script:
+    - g++ --version
+    - make clean OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out
+    - make OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc9.3/lib
+  artifacts:
+    paths:
+      - gpr_gcc9.3.out
 
 # Test the code compiled with gcc-7.3
 unit-test-gcc-7_3:
@@ -118,16 +118,16 @@ unit-test-gcc-7_3:
     - build-gcc-7_3
   stage: test
   script:
-    - ./gpr.out
+    - ./gpr_gcc7.3.out
 
-# # Test the code compiled with gcc-9.3
-# unit-test-gcc-9_3:
-#   image: gcc:9.3
-#   dependencies:
-#     - build-gcc-9_3
-#   stage: test
-#   script:
-#     - ./gpr.out
+# Test the code compiled with gcc-9.3
+unit-test-gcc-9_3:
+  image: gcc:9.3
+  dependencies:
+    - build-gcc-9_3
+  stage: test
+  script:
+    - ./gpr_gcc9.3.out
 
 ##########
 
