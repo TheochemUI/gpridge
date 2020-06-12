@@ -124,6 +124,20 @@ build-gcc-9_3:
     paths:
       - gpr_gcc9.3.out
 
+# clang-7
+build-gcc-9_3:
+  image: gcc:9.3
+  dependencies:
+    - config-clang-7
+  stage: build
+  script:
+    - clang++-7 --version
+    - make clean OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out
+    - make CXX=clang++-7 OBJDIR=objdir_clang7 EXE_NAME=gpr_clang7.out LIBS_PATHS=-L./googletest/googletest/build_clang7/lib
+  artifacts:
+    paths:
+      - gpr_clang7.out
+
 
 ###############################################
 ################  Test stages  ################
