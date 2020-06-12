@@ -69,8 +69,8 @@ config-gcc-9_3:
     paths:
       - googletest/googletest/build_gcc9.3/
 
-# clang-10
-config-gcc-9_3:
+# clang-7
+config-clang-7:
   image: gcc:9.3
   dependencies:
     - pre_config
