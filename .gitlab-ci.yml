@@ -4,6 +4,11 @@ stages:
     - build
     - test
 
+# 1) During the config stage we are preparing all necessary TPLs
+# 2) During the build stage we are building the main code
+# 3) During the test stage we are running all varieties of tests
+# 4) During the example stage we are running an example
+
 # Config stage for gcc:7.3
 config-gcc-7_3:
   image: gcc:7.3
@@ -19,21 +24,38 @@ config-gcc-7_3:
     - mkdir -p build
     - cd build
     - rm -rf *
-#    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
-    # this one is for clang:
-#    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
-#    - make
-#    - cd ../../../
   script:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
     - make
     - cd ../../../
- #   - make clean
-      #    - make
-  artifacts:
-    paths:
-      - googletest/googletest/build/lib/libgtest.a
+  #  artifacts:
+  #   paths:
+  #     - googletest/googletest/build/lib/libgtest.a
 
+# Config stage for gcc:7.3
+config-clang-10:
+  image: clang:10
+  stage: config
+  before_script:
+    # cleanup to prevent potential issues in the future
+    - rm -rf googletest
+    - git submodule init
+    - git submodule update
+    - apt update && apt -y install make autoconf cmake
+    - cd googletest/googletest
+    - patch < ../../cmake_gtest.patch
+    - mkdir -p build
+    - cd build
+    - rm -rf *
+  script:
+    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+    - make
+    - cd ../../../
+  #  artifacts:
+  #   paths:
+  #     - googletest/googletest/build/lib/libgtest.a
+
+# Build against gcc-7.3
 build-gcc-7_3:
   image: gcc:7.3
   dependencies:
@@ -42,12 +64,37 @@ build-gcc-7_3:
   script:
     - make clean
     - make
+    - g++ --version
   artifacts:
     paths:
       - gpr.out
 
+# Build against clang-10
+build-clang-10:
+  image: clang:10
+  dependencies:
+    - config-gcc-7_3
+  stage: build
+  script:
+    - make clean
+    - make
+    - clang --version
+  artifacts:
+    paths:
+      - gpr.out
+
+# Test the code compiled with gcc-7.3
 unit-test-gcc-7_3:
   image: gcc:7.3
+  dependencies:
+    - build-gcc-7_3
+  stage: test
+  script:
+    - ./gpr.out
+
+# Test the code compiled with clang-10
+unit-test-gcc-7_3:
+  image: clang:10
   dependencies:
     - build-gcc-7_3
   stage: test
