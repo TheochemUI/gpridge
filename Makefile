@@ -4,7 +4,7 @@ RM := rm -rf
 # List of libraries and additional header files
 LIBS_PATHS := -L./googletest/googletest/build/lib
 INCS_PATHS := -I./googletest/googletest/include
-LIBS := -lgtest -lgtest_main
+LIBS := -lgtest -lgtest_main -lpthread
 INCL :=
 
 # Compiler options
