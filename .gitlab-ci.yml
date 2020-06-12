@@ -66,6 +66,7 @@ build-gcc-7_3:
     - config-gcc-7_3
   stage: build
   script:
+    - ls googletest/googletest/
     - g++ --version
     - make clean
     - make
