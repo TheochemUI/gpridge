@@ -130,6 +130,8 @@ build-clang-7:
   dependencies:
     - config-clang-7
   stage: build
+  before_script:
+    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libc++-dev libc++abi-dev
   script:
     - ls /usr/bin
     - clang++-7 --version
