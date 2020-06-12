@@ -2,8 +2,8 @@
 RM := rm -rf
 
 # List of libraries and additional header files
-LIBS_PATHS := -L/Users/maxim/Pragma/googletest/googletest/build/lib
-INCS_PATHS := -I/Users/maxim/Pragma/googletest/googletest/include
+LIBS_PATHS := -L./googletest/googletest/build/lib
+INCS_PATHS := -I./googletest/googletest/include
 LIBS := -lgtest -lgtest_main
 INCL :=
 
