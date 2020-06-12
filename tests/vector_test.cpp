@@ -44,7 +44,7 @@ TEST_F(VectorTest, VectorAssignmen) {
 
     EXPECT_LE(std::fabs(vec_d_1[mid_ind] - 2.1), DBL_EPSILON);
     EXPECT_LE(std::fabs(vec_f_1[mid_ind] - 2.1), FLT_EPSILON);
-    EXPECT_EQ(vec_i_1[mid_ind], 2);
+    EXPECT_EQ(vec_i_1[mid_ind], 1);
 }
 
 TEST_F(VectorTest, VectorScaling) {
