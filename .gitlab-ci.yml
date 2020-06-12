@@ -27,8 +27,8 @@ build:
     paths:
       - gpr.out
 
-# run tests using the binary built before
-test:
+# run unit tests
+unit test:
   stage: test
   script:
     - ./gpr.out
