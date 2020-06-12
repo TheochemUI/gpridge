@@ -77,14 +77,14 @@ config-clang-7:
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
-    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev libstdc++-7-dev
+    - apt update && apt -y install make autoconf cmake clang-7 libclang-dev  libc++-dev
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_clang7
     - cd build_clang7
     - rm -rf *
   script:
-    - cmake -DCMAKE_CXX_COMPILER="/usr/bin/clang++-7" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
+    - cmake -DCMAKE_CXX_COMPILER="clang++-7" -DCMAKE_CXX_FLAGS="-std=c++11 -stdlib=libc++" ../
     - make
     - cd ../../../
   artifacts:
