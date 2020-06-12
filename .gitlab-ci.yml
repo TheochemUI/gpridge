@@ -32,7 +32,7 @@ config-gcc-7_3:
       #    - make
   artifacts:
     paths:
-      - googletest/googletest/build/lib/gtest.a
+      - googletest/googletest/build/lib/libgtest.a
 
 build-gcc-7_3:
   image: gcc:7.3
