@@ -9,8 +9,8 @@ stages:
 # 3) During the test stage we are running all varieties of tests
 # 4) During the example stage we are running an example
 
-# Config stage for gcc:7.3
-config-gcc-7_3:
+# General pre-config stage (common for all)
+pre_config:
   image: gcc:7.3
   stage: config
   before_script:
@@ -18,12 +18,28 @@ config-gcc-7_3:
     - rm -rf googletest
     - git submodule init
     - git submodule update
+  script:
+  artifacts:
+    paths:
+      - googletest/
+
+# Config stage for gcc:7.3
+config-gcc-7_3:
+  image: gcc:7.3
+  dependencies:
+    - pre_config
+  stage: config
+  before_script:
+    # cleanup to prevent potential issues in the future
+    # - rm -rf googletest
+    # - git submodule init
+    # - git submodule update
     - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
-    - mkdir -p build
+    # - mkdir -p build
     - mkdir -p build_gcc7.3
-    - cd build
+    - cd build_gcc7.3
     - rm -rf *
   script:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
@@ -32,11 +48,13 @@ config-gcc-7_3:
     - pwd
   artifacts:
     paths:
-      - googletest/
+      - googletest/googletest/build_gcc7.3/
 
 # Config stage for gcc:9.3
 config-gcc-9_3:
   image: gcc:9.3
+  dependencies:
+    - pre_config
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
@@ -46,9 +64,9 @@ config-gcc-9_3:
     - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
-    - mkdir -p build
+    # - mkdir -p build
     - mkdir -p build_gcc9.3
-    - cd build
+    - cd build_gcc9.3
     - rm -rf *
   script:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
@@ -57,7 +75,7 @@ config-gcc-9_3:
     - pwd
   artifacts:
     paths:
-      - googletest/
+      - googletest/googletest/build_gcc9.3/
 
 # Build against gcc-7.3
 build-gcc-7_3:
@@ -68,8 +86,8 @@ build-gcc-7_3:
   script:
     - ls googletest/googletest/
     - g++ --version
-    - make clean
-    - make
+    - make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out
+    - make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
   artifacts:
     paths:
       - gpr.out
