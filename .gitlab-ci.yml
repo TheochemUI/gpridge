@@ -29,9 +29,9 @@ build:
     - ls
     - make clean
     - make
-#  artifacts:
-#    paths:
-#      - gpr.out
+  artifacts:
+    paths:
+      - gpr.out
       # depending on your build setup it's most likely a good idea to cache outputs to reduce the build time
       # cache:
       #   paths:
