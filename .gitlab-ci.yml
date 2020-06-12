@@ -9,13 +9,16 @@ build:
   # instead of calling g++ directly you can also use some build toolkit like make
   # install the necessary build tools when needed
   before_script:
-    - apt update && apt -y install make autoconf
+    - apt update && apt -y install make autoconf cmake
   script:
-    - make clean
-    - make
-  artifacts:
-    paths:
-      - gpr.out
+    - pwd
+    - ls
+    - ls googletest
+#    - make clean
+#    - make
+#  artifacts:
+#    paths:
+#      - gpr.out
       # depending on your build setup it's most likely a good idea to cache outputs to reduce the build time
       # cache:
       #   paths:
