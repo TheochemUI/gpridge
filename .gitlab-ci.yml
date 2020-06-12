@@ -28,32 +28,34 @@ config-gcc-7_3:
     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
     - make
     - cd ../../../
+    - pwd
   #  artifacts:
   #   paths:
   #     - googletest/googletest/build/lib/libgtest.a
 
-# # Config stage for gcc:7.3
-# config-gcc-9_3:
-#   image: gcc:9.3
-#   stage: config
-#   before_script:
-#     # cleanup to prevent potential issues in the future
-#     - rm -rf googletest
-#     - git submodule init
-#     - git submodule update
-#     - apt update && apt -y install make autoconf cmake
-#     - cd googletest/googletest
-#     - patch < ../../cmake_gtest.patch
-#     - mkdir -p build
-#     - cd build
-#     - rm -rf *
-#   script:
-#     - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
-#     - make
-#     - cd ../../../
-#   #  artifacts:
-#   #   paths:
-#   #     - googletest/googletest/build/lib/libgtest.a
+# Config stage for gcc:9.3
+config-gcc-9_3:
+  image: gcc:9.3
+  stage: config
+  before_script:
+    # cleanup to prevent potential issues in the future
+    - rm -rf googletest
+    - git submodule init
+    - git submodule update
+    - apt update && apt -y install make autoconf cmake
+    - cd googletest/googletest
+    - patch < ../../cmake_gtest.patch
+    - mkdir -p build
+    - cd build
+    - rm -rf *
+  script:
+    - cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
+    - make
+    - cd ../../../
+    - pwd
+  #  artifacts:
+  #   paths:
+  #     - googletest/googletest/build/lib/libgtest.a
 
 # Build against gcc-7.3
 build-gcc-7_3:
@@ -69,7 +71,7 @@ build-gcc-7_3:
     paths:
       - gpr.out
 
-# # Build against clang-10
+# # Build against gcc-9.3
 # build-gcc-9_3:
 #   image: gcc:9.3
 #   dependencies:
@@ -92,7 +94,7 @@ unit-test-gcc-7_3:
   script:
     - ./gpr.out
 
-# # Test the code compiled with clang-10
+# # Test the code compiled with gcc-9.3
 # unit-test-gcc-9_3:
 #   image: gcc:9.3
 #   dependencies:
