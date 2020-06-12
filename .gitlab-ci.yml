@@ -30,9 +30,9 @@ config-gcc-7_3:
     - make
     - cd ../../../
     - pwd
-  #  artifacts:
-  #   paths:
-  #     - googletest/googletest/build/lib/libgtest.a
+  artifacts:
+    paths:
+      - googletest/
 
 # Config stage for gcc:9.3
 config-gcc-9_3:
@@ -55,9 +55,9 @@ config-gcc-9_3:
     - make
     - cd ../../../
     - pwd
-  #  artifacts:
-  #   paths:
-  #     - googletest/googletest/build/lib/libgtest.a
+  artifacts:
+    paths:
+      - googletest/
 
 # Build against gcc-7.3
 build-gcc-7_3:
