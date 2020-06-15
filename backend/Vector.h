@@ -49,71 +49,33 @@ public:
     }
 
     /**
+     * \brief Populates vector with the provided values.
+     * \warning Size of the \e _data vector should be equivalent to the number of elements
+     * in \e this vector.
+     * @param _data Vector of elements.
+     */
+    inline void operator=(const std::vector<T> _data) {
+        math_low::BaseMatrix<T>::operator=(_data);
+    }
+
+    /**
      * \brief Access the element by row index.
      * @param value Value.
      */
-    inline T &operator()(const Index_t row) {
+    inline T& operator()(const Index_t row) {
         return this->data[row];
     }
-
-//	/**
-//	 * \brief Returns reference to the vector's element
-//	 */
-//	inline T &operator[](Index_t id) {
-//	    assert(((void )"Vector is not allocated", id < this->getSize()));
-//		return data[id];
-//	}
-//
-//	/**
-//	 * \brief Returns the constant vector's element
-//	 */
-//	inline T operator[](Index_t id) const {
-//	    assert(((void )"Vector is not allocated", id >= this->getSize()));
-//		return data[id];
-//	}
-//
-//	/**
-//	 * \brief Assigns a scalar value to all vector elements
-//	 */
-//	inline void operator=(T value) {
-//	    assert(((void )"Vector is not allocated", !data.empty()));
-//		std::fill(data.begin(), data.end(), value);
-//	}
-//
-//	/**
-//	 * \brief Makes element-wise copy of \e other vector elements to \e this vector.
-//	 */
-//	inline void operator=(Vector& other) {
-//        assert(
-//                ((void )"Vectors have different size", this->getSize()
-//                        == other.getSize()));
-//		for(Index_t n = 0; n < this->getSize(); ++n) {
-//			data[n] = other[n];
-//		}
-//	}
-//
-//	/**
-//	 * \brief Scales vector by the scalar of the same data type
-//	 */
-//	inline Vector& operator*(T value) {
-//	    assert(((void )"Vector is not allocated", !data.empty()));
-//	    // TODO: To be optimized!
-//	    Vector res;
-//		res.resize(data.getSize());
-//		for(T& elt : data) {
-//			elt *= value;
-//		}
-//		return res;
-//	}
 
     /**
      * \brief Dot product
      */
     inline T operator*(Vector<T> &other) {
         T res = (T)0;
+#ifndef NDEBUG
         assert(
                 ((void )"Vectors have different size", this->getSize()
                         == other.getSize()));
+#endif
         for(Index_t n = 0, end = this->getSize(); n < end; ++n) {
             res += this->data[n] * other[n];
         }
