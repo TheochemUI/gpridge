@@ -1,5 +1,5 @@
 /*
- * UTests.cpp
+ * VectorTest.cpp
  *
  *  Created on: 28 May 2020
  *      Author: Maxim Masterov
@@ -8,8 +8,6 @@
 
 #include <cmath>
 #include <limits>
-
-#include "../backend/Macros.h"
 #include "VectorTest.h"
 
 namespace tests {
@@ -35,7 +33,7 @@ TEST_F(VectorTest, GetSize) {
 
 TEST_F(VectorTest, VectorAssignmen) {
 
-    Index_t mid_ind = num_elts/2;
+    Index_t mid_ind = num_elts / 2;
 
     vec_d_1 = 2.1;
     vec_f_1 = 2.1;
@@ -46,9 +44,26 @@ TEST_F(VectorTest, VectorAssignmen) {
     EXPECT_EQ(vec_i_1[mid_ind], 2);
 }
 
+TEST_F(VectorTest, VectorCopy) {
+
+    Index_t mid_ind = num_elts / 2;
+
+    vec_d_1 = 2.1;
+    vec_f_1 = 2.1;
+    vec_i_1 = 2;
+
+    vec_d_2 = vec_d_1;
+    vec_f_2 = vec_f_1;
+    vec_i_2 = vec_i_1;
+
+    EXPECT_LE(std::fabs(vec_d_2[mid_ind] - vec_d_1[mid_ind]), DBL_EPSILON);
+    EXPECT_LE(std::fabs(vec_f_2[mid_ind] - vec_f_1[mid_ind]), DBL_EPSILON);
+    EXPECT_EQ(vec_i_2[mid_ind], vec_i_1[mid_ind]);
+}
+
 TEST_F(VectorTest, VectorScaling) {
 
-    Index_t mid_ind = num_elts/2;
+    Index_t mid_ind = num_elts / 2;
     Index_t scale_factor = 2;
 
     vec_d_1 = 2.;
@@ -66,7 +81,7 @@ TEST_F(VectorTest, VectorScaling) {
 
 TEST_F(VectorTest, ValueAccess) {
 
-    Index_t mid_ind = num_elts/2;
+    Index_t mid_ind = num_elts / 2;
 
     vec_d_1[0] = 2.1;
     vec_f_1[0] = 2.1F;
