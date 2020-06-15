@@ -1,5 +1,5 @@
 /*
- * macros.h
+ * Macros.h
  *
  *  Created on: 15 Jun 2020
  *      Author: Maxim Masterov
