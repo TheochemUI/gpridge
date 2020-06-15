@@ -9,6 +9,7 @@
 #include <iostream>
 
 #include "tests/VectorTest.h"
+#include "tests/MatrixTest.h"
 
 int main(int argc, char **argv) {
 

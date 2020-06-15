@@ -1,5 +1,5 @@
 /*
- * UTests.h
+ * VectorTest.h
  *
  *  Created on: 28 May 2020
  *      Author: Maxim Masterov
@@ -28,7 +28,7 @@ protected:
     math::Vector<int> vec_i_1;
     math::Vector<int> vec_i_2;
 
-    uint32_t num_elts;
+    Index_t num_elts;
 };
 
 } /* namespace tests */
