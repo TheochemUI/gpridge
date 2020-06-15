@@ -18,8 +18,8 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
-	tests/vector_test.cpp \
-	backend/vector.cpp \
+	tests/VectorTest.cpp \
+	backend/Vector.cpp \
 	main.cpp
 
 # Filter of source files
