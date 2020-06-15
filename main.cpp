@@ -13,8 +13,6 @@
 
 int main(int argc, char **argv) {
 
-    std::cout << "GPR port" << "\n";
-
     ::testing::InitGoogleTest(&argc, argv);
     int error = RUN_ALL_TESTS();
 
