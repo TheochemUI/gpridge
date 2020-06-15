@@ -13,5 +13,4 @@
 
 typedef uint32_t Index_t;
 
-
 #endif /* BACKEND_MACROS_H_ */
