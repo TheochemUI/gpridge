@@ -13,13 +13,12 @@
 #include <iostream>
 #include <cassert>
 
+#include "Macros.h"
+
 namespace math {
 
 template <typename T>
 class Vector {
-public:
-	typedef uint32_t Index_t;
-
 public:
 	Vector() { }
 	virtual ~Vector() { }

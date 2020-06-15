@@ -6,11 +6,12 @@
  *     Company: SURFSara
  */
 
-#ifndef TESTS_VECTOR_TEST_H_
-#define TESTS_VECTOR_TEST_H_
+#ifndef TESTS_VECTORTEST_H_
+#define TESTS_VECTORTEST_H_
 
 #include <gtest/gtest.h>
-#include "../backend/vector.h"
+
+#include "../backend/Vector.h"
 
 namespace tests {
 
@@ -32,4 +33,4 @@ protected:
 
 } /* namespace tests */
 
-#endif /* TESTS_VECTOR_TEST_H_ */
+#endif /* TESTS_VECTORTEST_H_ */
