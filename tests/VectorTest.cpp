@@ -6,12 +6,11 @@
  *     Company: SURFSara
  */
 
-#include "../tests/vector_test.h"
-
 #include <cmath>
 #include <limits>
 
-
+#include "../backend/Macros.h"
+#include "VectorTest.h"
 
 namespace tests {
 
@@ -36,7 +35,7 @@ TEST_F(VectorTest, GetSize) {
 
 TEST_F(VectorTest, VectorAssignmen) {
 
-    uint32_t mid_ind = num_elts/2;
+    Index_t mid_ind = num_elts/2;
 
     vec_d_1 = 2.1;
     vec_f_1 = 2.1;
@@ -49,8 +48,8 @@ TEST_F(VectorTest, VectorAssignmen) {
 
 TEST_F(VectorTest, VectorScaling) {
 
-    uint32_t mid_ind = num_elts/2;
-    uint32_t scale_factor = 2;
+    Index_t mid_ind = num_elts/2;
+    Index_t scale_factor = 2;
 
     vec_d_1 = 2.;
     vec_f_1 = 2.F;
@@ -67,7 +66,7 @@ TEST_F(VectorTest, VectorScaling) {
 
 TEST_F(VectorTest, ValueAccess) {
 
-    uint32_t mid_ind = num_elts/2;
+    Index_t mid_ind = num_elts/2;
 
     vec_d_1[0] = 2.1;
     vec_f_1[0] = 2.1F;

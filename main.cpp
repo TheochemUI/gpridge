@@ -7,7 +7,8 @@
  */
 
 #include <iostream>
-#include "tests/vector_test.h"
+
+#include "tests/VectorTest.h"
 
 int main(int argc, char **argv) {
 

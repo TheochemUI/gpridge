@@ -6,7 +6,7 @@
  *     Company: SURFSara
  */
 
-#include "vector.h"
+#include "Vector.h"
 
 namespace math {
 
