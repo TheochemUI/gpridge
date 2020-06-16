@@ -1,0 +1,178 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_trvar</title>
+  <meta name="keywords" content="gp_trvar">
+  <meta name="description" content="GP_TRVAR  Evaluate training variance vector.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_trvar.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_trvar
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_TRVAR  Evaluate training variance vector.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [K, C] = gp_trvar(gp, x1, predcf) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_TRVAR  Evaluate training variance vector. 
+
+  Description
+    K = GP_TRVAR(GP, TX, PREDCF) takes in Gaussian process GP and
+    matrix TX that contains training input vectors to GP. Returns
+    (noiseless) variance vector K for latent values (diagonal of
+    the covariance matrix returned by gp_trcov), which is formed
+    as a sum of the variances from covariance functions in GP.cf
+    array. Every element ij of K contains covariance between
+    inputs i and j in TX. PREDCF is an array specifying the
+    indexes of covariance functions, which are used for forming
+    the matrix. If not given, the matrix is formed with all
+    functions.
+
+    [K, C] = GP_TRCOV(GP, TX, PREDCF) returns also the (noisy)
+    variance vector C, which is sum of K and the variance term
+    for example, from Gaussian noise.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*
+
+ Copyright (c) 2006 Jarno Vanhatalo
+ Copyright (c) 2010 Tuomas Nikoskinen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="expectedimprovement_eg.html" class="code" title="function [EI, EIg] = expectedimprovement_eg(x_new, gp, x, a, invC, fmin, varargin)">expectedimprovement_eg</a>	expectedImprovement_eg    Calculate the negative expected improvement and</li><li><a href="expectedvariance_eg.html" class="code" title="function [e, g] = expectedvariance_eg(x_new, gp, x, ~, invC, varargin)">expectedvariance_eg</a>	expectedVariance_eg    Calculate the negative expected variance and its</li><li><a href="gp_e.html" class="code" title="function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)">gp_e</a>	GP_E  Evaluate the energy function (un-normalized negative</li><li><a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">gp_g</a>	GP_G  Evaluate the gradient of energy (GP_E) for Gaussian Process</li><li><a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>	GP_JPRED  Joint predictions with Gaussian process</li><li><a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>	GP_PEFF  The effective number of parameters in GP model with focus</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li><li><a href="gpep_e.html" class="code" title="function [e, edata, eprior, param] = gpep_e(w, gp, varargin)">gpep_e</a>	GPEP_E  Do Expectation propagation and return marginal log posterior estimate</li><li><a href="gpep_g.html" class="code" title="function [g, gdata, gprior] = gpep_g(w, gp, x, y, varargin)">gpep_g</a>	GPEP_G  Evaluate gradient of EP's marginal log posterior estimate (GPEP_E)</li><li><a href="gpep_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpep_jpred(gp, x, y, varargin)">gpep_jpred</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpep_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpep_pred(gp, x, y, varargin)">gpep_pred</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>	GPLA_E  Do Laplace approximation and return marginal log posterior estimate</li><li><a href="gpla_g.html" class="code" title="function [g, gdata, gprior] = gpla_g(w, gp, x, y, varargin)">gpla_g</a>	GPLA_G   Evaluate gradient of Laplace approximation's marginal</li><li><a href="gpla_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpla_jpred(gp, x, y, varargin)">gpla_jpred</a>	GPLA_PRED  Predictions with Gaussian Process Laplace approximation</li><li><a href="gpla_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpla_loopred(gp, x, y, varargin)">gpla_loopred</a>	GPLA_LOOPRED  Leave-one-out predictions with Laplace approximation</li><li><a href="gpla_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpla_pred(gp, x, y, varargin)">gpla_pred</a>	GPLA_PRED  Predictions with Gaussian Process Laplace approximation</li><li><a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>	GPSVI_E  Return log marginal likelihood energy for SVI model</li><li><a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>	GPSVI_G  Evaluate approximate natural gradient for SVIGP</li><li><a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>	GPSVI_PRED  Make predictions with SVI GP</li><li><a href="gpsvi_predgrad.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_predgrad(gp,x,y,varargin)">gpsvi_predgrad</a>	GPSVI_PREDGRAD  Make predictions with SVI GP</li><li><a href="scaled_hmc.html" class="code" title="function [f, energ, diagn] = scaled_hmc(f, opt, gp, x, y, z)">scaled_hmc</a>	SCALED_HMC  A scaled hybrid Monte Carlo sampling for latent values</li><li><a href="scaled_mh.html" class="code" title="function [f, energ, diagn] = scaled_mh(f, opt, gp, x, y, z)">scaled_mh</a>	SCALED_MH  A scaled Metropolis-Hastings sampling for latent values</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [K, C] = gp_trvar(gp, x1, predcf)</a>
+0002 <span class="comment">%GP_TRVAR  Evaluate training variance vector.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    K = GP_TRVAR(GP, TX, PREDCF) takes in Gaussian process GP and</span>
+0006 <span class="comment">%    matrix TX that contains training input vectors to GP. Returns</span>
+0007 <span class="comment">%    (noiseless) variance vector K for latent values (diagonal of</span>
+0008 <span class="comment">%    the covariance matrix returned by gp_trcov), which is formed</span>
+0009 <span class="comment">%    as a sum of the variances from covariance functions in GP.cf</span>
+0010 <span class="comment">%    array. Every element ij of K contains covariance between</span>
+0011 <span class="comment">%    inputs i and j in TX. PREDCF is an array specifying the</span>
+0012 <span class="comment">%    indexes of covariance functions, which are used for forming</span>
+0013 <span class="comment">%    the matrix. If not given, the matrix is formed with all</span>
+0014 <span class="comment">%    functions.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    [K, C] = GP_TRCOV(GP, TX, PREDCF) returns also the (noisy)</span>
+0017 <span class="comment">%    variance vector C, which is sum of K and the variance term</span>
+0018 <span class="comment">%    for example, from Gaussian noise.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%  See also</span>
+0021 <span class="comment">%    GP_SET, GPCF_*</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">% Copyright (c) 2006 Jarno Vanhatalo</span>
+0024 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0025 
+0026 <span class="comment">% This software is distributed under the GNU General Public</span>
+0027 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0028 <span class="comment">% License.txt, included with the software, for details.</span>
+0029 
+0030 [n,m]=size(x1);
+0031 ncf = length(gp.cf);
+0032 <span class="keyword">if</span> nargin &lt; 3 || isempty(predcf)
+0033     predcf = 1:ncf;
+0034 <span class="keyword">end</span>
+0035 K = zeros(n,1);
+0036   
+0037 <span class="keyword">if</span> ~(isfield(gp,<span class="string">'deriv'</span>) &amp;&amp; ~gp.deriv==0)
+0038   <span class="comment">% Evaluate the covariance without noise</span>
+0039   <span class="keyword">if</span> isfield(gp.lik, <span class="string">'int_magnitude'</span>) &amp;&amp; gp.lik.int_magnitude &amp;&amp; <span class="keyword">...</span>
+0040       (~isfield(gp,<span class="string">'comp_cf'</span>) || (isfield(gp,<span class="string">'comp_cf'</span>) &amp;&amp; sum(gp.comp_cf{1}==predcf)))
+0041     K=ones(n,1);
+0042   <span class="keyword">else</span>
+0043     <span class="keyword">for</span> i=1:length(predcf)
+0044       gpcf = gp.cf{predcf(i)};
+0045       K = K + gpcf.fh.trvar(gpcf, x1);
+0046     <span class="keyword">end</span>
+0047   <span class="keyword">end</span>
+0048 
+0049   <span class="keyword">if</span> ~isempty(gp.jitterSigma2)
+0050     K = K + gp.jitterSigma2;
+0051   <span class="keyword">end</span>
+0052 
+0053   <span class="keyword">if</span> nargout &gt;1
+0054     C=K;
+0055     <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trvar'</span>)
+0056       <span class="comment">% Add Gaussian noise to the covariance</span>
+0057       C = C + gp.lik.fh.trvar(gp.lik, x1);
+0058     <span class="keyword">end</span>
+0059   <span class="keyword">end</span>
+0060 <span class="keyword">else</span>
+0061   <span class="comment">% Derivative observations</span>
+0062   
+0063   ind_Ddim = x1(:,gp.deriv);
+0064   ind_Ddim_derivs = ind_Ddim(ind_Ddim&gt;0);
+0065   uDdim = unique(ind_Ddim_derivs);
+0066   x1 = x1(:,setdiff(1:m,gp.deriv));   <span class="comment">% Take only the non-index columns</span>
+0067   <span class="keyword">if</span> any(strcmp(gp.type,{<span class="string">'FIC'</span> <span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span> <span class="string">'CS+FIC'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}))
+0068       error(<span class="string">'derivative observations have not been implemented for sparse GPs'</span>)
+0069   <span class="keyword">end</span>
+0070   
+0071   
+0072   <span class="keyword">for</span> i=1:length(predcf)
+0073       gpcf = gp.cf{predcf(i)};
+0074       Ktemp = zeros(n,1);
+0075       <span class="keyword">if</span> (~isfield(gpcf, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.selectedVariables,uDdim)))      
+0076           <span class="keyword">if</span> size(x1,2) &lt;2    <span class="comment">% One dimensional input</span>
+0077               Kff = gpcf.fh.trvar(gpcf, x1(ind_Ddim==0,:));
+0078               D = gpcf.fh.ginput2(gpcf, x1(ind_Ddim==1,:), x1(ind_Ddim==1,:),1,<span class="string">'takeOnlyDiag'</span>);
+0079               Ktemp = [Kff ; D{1}];
+0080           <span class="keyword">else</span>
+0081               <span class="comment">% the block of covariance matrix</span>
+0082               Ktemp(ind_Ddim==0) = gpcf.fh.trvar(gpcf, x1(ind_Ddim==0,:));
+0083               <span class="keyword">for</span> u1 = 1:length(uDdim)
+0084                   D = gpcf.fh.ginput2(gpcf, x1(ind_Ddim==uDdim(u1),:), x1(ind_Ddim==uDdim(u1),:), uDdim(u1),<span class="string">'takeOnlyDiag'</span>);
+0085                   Ktemp(ind_Ddim==uDdim(u1)) = D{1};                  
+0086               <span class="keyword">end</span>
+0087           <span class="keyword">end</span>
+0088       <span class="keyword">else</span>
+0089           Ktemp(ind_Ddim==0) = gpcf.fh.trvar(gpcf, x1(ind_Ddim==0,:));
+0090       <span class="keyword">end</span>
+0091       K= K + Ktemp;
+0092       
+0093   <span class="keyword">end</span> 
+0094 
+0095   <span class="keyword">if</span> ~isempty(gp.jitterSigma2)
+0096     K = K + gp.jitterSigma2;
+0097   <span class="keyword">end</span>
+0098 
+0099   <span class="keyword">if</span> nargout &gt;1
+0100     C=K;
+0101     <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trvar'</span>)
+0102       <span class="comment">% Add Gaussian noise to the covariance</span>
+0103       C = C + gp.lik.fh.trvar(gp.lik, x1);
+0104     <span class="keyword">end</span>
+0105     C(C&lt;eps)=0;
+0106   <span class="keyword">end</span>
+0107   K(K&lt;eps)=0;
+0108   
+0109 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

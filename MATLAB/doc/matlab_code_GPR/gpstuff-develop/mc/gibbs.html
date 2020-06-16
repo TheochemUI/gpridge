@@ -1,0 +1,114 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gibbs</title>
+  <meta name="keywords" content="gibbs">
+  <meta name="description" content="GIBBS      Gibbs sampling">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">mc</a> &gt; gibbs.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gibbs
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GIBBS      Gibbs sampling</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p1 = gibbs(p1, x) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GIBBS      Gibbs sampling
+
+           Description
+           P1 = GIBBS(P1, X) Samples one sample for parameters
+           contained in structure P1 at level n and and gets a 
+           parameter structure X from level n-1 in hierarchy.
+           Returns a structure P1 containing new samples for
+           parameters in structure P1. 
+
+           If P1 contains higher level parameters, e.g P1 =
+           net.p.w{1} and though there is a field P1.p, the
+           function calls itself to sample for those higher level
+           parameters also. So function takes care of the whole
+           hierarchical structure of ARD if called for the lowest
+           level parameters. 
+
+ Copyright (c) 1999-2003 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gibbs.html" class="code" title="function p1 = gibbs(p1, x)">gibbs</a>	GIBBS      Gibbs sampling</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gibbs.html" class="code" title="function p1 = gibbs(p1, x)">gibbs</a>	GIBBS      Gibbs sampling</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p1 = gibbs(p1, x)</a>
+0002 <span class="comment">%GIBBS      Gibbs sampling</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%           Description</span>
+0005 <span class="comment">%           P1 = GIBBS(P1, X) Samples one sample for parameters</span>
+0006 <span class="comment">%           contained in structure P1 at level n and and gets a</span>
+0007 <span class="comment">%           parameter structure X from level n-1 in hierarchy.</span>
+0008 <span class="comment">%           Returns a structure P1 containing new samples for</span>
+0009 <span class="comment">%           parameters in structure P1.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%           If P1 contains higher level parameters, e.g P1 =</span>
+0012 <span class="comment">%           net.p.w{1} and though there is a field P1.p, the</span>
+0013 <span class="comment">%           function calls itself to sample for those higher level</span>
+0014 <span class="comment">%           parameters also. So function takes care of the whole</span>
+0015 <span class="comment">%           hierarchical structure of ARD if called for the lowest</span>
+0016 <span class="comment">%           level parameters.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">% Copyright (c) 1999-2003 Aki Vehtari</span>
+0019 
+0020 <span class="comment">% This software is distributed under the GNU General Public</span>
+0021 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0022 <span class="comment">% License.txt, included with the software, for details.</span>
+0023 
+0024 
+0025 <span class="comment">%Matlab 6.5</span>
+0026 <span class="comment">%if any(strcmp(fieldnames(p1),'p')) &amp; ~isempty(p1.p) %isfield(p1,'p')</span>
+0027 <span class="comment">%  for a = fieldnames(p1.a)';</span>
+0028 <span class="comment">%    a=a{:};</span>
+0029 <span class="comment">%    if any(strcmp(fieldnames(p1.p),a)) %isfield(p1.p,a);</span>
+0030 <span class="comment">%      p2=p1.p.(a);</span>
+0031 <span class="comment">%      % call the spesified distribution sampler</span>
+0032 <span class="comment">%      p1.a.(a)=feval(['cond_' p1.f '_' p2.f],a,p1.a,p2.a,x);</span>
+0033 <span class="comment">%      % sample the upper level parameters</span>
+0034 <span class="comment">%      p1.p.(a)=gibbs(p2, p1.a.(a));</span>
+0035 <span class="comment">%    end</span>
+0036 <span class="comment">%  end</span>
+0037 <span class="comment">%end</span>
+0038 
+0039 <span class="comment">% Pre matlab 6.5</span>
+0040 S.type=<span class="string">'.'</span>;
+0041 <span class="keyword">if</span> any(strcmp(fieldnames(p1),<span class="string">'p'</span>)) &amp; ~isempty(p1.p) <span class="comment">%isfield(p1,'p')</span>
+0042   <span class="keyword">for</span> a = fieldnames(p1.a)';
+0043     a=a{:};
+0044     S.subs=a;
+0045     <span class="keyword">if</span> any(strcmp(fieldnames(p1.p),a)) <span class="comment">%isfield(p1.p,a);</span>
+0046       p2=subsref(p1.p,S);
+0047       p1.a=subsasgn(p1.a, S, feval([<span class="string">'cond_'</span> p1.f <span class="string">'_'</span> p2.f],a,p1.a,p2.a,x)); 
+0048       p1.p=subsasgn(p1.p, S, <a href="gibbs.html" class="code" title="function p1 = gibbs(p1, x)">gibbs</a>(p2, subsref(p1.a,S)));
+0049     <span class="keyword">end</span>
+0050   <span class="keyword">end</span>
+0051 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_inputdependentweibull</title>
+  <meta name="keywords" content="demo_inputdependentweibull">
+  <meta name="description" content="">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_inputdependentweibull.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_inputdependentweibull
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong></strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_inputdependentweibull.html" class="code" title="function lik = lik_inputdependentweibull(varargin)">lik_inputdependentweibull</a>	LIK_INPUTDEPENDENTWEIBULL  Create a (right censored) input dependent Weibull likelihood structure</li><li><a href="lik_loggaussian.html" class="code" title="function lik = lik_loggaussian(varargin)">lik_loggaussian</a>	LIK_LOGGAUSSIAN  Create a right censored log-Gaussian likelihood structure</li><li><a href="lik_weibull.html" class="code" title="function lik = lik_weibull(varargin)">lik_weibull</a>	LIK_WEIBULL  Create a right censored Weibull likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 S = which(<span class="string">'demo_survival_aft'</span>);
+0002 L = strrep(S,<span class="string">'demo_survival_aft.m'</span>,<span class="string">'demodata/leukemia.txt'</span>);
+0003 leukemiadata=load(L);
+0004 
+0005 <span class="comment">% leukemiadata consists of:</span>
+0006 <span class="comment">% 'time', 'cens', 'xcoord', 'ycoord', 'age', 'sex', 'wbc', 'tpi', 'district'</span>
+0007 
+0008 <span class="comment">% survival times</span>
+0009 y=leukemiadata(:,1);
+0010 <span class="comment">% scale survival times</span>
+0011 y=y/max(y);
+0012 
+0013 ye=1-leukemiadata(:,2); <span class="comment">% event indicator, ye = 0 for uncensored event</span>
+0014                   <span class="comment">%                        ye = 1 for right censored event</span>
+0015 
+0016 <span class="comment">% choose (for example) 'age', 'sex', 'wbc', and 'tpi' covariates</span>
+0017 x0=leukemiadata(:,5:8);
+0018 x=x0;
+0019 <span class="comment">% normalize continuous covariates</span>
+0020 x(:,[1 3:4])=bsxfun(@rdivide,bsxfun(@minus,x0(:,[1 3:4]),mean(x0(:,[1 3:4]),1)),std(x0(:,[1 3:4]),1));
+0021 
+0022 [n, nin]=size(x);
+0023 
+0024 <span class="comment">% Create the covariance functions</span>
+0025 <span class="comment">% pl = prior_gaussian('s2',2);</span>
+0026 <span class="comment">% pm = prior_gaussian('s2',2);</span>
+0027 <span class="comment">% gpcf1 = gpcf_neuralnetwork('weightSigma2',1, 'biasSigma2', 0.05, 'weightSigma2_prior', pl, 'biasSigma2_prior', pm);</span>
+0028 <span class="comment">% gpcf2 = gpcf_neuralnetwork('weightSigma2',1, 'biasSigma2', 0.05, 'weightSigma2_prior', pl, 'biasSigma2_prior', pm);</span>
+0029 gpcf1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="string">'lengthScale_prior'</span>, prior_logunif(), <span class="string">'magnSigma2_prior'</span>, prior_logunif());
+0030 gpcf2 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="string">'lengthScale_prior'</span>, prior_logunif(), <span class="string">'magnSigma2_prior'</span>, prior_logunif());
+0031 
+0032 <span class="comment">% Create the likelihood structure</span>
+0033 lik = <a href="lik_inputdependentweibull.html" class="code" title="function lik = lik_inputdependentweibull(varargin)">lik_inputdependentweibull</a>(<span class="string">'shape'</span>, 0.1, <span class="string">'shape_prior'</span>, prior_logunif());
+0034 
+0035 <span class="comment">% Create the GP structure</span>
+0036 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf1 gpcf2}, <span class="string">'comp_cf'</span>, {[1] [2]}, <span class="string">'jitterSigma2'</span>, 1e-6);
+0037 
+0038 <span class="comment">% Set the approximate inference method to Laplace</span>
+0039 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0040 
+0041 <span class="comment">% Set the options for the optimization</span>
+0042 opt=optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4,<span class="string">'Derivativecheck'</span>,<span class="string">'off'</span>, <span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0043 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0044 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'z'</span>,ye,<span class="string">'opt'</span>,opt);
+0045 
+0046 xt1=zeros(200,nin); xt1(:,2)=1;
+0047 xt2=zeros(200,nin); xt2(:,2)=-1;
+0048 
+0049 xt1(:,1)=linspace(min(x(:,1)), max(x(:,1)), 200);
+0050 xt2(:,1)=linspace(min(x(:,1)), max(x(:,1)), 200);
+0051 xt01(:,1)=linspace(min(x0(:,1)), max(x0(:,1)), 200);
+0052 xt02(:,1)=linspace(min(x0(:,1)), max(x0(:,1)), 200);
+0053 
+0054 <span class="comment">% Do predictions</span>
+0055 [Ef1, Varf1] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt1, <span class="string">'z'</span>, ye);
+0056 [Ef2, Varf2] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt2, <span class="string">'z'</span>, ye);
+0057 
+0058 <span class="comment">% Create normal weibull model</span>
+0059 lik = <a href="lik_weibull.html" class="code" title="function lik = lik_weibull(varargin)">lik_weibull</a>();
+0060 gp2 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf1, <span class="string">'jitterSigma2'</span>, 1e-6);
+0061 gp2 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp2, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0062 gp2=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp2,x,y,<span class="string">'z'</span>,ye,<span class="string">'opt'</span>,opt);
+0063 
+0064 [Ef1_2, Varf1_2] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp2, x, y, xt1, <span class="string">'z'</span>, ye);
+0065 [Ef2_2, Varf2_2] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp2, x, y, xt2, <span class="string">'z'</span>, ye);
+0066 
+0067 lik = <a href="lik_loggaussian.html" class="code" title="function lik = lik_loggaussian(varargin)">lik_loggaussian</a>();
+0068 gp3 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf1, <span class="string">'jitterSigma2'</span>, 1e-6);
+0069 gp3 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp3, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0070 gp3=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp3,x,y,<span class="string">'z'</span>,ye,<span class="string">'opt'</span>,opt);
+0071 
+0072 [Ef1_3, Varf1_3] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp3, x, y, xt1, <span class="string">'z'</span>, ye);
+0073 [Ef2_3, Varf2_3] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp3, x, y, xt2, <span class="string">'z'</span>, ye);
+0074 
+0075 
+0076 <span class="comment">% Plot results</span>
+0077 col1=ones(1,3)*0.7;
+0078 col2=ones(1,3)*0.3;
+0079 nt = size(xt1,1);
+0080 figure, hold on, set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>),
+0081 plot(xt01(:,1), Ef1(1:nt), <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 3)
+0082 plot(xt01(:,1), Ef1(1:nt)+1.96*sqrt(diag(Varf1(1:nt,1:nt))), <span class="string">'--'</span>, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 2)
+0083 plot(xt01(:,1), Ef1(1:nt)-1.96*sqrt(diag(Varf1(1:nt,1:nt))), <span class="string">'--'</span>, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 2)
+0084 
+0085 plot(xt02(:,1), Ef2(1:nt), <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 3)
+0086 plot(xt02(:,1), Ef2(1:nt)+1.96*sqrt(diag(Varf2(1:nt,1:nt))), <span class="string">'--'</span>, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 2)
+0087 plot(xt02(:,1), Ef2(1:nt)-1.96*sqrt(diag(Varf2(1:nt,1:nt))), <span class="string">'--'</span>, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 2)
+0088 xlabel(<span class="string">'age'</span>)
+0089 title(<span class="string">'effect of age for both sexes, inputdependent-weibull'</span>)
+0090 
+0091 col1=ones(1,3)*0.7;
+0092 col2=ones(1,3)*0.3;
+0093 figure, hold on, set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>),
+0094 plot(xt01(:,1), Ef1_2, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 3)
+0095 plot(xt01(:,1), Ef1_2+1.96*sqrt(Varf1_2), <span class="string">'--'</span>, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 2)
+0096 plot(xt01(:,1), Ef1_2-1.96*sqrt(Varf1_2), <span class="string">'--'</span>, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 2)
+0097 
+0098 plot(xt02(:,1), Ef2_2, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 3)
+0099 plot(xt02(:,1), Ef2_2+1.96*sqrt(Varf2_2), <span class="string">'--'</span>, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 2)
+0100 plot(xt02(:,1), Ef2_2-1.96*sqrt(Varf2_2), <span class="string">'--'</span>, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 2)
+0101 xlabel(<span class="string">'age'</span>)
+0102 title(<span class="string">'effect of age for both sexes, weibull'</span>)
+0103 
+0104 col1=ones(1,3)*0.7;
+0105 col2=ones(1,3)*0.3;
+0106 figure, hold on, set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>),
+0107 plot(xt01(:,1), Ef1_3, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 3)
+0108 plot(xt01(:,1), Ef1_3+1.96*sqrt(Varf1_3), <span class="string">'--'</span>, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 2)
+0109 plot(xt01(:,1), Ef1_3-1.96*sqrt(Varf1_3), <span class="string">'--'</span>, <span class="string">'color'</span>, col1, <span class="string">'linewidth'</span>, 2)
+0110 
+0111 plot(xt02(:,1), Ef2_3, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 3)
+0112 plot(xt02(:,1), Ef2_3+1.96*sqrt(Varf2_3), <span class="string">'--'</span>, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 2)
+0113 plot(xt02(:,1), Ef2_3-1.96*sqrt(Varf2_3), <span class="string">'--'</span>, <span class="string">'color'</span>, col2, <span class="string">'linewidth'</span>, 2)
+0114 xlabel(<span class="string">'age'</span>)
+0115 title(<span class="string">'effect of age for both sexes, loggaussian'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

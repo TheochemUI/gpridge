@@ -1,0 +1,166 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of hmc2_opt</title>
+  <meta name="keywords" content="hmc2_opt">
+  <meta name="description" content="HMC2_OPT  Default options for Hybrid Monte Carlo sampling.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">mc</a> &gt; hmc2_opt.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>hmc2_opt
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>HMC2_OPT  Default options for Hybrid Monte Carlo sampling.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function opt = hmc2_opt(opt) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">HMC2_OPT  Default options for Hybrid Monte Carlo sampling.
+
+  Description
+    OPT = HMC2_OPT
+      return default options
+    OPT = HMC2_OPT(OPT)
+      fill empty options with default values
+
+  The options and defaults are
+    display (0)
+      1 to display the energy values and rejection threshold at
+        each step of the Markov chain
+      2 to display also position vectors at each step
+    checkgrad (0)
+      1 to check the user defined gradient function
+    steps (10)
+      Defines the trajectory length (i.e. the number of leapfrog
+      steps at each iteration)
+    nsamples (1)
+      the number of samples retained from the Markov chain
+    nomit (0)
+      the number of samples omitted from the start of the chain
+    persistence (0)
+      0 for complete replacement of momentum variables
+      1 if momentum persistence is used
+    decay (0.9)
+      defines the decay used when a persistent update of
+      (leap-frog) momentum is used. Bounded to the interval [0, 1.)
+    stepadj (0.1)
+      the step adjustment used in leap-frogs
+    stepsf ([])
+      the step size function
+    window (1)
+      the size of the acceptance window
+
+  See also
+    <a href="hmc2.html" class="code" title="function [samples, energies, diagn] = hmc2(f, x, opt, gradf, varargin)">HMC2</a></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="hmc2.html" class="code" title="function [samples, energies, diagn] = hmc2(f, x, opt, gradf, varargin)">hmc2</a>	HMC2   Hybrid Monte Carlo sampling.</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function opt = hmc2_opt(opt)</a>
+0002 <span class="comment">%HMC2_OPT  Default options for Hybrid Monte Carlo sampling.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    OPT = HMC2_OPT</span>
+0006 <span class="comment">%      return default options</span>
+0007 <span class="comment">%    OPT = HMC2_OPT(OPT)</span>
+0008 <span class="comment">%      fill empty options with default values</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%  The options and defaults are</span>
+0011 <span class="comment">%    display (0)</span>
+0012 <span class="comment">%      1 to display the energy values and rejection threshold at</span>
+0013 <span class="comment">%        each step of the Markov chain</span>
+0014 <span class="comment">%      2 to display also position vectors at each step</span>
+0015 <span class="comment">%    checkgrad (0)</span>
+0016 <span class="comment">%      1 to check the user defined gradient function</span>
+0017 <span class="comment">%    steps (10)</span>
+0018 <span class="comment">%      Defines the trajectory length (i.e. the number of leapfrog</span>
+0019 <span class="comment">%      steps at each iteration)</span>
+0020 <span class="comment">%    nsamples (1)</span>
+0021 <span class="comment">%      the number of samples retained from the Markov chain</span>
+0022 <span class="comment">%    nomit (0)</span>
+0023 <span class="comment">%      the number of samples omitted from the start of the chain</span>
+0024 <span class="comment">%    persistence (0)</span>
+0025 <span class="comment">%      0 for complete replacement of momentum variables</span>
+0026 <span class="comment">%      1 if momentum persistence is used</span>
+0027 <span class="comment">%    decay (0.9)</span>
+0028 <span class="comment">%      defines the decay used when a persistent update of</span>
+0029 <span class="comment">%      (leap-frog) momentum is used. Bounded to the interval [0, 1.)</span>
+0030 <span class="comment">%    stepadj (0.1)</span>
+0031 <span class="comment">%      the step adjustment used in leap-frogs</span>
+0032 <span class="comment">%    stepsf ([])</span>
+0033 <span class="comment">%      the step size function</span>
+0034 <span class="comment">%    window (1)</span>
+0035 <span class="comment">%      the size of the acceptance window</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%  See also</span>
+0038 <span class="comment">%    HMC2</span>
+0039 
+0040 <span class="comment">%    Copyright (c) Aki Vehtari (1998)</span>
+0041 
+0042 <span class="comment">% This software is distributed under the GNU General Public</span>
+0043 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0044 <span class="comment">% License.txt, included with the software, for details.</span>
+0045 
+0046 
+0047 <span class="keyword">if</span> nargin &lt; 1
+0048   opt=[];
+0049 <span class="keyword">end</span>
+0050 
+0051 <span class="keyword">if</span> ~isfield(opt,<span class="string">'display'</span>)
+0052   opt.display=0;
+0053 <span class="keyword">end</span>
+0054 <span class="keyword">if</span> ~isfield(opt,<span class="string">'checkgrad'</span>)
+0055   opt.checkgrad=0;
+0056 <span class="keyword">end</span>
+0057 <span class="keyword">if</span> ~isfield(opt,<span class="string">'steps'</span>) | opt.steps &lt; 1
+0058   opt.steps=10;
+0059 <span class="keyword">end</span>
+0060 <span class="keyword">if</span> ~isfield(opt,<span class="string">'nsamples'</span>) | opt.nsamples &lt; 1
+0061   opt.nsamples=1;
+0062 <span class="keyword">end</span>
+0063 <span class="keyword">if</span> ~isfield(opt,<span class="string">'nomit'</span>) | opt.nomit &lt; 0
+0064   opt.nomit=0;
+0065 <span class="keyword">end</span>
+0066 <span class="keyword">if</span> ~isfield(opt,<span class="string">'persistence'</span>)
+0067   opt.persistence=0;
+0068 <span class="keyword">end</span>
+0069 <span class="keyword">if</span> ~isfield(opt,<span class="string">'decay'</span>) | opt.decay &lt; 0 | opt.decay &gt; 1
+0070   opt.decay=0.9;
+0071 <span class="keyword">end</span>
+0072 <span class="keyword">if</span> ~isfield(opt,<span class="string">'stepadj'</span>)
+0073   opt.stepadj=0.1;
+0074 <span class="keyword">end</span>
+0075 <span class="keyword">if</span> ~isfield(opt,<span class="string">'stepsf'</span>)
+0076   opt.stepsf=[];
+0077 <span class="keyword">end</span>
+0078 <span class="keyword">if</span> ~isfield(opt,<span class="string">'window'</span>) | opt.window &lt; 0
+0079   opt.window=1;
+0080 <span class="keyword">end</span>
+0081 <span class="keyword">if</span> opt.window &gt; opt.steps
+0082   opt.window=opt.steps;
+0083 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,677 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_laplace</title>
+  <meta name="keywords" content="lik_laplace">
+  <meta name="description" content="LIK_Laplace  Create a Laplace likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_laplace.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_laplace
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_Laplace  Create a Laplace likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_laplace(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_Laplace  Create a Laplace likelihood structure
+
+  Description
+    LIK = LIK_LAPLACE('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates a laplace likelihood structure in which the named
+    parameters have the specified values. Any unspecified
+    parameters are set to default values.
+
+    LIK = LIK_Laplace(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a likelihood function structure with the named
+    parameters altered with the specified values.
+
+    Parameters for Laplace likelihood function [default]
+      scale       - scale parameter of the laplace distribution [0.2]
+      scale_prior - prior for scale [prior_logunif]
+
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc. 
+
+    The likelihood is defined as follows:
+                      __ n
+      p(y|f, scale) = || i=1 1/(2*scale)*exp(-abs(y-f)/scale)
+    
+    Note that because the form of the likelihood, second order derivatives
+    with respect to latent values are 0. Because this, EP should be used
+    instead of Laplace approximation.    
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, PRIOR_*, LIK_*</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w s h] = lik_laplace_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_laplace_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp = lik_laplace_lp(lik)</a></li><li><a href="#_sub4" class="code">function lpg = lik_laplace_lpg(lik)</a></li><li><a href="#_sub5" class="code">function ll = lik_laplace_ll(lik, y, f, z)</a></li><li><a href="#_sub6" class="code">function llg = lik_laplace_llg(lik, y, f, param, z)</a></li><li><a href="#_sub7" class="code">function llg2 = lik_laplace_llg2(lik, y, f, param, z)</a></li><li><a href="#_sub8" class="code">function llg3 = lik_laplace_llg3(lik, y, f, param, z)</a></li><li><a href="#_sub9" class="code">function [logM_0, m_1, sigm2hati1] = lik_laplace_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)</a></li><li><a href="#_sub10" class="code">function [g_i] = lik_laplace_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub11" class="code">function g = deriv(f)</a></li><li><a href="#_sub12" class="code">function [lpy, Ey, Vary] = lik_laplace_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub13" class="code">function [df,minf,maxf] = init_laplace_norm(yy,myy_i,sigm2_i,scale)</a></li><li><a href="#_sub14" class="code">function integrand = laplace_norm(f)</a></li><li><a href="#_sub15" class="code">function log_int = log_laplace_norm(f)</a></li><li><a href="#_sub16" class="code">function g = log_laplace_norm_g(f)</a></li><li><a href="#_sub17" class="code">function mu = lik_laplace_invlink(lik, f, z)</a></li><li><a href="#_sub18" class="code">function reclik = lik_laplace_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_laplace(varargin)</a>
+0002 <span class="comment">%LIK_Laplace  Create a Laplace likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_LAPLACE('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates a laplace likelihood structure in which the named</span>
+0007 <span class="comment">%    parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    LIK = LIK_Laplace(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a likelihood function structure with the named</span>
+0012 <span class="comment">%    parameters altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for Laplace likelihood function [default]</span>
+0015 <span class="comment">%      scale       - scale parameter of the laplace distribution [0.2]</span>
+0016 <span class="comment">%      scale_prior - prior for scale [prior_logunif]</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0019 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0020 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    The likelihood is defined as follows:</span>
+0023 <span class="comment">%                      __ n</span>
+0024 <span class="comment">%      p(y|f, scale) = || i=1 1/(2*scale)*exp(-abs(y-f)/scale)</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%    Note that because the form of the likelihood, second order derivatives</span>
+0027 <span class="comment">%    with respect to latent values are 0. Because this, EP should be used</span>
+0028 <span class="comment">%    instead of Laplace approximation.</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%  See also</span>
+0031 <span class="comment">%    GP_SET, PRIOR_*, LIK_*</span>
+0032 
+0033 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0034 
+0035 <span class="comment">% This software is distributed under the GNU General Public</span>
+0036 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0037 <span class="comment">% License.txt, included with the software, for details.</span>
+0038 
+0039   ip=inputParser;
+0040   ip.FunctionName = <span class="string">'LIK_LAPLACE'</span>;
+0041   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0042   ip.addParamValue(<span class="string">'scale'</span>,0.2, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0043   ip.addParamValue(<span class="string">'scale_prior'</span>,prior_logunif(), @(x) isstruct(x) || isempty(x));
+0044   ip.parse(varargin{:});
+0045   lik=ip.Results.lik;
+0046 
+0047   <span class="keyword">if</span> isempty(lik)
+0048     init=true;
+0049     lik.type = <span class="string">'Laplace'</span>;
+0050   <span class="keyword">else</span>
+0051     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Laplace'</span>)
+0052       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0053     <span class="keyword">end</span>
+0054     init=false;
+0055   <span class="keyword">end</span>
+0056   
+0057   <span class="comment">% Initialize parameters</span>
+0058   <span class="keyword">if</span> init || ~ismember(<span class="string">'scale'</span>,ip.UsingDefaults)
+0059     lik.scale = ip.Results.scale;
+0060   <span class="keyword">end</span>
+0061   <span class="comment">% Initialize prior structure</span>
+0062   <span class="keyword">if</span> init
+0063     lik.p=[];
+0064   <span class="keyword">end</span>
+0065   <span class="keyword">if</span> init || ~ismember(<span class="string">'scale_prior'</span>,ip.UsingDefaults)
+0066     lik.p.scale=ip.Results.scale_prior;
+0067   <span class="keyword">end</span>
+0068   <span class="keyword">if</span> init
+0069     <span class="comment">% Set the function handles to the subfunctions</span>
+0070     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w s h] = lik_laplace_pak(lik)">lik_laplace_pak</a>;
+0071     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_laplace_unpak(lik, w)">lik_laplace_unpak</a>;
+0072     lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_laplace_lp(lik)">lik_laplace_lp</a>;
+0073     lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_laplace_lpg(lik)">lik_laplace_lpg</a>;
+0074     lik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_laplace_ll(lik, y, f, z)">lik_laplace_ll</a>;
+0075     lik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_laplace_llg(lik, y, f, param, z)">lik_laplace_llg</a>;    
+0076     lik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_laplace_llg2(lik, y, f, param, z)">lik_laplace_llg2</a>;
+0077     lik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_laplace_llg3(lik, y, f, param, z)">lik_laplace_llg3</a>;
+0078     lik.fh.tiltedMoments = @<a href="#_sub9" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_laplace_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)">lik_laplace_tiltedMoments</a>;
+0079     lik.fh.siteDeriv = @<a href="#_sub10" class="code" title="subfunction [g_i] = lik_laplace_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_laplace_siteDeriv</a>;
+0080     lik.fh.predy = @<a href="#_sub12" class="code" title="subfunction [lpy, Ey, Vary] = lik_laplace_predy(lik, Ef, Varf, yt, zt)">lik_laplace_predy</a>;
+0081     lik.fh.invlink = @<a href="#_sub17" class="code" title="subfunction mu = lik_laplace_invlink(lik, f, z)">lik_laplace_invlink</a>;
+0082     lik.fh.recappend = @<a href="#_sub18" class="code" title="subfunction reclik = lik_laplace_recappend(reclik, ri, lik)">lik_laplace_recappend</a>;
+0083   <span class="keyword">end</span>
+0084 
+0085 <span class="keyword">end</span>
+0086 
+0087 <a name="_sub1" href="#_subfunctions" class="code">function [w s h] = lik_laplace_pak(lik)</a>
+0088 <span class="comment">%LIK_LAPLACE_PAK  Combine likelihood parameters into one vector.</span>
+0089 <span class="comment">%</span>
+0090 <span class="comment">%  Description</span>
+0091 <span class="comment">%    W = LIK_LAPLACE_PAK(LIK) takes a likelihood structure LIK</span>
+0092 <span class="comment">%    and combines the parameters into a single row vector W.</span>
+0093 <span class="comment">%    This is a mandatory subfunction used for example in</span>
+0094 <span class="comment">%    energy and gradient computations.</span>
+0095 <span class="comment">%</span>
+0096 <span class="comment">%       w = [ log(lik.scale)</span>
+0097 <span class="comment">%             (hyperparameters of lik.magnSigma2)]'</span>
+0098 <span class="comment">%</span>
+0099 <span class="comment">%  See also</span>
+0100 <span class="comment">%    LIK_LAPLACE_UNPAK</span>
+0101 
+0102   w = []; s = {}; h=[];
+0103   <span class="keyword">if</span> ~isempty(lik.p.scale)
+0104     w = [w log(lik.scale)];
+0105     s = [s; <span class="string">'log(laplace.scale)'</span>];
+0106     h = [h 0];
+0107     <span class="comment">% Hyperparameters of scale</span>
+0108     [wh, sh, hh] = lik.p.scale.fh.pak(lik.p.scale);    
+0109     w = [w wh];
+0110     s = [s; sh];
+0111     h = [h hh];
+0112   <span class="keyword">end</span>    
+0113 
+0114 <span class="keyword">end</span>
+0115 
+0116 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_laplace_unpak(lik, w)</a>
+0117 <span class="comment">%LIK_LAPLACE_UNPAK  Extract likelihood parameters from the vector.</span>
+0118 <span class="comment">%</span>
+0119 <span class="comment">%  Description</span>
+0120 <span class="comment">%    W = LIK_LAPLACE_UNPAK(W, LIK) takes a likelihood structure</span>
+0121 <span class="comment">%    LIK and extracts the parameters from the vector W to the LIK</span>
+0122 <span class="comment">%    structure. This is a mandatory subfunction used for example</span>
+0123 <span class="comment">%    in energy and gradient computations.</span>
+0124 <span class="comment">%</span>
+0125 <span class="comment">%    Assignment is inverse of</span>
+0126 <span class="comment">%       w = [ log(lik.scale)</span>
+0127 <span class="comment">%             (hyperparameters of lik.magnSigma2)]'</span>
+0128 <span class="comment">%</span>
+0129 <span class="comment">%  See also</span>
+0130 <span class="comment">%    LIK_LAPLACE_PAK</span>
+0131   
+0132   <span class="keyword">if</span> ~isempty(lik.p.scale)
+0133     lik.scale = exp(w(1));
+0134     w = w(2:end);
+0135     
+0136     <span class="comment">% Hyperparameters of scale</span>
+0137     [p, w] = lik.p.scale.fh.unpak(lik.p.scale, w);
+0138     lik.p.scale = p;
+0139   <span class="keyword">end</span>
+0140 <span class="keyword">end</span>
+0141 
+0142 <a name="_sub3" href="#_subfunctions" class="code">function lp = lik_laplace_lp(lik)</a>
+0143 <span class="comment">%LIK_LAPLACE_LP  Evaluate the log prior of likelihood parameters</span>
+0144 <span class="comment">%</span>
+0145 <span class="comment">%  Description</span>
+0146 <span class="comment">%    LP = LIK_LAPLACE_LP(LIK) takes a likelihood structure LIK and</span>
+0147 <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0148 <span class="comment">%    subfunction is needed when there are likelihood parameters.</span>
+0149 <span class="comment">%</span>
+0150 <span class="comment">%  See also</span>
+0151 <span class="comment">%    LIK_LAPLACE_PAK, LIK_LAPLACE_UNPAK, LIK_LAPLACE_G, GP_E</span>
+0152 
+0153   lp = 0;
+0154 
+0155   <span class="keyword">if</span> ~isempty(lik.p.scale)
+0156     likp=lik.p;
+0157     lp = likp.scale.fh.lp(lik.scale, likp.scale) + log(lik.scale);
+0158   <span class="keyword">end</span>
+0159 <span class="keyword">end</span>
+0160 
+0161 <a name="_sub4" href="#_subfunctions" class="code">function lpg = lik_laplace_lpg(lik)</a>
+0162 <span class="comment">%LIK_LAPLACE_LPG  Evaluate gradient of the log prior with respect</span>
+0163 <span class="comment">%                  to the parameters.</span>
+0164 <span class="comment">%</span>
+0165 <span class="comment">%  Description</span>
+0166 <span class="comment">%    LPG = LIK_LAPLACE_LPG(LIK) takes a Laplace likelihood</span>
+0167 <span class="comment">%    function structure LIK and returns LPG = d log (p(th))/dth,</span>
+0168 <span class="comment">%    where th is the vector of parameters. This subfunction is</span>
+0169 <span class="comment">%    needed when there are likelihood parameters.</span>
+0170 <span class="comment">%</span>
+0171 <span class="comment">%  See also</span>
+0172 <span class="comment">%    LIK_LAPLACE_PAK, LIK_LAPLACE_UNPAK, LIK_LAPLACE_E, GP_G</span>
+0173 
+0174   lpg = [];
+0175 
+0176   <span class="keyword">if</span> ~isempty(lik.p.scale)
+0177     likp=lik.p;
+0178     
+0179     lpgs = likp.scale.fh.lpg(lik.scale, likp.scale);
+0180     lpg = lpgs(1).*lik.scale + 1;
+0181     <span class="keyword">if</span> length(lpgs) &gt; 1
+0182       lpg = [lpg lpgs(2:end)];
+0183     <span class="keyword">end</span>            
+0184   <span class="keyword">end</span>
+0185 <span class="keyword">end</span>
+0186 
+0187 <a name="_sub5" href="#_subfunctions" class="code">function ll = lik_laplace_ll(lik, y, f, z)</a>
+0188 <span class="comment">%LIK_LAPLACE_LL  Log likelihood</span>
+0189 <span class="comment">%</span>
+0190 <span class="comment">%  Description</span>
+0191 <span class="comment">%    LL = LIK_LAPLACE_LL(LIK, Y, F, Z) takes a likelihood</span>
+0192 <span class="comment">%    structure LIK, observations Y and latent values F.</span>
+0193 <span class="comment">%    Returns the log likelihood, log p(y|f,z). This subfunction</span>
+0194 <span class="comment">%    is needed when using Laplace approximation or MCMC for</span>
+0195 <span class="comment">%    inference with non-Gaussian likelihoods. This subfunction</span>
+0196 <span class="comment">%    is also used in information criteria (DIC, WAIC) computations.</span>
+0197 <span class="comment">%</span>
+0198 <span class="comment">%  See also</span>
+0199 <span class="comment">%    LIK_LAPLACE_LLG, LIK_LAPLACE_LLG3, LIK_LAPLACE_LLG2, GPLA_E</span>
+0200   
+0201   scale=lik.scale;
+0202   ll = sum(-log(2*scale) - abs(y-f)./scale);
+0203 
+0204 <span class="keyword">end</span>
+0205 
+0206 <a name="_sub6" href="#_subfunctions" class="code">function llg = lik_laplace_llg(lik, y, f, param, z)</a>
+0207 <span class="comment">%LIK_LAPLACE_LLG  Gradient of the log likelihood</span>
+0208 <span class="comment">%</span>
+0209 <span class="comment">%  Description</span>
+0210 <span class="comment">%    LLG = LIK_LAPLACE_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0211 <span class="comment">%    structure LIK, observations Y and latent values F. Returns</span>
+0212 <span class="comment">%    the gradient of the log likelihood with respect to PARAM.</span>
+0213 <span class="comment">%    At the moment PARAM can be 'param' or 'latent'. This subfunction</span>
+0214 <span class="comment">%    is needed when using Laplace approximation or MCMC for inference</span>
+0215 <span class="comment">%    with non-Gaussian likelihoods.</span>
+0216 <span class="comment">%</span>
+0217 <span class="comment">%  See also</span>
+0218 <span class="comment">%    LIK_LAPLACE_LL, LIK_LAPLACE_LLG2, LIK_LAPLACE_LLG3, GPLA_E</span>
+0219 
+0220   error(<span class="string">'Laplace likelihood is not differentiable. Use EP or gradient free MCMC.'</span>)
+0221 <span class="keyword">end</span>
+0222 
+0223 <a name="_sub7" href="#_subfunctions" class="code">function llg2 = lik_laplace_llg2(lik, y, f, param, z)</a>
+0224 <span class="comment">%LIK_LAPLACE_LLG2  Second gradients of the log likelihood</span>
+0225 <span class="comment">%</span>
+0226 <span class="comment">%  Description</span>
+0227 <span class="comment">%    LLG2 = LIK_LAPLACE_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0228 <span class="comment">%    structure LIK, observations Y and latent values F. Returns</span>
+0229 <span class="comment">%    the Hessian of the log likelihood with respect to PARAM.</span>
+0230 <span class="comment">%    At the moment PARAM can be 'param' or 'latent'. LLG2 is</span>
+0231 <span class="comment">%    a vector with diagonal elements of the Hessian matrix</span>
+0232 <span class="comment">%    (off diagonals are zero). This subfunction is needed</span>
+0233 <span class="comment">%    when using Laplace approximation or EP for inference</span>
+0234 <span class="comment">%    with non-Gaussian likelihoods.</span>
+0235 <span class="comment">%</span>
+0236 <span class="comment">%  See also</span>
+0237 <span class="comment">%    LIK_LAPLACE_LL, LIK_LAPLACE_LLG, LIK_LAPLACE_LLG3, GPLA_E</span>
+0238 
+0239   
+0240   error(<span class="string">'Laplace likelihood is not differentiable. Use EP or gradient free MCMC.'</span>)
+0241 <span class="keyword">end</span>    
+0242 
+0243 <a name="_sub8" href="#_subfunctions" class="code">function llg3 = lik_laplace_llg3(lik, y, f, param, z)</a>
+0244 <span class="comment">%LIK_LAPLACE_LLG3  Third gradients of the log likelihood</span>
+0245 <span class="comment">%</span>
+0246 <span class="comment">%  Description</span>
+0247 <span class="comment">%    LLG3 = LIK_LAPLACE_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0248 <span class="comment">%    structure LIK, observations Y and latent values F and</span>
+0249 <span class="comment">%    returns the third gradients of the log likelihood with</span>
+0250 <span class="comment">%    respect to PARAM. At the moment PARAM can be 'param' or</span>
+0251 <span class="comment">%    'latent'. LLG3 is a vector with third gradients. This</span>
+0252 <span class="comment">%    subfunction is needed when using Laplace approximation for</span>
+0253 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0254 <span class="comment">%</span>
+0255 <span class="comment">%  See also</span>
+0256 <span class="comment">%    LIK_LAPLACE_LL, LIK_LAPLACE_LLG, LIK_LAPLACE_LLG2, GPLA_E, GPLA_G</span>
+0257 
+0258   error(<span class="string">'Laplace likelihood is not differentiable. Use EP or gradient free MCMC.'</span>)
+0259 <span class="keyword">end</span>
+0260 
+0261 <a name="_sub9" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_laplace_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)</a>
+0262 <span class="comment">%LIK_LAPLACE_TILTEDMOMENTS  Returns the marginal moments for EP algorithm</span>
+0263 <span class="comment">%</span>
+0264 <span class="comment">%  Description</span>
+0265 <span class="comment">%    [M_0, M_1, M2] = LIK_LAPLACE_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0266 <span class="comment">%    MYY, Z) takes a likelihood structure LIK, observations</span>
+0267 <span class="comment">%    Y, index I and cavity variance S2 and mean MYY. Returns</span>
+0268 <span class="comment">%    the zeroth moment M_0, mean M_1 and variance M_2 of the</span>
+0269 <span class="comment">%    posterior marginal (see Rasmussen and Williams (2006):</span>
+0270 <span class="comment">%    Gaussian processes for Machine Learning, page 55). This</span>
+0271 <span class="comment">%    subfunction is needed when using EP for inference with</span>
+0272 <span class="comment">%    non-Gaussian likelihoods.</span>
+0273 <span class="comment">%</span>
+0274 <span class="comment">%  See also</span>
+0275 <span class="comment">%    GPEP_E</span>
+0276   
+0277   yy = y(i1);
+0278   scale = lik.scale;
+0279   logM_0=zeros(size(yy));
+0280   m_1=zeros(size(yy));
+0281   sigm2hati1=zeros(size(yy));
+0282   
+0283   <span class="keyword">for</span> i=1:length(i1)
+0284     <span class="keyword">if</span> isscalar(sigma2_i)
+0285       sigma2ii = sigma2_i;
+0286     <span class="keyword">else</span>
+0287       sigma2ii = sigma2_i(i);
+0288     <span class="keyword">end</span>
+0289     
+0290     <span class="comment">% get a function handle of an unnormalized tilted distribution</span>
+0291     <span class="comment">% (likelihood * cavity = Quantile-GP * Gaussian)</span>
+0292     <span class="comment">% and useful integration limits</span>
+0293     [tf,minf,maxf]=<a href="#_sub13" class="code" title="subfunction [df,minf,maxf] = init_laplace_norm(yy,myy_i,sigm2_i,scale)">init_laplace_norm</a>(yy(i),myy_i(i),sigma2ii,scale);
+0294     
+0295     <span class="comment">% Integrate with quadrature</span>
+0296     RTOL = 1.e-6;
+0297     ATOL = 1.e-10;
+0298     [m_0, m_1(i), m_2] = quad_moments(tf, minf, maxf, RTOL, ATOL);
+0299     <span class="keyword">if</span> isnan(m_0)
+0300       logM_0=NaN;
+0301       <span class="keyword">return</span>
+0302     <span class="keyword">end</span>
+0303     sigm2hati1(i) = m_2 - m_1(i).^2;
+0304     
+0305     <span class="comment">% If the second central moment is less than cavity variance</span>
+0306     <span class="comment">% integrate more precisely. Theoretically for log-concave</span>
+0307     <span class="comment">% likelihood should be sigm2hati1 &lt; sigm2_i.</span>
+0308     <span class="keyword">if</span> sigm2hati1(i) &gt;= sigma2ii
+0309       ATOL = ATOL.^2;
+0310       RTOL = RTOL.^2;
+0311       [m_0, m_1(i), m_2] = quad_moments(tf, minf, maxf, RTOL, ATOL);
+0312       sigm2hati1(i) = m_2 - m_1(i).^2;
+0313       <span class="keyword">if</span> sigm2hati1(i) &gt;= sigma2ii
+0314         warning(<span class="string">'lik_laplace_tilted_moments: sigm2hati1 &gt;= sigm2_i'</span>);
+0315       <span class="keyword">end</span>
+0316     <span class="keyword">end</span>
+0317     logM_0(i) = log(m_0);
+0318   <span class="keyword">end</span>
+0319 <span class="keyword">end</span>
+0320 
+0321 <a name="_sub10" href="#_subfunctions" class="code">function [g_i] = lik_laplace_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a>
+0322 <span class="comment">%LIK_LAPLACE_SITEDERIV  Evaluate the expectation of the gradient</span>
+0323 <span class="comment">%                      of the log likelihood term with respect</span>
+0324 <span class="comment">%                      to the likelihood parameters for EP</span>
+0325 <span class="comment">%</span>
+0326 <span class="comment">%  Description [M_0, M_1, M2] =</span>
+0327 <span class="comment">%    LIK_LAPLACE_SITEDERIV(LIK, Y, I, S2, MYY, Z) takes a</span>
+0328 <span class="comment">%    likelihood structure LIK, observations Y, index I</span>
+0329 <span class="comment">%    and cavity variance S2 and mean MYY. Returns E_f</span>
+0330 <span class="comment">%    [d log p(y_i|f_i) /d a], where a is the likelihood</span>
+0331 <span class="comment">%    parameter and the expectation is over the marginal posterior.</span>
+0332 <span class="comment">%    This term is needed when evaluating the gradients of</span>
+0333 <span class="comment">%    the marginal likelihood estimate Z_EP with respect to</span>
+0334 <span class="comment">%    the likelihood parameters (see Seeger (2008):</span>
+0335 <span class="comment">%    Expectation propagation for exponential families).This</span>
+0336 <span class="comment">%    subfunction is needed when using EP for inference with</span>
+0337 <span class="comment">%    non-Gaussian likelihoods and there are likelihood parameters.</span>
+0338 <span class="comment">%</span>
+0339 <span class="comment">%  See also</span>
+0340 <span class="comment">%    GPEP_G</span>
+0341 
+0342 
+0343   yy = y(i1);
+0344   scale=lik.scale;
+0345   
+0346   <span class="comment">% get a function handle of an unnormalized tilted distribution</span>
+0347   <span class="comment">% (likelihood * cavity = Quantile-GP * Gaussian)</span>
+0348   <span class="comment">% and useful integration limits</span>
+0349   [tf,minf,maxf]=<a href="#_sub13" class="code" title="subfunction [df,minf,maxf] = init_laplace_norm(yy,myy_i,sigm2_i,scale)">init_laplace_norm</a>(yy,myy_i,sigm2_i,scale);
+0350   <span class="comment">% additionally get function handle for the derivative</span>
+0351   td = @<a href="#_sub11" class="code" title="subfunction g = deriv(f)">deriv</a>;
+0352   
+0353   <span class="comment">% Integrate with quadgk</span>
+0354   [m_0, fhncnt] = quadgk(tf, minf, maxf);
+0355   [g_i, fhncnt] = quadgk(@(f) td(f).*tf(f)./m_0, minf, maxf);
+0356   g_i = g_i.*scale;
+0357 
+0358   <a name="_sub11" href="#_subfunctions" class="code">function g = deriv(f)</a>
+0359 
+0360     g = -1/scale + abs(yy-f)./scale^2;
+0361     
+0362   <span class="keyword">end</span>
+0363 <span class="keyword">end</span>
+0364 
+0365 <a name="_sub12" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_laplace_predy(lik, Ef, Varf, yt, zt)</a>
+0366 <span class="comment">%LIK_LAPLACE_PREDY  Returns the predictive mean, variance and density of y</span>
+0367 <span class="comment">%</span>
+0368 <span class="comment">%  Description</span>
+0369 <span class="comment">%    LPY = LIK_LAPLACE_PREDY(LIK, EF, VARF YT, ZT)</span>
+0370 <span class="comment">%    Returns logarithm of the predictive density PY of YT, that is</span>
+0371 <span class="comment">%        p(yt | zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0372 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0373 <span class="comment">%    distributions for future observations.</span>
+0374 <span class="comment">%</span>
+0375 <span class="comment">%    [LPY, EY, VARY] = LIK_LAPLACE_PREDY(LIK, EF, VARF) takes a</span>
+0376 <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0377 <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0378 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0379 <span class="comment">%    observations related to the latent variables. This</span>
+0380 <span class="comment">%    subfunction is needed when computing posterior predictive</span>
+0381 <span class="comment">%    distributions for future observations.</span>
+0382 <span class="comment">%</span>
+0383 
+0384 <span class="comment">%</span>
+0385 <span class="comment">%  See also</span>
+0386 <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED</span>
+0387 
+0388 
+0389   scale=lik.scale;
+0390   
+0391   Ey=Ef;
+0392   Vary=2*scale^2 + Varf;
+0393   
+0394   <span class="comment">% Evaluate the posterior predictive densities of the given observations</span>
+0395   lpy = zeros(length(yt),1);
+0396   <span class="keyword">if</span> (size(Ef,2) &gt; 1) &amp;&amp; (size(Ef,2) &gt; 1) &amp;&amp; size(yt,2) == 1
+0397     <span class="comment">% Approximate integral with sum of grid points when using corrected</span>
+0398     <span class="comment">% marginal posterior</span>
+0399     <span class="keyword">for</span> i1=1:length(yt)
+0400       py = arrayfun(@(f) exp(lik.fh.ll(lik, yt(i1), f, [])), Ef(i1,:));
+0401       pf = Varf(i1,:)./sum(Varf(i1,:));
+0402       lpy(i1) = log(sum(py.*pf));
+0403     <span class="keyword">end</span>
+0404   <span class="keyword">else</span>
+0405     <span class="keyword">for</span> i1=1:length(yt)
+0406       <span class="comment">% get a function handle of the likelihood times posterior</span>
+0407       <span class="comment">% (likelihood * posterior = Quantile-GP * Gaussian)</span>
+0408       <span class="comment">% and useful integration limits</span>
+0409       [pdf,minf,maxf]=<a href="#_sub13" class="code" title="subfunction [df,minf,maxf] = init_laplace_norm(yy,myy_i,sigm2_i,scale)">init_laplace_norm</a>(<span class="keyword">...</span>
+0410         yt(i1),Ef(i1),Varf(i1),scale);
+0411       <span class="comment">% integrate over the f to get posterior predictive distribution</span>
+0412       lpy(i1) = log(quadgk(pdf, minf, maxf));
+0413     <span class="keyword">end</span>
+0414   <span class="keyword">end</span>
+0415 <span class="keyword">end</span>
+0416 
+0417 
+0418 <a name="_sub13" href="#_subfunctions" class="code">function [df,minf,maxf] = init_laplace_norm(yy,myy_i,sigm2_i,scale)</a>
+0419 <span class="comment">%INIT_LAPLACE_NORM</span>
+0420 <span class="comment">%</span>
+0421 <span class="comment">%  Description</span>
+0422 <span class="comment">%    Return function handle to a function evaluating</span>
+0423 <span class="comment">%    Laplace * Gaussian which is used for evaluating</span>
+0424 <span class="comment">%    (likelihood * cavity) or (likelihood * posterior) Return</span>
+0425 <span class="comment">%    also useful limits for integration. This is private function</span>
+0426 <span class="comment">%    for lik_laplace. This subfunction is needed by subfunctions</span>
+0427 <span class="comment">%    tiltedMoments, siteDeriv and predy.</span>
+0428 <span class="comment">%</span>
+0429 <span class="comment">%  See also</span>
+0430 <span class="comment">%    LIK_LAPLACE_TILTEDMOMENTS, LIK_LAPLACE_SITEDERIV,</span>
+0431 <span class="comment">%    LIK_LAPLACE_PREDY</span>
+0432   
+0433   sigma=scale;
+0434 <span class="comment">% avoid repetitive evaluation of constant part</span>
+0435   ldconst = log(1/(2*sigma)) <span class="keyword">...</span>
+0436             - log(sigm2_i)/2 - log(2*pi)/2;
+0437   <span class="comment">% Create function handle for the function to be integrated</span>
+0438   df = @<a href="#_sub14" class="code" title="subfunction integrand = laplace_norm(f)">laplace_norm</a>;
+0439   <span class="comment">% use log to avoid underflow, and derivates for faster search</span>
+0440   ld = @<a href="#_sub15" class="code" title="subfunction log_int = log_laplace_norm(f)">log_laplace_norm</a>;
+0441   ldg = @<a href="#_sub16" class="code" title="subfunction g = log_laplace_norm_g(f)">log_laplace_norm_g</a>;
+0442 <span class="comment">%   ldg2 = @log_laplace_norm_g2;</span>
+0443 
+0444   <span class="comment">% Set the limits for integration</span>
+0445   <span class="comment">% Quantile-GP likelihood is log-concave so the laplace_norm</span>
+0446   <span class="comment">% function is unimodal, which makes things easier</span>
+0447   <span class="keyword">if</span> yy==0
+0448     <span class="comment">% with yy==0, the mode of the likelihood is not defined</span>
+0449     <span class="comment">% use the mode of the Gaussian (cavity or posterior) as a first guess</span>
+0450     modef = myy_i;
+0451   <span class="keyword">else</span>
+0452     <span class="comment">% use precision weighted mean of the Gaussian approximation</span>
+0453     <span class="comment">% of the Quantile-GP likelihood and Gaussian</span>
+0454     modef = (myy_i/sigm2_i + yy/scale)/(1/sigm2_i + 1/scale);
+0455   <span class="keyword">end</span>
+0456   <span class="comment">% find the mode of the integrand using Newton iterations</span>
+0457   <span class="comment">% few iterations is enough, since the first guess in the right direction</span>
+0458   niter=8;       <span class="comment">% number of Newton iterations</span>
+0459   
+0460   minf=modef-6*sigm2_i;
+0461   <span class="keyword">while</span> ldg(minf) &lt; 0
+0462     minf=minf-2*sigm2_i;
+0463   <span class="keyword">end</span>
+0464   maxf=modef+6*sigm2_i;
+0465   <span class="keyword">while</span> ldg(maxf) &gt; 0
+0466     maxf=maxf+2*sigm2_i;
+0467   <span class="keyword">end</span>
+0468   <span class="keyword">for</span> ni=1:niter
+0469 <span class="comment">%     h=ldg2(modef);</span>
+0470     modef=0.5*(minf+maxf);
+0471     <span class="keyword">if</span> ldg(modef) &lt; 0
+0472       maxf=modef;
+0473     <span class="keyword">else</span>
+0474       minf=modef;
+0475     <span class="keyword">end</span>
+0476   <span class="keyword">end</span>
+0477   <span class="comment">% integrand limits based on Gaussian approximation at mode</span>
+0478   minf=modef-6*sqrt(sigm2_i);
+0479   maxf=modef+6*sqrt(sigm2_i);
+0480   modeld=ld(modef);
+0481   iter=0;
+0482   <span class="comment">% check that density at end points is low enough</span>
+0483   lddiff=20; <span class="comment">% min difference in log-density between mode and end-points</span>
+0484   minld=ld(minf);
+0485   step=1;
+0486   <span class="keyword">while</span> minld&gt;(modeld-lddiff)
+0487     minf=minf-step*sqrt(sigm2_i);
+0488     minld=ld(minf);
+0489     iter=iter+1;
+0490     step=step*2;
+0491     <span class="keyword">if</span> iter&gt;100
+0492       error([<span class="string">'lik_laplace -&gt; init_laplace_norm: '</span> <span class="keyword">...</span>
+0493              <span class="string">'integration interval minimun not found '</span> <span class="keyword">...</span>
+0494              <span class="string">'even after looking hard!'</span>])
+0495     <span class="keyword">end</span>
+0496   <span class="keyword">end</span>
+0497   maxld=ld(maxf);
+0498   iter=0;
+0499   step=1;
+0500   <span class="keyword">while</span> maxld&gt;(modeld-lddiff)
+0501     maxf=maxf+step*sqrt(sigm2_i);
+0502     maxld=ld(maxf);
+0503     iter=iter+1;
+0504     step=step*2;
+0505     <span class="keyword">if</span> iter&gt;100
+0506       error([<span class="string">'lik_laplace -&gt; init_laplace_norm: '</span> <span class="keyword">...</span>
+0507              <span class="string">'integration interval maximun not found '</span> <span class="keyword">...</span>
+0508              <span class="string">'even after looking hard!'</span>])
+0509     <span class="keyword">end</span>
+0510   <span class="keyword">end</span>
+0511   
+0512   <a name="_sub14" href="#_subfunctions" class="code">function integrand = laplace_norm(f)</a>
+0513   <span class="comment">% Laplace * Gaussian</span>
+0514     integrand = exp(ldconst <span class="keyword">...</span>
+0515                     -abs(yy-f)./scale <span class="keyword">...</span>
+0516                     -0.5*(f-myy_i).^2./sigm2_i);
+0517   <span class="keyword">end</span>
+0518   
+0519   <a name="_sub15" href="#_subfunctions" class="code">function log_int = log_laplace_norm(f)</a>
+0520   <span class="comment">% log(Laplace * Gaussian)</span>
+0521   <span class="comment">% log_laplace_norm is used to avoid underflow when searching</span>
+0522   <span class="comment">% integration interval</span>
+0523     log_int = ldconst<span class="keyword">...</span>
+0524               -abs(yy-f)./scale <span class="keyword">...</span>
+0525               -0.5*(f-myy_i).^2./sigm2_i;
+0526   <span class="keyword">end</span>
+0527   
+0528   <a name="_sub16" href="#_subfunctions" class="code">function g = log_laplace_norm_g(f)</a>
+0529   <span class="comment">% d/df log(Laplace * Gaussian)</span>
+0530   <span class="comment">% derivative of log_laplace_norm</span>
+0531     g = -1/scale <span class="keyword">...</span>
+0532         + (myy_i - f)./sigm2_i;
+0533   <span class="keyword">end</span>
+0534   
+0535   
+0536 <span class="keyword">end</span>
+0537 
+0538 <a name="_sub17" href="#_subfunctions" class="code">function mu = lik_laplace_invlink(lik, f, z)</a>
+0539 <span class="comment">%LIK_LAPLACE_INVLINK  Returns values of inverse link function</span>
+0540 <span class="comment">%</span>
+0541 <span class="comment">%  Description</span>
+0542 <span class="comment">%    MU = LIK_LAPLACE_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0543 <span class="comment">%    latent values F and returns the values MU of inverse link function.</span>
+0544 <span class="comment">%    This subfunction is needed when using function gp_predprctmu.</span>
+0545 <span class="comment">%</span>
+0546 <span class="comment">%     See also</span>
+0547 <span class="comment">%     LIK_LAPLACE_LL, LIK_LAPLACE_PREDY</span>
+0548   
+0549   mu = f;
+0550 <span class="keyword">end</span>
+0551 
+0552 <a name="_sub18" href="#_subfunctions" class="code">function reclik = lik_laplace_recappend(reclik, ri, lik)</a>
+0553 <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0554 <span class="comment">%</span>
+0555 <span class="comment">%  Description</span>
+0556 <span class="comment">%    RECLIK = LIK_LAPLACE_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0557 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0558 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0559 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0560 <span class="comment">%    samples and the current samples from LIK.  This subfunction</span>
+0561 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0562 <span class="comment">%</span>
+0563 <span class="comment">%  See also</span>
+0564 <span class="comment">%    GP_MC</span>
+0565 
+0566   <span class="keyword">if</span> nargin == 2
+0567     <span class="comment">% Initialize the record</span>
+0568     reclik.type = <span class="string">'Laplace'</span>;
+0569 
+0570     <span class="comment">% Initialize parameter</span>
+0571     reclik.scale = [];   
+0572 
+0573     <span class="comment">% Set the function handles</span>
+0574     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w s h] = lik_laplace_pak(lik)">lik_laplace_pak</a>;
+0575     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_laplace_unpak(lik, w)">lik_laplace_unpak</a>;
+0576     reclik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_laplace_lp(lik)">lik_laplace_lp</a>;
+0577     reclik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_laplace_lpg(lik)">lik_laplace_lpg</a>;
+0578     reclik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_laplace_ll(lik, y, f, z)">lik_laplace_ll</a>;
+0579     reclik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_laplace_llg(lik, y, f, param, z)">lik_laplace_llg</a>;    
+0580     reclik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_laplace_llg2(lik, y, f, param, z)">lik_laplace_llg2</a>;
+0581     reclik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_laplace_llg3(lik, y, f, param, z)">lik_laplace_llg3</a>;
+0582     reclik.fh.tiltedMoments = @<a href="#_sub9" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_laplace_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)">lik_laplace_tiltedMoments</a>;
+0583     reclik.fh.predy = @<a href="#_sub12" class="code" title="subfunction [lpy, Ey, Vary] = lik_laplace_predy(lik, Ef, Varf, yt, zt)">lik_laplace_predy</a>;
+0584     reclik.fh.invlink = @<a href="#_sub17" class="code" title="subfunction mu = lik_laplace_invlink(lik, f, z)">lik_laplace_invlink</a>;
+0585     reclik.fh.recappend = @<a href="#_sub18" class="code" title="subfunction reclik = lik_laplace_recappend(reclik, ri, lik)">lik_laplace_recappend</a>;
+0586     reclik.p=[];
+0587     reclik.p.scale=[];
+0588     <span class="keyword">if</span> ~isempty(ri.p.scale)
+0589       reclik.p.scale = ri.p.scale;
+0590     <span class="keyword">end</span>
+0591   <span class="keyword">else</span>
+0592         
+0593     <span class="comment">% Append to the record</span>
+0594     reclik.scale(ri,:)=lik.scale;    
+0595     <span class="keyword">if</span> ~isempty(lik.p.scale)
+0596       reclik.p.scale = lik.p.scale.fh.recappend(reclik.p.scale, ri, lik.p.scale);
+0597     <span class="keyword">end</span>
+0598   <span class="keyword">end</span>
+0599 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

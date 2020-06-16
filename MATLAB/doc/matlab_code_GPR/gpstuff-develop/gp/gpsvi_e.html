@@ -1,0 +1,381 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpsvi_e</title>
+  <meta name="keywords" content="gpsvi_e">
+  <meta name="description" content="GPSVI_E  Return log marginal likelihood energy for SVI model">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpsvi_e.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpsvi_e
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPSVI_E  Return log marginal likelihood energy for SVI model</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPSVI_E  Return log marginal likelihood energy for SVI model
+
+  Description
+    E = GPSVI_E(W, GP, X, Y, OPTIONS) takes a GP structure GP
+    together with a matrix X of input vectors and a matrix Y of
+    target vectors, and returns the energy of the log marginal
+    likelihood lower bound (L3) given the existing approximation.
+    Each row of X corresponds to one input vector and each row of Y
+    corresponds to one target vector.
+
+    [E, EDATA, EPRIOR] = GPSVI_E(W, GP, X, Y, OPTIONS) returns also 
+    the data and prior components of the total energy.
+
+    The energy is minus log posterior cost function for th:
+      E = EDATA + EPRIOR 
+        = - log p(Y|X, th) - log p(th),
+      where th represents the parameters (lengthScale,
+      magnSigma2...), X is inputs and Y is observations.
+
+    OPTIONS is optional parameter-value pair
+      z - optional observed quantity in triplet (x_i,y_i,z_i)
+          Some likelihoods may use this. For example, in case of
+          Poisson likelihood we have z_i=E_i, that is, expected
+          value for ith case.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_e.html" class="code" title="function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)">GP_E</a>, <a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">GPSVI_G</a>, <a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">GPSVI_PRED</a>
+
+  Description 2
+    Additional properties meant only for internal use.
+
+    GP = GPSVI_E('init', GP) takes a GP structure GP and
+    initializes required fields for the SVI approximation.
+
+    GP = GPSVI_E('clearcache', GP) takes a GP structure GP and clears the
+    internal cache stored in the nested function workspace.
+
+    [e, edata, eprior, f, L, a, La2, p] = GPSVI_E(w, gp, x, y, varargin)
+    returns many useful quantities produced by EP algorithm.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_dtrcov.html" class="code" title="function [K, C] = gp_dtrcov(gp, x1, x2,predcf)">gp_dtrcov</a>	GP_DTRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_looe.html" class="code" title="function eloo = gp_looe(w, gp, x, y)">gp_looe</a>	GP_LOOE  Evaluate the mean negative log leave-one-out predictive</li><li><a href="gp_loog.html" class="code" title="function gloo = gp_loog(w, gp, x, y, varargin)">gp_loog</a>	GP_LOOG  Evaluate the gradient of the mean negative log</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li><li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li><li><a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>	GPSVI_E  Return log marginal likelihood energy for SVI model</li><li><a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>	GPSVI_G  Evaluate approximate natural gradient for SVIGP</li><li><a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>	GPSVI_PRED  Make predictions with SVI GP</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>	GPSVI_E  Return log marginal likelihood energy for SVI model</li><li><a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>	GPSVI_G  Evaluate approximate natural gradient for SVIGP</li><li><a href="svigp.html" class="code" title="function [gp, diagnosis] = svigp(gp, x, y, varargin)">svigp</a>	SVIGP  Stochastic variational inference for GP</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [e, edata, eprior, param] = svi_algorithm(w, gp, x, y, z)</a></li><li><a href="#_sub2" class="code">function [edata,e,eprior,param,ch] = set_output_for_notpositivedefinite()</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)</a>
+0002 <span class="comment">%GPSVI_E  Return log marginal likelihood energy for SVI model</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    E = GPSVI_E(W, GP, X, Y, OPTIONS) takes a GP structure GP</span>
+0006 <span class="comment">%    together with a matrix X of input vectors and a matrix Y of</span>
+0007 <span class="comment">%    target vectors, and returns the energy of the log marginal</span>
+0008 <span class="comment">%    likelihood lower bound (L3) given the existing approximation.</span>
+0009 <span class="comment">%    Each row of X corresponds to one input vector and each row of Y</span>
+0010 <span class="comment">%    corresponds to one target vector.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    [E, EDATA, EPRIOR] = GPSVI_E(W, GP, X, Y, OPTIONS) returns also</span>
+0013 <span class="comment">%    the data and prior components of the total energy.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    The energy is minus log posterior cost function for th:</span>
+0016 <span class="comment">%      E = EDATA + EPRIOR</span>
+0017 <span class="comment">%        = - log p(Y|X, th) - log p(th),</span>
+0018 <span class="comment">%      where th represents the parameters (lengthScale,</span>
+0019 <span class="comment">%      magnSigma2...), X is inputs and Y is observations.</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0022 <span class="comment">%      z - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0023 <span class="comment">%          Some likelihoods may use this. For example, in case of</span>
+0024 <span class="comment">%          Poisson likelihood we have z_i=E_i, that is, expected</span>
+0025 <span class="comment">%          value for ith case.</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%  See also</span>
+0028 <span class="comment">%    GP_SET, GP_E, GPSVI_G, GPSVI_PRED</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%  Description 2</span>
+0031 <span class="comment">%    Additional properties meant only for internal use.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%    GP = GPSVI_E('init', GP) takes a GP structure GP and</span>
+0034 <span class="comment">%    initializes required fields for the SVI approximation.</span>
+0035 <span class="comment">%</span>
+0036 <span class="comment">%    GP = GPSVI_E('clearcache', GP) takes a GP structure GP and clears the</span>
+0037 <span class="comment">%    internal cache stored in the nested function workspace.</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%    [e, edata, eprior, f, L, a, La2, p] = GPSVI_E(w, gp, x, y, varargin)</span>
+0040 <span class="comment">%    returns many useful quantities produced by EP algorithm.</span>
+0041   
+0042 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0043 
+0044 <span class="comment">% This software is distributed under the GNU General Public</span>
+0045 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0046 <span class="comment">% License.txt, included with the software, for details.</span>
+0047 
+0048   <span class="comment">% parse inputs</span>
+0049   ip=inputParser;
+0050   ip.FunctionName = <span class="string">'GPSVI_E'</span>;
+0051   ip.addRequired(<span class="string">'w'</span>, @(x) <span class="keyword">...</span>
+0052                  isempty(x) || <span class="keyword">...</span>
+0053                  (ischar(x) &amp;&amp; strcmp(w, <span class="string">'init'</span>)) || <span class="keyword">...</span>
+0054                  isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)) <span class="keyword">...</span>
+0055                  || all(isnan(x)));
+0056   ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0057   ip.addOptional(<span class="string">'x'</span>, @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0058   ip.addOptional(<span class="string">'y'</span>, @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0059   ip.addParamValue(<span class="string">'z'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0060   ip.parse(w, gp, varargin{:});
+0061   x=ip.Results.x;
+0062   y=ip.Results.y;
+0063   z=ip.Results.z;
+0064   
+0065   <span class="keyword">if</span> strcmp(w, <span class="string">'init'</span>)
+0066     <span class="comment">% Initialize cache</span>
+0067     ch = [];
+0068 
+0069     <span class="comment">% set function handle to the nested function svi_algorithm</span>
+0070     <span class="comment">% this way each gp has its own peristent memory for SVI</span>
+0071     gp.fh.ne = @<a href="#_sub1" class="code" title="subfunction [e, edata, eprior, param] = svi_algorithm(w, gp, x, y, z)">svi_algorithm</a>;
+0072     <span class="comment">% set other function handles</span>
+0073     gp.fh.e=@<a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>;
+0074     gp.fh.g=@<a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>;
+0075     gp.fh.pred=@<a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>;
+0076     <span class="comment">% gp.fh.jpred=@gp_jpred;</span>
+0077     <span class="keyword">if</span> isfield(gp.fh, <span class="string">'jpred'</span>)
+0078       gp.fh = rmfield(gp.fh, <span class="string">'jpred'</span>);
+0079     <span class="keyword">end</span>
+0080     gp.fh.looe=@<a href="gp_looe.html" class="code" title="function eloo = gp_looe(w, gp, x, y)">gp_looe</a>;
+0081     gp.fh.loog=@<a href="gp_loog.html" class="code" title="function gloo = gp_loog(w, gp, x, y, varargin)">gp_loog</a>;
+0082     gp.fh.loopred=@gpsvi_loopred;
+0083     e = gp;
+0084     <span class="comment">% remove clutter from the nested workspace</span>
+0085     clear w gp varargin ip x y z
+0086   <span class="keyword">elseif</span> strcmp(w, <span class="string">'clearcache'</span>)
+0087     <span class="comment">% clear the cache</span>
+0088     gp.fh.ne(<span class="string">'clearcache'</span>);
+0089   <span class="keyword">else</span>
+0090     <span class="comment">% call svi_algorithm using the function handle to the nested function</span>
+0091     <span class="comment">% this way each gp has its own peristent memory for SVI</span>
+0092     <span class="comment">%[e, edata, eprior, f, L, a, La2, p] = gp.fh.ne(w, gp, x, y, z);</span>
+0093     [e, edata, eprior, param] = gp.fh.ne(w, gp, x, y, z);
+0094   <span class="keyword">end</span>
+0095 
+0096   <a name="_sub1" href="#_subfunctions" class="code">function [e, edata, eprior, param] = svi_algorithm(w, gp, x, y, z)</a>
+0097       
+0098   <span class="keyword">if</span> strcmp(w, <span class="string">'clearcache'</span>)
+0099       ch=[];
+0100       <span class="keyword">return</span>
+0101   <span class="keyword">end</span>
+0102   <span class="comment">% code for the SVI algorithm</span>
+0103 
+0104   <span class="comment">% check whether saved values can be used</span>
+0105     <span class="keyword">if</span> isempty(z)
+0106       datahash=hash_sha512([x y]);
+0107     <span class="keyword">else</span>
+0108       datahash=hash_sha512([x y z]);
+0109     <span class="keyword">end</span>
+0110     <span class="keyword">if</span> ~isempty(ch) &amp;&amp; all(size(w)==size(ch.w)) &amp;&amp; all(abs(w-ch.w)&lt;1e-8) &amp;&amp; <span class="keyword">...</span>
+0111           isequal(datahash,ch.datahash)
+0112       <span class="comment">% The covariance function parameters or data haven't changed so we</span>
+0113       <span class="comment">% can return the energy and the site parameters that are</span>
+0114       <span class="comment">% saved in the cache</span>
+0115       e = ch.e;
+0116       edata = ch.edata;
+0117       eprior = ch.eprior;
+0118       param=ch;      
+0119     <span class="keyword">else</span>
+0120       <span class="comment">% The parameters or data have changed since</span>
+0121       <span class="comment">% the last call for gpsvi_e. In this case we need to</span>
+0122       <span class="comment">% re-evaluate the svi approximation</span>
+0123       
+0124       gp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,w);
+0125       u=gp.X_u;
+0126       nu=size(u,1);
+0127       n=size(x,1);
+0128       <span class="comment">% Variational approximation parameters</span>
+0129       
+0130       theta1=gp.t1;      
+0131       theta2=gp.t2;
+0132       S=gp.S;
+0133       m=gp.m;
+0134       
+0135       <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>) &amp;&amp; isfield(gp, <span class="string">'derivobs'</span>) &amp;&amp; gp.derivobs==1
+0136         <span class="comment">% Monotonicty with SVI-GP</span>
+0137 <span class="comment">%         inds=gp.vind;</span>
+0138 <span class="comment">%         gp.xv=x(inds==2);</span>
+0139 <span class="comment">%         x=x(inds==1);</span>
+0140         yv=round(gp.nvd./abs(gp.nvd));
+0141         yv=bsxfun(@times, yv, ones(size(gp.xv,1),length(gp.nvd)));
+0142         yv=yv(:);
+0143         Kv_ff = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(rmfield(gp, <span class="string">'derivobs'</span>), x);
+0144         <span class="comment">% New function maybe?</span>
+0145         kd = diag(<a href="gp_dtrcov.html" class="code" title="function [K, C] = gp_dtrcov(gp, x1, x2,predcf)">gp_dtrcov</a>(gp,gp.xv,gp.xv));
+0146         kd(1:size(gp.xv,1))=[];
+0147         Kv_ff = [Kv_ff; kd];
+0148         <span class="comment">% Compute covariance matrix between f(u) and [f(x) df(xv)/dx_1,</span>
+0149         <span class="comment">% ...]</span>
+0150         K_fu=gp_dcov2(gp,u,[],x,gp.xv)';
+0151         K_uu=<a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(rmfield(gp, <span class="string">'derivobs'</span>),u);
+0152         beta=gp.lik_mono.sigma2;
+0153       <span class="keyword">else</span>
+0154         Kv_ff = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);
+0155         K_fu=<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,x,u);
+0156         K_uu=<a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,u);
+0157       <span class="keyword">end</span>
+0158       K_uu = (K_uu+K_uu')./2;          <span class="comment">% ensure the symmetry of K_uu</span>
+0159       [Luu, notpositivedefinite] = chol(K_uu, <span class="string">'lower'</span>);
+0160       <span class="keyword">if</span> notpositivedefinite
+0161         [edata,e,eprior,~,ch] = <a href="#_sub2" class="code" title="subfunction [edata,e,eprior,param,ch] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0162         param=NaN;
+0163         <span class="keyword">return</span>
+0164       <span class="keyword">end</span>
+0165       <span class="comment">% Evaluate the Lambda (La)</span>
+0166       <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu';</span>
+0167       <span class="comment">% Here we need only the diag(Q_ff), which is evaluated below</span>
+0168       B=Luu\(K_fu');       <span class="comment">% m x n</span>
+0169       Qv_ff=sum(B.^2)';
+0170       
+0171       s2=gp.lik.sigma2;
+0172       
+0173       KfuiKuum=K_fu*(K_uu\m);      
+0174      
+0175 <span class="comment">%       iKuuKfu=Luu'\B;</span>
+0176 <span class="comment">%       iKuuKfu=K_uu\K_fu';</span>
+0177       iKuuKfu = Luu'\(Luu\K_fu');
+0178       lambda=1/s2*(iKuuKfu*iKuuKfu');
+0179 <span class="comment">%       lambda=1./s2.*(K_uu\K_fu')*(K_fu/K_uu);</span>
+0180       term3=sum(sum(S.*lambda));
+0181       lambda=lambda+K_uu\eye(nu);
+0182 <span class="comment">%       lambda=lambda/gp.data_prop+K_uu\eye(nu);</span>
+0183       
+0184       term1=0;
+0185       term2=0;
+0186       term3=0;
+0187       
+0188       <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>) &amp;&amp; isfield(gp, <span class="string">'derivobs'</span>) &amp;&amp; gp.derivobs==1
+0189         Qv_ff_mono=Qv_ff(size(x,1)+1:end);
+0190         Qv_ff(size(x,1)+1:end)=[];
+0191         Kv_ff_mono=Kv_ff(size(x,1)+1:end);
+0192         Kv_ff(size(x,1)+1:end)=[];
+0193         KfuiKuum_mono=KfuiKuum(size(x,1)+1:end);
+0194         KfuiKuum(size(x,1)+1:end)=[];
+0195         iKuuKfu_mono=iKuuKfu(:,size(x,1)+1:end);
+0196         iKuuKfu(:,size(x,1)+1:end)=[];
+0197         term1=sum(gp.lik_mono.fh.tiltedMoments(gp.lik_mono, yv, 1:length(yv), beta, KfuiKuum_mono));
+0198         term2=-sum(1./(2*beta).*(Kv_ff_mono-Qv_ff_mono));
+0199         term3=-0.5/beta.*sum(sum(S.*(iKuuKfu_mono*iKuuKfu_mono')));
+0200       <span class="keyword">end</span>
+0201 
+0202       <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'Gaussian'</span>)
+0203         term1=term1-n/2*log(2*pi*s2)-sum(1./(2*s2)*(y-KfuiKuum).^2);
+0204       <span class="keyword">else</span>
+0205         term1=term1+sum(gp.lik.fh.tiltedMoments(gp.lik, y, 1:n, s2, KfuiKuum, z));
+0206       <span class="keyword">end</span>
+0207       term2=term2-sum(1/(2*s2)*(Kv_ff-Qv_ff));
+0208       term3=term3-0.5/s2.*sum(sum(S.*(iKuuKfu*iKuuKfu')));
+0209       <span class="comment">% KL divergence from q(u), N(m,S), to p(u), N(0,Kuu).</span>
+0210       [LS, notpositivedefinite]=chol(S,<span class="string">'lower'</span>);
+0211       <span class="keyword">if</span> notpositivedefinite
+0212         [edata,e,eprior,~,ch] = <a href="#_sub2" class="code" title="subfunction [edata,e,eprior,param,ch] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0213         param=NaN;
+0214         <span class="keyword">return</span>
+0215       <span class="keyword">end</span>
+0216       kl=0.5.*(trace(K_uu\S)+m'*(K_uu\m) - nu <span class="keyword">...</span>
+0217         - 2.*sum(log(diag(LS))) + 2.*sum(log(diag(Luu))));
+0218       edata=(term1+term2+term3)./gp.data_prop - kl;
+0219       param.term1=term1;
+0220       param.term2=term2;
+0221       param.term3=term3;
+0222       param.term4=kl;
+0223       <span class="comment">% ======================================================================</span>
+0224       <span class="comment">% Evaluate the prior contribution to the error from covariance functions</span>
+0225       <span class="comment">% ======================================================================</span>
+0226       eprior = 0;
+0227       ncf=length(gp.cf);
+0228       <span class="keyword">for</span> i1=1:ncf
+0229         gpcf = gp.cf{i1};
+0230         eprior = eprior + gpcf.fh.lp(gpcf);
+0231       <span class="keyword">end</span>
+0232 
+0233       <span class="comment">% ======================================================================</span>
+0234       <span class="comment">% Evaluate the prior contribution to the error from likelihood function</span>
+0235       <span class="comment">% ======================================================================</span>
+0236       <span class="keyword">if</span> isfield(gp, <span class="string">'lik'</span>) &amp;&amp; isfield(gp.lik, <span class="string">'p'</span>)
+0237         lik = gp.lik;
+0238         eprior = eprior + lik.fh.lp(lik);
+0239       <span class="keyword">end</span>
+0240       <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>) &amp;&amp; isfield(gp.lik, <span class="string">'p'</span>)
+0241         lik = gp.lik_mono;
+0242         eprior = eprior + lik.fh.lp(lik);
+0243       <span class="keyword">end</span>
+0244 
+0245       e = edata + eprior;
+0246       
+0247       <span class="comment">% store values to struct param</span>
+0248 <span class="comment">%       param=[];</span>
+0249       param.m=m;
+0250       param.LS=LS;
+0251       param.S=S;
+0252       param.Luu = Luu;
+0253       param.lambda = lambda;
+0254       param.B = B;
+0255       param.L=iKuuKfu;
+0256       <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>) &amp;&amp; isfield(gp, <span class="string">'derivobs'</span>) &amp;&amp; gp.derivobs==1
+0257         param.La2 = iKuuKfu_mono;
+0258       <span class="keyword">end</span>
+0259 <span class="comment">%       param.a = a;</span>
+0260 <span class="comment">%       param.p=p;</span>
+0261     
+0262       <span class="comment">% store values to the cache</span>
+0263       ch = param;
+0264       ch.w = w;
+0265       ch.e = e;
+0266       ch.edata = edata;
+0267       ch.eprior = eprior;
+0268       ch.n = size(x,1);
+0269       ch.datahash=datahash;
+0270     <span class="keyword">end</span>
+0271     
+0272 <span class="keyword">end</span>
+0273 <a name="_sub2" href="#_subfunctions" class="code">function [edata,e,eprior,param,ch] = set_output_for_notpositivedefinite()</a>
+0274   <span class="comment">% Instead of stopping to chol error, return NaN</span>
+0275   edata=NaN;
+0276   e=NaN;
+0277   eprior=NaN;
+0278   param.f=NaN;
+0279   param.L=NaN;
+0280   param.a=NaN;
+0281   param.La2=NaN;
+0282   param.p=NaN;
+0283   param.LS=NaN;
+0284   param.w=NaN;
+0285   datahash = NaN;
+0286   ch=param;
+0287   ch.e = e;
+0288   ch.edata = edata;
+0289   ch.eprior = eprior;
+0290   ch.datahash=datahash;
+0291   ch.w = NaN;
+0292 <span class="keyword">end</span>
+0293 
+0294 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

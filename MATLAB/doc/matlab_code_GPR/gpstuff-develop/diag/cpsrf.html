@@ -1,0 +1,107 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of cpsrf</title>
+  <meta name="keywords" content="cpsrf">
+  <meta name="description" content="CPSRF Cumulative Potential Scale Reduction Factor">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; cpsrf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>cpsrf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>CPSRF Cumulative Potential Scale Reduction Factor</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [R,neff,V,W,B] = cpsrf(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">CPSRF Cumulative Potential Scale Reduction Factor
+
+   [R,neff,V,W,B] = CPSRF(X,[n0]) or
+   [R,neff,V,W,B] = CPSRF(x1,x2,x3,...[,n0])
+   returns Cumulative Potential Scale Reduction Factor for
+   collection of MCMC-simulations. Analysis is first based
+   on PSRF-analysis of samples 1 to n0. Then for samples
+   1 to n0+1 and so on.
+
+   Default value for parameter n0 is |X|/2.
+
+   See also
+     <a href="psrf.html" class="code" title="function [R,neff,Vh,W,B,tau,thin] = psrf(varargin)">PSRF</a>, <a href="mpsrf.html" class="code" title="function [R,neff,V,W,B] = mpsrf(varargin)">MPSRF</a>, <a href="cmpsrf.html" class="code" title="function [R,neff] = cmpsrf(varargin)">CMPSRF</a>
+
+ Copyright (C) 1999 Simo S�kk�% Copyright (C) 2013 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="psrf.html" class="code" title="function [R,neff,Vh,W,B,tau,thin] = psrf(varargin)">psrf</a>	PSRF Potential Scale Reduction Factor</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [R,neff,V,W,B] = cpsrf(varargin)</a>
+0002 <span class="comment">%CPSRF Cumulative Potential Scale Reduction Factor</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   [R,neff,V,W,B] = CPSRF(X,[n0]) or</span>
+0005 <span class="comment">%   [R,neff,V,W,B] = CPSRF(x1,x2,x3,...[,n0])</span>
+0006 <span class="comment">%   returns Cumulative Potential Scale Reduction Factor for</span>
+0007 <span class="comment">%   collection of MCMC-simulations. Analysis is first based</span>
+0008 <span class="comment">%   on PSRF-analysis of samples 1 to n0. Then for samples</span>
+0009 <span class="comment">%   1 to n0+1 and so on.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%   Default value for parameter n0 is |X|/2.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%   See also</span>
+0014 <span class="comment">%     PSRF, MPSRF, CMPSRF</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">% Copyright (C) 1999 Simo S�kk�% Copyright (C) 2013 Aki Vehtari</span>
+0017 
+0018 <span class="comment">% This software is distributed under the GNU General Public</span>
+0019 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0020 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0021 
+0022 <span class="comment">% 2004-01-22 Aki.Vehtari@hut.fi Added neff, R^2-&gt;R, and cleaning</span>
+0023 <span class="comment">% 2013-10-20 Aki.Vehtari@aalto.fi Updated according to BDA3</span>
+0024 
+0025 <span class="comment">% Handle the input arguments</span>
+0026 <span class="keyword">if</span> nargin&gt;1 &amp;&amp; isscalar(varargin{end})
+0027   X=cat(3,varargin{1:end-1});
+0028   n0 = varargin{end};
+0029 <span class="keyword">else</span>
+0030   X=cat(3,varargin{:});
+0031   n0 = floor(size(X,1)/2) + 1;
+0032 <span class="keyword">end</span>
+0033 <span class="keyword">if</span> n0 &lt; 2
+0034   error(<span class="string">'n0 should be at least 2'</span>);
+0035 <span class="keyword">end</span>
+0036 
+0037 [N,D,M]=size(X);
+0038 R = zeros(N-n0+1,D);
+0039 neff = R;
+0040 V = R;
+0041 W = R;
+0042 <span class="keyword">for</span> i=n0:N
+0043   [R(i-n0+1,:),neff(i-n0+1,:),V(i-n0+1,:),W(i-n0+1,:),B(i-n0+1,:)]=<span class="keyword">...</span>
+0044       <a href="psrf.html" class="code" title="function [R,neff,Vh,W,B,tau,thin] = psrf(varargin)">psrf</a>(X(1:i,:,:));
+0045 <span class="keyword">end</span>
+0046</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

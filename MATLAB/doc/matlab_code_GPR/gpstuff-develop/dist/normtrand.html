@@ -1,0 +1,119 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of normtrand</title>
+  <meta name="keywords" content="normtrand">
+  <meta name="description" content="NORMTRAND  random draws from a normal truncated to (left,right) interval">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; normtrand.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>normtrand
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>NORMTRAND  random draws from a normal truncated to (left,right) interval</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function result = normtrand(mu,sigma2,left,right) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">NORMTRAND  random draws from a normal truncated to (left,right) interval
+ ------------------------------------------------------
+ USAGE: y = normtrand(mu,sigma2,left,right)
+ where:   mu = mean (nobs x 1)
+      sigma2 = variance (nobs x 1)
+        left = left truncation points (nobs x 1)
+       right = right truncation points (nobs x 1)
+ ------------------------------------------------------
+ RETURNS: y = (nobs x 1) vector
+ ------------------------------------------------------
+ NOTES: use y = normtrand(mu,sigma2,left,mu+5*sigma2)
+        to produce a left-truncated draw
+        use y = normtrand(mu,sigma2,mu-5*sigma2,right)
+        to produce a right-truncated draw
+ ------------------------------------------------------
+ SEE ALSO: <a href="normltrand.html" class="code" title="function result = normltrand(mu,sigma2,left)">normltrand</a> (left truncated draws), <a href="normrtrand.html" class="code" title="function result = normrtrand(mu,sigma2,right)">normrtrand</a> (right truncated)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="normltrand.html" class="code" title="function result = normltrand(mu,sigma2,left)">normltrand</a>	NORMLTRAND  compute random draws from a left-truncated normal</li><li><a href="normrtrand.html" class="code" title="function result = normrtrand(mu,sigma2,right)">normrtrand</a>	NORMRTRAND   compute random draws from a right-truncated normal</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function val=Phiinv(x)</a></li><li><a href="#_sub2" class="code">function y = Phi(x)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function result = normtrand(mu,sigma2,left,right)</a>
+0002 <span class="comment">%NORMTRAND  random draws from a normal truncated to (left,right) interval</span>
+0003 <span class="comment">% ------------------------------------------------------</span>
+0004 <span class="comment">% USAGE: y = normtrand(mu,sigma2,left,right)</span>
+0005 <span class="comment">% where:   mu = mean (nobs x 1)</span>
+0006 <span class="comment">%      sigma2 = variance (nobs x 1)</span>
+0007 <span class="comment">%        left = left truncation points (nobs x 1)</span>
+0008 <span class="comment">%       right = right truncation points (nobs x 1)</span>
+0009 <span class="comment">% ------------------------------------------------------</span>
+0010 <span class="comment">% RETURNS: y = (nobs x 1) vector</span>
+0011 <span class="comment">% ------------------------------------------------------</span>
+0012 <span class="comment">% NOTES: use y = normtrand(mu,sigma2,left,mu+5*sigma2)</span>
+0013 <span class="comment">%        to produce a left-truncated draw</span>
+0014 <span class="comment">%        use y = normtrand(mu,sigma2,mu-5*sigma2,right)</span>
+0015 <span class="comment">%        to produce a right-truncated draw</span>
+0016 <span class="comment">% ------------------------------------------------------</span>
+0017 <span class="comment">% SEE ALSO: normltrand (left truncated draws), normrtrand (right truncated)</span>
+0018 <span class="comment">%</span>
+0019 
+0020 <span class="comment">% adopted from Bayes Toolbox by</span>
+0021 <span class="comment">% James P. LeSage, Dept of Economics</span>
+0022 <span class="comment">% University of Toledo</span>
+0023 <span class="comment">% 2801 W. Bancroft St,</span>
+0024 <span class="comment">% Toledo, OH 43606</span>
+0025 <span class="comment">% jpl@jpl.econ.utoledo.edu</span>
+0026 
+0027 <span class="comment">% Anyone is free to use these routines, no attribution (or blame)</span>
+0028 <span class="comment">% need be placed on the author/authors.</span>
+0029 
+0030 <span class="comment">% For information on the Bayes Toolbox see:</span>
+0031 <span class="comment">% Ordinal Data Modeling by Valen Johnson and James Albert</span>
+0032 <span class="comment">% Springer-Verlag, New York, 1999.</span>
+0033 
+0034 <span class="comment">% 2009-01-08 Aki Vehtari - Fixed Naming</span>
+0035 
+0036 <span class="keyword">if</span> nargin ~= 4
+0037   error(<span class="string">'normtrand: wrong # of input arguments'</span>);
+0038 <span class="keyword">end</span>;
+0039 
+0040 std = sqrt(sigma2);
+0041 <span class="comment">% Calculate bounds on probabilities</span>
+0042 lowerProb = <a href="#_sub2" class="code" title="subfunction y = Phi(x)">Phi</a>((left-mu)./std);
+0043 upperProb = <a href="#_sub2" class="code" title="subfunction y = Phi(x)">Phi</a>((right-mu)./std);
+0044 <span class="comment">% Draw uniform from within (lowerProb,upperProb)</span>
+0045 u = lowerProb+(upperProb-lowerProb).*rand(size(mu));
+0046 <span class="comment">% Find needed quantiles</span>
+0047 result = mu + <a href="#_sub1" class="code" title="subfunction val=Phiinv(x)">Phiinv</a>(u).*std;
+0048 
+0049 <a name="_sub1" href="#_subfunctions" class="code">function val=Phiinv(x)</a>
+0050 <span class="comment">% Computes the standard normal quantile function of the vector x, 0&lt;x&lt;1.</span>
+0051 val=sqrt(2)*erfinv(2*x-1);
+0052 
+0053 <a name="_sub2" href="#_subfunctions" class="code">function y = Phi(x)</a>
+0054 <span class="comment">% Phi computes the standard normal distribution function value at x</span>
+0055 y = .5*(1+erf(x/sqrt(2)));</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,2285 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpla_g</title>
+  <meta name="keywords" content="gpla_g">
+  <meta name="description" content="GPLA_G   Evaluate gradient of Laplace approximation's marginal">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpla_g.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpla_g
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPLA_G   Evaluate gradient of Laplace approximation's marginal</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [g, gdata, gprior] = gpla_g(w, gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPLA_G   Evaluate gradient of Laplace approximation's marginal
+         log posterior estimate (GPLA_E)
+
+  Description
+    G = GPLA_G(W, GP, X, Y, OPTIONS) takes a full GP parameter
+    vector W, structure GP a matrix X of input vectors and a
+    matrix Y of target vectors, and evaluates the gradient G of
+    EP's marginal log posterior estimate. Each row of X
+    corresponds to one input vector and each row of Y corresponds
+    to one target vector.
+
+    [G, GDATA, GPRIOR] = GPLA_G(W, GP, X, Y, OPTIONS) also returns
+    the data and prior contributions to the gradient.
+
+    OPTIONS is optional parameter-value pair
+      z - optional observed quantity in triplet (x_i,y_i,z_i)
+          Some likelihoods may use this. For example, in case of
+          Poisson likelihood we have z_i=E_i, that is, expected
+          value for ith case.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">GP_G</a>, <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">GPLA_E</a>, <a href="gpla_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpla_pred(gp, x, y, varargin)">GPLA_PRED</a>
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li><li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li><li><a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>	GPLA_E  Do Laplace approximation and return marginal log posterior estimate</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>	GPLA_E  Do Laplace approximation and return marginal log posterior estimate</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [g, gdata, gprior] = gpla_g(w, gp, x, y, varargin)</a>
+0002 <span class="comment">%GPLA_G   Evaluate gradient of Laplace approximation's marginal</span>
+0003 <span class="comment">%         log posterior estimate (GPLA_E)</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    G = GPLA_G(W, GP, X, Y, OPTIONS) takes a full GP parameter</span>
+0007 <span class="comment">%    vector W, structure GP a matrix X of input vectors and a</span>
+0008 <span class="comment">%    matrix Y of target vectors, and evaluates the gradient G of</span>
+0009 <span class="comment">%    EP's marginal log posterior estimate. Each row of X</span>
+0010 <span class="comment">%    corresponds to one input vector and each row of Y corresponds</span>
+0011 <span class="comment">%    to one target vector.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    [G, GDATA, GPRIOR] = GPLA_G(W, GP, X, Y, OPTIONS) also returns</span>
+0014 <span class="comment">%    the data and prior contributions to the gradient.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0017 <span class="comment">%      z - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0018 <span class="comment">%          Some likelihoods may use this. For example, in case of</span>
+0019 <span class="comment">%          Poisson likelihood we have z_i=E_i, that is, expected</span>
+0020 <span class="comment">%          value for ith case.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%  See also</span>
+0023 <span class="comment">%    GP_SET, GP_G, GPLA_E, GPLA_PRED</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0026 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0027 
+0028 <span class="comment">% This software is distributed under the GNU General Public</span>
+0029 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0030 <span class="comment">% License.txt, included with the software, for details.</span>
+0031 
+0032 ip=inputParser;
+0033 ip.FunctionName = <span class="string">'GPLA_G'</span>;
+0034 ip.addRequired(<span class="string">'w'</span>, @(x) isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)));
+0035 ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0036 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0037 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0038 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0039 ip.parse(w, gp, x, y, varargin{:});
+0040 z=ip.Results.z;
+0041 
+0042 gp = <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp, w);       <span class="comment">% unpak the parameters</span>
+0043 [tmp,tmp,hier]=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);   <span class="comment">% Get the hierarchy of the parameters</span>
+0044 ncf = length(gp.cf);
+0045 n=size(x,1);
+0046 
+0047 g = [];
+0048 gdata = [];
+0049 gprior = [];
+0050 
+0051 <span class="keyword">if</span> isfield(gp, <span class="string">'savememory'</span>) &amp;&amp; gp.savememory
+0052     savememory=1;
+0053 <span class="keyword">else</span>
+0054     savememory=0;
+0055 <span class="keyword">end</span>
+0056 
+0057 <span class="comment">% First Evaluate the data contribution to the error</span>
+0058 <span class="keyword">switch</span> gp.type
+0059     <span class="keyword">case</span> <span class="string">'FULL'</span>
+0060         <span class="comment">% ============================================================</span>
+0061         <span class="comment">% FULL</span>
+0062         <span class="comment">% ============================================================</span>
+0063         
+0064         <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'nondiagW'</span>)
+0065             <span class="comment">% Likelihoos with diagonal Hessian</span>
+0066             
+0067             <span class="comment">% Calculate covariance matrix and the site parameters</span>
+0068             K = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0069             <span class="keyword">if</span> isfield(gp,<span class="string">'meanf'</span>)
+0070                 [H,b_m,B_m]=mean_prep(gp,x,[]);
+0071                 K=K+H'*B_m*H;
+0072             <span class="keyword">end</span>
+0073             
+0074             <span class="comment">%[e, edata, eprior, f, L, a, W, p] = gpla_e(gp_pak(gp), gp, x, y, 'z', z);</span>
+0075             [e, edata, eprior, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+0076             [f, L, a, W, p] = deal(p.f, p.L, p.a, p.La2, p.p);
+0077             <span class="keyword">if</span> isnan(e)
+0078                 g=NaN; gdata=NaN; gprior=NaN;
+0079                 <span class="keyword">return</span>;
+0080             <span class="keyword">end</span>
+0081             
+0082             <span class="keyword">if</span> W &gt;= 0              <span class="comment">% This is the usual case where likelihood is log concave</span>
+0083                 <span class="comment">% for example, Poisson and probit</span>
+0084                 <span class="keyword">if</span> issparse(K)                               <span class="comment">% use sparse matrix routines</span>
+0085                     
+0086                     <span class="comment">% permute</span>
+0087                     y = y(p);
+0088                     x = x(p,:);
+0089                     K = K(p,p);
+0090                     <span class="keyword">if</span> ~isempty(z)
+0091                         z = z(p,:);
+0092                     <span class="keyword">end</span>
+0093                     
+0094                     sqrtW = sqrt(W);
+0095                     
+0096                     R = sqrtW*spinv(L,1)*sqrtW;
+0097                     sqrtWK = sqrtW*K;
+0098                     C = ldlsolve(L,sqrtWK);
+0099                     C2 = diag(K) - sum(sqrtWK.*C,1)';
+0100                     s2 = 0.5*C2.*gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0101                 <span class="keyword">else</span>                                         <span class="comment">% evaluate with full matrices</span>
+0102                     sqrtW = diag(sqrt(W));
+0103                     c = L\sqrtW;
+0104                     R = c'*c;
+0105                     C2 = diag(K) - sum((c*K).^2,1)' ;
+0106                     s2 = 0.5*C2.*gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0107                 <span class="keyword">end</span>
+0108             <span class="keyword">else</span>                         <span class="comment">% We might end up here if the likelihood is not log-concave</span>
+0109                 <span class="comment">% For example Student-t likelihood.</span>
+0110                 C = L;
+0111                 V = L*diag(W);
+0112                 R = diag(W) - V'*V;
+0113                 C2 = sum(C.^2,1)';
+0114                 s2 = 0.5*C2.*gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0115             <span class="keyword">end</span>
+0116             
+0117             <span class="comment">% =================================================================</span>
+0118             <span class="comment">% Gradient with respect to covariance function parameters</span>
+0119             <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+0120                 <span class="comment">% Evaluate the gradients from covariance functions</span>
+0121                 i1=0;
+0122                 
+0123                 <span class="keyword">if</span> isfield(gp,<span class="string">'deriv'</span>) &amp;&amp; gp.deriv  <span class="comment">% derivative observations in use</span>
+0124                     <span class="comment">% initialize few variables related to derivative observations</span>
+0125                     [n,m] = size(x);
+0126                     ind_Ddim = x(:,gp.deriv);
+0127                     ind_Ddim_derivs = ind_Ddim(ind_Ddim&gt;0);
+0128                     uDdim = unique(ind_Ddim_derivs);
+0129                     x1 = x(:,setdiff(1:m,gp.deriv));   <span class="comment">% Take only the non-index columns</span>
+0130                 <span class="keyword">end</span>
+0131                 
+0132                 
+0133                 <span class="keyword">for</span> i=1:ncf
+0134                     <span class="comment">%           if ~isempty(gprior)</span>
+0135                     <span class="comment">%             i1 = length(gprior);</span>
+0136                     <span class="comment">%           end</span>
+0137                     
+0138                     gpcf = gp.cf{i};
+0139                     
+0140                     <span class="keyword">if</span> ~(isfield(gp,<span class="string">'deriv'</span>) &amp;&amp; gp.deriv)
+0141                         <span class="keyword">if</span> savememory
+0142                             <span class="comment">% If savememory option is used, just get the number of</span>
+0143                             <span class="comment">% hyperparameters and calculate gradients later</span>
+0144                             np=gpcf.fh.cfg(gpcf,[],[],[],0);
+0145                         <span class="keyword">else</span>
+0146                             DKffc = gpcf.fh.cfg(gpcf, x);
+0147                             np=length(DKffc);
+0148                         <span class="keyword">end</span>
+0149                         gprior_cf = -gpcf.fh.lpg(gpcf);
+0150                     <span class="keyword">else</span>
+0151                         n=size(x);
+0152                         gprior_cf = -gpcf.fh.lpg(gpcf);
+0153                         <span class="keyword">if</span> (~isfield(gpcf, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.selectedVariables,uDdim)))
+0154                             <span class="comment">% !!! Note. The check whether to calculate derivative</span>
+0155                             <span class="comment">% matrices for a covariance function could/should be made</span>
+0156                             <span class="comment">% nicer</span>
+0157                             DKffa = gpcf.fh.cfg(gpcf, x1(ind_Ddim==0,:));
+0158                             np=length(DKffa);
+0159                             <span class="keyword">for</span> inp=1:np
+0160                                 <span class="comment">% the block of covariance matrix</span>
+0161                                 DKffc{inp}(ind_Ddim==0,ind_Ddim==0) = DKffa{inp};
+0162                             <span class="keyword">end</span>
+0163                             <span class="keyword">for</span> u1 = 1:length(uDdim)
+0164                                 <span class="comment">% the blocks on the left side, below Kff</span>
+0165                                 Kdf = gpcf.fh.cfdg(gpcf, x1(ind_Ddim==uDdim(u1),:), x1(ind_Ddim==0,:), uDdim(u1));
+0166                                 D = gpcf.fh.cfdg2(gpcf, x1(ind_Ddim==uDdim(u1),:), x1(ind_Ddim==uDdim(u1),:), uDdim(u1), uDdim(u1));
+0167                                 <span class="keyword">for</span> inp=1:np
+0168                                     DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==0) = Kdf{inp};
+0169                                     DKffc{inp}(ind_Ddim==0,ind_Ddim==uDdim(u1)) = Kdf{inp}';
+0170                                     DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==uDdim(u1)) = D{inp};
+0171                                 <span class="keyword">end</span>
+0172                                 
+0173                                 uDdim2 = uDdim(u1+1:end);
+0174                                 <span class="keyword">for</span> u2=1:length(uDdim2)
+0175                                     Kdf2 = gpcf.fh.cfdg2(gpcf, x1(ind_Ddim==uDdim(u1),:) ,x1(ind_Ddim==uDdim2(u2),:), uDdim(u1), uDdim2(u2));
+0176                                     <span class="keyword">for</span> inp=1:np
+0177                                         DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==uDdim2(u2)) = Kdf2{inp};
+0178                                         DKffc{inp}(ind_Ddim==uDdim2(u2),ind_Ddim==uDdim(u1)) = Kdf2{inp}';
+0179                                     <span class="keyword">end</span>
+0180                                 <span class="keyword">end</span>
+0181                                 
+0182                             <span class="keyword">end</span>
+0183                             
+0184                             <span class="comment">%DKffc{inp} = Ktemp;</span>
+0185                             
+0186                         <span class="keyword">else</span>
+0187                             <span class="comment">% A covariance function that does not use any</span>
+0188                             <span class="comment">% of the input dimensions with respect to which</span>
+0189                             <span class="comment">% derivatives are observed</span>
+0190                             warning(<span class="string">'not tested yet'</span>)
+0191                             DKffa = gpcf.fh.cfg(gpcf, x(ind_Ddim==0,:));
+0192                             np=length(DKffa);
+0193                             <span class="keyword">for</span> inp=1:np
+0194                                 Ktemp = sparse(n,n);
+0195                                 Ktemp(ind_Ddim==0,ind_Ddim==0) = DKffa{inp};
+0196                                 DKffc{inp} = Ktemp;
+0197                             <span class="keyword">end</span>
+0198                         <span class="keyword">end</span>
+0199  
+0200                     <span class="keyword">end</span>
+0201                     
+0202                     g1 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0203                     <span class="keyword">for</span> i2 = 1:np
+0204                         <span class="keyword">if</span> savememory
+0205                             DKff=gpcf.fh.cfg(gpcf,x,[],[],i2);
+0206                         <span class="keyword">else</span>
+0207                             DKff=DKffc{i2};
+0208                         <span class="keyword">end</span>
+0209                         i1 = i1+1;
+0210                         <span class="keyword">if</span> ~isfield(gp,<span class="string">'meanf'</span>)
+0211                             s1 = 0.5 * a'*DKff*a - 0.5*sum(sum(R.*DKff));
+0212                         <span class="keyword">else</span>
+0213                             s1 = 0.5 * (a-K\(H'*b_m))'*DKff*(a-K\(H'*b_m)) - 0.5*sum(sum(R.*DKff));
+0214                         <span class="keyword">end</span>
+0215                         b = DKff * g1;
+0216                         <span class="keyword">if</span> issparse(K)
+0217                             s3 = b - K*(sqrtW*ldlsolve(L,sqrtW*b));
+0218                         <span class="keyword">else</span>
+0219                             s3 = b - K*(R*b);
+0220                             <span class="comment">%s3 = (1./W).*(R*b);</span>
+0221                         <span class="keyword">end</span>
+0222                         gdata(i1) = -(s1 + s2'*s3);
+0223                         <span class="comment">%             gprior(i1) = gprior_cf(i2);</span>
+0224                     <span class="keyword">end</span>
+0225                     
+0226                     gprior=[gprior gprior_cf];
+0227                     <span class="comment">%           % Set the gradients of hyperparameter</span>
+0228                     <span class="comment">%           if length(gprior_cf) &gt; np</span>
+0229                     <span class="comment">%             for i2=np+1:length(gprior_cf)</span>
+0230                     <span class="comment">%               i1 = i1+1;</span>
+0231                     <span class="comment">%               gdata(i1) = 0;</span>
+0232                     <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+0233                     <span class="comment">%             end</span>
+0234                     <span class="comment">%           end</span>
+0235                 <span class="keyword">end</span>
+0236                 <span class="comment">%         if length(gprior) &gt; length(gdata)</span>
+0237                 <span class="comment">%           tmp=gdata;</span>
+0238                 <span class="comment">%           gdata=zeros(size(gprior));</span>
+0239                 <span class="comment">%           gdata(hier(1:length(gprior))==1) = tmp;</span>
+0240                 <span class="comment">%           i1 = length(gdata);</span>
+0241                 <span class="comment">%         end</span>
+0242                 
+0243             <span class="keyword">end</span>
+0244             
+0245             <span class="comment">% =================================================================</span>
+0246             <span class="comment">% Gradient with respect to likelihood function parameters</span>
+0247             <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) <span class="keyword">...</span>
+0248                     &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+0249                 
+0250                 gdata_lik = 0;
+0251                 lik = gp.lik;
+0252                 
+0253                 g_logPrior = -lik.fh.lpg(lik);
+0254                 <span class="keyword">if</span> ~isempty(g_logPrior)
+0255                     
+0256                     DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+0257                     DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+0258                     b = K * lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+0259                     s3 = b - K*(R*b);
+0260                     nl= size(DW_sigma,2);
+0261                     
+0262                     gdata_lik = - DL_sigma - 0.5.*sum(repmat(C2,1,nl).*DW_sigma) - s2'*s3;
+0263                     
+0264                     <span class="comment">% set the gradients into vectors that will be returned</span>
+0265                     gdata = [gdata gdata_lik];
+0266                     gprior = [gprior g_logPrior];
+0267                     i1 = length(g_logPrior);
+0268                     i2 = length(gdata_lik);
+0269                     <span class="keyword">if</span> i1  &gt; i2
+0270                         gdata = [gdata zeros(1,i1-i2)];
+0271                     <span class="keyword">end</span>
+0272                 <span class="keyword">end</span>
+0273             <span class="keyword">end</span>
+0274             
+0275             <span class="comment">%       g = gdata + gprior;</span>
+0276             
+0277         <span class="keyword">else</span>
+0278             <span class="comment">% Likelihoods with non-diagonal Hessian</span>
+0279             
+0280             [n,nout]=size(y);
+0281             <span class="keyword">if</span> isfield(gp, <span class="string">'comp_cf'</span>)  <span class="comment">% own covariance for each ouput component</span>
+0282                 multicf = true;
+0283                 <span class="keyword">if</span> length(gp.comp_cf) ~= nout &amp;&amp; nout &gt; 1
+0284                     error(<span class="string">'GPLA_ND_G: the number of component vectors in gp.comp_cf must be the same as number of outputs.'</span>)
+0285                 <span class="keyword">end</span>
+0286             <span class="keyword">else</span>
+0287                 multicf = false;
+0288             <span class="keyword">end</span>
+0289             
+0290             <span class="comment">% Get help parameters</span>
+0291             <span class="comment">%[e, edata, eprior, f, L, a, E, M] = gpla_e(gp_pak(gp), gp, x, y, 'z', z);</span>
+0292             [e, edata, eprior, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+0293             [f, L, a, E, M] = deal(p.f, p.L, p.a, p.La2, p.p);
+0294             <span class="keyword">if</span> isnan(e)
+0295                 <span class="keyword">return</span>
+0296             <span class="keyword">end</span>
+0297             
+0298             <span class="keyword">switch</span> gp.lik.type
+0299                 
+0300                 <span class="keyword">case</span> {<span class="string">'LGP'</span>, <span class="string">'LGPC'</span>}
+0301                     
+0302                     nl=n;
+0303                     nlp=length(nl); <span class="comment">% number of latent processes</span>
+0304                     
+0305                     <span class="keyword">if</span> isfield(gp.latent_opt, <span class="string">'kron'</span>) &amp;&amp; gp.latent_opt.kron==1
+0306                         <span class="comment">% Use Kronecker product kron(Ka,Kb) instead of K</span>
+0307                         gptmp=gp; gptmp.jitterSigma2=0;
+0308                         ls=gptmp.cf{1}.lengthScale;
+0309                         <span class="keyword">if</span> numel(ls)&gt;1
+0310                             gptmp.cf{1}.lengthScale=ls(1);
+0311                         <span class="keyword">end</span>
+0312                         Ka = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gptmp, unique(x(:,1)));
+0313                         <span class="comment">% fix the magnitude sigma to 1 for Kb matrix</span>
+0314                         wtmp=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gptmp); wtmp(1)=0; gptmp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gptmp,wtmp);
+0315                         <span class="keyword">if</span> numel(ls)&gt;1
+0316                             gptmp.cf{1}.lengthScale=ls(2);
+0317                         <span class="keyword">end</span>
+0318                         Kb = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gptmp, unique(x(:,2)));
+0319                         clear gptmp
+0320                         n1=size(Ka,1);
+0321                         n2=size(Kb,1);
+0322                     <span class="keyword">else</span>
+0323                         K = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0324                     <span class="keyword">end</span>
+0325                     
+0326                     <span class="keyword">if</span> isfield(gp,<span class="string">'meanf'</span>)
+0327                         [H,b_m,B_m]=mean_prep(gp,x,[]);
+0328                         Hb_m=H'*b_m;
+0329                         <span class="keyword">if</span> isfield(gp.latent_opt, <span class="string">'kron'</span>) &amp;&amp; gp.latent_opt.kron==1
+0330                             <span class="comment">% only zero mean function implemented for Kronecker</span>
+0331                             <span class="comment">% approximation</span>
+0332                             iKHb_m=zeros(n,1);
+0333                         <span class="keyword">else</span>
+0334                             K=K+H'*B_m*H;
+0335                             iKHb_m=K\Hb_m;
+0336                         <span class="keyword">end</span>
+0337                     <span class="keyword">end</span>
+0338                     
+0339                     g2 = gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0340                     ny=sum(y);
+0341                     
+0342                     g3=gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0343                     
+0344                     <span class="keyword">if</span> isfield(gp.latent_opt, <span class="string">'kron'</span>) &amp;&amp; gp.latent_opt.kron==1
+0345                         
+0346                         [Va,Da]=eig(Ka); [Vb,Db]=eig(Kb);
+0347                         <span class="comment">% eigenvalues of K matrix</span>
+0348                         Dtmp=kron(diag(Da),diag(Db));
+0349                         [sDtmp,istmp]=sort(Dtmp,<span class="string">'descend'</span>);
+0350                         
+0351                         <span class="comment">% Form the low-rank approximation. Exclude eigenvalues</span>
+0352                         <span class="comment">% smaller than gp.latent_opt.eig_tol or take</span>
+0353                         <span class="comment">% gp.latent_opt.eig_prct*n eigenvalues at most.</span>
+0354                         nlr=min([sum(sDtmp&gt;gp.latent_opt.eig_tol) round(gp.latent_opt.eig_prct*n)]);
+0355                         sDtmp=sDtmp+gp.jitterSigma2;
+0356                         
+0357                         itmp1=meshgrid(1:n1,1:n2);
+0358                         itmp2=meshgrid(1:n2,1:n1)';
+0359                         ind=[itmp1(:) itmp2(:)];
+0360                         
+0361                         <span class="comment">% included eigenvalues</span>
+0362                         Dlr=sDtmp(1:nlr);
+0363                         <span class="comment">% included eigenvectors</span>
+0364                         Vlr=zeros(n,nlr);
+0365                         <span class="keyword">for</span> i1=1:nlr
+0366                             Vlr(:,i1)=kron(Va(:,ind(istmp(i1),1)),Vb(:,ind(istmp(i1),2)));
+0367                         <span class="keyword">end</span>
+0368                         
+0369                         Lb=<a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,x)-sum(bsxfun(@times,Vlr.*Vlr,Dlr'),2);
+0370                         
+0371                         <span class="keyword">if</span> isfield(gp,<span class="string">'meanf'</span>)
+0372                             Dt=[Dlr; diag(B_m)];
+0373                             Vt=[Vlr H'];
+0374                         <span class="keyword">else</span>
+0375                             Dt=Dlr;
+0376                             Vt=Vlr;
+0377                         <span class="keyword">end</span>
+0378                         
+0379                         Lbt=ny*(g2)+1./Lb;
+0380                         
+0381                         St=[diag(1./Dt)+Vt'*bsxfun(@times,1./Lb,Vt) zeros(size(Dt,1),1); <span class="keyword">...</span>
+0382                             zeros(1,size(Dt,1)) 1];
+0383                         Pt=[bsxfun(@times,1./Lb,Vt) sqrt(ny)*g2];
+0384                         Ptt=bsxfun(@times,1./sqrt(Lbt),Pt);
+0385                         
+0386                         StL=chol(St-Ptt'*Ptt,<span class="string">'lower'</span>);
+0387                         iStL=StL\(bsxfun(@times,Pt',1./Lbt'));
+0388                         
+0389                         dA=(1./Lbt+sum(iStL.*iStL)');
+0390                         iStLg3=iStL*g3;
+0391                         const1=( 0.5*ny*(sum( dA.*g3))-ny*(g3'*(g3./Lbt)+iStLg3'*iStLg3) );
+0392                         const2=(g3./Lbt)+iStL'*iStLg3;
+0393                         
+0394                         s2=const1.*g3 - 0.5*ny*dA.*g3 + ny*const2.*g3;
+0395                         
+0396                     <span class="keyword">else</span>
+0397                         <span class="keyword">if</span> strcmpi(gp.lik.type,<span class="string">'LGPC'</span>)
+0398                             n1=gp.lik.gridn(1); n2=gp.lik.gridn(2);
+0399                             ny2=sum(reshape(y,fliplr(gp.lik.gridn)));
+0400                             g2sq=sqrt(g2);
+0401                             
+0402                             R=zeros(n);
+0403                             RR=zeros(n,n2);
+0404                             <span class="keyword">for</span> k1=1:n1
+0405                                 R((1:n2)+(k1-1)*n2,(1:n2)+(k1-1)*n2)=sqrt(ny2(k1))*(diag(g2sq((1:n2)+(k1-1)*n2))-g2((1:n2)+(k1-1)*n2)*g2sq((1:n2)+(k1-1)*n2)');
+0406                                 RR((1:n2)+(k1-1)*n2,:)=R((1:n2)+(k1-1)*n2,(1:n2)+(k1-1)*n2)*R((1:n2)+(k1-1)*n2,(1:n2)+(k1-1)*n2)';
+0407                             <span class="keyword">end</span>
+0408                             KW=K;
+0409                             <span class="keyword">for</span> k1=1:n1
+0410                                 KW(:,(1:n2)+(k1-1)*n2)=KW(:,(1:n2)+(k1-1)*n2)*RR((1:n2)+(k1-1)*n2,:);
+0411                             <span class="keyword">end</span>
+0412                             <span class="comment">%KW=K*(R*R');</span>
+0413                             
+0414                             KW(1:(n+1):end)=KW(1:(n+1):end)+1;
+0415                             iKW=KW\eye(n);
+0416                             A=iKW*K;
+0417                             
+0418                             s2=zeros(n,1);
+0419                             <span class="keyword">for</span> k1=1:n1
+0420                                 <span class="keyword">if</span> ny2(k1)~=0
+0421                                     g3tmp=g3((1:n2)+(k1-1)*n2);
+0422                                     Atmp=A((1:n2)+(k1-1)*n2,(1:n2)+(k1-1)*n2);
+0423                                     <span class="keyword">for</span> ind2=1:n2
+0424                                         g3dtmp=-g3tmp*g3tmp(ind2);
+0425                                         g3dtmp(ind2)=g3dtmp(ind2)+g3tmp(ind2);
+0426                                         s2( ind2+(k1-1)*n2 ) = -ny2(k1)*0.5*sum(diag(Atmp).*g3dtmp) <span class="keyword">...</span>
+0427                                             + ny2(k1)*sum(sum(Atmp.*(bsxfun(@times,g3tmp,g3dtmp'))));
+0428                                     <span class="keyword">end</span>
+0429                                 <span class="keyword">end</span>
+0430                             <span class="keyword">end</span>
+0431                             
+0432                         <span class="keyword">else</span>
+0433                             KW=-(K*(sqrt(ny)*g2))*(sqrt(ny)*g2)'- bsxfun(@times, K, (-ny*g2)');
+0434                             
+0435                             KW(1:(n+1):end)=KW(1:(n+1):end)+1;
+0436                             iKW=KW\eye(n);
+0437                             A=iKW*K;
+0438                             
+0439                             const1=( 0.5*ny*(sum(A(1:(n+1):end).*g3'))-ny*sum(sum(A.*(g3*g3'))) );
+0440                             const2=sum(bsxfun(@times,A,g3));
+0441                             s2=const1.*g3 - 0.5*ny*diag(A).*g3 + ny*const2'.*g3;
+0442                         <span class="keyword">end</span>
+0443                     <span class="keyword">end</span>
+0444                     
+0445                     <span class="comment">% =================================================================</span>
+0446                     <span class="comment">% Gradient with respect to covariance function parameters</span>
+0447                     <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+0448                         <span class="comment">% Evaluate the gradients from covariance functions</span>
+0449                         <span class="keyword">for</span> i=1:ncf
+0450                             
+0451                             i1=0;
+0452                             <span class="keyword">if</span> ~isempty(gprior)
+0453                                 i1 = length(gprior);
+0454                             <span class="keyword">end</span>
+0455                             
+0456                             gpcf = gp.cf{i};
+0457                             <span class="keyword">if</span> isfield(gp.latent_opt, <span class="string">'kron'</span>) &amp;&amp; gp.latent_opt.kron==1
+0458                                 
+0459                                 gptmp=gp; gptmp.jitterSigma2=0;
+0460                                 ls=gptmp.cf{1}.lengthScale;
+0461                                 <span class="keyword">if</span> numel(ls)&gt;1
+0462                                     gptmp.cf{1}.lengthScale=ls(1);
+0463                                 <span class="keyword">end</span>
+0464                                 DKa = gpcf.fh.cfg(gptmp.cf{1}, unique(x(:,1)));
+0465                                 wtmp=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gptmp); wtmp(1)=0; gptmp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gptmp,wtmp);
+0466                                 <span class="keyword">if</span> numel(ls)&gt;1
+0467                                     gptmp.cf{1}.lengthScale=ls(2);
+0468                                 <span class="keyword">end</span>
+0469                                 DKb = gpcf.fh.cfg(gptmp.cf{1}, unique(x(:,2)));
+0470                                 clear gptmp
+0471                                 
+0472                                 <span class="keyword">for</span> j1=1:length(DKa)
+0473                                     [DVa{j1},DDa{j1}]=eig(DKa{j1});
+0474                                 <span class="keyword">end</span>
+0475                                 <span class="keyword">for</span> j1=1:length(DKb)
+0476                                     [DVb{j1},DDb{j1}]=eig(DKb{j1});
+0477                                 <span class="keyword">end</span>
+0478                                 
+0479                                 <span class="comment">% low-rank approximation of the derivative matrix w.r.t.</span>
+0480                                 <span class="comment">% magnitude hyperparameter, low-rank + diagonal correction</span>
+0481                                 Datmp=kron(diag(DDa{1}),diag(Db));
+0482                                 [sDatmp,isatmp]=sort(Datmp,<span class="string">'descend'</span>);
+0483                                 nlr=min([sum(sDtmp&gt;gp.latent_opt.eig_tol) round(gp.latent_opt.eig_prct*n)]);
+0484                                 Dmslr=sDatmp(1:nlr);
+0485                                 Vmslr=zeros(n,nlr);
+0486                                 <span class="keyword">for</span> j1=1:nlr
+0487                                     Vmslr(:,j1)=kron(DVa{1}(:,ind(isatmp(j1),1)),Vb(:,ind(isatmp(j1),2)));
+0488                                 <span class="keyword">end</span>
+0489                                 <span class="comment">% diagonal correction</span>
+0490                                 dc=gpcf.fh.cfg(gpcf, x(1,:));
+0491                                 Lms=dc{1}*ones(n,1)-sum(bsxfun(@times,Vmslr.^2,Dmslr'),2);
+0492                                 
+0493                                 
+0494                                 <span class="comment">% low-rank approximation of the derivative matrix w.r.t.</span>
+0495                                 <span class="comment">% lengthscale hyperparameter, low-rank1 + lowr-rank2 + diagonal correction</span>
+0496                                 <span class="comment">%</span>
+0497                                 <span class="comment">% first low-rank part</span>
+0498                                 Datmp=kron(diag(DDa{2}),diag(Db));
+0499                                 [sDatmp,isatmp]=sort(abs(Datmp),<span class="string">'descend'</span>);
+0500                                 nlr=min([sum(sDtmp&gt;gp.latent_opt.eig_tol) round(gp.latent_opt.eig_prct*n)]);
+0501                                 sDatmp=Datmp(isatmp);
+0502                                 Dlslr1=sDatmp(1:nlr);
+0503                                 Vlslr1=zeros(n,nlr);
+0504                                 <span class="keyword">for</span> j1=1:nlr
+0505                                     Vlslr1(:,j1)=kron(DVa{2}(:,ind(isatmp(j1),1)),Vb(:,ind(isatmp(j1),2)));
+0506                                 <span class="keyword">end</span>
+0507                                 <span class="comment">% second low-rank part</span>
+0508                                 Dbtmp=kron(diag(Da),diag(DDb{2}));
+0509                                 [sDbtmp,isbtmp]=sort(abs(Dbtmp),<span class="string">'descend'</span>);
+0510                                 nlr=min([sum(sDtmp&gt;gp.latent_opt.eig_tol) round(gp.latent_opt.eig_prct*n)]);
+0511                                 sDbtmp=Dbtmp(isbtmp);
+0512                                 Dlslr2=sDbtmp(1:nlr);
+0513                                 Vlslr2=zeros(n,nlr);
+0514                                 <span class="keyword">for</span> j1=1:nlr
+0515                                     Vlslr2(:,j1)=kron(Va(:,ind(isbtmp(j1),1)),DVb{2}(:,ind(isbtmp(j1),2)));
+0516                                 <span class="keyword">end</span>
+0517                                 <span class="comment">% diagonal correction</span>
+0518                                 Lls=dc{2}*ones(n,1)-sum(bsxfun(@times,Vlslr1.^2,Dlslr1'),2)-sum(bsxfun(@times,Vlslr2.^2,Dlslr2'),2);
+0519                                 
+0520                             <span class="keyword">else</span>
+0521                                 <span class="keyword">if</span> savememory
+0522                                     <span class="comment">% If savememory option is used, just get the number of</span>
+0523                                     <span class="comment">% hyperparameters and calculate gradients later</span>
+0524                                     np=gpcf.fh.cfg(gpcf,[],[],[],0);
+0525                                 <span class="keyword">else</span>
+0526                                     DKffc = gpcf.fh.cfg(gpcf, x);
+0527                                     np=length(DKffc);
+0528                                 <span class="keyword">end</span>
+0529                             <span class="keyword">end</span>
+0530                             
+0531                             gprior_cf = -gpcf.fh.lpg(gpcf);
+0532                             g1 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0533                             
+0534                             <span class="keyword">if</span> isfield(gp.latent_opt, <span class="string">'kron'</span>) &amp;&amp; gp.latent_opt.kron==1
+0535                                 
+0536                                 <span class="keyword">for</span> i2 = 1:length(DDa)
+0537                                     i1 = i1+1;
+0538                                     
+0539                                     <span class="keyword">if</span> ~isfield(gp,<span class="string">'meanf'</span>)
+0540                                         <span class="keyword">if</span> i2==1
+0541                                             <span class="comment">% derivative wrt magnitude hyperparameter</span>
+0542                                             Vmsa = Vmslr'*a;
+0543                                             s1a = 0.5*(Vmsa'*(bsxfun(@times,Dmslr,Vmsa)) + a'*(Lms.*a));
+0544                                         <span class="keyword">elseif</span> i2==2
+0545                                             <span class="comment">% derivative wrt lengthscale hyperparameter</span>
+0546                                             Vls1 = Vlslr1'*a;
+0547                                             Vls2 = Vlslr2'*a;
+0548                                             s1a = 0.5*( Vls1'*bsxfun(@times,Dlslr1,Vls1) + Vls2'*bsxfun(@times,Dlslr2,Vls2) + a'*(Lls.*a));
+0549                                         <span class="keyword">end</span>
+0550                                     <span class="keyword">else</span>
+0551                                         <span class="keyword">if</span> i2==1
+0552                                             <span class="comment">% derivative wrt magnitude hyperparameter</span>
+0553                                             Vmsa = Vmslr'*(a-iKHb_m);
+0554                                             s1a = 0.5*(Vmsa'*(bsxfun(@times,Dmslr,Vmsa)) + (a-iKHb_m)'*(Lms.*(a-iKHb_m)));
+0555                                         <span class="keyword">elseif</span> i2==2
+0556                                             <span class="comment">% derivative wrt lengthscale hyperparameter</span>
+0557                                             Vls1 = Vlslr1'*(a-iKHb_m);
+0558                                             Vls2 = Vlslr2'*(a-iKHb_m);
+0559                                             s1a = 0.5*( Vls1'*bsxfun(@times,Dlslr1,Vls1) + Vls2'*bsxfun(@times,Dlslr2,Vls2) + (a-iKHb_m)'*(Lls.*(a-iKHb_m)));
+0560                                         <span class="keyword">end</span>
+0561                                     <span class="keyword">end</span>
+0562                                     
+0563                                     <span class="comment">% DKg2=DKff{i2}*g2;</span>
+0564                                     <span class="keyword">if</span> i2==1
+0565                                         DKg2 = Vmslr*bsxfun(@times,Dmslr,Vmslr'*g2) + Lms.*g2;
+0566                                     <span class="keyword">elseif</span> i2==2
+0567                                         DKg2 =  Vlslr1*bsxfun(@times,Dlslr1,Vlslr1'*g2) + Vlslr2*bsxfun(@times,Dlslr2,Vlslr2'*g2) + Lls.*g2;
+0568                                     <span class="keyword">end</span>
+0569                                     
+0570                                     WDKg2=ny*(g2.*DKg2-(g2*(g2'*DKg2)));
+0571                                     s1b = -0.5*(ny)*( ( - (DKg2-((WDKg2./Lbt)+(iStL'*(iStL*WDKg2)))))'*(g2) );
+0572                                     
+0573                                     <span class="keyword">if</span> i2==1 <span class="comment">% magnitude hyperparameter</span>
+0574                                         
+0575                                         <span class="comment">% low-rank</span>
+0576                                         WDVa=ny*( bsxfun(@times,g2,Vmslr)-g2*(g2'*Vmslr) );
+0577                                         stmp=Vmslr-(bsxfun(@times,(1./Lbt),WDVa)+(iStL'*(iStL*WDVa)));
+0578                                         s1clr = 0.5*sum( (sum(bsxfun(@times,stmp,Dmslr').*Vmslr,2))' .*(-ny*g2)' );
+0579                                         
+0580                                         <span class="comment">% diagonal correction</span>
+0581                                         s1cdtmp = Lms - ( ny*( (g2.*Lms)./Lbt  - (g2./Lbt).*(g2'.*Lms')' ) + <span class="keyword">...</span>
+0582                                             sum(iStL.* (ny*( bsxfun(@times,iStL,(g2.*Lms)') - (iStL*g2)*(g2'.*Lms') )) )' );
+0583                                         s1cd=0.5*sum( s1cdtmp' .*(-ny*g2)' );
+0584                                         s1c=s1clr+s1cd;
+0585                                         DKg = Vmslr*bsxfun(@times,Dmslr,Vmslr'*g1) + Lms.*g1;
+0586                                         
+0587                                         
+0588                                     <span class="keyword">elseif</span> i2==2 <span class="comment">% lengthscale hyperparameter</span>
+0589                                         
+0590                                         <span class="comment">% low-rank 1</span>
+0591                                         WDVa=ny*( bsxfun(@times,g2,Vlslr1)-g2*(g2'*Vlslr1) );
+0592                                         stmp=Vlslr1-(bsxfun(@times,(1./Lbt),WDVa)+(iStL'*(iStL*WDVa)));
+0593                                         s1clr1 = 0.5*sum( (sum(bsxfun(@times,stmp,Dlslr1').*Vlslr1,2))' .*(-ny*g2)' );
+0594                                         
+0595                                         <span class="comment">% low-rank 2</span>
+0596                                         WDVb=ny*( bsxfun(@times,g2,Vlslr2)-g2*(g2'*Vlslr2) );
+0597                                         stmp=Vlslr2-(bsxfun(@times,(1./Lbt),WDVb)+(iStL'*(iStL*WDVb)));
+0598                                         s1clr2 = 0.5*sum( (sum(bsxfun(@times,stmp,Dlslr2').*Vlslr2,2))' .*(-ny*g2)' );
+0599                                         
+0600                                         <span class="comment">% diagonal correction</span>
+0601                                         s1cdtmp = Lls - ( ny*( (g2.*Lls)./Lbt  - (g2./Lbt).*(g2'.*Lls')' ) + <span class="keyword">...</span>
+0602                                             sum(iStL.* (ny*( bsxfun(@times,iStL,(g2.*Lls)') - (iStL*g2)*(g2'.*Lls') )) )' );
+0603                                         s1cd=0.5*sum( s1cdtmp' .*(-ny*g2)' );
+0604                                         
+0605                                         s1c=s1clr1+s1clr2+s1cd;
+0606                                         
+0607                                         DKg = Vlslr1*bsxfun(@times,Dlslr1,Vlslr1'*g1) + Vlslr2*bsxfun(@times,Dlslr2,Vlslr2'*g1) + Lls.*g1;
+0608                                         
+0609                                     <span class="keyword">end</span>
+0610                                     
+0611                                     s1=s1a+s1b+s1c;
+0612                                     
+0613                                     <span class="comment">%DKg=DKff{i2}*g1;</span>
+0614                                     WDKg=ny*(g2.*DKg-(g2*(g2'*DKg)));
+0615                                     s3=DKg-((WDKg./Lbt)+(iStL'*(iStL*WDKg)));
+0616                                     
+0617                                     gdata(i1) = -(s1 + s2'*s3);
+0618                                     gprior(i1) = gprior_cf(i2);
+0619                                 <span class="keyword">end</span>
+0620                                 
+0621                             <span class="keyword">else</span>
+0622                                 
+0623                                 <span class="keyword">for</span> i2 = 1:np
+0624                                     i1 = i1+1;
+0625                                     <span class="keyword">if</span> savememory
+0626                                         DKff=gpcf.fh.cfg(gpcf,x,[],[],i2);
+0627                                     <span class="keyword">else</span>
+0628                                         DKff=DKffc{i2};
+0629                                     <span class="keyword">end</span>
+0630                                     <span class="keyword">if</span> ~isfield(gp,<span class="string">'meanf'</span>)
+0631                                         <span class="keyword">if</span> strcmpi(gp.lik.type,<span class="string">'LGPC'</span>)
+0632                                             <span class="comment">%s1 = 0.5 * a'*DKff{i2}*a - 0.5*((-iKW*(DKff{i2}*(sqrt(ny)*g2)))'*(sqrt(ny)*g2)) + 0.5*sum(sum(iKW'.*DKff{i2}).*(-ny*g2)');</span>
+0633                                             s1 = 0.5 * a'*DKff*a - 0.5*sum(diag( R*(R'*(iKW*DKff))));
+0634                                         <span class="keyword">else</span>
+0635                                             s1 = 0.5 * a'*DKff*a - 0.5*((-iKW*(DKff*(sqrt(ny)*g2)))'*(sqrt(ny)*g2)) + 0.5*sum(sum(iKW'.*DKff).*(-ny*g2)');
+0636                                         <span class="keyword">end</span>
+0637                                     <span class="keyword">else</span>
+0638                                         <span class="keyword">if</span> strcmpi(gp.lik.type,<span class="string">'LGPC'</span>)
+0639                                             s1 = 0.5 * (a-iKHb_m)'*DKff*(a-iKHb_m) - 0.5*sum(diag( R*(R'*(iKW*DKff))));
+0640                                         <span class="keyword">else</span>
+0641                                             s1 = 0.5 * (a-iKHb_m)'*DKff*(a-iKHb_m) - 0.5*((-iKW*(DKff*(sqrt(ny)*g2)))'*(sqrt(ny)*g2)) + 0.5*sum(sum(iKW'.*DKff).*(-ny*g2)');
+0642                                         <span class="keyword">end</span>
+0643                                     <span class="keyword">end</span>
+0644                                     <span class="comment">%b = DKff{i2} * g1;</span>
+0645                                     <span class="keyword">if</span> issparse(K)
+0646                                         s3 = b - K*(sqrtW*ldlsolve(L,sqrtW*b));
+0647                                     <span class="keyword">else</span>
+0648                                         s3=iKW*(DKff*g1);
+0649                                     <span class="keyword">end</span>
+0650                                     
+0651                                     gdata(i1) = -(s1 + s2'*s3);
+0652                                     gprior(i1) = gprior_cf(i2);
+0653                                 <span class="keyword">end</span>
+0654                             <span class="keyword">end</span>
+0655                             <span class="comment">%               gprior = [gprior gprior_cf];</span>
+0656                             <span class="keyword">if</span> isfield(gp.latent_opt, <span class="string">'kron'</span>) &amp;&amp; gp.latent_opt.kron==1
+0657                                 <span class="comment">% Set the gradients of hyperparameter</span>
+0658                                 <span class="keyword">if</span> length(gprior_cf) &gt; length(DKa)
+0659                                     <span class="keyword">for</span> i2=length(DKa)+1:length(gprior_cf)
+0660                                         i1 = i1+1;
+0661                                         gdata(i1) = 0;
+0662                                         gprior(i1) = gprior_cf(i2);
+0663                                     <span class="keyword">end</span>
+0664                                 <span class="keyword">end</span>
+0665                             <span class="keyword">else</span>
+0666                                 <span class="comment">% Set the gradients of hyperparameter</span>
+0667                                 <span class="keyword">if</span> length(gprior_cf) &gt; np
+0668                                     <span class="keyword">for</span> i2=np+1:length(gprior_cf)
+0669                                         i1 = i1+1;
+0670                                         gdata(i1) = 0;
+0671                                         gprior(i1) = gprior_cf(i2);
+0672                                     <span class="keyword">end</span>
+0673                                 <span class="keyword">end</span>
+0674                             <span class="keyword">end</span>
+0675                         <span class="keyword">end</span>
+0676                     <span class="keyword">end</span>
+0677                     
+0678                     <span class="comment">% =================================================================</span>
+0679                     <span class="comment">% Gradient with respect to likelihood function parameters</span>
+0680                     <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) <span class="keyword">...</span>
+0681                             &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+0682                         
+0683                         gdata_lik = 0;
+0684                         lik = gp.lik;
+0685                         
+0686                         g_logPrior = -lik.fh.lpg(lik);
+0687                         <span class="keyword">if</span> ~isempty(g_logPrior)
+0688                             
+0689                             DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+0690                             DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+0691                             b = K * lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+0692                             s3 = iKW*b;
+0693                             
+0694                             gdata_lik = - DL_sigma - 0.5.*sum(sum((A.*DW_sigma))) - s2'*s3;
+0695                             
+0696                             <span class="comment">% set the gradients into vectors that will be returned</span>
+0697                             gdata = [gdata gdata_lik];
+0698                             gprior = [gprior g_logPrior];
+0699                             i1 = length(g_logPrior);
+0700                             i2 = length(gdata_lik);
+0701                             <span class="keyword">if</span> i1  &gt; i2
+0702                                 gdata = [gdata zeros(1,i1-i2)];
+0703                             <span class="keyword">end</span>
+0704                         <span class="keyword">end</span>
+0705                     <span class="keyword">end</span>
+0706                     
+0707                     <span class="comment">% g = gdata + gprior;</span>
+0708                     
+0709                     
+0710                 <span class="keyword">case</span> {<span class="string">'Softmax'</span>, <span class="string">'Multinom'</span>}
+0711                     
+0712                     K = zeros(n,n,nout);
+0713                     <span class="keyword">if</span> multicf
+0714                         <span class="keyword">for</span> i1=1:nout
+0715                             K(:,:,i1) = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, gp.comp_cf{i1});
+0716                         <span class="keyword">end</span>
+0717                     <span class="keyword">else</span>
+0718                         Ktmp=<a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x);
+0719                         <span class="keyword">for</span> i1=1:nout
+0720                             K(:,:,i1) = Ktmp;
+0721                         <span class="keyword">end</span>
+0722                     <span class="keyword">end</span>
+0723                     
+0724                     <span class="comment">% softmax</span>
+0725                     f2=reshape(f,n,nout);
+0726                     
+0727                     llg = gp.lik.fh.llg(gp.lik, y, f2, <span class="string">'latent'</span>, z);
+0728                     [pi2_vec, pi2_mat] = gp.lik.fh.llg2(gp.lik, y, f2, <span class="string">'latent'</span>, z);
+0729                     <span class="comment">% W = -diag(pi2_vec) + pi2_mat*pi2_mat', where</span>
+0730                     <span class="comment">% W_ij = -d^2(log(p(y|f)))/(df_i)(df_j)</span>
+0731                     R = repmat(1./pi2_vec,1,n).*pi2_mat;
+0732                     RE = zeros(n,n*nout);
+0733                     <span class="keyword">for</span> i1=1:nout
+0734                         RE(:,(1:n)+(i1-1)*n) = R((1:n)+(i1-1)*n,:)'*E(:,:,i1);
+0735                     <span class="keyword">end</span>
+0736                     
+0737                     inv_iWK=zeros(n,n,nout);
+0738                     
+0739                     <span class="comment">% Matrices for computing the derivative of determinant term w.r.t. f</span>
+0740                     A=zeros(nout, nout, n);
+0741                     Minv=M\(M'\eye(n));
+0742                     Minv=(Minv+Minv')./2;
+0743                     <span class="keyword">for</span> cc1=1:nout
+0744                         EMinv=RE(:,(1:n)+(cc1-1)*n)'*Minv;
+0745                         KEMinv=K(:,:,cc1)*EMinv;
+0746                         <span class="keyword">for</span> cc2=1:nout
+0747                             <span class="keyword">if</span> cc2&gt;=cc1
+0748                                 <span class="keyword">if</span> cc1==cc2
+0749                                     EMtmp = - EMinv*RE(:,(1:n)+(cc2-1)*n);
+0750                                     EMtmp = EMtmp + E(:,:,cc1);
+0751                                     inv_iWK(:,:,cc1) = EMtmp;
+0752                                     A(cc1,cc1,:) = diag(K(:,:,cc1))-sum((K(:,:,cc1)*EMtmp).*K(:,:,cc1),2);
+0753                                 <span class="keyword">else</span>
+0754                                     EMtmp = - KEMinv*RE(:,(1:n)+(cc2-1)*n);
+0755                                     A(cc1,cc2,:) = -sum(EMtmp.*K(:,:,cc2),2);
+0756                                     A(cc2,cc1,:) = -sum(EMtmp.*K(:,:,cc2),2);
+0757                                 <span class="keyword">end</span>
+0758                             <span class="keyword">end</span>
+0759                         <span class="keyword">end</span>
+0760                     <span class="keyword">end</span>
+0761                     
+0762                     <span class="comment">% Derivative of determinant term w.r.t. f</span>
+0763                     s2=zeros(n*nout,1);
+0764                     dw_mat = gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0765                     <span class="keyword">for</span> cc3=1:nout
+0766                         <span class="keyword">for</span> ii1=1:n
+0767                             <span class="comment">% s2(i)=-0.5*trace(inv(inv(K)+W)*dW/df_i)</span>
+0768                             s2(ii1+(cc3-1)*n) = -0.5*trace(A(:,:,ii1)*dw_mat(:,:,cc3,ii1));
+0769                         <span class="keyword">end</span>
+0770                     <span class="keyword">end</span>
+0771                     
+0772                     <span class="comment">% Loop over the covariance functions</span>
+0773                     <span class="keyword">for</span> i=1:ncf
+0774                         DKllg=zeros(size(a));
+0775                         EDKllg=zeros(size(a));
+0776                         DKffba=zeros(n*nout,1);
+0777                         
+0778                         <span class="comment">% check in which components the covariance function is present</span>
+0779                         do = false(nout,1);
+0780                         <span class="keyword">if</span> multicf
+0781                             <span class="keyword">for</span> z1=1:nout
+0782                                 <span class="keyword">if</span> any(gp.comp_cf{z1}==i)
+0783                                     do(z1) = true;
+0784                                 <span class="keyword">end</span>
+0785                             <span class="keyword">end</span>
+0786                         <span class="keyword">else</span>
+0787                             do = true(nout,1);
+0788                         <span class="keyword">end</span>
+0789                         
+0790                         i1=0;
+0791                         <span class="keyword">if</span> ~isempty(gprior)
+0792                             i1 = length(gprior);
+0793                         <span class="keyword">end</span>
+0794                         
+0795                         <span class="comment">% Gradients from covariance functions</span>
+0796                         gpcf = gp.cf{i};
+0797                         <span class="comment">% DKff{j} = dK(x,x)/dtheta_j</span>
+0798                         <span class="keyword">if</span> savememory
+0799                             <span class="comment">% If savememory option is used, just return number of</span>
+0800                             <span class="comment">% hyperparameters and calculate gradients later</span>
+0801                             np=gpcf.fh.cfg(gpcf,[],[],[],0);
+0802                         <span class="keyword">else</span>
+0803                             DKff = gpcf.fh.cfg(gpcf, x);
+0804                             np=length(DKff);
+0805                         <span class="keyword">end</span>
+0806                         gprior_cf = -gpcf.fh.lpg(gpcf);
+0807                         
+0808                         <span class="keyword">for</span> i2 = 1:np
+0809                             i1 = i1+1;
+0810                             <span class="keyword">if</span> savememory
+0811                                 DKffb=gpcf.fh.cfg(gpcf,x,[],[],i2);
+0812                             <span class="keyword">else</span>
+0813                                 DKffb=DKff{i2};
+0814                             <span class="keyword">end</span>
+0815                             
+0816                             <span class="comment">% Derivative of explicit terms</span>
+0817                             trace_sum_tmp=0;
+0818                             <span class="keyword">for</span> z1=1:nout
+0819                                 <span class="keyword">if</span> do(z1)
+0820                                     DKffba((1:n)+(z1-1)*n)=DKffb*a((1:n)+(z1-1)*n);
+0821                                     trace_sum_tmp = trace_sum_tmp + sum(sum( inv_iWK(:,:,z1) .* DKffb ));
+0822                                 <span class="keyword">end</span>
+0823                             <span class="keyword">end</span>
+0824                             <span class="comment">% s1=0.5*f'*inv(K)*dK/dtheta_j*inv(K)*f - 0.5*trace(inv(inv(W)+K)*dK/dtheta_j)</span>
+0825                             s1 = 0.5 * a'*DKffba - 0.5.*trace_sum_tmp;
+0826                             
+0827                             <span class="comment">% Derivative of f w.r.t. theta</span>
+0828                             <span class="keyword">for</span> z1=1:nout
+0829                                 <span class="keyword">if</span> do(z1)
+0830                                     DKllg((1:n)+(z1-1)*n)=DKffb*llg((1:n)+(z1-1)*n);
+0831                                     EDKllg((1:n)+(z1-1)*n)=E(:,:,z1)*DKllg((1:n)+(z1-1)*n);
+0832                                 <span class="keyword">end</span>
+0833                             <span class="keyword">end</span>
+0834                             s3 = EDKllg - RE'*(M\(M'\(RE*DKllg)));
+0835                             <span class="keyword">for</span> z1=1:nout
+0836                                 s3((1:n)+(z1-1)*n)=K(:,:,z1)*s3((1:n)+(z1-1)*n);
+0837                             <span class="keyword">end</span>
+0838                             <span class="comment">% s3=inv(I+KW)*dK/dtheta_j*d(log(p(y|f)))/df</span>
+0839                             s3 = DKllg - s3;
+0840                             
+0841                             gdata(i1) = -(s1 + s2'*s3);
+0842                             <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+0843                             
+0844                         <span class="keyword">end</span>
+0845                         
+0846                         gprior = [gprior gprior_cf];
+0847                         <span class="comment">%             % Set the gradients of hyper-hyperparameter</span>
+0848                         <span class="comment">%             if length(gprior_cf) &gt; np</span>
+0849                         <span class="comment">%               for i2=np+1:length(gprior_cf)</span>
+0850                         <span class="comment">%                 i1 = i1+1;</span>
+0851                         <span class="comment">%                 gdata(i1) = 0;</span>
+0852                         <span class="comment">%                 gprior(i1) = gprior_cf(i2);</span>
+0853                         <span class="comment">%               end</span>
+0854                         <span class="comment">%             end</span>
+0855                     <span class="keyword">end</span>
+0856                     
+0857                     <span class="comment">%         % =================================================================</span>
+0858                     <span class="comment">%         % Gradient with respect to likelihood function parameters</span>
+0859                     <span class="comment">%         if ~isempty(strfind(gp.infer_params, 'likelihood')) ...</span>
+0860                     <span class="comment">%             &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))</span>
+0861                     <span class="comment">%</span>
+0862                     <span class="comment">%             gdata_likelih = 0;</span>
+0863                     <span class="comment">%             lik = gp.lik;</span>
+0864                     <span class="comment">%</span>
+0865                     <span class="comment">%             g_logPrior = feval(lik.fh.gprior, lik);</span>
+0866                     <span class="comment">%             if ~isempty(g_logPrior)</span>
+0867                     <span class="comment">%</span>
+0868                     <span class="comment">%                 DW_sigma = feval(lik.fh.llg3, lik, y, f, 'latent2+hyper', z);</span>
+0869                     <span class="comment">%                 DL_sigma = feval(lik.fh.llg, lik, y, f, 'hyper', z);</span>
+0870                     <span class="comment">%                 b = K * feval(lik.fh.llg2, lik, y, f, 'latent+hyper', z);</span>
+0871                     <span class="comment">%                 s3 = b - K*(R*b);</span>
+0872                     <span class="comment">%                 nl= size(DW_sigma,2);</span>
+0873                     <span class="comment">%</span>
+0874                     <span class="comment">%                 gdata_lik = - DL_sigma - 0.5.*sum(repmat(C2,1,nl).*DW_sigma) - s2'*s3;</span>
+0875                     <span class="comment">%</span>
+0876                     <span class="comment">%                 % set the gradients into vectors that will be returned</span>
+0877                     <span class="comment">%                 gdata = [gdata gdata_lik];</span>
+0878                     <span class="comment">%                 gprior = [gprior g_logPrior];</span>
+0879                     <span class="comment">%                 i1 = length(g_logPrior);</span>
+0880                     <span class="comment">%                 i2 = length(gdata_lik);</span>
+0881                     <span class="comment">%                 if i1  &gt; i2</span>
+0882                     <span class="comment">%                     gdata = [gdata zeros(1,i1-i2)];</span>
+0883                     <span class="comment">%                 end</span>
+0884                     <span class="comment">%             end</span>
+0885                     <span class="comment">%         end</span>
+0886                     
+0887                 <span class="keyword">otherwise</span>
+0888                     
+0889                     <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+0890                         xtime=gp.lik.xtime;
+0891                         <span class="keyword">if</span> isfield(gp.lik, <span class="string">'stratificationVariables'</span>)
+0892                             ebc_ind=gp.lik.stratificationVariables;
+0893                             ux = unique(x(:,ebc_ind), <span class="string">'rows'</span>);
+0894                             gp.lik.n_u = size(ux,1);
+0895                             <span class="keyword">for</span> i1=1:size(ux,1)
+0896                                 gp.lik.stratind{i1}=(x(:,ebc_ind)==ux(i1));
+0897                             <span class="keyword">end</span>
+0898                             [xtime1, xtime2] = meshgrid(ux, xtime);
+0899                             xtime = [xtime2(:) xtime1(:)];
+0900                             <span class="keyword">if</span> isfield(gp.lik, <span class="string">'removeStratificationVariables'</span>) &amp;&amp; gp.lik.removeStratificationVariables
+0901                                 x(:,ebc_ind)=[];
+0902                             <span class="keyword">end</span>
+0903                         <span class="keyword">end</span>
+0904                         ntime = size(xtime,1);
+0905                         nl=[ntime n];
+0906                         
+0907                         <span class="comment">% Second derivatives of log-likelihood</span>
+0908                         [llg2vec, llg2mat] = gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0909                         <span class="comment">% W = [diag(Wdiag(1:ntime)) Wmat; Wmat' diag(Wdiag(ntime+1:end))]</span>
+0910                         Wdiag=-llg2vec; Wmat=-llg2mat;
+0911                     <span class="keyword">else</span>
+0912                         nl=repmat(n,1,length(gp.comp_cf));
+0913                         
+0914                         <span class="comment">% Second derivatives of log-likelihood</span>
+0915                         Wvec=-gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>,z);
+0916                         <span class="comment">% W = [diag(Wvec(1:n,1)) diag(Wvec(1:n,2)); diag(Wvec(n+1:end,1)) diag(Wvec(n+1:end,2))]</span>
+0917                         Wdiag=[Wvec(1:nl(1),1); Wvec(nl(1)+(1:nl(2)),2)];
+0918                     <span class="keyword">end</span>
+0919                     nlp=length(nl); <span class="comment">% Number of latent processes</span>
+0920                     
+0921                     <span class="comment">% K is block-diagonal covariance matrix where blocks correspond to</span>
+0922                     <span class="comment">% latent processes</span>
+0923                     K = zeros(sum(nl));
+0924                     <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+0925                         K(1:ntime,1:ntime)=<a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xtime, gp.comp_cf{1});
+0926                         K((1:n)+ntime,(1:n)+ntime) = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, gp.comp_cf{2});
+0927                     <span class="keyword">else</span>
+0928                         <span class="keyword">for</span> i1=1:nlp
+0929                             K((1:n)+(i1-1)*n,(1:n)+(i1-1)*n) = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, gp.comp_cf{i1});
+0930                         <span class="keyword">end</span>
+0931                     <span class="keyword">end</span>
+0932                     
+0933                     <span class="keyword">if</span> isfield(gp,<span class="string">'meanf'</span>)
+0934                         [H,b_m,B_m]=mean_prep(gp,x,[]);
+0935                         Hb_m=H'*b_m;
+0936                         K=K+H'*B_m*H;
+0937                         iKHb_m=K\Hb_m;
+0938                     <span class="keyword">end</span>
+0939                     
+0940                     KW=zeros(sum(nl));
+0941                     KW(1:nl(1),1:nl(1))=bsxfun(@times, K(1:nl(1),1:nl(1)), Wdiag(1:nl(1))');
+0942                     KW(nl(1)+(1:nl(2)),nl(1)+(1:nl(2)))=bsxfun(@times, K(nl(1)+(1:nl(2)),nl(1)+(1:nl(2))), Wdiag(nl(1)+(1:nl(2)))');
+0943                     <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+0944                         KW(1:nl(1),nl(1)+(1:nl(2)))=K(1:nl(1),1:nl(1))*Wmat;
+0945                         KW(nl(1)+(1:nl(2)),1:nl(1))=K(nl(1)+(1:nl(2)),nl(1)+(1:nl(2)))*Wmat';
+0946                     <span class="keyword">else</span>
+0947                         KW(1:nl(1),nl(1)+(1:nl(2)))=bsxfun(@times, K((1:nl(1)),(1:nl(1))), Wvec((nl(1)+1):2*n,1)');
+0948                         KW(nl(1)+(1:nl(2)),1:nl(1))=bsxfun(@times, K(nl(1)+(1:nl(2)),nl(1)+(1:nl(2))), Wvec(1:n,2)');
+0949                     <span class="keyword">end</span>
+0950                     
+0951                     <span class="comment">% B = (I + K*W)</span>
+0952                     B=KW; B(1:(nl(1)+nl(2)+1):end)=B(1:(nl(1)+nl(2)+1):end)+1;
+0953                     
+0954                     iB=B\eye(sum(nl));
+0955                     
+0956                     <span class="comment">% A = inv(I+K*W)*K</span>
+0957                     A=iB*K;
+0958                     
+0959                     s2=zeros(sum(nl),1);
+0960                     
+0961                     <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+0962                         A_diag=diag(A);
+0963                         A_mat=A(1:ntime,ntime+(1:n));
+0964                         <span class="keyword">for</span> i1=1:sum(nl)
+0965                             <span class="comment">% Third derivatives</span>
+0966                             [dw_diag,dw_mat]=gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z, i1);
+0967                             <span class="comment">% s2(i) = -0.5*trace(inv(inv(K)+W)*dW/df_i)</span>
+0968                             s2(i1) = 0.5*(sum(A_diag.*dw_diag)+2*sum(sum(A_mat.*dw_mat)));
+0969                         <span class="keyword">end</span>
+0970                     <span class="keyword">else</span>
+0971                         <span class="comment">% Third derivatives</span>
+0972                         dw_mat = gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+0973                         <span class="keyword">for</span> i1=1:n
+0974                             <span class="comment">% s2(i) = -0.5*trace(inv(inv(K)+W)*dW/df_i)</span>
+0975                             s2(i1) = 0.5*trace(A(i1:n:(i1+n),i1:n:(i1+n))*dw_mat(:,:,1,i1));
+0976                             s2(i1+n) = 0.5*trace(A(i1:n:(i1+n),i1:n:(i1+n))*dw_mat(:,:,2,i1));
+0977                         <span class="keyword">end</span>
+0978                     <span class="keyword">end</span>
+0979                     
+0980                     <span class="comment">% =================================================================</span>
+0981                     <span class="comment">% Gradient with respect to covariance function parameters</span>
+0982                     <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+0983                         <span class="comment">% Evaluate the gradients from covariance functions</span>
+0984                         i1 = 0;
+0985                         <span class="keyword">for</span> i=1:ncf
+0986                             
+0987                             <span class="comment">%               i1=0;</span>
+0988                             <span class="comment">%               if ~isempty(gprior)</span>
+0989                             <span class="comment">%                 i1 = length(gprior);</span>
+0990                             <span class="comment">%               end</span>
+0991                             
+0992                             gpcf = gp.cf{i};
+0993                             
+0994                             <span class="comment">% check in which components the covariance function is present</span>
+0995                             do = false(nlp,1);
+0996                             <span class="keyword">for</span> z1=1:nlp
+0997                                 <span class="keyword">if</span> any(gp.comp_cf{z1}==i)
+0998                                     do(z1) = true;
+0999                                 <span class="keyword">end</span>
+1000                             <span class="keyword">end</span>
+1001                             
+1002                             <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+1003                                 <span class="keyword">if</span> ~isempty(intersect(gp.comp_cf{1},i))
+1004                                     <span class="keyword">if</span> savememory
+1005                                         <span class="comment">% If savememory option is used, just get the number of</span>
+1006                                         <span class="comment">% hyperparametrs and calculate gradients later</span>
+1007                                         np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1008                                     <span class="keyword">else</span>
+1009                                         DKffc = gpcf.fh.cfg(gpcf, xtime);
+1010                                         np=length(DKffc);
+1011                                     <span class="keyword">end</span>
+1012                                 <span class="keyword">else</span>
+1013                                     <span class="keyword">if</span> savememory
+1014                                         <span class="comment">% If savememory option is used, just get the number of</span>
+1015                                         <span class="comment">% hyperparametrs and calculate gradients later</span>
+1016                                         np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1017                                     <span class="keyword">else</span>
+1018                                         DKffc = gpcf.fh.cfg(gpcf, x);
+1019                                         np=length(DKffc);
+1020                                     <span class="keyword">end</span>
+1021                                 <span class="keyword">end</span>
+1022                             <span class="keyword">else</span>
+1023                                 <span class="keyword">if</span> savememory
+1024                                     <span class="comment">% If savememory option is used, just get the number of</span>
+1025                                     <span class="comment">% hyperparametrs and calculate gradients later</span>
+1026                                     np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1027                                 <span class="keyword">else</span>
+1028                                     DKffc = gpcf.fh.cfg(gpcf, x);
+1029                                     np=length(DKffc);
+1030                                 <span class="keyword">end</span>
+1031                             <span class="keyword">end</span>
+1032                             gprior_cf = -gpcf.fh.lpg(gpcf);
+1033                             g1 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1034                             
+1035                             WiB11=bsxfun(@times, Wdiag(1:nl(1)),iB(1:nl(1),1:nl(1)));
+1036                             WiB12=bsxfun(@times, Wdiag(1:nl(1)),iB(1:nl(1),nl(1)+(1:nl(2))));
+1037                             WiB22=bsxfun(@times, Wdiag(nl(1)+(1:nl(2))),iB(nl(1)+(1:nl(2)),nl(1)+(1:nl(2))));
+1038                             <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+1039                                 WiB11=WiB11 + Wmat*iB(nl(1)+(1:nl(2)),1:nl(1));
+1040                                 WiB12=WiB12 + Wmat*iB(nl(1)+(1:nl(2)),nl(1)+(1:nl(2)));
+1041                                 WiB22=WiB22 + Wmat'*iB(1:nl(1),nl(1)+(1:nl(2)));
+1042                             <span class="keyword">else</span>
+1043                                 WiB11=WiB11 + bsxfun(@times,Wvec(1:n,2),iB(nl(1)+(1:nl(2)),1:nl(1)));
+1044                                 WiB12=WiB12 + bsxfun(@times,Wvec(1:n,2),iB(nl(1)+(1:nl(2)),nl(1)+(1:nl(2))));
+1045                                 WiB22=WiB22 + bsxfun(@times,Wvec(nl(1)+(1:nl(2)),1),iB(1:nl(1),nl(1)+(1:nl(2))));
+1046                             <span class="keyword">end</span>
+1047                             WiB=[WiB11 WiB12; WiB12' WiB22];
+1048                             <span class="comment">% WiB=W*inv(I+KW)</span>
+1049                             
+1050                             <span class="keyword">for</span> i2 = 1:np
+1051                                 i1 = i1+1;
+1052                                 <span class="keyword">if</span> ~isfield(gp,<span class="string">'meanf'</span>)
+1053                                     dKnl = zeros(sum(nl));
+1054                                     <span class="keyword">if</span> isfield(gp.lik,<span class="string">'xtime'</span>)
+1055                                         <span class="keyword">if</span> ~isempty(intersect(gp.comp_cf{1},i)) <span class="comment">%do(indnl)</span>
+1056                                             <span class="keyword">if</span> savememory
+1057                                                 DKff=gpcf.fh.cfg(gpcf,xtime,[],[],i2);
+1058                                             <span class="keyword">else</span>
+1059                                                 DKff=DKffc{i2};
+1060                                             <span class="keyword">end</span>
+1061                                             dKnl(1:ntime,1:ntime) = DKff;
+1062                                             <span class="comment">%end</span>
+1063                                         <span class="keyword">else</span>
+1064                                             <span class="keyword">if</span> savememory
+1065                                                 DKff=gpcf.fh.cfg(gpcf,x,[],[],i2);
+1066                                             <span class="keyword">else</span>
+1067                                                 DKff=DKffc{i2};
+1068                                             <span class="keyword">end</span>
+1069                                             <span class="comment">%if do(indnl)</span>
+1070                                             dKnl(ntime+(1:n),ntime+(1:n)) = DKff;
+1071                                             <span class="comment">%end</span>
+1072                                         <span class="keyword">end</span>
+1073                                     <span class="keyword">else</span>
+1074                                         <span class="keyword">if</span> savememory
+1075                                             DKff=gpcf.fh.cfg(gpcf,x,[],[],i2);
+1076                                         <span class="keyword">else</span>
+1077                                             DKff=DKffc{i2};
+1078                                         <span class="keyword">end</span>
+1079                                         <span class="keyword">for</span> indnl=1:nlp
+1080                                             <span class="keyword">if</span> do(indnl)
+1081                                                 dKnl((1:n)+(indnl-1)*n,(1:n)+(indnl-1)*n) = DKff;
+1082                                             <span class="keyword">end</span>
+1083                                         <span class="keyword">end</span>
+1084                                     <span class="keyword">end</span>
+1085                                     <span class="comment">% s1 = 0.5*f'*inv(K)*dK/dtheta_j*inv(K)*f -</span>
+1086                                     <span class="comment">% 0.5*trace(inv(inv(W)+K)*dK/dtheta_j)</span>
+1087                                     s1 = 0.5 * a'*dKnl*a - 0.5*sum(sum((dKnl.*WiB)));
+1088                                 <span class="keyword">else</span>
+1089                                     <span class="comment">%s1 = 0.5 * (a-K\(H'*b_m))'*DKff{i2}*(a-K\(H'*b_m)) - 0.5*sum(sum(R.*DKff{i2}));</span>
+1090                                 <span class="keyword">end</span>
+1091                                 <span class="comment">%b = DKff{i2} * g1;</span>
+1092                                 b = dKnl*g1;
+1093                                 <span class="comment">% s3 = inv(I+KW)*dK/dtheta_j*d(log(p(y|f)))/df</span>
+1094                                 s3=iB*b;
+1095                                 
+1096                                 gdata(i1) = -(s1 + s2'*s3);
+1097                                 <span class="comment">%                 gprior(i1) = gprior_cf(i2);</span>
+1098                             <span class="keyword">end</span>
+1099                             gprior = [gprior gprior_cf];
+1100                         <span class="keyword">end</span>
+1101                         
+1102                         <span class="comment">%             % Set the gradients of hyperparameter</span>
+1103                         <span class="comment">%             if length(gprior_cf) &gt; np</span>
+1104                         <span class="comment">%               for i2=np+1:length(gprior_cf)</span>
+1105                         <span class="comment">%                 i1 = i1+1;</span>
+1106                         <span class="comment">%                 gdata(i1) = 0;</span>
+1107                         <span class="comment">%                 gprior(i1) = gprior_cf(i2);</span>
+1108                         <span class="comment">%               end</span>
+1109                         <span class="comment">%             end</span>
+1110                     <span class="keyword">end</span>
+1111                     
+1112                     <span class="comment">% =================================================================</span>
+1113                     <span class="comment">% Gradient with respect to likelihood function parameters</span>
+1114                     <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) <span class="keyword">...</span>
+1115                             &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+1116                         
+1117                         gdata_lik = 0;
+1118                         lik = gp.lik;
+1119                         
+1120                         g_logPrior = -lik.fh.lpg(lik);
+1121                         <span class="keyword">if</span> ~isempty(g_logPrior)
+1122                             
+1123                             DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+1124                             DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+1125                             b = K * lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+1126                             s3 = iB*b;
+1127                             
+1128                             gdata_lik = - DL_sigma - 0.5.*sum(sum((A.*DW_sigma))) - s2'*s3;
+1129                             
+1130                             <span class="comment">% set the gradients into vectors that will be returned</span>
+1131                             gdata = [gdata gdata_lik];
+1132                             gprior = [gprior g_logPrior];
+1133                             i1 = length(g_logPrior);
+1134                             i2 = length(gdata_lik);
+1135                             <span class="keyword">if</span> i1  &gt; i2
+1136                                 gdata = [gdata zeros(1,i1-i2)];
+1137                             <span class="keyword">end</span>
+1138                         <span class="keyword">end</span>
+1139                     <span class="keyword">end</span>
+1140                     
+1141             <span class="keyword">end</span>
+1142             
+1143             
+1144             <span class="comment">%       g = gdata + gprior;</span>
+1145         <span class="keyword">end</span>
+1146         
+1147     <span class="keyword">case</span> <span class="string">'FIC'</span>
+1148         <span class="comment">% ============================================================</span>
+1149         <span class="comment">% FIC</span>
+1150         <span class="comment">% ============================================================</span>
+1151         g_ind = zeros(1,numel(gp.X_u));
+1152         gdata_ind = zeros(1,numel(gp.X_u));
+1153         gprior_ind = zeros(1,numel(gp.X_u));
+1154         
+1155         u = gp.X_u;
+1156         m = size(u,1);
+1157         
+1158         <span class="comment">%[e, edata, eprior, f, L, a, La1] = gpla_e(gp_pak(gp), gp, x, y, 'z', z);</span>
+1159         [e, edata, eprior, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+1160         [f, a, La1] = deal(p.f, p.a, p.La2);
+1161         
+1162         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% f x u</span>
+1163         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);          <span class="comment">% u x u, noiseles covariance K_uu</span>
+1164         Luu = chol(K_uu);
+1165         B=Luu'\(K_fu');       <span class="comment">% u x f</span>
+1166         iKuuKuf = Luu\B;
+1167         
+1168         W = -gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1169         sqrtW = sqrt(W);
+1170         
+1171         <span class="comment">% Components for trace( inv(inv(W) + K) * dK) )</span>
+1172         Lah = 1 + sqrtW.*La1.*sqrtW;
+1173         sWKfu = (repmat(sqrtW,1,m).*K_fu);
+1174         B3 = repmat(Lah,1,m).\sWKfu;
+1175         A = K_uu + sWKfu'*B3; A=(A+A')/2;
+1176         L2 = repmat(sqrtW,1,m).*(B3/chol(A));
+1177         iLa2W = sqrtW.*(Lah.\sqrtW);
+1178         
+1179         LL = sum(L2.*L2,2);
+1180         BB = sum(B.^2)';
+1181         
+1182         <span class="comment">% Evaluate s2</span>
+1183         C1 = L2'*B'*B;
+1184         C2 = L2'.*repmat(La1',m,1);
+1185         
+1186         s2t = La1 + BB;
+1187         s2t = s2t - (La1.*iLa2W.*La1 - sum(C2.^2)' + sum(B'.*((B*(repmat(iLa2W,1,m).*B'))*B)',2)<span class="keyword">...</span>
+1188             - sum(C1.^2)' + 2*La1.*iLa2W.*BB - 2*La1.*sum(L2.*C1',2));
+1189         
+1190         s2 = 0.5*s2t.*gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1191         b3 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1192         
+1193         
+1194         <span class="comment">% =================================================================</span>
+1195         <span class="comment">% Gradient with respect to covariance function parameters</span>
+1196         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+1197             i1=0;
+1198             <span class="keyword">for</span> i=1:ncf
+1199                 <span class="comment">%           i1=0;</span>
+1200                 <span class="comment">%           if ~isempty(gprior)</span>
+1201                 <span class="comment">%             i1 = length(gprior);</span>
+1202                 <span class="comment">%           end</span>
+1203                 
+1204                 <span class="comment">% Get the gradients of the covariance matrices</span>
+1205                 <span class="comment">% and gprior from gpcf_* structures</span>
+1206                 gpcf = gp.cf{i};
+1207                 <span class="keyword">if</span> savememory
+1208                     <span class="comment">% If savememory option is used, just get the number of</span>
+1209                     <span class="comment">% hyperparameters and calculate gradients later</span>
+1210                     np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1211                 <span class="keyword">else</span>
+1212                     DKffc = gpcf.fh.cfg(gpcf, x, [], 1);
+1213                     DKuuc = gpcf.fh.cfg(gpcf, u);
+1214                     DKufc = gpcf.fh.cfg(gpcf, u, x);
+1215                     np=length(DKuuc);
+1216                 <span class="keyword">end</span>
+1217                 gprior_cf = -gpcf.fh.lpg(gpcf);
+1218                 
+1219                 <span class="keyword">for</span> i2 = 1:np
+1220                     i1 = i1+1;
+1221                     <span class="keyword">if</span> savememory
+1222                         DKff=gpcf.fh.cfg(gpcf,x,[],1,i2);
+1223                         DKuu=gpcf.fh.cfg(gpcf,u,[],[],i2);
+1224                         DKuf=gpcf.fh.cfg(gpcf,u,x,[],i2);
+1225                     <span class="keyword">else</span>
+1226                         DKff=DKffc{i2};
+1227                         DKuu=DKuuc{i2};
+1228                         DKuf=DKufc{i2};
+1229                     <span class="keyword">end</span>
+1230                     <span class="comment">% 0.5* a'*dK*a, where a = K\f</span>
+1231                     KfuiKuuKuu = iKuuKuf'*DKuu;
+1232                     gdata(i1) = -0.5.*((2.*a'*DKuf'-(a'*KfuiKuuKuu))*(iKuuKuf*a) + (a'.*DKff')*a<span class="keyword">...</span>
+1233                         - (2.*a'.*sum(DKuf'.*iKuuKuf',2)'*a-a'.*sum(KfuiKuuKuu.*iKuuKuf',2)'*a) );
+1234                     
+1235                     <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+1236                     gdata(i1) = gdata(i1) - 0.5.*sum(sum(L2'.*(2.*L2'*DKuf'*iKuuKuf - L2'*KfuiKuuKuu*iKuuKuf)));
+1237                     gdata(i1) = gdata(i1) + 0.5.*sum(DKff.*iLa2W - LL.*DKff);
+1238                     gdata(i1) = gdata(i1) + 0.5.*(2.*sum(LL.*sum(DKuf'.*iKuuKuf',2)) - sum(LL.*sum(KfuiKuuKuu.*iKuuKuf',2)));
+1239                     
+1240                     b = (2*DKuf' - KfuiKuuKuu)*(iKuuKuf*b3) + DKff.*b3 - sum((2.*DKuf'- KfuiKuuKuu).*iKuuKuf',2).*b3;
+1241                     bb = sqrtW.*(Lah.\(sqrtW.*b)) - L2*(L2'*b);
+1242                     s3 = b - (La1.*bb + B'*(B*bb));
+1243                     gdata(i1) = gdata(i1) - s2'*s3;
+1244                     
+1245                     <span class="comment">%             gprior(i1) = gprior_cf(i2);</span>
+1246                 <span class="keyword">end</span>
+1247                 
+1248                 gprior = [gprior gprior_cf];
+1249                 <span class="comment">%           % Set the gradients of hyperparameter</span>
+1250                 <span class="comment">%           if length(gprior_cf) &gt; np</span>
+1251                 <span class="comment">%             for i2=np+1:length(gprior_cf)</span>
+1252                 <span class="comment">%               i1 = i1+1;</span>
+1253                 <span class="comment">%               gdata(i1) = 0;</span>
+1254                 <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+1255                 <span class="comment">%             end</span>
+1256                 <span class="comment">%           end</span>
+1257             <span class="keyword">end</span>
+1258             
+1259         <span class="keyword">end</span>
+1260         
+1261         <span class="comment">% =================================================================</span>
+1262         <span class="comment">% Gradient with respect to likelihood function parameters</span>
+1263         
+1264         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+1265             gdata_lik = 0;
+1266             lik = gp.lik;
+1267             
+1268             
+1269             DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+1270             DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+1271             DL_f_sigma = lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+1272             <span class="comment">%         b = La1.*DL_f_sigma + B'*(B*DL_f_sigma);</span>
+1273             <span class="comment">%         bb = (iLa2W.*b - L2*(L2'*b));</span>
+1274             <span class="comment">%         s3 = b - (La1.*bb + B'*(B*bb));</span>
+1275             b = repmat(La1,1,size(DL_f_sigma,2)).*DL_f_sigma + B'*(B*DL_f_sigma);
+1276             bb = (repmat(iLa2W,1,size(DL_f_sigma,2)).*b - L2*(L2'*b));
+1277             s3 = b - (repmat(La1,1,size(DL_f_sigma,2)).*bb + B'*(B*bb));
+1278             
+1279             <span class="comment">%         gdata_lik = - DL_sigma - 0.5.*sum(s2t.*DW_sigma) - s2'*s3;</span>
+1280             gdata_lik = - DL_sigma - 0.5.*sum(repmat(s2t,1,size(DL_f_sigma,2)).*DW_sigma) - s2'*s3;
+1281             
+1282             <span class="comment">% evaluate prior contribution for the gradient</span>
+1283             <span class="keyword">if</span> isfield(gp.lik, <span class="string">'p'</span>)
+1284                 g_logPrior = -lik.fh.lpg(lik);
+1285             <span class="keyword">else</span>
+1286                 g_logPrior = zeros(size(gdata_lik));
+1287             <span class="keyword">end</span>
+1288             <span class="comment">% set the gradients into vectors that will be returned</span>
+1289             gdata = [gdata gdata_lik];
+1290             gprior = [gprior g_logPrior];
+1291             i1 = length(gdata);
+1292         <span class="keyword">end</span>
+1293         
+1294         <span class="comment">% =================================================================</span>
+1295         <span class="comment">% Gradient with respect to inducing inputs</span>
+1296         
+1297         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'inducing'</span>))
+1298             <span class="keyword">if</span> isfield(gp.p, <span class="string">'X_u'</span>) &amp;&amp; ~isempty(gp.p.X_u)
+1299                 m = size(gp.X_u,2);
+1300                 st=0;
+1301                 <span class="keyword">if</span> ~isempty(gdata)
+1302                     st = length(gdata);
+1303                 <span class="keyword">end</span>
+1304                 
+1305                 gdata(st+1:st+length(gp.X_u(:))) = 0;
+1306                 i1 = st+1;
+1307                 gprior_ind=[];
+1308                 <span class="keyword">if</span> iscell(gp.p.X_u) <span class="comment">% Own prior for each inducing input</span>
+1309                     <span class="keyword">for</span> i = 1:size(gp.X_u,1)
+1310                         pr = gp.p.X_u{i};
+1311                         gprior_ind =[gprior_ind -pr.fh.lpg(gp.X_u(i,:), pr)];
+1312                     <span class="keyword">end</span>
+1313                 <span class="keyword">else</span> <span class="comment">% One prior for all inducing inputs</span>
+1314                     gprior_ind = -gp.p.X_u.fh.lpg(gp.X_u(:)', gp.p.X_u);
+1315                 <span class="keyword">end</span>
+1316                 gprior = [gprior gprior_ind];
+1317                 
+1318                 <span class="keyword">for</span> i=1:ncf
+1319                     i1=st;
+1320                     
+1321                     gpcf = gp.cf{i};
+1322                     <span class="keyword">if</span> savememory
+1323                         <span class="comment">% If savememory option is used, just get the number of</span>
+1324                         <span class="comment">% covariates in X and calculate gradients later</span>
+1325                         np=gpcf.fh.ginput(gpcf,u,[],0);
+1326                     <span class="keyword">else</span>
+1327                         np=1;
+1328                         DKuu = gpcf.fh.ginput(gpcf, u);
+1329                         DKuf = gpcf.fh.ginput(gpcf, u, x);
+1330                     <span class="keyword">end</span>
+1331                     
+1332                     <span class="keyword">for</span> i3 = 1:np
+1333                         <span class="keyword">if</span> savememory
+1334                             DKuu=gpcf.fh.ginput(gpcf,u,[],i3);
+1335                             DKuf=gpcf.fh.ginput(gpcf,u,x,i3);
+1336                         <span class="keyword">end</span>
+1337                         <span class="keyword">for</span> i2 = 1:length(DKuu)
+1338                             <span class="keyword">if</span> savememory
+1339                                 i1 = st + (i2-1)*np+i3;
+1340                                 <span class="comment">%i1 = st + 2*i2 - (i3==1);</span>
+1341                             <span class="keyword">else</span>
+1342                                 i1 = i1+1;
+1343                             <span class="keyword">end</span>
+1344                             
+1345                             <span class="comment">% 0.5* a'*dK*a, where a = K\f</span>
+1346                             KfuiKuuKuu = iKuuKuf'*DKuu{i2};
+1347                             gdata(i1) = gdata(i1) -0.5.*((2.*a'*DKuf{i2}'-(a'*KfuiKuuKuu))*(iKuuKuf*a) + <span class="keyword">...</span>
+1348                                 - (2.*a'.*sum(DKuf{i2}'.*iKuuKuf',2)'*a-a'.*sum(KfuiKuuKuu.*iKuuKuf',2)'*a) );
+1349                             
+1350                             <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+1351                             gdata(i1) = gdata(i1) - 0.5.*(sum(sum(L2'.*(2.*L2'*DKuf{i2}'*iKuuKuf - L2'*KfuiKuuKuu*iKuuKuf))));
+1352                             gdata(i1) = gdata(i1) + 0.5.*(2.*sum(LL.*sum(DKuf{i2}'.*iKuuKuf',2)) - sum(LL.*sum(KfuiKuuKuu.*iKuuKuf',2)));
+1353                             
+1354                             
+1355                             <span class="comment">% b2*dK*b3</span>
+1356                             b = (2*DKuf{i2}'-KfuiKuuKuu)*(iKuuKuf*b3)  - sum((2.*DKuf{i2}'- KfuiKuuKuu).*iKuuKuf',2).*b3;
+1357                             bb = (iLa2W.*b - L2*(L2'*b));
+1358                             s3 = b - (La1.*bb + B'*(B*bb));
+1359                             gdata(i1) = gdata(i1) - s2'*s3;
+1360                         <span class="keyword">end</span>
+1361                     <span class="keyword">end</span>
+1362                 <span class="keyword">end</span>
+1363             <span class="keyword">end</span>
+1364         <span class="keyword">end</span>
+1365         
+1366         <span class="comment">%       g = gdata + gprior;</span>
+1367         
+1368     <span class="keyword">case</span> {<span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span>}
+1369         <span class="comment">% ============================================================</span>
+1370         <span class="comment">% PIC</span>
+1371         <span class="comment">% ============================================================</span>
+1372         g_ind = zeros(1,numel(gp.X_u));
+1373         gdata_ind = zeros(1,numel(gp.X_u));
+1374         gprior_ind = zeros(1,numel(gp.X_u));
+1375         
+1376         u = gp.X_u;
+1377         m = size(u,1);
+1378         ind = gp.tr_index;
+1379         
+1380         <span class="comment">%[e, edata, eprior, f, L, a, La1] = gpla_e(gp_pak(gp), gp, x, y, 'z', z);</span>
+1381         [e, edata, eprior, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+1382         [f, a, La1] = deal(p.f, p.a, p.La2);
+1383         
+1384         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% f x u</span>
+1385         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);          <span class="comment">% u x u, noiseles covariance K_uu</span>
+1386         K_uu = (K_uu+K_uu')./2;          <span class="comment">% ensure the symmetry of K_uu</span>
+1387         Luu = chol(K_uu);
+1388         iKuuKuf = Luu\(Luu'\K_fu');
+1389         B=Luu'\(K_fu');       <span class="comment">% u x f</span>
+1390         
+1391         W = -gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1392         sqrtW = sqrt(W);
+1393         
+1394         <span class="comment">% Components for trace( inv(inv(W) + K) * dK) )</span>
+1395         B2 = (repmat(sqrtW,1,m).*K_fu);
+1396         <span class="keyword">for</span> i=1:length(ind)
+1397             La2{i} = eye(size(La1{i})) + diag(sqrtW(ind{i}))*La1{i}*diag(sqrtW(ind{i}));
+1398             LLa2{i} = chol(La2{i});
+1399             B3(ind{i},:) = LLa2{i}\(LLa2{i}'\B2(ind{i},:));
+1400         <span class="keyword">end</span>
+1401         A2 = K_uu + B2'*B3; A2=(A2+A2')/2;
+1402         L2 = repmat(sqrtW,1,m).*B3/chol(A2);
+1403         <span class="keyword">for</span> i=1:length(ind)
+1404             iLa2W{i} = diag(sqrtW(ind{i}))*(LLa2{i}\(LLa2{i}'\diag(sqrtW(ind{i}))));
+1405         <span class="keyword">end</span>
+1406         
+1407         LL = sum(L2.*L2,2);
+1408         BB = sum(B.^2)';
+1409         
+1410         <span class="comment">% Evaluate s2</span>
+1411         C1 = L2'*B'*B;
+1412         s2t = BB;
+1413         <span class="keyword">for</span> i=1:length(ind)
+1414             C2(:,ind{i}) = L2(ind{i},:)'*La1{i};
+1415             s2t1(ind{i},:) = diag(La1{i}*iLa2W{i}*La1{i});
+1416             s2t2(ind{i},:) = La1{i}*iLa2W{i}*B(:,ind{i})';
+1417             s2t3(ind{i},:) = La1{i}*L2(ind{i},:);
+1418             Bt(ind{i},:) = iLa2W{i}*B(:,ind{i})';
+1419             s2t(ind{i}) = s2t(ind{i}) + diag(La1{i});
+1420         <span class="keyword">end</span>
+1421         
+1422         s2t = s2t - (s2t1 - sum(C2.^2)' + sum(B'.*((B*Bt)*B)',2)<span class="keyword">...</span>
+1423             - sum(C1.^2)' + 2*sum(s2t2.*B',2) - 2*sum(s2t3.*C1',2));
+1424         
+1425         s2 = 0.5*s2t.*gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1426         b3 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1427         
+1428         <span class="comment">% =================================================================</span>
+1429         <span class="comment">% Gradient with respect to covariance function parameters</span>
+1430         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+1431             i1=0;
+1432             <span class="keyword">for</span> i=1:ncf
+1433                 <span class="comment">%           i1=0;</span>
+1434                 <span class="comment">%           if ~isempty(gprior)</span>
+1435                 <span class="comment">%             i1 = length(gprior);</span>
+1436                 <span class="comment">%           end</span>
+1437                 
+1438                 <span class="comment">% Get the gradients of the covariance matrices</span>
+1439                 <span class="comment">% and gprior from gpcf_* structures</span>
+1440                 gpcf = gp.cf{i};
+1441                 
+1442                 <span class="keyword">if</span> savememory
+1443                     <span class="comment">% If savememory option is used, just get the number of</span>
+1444                     <span class="comment">% hyperparameters and calculate gradients later</span>
+1445                     np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1446                 <span class="keyword">else</span>
+1447                     DKuuc = gpcf.fh.cfg(gpcf, u);
+1448                     DKufc = gpcf.fh.cfg(gpcf, u, x);
+1449                     <span class="keyword">for</span> kk = 1:length(ind)
+1450                         DKffc{kk} = gpcf.fh.cfg(gpcf, x(ind{kk},:));
+1451                     <span class="keyword">end</span>
+1452                     np=length(DKuuc);
+1453                 <span class="keyword">end</span>
+1454                 gprior_cf = -gpcf.fh.lpg(gpcf);
+1455                 
+1456                 <span class="keyword">for</span> i2 = 1:np
+1457                     i1 = i1+1;
+1458                     <span class="keyword">if</span> savememory
+1459                         DKuu=gpcf.fh.cfg(gpcf,u,[],[],i2);
+1460                         DKuf=gpcf.fh.cfg(gpcf,u,x,[],i2);
+1461                     <span class="keyword">else</span>
+1462                         DKuu=DKuuc{i2};
+1463                         DKuf=DKufc{i2};
+1464                     <span class="keyword">end</span>
+1465                     KfuiKuuKuu = iKuuKuf'*DKuu;
+1466                     gdata(i1) = -0.5.*((2.*a'*DKuf'-(a'*KfuiKuuKuu))*(iKuuKuf*a) );
+1467                     gdata(i1) = gdata(i1) - 0.5.*(sum(sum(L2'.*(2.*L2'*DKuf'*iKuuKuf - L2'*KfuiKuuKuu*iKuuKuf))));
+1468                     
+1469                     b = (2*DKuf'-KfuiKuuKuu)*(iKuuKuf*b3);
+1470                     <span class="keyword">for</span> kk=1:length(ind)
+1471                         <span class="keyword">if</span> savememory
+1472                             DKff=gpcf.fh.cfg(gpcf, x(ind{kk},:),[],[],i2);
+1473                         <span class="keyword">else</span>
+1474                             DKff=DKffc{kk}{i2};
+1475                         <span class="keyword">end</span>
+1476                         gdata(i1) = gdata(i1) -0.5.*(a(ind{kk})'*DKff*a(ind{kk})<span class="keyword">...</span>
+1477                             - (2.*a(ind{kk})'*DKuf(:,ind{kk})'*iKuuKuf(:,ind{kk})*a(ind{kk})<span class="keyword">...</span>
+1478                             -a(ind{kk})'*KfuiKuuKuu(ind{kk},:)*iKuuKuf(:,ind{kk})*a(ind{kk})) );
+1479                         
+1480                         <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+1481                         gdata(i1) = gdata(i1) + 0.5.*(sum(sum(iLa2W{kk}.*DKff)) - sum(sum(L2(ind{kk},:)'.*(L2(ind{kk},:)'*DKff))));
+1482                         gdata(i1) = gdata(i1) + 0.5.*(2.*sum(sum(L2(ind{kk},:)'.*(L2(ind{kk},:)'*DKuf(:,ind{kk})'*iKuuKuf(:,ind{kk})))) - <span class="keyword">...</span>
+1483                             sum(sum(L2(ind{kk},:)'.*((L2(ind{kk},:)'*KfuiKuuKuu(ind{kk},:))*iKuuKuf(:,ind{kk})))));
+1484                         
+1485                         b(ind{kk}) = b(ind{kk}) + DKff*b3(ind{kk})<span class="keyword">...</span>
+1486                             - (2.*DKuf(:,ind{kk})'- KfuiKuuKuu(ind{kk},:))*iKuuKuf(:,ind{kk})*b3(ind{kk});
+1487                         bbt(ind{kk},:) = iLa2W{kk}*b(ind{kk});
+1488                     <span class="keyword">end</span>
+1489                     
+1490                     <span class="comment">% b2*dK*b3</span>
+1491                     bb = (bbt - L2*(L2'*b));
+1492                     <span class="keyword">for</span> kk=1:length(ind)
+1493                         s3t(ind{kk},:) = La1{kk}*bb(ind{kk});
+1494                     <span class="keyword">end</span>
+1495                     s3 = b - (s3t + B'*(B*bb));
+1496                     gdata(i1) = gdata(i1) - s2'*s3;
+1497                     
+1498                     <span class="comment">%             gprior(i1) = gprior_cf(i2);</span>
+1499                 <span class="keyword">end</span>
+1500                 
+1501                 gprior = [gprior gprior_cf];
+1502                 <span class="comment">%           % Set the gradients of hyperparameter</span>
+1503                 <span class="comment">%           if length(gprior_cf) &gt; np</span>
+1504                 <span class="comment">%             for i2=np+1:length(gprior_cf)</span>
+1505                 <span class="comment">%               i1 = i1+1;</span>
+1506                 <span class="comment">%               gdata(i1) = 0;</span>
+1507                 <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+1508                 <span class="comment">%             end</span>
+1509                 <span class="comment">%           end</span>
+1510             <span class="keyword">end</span>
+1511             
+1512         <span class="keyword">end</span>
+1513         
+1514         <span class="comment">% =================================================================</span>
+1515         <span class="comment">% Gradient with respect to likelihood function parameters</span>
+1516         
+1517         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+1518             gdata_lik = 0;
+1519             lik = gp.lik;
+1520             
+1521             DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+1522             DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+1523             DL_f_sigma = lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+1524             b = B'*(B*DL_f_sigma);
+1525             <span class="keyword">for</span> kk=1:length(ind)
+1526                 b(ind{kk}) = b(ind{kk}) + La1{kk}*DL_f_sigma(ind{kk});
+1527                 bbt(ind{kk},:) = iLa2W{kk}*b(ind{kk});
+1528             <span class="keyword">end</span>
+1529             bb = (bbt - L2*(L2'*b));
+1530             <span class="keyword">for</span> kk=1:length(ind)
+1531                 s3t(ind{kk},:) = La1{kk}*bb(ind{kk});
+1532             <span class="keyword">end</span>
+1533             s3 = b - (s3t + B'*(B*bb));
+1534             
+1535             gdata_lik = - DL_sigma - 0.5.*sum(s2t.*DW_sigma) - s2'*s3;
+1536             
+1537             <span class="comment">% evaluate prior contribution for the gradient</span>
+1538             <span class="keyword">if</span> isfield(gp.lik, <span class="string">'p'</span>)
+1539                 g_logPrior = -lik.fh.lpg(lik);
+1540             <span class="keyword">else</span>
+1541                 g_logPrior = zeros(size(gdata_lik));
+1542             <span class="keyword">end</span>
+1543             <span class="comment">% set the gradients into vectors that will be returned</span>
+1544             gdata = [gdata gdata_lik];
+1545             gprior = [gprior g_logPrior];
+1546             i1 = length(gdata);
+1547         <span class="keyword">end</span>
+1548         
+1549         <span class="comment">% =================================================================</span>
+1550         <span class="comment">% Gradient with respect to inducing inputs</span>
+1551         
+1552         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'inducing'</span>))
+1553             <span class="keyword">if</span> isfield(gp.p, <span class="string">'X_u'</span>) &amp;&amp; ~isempty(gp.p.X_u)
+1554                 m = size(gp.X_u,2);
+1555                 
+1556                 st=0;
+1557                 <span class="keyword">if</span> ~isempty(gdata)
+1558                     st = length(gdata);
+1559                 <span class="keyword">end</span>
+1560                 gdata(st+1:st+length(gp.X_u(:))) = 0;
+1561                 
+1562                 i1 = st+1;
+1563                 gprior_ind=[];
+1564                 <span class="keyword">if</span> iscell(gp.p.X_u) <span class="comment">% Own prior for each inducing input</span>
+1565                     <span class="keyword">for</span> i = 1:size(gp.X_u,1)
+1566                         pr = gp.p.X_u{i};
+1567                         gprior_ind =[gprior_ind -pr.fh.lpg(gp.X_u(i,:), pr)];
+1568                     <span class="keyword">end</span>
+1569                 <span class="keyword">else</span> <span class="comment">% One prior for all inducing inputs</span>
+1570                     gprior_ind = -gp.p.X_u.fh.lpg(gp.X_u(:)', gp.p.X_u);
+1571                 <span class="keyword">end</span>
+1572                 gprior = [gprior gprior_ind];
+1573                 
+1574                 <span class="comment">% Loop over the  covariance functions</span>
+1575                 <span class="keyword">for</span> i=1:ncf
+1576                     i1=st;
+1577                     gpcf = gp.cf{i};
+1578                     <span class="keyword">if</span> savememory
+1579                         <span class="comment">% If savememory option is used, just get the number of</span>
+1580                         <span class="comment">% covariates in X and calculate gradients later</span>
+1581                         np=gpcf.fh.ginput(gpcf,u,[],0);
+1582                     <span class="keyword">else</span>
+1583                         DKuu = gpcf.fh.ginput(gpcf, u);
+1584                         DKuf = gpcf.fh.ginput(gpcf, u, x);
+1585                         np=1;
+1586                     <span class="keyword">end</span>
+1587                     
+1588                     <span class="keyword">for</span> i3 = 1:np
+1589                         <span class="keyword">if</span> savememory
+1590                             DKuu=gpcf.fh.ginput(gpcf,u,[],i3);
+1591                             DKuf=gpcf.fh.ginput(gpcf,u,x,i3);
+1592                         <span class="keyword">end</span>
+1593                         <span class="keyword">for</span> i2 = 1:length(DKuu)
+1594                             <span class="keyword">if</span> savememory
+1595                                 i1 = st + (i2-1)*np+i3;
+1596                                 <span class="comment">%i1 = st + 2*i2 - (i3==1);</span>
+1597                             <span class="keyword">else</span>
+1598                                 i1 = i1+1;
+1599                             <span class="keyword">end</span>
+1600                             
+1601                             
+1602                             KfuiKuuKuu = iKuuKuf'*DKuu{i2};
+1603                             gdata(i1) = -0.5.*((2.*a'*DKuf{i2}'-(a'*KfuiKuuKuu))*(iKuuKuf*a) );
+1604                             gdata(i1) = gdata(i1) - 0.5.*(sum(sum(L2'.*(2.*L2'*DKuf{i2}'*iKuuKuf - L2'*KfuiKuuKuu*iKuuKuf))));
+1605                             
+1606                             b = (2*DKuf{i2}'-KfuiKuuKuu)*(iKuuKuf*b3);
+1607                             <span class="keyword">for</span> kk=1:length(ind)
+1608                                 gdata(i1) = gdata(i1) -0.5.*(- (2.*a(ind{kk})'*DKuf{i2}(:,ind{kk})'*iKuuKuf(:,ind{kk})*a(ind{kk})<span class="keyword">...</span>
+1609                                     -a(ind{kk})'*KfuiKuuKuu(ind{kk},:)*iKuuKuf(:,ind{kk})*a(ind{kk})) );
+1610                                 
+1611                                 <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+1612                                 gdata(i1) = gdata(i1) + 0.5.*(2.*sum(sum(L2(ind{kk},:)'.*(L2(ind{kk},:)'*DKuf{i2}(:,ind{kk})'*iKuuKuf(:,ind{kk})))) - <span class="keyword">...</span>
+1613                                     sum(sum(L2(ind{kk},:)'.*((L2(ind{kk},:)'*KfuiKuuKuu(ind{kk},:))*iKuuKuf(:,ind{kk})))));
+1614                                 
+1615                                 b(ind{kk}) = b(ind{kk}) + <span class="keyword">...</span>
+1616                                     - (2.*DKuf{i2}(:,ind{kk})'- KfuiKuuKuu(ind{kk},:))*iKuuKuf(:,ind{kk})*b3(ind{kk});
+1617                                 bbt(ind{kk},:) = iLa2W{kk}*b(ind{kk});
+1618                             <span class="keyword">end</span>
+1619                             
+1620                             <span class="comment">% b2*dK*b3</span>
+1621                             bb = (bbt - L2*(L2'*b));
+1622                             <span class="keyword">for</span> kk=1:length(ind)
+1623                                 s3t(ind{kk},:) = La1{kk}*bb(ind{kk});
+1624                             <span class="keyword">end</span>
+1625                             s3 = b - (s3t + B'*(B*bb));
+1626                             gdata(i1) = gdata(i1) - s2'*s3;
+1627                         <span class="keyword">end</span>
+1628                     <span class="keyword">end</span>
+1629                 <span class="keyword">end</span>
+1630             <span class="keyword">end</span>
+1631         <span class="keyword">end</span>
+1632         
+1633         <span class="comment">%       g = gdata + gprior;</span>
+1634         
+1635     <span class="keyword">case</span> <span class="string">'CS+FIC'</span>
+1636         <span class="comment">% ============================================================</span>
+1637         <span class="comment">% CS+FIC</span>
+1638         <span class="comment">% ============================================================</span>
+1639         u = gp.X_u;
+1640         m = size(u,1);
+1641         
+1642         <span class="comment">%[e, edata, eprior, f, L, a, La1] = gpla_e(gp_pak(gp), gp, x, y, 'z', z);</span>
+1643         [e, edata, eprior, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+1644         [f, L, a, La1] = deal(p.f, p.L, p.a, p.La2);
+1645         
+1646         cf_orig = gp.cf;
+1647         
+1648         cf1 = {};
+1649         cf2 = {};
+1650         j = 1;
+1651         k = 1;
+1652         <span class="keyword">for</span> i = 1:ncf
+1653             <span class="keyword">if</span> ~isfield(gp.cf{i},<span class="string">'cs'</span>)
+1654                 cf1{j} = gp.cf{i};
+1655                 j = j + 1;
+1656             <span class="keyword">else</span>
+1657                 cf2{k} = gp.cf{i};
+1658                 k = k + 1;
+1659             <span class="keyword">end</span>
+1660         <span class="keyword">end</span>
+1661         gp.cf = cf1;
+1662         
+1663         <span class="comment">% First evaluate needed covariance matrices</span>
+1664         <span class="comment">% v defines that parameter is a vector</span>
+1665         [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% f x 1  vector</span>
+1666         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% f x u</span>
+1667         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);    <span class="comment">% u x u, noiseles covariance K_uu</span>
+1668         K_uu = (K_uu+K_uu')./2;     <span class="comment">% ensure the symmetry of K_uu</span>
+1669         gp.cf = cf_orig;
+1670         
+1671         W = -gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1672         
+1673         <span class="comment">% Find fill reducing permutation and permute all the</span>
+1674         <span class="comment">% matrices</span>
+1675         p = analyze(La1);
+1676         <span class="keyword">if</span> ~isempty(z)
+1677             z = z(p,:);
+1678         <span class="keyword">end</span>
+1679         f = f(p);
+1680         y = y(p);
+1681         La1 = La1(p,p);
+1682         K_fu = K_fu(p,:);
+1683         L = L(p,:);
+1684         x = x(p,:);
+1685         W = W(p);
+1686         a = a(p);
+1687         
+1688         Luu = chol(K_uu)';
+1689         B=Luu\(K_fu');       <span class="comment">% u x f</span>
+1690         iKuuKuf = Luu'\B;
+1691         sW = sqrt(W);
+1692         sqrtW = sparse(1:n,1:n,sW,n,n);
+1693         Inn = sparse(1:n,1:n,1,n,n);
+1694         
+1695         <span class="comment">% Components for trace( inv(inv(W) + K) * dK) )</span>
+1696         Lah = Inn + sqrtW*La1*sqrtW;
+1697         LD2 = ldlchol(Lah);
+1698         B2 = (repmat(sW,1,m).*K_fu);
+1699         <span class="comment">%B3 = Lah\B2;</span>
+1700         B3 = ldlsolve(LD2,B2);
+1701         A2 = K_uu + B2'*B3; A2=(A2+A2')/2;
+1702         L2 = repmat(sW,1,m).*B3/chol(A2);
+1703         
+1704         siLa2 = spinv(LD2,1);
+1705         dsiLa2 = diag(siLa2);
+1706         
+1707         LL = sum(L2.*L2,2);
+1708         BB = sum(B.^2)';
+1709         
+1710         <span class="comment">% Evaluate s2</span>
+1711         C1 = L2'*B'*B;
+1712         C2 = L2'*La1;
+1713         C3 = repmat(sW,1,m).*ldlsolve(LD2,repmat(sW,1,m).*B');
+1714         
+1715         s2t = diag(La1) + BB;
+1716         <span class="comment">%diag(La1*sqrtW*ldlsolve(LD2,sqrtW*La1))</span>
+1717         s2t = s2t - (diag(La1) - sum(La1*sqrtW.*siLa2',2)./sW - sum(C2.^2)' + sum(B'.*(B*C3*B)',2)<span class="keyword">...</span>
+1718             - sum(C1.^2)' + 2*sum((La1*C3).*B',2) - 2*sum(C2'.*C1',2));
+1719         
+1720         s2 = 0.5*s2t.*gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1721         
+1722         b3 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1723         
+1724         <span class="comment">% =================================================================</span>
+1725         <span class="comment">% Gradient with respect to covariance function parameters</span>
+1726         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+1727             i1=0;
+1728             <span class="keyword">for</span> i=1:ncf
+1729                 <span class="comment">%           i1=0;</span>
+1730                 <span class="comment">%           if ~isempty(gprior)</span>
+1731                 <span class="comment">%             i1 = length(gprior);</span>
+1732                 <span class="comment">%           end</span>
+1733                 
+1734                 gpcf = gp.cf{i};
+1735                 
+1736                 <span class="comment">% Evaluate the gradient for FIC covariance functions</span>
+1737                 <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'cs'</span>)
+1738                     <span class="comment">% Get the gradients of the covariance matrices</span>
+1739                     <span class="comment">% and gprior from gpcf_* structures</span>
+1740                     <span class="keyword">if</span> savememory
+1741                         <span class="comment">% If savememory option is used, just get the number of</span>
+1742                         <span class="comment">% hyperparameters and calculate gradients later</span>
+1743                         np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1744                     <span class="keyword">else</span>
+1745                         DKffc = gpcf.fh.cfg(gpcf, x, [], 1);
+1746                         DKuuc = gpcf.fh.cfg(gpcf, u);
+1747                         DKufc = gpcf.fh.cfg(gpcf, u, x);
+1748                         np=length(DKuuc);
+1749                     <span class="keyword">end</span>
+1750                     gprior_cf = -gpcf.fh.lpg(gpcf);
+1751                     
+1752                     <span class="keyword">for</span> i2 = 1:np
+1753                         i1 = i1+1;
+1754                         <span class="keyword">if</span> savememory
+1755                             DKff=gpcf.fh.cfg(gpcf,x,[],1,i2);
+1756                             DKuu=gpcf.fh.cfg(gpcf,u,[],[],i2);
+1757                             DKuf=gpcf.fh.cfg(gpcf,u,x,[],i2);
+1758                         <span class="keyword">else</span>
+1759                             DKff=DKffc{i2};
+1760                             DKuu=DKuuc{i2};
+1761                             DKuf=DKufc{i2};
+1762                         <span class="keyword">end</span>
+1763                         <span class="comment">% 0.5* a'*dK*a, where a = K\f</span>
+1764                         KfuiKuuKuu = iKuuKuf'*DKuu;
+1765                         gdata(i1) = -0.5.*((2.*a'*DKuf'-(a'*KfuiKuuKuu))*(iKuuKuf*a) + (a'.*DKff')*a<span class="keyword">...</span>
+1766                             - (2.*a'.*sum(DKuf'.*iKuuKuf',2)'*a-a'.*sum(KfuiKuuKuu.*iKuuKuf',2)'*a) );
+1767                         
+1768                         <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+1769                         gdata(i1) = gdata(i1) - 0.5.*(sum(sum(L2'.*(2.*L2'*DKuf'*iKuuKuf - L2'*KfuiKuuKuu*iKuuKuf))));
+1770                         gdata(i1) = gdata(i1) + 0.5.*(sum(DKff.*dsiLa2.*W - LL.*DKff));
+1771                         gdata(i1) = gdata(i1) + 0.5.*(2.*sum(LL.*sum(DKuf'.*iKuuKuf',2)) - sum(LL.*sum(KfuiKuuKuu.*iKuuKuf',2)));
+1772                         
+1773                         gdata(i1) = gdata(i1) + 0.5.*sum(sum(sqrtW*ldlsolve(LD2,repmat(sW,1,m).*(2.*DKuf' - KfuiKuuKuu)).*iKuuKuf',2));
+1774                         gdata(i1) = gdata(i1) - 0.5.*sum(sW.*dsiLa2.*sW.*sum((2.*DKuf' - KfuiKuuKuu).*iKuuKuf',2) );
+1775                         
+1776                         <span class="comment">% b2*dK*b3</span>
+1777                         b = (2*DKuf'-KfuiKuuKuu)*(iKuuKuf*b3) + DKff.*b3 - sum((2.*DKuf'- KfuiKuuKuu).*iKuuKuf',2).*b3;
+1778                         bb = (sW.*ldlsolve(LD2,sW.*b) - L2*(L2'*b));
+1779                         s3 = b - (La1*bb + B'*(B*bb));
+1780                         gdata(i1) = gdata(i1) - s2'*s3;
+1781                         
+1782                         <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+1783                     <span class="keyword">end</span>
+1784                     
+1785                     <span class="comment">% Evaluate the gradient for compact support covariance functions</span>
+1786                 <span class="keyword">else</span>
+1787                     <span class="comment">% Get the gradients of the covariance matrices</span>
+1788                     <span class="comment">% and gprior from gpcf_* structures</span>
+1789                     <span class="keyword">if</span> savememory
+1790                         <span class="comment">% If savememory option is used, just get the number of</span>
+1791                         <span class="comment">% hyperparameters and calculate gradients later</span>
+1792                         np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1793                     <span class="keyword">else</span>
+1794                         DKffc = gpcf.fh.cfg(gpcf, x);
+1795                         np=length(DKffc);
+1796                     <span class="keyword">end</span>
+1797                     gprior_cf = -gpcf.fh.lpg(gpcf);
+1798                     
+1799                     <span class="keyword">for</span> i2 = 1:np
+1800                         i1 = i1+1;
+1801                         <span class="keyword">if</span> savememory
+1802                             DKff=gpcf.fh.cfg(gpcf,x,[],[],i2);
+1803                         <span class="keyword">else</span>
+1804                             DKff=DKffc{i2};
+1805                         <span class="keyword">end</span>
+1806                         
+1807                         <span class="comment">% Evaluate the gradient with respect to magnSigma</span>
+1808                         gdata(i1) = 0.5*(sum(sW.*sum(siLa2.*(sqrtW*DKff)',2)) - sum(sum(L2.*(L2'*DKff')')) - a'*DKff*a);
+1809                         b = DKff*b3;
+1810                         bb = (sW.*ldlsolve(LD2,sW.*b) - L2*(L2'*b));
+1811                         s3 = b - (La1*bb + B'*(B*bb));
+1812                         gdata(i1) = gdata(i1) - s2'*s3;
+1813                         <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+1814                         
+1815                     <span class="keyword">end</span>
+1816                 <span class="keyword">end</span>
+1817                 
+1818                 gprior = [gprior gprior_cf];
+1819                 <span class="comment">%           % Set the gradients of hyperparameter</span>
+1820                 <span class="comment">%           if length(gprior_cf) &gt; np</span>
+1821                 <span class="comment">%             for i2=np+1:length(gprior_cf)</span>
+1822                 <span class="comment">%               i1 = i1+1;</span>
+1823                 <span class="comment">%               gdata(i1) = 0;</span>
+1824                 <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+1825                 <span class="comment">%             end</span>
+1826                 <span class="comment">%           end</span>
+1827             <span class="keyword">end</span>
+1828             
+1829         <span class="keyword">end</span>
+1830         
+1831         <span class="comment">% =================================================================</span>
+1832         <span class="comment">% Gradient with respect to likelihood function parameters</span>
+1833         
+1834         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+1835             gdata_lik = 0;
+1836             lik = gp.lik;
+1837             
+1838             DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+1839             DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+1840             DL_f_sigma = lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+1841             b = La1*DL_f_sigma + B'*(B*DL_f_sigma);
+1842             bb = (sW.*ldlsolve(LD2,sW.*b) - L2*(L2'*b));
+1843             s3 = b - (La1*bb + B'*(B*bb));
+1844             
+1845             gdata_lik = - DL_sigma - 0.5.*sum(s2t.*DW_sigma) - s2'*s3;
+1846             
+1847             <span class="comment">% evaluate prior contribution for the gradient</span>
+1848             <span class="keyword">if</span> isfield(gp.lik, <span class="string">'p'</span>)
+1849                 g_logPrior = -lik.fh.lpg(lik);
+1850             <span class="keyword">else</span>
+1851                 g_logPrior = zeros(size(gdata_lik));
+1852             <span class="keyword">end</span>
+1853             <span class="comment">% set the gradients into vectors that will be returned</span>
+1854             gdata = [gdata gdata_lik];
+1855             gprior = [gprior g_logPrior];
+1856             i1 = length(gdata);
+1857         <span class="keyword">end</span>
+1858         
+1859         <span class="comment">% =================================================================</span>
+1860         <span class="comment">% Gradient with respect to inducing inputs</span>
+1861         
+1862         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'inducing'</span>))
+1863             <span class="keyword">if</span> isfield(gp.p, <span class="string">'X_u'</span>) &amp;&amp; ~isempty(gp.p.X_u)
+1864                 m = size(gp.X_u,2);
+1865                 st=0;
+1866                 <span class="keyword">if</span> ~isempty(gdata)
+1867                     st = length(gdata);
+1868                 <span class="keyword">end</span>
+1869                 
+1870                 gdata(st+1:st+length(gp.X_u(:))) = 0;
+1871                 i1 = st+1;
+1872                 gprior_ind=[];
+1873                 <span class="keyword">if</span> iscell(gp.p.X_u) <span class="comment">% Own prior for each inducing input</span>
+1874                     <span class="keyword">for</span> i = 1:size(gp.X_u,1)
+1875                         pr = gp.p.X_u{i};
+1876                         gprior_ind =[gprior_ind -pr.fh.lpg(gp.X_u(i,:), pr)];
+1877                     <span class="keyword">end</span>
+1878                 <span class="keyword">else</span> <span class="comment">% One prior for all inducing inputs</span>
+1879                     gprior_ind = -gp.p.X_u.fh.lpg(gp.X_u(:)', gp.p.X_u);
+1880                 <span class="keyword">end</span>
+1881                 gprior = [gprior gprior_ind];
+1882                 
+1883                 <span class="keyword">for</span> i=1:ncf
+1884                     i1=st;
+1885                     gpcf = gp.cf{i};
+1886                     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'cs'</span>)
+1887                         <span class="keyword">if</span> savememory
+1888                             <span class="comment">% If savememory option is used, just get the number of</span>
+1889                             <span class="comment">% covariates in X and calculate gradients later</span>
+1890                             np=gpcf.fh.ginput(gpcf,u,[],0);
+1891                         <span class="keyword">else</span>
+1892                             DKuu = gpcf.fh.ginput(gpcf, u);
+1893                             DKuf = gpcf.fh.ginput(gpcf, u, x);
+1894                             np=1;
+1895                         <span class="keyword">end</span>
+1896                         
+1897                         <span class="keyword">for</span> i3 = 1:np
+1898                             <span class="keyword">if</span> savememory
+1899                                 DKuu=gpcf.fh.ginput(gpcf,u,[],i3);
+1900                                 DKuf=gpcf.fh.ginput(gpcf,u,x,i3);
+1901                             <span class="keyword">end</span>
+1902                             <span class="keyword">for</span> i2 = 1:length(DKuu)
+1903                                 <span class="keyword">if</span> savememory
+1904                                     i1 = st + (i2-1)*np+i3;
+1905                                     <span class="comment">%i1 = st + 2*i2 - (i3==1);</span>
+1906                                 <span class="keyword">else</span>
+1907                                     i1 = i1+1;
+1908                                 <span class="keyword">end</span>
+1909                                 
+1910                                 <span class="comment">% 0.5* a'*dK*a, where a = K\f</span>
+1911                                 KfuiKuuKuu = iKuuKuf'*DKuu{i2};
+1912                                 gdata(i1) = -0.5.*((2.*a'*DKuf{i2}'-(a'*KfuiKuuKuu))*(iKuuKuf*a) <span class="keyword">...</span>
+1913                                     - (2.*a'.*sum(DKuf{i2}'.*iKuuKuf',2)'*a-a'.*sum(KfuiKuuKuu.*iKuuKuf',2)'*a) );
+1914                                 
+1915                                 <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+1916                                 gdata(i1) = gdata(i1) - 0.5.*(sum(sum(L2'.*(2.*L2'*DKuf{i2}'*iKuuKuf - L2'*KfuiKuuKuu*iKuuKuf))));
+1917                                 gdata(i1) = gdata(i1) + 0.5.*(2.*sum(LL.*sum(DKuf{i2}'.*iKuuKuf',2)) - sum(LL.*sum(KfuiKuuKuu.*iKuuKuf',2)));
+1918                                 
+1919                                 gdata(i1) = gdata(i1) + 0.5.*sum(sum(sqrtW*ldlsolve(LD2,repmat(sW,1,size(u,1)).*(2.*DKuf{i2}' - KfuiKuuKuu)).*iKuuKuf',2));
+1920                                 gdata(i1) = gdata(i1) - 0.5.*( sum(sW.*dsiLa2.*sW.*sum((2.*DKuf{i2}' - KfuiKuuKuu).*iKuuKuf',2)) );
+1921                                 
+1922                                 <span class="comment">% b2*dK*b3</span>
+1923                                 b = (2*DKuf{i2}'-KfuiKuuKuu)*(iKuuKuf*b3) - sum((2.*DKuf{i2}'- KfuiKuuKuu).*iKuuKuf',2).*b3;
+1924                                 bb = (sW.*ldlsolve(LD2,sW.*b) - L2*(L2'*b));
+1925                                 s3 = b - (La1*bb + B'*(B*bb));
+1926                                 gdata(i1) = gdata(i1) - s2'*s3;
+1927                             <span class="keyword">end</span>
+1928                         <span class="keyword">end</span>
+1929                     <span class="keyword">end</span>
+1930                 <span class="keyword">end</span>
+1931             <span class="keyword">end</span>
+1932         <span class="keyword">end</span>
+1933         
+1934         <span class="comment">%       g = gdata + gprior;</span>
+1935         
+1936     <span class="keyword">case</span> {<span class="string">'DTC'</span>, <span class="string">'VAR'</span>, <span class="string">'SOR'</span>}
+1937         <span class="comment">% ============================================================</span>
+1938         <span class="comment">% DTC, VAR, SOR</span>
+1939         <span class="comment">% ============================================================</span>
+1940         g_ind = zeros(1,numel(gp.X_u));
+1941         gdata_ind = zeros(1,numel(gp.X_u));
+1942         gprior_ind = zeros(1,numel(gp.X_u));
+1943         
+1944         u = gp.X_u;
+1945         m = size(u,1);
+1946         
+1947         <span class="comment">%[e, edata, eprior, f, L, a, La2] = gpla_e(gp_pak(gp), gp, x, y, 'z', z);</span>
+1948         [e, edata, eprior, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+1949         [f, L, a, La2] = deal(p.f, p.L, p.a, p.La2);
+1950         
+1951         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% f x u</span>
+1952         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);          <span class="comment">% u x u, noiseles covariance K_uu</span>
+1953         Luu = chol(K_uu);
+1954         B=Luu'\(K_fu');       <span class="comment">% u x f</span>
+1955         iKuuKuf = Luu\B;
+1956         
+1957         W = -gp.lik.fh.llg2(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1958         sqrtW = sqrt(W);
+1959         
+1960         <span class="comment">% Components for trace( inv(inv(W) + K) * dK) )</span>
+1961         sWKfu = bsxfun(@times, sqrtW, K_fu);
+1962         <span class="comment">% L = chol(K_uu + sWKfu'*sWKfu)</span>
+1963         L2 = repmat(sqrtW,1,m).*(sWKfu/L);
+1964         
+1965         LL = sum(L2.*L2,2);
+1966         BB = sum(B.^2)';
+1967         
+1968         <span class="comment">% Evaluate s2</span>
+1969         C1 = L2'*B'*B;
+1970         C2 = zeros(size(L2'));
+1971         
+1972         s2t = BB;
+1973         s2t = s2t - (sum(C2.^2)' + sum(B'.*((B*(repmat(W,1,m).*B'))*B)',2)<span class="keyword">...</span>
+1974             - sum(C1.^2)');
+1975         
+1976         g3 = gp.lik.fh.llg3(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1977         s2 = 0.5*s2t.*g3;
+1978         b3 = gp.lik.fh.llg(gp.lik, y, f, <span class="string">'latent'</span>, z);
+1979         
+1980         
+1981         <span class="comment">% =================================================================</span>
+1982         <span class="comment">% Gradient with respect to covariance function parameters</span>
+1983         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+1984             i1=0;
+1985             <span class="keyword">for</span> i=1:ncf
+1986                 <span class="comment">%           i1=0;</span>
+1987                 <span class="comment">%           if ~isempty(gprior)</span>
+1988                 <span class="comment">%             i1 = length(gprior);</span>
+1989                 <span class="comment">%           end</span>
+1990                 
+1991                 <span class="comment">% Get the gradients of the covariance matrices</span>
+1992                 <span class="comment">% and gprior from gpcf_* structures</span>
+1993                 gpcf = gp.cf{i};
+1994                 <span class="keyword">if</span> savememory
+1995                     <span class="comment">% If savememory option is used, just get the number of</span>
+1996                     <span class="comment">% hyperparameters and calculate gradients later</span>
+1997                     np=gpcf.fh.cfg(gpcf,[],[],[],0);
+1998                 <span class="keyword">else</span>
+1999                     <span class="comment">%             DKffc = gpcf.fh.cfg(gpcf, x, [], 1);</span>
+2000                     DKuuc = gpcf.fh.cfg(gpcf, u);
+2001                     DKufc = gpcf.fh.cfg(gpcf, u, x);
+2002                     <span class="keyword">if</span> isequal(gp.type, <span class="string">'VAR'</span>)
+2003                         DKffc=gpcf.fh.cfg(gpcf,x,[],1);
+2004                     <span class="keyword">end</span>
+2005                     np=length(DKuuc);
+2006                 <span class="keyword">end</span>
+2007                 gprior_cf = -gpcf.fh.lpg(gpcf);
+2008                 
+2009                 <span class="keyword">for</span> i2 = 1:np
+2010                     i1 = i1+1;
+2011                     <span class="keyword">if</span> savememory
+2012                         DKuu=gpcf.fh.cfg(gpcf,u,[],[],i2);
+2013                         DKuf=gpcf.fh.cfg(gpcf,u,x,[],i2);
+2014                     <span class="keyword">else</span>
+2015                         DKuu=DKuuc{i2};
+2016                         DKuf=DKufc{i2};
+2017                     <span class="keyword">end</span>
+2018                     <span class="comment">% 0.5* a'*dK*a, where a = K\f</span>
+2019                     KfuiKuuDKuu = iKuuKuf'*DKuu;
+2020                     gdata(i1) = -0.5.*((2.*a'*DKuf'-(a'*KfuiKuuDKuu))*(iKuuKuf*a));
+2021                     
+2022                     <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+2023                     gdata(i1) = gdata(i1) - 0.5.*sum(sum(L2'.*(2.*L2'*DKuf'*iKuuKuf - L2'*KfuiKuuDKuu*iKuuKuf)));
+2024                     gdata(i1) = gdata(i1) + 0.5.*(2.*sum(W.*sum(DKuf'.*iKuuKuf',2)) - sum(W.*sum(KfuiKuuDKuu.*iKuuKuf',2)));
+2025                     
+2026                     b = (2*DKuf' - KfuiKuuDKuu)*(iKuuKuf*b3);
+2027                     bb = sqrtW.*sqrtW.*b - L2*(L2'*b);
+2028                     s3 = b - (B'*(B*bb));
+2029                     gdata(i1) = gdata(i1) - s2'*s3;
+2030                     
+2031                     <span class="keyword">if</span> isequal(gp.type, <span class="string">'VAR'</span>)
+2032                         <span class="comment">% Derivative of tr(diag(K-Q).*W) (Titsias, 2009) wrt th</span>
+2033                         <span class="comment">% Here we have to also split in explicit and implicit</span>
+2034                         <span class="comment">% derivatives</span>
+2035                         <span class="keyword">if</span> savememory
+2036                             DKff=gpcf.fh.cfg(gpcf,x,[],1,i2);
+2037                         <span class="keyword">else</span>
+2038                             DKff=DKffc{i2};
+2039                         <span class="keyword">end</span>
+2040                         gdata(i1) = gdata(i1) + 0.5*sum(DKff.*W) - 0.5.*(2.*sum(W.*sum(DKuf'.*iKuuKuf',2)) - sum(W.*sum(KfuiKuuDKuu.*iKuuKuf',2)));
+2041                         <span class="comment">% La2 = diag(K - Q);</span>
+2042                         gdata(i1) = gdata(i1) - 0.5*(La2.*g3)'*s3;
+2043                     <span class="keyword">end</span>
+2044                     
+2045                     <span class="comment">%             gprior(i1) = gprior_cf(i2);</span>
+2046                 <span class="keyword">end</span>
+2047                 
+2048                 gprior = [gprior gprior_cf];
+2049                 <span class="comment">%           % Set the gradients of hyperparameter</span>
+2050                 <span class="comment">%           if length(gprior_cf) &gt; np</span>
+2051                 <span class="comment">%             for i2=np+1:length(gprior_cf)</span>
+2052                 <span class="comment">%               i1 = i1+1;</span>
+2053                 <span class="comment">%               gdata(i1) = 0;</span>
+2054                 <span class="comment">%               gprior(i1) = gprior_cf(i2);</span>
+2055                 <span class="comment">%             end</span>
+2056                 <span class="comment">%           end</span>
+2057             <span class="keyword">end</span>
+2058             
+2059         <span class="keyword">end</span>
+2060         
+2061         <span class="comment">% =================================================================</span>
+2062         <span class="comment">% Gradient with respect to likelihood function parameters</span>
+2063         
+2064         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) &amp;&amp; ~isempty(gp.lik.fh.pak(gp.lik))
+2065             gdata_lik = 0;
+2066             lik = gp.lik;
+2067             
+2068             
+2069             DW_sigma = lik.fh.llg3(lik, y, f, <span class="string">'latent2+param'</span>, z);
+2070             DL_sigma = lik.fh.llg(lik, y, f, <span class="string">'param'</span>, z);
+2071             DL_f_sigma = lik.fh.llg2(lik, y, f, <span class="string">'latent+param'</span>, z);
+2072             <span class="comment">%         b = La1.*DL_f_sigma + B'*(B*DL_f_sigma);</span>
+2073             <span class="comment">%         bb = (iLa2W.*b - L2*(L2'*b));</span>
+2074             <span class="comment">%         s3 = b - (La1.*bb + B'*(B*bb));</span>
+2075             
+2076             <span class="comment">% b = Kfu*inv(Kuu)*Kfu'*dW/dth</span>
+2077             b = B'*(B*DL_f_sigma);
+2078             <span class="comment">% bb = Kfu*inv(Kuu+Kfu'*W*Kfu)*Kfu'*W</span>
+2079             bb = repmat(1./W,1,size(DL_f_sigma,2)).*(L2*(L2'*b));
+2080             <span class="comment">% s3 = df/dth</span>
+2081             s3 = b - bb;
+2082             <span class="comment">%bb = (repmat(W,1,size(DL_f_sigma,2)).*b - L2*(L2'*b));</span>
+2083             <span class="comment">%s3 = b + B'*(B*bb);</span>
+2084             
+2085             <span class="comment">%         gdata_lik = - DL_sigma - 0.5.*sum(s2t.*DW_sigma) - s2'*s3;</span>
+2086             gdata_lik = - DL_sigma - 0.5.*sum(repmat(s2t,1,size(DL_f_sigma,2)).*DW_sigma) - s2'*s3;
+2087             
+2088             <span class="keyword">if</span> isequal(gp.type, <span class="string">'VAR'</span>)
+2089                 <span class="comment">% Derivative of the trace term tr(diag(K-Q).*W)</span>
+2090                 <span class="comment">% Explicit dW/dth</span>
+2091                 <span class="comment">% La2 = diag(K-Q)</span>
+2092                 gdata_lik = gdata_lik - 0.5*sum(La2.*DW_sigma);
+2093                 <span class="comment">% Implicit dW/df*df/dth</span>
+2094                 gdata_lik = gdata_lik + 0.5.*(La2.*g3)'*s3;
+2095             <span class="keyword">end</span>
+2096             
+2097             <span class="comment">% evaluate prior contribution for the gradient</span>
+2098             <span class="keyword">if</span> isfield(gp.lik, <span class="string">'p'</span>)
+2099                 g_logPrior = -lik.fh.lpg(lik);
+2100             <span class="keyword">else</span>
+2101                 g_logPrior = zeros(size(gdata_lik));
+2102             <span class="keyword">end</span>
+2103             <span class="comment">% set the gradients into vectors that will be returned</span>
+2104             gdata = [gdata gdata_lik];
+2105             gprior = [gprior g_logPrior];
+2106             i1 = length(gdata);
+2107         <span class="keyword">end</span>
+2108         
+2109         <span class="comment">% =================================================================</span>
+2110         <span class="comment">% Gradient with respect to inducing inputs</span>
+2111         
+2112         <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'inducing'</span>))
+2113             <span class="keyword">if</span> isfield(gp.p, <span class="string">'X_u'</span>) &amp;&amp; ~isempty(gp.p.X_u)
+2114                 m = size(gp.X_u,2);
+2115                 st=0;
+2116                 <span class="keyword">if</span> ~isempty(gdata)
+2117                     st = length(gdata);
+2118                 <span class="keyword">end</span>
+2119                 
+2120                 gdata(st+1:st+length(gp.X_u(:))) = 0;
+2121                 i1 = st+1;
+2122                 gprior_ind=[];
+2123                 <span class="keyword">if</span> iscell(gp.p.X_u) <span class="comment">% Own prior for each inducing input</span>
+2124                     <span class="keyword">for</span> i = 1:size(gp.X_u,1)
+2125                         pr = gp.p.X_u{i};
+2126                         gprior_ind =[gprior_ind -pr.fh.lpg(gp.X_u(i,:), pr)];
+2127                     <span class="keyword">end</span>
+2128                 <span class="keyword">else</span> <span class="comment">% One prior for all inducing inputs</span>
+2129                     gprior_ind = -gp.p.X_u.fh.lpg(gp.X_u(:)', gp.p.X_u);
+2130                 <span class="keyword">end</span>
+2131                 gprior = [gprior gprior_ind];
+2132                 
+2133                 <span class="keyword">for</span> i=1:ncf
+2134                     i1=st;
+2135                     
+2136                     gpcf = gp.cf{i};
+2137                     <span class="keyword">if</span> savememory
+2138                         <span class="comment">% If savememory option is used, just get the number of</span>
+2139                         <span class="comment">% covariates in X and calculate gradients later</span>
+2140                         np=gpcf.fh.ginput(gpcf,u,[],0);
+2141                     <span class="keyword">else</span>
+2142                         np=1;
+2143                         DKuu = gpcf.fh.ginput(gpcf, u);
+2144                         DKuf = gpcf.fh.ginput(gpcf, u, x);
+2145                     <span class="keyword">end</span>
+2146                     
+2147                     <span class="keyword">for</span> i3 = 1:np
+2148                         <span class="keyword">if</span> savememory
+2149                             DKuu=gpcf.fh.ginput(gpcf,u,[],i3);
+2150                             DKuf=gpcf.fh.ginput(gpcf,u,x,i3);
+2151                         <span class="keyword">end</span>
+2152                         
+2153                         <span class="keyword">for</span> i2 = 1:length(DKuu)
+2154                             <span class="keyword">if</span> savememory
+2155                                 i1 = st + (i2-1)*np+i3;
+2156                                 <span class="comment">%i1 = st + 2*i2 - (i3==1);</span>
+2157                             <span class="keyword">else</span>
+2158                                 i1 = i1+1;
+2159                             <span class="keyword">end</span>
+2160                             
+2161                             <span class="comment">% 0.5* a'*dK*a, where a = K\f</span>
+2162                             KfuiKuuDKuu = iKuuKuf'*DKuu{i2};
+2163                             gdata(i1) = -0.5.*((2.*a'*DKuf{i2}'-(a'*KfuiKuuDKuu))*(iKuuKuf*a));
+2164                             
+2165                             <span class="comment">% trace( inv(inv(W) + K) * dQ) )</span>
+2166                             gdata(i1) = gdata(i1) - 0.5.*sum(sum(L2'.*(2.*L2'*DKuf{i2}'*iKuuKuf - L2'*KfuiKuuDKuu*iKuuKuf)));
+2167                             tt=0.5.*(2.*sum(W.*sum(DKuf{i2}'.*iKuuKuf',2)) - sum(W.*sum(KfuiKuuDKuu.*iKuuKuf',2)));
+2168                             gdata(i1) = gdata(i1) + tt;
+2169                             
+2170                             b = (2*DKuf{i2}' - KfuiKuuDKuu)*(iKuuKuf*b3);
+2171                             bb = sqrtW.*sqrtW.*b - L2*(L2'*b);
+2172                             s3 = b - (B'*(B*bb));
+2173                             gdata(i1) = gdata(i1) - s2'*s3;
+2174                             
+2175                             <span class="keyword">if</span> isequal(gp.type, <span class="string">'VAR'</span>)
+2176                                 <span class="comment">% Derivative of 0.5.*tr(diag(K-Q).*W) (Titsias, 2009) wrt X_u</span>
+2177                                 <span class="comment">% Here we have to also split in explicit and implicit</span>
+2178                                 <span class="comment">% derivatives</span>
+2179                                 gdata(i1) = gdata(i1) + 0 - tt;
+2180                                 <span class="comment">% La2 = diag(K - Q);</span>
+2181                                 gdata(i1) = gdata(i1) - 0.5*(La2.*g3)'*s3;
+2182                             <span class="keyword">end</span>
+2183                         <span class="keyword">end</span>
+2184                     <span class="keyword">end</span>
+2185                 <span class="keyword">end</span>
+2186             <span class="keyword">end</span>
+2187         <span class="keyword">end</span>
+2188         
+2189         <span class="comment">%       g = gdata + gprior;</span>
+2190         
+2191 <span class="keyword">end</span>
+2192 
+2193 <span class="comment">% If ther parameters of the model (covariance function parameters,</span>
+2194 <span class="comment">% likelihood function parameters, inducing inputs) have additional</span>
+2195 <span class="comment">% hyperparameters that are not fixed,</span>
+2196 <span class="comment">% set the gradients in correct order</span>
+2197 <span class="keyword">if</span> length(gprior) &gt; length(gdata)
+2198     <span class="comment">%gdata(gdata==0)=[];</span>
+2199     tmp=gdata;
+2200     gdata = zeros(size(gprior));
+2201     <span class="comment">% Set the gradients to right place</span>
+2202     <span class="keyword">if</span> any(hier==0)
+2203         gdata([hier(1:find(hier==0,1)-1)==1 <span class="keyword">...</span><span class="comment">  % Covariance function</span>
+2204             hier(find(hier==0,1):find(hier==0,1)+length(g_logPrior)-1)==0 <span class="keyword">...</span><span class="comment"> % Likelihood function</span>
+2205             hier(find(hier==0,1)+length(g_logPrior):end)==1]) = tmp;  <span class="comment">% Inducing inputs</span>
+2206     <span class="keyword">else</span>
+2207         gdata(hier==1)=tmp;
+2208     <span class="keyword">end</span>
+2209 <span class="keyword">end</span>
+2210 g = gdata + gprior;
+2211 
+2212 assert(isreal(gdata))
+2213 assert(isreal(gprior))
+2214 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,853 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_negbin</title>
+  <meta name="keywords" content="lik_negbin">
+  <meta name="description" content="LIK_NEGBIN  Create a Negative-binomial likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_negbin.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_negbin
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_NEGBIN  Create a Negative-binomial likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_negbin(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_NEGBIN  Create a Negative-binomial likelihood structure 
+
+  Description
+    LIK = LIK_NEGBIN('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates Negative-binomial likelihood structure in which the
+    named parameters have the specified values. Any unspecified
+    parameters are set to default values.
+  
+    LIK = LIK_NEGBIN(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)
+    modify a likelihood structure with the named parameters
+    altered with the specified values.
+
+    Parameters for Negative-binomial likelihood [default]
+      disper       - dispersion parameter r [10]
+      disper_prior - prior for disper [prior_gamma('sh',2,'is',.1)]
+  
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc.
+
+    The likelihood is defined as follows:
+                  __ n
+      p(y|f, z) = || i=1 [ (r/(r+mu_i))^r * gamma(r+y_i)
+                           / ( gamma(r)*gamma(y_i+1) )
+                           * (mu/(r+mu_i))^y_i ]
+
+    where mu_i = z_i*exp(f_i) and r is the dispersion parameter.
+    z is a vector of expected mean and f the latent value vector
+    whose components are transformed to relative risk
+    exp(f_i). 
+
+    When using the Negbin likelihood you can give the
+    vector z as an extra parameter to each function that requires
+    also y. For example, you can call gp_optim as follows:
+      gp_optim(gp, x, y, 'z', z)
+    If z is not given or it is empty, then z_i=1 is used.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*, PRIOR_*
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo &amp; Jouni Hartikainen
+ Copyright (c) 2010 Aki Vehtari
+ ············· 2016 Marcelo Hartmann</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_hierprior.html" class="code" title="">demo_hierprior</a>	DEMO_HIERPRIOR  Demonstration of hierarchical prior structures for</li><li><a href="demo_memorysave.html" class="code" title="">demo_memorysave</a>	DEMO_MEMORYSAVE  Demonstration of memory save option in GPstuff</li><li><a href="demo_multivariategp.html" class="code" title="">demo_multivariategp</a>	DEMO_MGP ─ A practical example of the multivariate Gaussian process model</li><li><a href="demo_spatial1.html" class="code" title="">demo_spatial1</a>	DEMO_SPATIAL1  Demonstration for a disease mapping problem</li><li><a href="demo_spatial2.html" class="code" title="">demo_spatial2</a>	DEMO_SPATIAL2  Demonstration for a disease mapping problem with Gaussian</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_negbin_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_negbin_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp = lik_negbin_lp(lik, varargin)</a></li><li><a href="#_sub4" class="code">function lpg = lik_negbin_lpg(lik)</a></li><li><a href="#_sub5" class="code">function ll = lik_negbin_ll(lik, y, f, z)</a></li><li><a href="#_sub6" class="code">function llg = lik_negbin_llg(lik, y, f, param, z)</a></li><li><a href="#_sub7" class="code">function llg2 = lik_negbin_llg2(lik, y, f, param, z)</a></li><li><a href="#_sub8" class="code">function llg3 = lik_negbin_llg3(lik, y, f, param, z)</a></li><li><a href="#_sub9" class="code">function [logM_0, m_1, sigm2hati1] = lik_negbin_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)</a></li><li><a href="#_sub10" class="code">function [g_i] = lik_negbin_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub11" class="code">function g = deriv(f)</a></li><li><a href="#_sub12" class="code">function [lpy, Ey, Vary] = lik_negbin_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub13" class="code">function prctys = lik_negbin_predprcty(lik, Ef, Varf, zt, prcty)</a></li><li><a href="#_sub14" class="code">function [df,minf,maxf] = init_negbin_norm(yy,myy_i,sigm2_i,avgE,r)</a></li><li><a href="#_sub15" class="code">function integrand = negbin_norm(f)</a></li><li><a href="#_sub16" class="code">function log_int = log_negbin_norm(f)</a></li><li><a href="#_sub17" class="code">function g = log_negbin_norm_g(f)</a></li><li><a href="#_sub18" class="code">function g2 = log_negbin_norm_g2(f)</a></li><li><a href="#_sub19" class="code">function mu = lik_negbin_invlink(lik, f, z)</a></li><li><a href="#_sub20" class="code">function reclik = lik_negbin_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_negbin(varargin)</a>
+0002 <span class="comment">%LIK_NEGBIN  Create a Negative-binomial likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_NEGBIN('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates Negative-binomial likelihood structure in which the</span>
+0007 <span class="comment">%    named parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    LIK = LIK_NEGBIN(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a likelihood structure with the named parameters</span>
+0012 <span class="comment">%    altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for Negative-binomial likelihood [default]</span>
+0015 <span class="comment">%      disper       - dispersion parameter r [10]</span>
+0016 <span class="comment">%      disper_prior - prior for disper [prior_gamma('sh',2,'is',.1)]</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0019 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0020 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    The likelihood is defined as follows:</span>
+0023 <span class="comment">%                  __ n</span>
+0024 <span class="comment">%      p(y|f, z) = || i=1 [ (r/(r+mu_i))^r * gamma(r+y_i)</span>
+0025 <span class="comment">%                           / ( gamma(r)*gamma(y_i+1) )</span>
+0026 <span class="comment">%                           * (mu/(r+mu_i))^y_i ]</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%    where mu_i = z_i*exp(f_i) and r is the dispersion parameter.</span>
+0029 <span class="comment">%    z is a vector of expected mean and f the latent value vector</span>
+0030 <span class="comment">%    whose components are transformed to relative risk</span>
+0031 <span class="comment">%    exp(f_i).</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%    When using the Negbin likelihood you can give the</span>
+0034 <span class="comment">%    vector z as an extra parameter to each function that requires</span>
+0035 <span class="comment">%    also y. For example, you can call gp_optim as follows:</span>
+0036 <span class="comment">%      gp_optim(gp, x, y, 'z', z)</span>
+0037 <span class="comment">%    If z is not given or it is empty, then z_i=1 is used.</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%  See also</span>
+0040 <span class="comment">%    GP_SET, LIK_*, PRIOR_*</span>
+0041 <span class="comment">%</span>
+0042 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo &amp; Jouni Hartikainen</span>
+0043 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0044 <span class="comment">% ············· 2016 Marcelo Hartmann</span>
+0045 
+0046 <span class="comment">% This software is distributed under the GNU General Public</span>
+0047 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0048 <span class="comment">% License.txt, included with the software, for details.</span>
+0049 
+0050   <span class="comment">% inputParser checks the arguments and assigns some default values</span>
+0051   ip=inputParser;
+0052   ip.FunctionName = <span class="string">'LIK_NEGBIN'</span>;
+0053   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0054   ip.addParamValue(<span class="string">'disper'</span>,10, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0055   ip.addParamValue(<span class="string">'disper_prior'</span>,prior_gamma(<span class="string">'sh'</span>,2,<span class="string">'is'</span>,.1), <span class="keyword">...</span>
+0056                    @(x) isstruct(x) || isempty(x));
+0057   ip.parse(varargin{:});
+0058   lik=ip.Results.lik;
+0059   
+0060   <span class="keyword">if</span> isempty(lik)
+0061     init=true;
+0062     lik.type = <span class="string">'Negbin'</span>;
+0063   <span class="keyword">else</span>
+0064     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Negbin'</span>)
+0065       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0066     <span class="keyword">end</span>
+0067     init=false;
+0068   <span class="keyword">end</span>
+0069 
+0070   <span class="comment">% Initialize parameters</span>
+0071   <span class="keyword">if</span> init || ~ismember(<span class="string">'disper'</span>,ip.UsingDefaults)
+0072     lik.disper = ip.Results.disper;
+0073   <span class="keyword">end</span>
+0074   <span class="comment">% Initialize prior structure</span>
+0075   <span class="keyword">if</span> init
+0076     lik.p=[];
+0077   <span class="keyword">end</span>
+0078   <span class="keyword">if</span> init || ~ismember(<span class="string">'disper_prior'</span>,ip.UsingDefaults)
+0079     lik.p.disper=ip.Results.disper_prior;
+0080   <span class="keyword">end</span>
+0081   
+0082   <span class="keyword">if</span> init
+0083     <span class="comment">% Set the function handles to the subfunctions</span>
+0084     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_negbin_pak(lik)">lik_negbin_pak</a>;
+0085     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_negbin_unpak(lik, w)">lik_negbin_unpak</a>;
+0086     lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_negbin_lp(lik, varargin)">lik_negbin_lp</a>;
+0087     lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_negbin_lpg(lik)">lik_negbin_lpg</a>;
+0088     lik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_negbin_ll(lik, y, f, z)">lik_negbin_ll</a>;
+0089     lik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_negbin_llg(lik, y, f, param, z)">lik_negbin_llg</a>;    
+0090     lik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_negbin_llg2(lik, y, f, param, z)">lik_negbin_llg2</a>;
+0091     lik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_negbin_llg3(lik, y, f, param, z)">lik_negbin_llg3</a>;
+0092     lik.fh.tiltedMoments = @<a href="#_sub9" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_negbin_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)">lik_negbin_tiltedMoments</a>;
+0093     lik.fh.siteDeriv = @<a href="#_sub10" class="code" title="subfunction [g_i] = lik_negbin_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_negbin_siteDeriv</a>;
+0094     lik.fh.predy = @<a href="#_sub12" class="code" title="subfunction [lpy, Ey, Vary] = lik_negbin_predy(lik, Ef, Varf, yt, zt)">lik_negbin_predy</a>;
+0095     lik.fh.predprcty = @<a href="#_sub13" class="code" title="subfunction prctys = lik_negbin_predprcty(lik, Ef, Varf, zt, prcty)">lik_negbin_predprcty</a>;
+0096     lik.fh.invlink = @<a href="#_sub19" class="code" title="subfunction mu = lik_negbin_invlink(lik, f, z)">lik_negbin_invlink</a>;
+0097     lik.fh.recappend = @<a href="#_sub20" class="code" title="subfunction reclik = lik_negbin_recappend(reclik, ri, lik)">lik_negbin_recappend</a>;
+0098   <span class="keyword">end</span>
+0099 
+0100 <span class="keyword">end</span>
+0101 
+0102 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_negbin_pak(lik)</a>
+0103 <span class="comment">%LIK_NEGBIN_PAK  Combine likelihood parameters into one vector.</span>
+0104 <span class="comment">%</span>
+0105 <span class="comment">%  Description</span>
+0106 <span class="comment">%    W = LIK_NEGBIN_PAK(LIK) takes a likelihood structure LIK and</span>
+0107 <span class="comment">%    combines the parameters into a single row vector W. This is a</span>
+0108 <span class="comment">%    mandatory subfunction used for example in energy and gradient</span>
+0109 <span class="comment">%    computations.</span>
+0110 <span class="comment">%</span>
+0111 <span class="comment">%       w = log(lik.disper)</span>
+0112 <span class="comment">%</span>
+0113 <span class="comment">%   See also</span>
+0114 <span class="comment">%   LIK_NEGBIN_UNPAK, GP_PAK</span>
+0115   
+0116   w=[];s={}; h=[];
+0117   <span class="keyword">if</span> ~isempty(lik.p.disper)
+0118     w = log(lik.disper);
+0119     s = [s; <span class="string">'log(negbin.disper)'</span>];
+0120     h = [h 0];
+0121     [wh,sh,hh] = lik.p.disper.fh.pak(lik.p.disper);
+0122     w = [w wh];
+0123     s = [s; sh];
+0124     h = [h hh];
+0125   <span class="keyword">end</span>
+0126 <span class="keyword">end</span>
+0127 
+0128 
+0129 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_negbin_unpak(lik, w)</a>
+0130 <span class="comment">%LIK_NEGBIN_UNPAK  Extract likelihood parameters from the vector.</span>
+0131 <span class="comment">%</span>
+0132 <span class="comment">%  Description</span>
+0133 <span class="comment">%    [LIK, W] = LIK_NEGBIN_UNPAK(W, LIK) takes a likelihood</span>
+0134 <span class="comment">%    structure LIK and extracts the parameters from the vector W</span>
+0135 <span class="comment">%    to the LIK structure. This is a mandatory subfunction used</span>
+0136 <span class="comment">%    for example in energy and gradient computations.</span>
+0137 <span class="comment">%</span>
+0138 <span class="comment">%   Assignment is inverse of</span>
+0139 <span class="comment">%       w = log(lik.disper)</span>
+0140 <span class="comment">%</span>
+0141 <span class="comment">%   See also</span>
+0142 <span class="comment">%   LIK_NEGBIN_PAK, GP_UNPAK</span>
+0143 
+0144   <span class="keyword">if</span> ~isempty(lik.p.disper)
+0145     lik.disper = exp(w(1));
+0146     w = w(2:end);
+0147     [p, w] = lik.p.disper.fh.unpak(lik.p.disper, w);
+0148     lik.p.disper = p;
+0149   <span class="keyword">end</span>
+0150 <span class="keyword">end</span>
+0151 
+0152 
+0153 <a name="_sub3" href="#_subfunctions" class="code">function lp = lik_negbin_lp(lik, varargin)</a>
+0154 <span class="comment">%LIK_NEGBIN_LP  log(prior) of the likelihood parameters</span>
+0155 <span class="comment">%</span>
+0156 <span class="comment">%  Description</span>
+0157 <span class="comment">%    LP = LIK_NEGBIN_LP(LIK) takes a likelihood structure LIK and</span>
+0158 <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0159 <span class="comment">%    subfunction is needed if there are likelihood parameters.</span>
+0160 <span class="comment">%</span>
+0161 <span class="comment">%  See also</span>
+0162 <span class="comment">%    LIK_NEGBIN_LLG, LIK_NEGBIN_LLG3, LIK_NEGBIN_LLG2, GPLA_E</span>
+0163   
+0164 
+0165 <span class="comment">% If prior for dispersion parameter, add its contribution</span>
+0166   lp=0;
+0167   <span class="keyword">if</span> ~isempty(lik.p.disper)
+0168     lp = lik.p.disper.fh.lp(lik.disper, lik.p.disper) +log(lik.disper);
+0169   <span class="keyword">end</span>
+0170   
+0171 <span class="keyword">end</span>
+0172 
+0173 
+0174 <a name="_sub4" href="#_subfunctions" class="code">function lpg = lik_negbin_lpg(lik)</a>
+0175 <span class="comment">%LIK_NEGBIN_LPG  d log(prior)/dth of the likelihood</span>
+0176 <span class="comment">%                parameters th</span>
+0177 <span class="comment">%</span>
+0178 <span class="comment">%  Description</span>
+0179 <span class="comment">%    E = LIK_NEGBIN_LPG(LIK) takes a likelihood structure LIK and</span>
+0180 <span class="comment">%    returns d log(p(th))/dth, where th collects the parameters.</span>
+0181 <span class="comment">%    This subfunction is needed if there are likelihood parameters.</span>
+0182 <span class="comment">%</span>
+0183 <span class="comment">%  See also</span>
+0184 <span class="comment">%    LIK_NEGBIN_LLG, LIK_NEGBIN_LLG3, LIK_NEGBIN_LLG2, GPLA_G</span>
+0185   
+0186   lpg=[];
+0187   <span class="keyword">if</span> ~isempty(lik.p.disper)            
+0188     <span class="comment">% Evaluate the gprior with respect to disper</span>
+0189     ggs = lik.p.disper.fh.lpg(lik.disper, lik.p.disper);
+0190     lpg = ggs(1).*lik.disper + 1;
+0191     <span class="keyword">if</span> length(ggs) &gt; 1
+0192       lpg = [lpg ggs(2:end)];
+0193     <span class="keyword">end</span>
+0194   <span class="keyword">end</span>
+0195 <span class="keyword">end</span>  
+0196 
+0197 <a name="_sub5" href="#_subfunctions" class="code">function ll = lik_negbin_ll(lik, y, f, z)</a>
+0198 <span class="comment">%LIK_NEGBIN_LL  Log likelihood</span>
+0199 <span class="comment">%</span>
+0200 <span class="comment">%  Description</span>
+0201 <span class="comment">%    LL = LIK_NEGBIN_LL(LIK, Y, F, Z) takes a likelihood</span>
+0202 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z, and</span>
+0203 <span class="comment">%    latent values F. Returns the log likelihood, log p(y|f,z).</span>
+0204 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0205 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0206 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0207 <span class="comment">%    computations.</span>
+0208 <span class="comment">%</span>
+0209 <span class="comment">%  See also</span>
+0210 <span class="comment">%    LIK_NEGBIN_LLG, LIK_NEGBIN_LLG3, LIK_NEGBIN_LLG2, GPLA_E</span>
+0211   
+0212   <span class="keyword">if</span> numel(z)==0
+0213     z=1;
+0214   <span class="keyword">end</span>
+0215   
+0216   r = lik.disper;
+0217   mu = exp(f).*z;
+0218   ll = sum(r.*(log(r) - log(r+mu)) + gammaln(r+y) - gammaln(r) - gammaln(y+1) + y.*(log(mu) - log(r+mu)));
+0219 <span class="keyword">end</span>
+0220 
+0221 <a name="_sub6" href="#_subfunctions" class="code">function llg = lik_negbin_llg(lik, y, f, param, z)</a>
+0222 <span class="comment">%LIK_NEGBIN_LLG  Gradient of the log likelihood</span>
+0223 <span class="comment">%</span>
+0224 <span class="comment">%  Description</span>
+0225 <span class="comment">%    LLG = LIK_NEGBIN_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0226 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z and</span>
+0227 <span class="comment">%    latent values F. Returns the gradient of the log likelihood</span>
+0228 <span class="comment">%    with respect to PARAM. At the moment PARAM can be 'param' or</span>
+0229 <span class="comment">%    'latent'. This subfunction is needed when using Laplace</span>
+0230 <span class="comment">%    approximation or MCMC for inference with non-Gaussian likelihoods.</span>
+0231 <span class="comment">%</span>
+0232 <span class="comment">%  See also</span>
+0233 <span class="comment">%    LIK_NEGBIN_LL, LIK_NEGBIN_LLG2, LIK_NEGBIN_LLG3, GPLA_E</span>
+0234 
+0235   <span class="keyword">if</span> numel(z)==0
+0236     z=1;
+0237   <span class="keyword">end</span>
+0238   
+0239   mu = exp(f).*z;
+0240   r = lik.disper;
+0241   <span class="keyword">switch</span> param
+0242     <span class="keyword">case</span> <span class="string">'param'</span>      
+0243       <span class="comment">% Derivative using the psi function</span>
+0244       llg = sum(1 + log(r./(r+mu)) - (r+y)./(r+mu) + psi(r + y) - psi(r));
+0245       
+0246       <span class="comment">% correction for the log transformation</span>
+0247       llg = llg.*lik.disper;
+0248       
+0249 <span class="comment">% $$$             % Derivative using sum formulation</span>
+0250 <span class="comment">% $$$             llg = 0;</span>
+0251 <span class="comment">% $$$             for i1 = 1:length(y)</span>
+0252 <span class="comment">% $$$                 llg = llg + log(r/(r+mu(i1))) + 1 - (r+y(i1))/(r+mu(i1));</span>
+0253 <span class="comment">% $$$                 for i2 = 0:y(i1)-1</span>
+0254 <span class="comment">% $$$                     llg = llg + 1 / (i2 + r);</span>
+0255 <span class="comment">% $$$                 end</span>
+0256 <span class="comment">% $$$             end</span>
+0257 <span class="comment">% $$$             % correction for the log transformation</span>
+0258 <span class="comment">% $$$             llg = llg.*lik.disper;</span>
+0259     <span class="keyword">case</span> <span class="string">'latent'</span>
+0260       llg = y - (r+y).*mu./(r+mu);
+0261   <span class="keyword">end</span>
+0262 <span class="keyword">end</span>
+0263 
+0264 <a name="_sub7" href="#_subfunctions" class="code">function llg2 = lik_negbin_llg2(lik, y, f, param, z)</a>
+0265 <span class="comment">%LIK_NEGBIN_LLG2  Second gradients of the log likelihood</span>
+0266 <span class="comment">%</span>
+0267 <span class="comment">%  Description</span>
+0268 <span class="comment">%    LLG2 = LIK_NEGBIN_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0269 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z, and</span>
+0270 <span class="comment">%    latent values F. Returns the Hessian of the log likelihood</span>
+0271 <span class="comment">%    with respect to PARAM. At the moment PARAM can be only</span>
+0272 <span class="comment">%    'latent'. LLG2 is a vector with diagonal elements of the</span>
+0273 <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0274 <span class="comment">%    is needed when using Laplace approximation or EP for</span>
+0275 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0276 <span class="comment">%</span>
+0277 <span class="comment">%  See also</span>
+0278 <span class="comment">%    LIK_NEGBIN_LL, LIK_NEGBIN_LLG, LIK_NEGBIN_LLG3, GPLA_E</span>
+0279 
+0280   <span class="keyword">if</span> numel(z)==0
+0281     z=1;
+0282   <span class="keyword">end</span>
+0283 
+0284   
+0285   mu = exp(f).*z;
+0286   r = lik.disper;
+0287   <span class="keyword">switch</span> param
+0288     <span class="keyword">case</span> <span class="string">'param'</span>
+0289       
+0290     <span class="keyword">case</span> <span class="string">'latent'</span>
+0291       llg2 = - mu.*(r.^2 + y.*r)./(r+mu).^2;
+0292     <span class="keyword">case</span> <span class="string">'latent+param'</span>
+0293       llg2 = (y.*mu - mu.^2)./(r+mu).^2;
+0294       
+0295       <span class="comment">% correction due to the log transformation</span>
+0296       llg2 = llg2.*lik.disper;
+0297   <span class="keyword">end</span>
+0298 <span class="keyword">end</span>    
+0299 
+0300 <a name="_sub8" href="#_subfunctions" class="code">function llg3 = lik_negbin_llg3(lik, y, f, param, z)</a>
+0301 <span class="comment">%LIK_NEGBIN_LLG3  Third gradients of the log likelihood</span>
+0302 <span class="comment">%</span>
+0303 <span class="comment">%  Description</span>
+0304 <span class="comment">%    LLG3 = LIK_NEGBIN_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0305 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z and</span>
+0306 <span class="comment">%    latent values F and returns the third gradients of the log</span>
+0307 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0308 <span class="comment">%    only 'latent'. LLG3 is a vector with third gradients. This</span>
+0309 <span class="comment">%    subfunction is needed when using Laplace approximation for</span>
+0310 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0311 <span class="comment">%</span>
+0312 <span class="comment">%  See also</span>
+0313 <span class="comment">%    LIK_NEGBIN_LL, LIK_NEGBIN_LLG, LIK_NEGBIN_LLG2, GPLA_E, GPLA_G</span>
+0314 
+0315   <span class="keyword">if</span> numel(z)==0
+0316     z=1;
+0317   <span class="keyword">end</span>
+0318   
+0319   mu = exp(f).*z;
+0320   r = lik.disper;
+0321   <span class="keyword">switch</span> param
+0322     <span class="keyword">case</span> <span class="string">'param'</span>
+0323       
+0324     <span class="keyword">case</span> <span class="string">'latent'</span>
+0325       llg3 = - mu.*(r.^2 + y.*r)./(r + mu).^2 + 2.*mu.^2.*(r.^2 + y.*r)./(r + mu).^3;
+0326     <span class="keyword">case</span> <span class="string">'latent2+param'</span>
+0327       llg3 = mu.*(y.*r - 2.*r.*mu - mu.*y)./(r+mu).^3;
+0328       
+0329       <span class="comment">% correction due to the log transformation</span>
+0330       llg3 = llg3.*lik.disper;
+0331   <span class="keyword">end</span>
+0332 <span class="keyword">end</span>
+0333 
+0334 <a name="_sub9" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_negbin_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)</a>
+0335 <span class="comment">%LIK_NEGBIN_TILTEDMOMENTS  Returns the marginal moments for EP</span>
+0336 <span class="comment">%</span>
+0337 <span class="comment">%  Description</span>
+0338 <span class="comment">%    [M_0, M_1, M2] = LIK_NEGBIN_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0339 <span class="comment">%    MYY, Z) takes a likelihood structure LIK, incedence counts</span>
+0340 <span class="comment">%    Y, expected counts Z, index I and cavity variance S2 and</span>
+0341 <span class="comment">%    mean MYY. Returns the zeroth moment M_0, mean M_1 and</span>
+0342 <span class="comment">%    variance M_2 of the posterior marginal (see Rasmussen and</span>
+0343 <span class="comment">%    Williams (2006): Gaussian processes for Machine Learning,</span>
+0344 <span class="comment">%    page 55). This subfunction is needed when using EP for</span>
+0345 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0346 <span class="comment">%</span>
+0347 <span class="comment">%  See also</span>
+0348 <span class="comment">%    GPEP_E</span>
+0349   
+0350   <span class="keyword">if</span> numel(z)==0
+0351     avgE = ones(size(i1));
+0352   <span class="keyword">else</span>
+0353     avgE = z(i1);
+0354   <span class="keyword">end</span>
+0355   
+0356   yy = y(i1);
+0357   r = lik.disper;
+0358   logM_0=zeros(size(yy));
+0359   m_1=zeros(size(yy));
+0360   sigm2hati1=zeros(size(yy));
+0361   
+0362   <span class="keyword">for</span> i=1:length(i1)
+0363     <span class="keyword">if</span> isscalar(sigma2_i)
+0364       sigma2ii = sigma2_i;
+0365     <span class="keyword">else</span>
+0366       sigma2ii = sigma2_i(i);
+0367     <span class="keyword">end</span>
+0368     
+0369     <span class="comment">% get a function handle of an unnormalized tilted distribution</span>
+0370     <span class="comment">% (likelihood * cavity = Negative-binomial * Gaussian)</span>
+0371     <span class="comment">% and useful integration limits</span>
+0372     [tf,minf,maxf]=<a href="#_sub14" class="code" title="subfunction [df,minf,maxf] = init_negbin_norm(yy,myy_i,sigm2_i,avgE,r)">init_negbin_norm</a>(yy(i),myy_i(i),sigma2ii,avgE(i),r);
+0373     
+0374     <span class="comment">% Integrate with quadrature</span>
+0375     RTOL = 1.e-6;
+0376     ATOL = 1.e-10;
+0377     [m_0, m_1(i), m_2] = quad_moments(tf, minf, maxf, RTOL, ATOL);
+0378     <span class="keyword">if</span> isnan(m_0)
+0379       logM_0=NaN;
+0380       <span class="keyword">return</span>
+0381     <span class="keyword">end</span>
+0382     sigm2hati1(i) = m_2 - m_1(i).^2;
+0383     
+0384     <span class="comment">% If the second central moment is less than cavity variance</span>
+0385     <span class="comment">% integrate more precisely. Theoretically for log-concave</span>
+0386     <span class="comment">% likelihood should be sigm2hati1 &lt; sigm2_i.</span>
+0387     <span class="keyword">if</span> sigm2hati1(i) &gt;= sigma2ii
+0388       ATOL = ATOL.^2;
+0389       RTOL = RTOL.^2;
+0390       [m_0, m_1(i), m_2] = quad_moments(tf, minf, maxf, RTOL, ATOL);
+0391       sigm2hati1(i) = m_2 - m_1(i).^2;
+0392       <span class="keyword">if</span> sigm2hati1(i) &gt;= sigma2ii
+0393         error(<span class="string">'lik_negbin_tilted_moments: sigm2hati1 &gt;= sigm2_i'</span>);
+0394       <span class="keyword">end</span>
+0395     <span class="keyword">end</span>
+0396     logM_0(i) = log(m_0);
+0397   <span class="keyword">end</span>
+0398 <span class="keyword">end</span>
+0399 
+0400 <a name="_sub10" href="#_subfunctions" class="code">function [g_i] = lik_negbin_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a>
+0401 <span class="comment">%LIK_NEGBIN_SITEDERIV  Evaluate the expectation of the gradient</span>
+0402 <span class="comment">%                      of the log likelihood term with respect</span>
+0403 <span class="comment">%                      to the likelihood parameters for EP</span>
+0404 <span class="comment">%</span>
+0405 <span class="comment">%  Description [M_0, M_1, M2] =</span>
+0406 <span class="comment">%    LIK_NEGBIN_SITEDERIV(LIK, Y, I, S2, MYY, Z) takes a</span>
+0407 <span class="comment">%    likelihood structure LIK, incedence counts Y, expected</span>
+0408 <span class="comment">%    counts Z, index I and cavity variance S2 and mean MYY.</span>
+0409 <span class="comment">%    Returns E_f [d log p(y_i|f_i) /d a], where a is the</span>
+0410 <span class="comment">%    likelihood parameter and the expectation is over the</span>
+0411 <span class="comment">%    marginal posterior. This term is needed when evaluating the</span>
+0412 <span class="comment">%    gradients of the marginal likelihood estimate Z_EP with</span>
+0413 <span class="comment">%    respect to the likelihood parameters (see Seeger (2008):</span>
+0414 <span class="comment">%    Expectation propagation for exponential families). This</span>
+0415 <span class="comment">%    subfunction is needed when using EP for inference with</span>
+0416 <span class="comment">%    non-Gaussian likelihoods and there are likelihood parameters.</span>
+0417 <span class="comment">%</span>
+0418 <span class="comment">%  See also</span>
+0419 <span class="comment">%    GPEP_G</span>
+0420 
+0421   <span class="keyword">if</span> numel(z)==0
+0422     avgE = ones(size(i1));
+0423   <span class="keyword">else</span>
+0424     avgE = z(i1);
+0425   <span class="keyword">end</span>
+0426 
+0427   yy = y(i1);
+0428   r = lik.disper;
+0429   
+0430   <span class="comment">% get a function handle of an unnormalized tilted distribution</span>
+0431   <span class="comment">% (likelihood * cavity = Negative-binomial * Gaussian)</span>
+0432   <span class="comment">% and useful integration limits</span>
+0433   [tf,minf,maxf]=<a href="#_sub14" class="code" title="subfunction [df,minf,maxf] = init_negbin_norm(yy,myy_i,sigm2_i,avgE,r)">init_negbin_norm</a>(yy,myy_i,sigm2_i,avgE,r);
+0434   <span class="comment">% additionally get function handle for the derivative</span>
+0435   td = @<a href="#_sub11" class="code" title="subfunction g = deriv(f)">deriv</a>;
+0436   
+0437   <span class="comment">% Integrate with quadgk</span>
+0438   [m_0, fhncnt] = quadgk(tf, minf, maxf);
+0439   [g_i, fhncnt] = quadgk(@(f) td(f).*tf(f)./m_0, minf, maxf);
+0440   g_i = g_i.*r;
+0441 
+0442   <a name="_sub11" href="#_subfunctions" class="code">function g = deriv(f)</a>
+0443     mu = avgE.*exp(f);
+0444     <span class="comment">% Derivative using the psi function</span>
+0445     g = 1 + log(r./(r+mu)) - (r+yy)./(r+mu) + psi(r + yy) - psi(r);
+0446     <span class="comment">%      % Derivative using the sum formulation</span>
+0447     <span class="comment">%      g = 0;</span>
+0448     <span class="comment">%      g = g + log(r./(r+mu)) + 1 - (r+yy)./(r+mu);</span>
+0449     <span class="comment">%      for i2 = 0:yy-1</span>
+0450     <span class="comment">%        g = g + 1 ./ (i2 + r);</span>
+0451     <span class="comment">%      end</span>
+0452   <span class="keyword">end</span>
+0453 <span class="keyword">end</span>
+0454 
+0455 <a name="_sub12" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_negbin_predy(lik, Ef, Varf, yt, zt)</a>
+0456 <span class="comment">%LIK_NEGBIN_PREDY  Returns the predictive mean, variance and density of y</span>
+0457 <span class="comment">%</span>
+0458 <span class="comment">%  Description</span>
+0459 <span class="comment">%    LPY = LIK_NEGBIN_PREDY(LIK, EF, VARF YT, ZT)</span>
+0460 <span class="comment">%    Returns logarithm of the predictive density PY of YT, that is</span>
+0461 <span class="comment">%        p(yt | zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0462 <span class="comment">%    This requires also the incedence counts YT, expected counts ZT.</span>
+0463 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0464 <span class="comment">%    distributions for future observations.</span>
+0465 <span class="comment">%</span>
+0466 <span class="comment">%    [LPY, EY, VARY] = LIK_NEGBIN_PREDY(LIK, EF, VARF) takes a</span>
+0467 <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0468 <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0469 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0470 <span class="comment">%    observations related to the latent variables. This subfunction</span>
+0471 <span class="comment">%    is needed when computing posterior predictive distributions for</span>
+0472 <span class="comment">%    future observations.</span>
+0473 <span class="comment">%</span>
+0474 
+0475 <span class="comment">%</span>
+0476 <span class="comment">%  See also</span>
+0477 <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED</span>
+0478 
+0479   <span class="keyword">if</span> numel(zt)==0
+0480     zt=ones(size(Ef));
+0481   <span class="keyword">end</span>
+0482 
+0483   avgE = zt;
+0484   r = lik.disper;
+0485   
+0486   lpy = zeros(size(Ef));
+0487   Ey = zeros(size(Ef));
+0488   <span class="comment">% EVary = zeros(size(Ef));</span>
+0489   <span class="comment">% VarEy = zeros(size(Ef));</span>
+0490   
+0491   <span class="keyword">if</span> nargout &gt; 1
+0492     <span class="comment">% Evaluate Ey and Vary in closed-form</span>
+0493     Ey = zt .* exp(Ef + Varf./2);
+0494     Vary = Ey + zt.^2 .* exp(2.*Ef + Varf) .* (exp(Varf)*(1/r + 1) - 1);
+0495 
+0496     <span class="comment">% for i1=1:length(Ef)</span>
+0497     <span class="comment">%     %%% With quadrature</span>
+0498     <span class="comment">%     myy_i = Ef(i1);</span>
+0499     <span class="comment">%     sigm_i = sqrt(Varf(i1));</span>
+0500     <span class="comment">%     minf=myy_i-6*sigm_i;</span>
+0501     <span class="comment">%     maxf=myy_i+6*sigm_i;</span>
+0502 
+0503     <span class="comment">%     F = @(f) exp(log(avgE(i1))+f+norm_lpdf(f,myy_i,sigm_i));</span>
+0504     <span class="comment">%     Ey(i1) = quadgk(F,minf,maxf);</span>
+0505 
+0506     <span class="comment">%     F2 = @(f) exp(log(avgE(i1).*exp(f)+((avgE(i1).*exp(f)).^2/r))+norm_lpdf(f,myy_i,sigm_i));</span>
+0507     <span class="comment">%     EVary(i1) = quadgk(F2,minf,maxf);</span>
+0508 
+0509     <span class="comment">%     F3 = @(f) exp(2*log(avgE(i1))+2*f+norm_lpdf(f,myy_i,sigm_i));</span>
+0510     <span class="comment">%     VarEy(i1) = quadgk(F3,minf,maxf) - Ey(i1).^2;</span>
+0511     <span class="comment">% end</span>
+0512     <span class="comment">% Vary = EVary + VarEy;</span>
+0513   <span class="keyword">end</span>
+0514 
+0515   <span class="comment">% Evaluate the posterior predictive densities of the given observations</span>
+0516   lpy = zeros(length(yt),1);
+0517   <span class="keyword">if</span> (size(Ef,2) &gt; 1) &amp;&amp; (size(Ef,2) &gt; 1) &amp;&amp; size(yt,2) == 1
+0518     <span class="comment">% Approximate integral with sum of grid points when using corrected</span>
+0519     <span class="comment">% marginal posterior pf</span>
+0520     <span class="keyword">for</span> i1=1:length(yt)
+0521       py = arrayfun(@(f) exp(lik.fh.ll(lik, yt(i1), f, zt(i1))), Ef(i1,:));
+0522       pf = Varf(i1,:)./sum(Varf(i1,:));
+0523       lpy(i1) = log(sum(py.*pf));
+0524     <span class="keyword">end</span>
+0525   <span class="keyword">else</span>
+0526     <span class="keyword">for</span> i1=1:length(yt)
+0527       <span class="comment">% get a function handle of the likelihood times posterior</span>
+0528       <span class="comment">% (likelihood * posterior = Negative-binomial * Gaussian)</span>
+0529       <span class="comment">% and useful integration limits</span>
+0530       [pdf,minf,maxf]=<a href="#_sub14" class="code" title="subfunction [df,minf,maxf] = init_negbin_norm(yy,myy_i,sigm2_i,avgE,r)">init_negbin_norm</a>(<span class="keyword">...</span>
+0531         yt(i1),Ef(i1),Varf(i1),avgE(i1),r);
+0532       <span class="comment">% integrate over the f to get posterior predictive distribution</span>
+0533       lpy(i1) = log(quadgk(pdf, minf, maxf));
+0534     <span class="keyword">end</span>
+0535   <span class="keyword">end</span>
+0536 <span class="keyword">end</span>
+0537 
+0538 <a name="_sub13" href="#_subfunctions" class="code">function prctys = lik_negbin_predprcty(lik, Ef, Varf, zt, prcty)</a>
+0539 <span class="comment">%LIK_BINOMIAL_PREDPRCTY  Returns the percentiles of predictive density of y</span>
+0540 <span class="comment">%</span>
+0541 <span class="comment">%  Description</span>
+0542 <span class="comment">%    PRCTY = LIK_BINOMIAL_PREDPRCTY(LIK, EF, VARF YT, ZT)</span>
+0543 <span class="comment">%    Returns percentiles of the predictive density PY of YT, that is</span>
+0544 <span class="comment">%    This requires also the succes counts YT, numbers of trials ZT.</span>
+0545 <span class="comment">%    This subfunction is needed when using function gp_predprcty.</span>
+0546 <span class="comment">%</span>
+0547 <span class="comment">%  See also</span>
+0548 <span class="comment">%    GP_PREDPCTY</span>
+0549 
+0550   <span class="keyword">if</span> numel(zt)==0
+0551     zt=ones(size(Ef));
+0552   <span class="keyword">end</span>
+0553   
+0554   opt=optimset(<span class="string">'TolX'</span>,.5,<span class="string">'Display'</span>,<span class="string">'off'</span>);
+0555   nt=size(Ef,1);
+0556   prctys = zeros(nt,numel(prcty));
+0557   prcty=prcty/100;
+0558   r = lik.disper;
+0559   <span class="keyword">for</span> i1=1:nt
+0560     ci = sqrt(Varf(i1));
+0561     <span class="keyword">for</span> i2=1:numel(prcty)
+0562       minf = nbininv(prcty(i2),r,r./(r+zt(i1).*exp(Ef(i1)-1.96*ci)));
+0563       maxf = nbininv(prcty(i2),r,r./(r+zt(i1).*exp(Ef(i1)+1.96*ci)));
+0564       a=floor(fminbnd(@(a) (quadgk(@(f) nbincdf(a,r,r./(r+zt(i1).*exp(f))).*norm_pdf(f,Ef(i1),ci),Ef(i1)-6*ci,Ef(i1)+6*ci,<span class="string">'AbsTol'</span>,1e-4)-prcty(i2)).^2,minf,maxf,opt));
+0565       <span class="keyword">if</span> quadgk(@(f) nbincdf(a,r,r./(r+zt(i1).*exp(f))).*norm_pdf(f,Ef(i1),ci),Ef(i1)-6*ci,Ef(i1)+6*ci,<span class="string">'AbsTol'</span>,1e-4)&lt;prcty(i2)
+0566         a=a+1;
+0567       <span class="keyword">end</span>
+0568       prctys(i1,i2)=a;
+0569     <span class="keyword">end</span>
+0570   <span class="keyword">end</span>
+0571 <span class="keyword">end</span>
+0572 
+0573 <a name="_sub14" href="#_subfunctions" class="code">function [df,minf,maxf] = init_negbin_norm(yy,myy_i,sigm2_i,avgE,r)</a>
+0574 <span class="comment">%INIT_NEGBIN_NORM</span>
+0575 <span class="comment">%</span>
+0576 <span class="comment">%  Description</span>
+0577 <span class="comment">%    Return function handle to a function evaluating</span>
+0578 <span class="comment">%    Negative-Binomial * Gaussian which is used for evaluating</span>
+0579 <span class="comment">%    (likelihood * cavity) or (likelihood * posterior) Return</span>
+0580 <span class="comment">%    also useful limits for integration. This is private function</span>
+0581 <span class="comment">%    for lik_negbin. This subfunction is needed by subfunctions</span>
+0582 <span class="comment">%    tiltedMoments, siteDeriv and predy.</span>
+0583 <span class="comment">%</span>
+0584 <span class="comment">%  See also</span>
+0585 <span class="comment">%    LIK_NEGBIN_TILTEDMOMENTS, LIK_NEGBIN_SITEDERIV,</span>
+0586 <span class="comment">%    LIK_NEGBIN_PREDY</span>
+0587   
+0588 <span class="comment">% avoid repetitive evaluation of constant part</span>
+0589   ldconst = -gammaln(r)-gammaln(yy+1)+gammaln(r+yy)<span class="keyword">...</span>
+0590             - log(sigm2_i)/2 - log(2*pi)/2;
+0591   <span class="comment">% Create function handle for the function to be integrated</span>
+0592   df = @<a href="#_sub15" class="code" title="subfunction integrand = negbin_norm(f)">negbin_norm</a>;
+0593   <span class="comment">% use log to avoid underflow, and derivates for faster search</span>
+0594   ld = @<a href="#_sub16" class="code" title="subfunction log_int = log_negbin_norm(f)">log_negbin_norm</a>;
+0595   ldg = @<a href="#_sub17" class="code" title="subfunction g = log_negbin_norm_g(f)">log_negbin_norm_g</a>;
+0596   ldg2 = @<a href="#_sub18" class="code" title="subfunction g2 = log_negbin_norm_g2(f)">log_negbin_norm_g2</a>;
+0597 
+0598   <span class="comment">% Set the limits for integration</span>
+0599   <span class="comment">% Negative-binomial likelihood is log-concave so the negbin_norm</span>
+0600   <span class="comment">% function is unimodal, which makes things easier</span>
+0601   <span class="keyword">if</span> yy==0
+0602     <span class="comment">% with yy==0, the mode of the likelihood is not defined</span>
+0603     <span class="comment">% use the mode of the Gaussian (cavity or posterior) as a first guess</span>
+0604     modef = myy_i;
+0605   <span class="keyword">else</span>
+0606     <span class="comment">% use precision weighted mean of the Gaussian approximation</span>
+0607     <span class="comment">% of the Negative-Binomial likelihood and Gaussian</span>
+0608     mu=log(yy/avgE);
+0609     s2=(yy+r)./(yy.*r);
+0610     modef = (myy_i/sigm2_i + mu/s2)/(1/sigm2_i + 1/s2);
+0611   <span class="keyword">end</span>
+0612   <span class="comment">% find the mode of the integrand using Newton iterations</span>
+0613   <span class="comment">% few iterations is enough, since the first guess in the right direction</span>
+0614   niter=4;       <span class="comment">% number of Newton iterations</span>
+0615   mindelta=1e-6; <span class="comment">% tolerance in stopping Newton iterations</span>
+0616   <span class="keyword">for</span> ni=1:niter
+0617     g=ldg(modef);
+0618     h=ldg2(modef);
+0619     delta=-g/h;
+0620     modef=modef+delta;
+0621     <span class="keyword">if</span> abs(delta)&lt;mindelta
+0622       <span class="keyword">break</span>
+0623     <span class="keyword">end</span>
+0624   <span class="keyword">end</span>
+0625   <span class="comment">% integrand limits based on Gaussian approximation at mode</span>
+0626   modes=sqrt(-1/h);
+0627   minf=modef-8*modes;
+0628   maxf=modef+8*modes;
+0629   modeld=ld(modef);
+0630   iter=0;
+0631   <span class="comment">% check that density at end points is low enough</span>
+0632   lddiff=20; <span class="comment">% min difference in log-density between mode and end-points</span>
+0633   minld=ld(minf);
+0634   step=1;
+0635   <span class="keyword">while</span> minld&gt;(modeld-lddiff)
+0636     minf=minf-step*modes;
+0637     minld=ld(minf);
+0638     iter=iter+1;
+0639     step=step*2;
+0640     <span class="keyword">if</span> iter&gt;100
+0641       error([<span class="string">'lik_negbin -&gt; init_negbin_norm: '</span> <span class="keyword">...</span>
+0642              <span class="string">'integration interval minimun not found '</span> <span class="keyword">...</span>
+0643              <span class="string">'even after looking hard!'</span>])
+0644     <span class="keyword">end</span>
+0645   <span class="keyword">end</span>
+0646   maxld=ld(maxf);
+0647   iter=0;
+0648   step=1;
+0649   <span class="keyword">while</span> maxld&gt;(modeld-lddiff)
+0650     maxf=maxf+step*modes;
+0651     maxld=ld(maxf);
+0652     iter=iter+1;
+0653     step=step*2;
+0654     <span class="keyword">if</span> iter&gt;100
+0655       error([<span class="string">'lik_negbin -&gt; init_negbin_norm: '</span> <span class="keyword">...</span>
+0656              <span class="string">'integration interval maximun not found '</span> <span class="keyword">...</span>
+0657              <span class="string">'even after looking hard!'</span>])
+0658     <span class="keyword">end</span>
+0659   <span class="keyword">end</span>
+0660   
+0661   <a name="_sub15" href="#_subfunctions" class="code">function integrand = negbin_norm(f)</a>
+0662   <span class="comment">% Negative-binomial * Gaussian</span>
+0663     mu = avgE.*exp(f);
+0664     integrand = exp(ldconst <span class="keyword">...</span>
+0665                     +yy.*(log(mu)-log(r+mu))+r.*(log(r)-log(r+mu)) <span class="keyword">...</span>
+0666                     -0.5*(f-myy_i).^2./sigm2_i);
+0667   <span class="keyword">end</span>
+0668   
+0669   <a name="_sub16" href="#_subfunctions" class="code">function log_int = log_negbin_norm(f)</a>
+0670   <span class="comment">% log(Negative-binomial * Gaussian)</span>
+0671   <span class="comment">% log_negbin_norm is used to avoid underflow when searching</span>
+0672   <span class="comment">% integration interval</span>
+0673     mu = avgE.*exp(f);
+0674     log_int = ldconst<span class="keyword">...</span>
+0675               +yy.*(log(mu)-log(r+mu))+r.*(log(r)-log(r+mu))<span class="keyword">...</span>
+0676               -0.5*(f-myy_i).^2./sigm2_i;
+0677   <span class="keyword">end</span>
+0678   
+0679   <a name="_sub17" href="#_subfunctions" class="code">function g = log_negbin_norm_g(f)</a>
+0680   <span class="comment">% d/df log(Negative-binomial * Gaussian)</span>
+0681   <span class="comment">% derivative of log_negbin_norm</span>
+0682     mu = avgE.*exp(f);
+0683     g = -(r.*(mu - yy))./(mu.*(mu + r)).*mu <span class="keyword">...</span>
+0684         + (myy_i - f)./sigm2_i;
+0685   <span class="keyword">end</span>
+0686   
+0687   <a name="_sub18" href="#_subfunctions" class="code">function g2 = log_negbin_norm_g2(f)</a>
+0688   <span class="comment">% d^2/df^2 log(Negative-binomial * Gaussian)</span>
+0689   <span class="comment">% second derivate of log_negbin_norm</span>
+0690     mu = avgE.*exp(f);
+0691     g2 = -(r*(r + yy))/(mu + r)^2.*mu <span class="keyword">...</span>
+0692          -1/sigm2_i;
+0693   <span class="keyword">end</span>
+0694   
+0695 <span class="keyword">end</span>
+0696 
+0697 <a name="_sub19" href="#_subfunctions" class="code">function mu = lik_negbin_invlink(lik, f, z)</a>
+0698 <span class="comment">%LIK_NEGBIN_INVLINK  Returns values of inverse link function</span>
+0699 <span class="comment">%</span>
+0700 <span class="comment">%  Description</span>
+0701 <span class="comment">%    MU = LIK_NEGBIN_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0702 <span class="comment">%    latent values F and returns the values MU of inverse link function.</span>
+0703 <span class="comment">%    This subfunction is needed when using function gp_predprctmu.</span>
+0704 <span class="comment">%</span>
+0705 <span class="comment">%     See also</span>
+0706 <span class="comment">%     LIK_NEGBIN_LL, LIK_NEGBIN_PREDY</span>
+0707   
+0708   <span class="keyword">if</span> numel(z)==0
+0709     z=1;
+0710   <span class="keyword">end</span>
+0711   mu = bsxfun(@times,z,exp(f));
+0712 <span class="keyword">end</span>
+0713 
+0714 <a name="_sub20" href="#_subfunctions" class="code">function reclik = lik_negbin_recappend(reclik, ri, lik)</a>
+0715 <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0716 <span class="comment">%</span>
+0717 <span class="comment">%  Description</span>
+0718 <span class="comment">%    RECLIK = GPCF_NEGBIN_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0719 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0720 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0721 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0722 <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+0723 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0724 <span class="comment">%</span>
+0725 <span class="comment">%  See also</span>
+0726 <span class="comment">%    GP_MC</span>
+0727 
+0728   <span class="keyword">if</span> nargin == 2
+0729     <span class="comment">% Initialize the record</span>
+0730     reclik.type = <span class="string">'Negbin'</span>;
+0731 
+0732     <span class="comment">% Initialize parameter</span>
+0733     reclik.disper = [];
+0734 
+0735     <span class="comment">% Set the function handles</span>
+0736     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_negbin_pak(lik)">lik_negbin_pak</a>;
+0737     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_negbin_unpak(lik, w)">lik_negbin_unpak</a>;
+0738     reclik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_negbin_lp(lik, varargin)">lik_negbin_lp</a>;
+0739     reclik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_negbin_lpg(lik)">lik_negbin_lpg</a>;
+0740     reclik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_negbin_ll(lik, y, f, z)">lik_negbin_ll</a>;
+0741     reclik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_negbin_llg(lik, y, f, param, z)">lik_negbin_llg</a>;    
+0742     reclik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_negbin_llg2(lik, y, f, param, z)">lik_negbin_llg2</a>;
+0743     reclik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_negbin_llg3(lik, y, f, param, z)">lik_negbin_llg3</a>;
+0744     reclik.fh.tiltedMoments = @<a href="#_sub9" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_negbin_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)">lik_negbin_tiltedMoments</a>;
+0745     reclik.fh.predy = @<a href="#_sub12" class="code" title="subfunction [lpy, Ey, Vary] = lik_negbin_predy(lik, Ef, Varf, yt, zt)">lik_negbin_predy</a>;
+0746     reclik.fh.predprcty = @<a href="#_sub13" class="code" title="subfunction prctys = lik_negbin_predprcty(lik, Ef, Varf, zt, prcty)">lik_negbin_predprcty</a>;
+0747     reclik.fh.invlink = @<a href="#_sub19" class="code" title="subfunction mu = lik_negbin_invlink(lik, f, z)">lik_negbin_invlink</a>;
+0748     reclik.fh.recappend = @<a href="#_sub20" class="code" title="subfunction reclik = lik_negbin_recappend(reclik, ri, lik)">lik_negbin_recappend</a>;
+0749     reclik.p=[];
+0750     reclik.p.disper=[];
+0751     <span class="keyword">if</span> ~isempty(ri.p.disper)
+0752       reclik.p.disper = ri.p.disper;
+0753     <span class="keyword">end</span>
+0754   <span class="keyword">else</span>
+0755     
+0756     <span class="comment">% Append to the record</span>
+0757     reclik.disper(ri,:)=lik.disper;
+0758     <span class="keyword">if</span> ~isempty(lik.p.disper)
+0759       reclik.p.disper = lik.p.disper.fh.recappend(reclik.p.disper, ri, lik.p.disper);
+0760     <span class="keyword">end</span>
+0761   <span class="keyword">end</span>
+0762 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

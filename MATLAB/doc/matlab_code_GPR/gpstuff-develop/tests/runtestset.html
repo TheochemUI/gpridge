@@ -1,0 +1,291 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of runtestset</title>
+  <meta name="keywords" content="runtestset">
+  <meta name="description" content="RUNTESTSET  Run a set of tests in GPstuff.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">tests</a> &gt; runtestset.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/tests&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>runtestset
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>RUNTESTSET  Run a set of tests in GPstuff.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function log = runtestset(mode) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">RUNTESTSET  Run a set of tests in GPstuff.
+
+  Description
+    LOG = RUN_GP_TESTS(MODE) runs a collection of tests in tests folder
+    and returns the test log. Each of the tests runs corresponding demo
+    and compares the values to previously saved ones for errors. This is
+    useful e.g. in case user modifies functions provided by GPstuff.
+
+    Possible values for parameter MODE:
+      'fast' - runs a selection of test taking about 2.5 min (default)
+      'hour' - runs a selection of test taking about one hour
+      'all'  - runs all the tests taking about 5 hours
+
+    Can be used with both xUnit Test Framework package by Steve Eddins
+    and the built-in Unit Testing Framework.
+
+    N.B. The time estimates assumes that SuiteSparse is used. The
+    estimated runtime of the individual demos (min):
+       bayesoptimization1     0.076
+       bayesoptimization2     0.539
+       bayesoptimization3     1.904
+       binomial1              0.057
+       binomial2              2.853
+       binomial_apc           0.224
+       classific              1.058
+       derivativeobs          0.020
+       derivatives            0.591
+       epinf                 76.727
+       hierprior              2.734
+       hurdle                 2.286
+       improvemarginals       0.043
+       kalman1                0.044
+       kalman2                6.270
+       lgcp                   0.069
+       loopred                1.017
+       memorysave             0.727
+       modelassesment1       12.892
+       modelassesment2       45.490
+       monotonic2             0.406
+       multiclass            42.372
+       multiclass_nested_ep   1.088
+       multinom               1.027
+       multivariategp         0.405
+       neuralnetcov           0.076
+       periodic               0.380
+       quantilegp             2.862
+       regression1            1.028
+       regression_additive1   0.258
+       regression_additive2   0.112
+       regression_hier        0.409
+       regression_meanf       0.015
+       regression_ppcs       58.481
+       regression_robust      1.352
+       regression_sparse1     0.273
+       regression_sparse2     0.044
+       spatial1               4.473
+       spatial2               8.209
+       survival_aft           6.519
+       survival_coxph        15.872
+       svi_classific          2.713
+       svi_regression         0.740
+       zinegbin               1.763
+
+  See also
+    Readme.txt</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function log = runtestset(mode)</a>
+0002 <span class="comment">%RUNTESTSET  Run a set of tests in GPstuff.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LOG = RUN_GP_TESTS(MODE) runs a collection of tests in tests folder</span>
+0006 <span class="comment">%    and returns the test log. Each of the tests runs corresponding demo</span>
+0007 <span class="comment">%    and compares the values to previously saved ones for errors. This is</span>
+0008 <span class="comment">%    useful e.g. in case user modifies functions provided by GPstuff.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    Possible values for parameter MODE:</span>
+0011 <span class="comment">%      'fast' - runs a selection of test taking about 2.5 min (default)</span>
+0012 <span class="comment">%      'hour' - runs a selection of test taking about one hour</span>
+0013 <span class="comment">%      'all'  - runs all the tests taking about 5 hours</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    Can be used with both xUnit Test Framework package by Steve Eddins</span>
+0016 <span class="comment">%    and the built-in Unit Testing Framework.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    N.B. The time estimates assumes that SuiteSparse is used. The</span>
+0019 <span class="comment">%    estimated runtime of the individual demos (min):</span>
+0020 <span class="comment">%       bayesoptimization1     0.076</span>
+0021 <span class="comment">%       bayesoptimization2     0.539</span>
+0022 <span class="comment">%       bayesoptimization3     1.904</span>
+0023 <span class="comment">%       binomial1              0.057</span>
+0024 <span class="comment">%       binomial2              2.853</span>
+0025 <span class="comment">%       binomial_apc           0.224</span>
+0026 <span class="comment">%       classific              1.058</span>
+0027 <span class="comment">%       derivativeobs          0.020</span>
+0028 <span class="comment">%       derivatives            0.591</span>
+0029 <span class="comment">%       epinf                 76.727</span>
+0030 <span class="comment">%       hierprior              2.734</span>
+0031 <span class="comment">%       hurdle                 2.286</span>
+0032 <span class="comment">%       improvemarginals       0.043</span>
+0033 <span class="comment">%       kalman1                0.044</span>
+0034 <span class="comment">%       kalman2                6.270</span>
+0035 <span class="comment">%       lgcp                   0.069</span>
+0036 <span class="comment">%       loopred                1.017</span>
+0037 <span class="comment">%       memorysave             0.727</span>
+0038 <span class="comment">%       modelassesment1       12.892</span>
+0039 <span class="comment">%       modelassesment2       45.490</span>
+0040 <span class="comment">%       monotonic2             0.406</span>
+0041 <span class="comment">%       multiclass            42.372</span>
+0042 <span class="comment">%       multiclass_nested_ep   1.088</span>
+0043 <span class="comment">%       multinom               1.027</span>
+0044 <span class="comment">%       multivariategp         0.405</span>
+0045 <span class="comment">%       neuralnetcov           0.076</span>
+0046 <span class="comment">%       periodic               0.380</span>
+0047 <span class="comment">%       quantilegp             2.862</span>
+0048 <span class="comment">%       regression1            1.028</span>
+0049 <span class="comment">%       regression_additive1   0.258</span>
+0050 <span class="comment">%       regression_additive2   0.112</span>
+0051 <span class="comment">%       regression_hier        0.409</span>
+0052 <span class="comment">%       regression_meanf       0.015</span>
+0053 <span class="comment">%       regression_ppcs       58.481</span>
+0054 <span class="comment">%       regression_robust      1.352</span>
+0055 <span class="comment">%       regression_sparse1     0.273</span>
+0056 <span class="comment">%       regression_sparse2     0.044</span>
+0057 <span class="comment">%       spatial1               4.473</span>
+0058 <span class="comment">%       spatial2               8.209</span>
+0059 <span class="comment">%       survival_aft           6.519</span>
+0060 <span class="comment">%       survival_coxph        15.872</span>
+0061 <span class="comment">%       svi_classific          2.713</span>
+0062 <span class="comment">%       svi_regression         0.740</span>
+0063 <span class="comment">%       zinegbin               1.763</span>
+0064 <span class="comment">%</span>
+0065 <span class="comment">%  See also</span>
+0066 <span class="comment">%    Readme.txt</span>
+0067 
+0068 <span class="comment">% Copyright (c) 2011-2012 Ville Tolvanen</span>
+0069 <span class="comment">% Copyright (c) 2014 Tuomas Sivula</span>
+0070 
+0071 <span class="comment">% This software is distributed under the GNU General Public</span>
+0072 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0073 <span class="comment">% License.txt, included with the software, for details.</span>
+0074 
+0075 <span class="keyword">if</span> nargin &lt; 1
+0076   mode = <span class="string">'fast'</span>;
+0077 <span class="keyword">end</span>
+0078 
+0079 <span class="comment">% Define tests to run on fast mode</span>
+0080 fast_tests = {<span class="string">'test_binomial1'</span> <span class="keyword">...</span>
+0081 <span class="string">'test_binomial_apc'</span> <span class="keyword">...</span>
+0082 <span class="string">'test_derivativeobs'</span> <span class="keyword">...</span>
+0083 <span class="string">'test_improvemarginals'</span> <span class="keyword">...</span>
+0084 <span class="string">'test_kalman1'</span> <span class="keyword">...</span>
+0085 <span class="string">'test_lgcp'</span> <span class="keyword">...</span>
+0086 <span class="string">'test_monotonic2'</span> <span class="keyword">...</span>
+0087 <span class="string">'test_multivariategp'</span> <span class="keyword">...</span>
+0088 <span class="string">'test_neuralnetcov'</span> <span class="keyword">...</span>
+0089 <span class="string">'test_periodic'</span> <span class="keyword">...</span>
+0090 <span class="string">'test_regression_additive1'</span> <span class="keyword">...</span>
+0091 <span class="string">'test_regression_additive2'</span> <span class="keyword">...</span>
+0092 <span class="string">'test_regression_hier'</span> <span class="keyword">...</span>
+0093 <span class="string">'test_regression_meanf'</span> <span class="keyword">...</span>
+0094 <span class="string">'test_regression_sparse1'</span> <span class="keyword">...</span>
+0095 <span class="string">'test_regression_sparse2'</span> <span class="keyword">...</span>
+0096 <span class="string">'test_svi_regression'</span>}';
+0097 
+0098 <span class="comment">% Define tests to run on hour mode</span>
+0099 hour_tests = {<span class="string">'test_binomial1'</span> <span class="keyword">...</span>
+0100 <span class="string">'test_binomial2'</span> <span class="keyword">...</span>
+0101 <span class="string">'test_binomial_apc'</span> <span class="keyword">...</span>
+0102 <span class="string">'test_classific'</span> <span class="keyword">...</span>
+0103 <span class="string">'test_derivativeobs'</span> <span class="keyword">...</span>
+0104 <span class="string">'test_hierprior'</span> <span class="keyword">...</span>
+0105 <span class="string">'test_hurdle'</span> <span class="keyword">...</span>
+0106 <span class="string">'test_improvemarginals'</span> <span class="keyword">...</span>
+0107 <span class="string">'test_kalman1'</span> <span class="keyword">...</span>
+0108 <span class="string">'test_kalman2'</span> <span class="keyword">...</span>
+0109 <span class="string">'test_lgcp'</span> <span class="keyword">...</span>
+0110 <span class="string">'test_loopred'</span> <span class="keyword">...</span>
+0111 <span class="string">'test_memorysave'</span> <span class="keyword">...</span>
+0112 <span class="string">'test_monotonic2'</span> <span class="keyword">...</span>
+0113 <span class="string">'test_multiclass_nested_ep'</span> <span class="keyword">...</span>
+0114 <span class="string">'test_multinom'</span> <span class="keyword">...</span>
+0115 <span class="string">'test_neuralnetcov'</span> <span class="keyword">...</span>
+0116 <span class="string">'test_periodic'</span> <span class="keyword">...</span>
+0117 <span class="string">'test_quantilegp'</span> <span class="keyword">...</span>
+0118 <span class="string">'test_regression1'</span> <span class="keyword">...</span>
+0119 <span class="string">'test_regression_additive1'</span> <span class="keyword">...</span>
+0120 <span class="string">'test_regression_additive2'</span> <span class="keyword">...</span>
+0121 <span class="string">'test_regression_hier'</span> <span class="keyword">...</span>
+0122 <span class="string">'test_regression_meanf'</span> <span class="keyword">...</span>
+0123 <span class="string">'test_regression_robust'</span> <span class="keyword">...</span>
+0124 <span class="string">'test_regression_sparse1'</span> <span class="keyword">...</span>
+0125 <span class="string">'test_regression_sparse2'</span> <span class="keyword">...</span>
+0126 <span class="string">'test_spatial1'</span> <span class="keyword">...</span>
+0127 <span class="string">'test_spatial2'</span> <span class="keyword">...</span>
+0128 <span class="string">'test_survival_aft'</span> <span class="keyword">...</span>
+0129 <span class="string">'test_svi_classific'</span> <span class="keyword">...</span>
+0130 <span class="string">'test_svi_regression'</span> <span class="keyword">...</span>
+0131 <span class="string">'test_zinegbin'</span>}';
+0132 
+0133 <span class="comment">% Path to the unittest folder</span>
+0134 path = mfilename(<span class="string">'fullpath'</span>);
+0135 path = path(1:end-length(mfilename));
+0136 
+0137 <span class="comment">% Check which test package to use</span>
+0138 runtests_path = which(<span class="string">'runtests'</span>);
+0139 <span class="keyword">if</span> exist([runtests_path(1:end-10) <span class="string">'initTestSuite.m'</span>], <span class="string">'file'</span>)
+0140   
+0141   <span class="comment">% xUnit Test Framework</span>
+0142   <span class="keyword">if</span> strcmp(mode, <span class="string">'all'</span>)
+0143     <span class="comment">% Add all the tests</span>
+0144     suite = TestSuite.fromName(path);
+0145   <span class="keyword">elseif</span> strcmp(mode, <span class="string">'fast'</span>)
+0146     <span class="comment">% Add the selected tests</span>
+0147     suite = TestSuite;
+0148     <span class="keyword">for</span> i = 1:length(fast_tests)
+0149       suite.add(TestSuite(fast_tests{i}));
+0150     <span class="keyword">end</span>
+0151   <span class="keyword">elseif</span> strcmp(mode, <span class="string">'hour'</span>)
+0152     <span class="comment">% Add the selected tests</span>
+0153     suite = TestSuite;
+0154     <span class="keyword">for</span> i = 1:length(hour_tests)
+0155       suite.add(TestSuite(hour_tests{i}));
+0156     <span class="keyword">end</span>
+0157   <span class="keyword">else</span>
+0158     error(<span class="string">'Unsupported mode'</span>)
+0159   <span class="keyword">end</span>
+0160   <span class="comment">% Run the tests</span>
+0161   log = TestRunLogger;
+0162   suite.run(log);
+0163   
+0164 <span class="keyword">else</span>
+0165   
+0166   <span class="comment">% Built-in test framework</span>
+0167   <span class="keyword">if</span> strcmp(mode, <span class="string">'all'</span>)
+0168     <span class="comment">% Run all the tests</span>
+0169     log = runtests(path);
+0170   <span class="keyword">elseif</span> strcmp(mode, <span class="string">'fast'</span>)
+0171     <span class="comment">% Run the selected tests</span>
+0172     log = runtests(fast_tests);
+0173   <span class="keyword">elseif</span> strcmp(mode, <span class="string">'hour'</span>)
+0174     <span class="comment">% Run the selected tests</span>
+0175     log = runtests(hour_tests);
+0176   <span class="keyword">else</span>
+0177     error(<span class="string">'Unsupported mode'</span>)
+0178   <span class="keyword">end</span>
+0179   
+0180 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

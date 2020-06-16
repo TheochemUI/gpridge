@@ -1,0 +1,349 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_regression_sparse2</title>
+  <meta name="keywords" content="demo_regression_sparse2">
+  <meta name="description" content="DEMO_REGRESSION_SPARSE2  Regression demo comparing different sparse">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_regression_sparse2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_regression_sparse2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_REGRESSION_SPARSE2  Regression demo comparing different sparse</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_REGRESSION_SPARSE2  Regression demo comparing different sparse
+                         approximations with optimization of inducing
+                         variables
+
+  Description
+    A regression problem with one input variable and one output
+    variable with Gaussian noise. The output is assumed to be
+    realization of additive functions and Gaussian noise.
+ 
+    For standard full GP demonstration, see for example
+    DEMO_REGRESSION1, and for detailed discussion, Rasmussen and
+    Williams (2006). For more sparse demonstrations including use
+    of compact support covariance functions see DEMO_REGRESSION2,
+    DEMO_MODELASSESMENT2, and DEMO_SPARSEAPPROX.
+ 
+    In this demo, sparse approximations for the full GP model are
+    compared. We use
+      - FIC, fully independent conditional
+      - DTC, deterministic training conditional
+      - VAR, variational approach
+    For illustration purposes the hyperparameters from the full GP
+    are used for the sparse models and only the inducing variables
+    are optimised.
+     
+    For technical details, see Quinonero-Candela and Rasmussen
+    (2005) for the FIC and DTC models and Titsias (2009) for the
+    VAR model.
+ 
+    We use a simple one dimensional data set to present the three
+    methods.
+ 
+  References
+
+    Quiñonero-Candela, J. and Rasmussen, C. E. (2005). A unifying
+    view of sparse approximate Gaussian process regression. 
+    Journal of Machine Learning Research, 6(3):1939-1959.
+
+    Snelson, E. and Ghahramani, Z. (2006). Sparse Gaussian process
+    using pseudo-inputs. Advances in Neural Information
+    Processing Systems 18.
+
+    Titsias, M. K. (2009). Variational Model Selection for Sparse
+    Gaussian Process Regression. Technical Report, University of
+    Manchester.
+
+    Vanhatalo, J. and Vehtari, A. (2008). Modelling local and
+    global phenomena with sparse Gaussian processes. Proceedings
+    of the 24th Conference on Uncertainty in Artificial
+    Intelligence, pp. 571-578, AUAI Press.
+
+    Vanhatalo, J., Pietiläinen, V. and Vehtari, A. (2010). 
+    Approximate inference for disease mapping with sparse Gaussian
+    processes. Statistics in Medicine, 29(15):1580-1607.
+
+  See also <a href="demo_regression1.html" class="code" title="">DEMO_REGRESSION1</a>, DEMO_REGRESSION2, <a href="demo_regression_sparse1.html" class="code" title="">DEMO_REGRESSION_SPARSE1</a>
+
+
+  References:
+
+    Quinonero-Candela, J. and Rasmussen, C. E. (2005). A Unifying
+    View of Sparse Approximate Gaussian Process Regression. Journal
+    of Machine Learning Research.
+
+    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+    Processes for Machine Learning. The MIT Press.
+
+    Titsias, M. K. (2009). Variational Model Selection for Sparse
+    Gaussian Process Regression. Technical Report, University of
+    Manchester.
+
+ Copyright (c) 2010 Heikki Peura, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_REGRESSION_SPARSE2  Regression demo comparing different sparse</span>
+0002 <span class="comment">%                         approximations with optimization of inducing</span>
+0003 <span class="comment">%                         variables</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    A regression problem with one input variable and one output</span>
+0007 <span class="comment">%    variable with Gaussian noise. The output is assumed to be</span>
+0008 <span class="comment">%    realization of additive functions and Gaussian noise.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    For standard full GP demonstration, see for example</span>
+0011 <span class="comment">%    DEMO_REGRESSION1, and for detailed discussion, Rasmussen and</span>
+0012 <span class="comment">%    Williams (2006). For more sparse demonstrations including use</span>
+0013 <span class="comment">%    of compact support covariance functions see DEMO_REGRESSION2,</span>
+0014 <span class="comment">%    DEMO_MODELASSESMENT2, and DEMO_SPARSEAPPROX.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    In this demo, sparse approximations for the full GP model are</span>
+0017 <span class="comment">%    compared. We use</span>
+0018 <span class="comment">%      - FIC, fully independent conditional</span>
+0019 <span class="comment">%      - DTC, deterministic training conditional</span>
+0020 <span class="comment">%      - VAR, variational approach</span>
+0021 <span class="comment">%    For illustration purposes the hyperparameters from the full GP</span>
+0022 <span class="comment">%    are used for the sparse models and only the inducing variables</span>
+0023 <span class="comment">%    are optimised.</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%    For technical details, see Quinonero-Candela and Rasmussen</span>
+0026 <span class="comment">%    (2005) for the FIC and DTC models and Titsias (2009) for the</span>
+0027 <span class="comment">%    VAR model.</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%    We use a simple one dimensional data set to present the three</span>
+0030 <span class="comment">%    methods.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%  References</span>
+0033 <span class="comment">%</span>
+0034 <span class="comment">%    Quiñonero-Candela, J. and Rasmussen, C. E. (2005). A unifying</span>
+0035 <span class="comment">%    view of sparse approximate Gaussian process regression.</span>
+0036 <span class="comment">%    Journal of Machine Learning Research, 6(3):1939-1959.</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%    Snelson, E. and Ghahramani, Z. (2006). Sparse Gaussian process</span>
+0039 <span class="comment">%    using pseudo-inputs. Advances in Neural Information</span>
+0040 <span class="comment">%    Processing Systems 18.</span>
+0041 <span class="comment">%</span>
+0042 <span class="comment">%    Titsias, M. K. (2009). Variational Model Selection for Sparse</span>
+0043 <span class="comment">%    Gaussian Process Regression. Technical Report, University of</span>
+0044 <span class="comment">%    Manchester.</span>
+0045 <span class="comment">%</span>
+0046 <span class="comment">%    Vanhatalo, J. and Vehtari, A. (2008). Modelling local and</span>
+0047 <span class="comment">%    global phenomena with sparse Gaussian processes. Proceedings</span>
+0048 <span class="comment">%    of the 24th Conference on Uncertainty in Artificial</span>
+0049 <span class="comment">%    Intelligence, pp. 571-578, AUAI Press.</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%    Vanhatalo, J., Pietiläinen, V. and Vehtari, A. (2010).</span>
+0052 <span class="comment">%    Approximate inference for disease mapping with sparse Gaussian</span>
+0053 <span class="comment">%    processes. Statistics in Medicine, 29(15):1580-1607.</span>
+0054 <span class="comment">%</span>
+0055 <span class="comment">%  See also DEMO_REGRESSION1, DEMO_REGRESSION2, DEMO_REGRESSION_SPARSE1</span>
+0056 <span class="comment">%</span>
+0057 <span class="comment">%</span>
+0058 <span class="comment">%  References:</span>
+0059 <span class="comment">%</span>
+0060 <span class="comment">%    Quinonero-Candela, J. and Rasmussen, C. E. (2005). A Unifying</span>
+0061 <span class="comment">%    View of Sparse Approximate Gaussian Process Regression. Journal</span>
+0062 <span class="comment">%    of Machine Learning Research.</span>
+0063 <span class="comment">%</span>
+0064 <span class="comment">%    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian</span>
+0065 <span class="comment">%    Processes for Machine Learning. The MIT Press.</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">%    Titsias, M. K. (2009). Variational Model Selection for Sparse</span>
+0068 <span class="comment">%    Gaussian Process Regression. Technical Report, University of</span>
+0069 <span class="comment">%    Manchester.</span>
+0070 <span class="comment">%</span>
+0071 <span class="comment">% Copyright (c) 2010 Heikki Peura, Aki Vehtari</span>
+0072 
+0073 <span class="comment">% This software is distributed under the GNU General Public</span>
+0074 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0075 <span class="comment">% License.txt, included with the software, for details.</span>
+0076 
+0077 <span class="comment">% Set randomstream for reproducing same results</span>
+0078 prevstream=setrandstream();
+0079 
+0080 <span class="comment">% Start by creating 1D data</span>
+0081 xx=linspace(1,10,901);
+0082 
+0083 <span class="comment">% Choose a subset of data so that the data are less dense in the right end.</span>
+0084 <span class="comment">% xt are the inputs and yt are the outputs, xstar are the values we want to</span>
+0085 <span class="comment">% predict.</span>
+0086 x1=logspace(0,1,100);
+0087 x1=round(x1*100)-99;
+0088 x=xx(x1)';
+0089 y=2*sin(4*x)+0.2*randn(size(x));
+0090 xt=[1:0.01:14]';
+0091 [n,nin] = size(x);
+0092 
+0093 fprintf(<span class="string">'Full GP\n'</span>)
+0094 <span class="comment">% Initialize full GP with a squared exponential component and set</span>
+0095 <span class="comment">% priors for their parameters.</span>
+0096 pl = prior_t(<span class="string">'s2'</span>, 1);
+0097 pm = prior_logunif();
+0098 pn = prior_logunif();
+0099 
+0100 gpcfse = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>,0.5,<span class="string">'magnSigma2'</span>,1, <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0101 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.1, <span class="string">'sigma2_prior'</span>, pn);
+0102 
+0103 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcfse, <span class="string">'jitterSigma2'</span>, 1e-6);
+0104 
+0105 <span class="comment">% Set the options for the optimization</span>
+0106 opt=optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4);
+0107 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0108 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0109 
+0110 [Eft_full, Varft_full] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0111 Varft_full = Varft_full + gp.lik.sigma2;
+0112 
+0113 figure
+0114 <span class="comment">% Blue crosses are the initial inducing input locations, red ones are</span>
+0115 <span class="comment">% the optimised ones. Black circles represent the distance to the next</span>
+0116 <span class="comment">% optimized location, with a dashed trendline.');</span>
+0117 
+0118 subplot(2,2,1);hold on;
+0119 plot(xt,Eft_full,<span class="string">'k'</span>, <span class="string">'LineWidth'</span>, 2)
+0120 plot(xt,Eft_full-2.*sqrt(Varft_full),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0121 plot(xt,Eft_full+2.*sqrt(Varft_full),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0122 plot(x,y,<span class="string">'.'</span>, <span class="string">'MarkerSize'</span>,7)
+0123 ylim([-3 3])
+0124 title(<span class="string">'FULL GP'</span>)
+0125 
+0126 fprintf(<span class="string">'FIC GP\n'</span>)
+0127 <span class="comment">% Run FIC approximation for the same data: choose the inducing</span>
+0128 <span class="comment">% inputs Xu, then proceed with the inference with the optimized</span>
+0129 <span class="comment">% parameters from the full GP: here, we optimize only the locations</span>
+0130 <span class="comment">% of the inducing inputs for the FIC model.</span>
+0131 Xu=round(10+90*rand(18,1))/10; <span class="comment">% Random placement</span>
+0132 
+0133 <span class="comment">% Change type to FIC, add inducing inputs, and optimize only inducing inputs</span>
+0134 gp_fic = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'type'</span>,<span class="string">'FIC'</span>,<span class="string">'X_u'</span>,Xu,<span class="string">'infer_params'</span>,<span class="string">'inducing'</span>);
+0135 
+0136 <span class="comment">% Set the options for the optimization</span>
+0137 opt=optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4);
+0138 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0139 gp_fic=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_fic,x,y,<span class="string">'opt'</span>,opt);
+0140 
+0141 [Eft_fic, Varft_fic] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_fic, x, y, xt);
+0142 Varft_fic = Varft_fic + gp_fic.lik.sigma2;
+0143 
+0144 
+0145 subplot(2,2,2);hold on;
+0146 h1=plot(xt,Eft_fic,<span class="string">'k'</span>, <span class="string">'LineWidth'</span>, 2);
+0147 h2=plot(xt,Eft_fic-2.*sqrt(Varft_fic),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0]);
+0148 plot(xt,Eft_fic+2.*sqrt(Varft_fic),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0149 h3=plot(x,y,<span class="string">'.'</span>, <span class="string">'MarkerSize'</span>,7);
+0150 h4=plot(Xu, -2.8, <span class="string">'bx'</span>, <span class="string">'MarkerSize'</span>, 5, <span class="string">'LineWidth'</span>, 2);
+0151 h5=plot(gp_fic.X_u, -3, <span class="string">'rx'</span>, <span class="string">'MarkerSize'</span>, 5, <span class="string">'LineWidth'</span>, 2);
+0152 legend([h1  h2 h3 h4(1) h5(1)],<span class="string">'Ef'</span>,<span class="string">'95% CI'</span>,<span class="string">'Data'</span>,<span class="string">'Initial X_u'</span>,<span class="string">'Optimized X_u'</span>)
+0153 <span class="comment">% plot diff of sorted X_u and regress line for that</span>
+0154 <span class="comment">%XuSorted=sort(gp_fic.X_u);</span>
+0155 <span class="comment">%dXuSorted=diff(XuSorted);</span>
+0156 <span class="comment">%bb=regress(dXuSorted,[ones(size(dXuSorted)) XuSorted(1:end-1)]);</span>
+0157 <span class="comment">%plotbb=bb(1)+(min(XuSorted):0.1:max(XuSorted))*bb(2);</span>
+0158 <span class="comment">%plot(XuSorted(1:end-1),dXuSorted,'ko');</span>
+0159 <span class="comment">%plot(min(XuSorted):0.1:max(XuSorted),plotbb,'k--')</span>
+0160 ylim([-3 3])
+0161 title(<span class="string">'FIC'</span>)
+0162 
+0163 
+0164 fprintf(<span class="string">'VAR GP\n'</span>)
+0165 <span class="comment">% Run the VAR model similarly to the FIC model with the same</span>
+0166 <span class="comment">% starting inducing inputs. The difference in the optimized results</span>
+0167 <span class="comment">% is notable. The VAR model places the inducing inputs quite evenly</span>
+0168 <span class="comment">% (slightly increasing as the data becomes more sparse), with</span>
+0169 <span class="comment">% predictions closely matching the full GP model. The other two</span>
+0170 <span class="comment">% sparse approximations yield less reliable results.</span>
+0171 gp_var = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp,<span class="string">'type'</span>,<span class="string">'VAR'</span>,<span class="string">'X_u'</span>,Xu,<span class="string">'infer_params'</span>,<span class="string">'inducing'</span>);
+0172 
+0173 <span class="comment">% Set the options for the optimization</span>
+0174 opt=optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4);
+0175 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0176 gp_var=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_var,x,y,<span class="string">'opt'</span>,opt);
+0177 
+0178 [Eft_var, Varft_var] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_var, x, y, xt);
+0179 Varft_var = Varft_var + gp_var.lik.sigma2;
+0180 
+0181 
+0182 
+0183 subplot(2,2,4);hold on
+0184 plot(xt,Eft_var,<span class="string">'k'</span>, <span class="string">'LineWidth'</span>, 2)
+0185 plot(xt,Eft_var-2.*sqrt(Varft_var),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0186 plot(xt,Eft_var+2.*sqrt(Varft_var),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0187 plot(x,y,<span class="string">'.'</span>, <span class="string">'MarkerSize'</span>,7)
+0188 plot(gp_var.X_u, -3, <span class="string">'rx'</span>, <span class="string">'MarkerSize'</span>, 5, <span class="string">'LineWidth'</span>, 2)
+0189 plot(Xu, -2.8, <span class="string">'bx'</span>, <span class="string">'MarkerSize'</span>, 5, <span class="string">'LineWidth'</span>, 2)
+0190 <span class="comment">% plot diff of sorted X_u and regress line for that</span>
+0191 <span class="comment">%XuSorted=sort(gp_var.X_u);</span>
+0192 <span class="comment">%dXuSorted=diff(XuSorted);</span>
+0193 <span class="comment">%bb=regress(dXuSorted,[ones(size(dXuSorted)) XuSorted(1:end-1)]);</span>
+0194 <span class="comment">%plotbb=bb(1)+(min(XuSorted):0.1:max(XuSorted))*bb(2);</span>
+0195 <span class="comment">%plot(XuSorted(1:end-1),dXuSorted,'ko');</span>
+0196 <span class="comment">%plot(min(XuSorted):0.1:max(XuSorted),plotbb,'k--')</span>
+0197 ylim([-3 3])
+0198 title(<span class="string">'VAR'</span>)
+0199 
+0200 
+0201 fprintf(<span class="string">'DTC GP\n'</span>)
+0202 <span class="comment">% Run the DTC model similarly to the FIC model with the same starting</span>
+0203 <span class="comment">% inducing inputs. The difference in the optimized results is notable.</span>
+0204 gp_dtc = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp,<span class="string">'type'</span>,<span class="string">'DTC'</span>,<span class="string">'X_u'</span>,Xu,<span class="string">'infer_params'</span>,<span class="string">'inducing'</span>);
+0205 
+0206 <span class="comment">% Set the options for the optimization</span>
+0207 opt=optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4);
+0208 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0209 gp_dtc=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_dtc,x,y,<span class="string">'opt'</span>,opt);
+0210 
+0211 [Eft_dtc, Varft_dtc] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_dtc, x, y, xt);
+0212 Varft_dtc = Varft_dtc + gp_dtc.lik.sigma2;
+0213 
+0214 subplot(2,2,3);hold on
+0215 plot(xt,Eft_dtc,<span class="string">'k'</span>, <span class="string">'LineWidth'</span>, 2)
+0216 plot(xt,Eft_dtc-2.*sqrt(Varft_dtc),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0217 plot(xt,Eft_dtc+2.*sqrt(Varft_dtc),<span class="string">'--'</span>,<span class="string">'Color'</span>,[0 0.5 0])
+0218 plot(x,y,<span class="string">'.'</span>, <span class="string">'MarkerSize'</span>,7)
+0219 plot(gp_dtc.X_u, -3, <span class="string">'rx'</span>, <span class="string">'MarkerSize'</span>, 5, <span class="string">'LineWidth'</span>, 2)
+0220 plot(Xu, -2.8, <span class="string">'bx'</span>, <span class="string">'MarkerSize'</span>, 5, <span class="string">'LineWidth'</span>, 2)
+0221 <span class="comment">% plot diff of sorted X_u and regress line for that</span>
+0222 <span class="comment">%XuSorted=sort(gp_dtc.X_u);</span>
+0223 <span class="comment">%dXuSorted=diff(XuSorted);</span>
+0224 <span class="comment">%bb=regress(dXuSorted,[ones(size(dXuSorted)) XuSorted(1:end-1)]);</span>
+0225 <span class="comment">%plotbb=bb(1)+(min(XuSorted):0.1:max(XuSorted))*bb(2);</span>
+0226 <span class="comment">%plot(XuSorted(1:end-1),dXuSorted,'ko');</span>
+0227 <span class="comment">%plot(min(XuSorted):0.1:max(XuSorted),plotbb,'k--')</span>
+0228 ylim([-3 3])
+0229 title(<span class="string">'DTC'</span>)
+0230 
+0231 <span class="comment">% Set back initial random stream</span>
+0232 setrandstream([],prevstream);</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

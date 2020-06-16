@@ -1,0 +1,269 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_spatial2</title>
+  <meta name="keywords" content="demo_spatial2">
+  <meta name="description" content="DEMO_SPATIAL2  Demonstration for a disease mapping problem with Gaussian">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_spatial2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_spatial2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_SPATIAL2  Demonstration for a disease mapping problem with Gaussian</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_SPATIAL2  Demonstration for a disease mapping problem with Gaussian
+               process prior and negative binomial observation
+               model
+
+  Description
+    The disease mapping problem consist of a data with number of
+    death cases, Y, and background population, N, appointed to
+    co-ordinates, X. The goal is to find a relative risk surface,
+    which describes if the number of death cases in certain areas
+    is lower or higher than expected. The data is simulated.
+
+    The model is constructed as follows:
+
+    The number of death cases Y_i in area i is assumed to satisfy
+
+         Y_i ~ Neg-Bin(Y_i| d, E_i * r_i)
+
+    where E_i is the expected number of deaths (see Vanhatalo and
+    Vehtari (2007), how E_i is evaluated) at area i, r_i is the
+    relative risk and d is the dispersion parameter coverning the
+    variance.
+
+    We place a zero mean Gaussian process prior for log(R), R =
+    [r_1, r_2,...,r_n], which implies that at the observed input
+    locations latent values, f, have prior
+
+         f = log(R) ~ N(0, K),
+
+    where K is the covariance matrix, whose elements are given as
+    K_ij = k(x_i, x_j | th). The function k(x_i, x_j | th) is
+    covariance function and th its parameters. We place a prior
+    for parameters, p(th).
+
+    The inference is conducted first with Laplace approximation
+    and then with EP. We use compactly supported covariance
+    function which leads to sparse covariance matrix.
+
+  See also
+    <a href="demo_regression1.html" class="code" title="">DEMO_REGRESSION1</a>, DEMO_CLASSIFIC1, <a href="demo_spatial1.html" class="code" title="">DEMO_SPATIAL1</a>
+
+ Copyright (c) 2008-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>	GPCF_PPCS2    Create a piece wise polynomial (q=2) covariance function</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_negbin.html" class="code" title="function lik = lik_negbin(varargin)">lik_negbin</a>	LIK_NEGBIN  Create a Negative-binomial likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_SPATIAL2  Demonstration for a disease mapping problem with Gaussian</span>
+0002 <span class="comment">%               process prior and negative binomial observation</span>
+0003 <span class="comment">%               model</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    The disease mapping problem consist of a data with number of</span>
+0007 <span class="comment">%    death cases, Y, and background population, N, appointed to</span>
+0008 <span class="comment">%    co-ordinates, X. The goal is to find a relative risk surface,</span>
+0009 <span class="comment">%    which describes if the number of death cases in certain areas</span>
+0010 <span class="comment">%    is lower or higher than expected. The data is simulated.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    The model is constructed as follows:</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    The number of death cases Y_i in area i is assumed to satisfy</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%         Y_i ~ Neg-Bin(Y_i| d, E_i * r_i)</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    where E_i is the expected number of deaths (see Vanhatalo and</span>
+0019 <span class="comment">%    Vehtari (2007), how E_i is evaluated) at area i, r_i is the</span>
+0020 <span class="comment">%    relative risk and d is the dispersion parameter coverning the</span>
+0021 <span class="comment">%    variance.</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%    We place a zero mean Gaussian process prior for log(R), R =</span>
+0024 <span class="comment">%    [r_1, r_2,...,r_n], which implies that at the observed input</span>
+0025 <span class="comment">%    locations latent values, f, have prior</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%         f = log(R) ~ N(0, K),</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%    where K is the covariance matrix, whose elements are given as</span>
+0030 <span class="comment">%    K_ij = k(x_i, x_j | th). The function k(x_i, x_j | th) is</span>
+0031 <span class="comment">%    covariance function and th its parameters. We place a prior</span>
+0032 <span class="comment">%    for parameters, p(th).</span>
+0033 <span class="comment">%</span>
+0034 <span class="comment">%    The inference is conducted first with Laplace approximation</span>
+0035 <span class="comment">%    and then with EP. We use compactly supported covariance</span>
+0036 <span class="comment">%    function which leads to sparse covariance matrix.</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%  See also</span>
+0039 <span class="comment">%    DEMO_REGRESSION1, DEMO_CLASSIFIC1, DEMO_SPATIAL1</span>
+0040 <span class="comment">%</span>
+0041 <span class="comment">% Copyright (c) 2008-2010 Jarno Vanhatalo</span>
+0042 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0043 
+0044 <span class="comment">% This software is distributed under the GNU General Public</span>
+0045 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0046 <span class="comment">% License.txt, included with the software, for details.</span>
+0047 
+0048 <span class="comment">% =====================================</span>
+0049 <span class="comment">% Laplace approximation</span>
+0050 <span class="comment">% =====================================</span>
+0051 
+0052 <span class="comment">% load the data</span>
+0053 S = which(<span class="string">'demo_spatial2'</span>);
+0054 data = load(strrep(S,<span class="string">'demo_spatial2.m'</span>,<span class="string">'demodata/spatial2.txt'</span>));
+0055 
+0056 x = data(:,1:2);
+0057 ye = data(:,3);
+0058 y = data(:,4);
+0059 
+0060 <span class="comment">% Now we have loaded the following parameters</span>
+0061 <span class="comment">% x = co-ordinates</span>
+0062 <span class="comment">% y = number of deaths</span>
+0063 <span class="comment">% ye = the expexted number of deaths</span>
+0064 
+0065 fprintf([<span class="string">'GP with negative-binomial observation model, Laplace\n'</span> <span class="keyword">...</span>
+0066          <span class="string">'integration over the latent values and MAP estimate\n'</span> <span class="keyword">...</span>
+0067          <span class="string">'for the parameters\n'</span>]);
+0068 
+0069 <span class="comment">% Create the covariance functions</span>
+0070 pl = prior_t();
+0071 pm = prior_sqrtt(<span class="string">'s2'</span>, 0.3);
+0072 <span class="keyword">if</span> ~exist(<span class="string">'ldlchol'</span>)
+0073   warning(<span class="string">'GPstuff:SuiteSparseMissing'</span>,<span class="keyword">...</span>
+0074     [<span class="string">'SuiteSparse is not properly installed. \n'</span> <span class="keyword">...</span>
+0075     <span class="string">'Using gpcf_sexp (non-compact support) instead of gpcf_ppcs2 (compact support)'</span>]);
+0076   gpcf1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 5, <span class="string">'magnSigma2'</span>, 0.05);
+0077   gpcf1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(gpcf1, <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0078 <span class="keyword">else</span>
+0079   gpcf1 = <a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>(<span class="string">'nin'</span>, 2, <span class="string">'lengthScale'</span>, 5, <span class="string">'magnSigma2'</span>, 0.05);
+0080   gpcf1 = <a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>(gpcf1, <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0081 <span class="keyword">end</span>
+0082 
+0083 <span class="comment">% Create the likelihood structure</span>
+0084 lik = <a href="lik_negbin.html" class="code" title="function lik = lik_negbin(varargin)">lik_negbin</a>();
+0085 
+0086 <span class="comment">% Create the GP structure</span>
+0087 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf1, <span class="string">'jitterSigma2'</span>, 1e-4); 
+0088 
+0089 <span class="comment">% Set the approximate inference method to Laplace</span>
+0090 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0091 
+0092 <span class="comment">% Set the options for the scaled conjugate optimization</span>
+0093 opt=optimset(<span class="string">'TolFun'</span>,1e-2,<span class="string">'TolX'</span>,1e-2,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0094 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0095 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'z'</span>,ye,<span class="string">'opt'</span>,opt);
+0096 
+0097 <span class="comment">% Visualize sparsity pattern</span>
+0098 figure
+0099 C = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0100 fprintf(<span class="string">'Proportion of non-zeros is %.4f\n'</span>,nnz(C) / prod(size(C)))
+0101 p = amd(C);
+0102 spy(C(p,p))
+0103 
+0104 <span class="comment">% Make prediction to the data points</span>
+0105 [Ef, Varf] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x, <span class="string">'z'</span>, ye);
+0106 
+0107 <span class="comment">% Define help parameters for plotting</span>
+0108 xii=sub2ind([120 70],x(:,2),x(:,1));
+0109 [X1,X2]=meshgrid(1:70,1:120);
+0110 
+0111 <span class="comment">% Plot the figures</span>
+0112 figure
+0113 G=repmat(NaN,size(X1));
+0114 G(xii)=exp(Ef);
+0115 pcolor(X1,X2,G),shading flat
+0116 colormap(mapcolor(G)),colorbar
+0117 set(gca, <span class="string">'Clim'</span>, [0.2    1.5])
+0118 axis equal
+0119 axis([0 70 0 120])
+0120 title(<span class="string">'Posterior median of the relative risk (Laplace)'</span>)
+0121 
+0122 figure
+0123 G=repmat(NaN,size(X1));
+0124 G(xii)=(exp(Varf) - 1).*exp(2*Ef+Varf);
+0125 pcolor(X1,X2,G),shading flat
+0126 colormap(mapcolor(G)),colorbar
+0127 <span class="comment">%set(gca, 'Clim', [0.005    0.03])</span>
+0128 axis equal
+0129 axis([0 70 0 120])
+0130 title(<span class="string">'Posterior variance of the relative risk (Laplace)'</span>)
+0131 
+0132 
+0133 <span class="comment">% =====================================</span>
+0134 <span class="comment">% EP approximation</span>
+0135 <span class="comment">% =====================================</span>
+0136 fprintf([<span class="string">'GP with negative-binomial observation model, EP\n'</span> <span class="keyword">...</span>
+0137          <span class="string">'integration over the latent values and MAP estimate\n'</span> <span class="keyword">...</span>
+0138          <span class="string">'for the parameters\n'</span>]);
+0139 
+0140 <span class="comment">% Set the approximate inference method to EP</span>
+0141 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0142 
+0143 <span class="comment">% Set the options for the scaled conjugate optimization</span>
+0144 opt=optimset(<span class="string">'TolFun'</span>,1e-2,<span class="string">'TolX'</span>,1e-2,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0145 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0146 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'z'</span>,ye,<span class="string">'opt'</span>,opt);
+0147 
+0148 <span class="comment">% Visualize sparsity pattern</span>
+0149 figure
+0150 C = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0151 fprintf(<span class="string">'Proportion of non-zeros is %.4f\n'</span>,nnz(C) / prod(size(C)))
+0152 p = amd(C);
+0153 spy(C(p,p))
+0154 
+0155 <span class="comment">% make prediction to the data points</span>
+0156 [Ef, Varf] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x, <span class="string">'z'</span>, ye);
+0157 
+0158 <span class="comment">% Define help parameters for plotting</span>
+0159 xii=sub2ind([120 70],x(:,2),x(:,1));
+0160 [X1,X2]=meshgrid(1:70,1:120);
+0161 
+0162 <span class="comment">% Plot the figures</span>
+0163 figure
+0164 G=repmat(NaN,size(X1));
+0165 G(xii)=exp(Ef);
+0166 pcolor(X1,X2,G),shading flat
+0167 colormap(mapcolor(G)),colorbar
+0168 set(gca, <span class="string">'Clim'</span>, [0.2    1.5])
+0169 axis equal
+0170 axis([0 70 0 120])
+0171 title(<span class="string">'Posterior median of the relative risk (EP)'</span>)
+0172 
+0173 figure
+0174 G=repmat(NaN,size(X1));
+0175 G(xii)=(exp(Varf) - 1).*exp(2*Ef+Varf);
+0176 pcolor(X1,X2,G),shading flat
+0177 colormap(mapcolor(G)),colorbar
+0178 <span class="comment">%set(gca, 'Clim', [0.005    0.03])</span>
+0179 axis equal
+0180 axis([0 70 0 120])
+0181 title(<span class="string">'Posterior variance of the relative risk (EP)'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

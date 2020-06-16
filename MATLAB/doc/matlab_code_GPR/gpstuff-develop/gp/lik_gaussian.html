@@ -1,0 +1,626 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_gaussian</title>
+  <meta name="keywords" content="lik_gaussian">
+  <meta name="description" content="LIK_GAUSSIAN  Create a Gaussian likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_gaussian.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_gaussian
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_GAUSSIAN  Create a Gaussian likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_gaussian(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_GAUSSIAN  Create a Gaussian likelihood structure
+
+  Description
+    LIK = LIK_GAUSSIAN('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates a Gaussian likelihood structure in which the named
+    parameters have the specified values. Any unspecified
+    parameters are set to default values.
+
+    LIK = LIK_GAUSSIAN(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a likelihood function structure with the named
+    parameters altered with the specified values.
+
+    Parameters for Gaussian likelihood function [default]
+      sigma2       - variance [0.1]
+      sigma2_prior - prior for sigma2 [prior_logunif]
+      n            - number of observations per input (See using average
+                     observations below)
+
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc.
+
+    Using average observations
+    The lik_gaussian can be used to model data where each input vector is
+    attached to an average of varying number of observations. That is, we
+    have input vectors x_i, average observations y_i and sample sizes n_i.
+    Each observation is distributed  
+
+        y_i ~ N(f(x_i), sigma2/n_i)
+
+    The model is constructed as lik_gaussian('n', n), where n is the same
+    length as y and collects the sample sizes. 
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, PRIOR_*, LIK_*</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_bayesoptimization1.html" class="code" title="">demo_bayesoptimization1</a>	DEMO_BAYESIANOPTIMIZATION1  A demonstration program for Bayesian</li><li><a href="demo_bayesoptimization2.html" class="code" title="">demo_bayesoptimization2</a>	DEMO_BAYESIANOPTIMIZATION 2 A demonstration program for Bayesian</li><li><a href="demo_bayesoptimization3.html" class="code" title="">demo_bayesoptimization3</a>	DEMO_BAYESIANOPTIMIZATION3  A demonstration program for Bayesian</li><li><a href="demo_derivativeobs.html" class="code" title="">demo_derivativeobs</a>	DEMO_DERIVATIVEOBS  Regression problem demonstration with derivative</li><li><a href="demo_derivatives.html" class="code" title="">demo_derivatives</a>	DEMO_DERIVATIVES   Demonstration on use of observations on derivatives,</li><li><a href="demo_epinf.html" class="code" title="">demo_epinf</a>	DEMO_EPINF Demonstration of input dependent noise and magnitude model</li><li><a href="demo_hierprior.html" class="code" title="">demo_hierprior</a>	DEMO_HIERPRIOR  Demonstration of hierarchical prior structures for</li><li><a href="demo_inputdependentnoise.html" class="code" title="">demo_inputdependentnoise</a>	DEMO_INPUTDEPENDENTNOISE Demonstration of input dependent-noise</li><li><a href="demo_kalman1.html" class="code" title="">demo_kalman1</a>	Kalman Demo 1 (Sinc Regression)</li><li><a href="demo_kalman2.html" class="code" title="">demo_kalman2</a>	Kalman Demo 2 (Mauna Loa Periodic CO2 Readings)</li><li><a href="demo_memorysave.html" class="code" title="">demo_memorysave</a>	DEMO_MEMORYSAVE  Demonstration of memory save option in GPstuff</li><li><a href="demo_modelassesment1.html" class="code" title="">demo_modelassesment1</a>	DEMO_MODELASSESMENT1 Demonstration for model assessment with WAIC,</li><li><a href="demo_monotonic.html" class="code" title="">demo_monotonic</a>	DEMO_MONOTONIC  Demonstration of monotonic GP regression</li><li><a href="demo_multinom.html" class="code" title="">demo_multinom</a>	DEMO_MULTINOM   Demonstration of Gaussian process model with multinomial</li><li><a href="demo_neuralnetcov.html" class="code" title="">demo_neuralnetcov</a>	DEMO_NEURALNETCOV  Demonstration of Gaussian process with a neural</li><li><a href="demo_periodic.html" class="code" title="">demo_periodic</a>	DEMO_PERIODIC  Regression problem demonstration for periodic data</li><li><a href="demo_regression1.html" class="code" title="">demo_regression1</a>	DEMO_REGRESSION1  Regression problem demonstration for 2-input</li><li><a href="demo_regression_additive1.html" class="code" title="">demo_regression_additive1</a>	DEMO_REGRESSION_ADDITIVE1  Regression demonstration with additive model</li><li><a href="demo_regression_additive2.html" class="code" title="">demo_regression_additive2</a>	DEMO_REGRESSION_ADDITIVE2  Regression demonstration with additive Gaussian</li><li><a href="demo_regression_hier.html" class="code" title="">demo_regression_hier</a>	DEMO_REGRESSION_HIER  Hierarchical regression demonstration using</li><li><a href="demo_regression_meanf.html" class="code" title="">demo_regression_meanf</a>	DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a</li><li><a href="demo_regression_ppcs.html" class="code" title="">demo_regression_ppcs</a>	DEMO_REGRESSION_PPCS  Regression problem demonstration for 2-input</li><li><a href="demo_regression_robust.html" class="code" title="">demo_regression_robust</a>	DEMO_REGRESSION_ROBUST A regression demo with Student-t</li><li><a href="demo_regression_sparse1.html" class="code" title="">demo_regression_sparse1</a>	DEMO_REGRESSION_SPARSE1  Regression problem demonstration for 2-input</li><li><a href="demo_regression_sparse2.html" class="code" title="">demo_regression_sparse2</a>	DEMO_REGRESSION_SPARSE2  Regression demo comparing different sparse</li><li><a href="demo_svi_regression.html" class="code" title="">demo_svi_regression</a>	DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = lik_gaussian_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_gaussian_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function logLik = lik_gaussian_ll(lik, y, f, ~)</a></li><li><a href="#_sub4" class="code">function llg = lik_gaussian_llg(lik, y, f, param, ~)</a></li><li><a href="#_sub5" class="code">function llg2 = lik_gaussian_llg2(lik, y, f, param, ~)</a></li><li><a href="#_sub6" class="code">function llg3 = lik_gaussian_llg3(lik, y, f, param, z)</a></li><li><a href="#_sub7" class="code">function lp = lik_gaussian_lp(lik)</a></li><li><a href="#_sub8" class="code">function lpg = lik_gaussian_lpg(lik)</a></li><li><a href="#_sub9" class="code">function DKff = lik_gaussian_cfg(lik, x, x2)</a></li><li><a href="#_sub10" class="code">function DKff  = lik_gaussian_ginput(lik, x, t, g_ind, gdata_ind, gprior_ind, varargin)</a></li><li><a href="#_sub11" class="code">function C = lik_gaussian_trcov(lik, x)</a></li><li><a href="#_sub12" class="code">function C = lik_gaussian_trvar(lik, x)</a></li><li><a href="#_sub13" class="code">function [logM_0, m_1, sigm2hati1] = lik_gaussian_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub14" class="code">function [g_i] = lik_gaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub15" class="code">function reclik = lik_gaussian_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_gaussian(varargin)</a>
+0002 <span class="comment">%LIK_GAUSSIAN  Create a Gaussian likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_GAUSSIAN('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates a Gaussian likelihood structure in which the named</span>
+0007 <span class="comment">%    parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    LIK = LIK_GAUSSIAN(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a likelihood function structure with the named</span>
+0012 <span class="comment">%    parameters altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for Gaussian likelihood function [default]</span>
+0015 <span class="comment">%      sigma2       - variance [0.1]</span>
+0016 <span class="comment">%      sigma2_prior - prior for sigma2 [prior_logunif]</span>
+0017 <span class="comment">%      n            - number of observations per input (See using average</span>
+0018 <span class="comment">%                     observations below)</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0021 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0022 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%    Using average observations</span>
+0025 <span class="comment">%    The lik_gaussian can be used to model data where each input vector is</span>
+0026 <span class="comment">%    attached to an average of varying number of observations. That is, we</span>
+0027 <span class="comment">%    have input vectors x_i, average observations y_i and sample sizes n_i.</span>
+0028 <span class="comment">%    Each observation is distributed</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%        y_i ~ N(f(x_i), sigma2/n_i)</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%    The model is constructed as lik_gaussian('n', n), where n is the same</span>
+0033 <span class="comment">%    length as y and collects the sample sizes.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%  See also</span>
+0036 <span class="comment">%    GP_SET, PRIOR_*, LIK_*</span>
+0037 
+0038 <span class="comment">% Internal note: Because Gaussian noise can be combined</span>
+0039 <span class="comment">% analytically to the covariance matrix, lik_gaussian is internally</span>
+0040 <span class="comment">% little between lik_* and gpcf_* functions.</span>
+0041 <span class="comment">%</span>
+0042 <span class="comment">% Copyright (c) 2007-2017 Jarno Vanhatalo</span>
+0043 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0044 
+0045 <span class="comment">% This software is distributed under the GNU General Public</span>
+0046 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0047 <span class="comment">% License.txt, included with the software, for details.</span>
+0048 
+0049   ip=inputParser;
+0050   ip.FunctionName = <span class="string">'LIK_GAUSSIAN'</span>;
+0051   ip.addOptional(<span class="string">'lik'</span>, [], @(x) isstruct(x) || isempty(x));
+0052   ip.addParamValue(<span class="string">'sigma2'</span>,0.1, @(x) isscalar(x) &amp;&amp; x&gt;=0);
+0053   ip.addParamValue(<span class="string">'sigma2_prior'</span>,prior_logunif(), @(x) isstruct(x) || isempty(x));
+0054   ip.addParamValue(<span class="string">'n'</span>,[], @(x) isreal(x) &amp;&amp; all(x&gt;0));
+0055   ip.parse(varargin{:});
+0056   lik=ip.Results.lik;
+0057 
+0058   <span class="keyword">if</span> isempty(lik)
+0059     init=true;
+0060     lik.type = <span class="string">'Gaussian'</span>;
+0061   <span class="keyword">else</span>
+0062     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Gaussian'</span>)
+0063       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0064     <span class="keyword">end</span>
+0065     init=false;
+0066   <span class="keyword">end</span>
+0067   
+0068   <span class="comment">% Initialize parameters</span>
+0069   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2'</span>,ip.UsingDefaults)
+0070     lik.sigma2 = ip.Results.sigma2;
+0071   <span class="keyword">end</span>
+0072   <span class="keyword">if</span> init || ~ismember(<span class="string">'n'</span>,ip.UsingDefaults)
+0073     lik.n = ip.Results.n;
+0074   <span class="keyword">end</span>
+0075   <span class="comment">% Initialize prior structure</span>
+0076   <span class="keyword">if</span> init
+0077     lik.p=[];
+0078   <span class="keyword">end</span>
+0079   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2_prior'</span>,ip.UsingDefaults)
+0080     lik.p.sigma2=ip.Results.sigma2_prior;
+0081   <span class="keyword">end</span>
+0082   <span class="keyword">if</span> init
+0083     <span class="comment">% Set the function handles to the subfunctions</span>
+0084     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = lik_gaussian_pak(lik)">lik_gaussian_pak</a>;
+0085     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_gaussian_unpak(lik, w)">lik_gaussian_unpak</a>;
+0086     lik.fh.ll = @<a href="#_sub3" class="code" title="subfunction logLik = lik_gaussian_ll(lik, y, f, ~)">lik_gaussian_ll</a>;
+0087     lik.fh.llg = @<a href="#_sub4" class="code" title="subfunction llg = lik_gaussian_llg(lik, y, f, param, ~)">lik_gaussian_llg</a>;    
+0088     lik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction llg2 = lik_gaussian_llg2(lik, y, f, param, ~)">lik_gaussian_llg2</a>;
+0089     lik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction llg3 = lik_gaussian_llg3(lik, y, f, param, z)">lik_gaussian_llg3</a>;
+0090     lik.fh.lp = @<a href="#_sub7" class="code" title="subfunction lp = lik_gaussian_lp(lik)">lik_gaussian_lp</a>;
+0091     lik.fh.lpg = @<a href="#_sub8" class="code" title="subfunction lpg = lik_gaussian_lpg(lik)">lik_gaussian_lpg</a>;
+0092     lik.fh.cfg = @<a href="#_sub9" class="code" title="subfunction DKff = lik_gaussian_cfg(lik, x, x2)">lik_gaussian_cfg</a>;
+0093     lik.fh.tiltedMoments = @<a href="#_sub13" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_gaussian_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)">lik_gaussian_tiltedMoments</a>;
+0094     lik.fh.trcov  = @<a href="#_sub11" class="code" title="subfunction C = lik_gaussian_trcov(lik, x)">lik_gaussian_trcov</a>;
+0095     lik.fh.trvar  = @<a href="#_sub12" class="code" title="subfunction C = lik_gaussian_trvar(lik, x)">lik_gaussian_trvar</a>;
+0096     lik.fh.siteDeriv = @<a href="#_sub14" class="code" title="subfunction [g_i] = lik_gaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_gaussian_siteDeriv</a>;
+0097     lik.fh.recappend = @<a href="#_sub15" class="code" title="subfunction reclik = lik_gaussian_recappend(reclik, ri, lik)">lik_gaussian_recappend</a>;
+0098   <span class="keyword">end</span>
+0099 
+0100 <span class="keyword">end</span>
+0101 
+0102 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = lik_gaussian_pak(lik)</a>
+0103 <span class="comment">%LIK_GAUSSIAN_PAK  Combine likelihood parameters into one vector.</span>
+0104 <span class="comment">%</span>
+0105 <span class="comment">%  Description</span>
+0106 <span class="comment">%    W = LIK_GAUSSIAN_PAK(LIK) takes a likelihood structure LIK</span>
+0107 <span class="comment">%    and combines the parameters into a single row vector W.</span>
+0108 <span class="comment">%    This is a mandatory subfunction used for example in energy</span>
+0109 <span class="comment">%    and gradient computations.</span>
+0110 <span class="comment">%</span>
+0111 <span class="comment">%       w = [ log(lik.sigma2)</span>
+0112 <span class="comment">%             (hyperparameters of lik.magnSigma2)]'</span>
+0113 <span class="comment">%</span>
+0114 <span class="comment">%  See also</span>
+0115 <span class="comment">%    LIK_GAUSSIAN_UNPAK</span>
+0116 
+0117   w = []; s = {}; h=[];
+0118   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0119     w = [w log(lik.sigma2)];
+0120     s = [s; <span class="string">'log(gaussian.sigma2)'</span>];
+0121     h = [h 0];
+0122     <span class="comment">% Hyperparameters of sigma2</span>
+0123     [wh, sh, hh] = lik.p.sigma2.fh.pak(lik.p.sigma2);
+0124     w = [w wh];
+0125     s = [s; sh];
+0126     h = [h hh];
+0127   <span class="keyword">end</span>    
+0128 
+0129 <span class="keyword">end</span>
+0130 
+0131 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_gaussian_unpak(lik, w)</a>
+0132 <span class="comment">%LIK_GAUSSIAN_UNPAK  Extract likelihood parameters from the vector.</span>
+0133 <span class="comment">%</span>
+0134 <span class="comment">%  Description</span>
+0135 <span class="comment">%    W = LIK_GAUSSIAN_UNPAK(W, LIK) takes a likelihood structure</span>
+0136 <span class="comment">%    LIK and extracts the parameters from the vector W to the LIK</span>
+0137 <span class="comment">%    structure. This is a mandatory subfunction used for example</span>
+0138 <span class="comment">%    in energy and gradient computations.</span>
+0139 <span class="comment">%</span>
+0140 <span class="comment">%    Assignment is inverse of</span>
+0141 <span class="comment">%       w = [ log(lik.sigma2)</span>
+0142 <span class="comment">%             (hyperparameters of lik.magnSigma2)]'</span>
+0143 <span class="comment">%</span>
+0144 <span class="comment">%  See also</span>
+0145 <span class="comment">%    LIK_GAUSSIAN_PAK</span>
+0146   
+0147   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0148     lik.sigma2 = exp(w(1));
+0149     w = w(2:end);
+0150     
+0151     <span class="comment">% Hyperparameters of sigma2</span>
+0152     [p, w] = lik.p.sigma2.fh.unpak(lik.p.sigma2, w);
+0153     lik.p.sigma2 = p;
+0154   <span class="keyword">end</span>
+0155 <span class="keyword">end</span>
+0156 
+0157 
+0158 
+0159 
+0160 <a name="_sub3" href="#_subfunctions" class="code">function logLik = lik_gaussian_ll(lik, y, f, ~)</a>
+0161 <span class="comment">%LIK_GAUSSIAN_LL    Log likelihood</span>
+0162 <span class="comment">%</span>
+0163 <span class="comment">%  Description</span>
+0164 <span class="comment">%    E = LIK_GAUSSIAN_LL(LIK, Y, F, Z) takes a likelihood data</span>
+0165 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z, and</span>
+0166 <span class="comment">%    latent values F. Returns the log likelihood, log p(y|f,z).</span>
+0167 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0168 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0169 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0170 <span class="comment">%    computations.</span>
+0171 <span class="comment">%</span>
+0172 <span class="comment">%  See also</span>
+0173 <span class="comment">%    LIK_GAUSSIAN_LLG, LIK_GAUSSIAN_LLG3, LIK_GAUSSIAN_LLG2, GPLA_E</span>
+0174 
+0175   s2 = lik.sigma2;
+0176   r2 = (f-y).^2;  
+0177   logLik =  sum(-0.5 * r2./s2 - 0.5*log(s2) - 0.5*log(2*pi));
+0178   
+0179 <span class="keyword">end</span>
+0180 
+0181 
+0182 <a name="_sub4" href="#_subfunctions" class="code">function llg = lik_gaussian_llg(lik, y, f, param, ~)</a>
+0183 <span class="comment">%LIK_GAUSSIAN_LLG    Gradient of the log likelihood</span>
+0184 <span class="comment">%</span>
+0185 <span class="comment">%  Description</span>
+0186 <span class="comment">%    G = LIK_GAUSSIAN_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0187 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z</span>
+0188 <span class="comment">%    and latent values F. Returns the gradient of the log</span>
+0189 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0190 <span class="comment">%    'param' or 'latent'. This subfunction is needed when using</span>
+0191 <span class="comment">%    Laplace approximation or MCMC for inference with non-Gaussian</span>
+0192 <span class="comment">%    likelihoods.</span>
+0193 <span class="comment">%</span>
+0194 <span class="comment">%  See also</span>
+0195 <span class="comment">%    LIK_GAUSSIAN_LL, LIK_GAUSSIAN_LLG2, LIK_GAUSSIAN_LLG3, GPLA_E</span>
+0196   
+0197  
+0198 <span class="keyword">switch</span> param
+0199     <span class="keyword">case</span> <span class="string">'param'</span>
+0200         <span class="comment">% there is also correction due to the log transformation</span>
+0201         s2 = lik.sigma2;
+0202         r2 = (f-y).^2;
+0203         llg =  0.5.* sum( r2./s2 -1 );
+0204 
+0205     <span class="keyword">case</span> <span class="string">'latent'</span>
+0206         s2 = lik.sigma2;
+0207         r = f-y;
+0208         llg =  - r./s2 ;
+0209 <span class="keyword">end</span>
+0210 <span class="keyword">end</span>
+0211 
+0212 
+0213 <a name="_sub5" href="#_subfunctions" class="code">function llg2 = lik_gaussian_llg2(lik, y, f, param, ~)</a>
+0214 <span class="comment">%LIK_GAUSSIAN_LLG2  Second gradients of the log likelihood</span>
+0215 <span class="comment">%</span>
+0216 <span class="comment">%  Description</span>
+0217 <span class="comment">%    G2 = LIK_GAUSSIAN_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0218 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z,</span>
+0219 <span class="comment">%    and latent values F. Returns the Hessian of the log</span>
+0220 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0221 <span class="comment">%    only 'latent'. G2 is a vector with diagonal elements of the</span>
+0222 <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0223 <span class="comment">%    is needed when using Laplace approximation or EP for inference</span>
+0224 <span class="comment">%    with non-Gaussian likelihoods.</span>
+0225 
+0226 <span class="comment">%</span>
+0227 <span class="comment">%  See also</span>
+0228 <span class="comment">%    LIK_GAUSSIAN_LL, LIK_GAUSSIAN_LLG, LIK_GAUSSIAN_LLG3, GPLA_E</span>
+0229 
+0230    
+0231 <span class="keyword">switch</span> param
+0232     <span class="keyword">case</span> <span class="string">'latent'</span>
+0233         s2 = lik.sigma2;
+0234         llg2 =  - ones(size(y))./s2 ;
+0235     <span class="keyword">case</span> <span class="string">'latent+param'</span>
+0236         <span class="comment">% there is also correction due to the log transformation</span>
+0237         s2 = lik.sigma2;
+0238         r = f-y;
+0239         llg2 =  r./s2 ;
+0240         
+0241 <span class="keyword">end</span>
+0242 <span class="keyword">end</span>    
+0243 
+0244 <a name="_sub6" href="#_subfunctions" class="code">function llg3 = lik_gaussian_llg3(lik, y, f, param, z)</a>
+0245 <span class="comment">%LIK_GAUSSIAN_LLG3  Third gradients of the log likelihood</span>
+0246 <span class="comment">%</span>
+0247 <span class="comment">%  Description</span>
+0248 <span class="comment">%    G3 = LIK_GAUSSIAN_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0249 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z</span>
+0250 <span class="comment">%    and latent values F and returns the third gradients of the</span>
+0251 <span class="comment">%    log likelihood with respect to PARAM. At the moment PARAM</span>
+0252 <span class="comment">%    can be only 'latent'. G3 is a vector with third gradients.</span>
+0253 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0254 <span class="comment">%    for inference with non-Gaussian likelihoods.</span>
+0255 <span class="comment">%</span>
+0256 <span class="comment">%  See also</span>
+0257 <span class="comment">%    LIK_GAUSSIAN_LL, LIK_GAUSSIAN_LLG, LIK_GAUSSIAN_LLG2, GPLA_E, GPLA_G</span>
+0258 
+0259 <span class="keyword">switch</span> param
+0260     <span class="keyword">case</span> <span class="string">'latent'</span>
+0261         llg3 = zeros(size(y));
+0262     <span class="keyword">case</span> <span class="string">'latent2+param'</span>
+0263         <span class="comment">% there is also correction due to the log transformation</span>
+0264         s2 = lik.sigma2;
+0265         llg3 = ones(size(y))./s2 ;
+0266 <span class="keyword">end</span>
+0267 <span class="keyword">end</span>
+0268 
+0269 
+0270 <a name="_sub7" href="#_subfunctions" class="code">function lp = lik_gaussian_lp(lik)</a>
+0271 <span class="comment">%LIK_GAUSSIAN_LP  Evaluate the log prior of likelihood parameters</span>
+0272 <span class="comment">%</span>
+0273 <span class="comment">%  Description</span>
+0274 <span class="comment">%    LP = LIK_T_LP(LIK) takes a likelihood structure LIK and</span>
+0275 <span class="comment">%    returns log(p(th)), where th collects the parameters.</span>
+0276 <span class="comment">%    This subfunctions is needed when there are likelihood</span>
+0277 <span class="comment">%    parameters.</span>
+0278 <span class="comment">%</span>
+0279 <span class="comment">%  See also</span>
+0280 <span class="comment">%    LIK_GAUSSIAN_PAK, LIK_GAUSSIAN_UNPAK, LIK_GAUSSIAN_G, GP_E</span>
+0281 
+0282   lp = 0;
+0283 
+0284   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0285     likp=lik.p;
+0286     lp = likp.sigma2.fh.lp(lik.sigma2, likp.sigma2) + log(lik.sigma2);
+0287   <span class="keyword">end</span>
+0288 <span class="keyword">end</span>
+0289 
+0290 <a name="_sub8" href="#_subfunctions" class="code">function lpg = lik_gaussian_lpg(lik)</a>
+0291 <span class="comment">%LIK_GAUSSIAN_LPG  Evaluate gradient of the log prior with respect</span>
+0292 <span class="comment">%                  to the parameters.</span>
+0293 <span class="comment">%</span>
+0294 <span class="comment">%  Description</span>
+0295 <span class="comment">%    LPG = LIK_GAUSSIAN_LPG(LIK) takes a Gaussian likelihood</span>
+0296 <span class="comment">%    function structure LIK and returns LPG = d log (p(th))/dth,</span>
+0297 <span class="comment">%    where th is the vector of parameters. This subfunction is</span>
+0298 <span class="comment">%    needed when there are likelihood parameters.</span>
+0299 <span class="comment">%</span>
+0300 <span class="comment">%  See also</span>
+0301 <span class="comment">%    LIK_GAUSSIAN_PAK, LIK_GAUSSIAN_UNPAK, LIK_GAUSSIAN_E, GP_G</span>
+0302 
+0303   lpg = [];
+0304 
+0305   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0306     likp=lik.p;
+0307     
+0308     lpgs = likp.sigma2.fh.lpg(lik.sigma2, likp.sigma2);
+0309     lpg = lpgs(1).*lik.sigma2 + 1;
+0310     <span class="keyword">if</span> length(lpgs) &gt; 1
+0311       lpg = [lpg lpgs(2:end)];
+0312     <span class="keyword">end</span>            
+0313   <span class="keyword">end</span>
+0314 <span class="keyword">end</span>
+0315 
+0316 
+0317 
+0318 <a name="_sub9" href="#_subfunctions" class="code">function DKff = lik_gaussian_cfg(lik, x, x2)</a>
+0319 <span class="comment">%LIK_GAUSSIAN_CFG  Evaluate gradient of covariance with respect to</span>
+0320 <span class="comment">%                 Gaussian noise</span>
+0321 <span class="comment">%</span>
+0322 <span class="comment">%  Description</span>
+0323 <span class="comment">%    Gaussian likelihood is a special case since it can be</span>
+0324 <span class="comment">%    analytically combined with covariance functions and thus we</span>
+0325 <span class="comment">%    compute gradient of covariance instead of gradient of likelihood.</span>
+0326 <span class="comment">%</span>
+0327 <span class="comment">%    DKff = LIK_GAUSSIAN_CFG(LIK, X) takes a Gaussian likelihood</span>
+0328 <span class="comment">%    function structure LIK, a matrix X of input vectors and</span>
+0329 <span class="comment">%    returns DKff, the gradients of Gaussian noise covariance</span>
+0330 <span class="comment">%    matrix Kff = k(X,X) with respect to th (cell array with</span>
+0331 <span class="comment">%    matrix elements). This subfunction is needed only in Gaussian</span>
+0332 <span class="comment">%    likelihood.</span>
+0333 <span class="comment">%</span>
+0334 <span class="comment">%    DKff = LIK_GAUSSIAN_CFG(LIK, X, X2) takes a Gaussian</span>
+0335 <span class="comment">%    likelihood function structure LIK, a matrix X of input</span>
+0336 <span class="comment">%    vectors and returns DKff, the gradients of Gaussian noise</span>
+0337 <span class="comment">%    covariance matrix Kff = k(X,X) with respect to th (cell</span>
+0338 <span class="comment">%    array with matrix elements). This subfunction is needed</span>
+0339 <span class="comment">%    only in Gaussian likelihood.</span>
+0340 <span class="comment">%</span>
+0341 <span class="comment">%  See also</span>
+0342 <span class="comment">%    LIK_GAUSSIAN_PAK, LIK_GAUSSIAN_UNPAK, LIK_GAUSSIAN_E, GP_G</span>
+0343 
+0344   DKff = {};
+0345   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0346       <span class="keyword">if</span> isempty(lik.n)
+0347           DKff{1}=lik.sigma2;
+0348       <span class="keyword">else</span>
+0349           n=size(x,1);
+0350           DKff{1} = sparse(1:n, 1:n, lik.sigma2./lik.n, n, n);
+0351       <span class="keyword">end</span>
+0352   <span class="keyword">end</span>
+0353 <span class="keyword">end</span>
+0354 
+0355 <a name="_sub10" href="#_subfunctions" class="code">function DKff  = lik_gaussian_ginput(lik, x, t, g_ind, gdata_ind, gprior_ind, varargin)</a>
+0356 <span class="comment">%LIK_GAUSSIAN_GINPUT  Evaluate gradient of likelihood function with</span>
+0357 <span class="comment">%                     respect to x.</span>
+0358 <span class="comment">%</span>
+0359 <span class="comment">%  Description</span>
+0360 <span class="comment">%    DKff = LIK_GAUSSIAN_GINPUT(LIK, X) takes a likelihood</span>
+0361 <span class="comment">%    function structure LIK, a matrix X of input vectors and</span>
+0362 <span class="comment">%    returns DKff, the gradients of likelihood matrix Kff =</span>
+0363 <span class="comment">%    k(X,X) with respect to X (cell array with matrix elements).</span>
+0364 <span class="comment">%    This subfunction is needed only in Gaussian likelihood.</span>
+0365 <span class="comment">%</span>
+0366 <span class="comment">%    DKff = LIK_GAUSSIAN_GINPUT(LIK, X, X2) takes a likelihood</span>
+0367 <span class="comment">%    function structure LIK, a matrix X of input vectors and</span>
+0368 <span class="comment">%    returns DKff, the gradients of likelihood matrix Kff =</span>
+0369 <span class="comment">%    k(X,X2) with respect to X (cell array with matrix elements).</span>
+0370 <span class="comment">%    This subfunction is needed only in Gaussian likelihood.</span>
+0371 <span class="comment">%</span>
+0372 <span class="comment">%  See also</span>
+0373 <span class="comment">%    LIK_GAUSSIAN_PAK, LIK_GAUSSIAN_UNPAK, LIK_GAUSSIAN_E, GP_G</span>
+0374 
+0375 <span class="keyword">end</span>
+0376 
+0377 <a name="_sub11" href="#_subfunctions" class="code">function C = lik_gaussian_trcov(lik, x)</a>
+0378 <span class="comment">%LIK_GAUSSIAN_TRCOV  Evaluate training covariance matrix</span>
+0379 <span class="comment">%                    corresponding to Gaussian noise</span>
+0380 <span class="comment">%</span>
+0381 <span class="comment">%  Description</span>
+0382 <span class="comment">%    C = LIK_GAUSSIAN_TRCOV(GP, TX) takes in covariance function</span>
+0383 <span class="comment">%    of a Gaussian process GP and matrix TX that contains</span>
+0384 <span class="comment">%    training input vectors. Returns covariance matrix C. Every</span>
+0385 <span class="comment">%    element ij of C contains covariance between inputs i and j</span>
+0386 <span class="comment">%    in TX. This subfunction is needed only in Gaussian likelihood.</span>
+0387 <span class="comment">%</span>
+0388 <span class="comment">%  See also</span>
+0389 <span class="comment">%    LIK_GAUSSIAN_COV, LIK_GAUSSIAN_TRVAR, GP_COV, GP_TRCOV</span>
+0390 
+0391   [n, m] =size(x);
+0392   n1=n+1;
+0393 
+0394   <span class="keyword">if</span> isempty(lik.n)
+0395       C = sparse(1:n,1:n,ones(n,1).*lik.sigma2,n,n);
+0396   <span class="keyword">else</span>  
+0397       C = sparse(1:n, 1:n, lik.sigma2./lik.n, n, n);
+0398   <span class="keyword">end</span>
+0399 
+0400 <span class="keyword">end</span>
+0401 
+0402 <a name="_sub12" href="#_subfunctions" class="code">function C = lik_gaussian_trvar(lik, x)</a>
+0403 <span class="comment">%LIK_GAUSSIAN_TRVAR  Evaluate training variance vector</span>
+0404 <span class="comment">%                    corresponding to Gaussian noise</span>
+0405 <span class="comment">%</span>
+0406 <span class="comment">%  Description</span>
+0407 <span class="comment">%    C = LIK_GAUSSIAN_TRVAR(LIK, TX) takes in covariance function</span>
+0408 <span class="comment">%    of a Gaussian process LIK and matrix TX that contains</span>
+0409 <span class="comment">%    training inputs. Returns variance vector C. Every element i</span>
+0410 <span class="comment">%    of C contains variance of input i in TX. This subfunction is</span>
+0411 <span class="comment">%    needed only in Gaussian likelihood.</span>
+0412 <span class="comment">%</span>
+0413 <span class="comment">%</span>
+0414 <span class="comment">%  See also</span>
+0415 <span class="comment">%    LIK_GAUSSIAN_COV, GP_COV, GP_TRCOV</span>
+0416 
+0417   [n, m] =size(x);
+0418   <span class="keyword">if</span> isempty(lik.n)
+0419       C=repmat(lik.sigma2,n,1);
+0420   <span class="keyword">else</span>
+0421       C=lik.sigma2./lik.n(:);
+0422   <span class="keyword">end</span>
+0423 
+0424 <span class="keyword">end</span>
+0425 
+0426 <a name="_sub13" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_gaussian_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)</a>
+0427 <span class="comment">%LIK_PROBIT_TILTEDMOMENTS  Returns the marginal moments for EP algorithm</span>
+0428 <span class="comment">%</span>
+0429 <span class="comment">%  Description</span>
+0430 <span class="comment">%    [M_0, M_1, M2] = LIK_PROBIT_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0431 <span class="comment">%    MYY) takes a likelihood structure LIK, class labels Y, index</span>
+0432 <span class="comment">%    I and cavity variance S2 and mean MYY. Returns the zeroth</span>
+0433 <span class="comment">%    moment M_0, mean M_1 and variance M_2 of the posterior</span>
+0434 <span class="comment">%    marginal (see Rasmussen and Williams (2006): Gaussian</span>
+0435 <span class="comment">%    processes for Machine Learning, page 55). This subfunction</span>
+0436 <span class="comment">%    is needed when using EP for inference with non-Gaussian</span>
+0437 <span class="comment">%    likelihoods.</span>
+0438 <span class="comment">%</span>
+0439 <span class="comment">%  See also</span>
+0440 <span class="comment">%    GPEP_E</span>
+0441 
+0442 <span class="comment">%   m_1=myy_i;</span>
+0443 <span class="comment">%   sigm2hati1=sigm2_i;</span>
+0444 <span class="comment">%   logM_0=zeros(size(y));</span>
+0445   
+0446 s2 = lik.sigma2;
+0447 tau = 1./s2 + 1./sigm2_i;
+0448 w = (y(i1)./s2 + myy_i./sigm2_i)./tau;
+0449 <span class="comment">%Zi = 1 ./( sqrt( 2.*pi.*(s2+sigm2_i) ) ) .* exp( -0.5*(y(i1)-myy_i).^2./(s2+sigm2_i) );</span>
+0450 
+0451 m_1 = w;
+0452 sigm2hati1 = 1./tau;
+0453 <span class="comment">%logM_0 = log(Zi)</span>
+0454 logM_0 = -0.5*log( 2.*pi) - 0.5*log( (s2+sigm2_i) )  + ( -0.5*(y(i1)-myy_i).^2./(s2+sigm2_i) );
+0455 
+0456 <span class="keyword">end</span>
+0457 
+0458 <a name="_sub14" href="#_subfunctions" class="code">function [g_i] = lik_gaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a>
+0459 <span class="comment">%LIK_NEGBIN_SITEDERIV  Evaluate the expectation of the gradient</span>
+0460 <span class="comment">%                      of the log likelihood term with respect</span>
+0461 <span class="comment">%                      to the likelihood parameters for EP</span>
+0462 <span class="comment">%</span>
+0463 <span class="comment">%  Description [M_0, M_1, M2] =</span>
+0464 <span class="comment">%    LIK_NEGBIN_SITEDERIV(LIK, Y, I, S2, MYY, Z) takes a</span>
+0465 <span class="comment">%    likelihood structure LIK, incedence counts Y, expected</span>
+0466 <span class="comment">%    counts Z, index I and cavity variance S2 and mean MYY.</span>
+0467 <span class="comment">%    Returns E_f [d log p(y_i|f_i) /d a], where a is the</span>
+0468 <span class="comment">%    likelihood parameter and the expectation is over the</span>
+0469 <span class="comment">%    marginal posterior. This term is needed when evaluating the</span>
+0470 <span class="comment">%    gradients of the marginal likelihood estimate Z_EP with</span>
+0471 <span class="comment">%    respect to the likelihood parameters (see Seeger (2008):</span>
+0472 <span class="comment">%    Expectation propagation for exponential families). This</span>
+0473 <span class="comment">%    subfunction is needed when using EP for inference with</span>
+0474 <span class="comment">%    non-Gaussian likelihoods and there are likelihood parameters.</span>
+0475 <span class="comment">%</span>
+0476 <span class="comment">%  See also</span>
+0477 <span class="comment">%    GPEP_G</span>
+0478 
+0479 s2 = lik.sigma2;
+0480 tau = 1/s2 + 1/sigm2_i;
+0481 w = (y(i1)/s2 + myy_i/sigm2_i)/tau;
+0482 <span class="comment">%Zi = 1/( sqrt(2*pi*(s2+sigm2_i)) )*exp( -0.5*(y(i1)-myy_i)^2/(s2+sigm2_i) );</span>
+0483 
+0484 <span class="comment">%g_i = 0.5*( (1/tau + w.^2 -2*w*y(i1) + y(i1).^2 ) /s2 - 1)/s2 * s2;</span>
+0485 g_i = 0.5*( (1/tau + w.^2 -2*w*y(i1) + y(i1).^2 ) /s2 - 1);
+0486 
+0487 
+0488 <span class="keyword">end</span>
+0489 
+0490 
+0491 
+0492 <a name="_sub15" href="#_subfunctions" class="code">function reclik = lik_gaussian_recappend(reclik, ri, lik)</a>
+0493 <span class="comment">%RECAPPEND  Record append</span>
+0494 <span class="comment">%</span>
+0495 <span class="comment">%  Description</span>
+0496 <span class="comment">%    RECLIK = LIK_GAUSSIAN_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0497 <span class="comment">%    likelihood function record structure RECLIK, record index RI</span>
+0498 <span class="comment">%    and likelihood function structure LIK with the current MCMC</span>
+0499 <span class="comment">%    samples of the parameters. Returns RECLIK which contains all</span>
+0500 <span class="comment">%    the old samples and the current samples from LIK. This</span>
+0501 <span class="comment">%    subfunction is needed when using MCMC sampling (gp_mc).</span>
+0502 <span class="comment">%</span>
+0503 <span class="comment">%  See also</span>
+0504 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+0505 
+0506   <span class="keyword">if</span> nargin == 2
+0507     <span class="comment">% Initialize the record</span>
+0508     reclik.type = <span class="string">'Gaussian'</span>;
+0509     
+0510     <span class="comment">% Initialize the parameters</span>
+0511     reclik.sigma2 = []; 
+0512     reclik.n = []; 
+0513     
+0514     <span class="comment">% Set the function handles</span>
+0515     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = lik_gaussian_pak(lik)">lik_gaussian_pak</a>;
+0516     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_gaussian_unpak(lik, w)">lik_gaussian_unpak</a>;
+0517     reclik.fh.lp = @<a href="#_sub7" class="code" title="subfunction lp = lik_gaussian_lp(lik)">lik_gaussian_lp</a>;
+0518     reclik.fh.lpg = @<a href="#_sub8" class="code" title="subfunction lpg = lik_gaussian_lpg(lik)">lik_gaussian_lpg</a>;
+0519     reclik.fh.ll= @<a href="#_sub3" class="code" title="subfunction logLik = lik_gaussian_ll(lik, y, f, ~)">lik_gaussian_ll</a>;
+0520     reclik.fh.cfg = @<a href="#_sub9" class="code" title="subfunction DKff = lik_gaussian_cfg(lik, x, x2)">lik_gaussian_cfg</a>;
+0521     reclik.fh.trcov  = @<a href="#_sub11" class="code" title="subfunction C = lik_gaussian_trcov(lik, x)">lik_gaussian_trcov</a>;
+0522     reclik.fh.trvar  = @<a href="#_sub12" class="code" title="subfunction C = lik_gaussian_trvar(lik, x)">lik_gaussian_trvar</a>;
+0523     reclik.fh.recappend = @<a href="#_sub15" class="code" title="subfunction reclik = lik_gaussian_recappend(reclik, ri, lik)">lik_gaussian_recappend</a>;  
+0524     reclik.p=[];
+0525     reclik.p.sigma2=[];
+0526     <span class="keyword">if</span> ~isempty(ri.p.sigma2)
+0527       reclik.p.sigma2 = ri.p.sigma2;
+0528     <span class="keyword">end</span>
+0529   <span class="keyword">else</span>
+0530     <span class="comment">% Append to the record</span>
+0531     likp = lik.p;
+0532 
+0533     <span class="comment">% record sigma2</span>
+0534     reclik.sigma2(ri,:)=lik.sigma2;
+0535     <span class="keyword">if</span> isfield(likp,<span class="string">'sigma2'</span>) &amp;&amp; ~isempty(likp.sigma2)
+0536       reclik.p.sigma2 = likp.sigma2.fh.recappend(reclik.p.sigma2, ri, likp.sigma2);
+0537     <span class="keyword">end</span>
+0538     <span class="comment">% record n if given</span>
+0539     <span class="keyword">if</span> isfield(lik,<span class="string">'n'</span>) &amp;&amp; ~isempty(lik.n)
+0540       reclik.n(ri,:)=lik.n(:)';
+0541     <span class="keyword">end</span>
+0542   <span class="keyword">end</span>
+0543 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of wishrand</title>
+  <meta name="keywords" content="wishrand">
+  <meta name="description" content="WISHRND Random matrices from Wishard distribution.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; wishrand.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>wishrand
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>WISHRND Random matrices from Wishard distribution.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function R = wishrand(S,nu); </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">WISHRND Random matrices from Wishard distribution.
+   R = WISHRAND(S,N) returns a matrix of random numbers chosen   
+   from the central Wishard distribution with parameters S and NU.
+
+   S is a symmetric positive definite scale matrix
+   NU is degrees of freedom
+
+   Note: E[R]=S
+
+   References: Gelman, Carlin, Stern, Dunson, Vehtari, and Rubin (2013).
+                 Bayesian Data Analysis, third edition.
+               Gentle (2003), Random Number Generation and Monte Carlo
+                 Methods, 2nd ed, Springer, p. 199, Algorithm 5.8. 
+               Smith &amp; Hocking (1972), Algorithm AS 53: Wishard Variate
+                 Generator, Applied Statistics, 21(3), pp. 341-345.
+
+    See also <a href="invwishrand.html" class="code" title="function r = invwishrand(S,nu);">INVWISHRAND</a>
+
+ Copyright (c) 1999-2004 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gamrand.html" class="code" title="function r = gamrand(a, b, varargin);">gamrand</a>	GAMRAND Random matrices from gamma distribution.</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="invwishrand.html" class="code" title="function r = invwishrand(S,nu);">invwishrand</a>	INVWISHRND Random matrices from inverse Wishard distribution.</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function R = wishrand(S,nu);</a>
+0002 <span class="comment">%WISHRND Random matrices from Wishard distribution.</span>
+0003 <span class="comment">%   R = WISHRAND(S,N) returns a matrix of random numbers chosen</span>
+0004 <span class="comment">%   from the central Wishard distribution with parameters S and NU.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%   S is a symmetric positive definite scale matrix</span>
+0007 <span class="comment">%   NU is degrees of freedom</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%   Note: E[R]=S</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%   References: Gelman, Carlin, Stern, Dunson, Vehtari, and Rubin (2013).</span>
+0012 <span class="comment">%                 Bayesian Data Analysis, third edition.</span>
+0013 <span class="comment">%               Gentle (2003), Random Number Generation and Monte Carlo</span>
+0014 <span class="comment">%                 Methods, 2nd ed, Springer, p. 199, Algorithm 5.8.</span>
+0015 <span class="comment">%               Smith &amp; Hocking (1972), Algorithm AS 53: Wishard Variate</span>
+0016 <span class="comment">%                 Generator, Applied Statistics, 21(3), pp. 341-345.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    See also INVWISHRAND</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">% Copyright (c) 1999-2004 Aki Vehtari</span>
+0021 
+0022 <span class="comment">% This software is distributed under the GNU General Public</span>
+0023 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0024 <span class="comment">% License.txt, included with the software, for details.</span>
+0025 
+0026 <span class="keyword">if</span> nargin &lt; 2
+0027   error(<span class="string">'Requires two input arguments.'</span>); 
+0028 <span class="keyword">end</span>;
+0029 
+0030 [d d2] = size(S);
+0031 <span class="keyword">if</span> d ~= d2
+0032   error(<span class="string">'Matrix S must be square'</span>);
+0033 <span class="keyword">end</span>
+0034 
+0035 <span class="comment">% Algorithm 5.8 step 0.</span>
+0036 [T,p]=chol(S);
+0037 <span class="keyword">if</span> p &gt; 0
+0038   error(<span class="string">'Matrix S must be positive definite.'</span>);
+0039 <span class="keyword">end</span>
+0040 
+0041 <span class="keyword">if</span> (nu &gt;= d) &amp;&amp; (nu == round(nu))
+0042   <span class="comment">% distribution is proper and degrees of freedom is integer</span>
+0043   <span class="comment">% brute-force may be used, which is surprisingly faster in Matlab</span>
+0044   <span class="comment">% at least up to d&gt;10, nu&gt;1000</span>
+0045   <span class="comment">% Algorithm described e.g. in (Gelman et al., 2013)</span>
+0046   Y = T'*randn(d,nu);
+0047   R = Y*Y'./nu;
+0048 <span class="keyword">else</span>
+0049   <span class="comment">% distribution is not proper or degrees of freedom is not integer</span>
+0050   <span class="comment">% (Gentle, 2003) Algorithm 5.8</span>
+0051   <span class="comment">% Algorithm 5.8 step 1.</span>
+0052   Z=zeros(d);
+0053   <span class="keyword">for</span> j=2:d
+0054     Z(1:j,j)=randn(j,1);
+0055   <span class="keyword">end</span>
+0056   <span class="comment">% Algorithm 5.8 step 2. Note that there is error in the book.</span>
+0057   <span class="comment">% Book says nu-i, while it should be nu+1-i</span>
+0058   <span class="comment">% See errata &lt;http://www.scs.gmu.edu/~jgentle/rngbk/errata.htm&gt;</span>
+0059   <span class="comment">% gamrand below is same as chi2rnd(nu-(1:d)+1), but much faster using c-code</span>
+0060   y=<a href="gamrand.html" class="code" title="function r = gamrand(a, b, varargin);">gamrand</a>((nu+1-(1:d)),nu+1-(1:d)); 
+0061   <span class="comment">% Algorithm 5.8 step 3.</span>
+0062   Z2=Z.^2;
+0063   sy=sqrt(y);
+0064   B=zeros(d);
+0065   B(1,1)=y(1);
+0066   <span class="comment">% In Matlab 6.5 following loop is accelerated and thus quite fast</span>
+0067   <span class="keyword">for</span> j=2:d
+0068     B(j,j)=y(j)+sum(Z2(1:(j-1),j));
+0069     B(1,j)=Z(1,j).*sy(1);
+0070     B(j,1)=B(1,j);
+0071     <span class="keyword">for</span> i=2:(j-1)
+0072       B(i,j)=Z(i,j).*sy(i)+sum(Z(1:(i-1),i).*Z(1:(i-1),j));
+0073       B(j,i)=B(i,j);
+0074     <span class="keyword">end</span>
+0075   <span class="keyword">end</span>
+0076   <span class="comment">% Algorithm 5.8 step 4.</span>
+0077   R=T'*B*T/nu;
+0078 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_multinom</title>
+  <meta name="keywords" content="demo_multinom">
+  <meta name="description" content="DEMO_MULTINOM   Demonstration of Gaussian process model with multinomial">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_multinom.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_multinom
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_MULTINOM   Demonstration of Gaussian process model with multinomial</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_MULTINOM   Demonstration of Gaussian process model with multinomial
+                likelihood with 3 classes
+
+  Description
+    Demonstration of estimating the unknown population proportions
+    in multinomial model with three classes from a spatially distributed
+    trials. Data consists of observations Y describing the counts in each
+    class at spatial locations X. The multinomial model is 
+
+      Y_i ~ Multinomial(Y_i | sum(Y_i), p_i),
+
+    where the vector p_i collects the proportion of success for each
+    class. The total number of trials at location X_i is sum(Y_i). 
+
+    The latent values for N training points and C classes are
+    f=(f1_1,f2_1,...,fN_1,f1_2,f2_2,...,fN_2,...,f1_C,f2_C,...,fN_C)^T,
+    and are given a zero mean Gaussian process prior
+      
+      f ~ N(0, K),
+
+    where K is a block diagonal covariance matrix with blocks
+    K_1,...,K_C whose elements are given by K_ij = k(x_i, x_j |
+    th). The function k(x_i, x_j | th) is covariance function and
+    th its parameters.
+
+    In this demo we approximate the posterior distribution with
+    Laplace approximation and MCMC.
+
+  Reference:
+    Teppo Juntunen, Jarno Vanhatalo, Heikki Peltonen and Samu M�tyniemi
+    (2012). Bayesian spatial multispecies modelling to assess pelagic fish
+    stocks from acoustic- and trawl-survey data. ICES Journal of Marine
+    Science, 69: 95-104.
+
+ Copyright (c) 2010-2013 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="gpmc_preds.html" class="code" title="function [Ef, Varf, lpy, Ey, Vary] = gpmc_preds(gp, x, y, varargin)">gpmc_preds</a>	GPMC_PREDS  Predictions with Gaussian Process MCMC approximation.</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li><li><a href="lik_multinom.html" class="code" title="function lik = lik_multinom(varargin)">lik_multinom</a>	LIK_MULTINOM  Create a multinomial likelihood structure</li><li><a href="scaled_mh.html" class="code" title="function [f, energ, diagn] = scaled_mh(f, opt, gp, x, y, z)">scaled_mh</a>	SCALED_MH  A scaled Metropolis-Hastings sampling for latent values</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_MULTINOM   Demonstration of Gaussian process model with multinomial</span>
+0002 <span class="comment">%                likelihood with 3 classes</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    Demonstration of estimating the unknown population proportions</span>
+0006 <span class="comment">%    in multinomial model with three classes from a spatially distributed</span>
+0007 <span class="comment">%    trials. Data consists of observations Y describing the counts in each</span>
+0008 <span class="comment">%    class at spatial locations X. The multinomial model is</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%      Y_i ~ Multinomial(Y_i | sum(Y_i), p_i),</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    where the vector p_i collects the proportion of success for each</span>
+0013 <span class="comment">%    class. The total number of trials at location X_i is sum(Y_i).</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    The latent values for N training points and C classes are</span>
+0016 <span class="comment">%    f=(f1_1,f2_1,...,fN_1,f1_2,f2_2,...,fN_2,...,f1_C,f2_C,...,fN_C)^T,</span>
+0017 <span class="comment">%    and are given a zero mean Gaussian process prior</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%      f ~ N(0, K),</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    where K is a block diagonal covariance matrix with blocks</span>
+0022 <span class="comment">%    K_1,...,K_C whose elements are given by K_ij = k(x_i, x_j |</span>
+0023 <span class="comment">%    th). The function k(x_i, x_j | th) is covariance function and</span>
+0024 <span class="comment">%    th its parameters.</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%    In this demo we approximate the posterior distribution with</span>
+0027 <span class="comment">%    Laplace approximation and MCMC.</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%  Reference:</span>
+0030 <span class="comment">%    Teppo Juntunen, Jarno Vanhatalo, Heikki Peltonen and Samu M�tyniemi</span>
+0031 <span class="comment">%    (2012). Bayesian spatial multispecies modelling to assess pelagic fish</span>
+0032 <span class="comment">%    stocks from acoustic- and trawl-survey data. ICES Journal of Marine</span>
+0033 <span class="comment">%    Science, 69: 95-104.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">% Copyright (c) 2010-2013 Jarno Vanhatalo</span>
+0036 
+0037 <span class="comment">% This software is distributed under the GNU General Public</span>
+0038 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0039 <span class="comment">% License.txt, included with the software, for details.</span>
+0040 
+0041 <span class="comment">% Simulate data</span>
+0042 <span class="comment">% ---------------------------------------------------------------------</span>
+0043 <span class="comment">% Each class has different prior for its latent function</span>
+0044 [x1,x2] = meshgrid(1:0.5:10,1:0.5:10);
+0045 xt = [x1(:), x2(:)];
+0046 
+0047 gpcf1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 2, <span class="string">'magnSigma2'</span>, 2);
+0048 gpcf2 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 3);
+0049 gpcf3 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 5, <span class="string">'magnSigma2'</span>, 1);
+0050 gp1 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>, <span class="string">'cf'</span>, gpcf1, <span class="string">'jitterSigma2'</span>, 1e-4);
+0051 gp2 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>, <span class="string">'cf'</span>, gpcf2, <span class="string">'jitterSigma2'</span>, 1e-4);
+0052 gp3 = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>, <span class="string">'cf'</span>, gpcf3, <span class="string">'jitterSigma2'</span>, 1e-4);
+0053 K1 = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp1,xt);
+0054 K2 = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp2,xt);
+0055 K3 = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp3,xt);
+0056 
+0057 L1 = chol(K1,<span class="string">'lower'</span>);L2 = chol(K2,<span class="string">'lower'</span>);L3 = chol(K3,<span class="string">'lower'</span>);
+0058 f = [L1*randn(length(xt), 1) L2*randn(length(xt), 1) L3*randn(length(xt), 1)];
+0059 expf = exp(f);
+0060 
+0061 p = expf./ repmat(sum(expf,2),1,size(expf,2));
+0062 n = floor(1+ 1000*rand(size(p,1),1));
+0063 yt = mnrnd(n,p);
+0064 
+0065 I = floor((size(xt,1)-1)*rand(80,1)+1);
+0066 I = unique(I,<span class="string">'rows'</span>);
+0067 y = yt(I,:);       <span class="comment">% Training y</span>
+0068 x = xt(I,:);       <span class="comment">% Training x</span>
+0069 
+0070 <span class="comment">% Plot the real surface</span>
+0071 figure(1), set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>), hold on, mc1=mapcolor(f(:,1));mc2=mapcolor(f(:,2));mc3=mapcolor(f(:,3));
+0072 subplot(2,3,1);pcolor(x1, x2, reshape(f(:,1),size(x1))),shading flat,colormap(mc1),colorbar; title(<span class="string">'real latent 1'</span>)
+0073 subplot(2,3,2);pcolor(x1, x2, reshape(f(:,2),size(x1))),shading flat,colormap(mc2),colorbar; title(<span class="string">'real latent 2'</span>)
+0074 subplot(2,3,3);pcolor(x1, x2, reshape(f(:,3),size(x1))),shading flat,colormap(mc3),colorbar; title(<span class="string">'real latent 3'</span>)
+0075 
+0076 <span class="comment">% %Plot with contours</span>
+0077 <span class="comment">% figure(1), set(gcf, 'color', 'w'), hold on</span>
+0078 <span class="comment">% subplot(2,3,1);contour(x1, x2, reshape(f(:,1),size(x1)),'r', 'linewidth', 2); title('real latent 1')</span>
+0079 <span class="comment">% subplot(2,3,2);contour(x1, x2, reshape(f(:,2),size(x1)),'b', 'linewidth', 2); title('real latent 2')</span>
+0080 <span class="comment">% subplot(2,3,3);contour(x1, x2, reshape(f(:,3),size(x1)),'k', 'linewidth', 2); title('real latent 3')</span>
+0081 <span class="comment">% ---------------------------------------------------------------------</span>
+0082 
+0083 <span class="comment">% Inference with Laplace approximation</span>
+0084 <span class="comment">% ====================================</span>
+0085 
+0086 <span class="comment">% Create the model to infer the above data</span>
+0087 lik = <a href="lik_multinom.html" class="code" title="function lik = lik_multinom(varargin)">lik_multinom</a>;
+0088 gpcf1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 2, <span class="string">'magnSigma2'</span>, 2, <span class="string">'lengthScale_prior'</span>, prior_t(<span class="string">'nu'</span>,4, <span class="string">'s2'</span>, 3));
+0089 gpcf2 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 3, <span class="string">'lengthScale_prior'</span>, prior_t(<span class="string">'nu'</span>,4, <span class="string">'s2'</span>, 3));
+0090 gpcf3 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 5, <span class="string">'magnSigma2'</span>, 1, <span class="string">'lengthScale_prior'</span>, prior_t(<span class="string">'nu'</span>,4, <span class="string">'s2'</span>, 3));
+0091 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, <a href="lik_multinom.html" class="code" title="function lik = lik_multinom(varargin)">lik_multinom</a>, <span class="string">'cf'</span>, {gpcf1 gpcf2 gpcf3}, <span class="string">'jitterSigma2'</span>, 1e-4, <span class="string">'comp_cf'</span>, {1 2 3});
+0092 
+0093 <span class="comment">% NOTE! if multiple covariance functions per output is used define</span>
+0094 <span class="comment">% gp.comp_cf, for example, as follows:</span>
+0095 <span class="comment">% gp.comp_cf = {[1 2] [3 4] [5 6]};</span>
+0096 <span class="comment">% To see how the model looks like now type gp in the command prompt</span>
+0097 
+0098 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0099 opt=optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4,<span class="string">'Display'</span>,<span class="string">'iter'</span>,<span class="string">'MaxIter'</span>,100);
+0100 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0101 
+0102 <span class="comment">% make the prediction for test points</span>
+0103 [Eft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt, <span class="string">'yt'</span>, ones(size(yt)));
+0104 Eft = reshape(Eft, size(xt,1), size(yt,2));
+0105 
+0106 <span class="comment">% Plot the result</span>
+0107 figure(1)
+0108 subplot(2,3,4);pcolor(x1, x2, reshape(Eft(:,1),size(x1))),shading flat,colormap(mc1),colorbar
+0109 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>); title(<span class="string">'Model pred. (Laplace)'</span>)
+0110 subplot(2,3,5);pcolor(x1, x2, reshape(Eft(:,2),size(x1))),shading flat,colormap(mc2),colorbar
+0111 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>); title(<span class="string">'Model pred. (Laplace)'</span>)
+0112 subplot(2,3,6);pcolor(x1, x2, reshape(Eft(:,3),size(x1))),shading flat,colormap(mc3),colorbar
+0113 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>); title(<span class="string">'Model pred. (Laplace)'</span>)
+0114 
+0115 <span class="comment">% %Plot with contours</span>
+0116 <span class="comment">% figure(2)</span>
+0117 <span class="comment">% subplot(2,3,4);contour(x1, x2, reshape(Eft(:,1),size(x1)),'r', 'linewidth', 2)</span>
+0118 <span class="comment">% hold on; plot(x(:,1),x(:,2),'.'); title('Model pred. (Laplace)')</span>
+0119 <span class="comment">% subplot(2,3,5);contour(x1, x2, reshape(Eft(:,2),size(x1)),'b', 'linewidth', 2)</span>
+0120 <span class="comment">% hold on; plot(x(:,1),x(:,2),'.'); title('Model pred. (Laplace)')</span>
+0121 <span class="comment">% subplot(2,3,6);contour(x1, x2, reshape(Eft(:,3),size(x1)),'k', 'linewidth', 2)</span>
+0122 <span class="comment">% hold on; plot(x(:,1),x(:,2),'.'); title('Model pred. (Laplace)')</span>
+0123 
+0124 <span class="comment">% Plot the relative abundances</span>
+0125 pyt2=exp(Eft)./(sum(exp(Eft),2)*ones(1,3));
+0126 
+0127 figure, set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>), hold on, mc1=mapcolor(p(:,1));mc2=mapcolor(p(:,2));mc3=mapcolor(p(:,3));
+0128 subplot(2,3,1);pcolor(x1, x2, reshape(p(:,1),size(x1))),shading flat,colormap(mc1),colorbar
+0129 title(<span class="string">'Real relative abundance 1'</span>)
+0130 subplot(2,3,2);pcolor(x1, x2, reshape(p(:,2),size(x1))),shading flat,colormap(mc2),colorbar
+0131 title(<span class="string">'Real relative abundance 2'</span>)
+0132 subplot(2,3,3);pcolor(x1, x2, reshape(p(:,3),size(x1))),shading flat,colormap(mc3),colorbar
+0133 title(<span class="string">'Real relative abundance 3'</span>)
+0134 
+0135 subplot(2,3,4);pcolor(x1, x2, reshape(pyt2(:,1),size(x1))),shading flat,colormap(mc1),colorbar
+0136 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>), title(<span class="string">'Model pred. (Laplace)'</span>)
+0137 subplot(2,3,5);pcolor(x1, x2, reshape(pyt2(:,2),size(x1))),shading flat,colormap(mc2),colorbar
+0138 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>), title(<span class="string">'Model pred. (Laplace)'</span>)
+0139 subplot(2,3,6);pcolor(x1, x2, reshape(pyt2(:,3),size(x1))),shading flat,colormap(mc3),colorbar
+0140 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>), title(<span class="string">'Model pred. (Laplace)'</span>)
+0141 
+0142 <span class="comment">%% Inference with MCMC</span>
+0143 <span class="comment">% ===================================================================</span>
+0144 
+0145 <span class="comment">% Set the approximate inference method to MCMC</span>
+0146 <span class="comment">% Note that MCMC for latent values requires often more jitter</span>
+0147 lat = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x);
+0148 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'MCMC'</span>, <span class="string">'jitterSigma2'</span>, 1e-4);
+0149 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_opt'</span>, struct(<span class="string">'method'</span>,@<a href="scaled_mh.html" class="code" title="function [f, energ, diagn] = scaled_mh(f, opt, gp, x, y, z)">scaled_mh</a>));
+0150 gp.latentValues = lat(:);      <span class="comment">% initialize the latent values</span>
+0151 
+0152 <span class="comment">% Set the options for MCMC...</span>
+0153 hmc_opt.steps=10;
+0154 hmc_opt.stepadj=0.001;
+0155 hmc_opt.nsamples=1;
+0156 latent_opt.display=0;
+0157 latent_opt.repeat = 20;
+0158 latent_opt.sample_latent_scale = 0.05;
+0159 hmc2(<span class="string">'state'</span>, sum(100*clock))
+0160 
+0161 <span class="comment">% Sample an initial position</span>
+0162 [r,g,opt]=<a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, x, y, <span class="string">'hmc_opt'</span>, hmc_opt, <span class="string">'latent_opt'</span>, latent_opt, <span class="string">'nsamples'</span>, 1, <span class="string">'repeat'</span>, 15);
+0163 
+0164 <span class="comment">% re-set some of the sampling options to be more efficient</span>
+0165 hmc_opt.repeat=1;
+0166 hmc_opt.steps=4;
+0167 hmc_opt.stepadj=0.03;
+0168 latent_opt.repeat = 5;
+0169 hmc2(<span class="string">'state'</span>, sum(100*clock));
+0170 
+0171 <span class="comment">% Sample</span>
+0172 [rgp,g,opt]=<a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(g, x, y, <span class="string">'nsamples'</span>, 400, <span class="string">'hmc_opt'</span>, hmc_opt, <span class="string">'latent_opt'</span>, latent_opt, <span class="string">'record'</span>, r);
+0173 <span class="comment">% Remove burn-in</span>
+0174 rgp=thin(rgp,102,2);
+0175 
+0176 <span class="comment">% Make predictions</span>
+0177 Efs_mc = <a href="gpmc_preds.html" class="code" title="function [Ef, Varf, lpy, Ey, Vary] = gpmc_preds(gp, x, y, varargin)">gpmc_preds</a>(rgp, x, y, xt);
+0178 <span class="comment">% [Efs_mc, Varfs_mc, lpgs_mc] = gpmc_mo_preds(rgp, x, y, xt, 'yt', ones(size(xt,1),3));</span>
+0179 
+0180 Ef_mc = reshape(mean(Efs_mc,2),361,3);
+0181 <span class="comment">% pg_mc = reshape(mean(exp(lpgs_mc),2),361,3);</span>
+0182 
+0183 
+0184 pyt2_mc = exp(Ef_mc)./(sum(exp(Ef_mc),2)*ones(1,3));
+0185 <span class="comment">% pyt2_mc = reshape(mean(pgs_mc,2),900,3);</span>
+0186 
+0187 <span class="comment">% Plot the relative abundances</span>
+0188 figure, set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>), hold on, mc1=mapcolor(p(:,1));mc2=mapcolor(p(:,2));mc3=mapcolor(p(:,3));
+0189 subplot(2,3,1);pcolor(x1, x2, reshape(p(:,1),size(x1))),shading flat,colormap(mc1),colorbar
+0190 title(<span class="string">'Real relative abundance 1'</span>)
+0191 subplot(2,3,2);pcolor(x1, x2, reshape(p(:,2),size(x1))),shading flat,colormap(mc2),colorbar
+0192 title(<span class="string">'Real relative abundance 2'</span>)
+0193 subplot(2,3,3);pcolor(x1, x2, reshape(p(:,3),size(x1))),shading flat,colormap(mc3),colorbar
+0194 title(<span class="string">'Real relative abundance 3'</span>)
+0195 
+0196 subplot(2,3,4);pcolor(x1, x2, reshape(pyt2_mc(:,1),size(x1))),shading flat,colormap(mc1),colorbar
+0197 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>), title(<span class="string">'Model prediction (MCMC)'</span>)
+0198 subplot(2,3,5);pcolor(x1, x2, reshape(pyt2_mc(:,2),size(x1))),shading flat,colormap(mc2),colorbar
+0199 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>), title(<span class="string">'Model prediction (MCMC)'</span>)
+0200 subplot(2,3,6);pcolor(x1, x2, reshape(pyt2_mc(:,3),size(x1))),shading flat,colormap(mc3),colorbar
+0201 hold on; plot(x(:,1),x(:,2),<span class="string">'k.'</span>), title(<span class="string">'Model prediction (MCMC)'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

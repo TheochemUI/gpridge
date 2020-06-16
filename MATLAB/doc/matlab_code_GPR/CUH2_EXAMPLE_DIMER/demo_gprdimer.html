@@ -1,0 +1,239 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_gprdimer</title>
+  <meta name="keywords" content="demo_gprdimer">
+  <meta name="description" content="%%%% demo_CuH2_atomic_GP_dimer.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">CUH2_EXAMPLE_DIMER</a> &gt; demo_gprdimer.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/CUH2_EXAMPLE_DIMER&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>demo_gprdimer
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% demo_CuH2_atomic_GP_dimer.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% demo_CuH2_atomic_GP_dimer.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 25.1.2020
+%%%%
+%%%% This script shows how to use 'atomic_GP_dimer.m' in an CuH2 example.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% demo_CuH2_atomic_GP_dimer.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 25.1.2020</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This script shows how to use 'atomic_GP_dimer.m' in an CuH2 example.</span>
+0005 clear all
+0006 addpath(genpath(<span class="string">'/home/maximm/pragma/reaxpro/UI/v2/matlab_code_GPR/data_CuH2'</span>))
+0007 addpath(genpath(<span class="string">'/home/maximm/pragma/reaxpro/UI/v2/matlab_code_GPR/gpr_scripts'</span>))
+0008 addpath(genpath(<span class="string">'/home/maximm/pragma/reaxpro/UI/v2/matlab_code_GPR/gpstuff-develop'</span>))
+0009 
+0010 load(<span class="string">'orients_CuH2.mat'</span>)
+0011 load(<span class="string">'MEP_CuH2.mat'</span>)
+0012 load(<span class="string">'CuH2_idpp8.mat'</span>)
+0013 i_dist = 1; 
+0014 i_run = 1; 
+0015 
+0016 <span class="comment">% 'pot_general' gives the potential energy and its gradient vector as a function of the atomic configuration.</span>
+0017 <span class="comment">% Each row of 'R' represents one configuration including the coordinates of the moving atoms:</span>
+0018 <span class="comment">% [x_1,y_1,z_1,x_2,y_2,z_2,...]</span>
+0019 pot_general = @(R) ECuH2(R,conf);
+0020 
+0021 dist_sp = [0.02,0.3,1.0, 3.0];
+0022 R_all_init = []; <span class="comment">% no initial data points</span>
+0023 E_all_init = []; <span class="comment">% no initial data</span>
+0024 G_all_init = []; <span class="comment">% no initial data</span>
+0025 R_init = R_sp + dist_sp(i_dist)*orient_start(i_run,:); <span class="comment">% define the initial middle point of the dimer</span>
+0026 E_init = []; <span class="comment">% initial middle point not observed</span>
+0027 G_init = []; <span class="comment">% initial middle point not observed</span>
+0028 orient_init = orient_init(i_run,:); <span class="comment">% define the initial orientation of the dimer (unit vector along the direction of the dimer)</span>
+0029 D = size(R_init,2); <span class="comment">% number of dimensions</span>
+0030 N_mov = D/3; <span class="comment">% number of moving atoms</span>
+0031 
+0032 <span class="comment">% 'conf_info' is a structure array including information about the configurations necessary for the GP model:</span>
+0033 conf_info = struct;
+0034 <span class="comment">% 'conf_info.conf_fro': coordinates of active frozen atoms (N_fro x 3)</span>
+0035 <span class="comment">% In the beginning, list none of the frozen atoms as active:</span>
+0036 conf_info.conf_fro = [];
+0037 <span class="comment">% 'conf_info.atomtype_mov': atomtype indices for moving atoms (1 x N_mov)</span>
+0038 conf_info.atomtype_mov = ones(1,N_mov); <span class="comment">% H atoms</span>
+0039 <span class="comment">% 'conf_info.atomtype_fro': atomtype indices for active frozen atoms (1 x N_fro)</span>
+0040 conf_info.atomtype_fro = [];
+0041 <span class="comment">% The atomtypes must be indexed as 1,2,...,n_at.</span>
+0042 n_at = 2; <span class="comment">% number of atomtypes (including also the types of inactive frozen atoms)</span>
+0043 <span class="comment">% 'conf_info.pairtype': pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0044 <span class="comment">% Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.</span>
+0045 conf_info.pairtype = zeros(n_at);
+0046 <span class="comment">% 'conf_info.n_pt': number of active pairtypes</span>
+0047 conf_info.n_pt = 0;
+0048 <span class="comment">% Set pairtype indices for moving+moving atom pairs (and update number of active pairtypes):</span>
+0049 [conf_info.pairtype,conf_info.n_pt] = set_pairtype_mov(conf_info.atomtype_mov,conf_info.pairtype,conf_info.n_pt);
+0050 
+0051 <span class="comment">% 'conf_info_inactive' is a structure array including information about inactive frozen atoms:</span>
+0052 conf_info_inactive = struct;
+0053 <span class="comment">% 'conf_info_inactive.conf_ifro': coordinates of inactive frozen atoms (N_ifro x 3)</span>
+0054 <span class="comment">% In the beginning, list all frozen atoms as inactive:</span>
+0055 conf_info_inactive.conf_ifro = conf(1:216,1:3);
+0056 <span class="comment">% 'conf_info_inactive.atomtype_ifro': atomtype indices for inactive frozen atoms (1 x N_ifro)</span>
+0057 conf_info_inactive.atomtype_ifro = 2*ones(1,size(conf_info_inactive.conf_ifro,1)); <span class="comment">% Cu atoms</span>
+0058 
+0059 <span class="comment">% Only active frozen atoms are taken into account in the covariance function.</span>
+0060 <span class="comment">% A frozen atom is activated, when it is within the radius of 'actdist_fro'</span>
+0061 <span class="comment">% from some moving atom in some configuration on the path.</span>
+0062 <span class="comment">% Once a frozen atom is activated, it stays active from then on.</span>
+0063 <span class="comment">% If 'actdist_fro' is set to infinity, all frozen atoms are taken into account.</span>
+0064 <span class="comment">% When a frozen atom is activated, its coordinates and atomtype index are added</span>
+0065 <span class="comment">% to 'conf_info.conf_fro' and 'conf_info.atomtype_fro', respectively,</span>
+0066 <span class="comment">% and removed from 'conf_info_inactive.conf_fro' and 'conf_info_inactive.atomtype_fro'.</span>
+0067 <span class="comment">% If the new frozen atom activates new pairtypes, also 'conf_info.pairtype'</span>
+0068 <span class="comment">% and 'conf_info.n_pt' are updated.</span>
+0069 actdist_fro = 5;
+0070 <span class="comment">% Activate frozen atoms within activation distance:</span>
+0071 [conf_info,conf_info_inactive,~] = update_active_fro(conf_info,conf_info_inactive,R_init,actdist_fro);
+0072 
+0073 dimer_sep = 0.01; <span class="comment">% define the dimer separation (distance from the middle point of the dimer to the two images)</span>
+0074 method_rot = @rot_iter_lbfgs; <span class="comment">% use the conjugate gradient method for rotations</span>
+0075 method_trans = @trans_iter_lbfgs; <span class="comment">% use the conjugate gradient method for translations</span>
+0076 param_trans = [0.1, 0.1]; <span class="comment">% define a step length for convex regions and maximum step length</span>
+0077 
+0078 <span class="comment">% 'eval_image1' indicates if image 1 of the dimer is evaluted (1) or not (0)</span>
+0079 <span class="comment">% after each relaxation phase in addition to the middle point of the dimer</span>
+0080 eval_image1 = 0;
+0081 
+0082 <span class="comment">% 'T_dimer' defines the final convergence threshold for 'maxF_R', which is</span>
+0083 <span class="comment">% the maximum component of the force acting on the middle point of the dimer (i.e., the</span>
+0084 <span class="comment">% algorithm is stopped when all components of the accurate force are below 'T_dimer').</span>
+0085 T_dimer = 0.01;
+0086 
+0087 <span class="comment">% 'initrot_nogp' indicates if the initial rotations are performed without GP (1) or with GP (0).</span>
+0088 initrot_nogp = 0;
+0089 
+0090 <span class="comment">% 'T_anglerot_init' defines a convergence threshold for the rotation angle</span>
+0091 <span class="comment">% in the initial rotations performed in the beginning of the algorithm</span>
+0092 <span class="comment">% (the dimer is not rotated when the estimated rotation angle is less than this).</span>
+0093 T_anglerot_init = 0.0873;
+0094 
+0095 <span class="comment">% 'num_iter_initrot' defines the maximum number of initial rotations (0 if initial rotations skipped).</span>
+0096 num_iter_initrot = D;
+0097 
+0098 <span class="comment">% 'inittrans_nogp' is an indicator if an initial test translation step is taken without GP (1)</span>
+0099 <span class="comment">% or if GP is used right after initial rotations (0).</span>
+0100 inittrans_nogp = 0;
+0101 
+0102 <span class="comment">% 'T_anglerot_gp' defines a convergence threshold for the rotation angle</span>
+0103 <span class="comment">% during a relaxation phase (the dimer is not rotated when the estimated</span>
+0104 <span class="comment">% rotation angle is less than this).</span>
+0105 T_anglerot_gp = 0.01;
+0106 
+0107 <span class="comment">% 'num_iter_rot_gp' defines a maximum number of rotation iterations per</span>
+0108 <span class="comment">% translation during a relaxation phase.</span>
+0109 num_iter_rot_gp = 10;
+0110 
+0111 <span class="comment">% If 'divisor_T_dimer_gp' is set to zero, the default convergence threshold</span>
+0112 <span class="comment">% for each relaxation phase for the approximated 'maxF_R' on the</span>
+0113 <span class="comment">% approximated energy surface is 1/10 of the 'T_dimer'. To save inner</span>
+0114 <span class="comment">% iterations during the first relaxation phases, one can set a positive</span>
+0115 <span class="comment">% value for 'divisor_T_dimer_gp', so that the GP convergence threshold will</span>
+0116 <span class="comment">% be 1/'divisor_T_dimer_gp' of the smallest accurate 'maxF_R' obtained so</span>
+0117 <span class="comment">% far, but not less than 1/10 of the 'T_dimer'. If the approximation error</span>
+0118 <span class="comment">% is assumed to not decrease more than that during one outer iteration,</span>
+0119 <span class="comment">% there is no need for more accurate relaxation on an approximated surface.</span>
+0120 divisor_T_dimer_gp = 10;
+0121 
+0122 <span class="comment">% 'disp_max' defines the maximum displacement of the middle point of the</span>
+0123 <span class="comment">% dimer from the nearest observed data point. Thus, the last inner step is</span>
+0124 <span class="comment">% rejected and the relaxation phase stopped, if the distance to the nearest</span>
+0125 <span class="comment">% observed data point is larger than 'disp_max'.</span>
+0126 disp_max = 0.5;
+0127 
+0128 <span class="comment">% 'ratio_at_limit' defines the limit for the ratio (&lt; 1) of inter-atomic</span>
+0129 <span class="comment">% distances between image and its &quot;nearest&quot; observed data point.</span>
+0130 <span class="comment">% More precisely, the last inner step is rejected and the relaxation phase</span>
+0131 <span class="comment">% stopped if the following does not hold:</span>
+0132 <span class="comment">% There is an observed data point so that all inter-atomic distances of the</span>
+0133 <span class="comment">% current image are more than 'ratio_at_limit' (by default 2/3) but less</span>
+0134 <span class="comment">% than 1/'ratio_at_limit' (3/2) times the corresponding inter-atomic</span>
+0135 <span class="comment">% distance of the observed data point.</span>
+0136 ratio_at_limit = 2/3;
+0137 
+0138 <span class="comment">% 'num_bigiter_initloc' defines the number of outer iterations started from the initial location 'R_init'.</span>
+0139 <span class="comment">% After that, each relaxation phase is started from the latest converged dimer.</span>
+0140 <span class="comment">% Starting each round from the initial location may improve stability (and decrease outer iterations),</span>
+0141 <span class="comment">% but starting from the latest dimer may decrease the number of inner iterations during the relaxation phases.</span>
+0142 num_bigiter_initloc = inf;
+0143 
+0144 <span class="comment">% 'num_bigiter_initparam' defines the number of outer iterations where the hyperparameter</span>
+0145 <span class="comment">% optimization is started from values initialized based on the range of current data.</span>
+0146 <span class="comment">% After that, the optimization is started from the values of the previous round.</span>
+0147 num_bigiter_initparam = inf;
+0148 
+0149 num_bigiter = 300; <span class="comment">% define the maximum number of outer iterations (new sets of observations)</span>
+0150 num_iter = 1000; <span class="comment">% define the maximum number of inner iterations (steps during a relaxation phase)</span>
+0151 
+0152 <span class="comment">% 'islarge_num_iter' indicates if 'num_iter' is assumed to be much larger than required</span>
+0153 <span class="comment">% for dimer convergence on accurate energy surface. If not (0), the next relaxation phase is</span>
+0154 <span class="comment">% continued from the current dimer in case 'num_iter' is reached.</span>
+0155 islarge_num_iter = 1;
+0156 
+0157 load_file = []; <span class="comment">% start normally from beginning</span>
+0158 save_file = []; <span class="comment">% no saves after each outer iteration</span>
+0159 
+0160 <span class="comment">% Start time measurement</span>
+0161 tStart = tic;
+0162 
+0163 <span class="comment">% Call the atomic GP-dimer algorithm</span>
+0164 [R,orient,E_R,G_R,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,maxF_R_acc,maxF_R_gp,param_gp_initrot,param_gp,obs_initrot,obs_total,num_esmax,num_es1,num_es2] = <span class="keyword">...</span>
+0165              atomic_GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_all_init,E_all_init,G_all_init,R_init,E_init,G_init,orient_init,dimer_sep,method_rot,method_trans, <span class="keyword">...</span>
+0166              param_trans,eval_image1,T_dimer,initrot_nogp,T_anglerot_init,num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp, <span class="keyword">...</span>
+0167              disp_max,ratio_at_limit,num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file);      
+0168 
+0169 <span class="comment">% End time measurement</span>
+0170 tEnd = toc(tStart);
+0171 fprintf(<span class="string">'\t ######## atomic_GP_dimer: %f\n'</span>, tEnd)
+0172 
+0173 <span class="comment">%{</span>
+0174 <span class="comment">% Plot the behaviour</span>
+0175 figure
+0176 subplot(2,1,1)
+0177 title(<span class="string">'Maximum component of force on the middle point (GP approximation)'</span>)
+0178 xlabel(<span class="string">'iteration'</span>)
+0179 hold
+0180 plot(maxF_R_gp)
+0181 plot(obs_at,maxF_R_acc,<span class="string">'o'</span>)
+0182 subplot(2,1,2)
+0183 title(<span class="string">'Energy at the middle point (GP approximation)'</span>)
+0184 xlabel(<span class="string">'iteration'</span>)
+0185 hold
+0186 plot(E_R_gp)  
+0187 plot(obs_at,E_R_acc,<span class="string">'o'</span>)
+0188 <span class="comment">%}</span>
+0189</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

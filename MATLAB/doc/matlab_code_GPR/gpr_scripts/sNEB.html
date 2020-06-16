@@ -1,0 +1,253 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of sNEB</title>
+  <meta name="keywords" content="sNEB">
+  <meta name="description" content="%%%% sNEB.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; sNEB.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>sNEB
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% sNEB.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function [R,E_R,G_R,i_CI,E_R_acc,normF_R_acc,normFCI_acc] = sNEB(pot_general,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon,num_iter) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% sNEB.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 1.8.2018
+%%%%
+%%%% This function uses the stabilized nudged elastic band (sNEB)
+%%%% method with a climbing image option to find a minimum energy path
+%%%% and a saddle point between two minimum points.
+%%%%
+%%%% Input:
+%%%%   pot_general        accurate potential and gradient function
+%%%%   R_init             coordinates for the images on the initial path (N_im x D)
+%%%%   method_step        a function defining the following step during path relaxation
+%%%%   param_step         parameters of the path relaxation method (shape depends on 'method_step')
+%%%%   k_par              parallel spring constant
+%%%%   k_perp             perpendicular spring constant
+%%%%   T_MEP              convergence threshold (the algorithm is stopped when
+%%%%                        the norm of NEB force is less than this for all images)
+%%%%   T_CI               additional convergence threshold for the climbing image
+%%%%   T_CIon             preliminary convergence threshold after which the climbing image
+%%%%                        mode is turned on (use 0 if CI not used at all)
+%%%%   num_iter           maximum number of iterations
+%%%%
+%%%% Output:
+%%%%   R                  coordinates for the images on the final path (N_im x D)
+%%%%   E_R                energy at the images on the final path (N_im x 1)
+%%%%   G_R                gradient at the images on the final path (N_im x D)
+%%%%   i_CI               index of the climbing image among the intermediate images of the final path
+%%%%   E_R_acc            energies of the images for each iteration
+%%%%   normF_R_acc        norm of the NEB force acting on each intermediate image for each iteration
+%%%%   normFCI_acc        norm of the NEB force acting on the climbing image for each iteration (0 if CI is off)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="force_sNEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_sNEB(R,E_R,G_R,k_par,k_perp,CI_on)">force_sNEB</a>	%%%% force_sNEB.m</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% sNEB.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 1.8.2018</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function uses the stabilized nudged elastic band (sNEB)</span>
+0005 <span class="comment">%%%%% method with a climbing image option to find a minimum energy path</span>
+0006 <span class="comment">%%%%% and a saddle point between two minimum points.</span>
+0007 <span class="comment">%%%%%</span>
+0008 <span class="comment">%%%%% Input:</span>
+0009 <span class="comment">%%%%%   pot_general        accurate potential and gradient function</span>
+0010 <span class="comment">%%%%%   R_init             coordinates for the images on the initial path (N_im x D)</span>
+0011 <span class="comment">%%%%%   method_step        a function defining the following step during path relaxation</span>
+0012 <span class="comment">%%%%%   param_step         parameters of the path relaxation method (shape depends on 'method_step')</span>
+0013 <span class="comment">%%%%%   k_par              parallel spring constant</span>
+0014 <span class="comment">%%%%%   k_perp             perpendicular spring constant</span>
+0015 <span class="comment">%%%%%   T_MEP              convergence threshold (the algorithm is stopped when</span>
+0016 <span class="comment">%%%%%                        the norm of NEB force is less than this for all images)</span>
+0017 <span class="comment">%%%%%   T_CI               additional convergence threshold for the climbing image</span>
+0018 <span class="comment">%%%%%   T_CIon             preliminary convergence threshold after which the climbing image</span>
+0019 <span class="comment">%%%%%                        mode is turned on (use 0 if CI not used at all)</span>
+0020 <span class="comment">%%%%%   num_iter           maximum number of iterations</span>
+0021 <span class="comment">%%%%%</span>
+0022 <span class="comment">%%%%% Output:</span>
+0023 <span class="comment">%%%%%   R                  coordinates for the images on the final path (N_im x D)</span>
+0024 <span class="comment">%%%%%   E_R                energy at the images on the final path (N_im x 1)</span>
+0025 <span class="comment">%%%%%   G_R                gradient at the images on the final path (N_im x D)</span>
+0026 <span class="comment">%%%%%   i_CI               index of the climbing image among the intermediate images of the final path</span>
+0027 <span class="comment">%%%%%   E_R_acc            energies of the images for each iteration</span>
+0028 <span class="comment">%%%%%   normF_R_acc        norm of the NEB force acting on each intermediate image for each iteration</span>
+0029 <span class="comment">%%%%%   normFCI_acc        norm of the NEB force acting on the climbing image for each iteration (0 if CI is off)</span>
+0030 
+0031 <a name="_sub0" href="#_subfunctions" class="code">function [R,E_R,G_R,i_CI,E_R_acc,normF_R_acc,normFCI_acc] = sNEB(pot_general,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon,num_iter)</a>
+0032 
+0033 
+0034     <span class="comment">%%%</span>
+0035     <span class="comment">%%% THIS INFORMATION IS ASSUMED TO BE KNOWN BEFORE BEGINNING</span>
+0036     <span class="comment">%%%</span>
+0037     
+0038     N_im = size(R_init,1); <span class="comment">% number of images on the path</span>
+0039     D = size(R_init,2); <span class="comment">% dimension of the space</span>
+0040     min1 = R_init(1,:); <span class="comment">% minimum point 1</span>
+0041     [E_min1,G_min1] = pot_general(min1); <span class="comment">% energy and gradient at minimum point 1</span>
+0042     min2 = R_init(<span class="keyword">end</span>,:); <span class="comment">% minimum point 2</span>
+0043     [E_min2,G_min2] = pot_general(min2); <span class="comment">% energy and gradient at minimum point 2</span>
+0044     <span class="comment">% Elevel = min([E_min1,E_min2]); % zero level of energy is set to the lower minimum</span>
+0045     Elevel = E_min1; <span class="comment">% zero level of energy is set to minimum point 1</span>
+0046     E_min1 = E_min1 - Elevel;
+0047     E_min2 = E_min2 - Elevel;
+0048     
+0049     
+0050     <span class="comment">%%%</span>
+0051     <span class="comment">%%% THE ALGORITHM BEGINS HERE</span>
+0052     <span class="comment">%%%</span>
+0053     
+0054     R = R_init; <span class="comment">% coordinates of the images</span>
+0055     E_R = [E_min1;zeros(N_im-2,1);E_min2]; <span class="comment">% energy at the images</span>
+0056     G_R = [G_min1;zeros(N_im-2,D);G_min2]; <span class="comment">% gradient at the images</span>
+0057     
+0058     <span class="comment">% in case of 2D space, plot the energy surface</span>
+0059     <span class="keyword">if</span> D == 2
+0060         scale1 = abs(min2(1)-min1(1))/4;
+0061         scale2 = abs(min2(2)-min1(2))/4;
+0062         [X1,X2] = meshgrid(min(min1(1),min2(1))-2*scale1:scale1/20:max(min1(1),min2(1))+scale1,min(min1(2),min2(2))-scale2:scale2/20:max(min1(2),min2(2))+scale2);
+0063         E_true = zeros(size(X1,1),size(X1,2));
+0064         <span class="keyword">for</span> j = 1:size(X1,2)
+0065             E_true(:,j) = pot_general([X1(:,j),X2(:,j)])-Elevel;
+0066         <span class="keyword">end</span>
+0067         figure(1)
+0068         pcolor(X1,X2,E_true),shading flat;
+0069         colorbar;
+0070         axis equal tight;
+0071         hold on;
+0072     <span class="keyword">end</span>
+0073          
+0074     R_CIon = [];
+0075     E_R_acc = []; <span class="comment">% matrix gathering energies of the images for each iteration</span>
+0076     normF_R_acc = []; <span class="comment">% matrix gathering norm of the NEB force acting on each intermediate image for each iteration</span>
+0077     normFCI_acc = []; <span class="comment">% vector gathering norm of the NEB force acting on the climbing image for each iteration (0 if CI is off)</span>
+0078     
+0079     iters = 0;
+0080     CI_on = 0; <span class="comment">% set climbing image mode off in the beginning</span>
+0081     V_old = zeros(N_im-2,D); <span class="comment">% velocities of the intermediate images (given as an output of the previous step)</span>
+0082     F_R_old = 0; <span class="comment">% NEB forces on the intermediate images on the previous path</span>
+0083     zeroV = 1; <span class="comment">% indicator if zero velocity used (for the first iteration)</span>
+0084     
+0085     <span class="keyword">for</span> iter = 0:num_iter
+0086         
+0087         <span class="comment">% calculate energy and gradient on the new path</span>
+0088         [E_R(2:N_im-1,:),G_R(2:N_im-1,:)] = pot_general(R(2:N_im-1,:)); <span class="comment">% evaluate the energy and gradient at the intermediate images</span>
+0089         E_R(2:N_im-1,:) = E_R(2:N_im-1,:)-Elevel;
+0090         [F_R,normFCI,i_CI] = <a href="force_sNEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_sNEB(R,E_R,G_R,k_par,k_perp,CI_on)">force_sNEB</a>(R,E_R,G_R,k_par,k_perp,CI_on);
+0091         normF_R = sqrt(sum(F_R.^2,2));
+0092         
+0093         <span class="comment">% turn climbing image mode on and correct the NEB force accordingly if sufficiently relaxed</span>
+0094         <span class="keyword">if</span> CI_on &lt;= 0 &amp;&amp; max(normF_R) &lt; T_CIon
+0095             CI_on = 1;
+0096             R_CIon = R;
+0097             E_R_CIon = E_R;
+0098             [F_R,normFCI,i_CI] = <a href="force_sNEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_sNEB(R,E_R,G_R,k_par,k_perp,CI_on)">force_sNEB</a>(R,E_R,G_R,k_par,k_perp,CI_on);
+0099             normF_R = sqrt(sum(F_R.^2,2));
+0100             zeroV = 1;
+0101             fprintf(<span class="string">'Climbing image turned on after %g iterations\n'</span>, iters);
+0102         <span class="keyword">end</span>
+0103         
+0104         E_R_acc = [E_R_acc,E_R];
+0105         normF_R_acc = [normF_R_acc,normF_R];
+0106         normFCI_acc = [normFCI_acc,normFCI];
+0107         
+0108         <span class="comment">% stop relaxation if converged</span>
+0109         <span class="keyword">if</span> ( T_CIon &lt;= 0 || CI_on &gt; 0 ) &amp;&amp; max(normF_R) &lt; T_MEP &amp;&amp; normFCI &lt; T_CI
+0110             fprintf(<span class="string">'Stopped relaxation: converged after %g iterations (%g image evaluations).\n'</span>, iters, (N_im-2)*(iters+1));
+0111             <span class="keyword">break</span>;
+0112         <span class="keyword">end</span>
+0113         
+0114         <span class="comment">% stop relaxation if maximum number of iterations reached</span>
+0115         <span class="keyword">if</span> iters == num_iter
+0116             fprintf(<span class="string">'Stopped relaxation: maximum number of iterations (%g) reached.\n'</span>, iters)
+0117             <span class="keyword">break</span>;
+0118         <span class="keyword">end</span>
+0119         
+0120         <span class="comment">% in case of 2D space, plot the path</span>
+0121         <span class="keyword">if</span> D == 2
+0122             figure(1)
+0123             plot(R(:,1),R(:,2),<span class="string">'yo'</span>,<span class="string">'markerFaceColor'</span>,<span class="string">'y'</span>)  
+0124         <span class="keyword">end</span>
+0125         
+0126         <span class="comment">% move the path one step along the NEB force according to the chosen method</span>
+0127         [R_new,V_old] = method_step(R,F_R,param_step,F_R_old,V_old,zeroV);
+0128         zeroV = 0;
+0129                     
+0130         <span class="comment">% here one can set some condition when the step is rejected (and relaxation stopped)</span>
+0131         <span class="comment">% if 'condition'</span>
+0132         <span class="comment">%     disp('Stopped relaxation: because of condition')</span>
+0133         <span class="comment">%     break;</span>
+0134         <span class="comment">% end</span>
+0135         
+0136         <span class="comment">% (otherwise) accept the step and continue relaxation</span>
+0137         iters = iters + 1;
+0138         R = R_new;
+0139         F_R_old = F_R;
+0140 
+0141     <span class="keyword">end</span>
+0142  
+0143     <span class="comment">% in case of 2D space, plot the relaxed path</span>
+0144     <span class="comment">% (and the path when the climbing image option was set on)</span>
+0145     <span class="keyword">if</span> D == 2
+0146         figure(1)
+0147         <span class="keyword">if</span> CI_on &gt; 0
+0148             plot(R_CIon(:,1),R_CIon(:,2),<span class="string">'ro'</span>,<span class="string">'markerFaceColor'</span>,<span class="string">'r'</span>)
+0149             plot(R(:,1),R(:,2),<span class="string">'ko'</span>,<span class="string">'markerFaceColor'</span>,<span class="string">'k'</span>)
+0150         <span class="keyword">else</span>
+0151             plot(R(:,1),R(:,2),<span class="string">'ro'</span>,<span class="string">'markerFaceColor'</span>,<span class="string">'r'</span>)
+0152         <span class="keyword">end</span>
+0153     <span class="keyword">end</span>
+0154     
+0155     <span class="comment">% visualize the true energy along the spline interpolation of the final</span>
+0156     <span class="comment">% path (and the path when the climbing image mode was set on)</span>
+0157     figure(10)
+0158     hold on
+0159     N_im = size(R,1);
+0160     R_spline_final = spline((0:N_im-1)/(N_im-1),R',(0:0.1:N_im-1)/(N_im-1))';
+0161     [E_spline_final,G_spline_final] = pot_general(R_spline_final);
+0162     E_spline_final = E_spline_final - Elevel;
+0163     <span class="keyword">if</span> CI_on &gt; 0
+0164         R_spline_CIon = spline((0:N_im-1)/(N_im-1),R_CIon',(0:0.1:N_im-1)/(N_im-1))';
+0165         [E_spline_CIon,G_spline_CIon] = pot_general(R_spline_CIon);
+0166         E_spline_CIon = E_spline_CIon - Elevel;
+0167         plot(1:0.1:N_im,E_spline_CIon,<span class="string">'r'</span>,<span class="string">'LineWidth'</span>,2);
+0168         plot(1:N_im,E_R_CIon,<span class="string">'o'</span>,<span class="string">'MarkerEdgeColor'</span>,<span class="string">'r'</span>,<span class="string">'MarkerFaceColor'</span>,<span class="string">'r'</span>);
+0169         plot(1:0.1:N_im,E_spline_final,<span class="string">'k'</span>,<span class="string">'LineWidth'</span>,2);
+0170         plot(1:N_im,E_R,<span class="string">'o'</span>,<span class="string">'MarkerEdgeColor'</span>,<span class="string">'k'</span>,<span class="string">'MarkerFaceColor'</span>,<span class="string">'k'</span>);
+0171     <span class="keyword">else</span>
+0172         plot(1:0.1:N_im,E_spline_final,<span class="string">'r'</span>,<span class="string">'LineWidth'</span>,2);
+0173         plot(1:N_im,E_R,<span class="string">'o'</span>,<span class="string">'MarkerEdgeColor'</span>,<span class="string">'r'</span>,<span class="string">'MarkerFaceColor'</span>,<span class="string">'r'</span>);
+0174     <span class="keyword">end</span>
+0175     hold off
+0176     
+0177 <span class="keyword">end</span>
+0178</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

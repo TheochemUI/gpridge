@@ -1,0 +1,125 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_monotonic</title>
+  <meta name="keywords" content="demo_monotonic">
+  <meta name="description" content="DEMO_MONOTONIC  Demonstration of monotonic GP regression">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_monotonic.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_monotonic
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_MONOTONIC  Demonstration of monotonic GP regression</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_MONOTONIC  Demonstration of monotonic GP regression
+
+  Description
+    This demonstration consists of comparison between monotonic GP and
+    standard GP regression. The monotonocity of the latent functions is
+    forced by the GP prior where we can compute analytically the
+    covariance between derivative of the latent function and the latent
+    functions and the cross-covariance terms.
+
+  Reference
+     
+    Riihimäki and Vehtari (2010). Gaussian processes with
+    monotonicity information.  Journal of Machine Learning Research:
+    Workshop and Conference Proceedings, 9:645-652.
+
+  See also DEMO_*, <a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">GP_MONOTONIC</a>
+
+ Copyright (c) 2014 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>	GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_MONOTONIC  Demonstration of monotonic GP regression</span>
+0002 <span class="comment">%</span>
+0003 <span class="comment">%  Description</span>
+0004 <span class="comment">%    This demonstration consists of comparison between monotonic GP and</span>
+0005 <span class="comment">%    standard GP regression. The monotonocity of the latent functions is</span>
+0006 <span class="comment">%    forced by the GP prior where we can compute analytically the</span>
+0007 <span class="comment">%    covariance between derivative of the latent function and the latent</span>
+0008 <span class="comment">%    functions and the cross-covariance terms.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%  Reference</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    Riihimäki and Vehtari (2010). Gaussian processes with</span>
+0013 <span class="comment">%    monotonicity information.  Journal of Machine Learning Research:</span>
+0014 <span class="comment">%    Workshop and Conference Proceedings, 9:645-652.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%  See also DEMO_*, GP_MONOTONIC</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0019 
+0020 <span class="comment">% This software is distributed under the GNU General Public</span>
+0021 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0022 <span class="comment">% License.txt, included with the software, for details.</span>
+0023 
+0024 <span class="comment">% Toy data</span>
+0025 setrandstream(0);
+0026 x=rand(300,2);
+0027 [xt1,xt2]=meshgrid(linspace(0,1,25), linspace(0,1,25));
+0028 xt=[xt1(:) xt2(:)];
+0029 y=x(:,1)+x(:,2) - 1.5.*x(:,1).^2 - 1.5.*x(:,2).^2;
+0030 y=y+0.1.*randn(300,1);
+0031 
+0032 gpcf=<a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>();
+0033 lik=<a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>();
+0034 
+0035 gp=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'cf'</span>, gpcf, <span class="string">'lik'</span>, lik, <span class="string">'jitterSigma2'</span>, 1e-9);
+0036 
+0037 gp2=gp;
+0038 
+0039 <span class="comment">% Create monotonic GP with 25 virtual observations and monotonically</span>
+0040 <span class="comment">% decreasing latent function for both input dimensions and optimize the</span>
+0041 <span class="comment">% parameters</span>
+0042 opt=optimset(<span class="string">'TolX'</span>,1e-4,<span class="string">'TolFun'</span>,1e-4,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0043 gp=<a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>(gp,x,y,<span class="string">'nv'</span>, 35, <span class="string">'nvd'</span>, [-1 -2], <span class="string">'optimize'</span>, <span class="string">'on'</span>, <span class="keyword">...</span>
+0044   <span class="string">'opt'</span>, opt, <span class="string">'optimf'</span>, @fminlbfgs);
+0045 <span class="comment">% Optimize the normal GP for comparison</span>
+0046 gp2=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp2,x,y,<span class="string">'opt'</span>,opt, <span class="string">'optimf'</span>, @fminlbfgs);
+0047 
+0048 <span class="comment">% Do predictions</span>
+0049 Ef=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,x,y,xt);
+0050 Ef2=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp2,x,y,xt);
+0051 
+0052 figure(1); 
+0053 mesh(xt1,xt2,reshape(Ef(1:25^2),25,25));
+0054 hold all;
+0055 plot3(x(:,1),x(:,2), y, <span class="string">'*r'</span>)
+0056 title(<span class="string">'Predicted latent function with assumed monotonicity for both input dimensions.'</span>);
+0057 figure(2);
+0058 mesh(xt1,xt2,reshape(Ef2,25,25))
+0059 hold all;
+0060 plot3(x(:,1),x(:,2), y, <span class="string">'*r'</span>)
+0061 title(<span class="string">'Predicted latent function with no monotonicity.'</span>);</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

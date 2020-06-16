@@ -1,0 +1,124 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of resampres</title>
+  <meta name="keywords" content="resampres">
+  <meta name="description" content="RESAMPRES Residual resampling">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">mc</a> &gt; resampres.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>resampres
+&nbsp;&nbsp;<img src="../../../mex.png" alt="Linux AMD Opteron" border="0" title="Linux AMD Opteron"></h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>RESAMPRES Residual resampling</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function s = resampres(p,m,n); </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">RESAMPRES Residual resampling
+
+   Description:
+   S = RESAMPRES(P) returns a new set of indices according to 
+   the probabilities P. P is array of probabilities, which are
+   not necessarily normalized, though they must be non-negative,
+   and not all zero. The size of S is the size of P.
+
+   S = RESAMPRES(P,M,N) return M by N matrix.
+
+   S = RESAMPRES(P,M) returns M by M matrix.
+
+   Note that stratified and deterministic resampling have smaller
+   variance.
+
+   Residual resampling retains k_j=floor(n*p_j) copies of index j,
+   where n is length of P and p is normalized probabilities.
+   Additionally n_r=n-k_1-...-k_n indices are sampled with
+   probabilities proportional to n*p_j-k_j. See, e.g., Liu, J. S.,
+   Monte Carlo Strategies in Scientific Computing, Springer, 2001,
+   p. 72.
+
+   See also <a href="resampsim.html" class="code" title="function s = resampsim(p,m,n)">RESAMPSIM</a>, <a href="resampstr.html" class="code" title="function s = resampstr(p,m,n)">RESAMPSTR</a>, <a href="resampdet.html" class="code" title="function s = resampdet(p,m,n);">RESAMPDET</a>
+
+ Copyright (c) 2003-2004 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="mc_install.html" class="code" title="function mc_install">mc_install</a>	</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function s = resampres(p,m,n);</a>
+0002 <span class="comment">%RESAMPRES Residual resampling</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   Description:</span>
+0005 <span class="comment">%   S = RESAMPRES(P) returns a new set of indices according to</span>
+0006 <span class="comment">%   the probabilities P. P is array of probabilities, which are</span>
+0007 <span class="comment">%   not necessarily normalized, though they must be non-negative,</span>
+0008 <span class="comment">%   and not all zero. The size of S is the size of P.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%   S = RESAMPRES(P,M,N) return M by N matrix.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%   S = RESAMPRES(P,M) returns M by M matrix.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%   Note that stratified and deterministic resampling have smaller</span>
+0015 <span class="comment">%   variance.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%   Residual resampling retains k_j=floor(n*p_j) copies of index j,</span>
+0018 <span class="comment">%   where n is length of P and p is normalized probabilities.</span>
+0019 <span class="comment">%   Additionally n_r=n-k_1-...-k_n indices are sampled with</span>
+0020 <span class="comment">%   probabilities proportional to n*p_j-k_j. See, e.g., Liu, J. S.,</span>
+0021 <span class="comment">%   Monte Carlo Strategies in Scientific Computing, Springer, 2001,</span>
+0022 <span class="comment">%   p. 72.</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%   See also RESAMPSIM, RESAMPSTR, RESAMPDET</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">% Copyright (c) 2003-2004 Aki Vehtari</span>
+0027 
+0028 <span class="comment">% This software is distributed under the GNU General Public</span>
+0029 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0030 <span class="comment">% License.txt, included with the software, for details.</span>
+0031 
+0032 <span class="keyword">if</span> nargin&lt;2
+0033     [m,n] = size(p);
+0034 <span class="keyword">elseif</span> nargin==2
+0035     n = m;
+0036 <span class="keyword">end</span>
+0037 nin=m.*n;
+0038 p=p(:);
+0039 pn=p./sum(p).*nin;
+0040 fpn=floor(pn);
+0041 s=zeros(m,n);
+0042 k=0;
+0043 <span class="keyword">for</span> i=1:numel(pn)
+0044   <span class="keyword">if</span> pn(i)&gt;=1
+0045     a=fpn(i);
+0046     pn(i)=pn(i)-a;
+0047     s(k+[1:a])=i;
+0048     k=k+a;
+0049   <span class="keyword">end</span>
+0050 <span class="keyword">end</span>
+0051 pc=cumsum(pn./(nin-k));
+0052 pc(end)=1;
+0053 s((k+1):nin)=binsgeq(pc,rand(1,nin-k));</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

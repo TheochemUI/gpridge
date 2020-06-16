@@ -1,0 +1,105 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of acorrtime</title>
+  <meta name="keywords" content="acorrtime">
+  <meta name="description" content="ACORRTIME Estimate autocorrelation evolution of time series">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; acorrtime.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>acorrtime
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>ACORRTIME Estimate autocorrelation evolution of time series</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function t = acorrtime(x,maxlag) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> ACORRTIME Estimate autocorrelation evolution of time series
+
+   T = ACORRTIME(X,MAXLAG) returns estimate for autocorrelation 
+   time defined as        MAXLAG
+             t = 1 + 2 sum    r(l),
+                          l=1
+   where r(l) is the sample autocorrelation at the lag l.
+   Sum is cutted of at a finite value L beyond which the
+   autocorrelation estimate is close to zero, since adding
+   autocorrelations for higher lags will only add in excess noise.
+   Autocorrelation sequence is estimated using r=ACORR(X,MAXLAG).
+
+   If MAXLAG is not given, maximum autocorrelation time over all possible
+   MAXLAG values is returned. This serves as a pessimistic estimate.
+
+   See also
+     <a href="acorr.html" class="code" title="function c = acorr(x,maxlag)">ACORR</a></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="acorr.html" class="code" title="function c = acorr(x,maxlag)">acorr</a>	ACORR Estimate autocorrelation function of time series</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function t = acorrtime(x,maxlag)</a>
+0002 <span class="comment">% ACORRTIME Estimate autocorrelation evolution of time series</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   T = ACORRTIME(X,MAXLAG) returns estimate for autocorrelation</span>
+0005 <span class="comment">%   time defined as        MAXLAG</span>
+0006 <span class="comment">%             t = 1 + 2 sum    r(l),</span>
+0007 <span class="comment">%                          l=1</span>
+0008 <span class="comment">%   where r(l) is the sample autocorrelation at the lag l.</span>
+0009 <span class="comment">%   Sum is cutted of at a finite value L beyond which the</span>
+0010 <span class="comment">%   autocorrelation estimate is close to zero, since adding</span>
+0011 <span class="comment">%   autocorrelations for higher lags will only add in excess noise.</span>
+0012 <span class="comment">%   Autocorrelation sequence is estimated using r=ACORR(X,MAXLAG).</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%   If MAXLAG is not given, maximum autocorrelation time over all possible</span>
+0015 <span class="comment">%   MAXLAG values is returned. This serves as a pessimistic estimate.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%   See also</span>
+0018 <span class="comment">%     ACORR</span>
+0019 
+0020 <span class="comment">%   References:</span>
+0021 <span class="comment">%      [1] R. Neal, &quot;Probabilistic Inference Using Markov Chain</span>
+0022 <span class="comment">%          Monte Carlo Methods&quot;, Technical Report CRG-TR-93-1,</span>
+0023 <span class="comment">%          Dept. of Computer Science, University of Toronto, 1993. p.105.</span>
+0024 <span class="comment">%      [2] R. E. Kass et al., &quot;Markov chain Monte Carlo in practice:</span>
+0025 <span class="comment">%          A roundtable discussion&quot;, American Statistician,</span>
+0026 <span class="comment">%          52:93-100, 1998. p. 99.</span>
+0027 <span class="comment">%      [3] L. Zhu and B. P. Carlin, &quot;Comparing hierarchical models</span>
+0028 <span class="comment">%          for spatio-temporally misaligned data using DIC</span>
+0029 <span class="comment">%          criterion. Technical report, Division of Biostatistics,</span>
+0030 <span class="comment">%          University of Minnesota, 1999. p. 9.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">% Copyright (C) 2000-2001 Aki Vehtari</span>
+0033 
+0034 <span class="comment">% This software is distributed under the GNU General Public</span>
+0035 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0036 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0037 
+0038 <span class="keyword">if</span> nargin &gt; 1
+0039   t=1+2*sum(<a href="acorr.html" class="code" title="function c = acorr(x,maxlag)">acorr</a>(x,maxlag));
+0040 <span class="keyword">else</span>
+0041   t=1+2*max(cumsum(<a href="acorr.html" class="code" title="function c = acorr(x,maxlag)">acorr</a>(x)));
+0042 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,228 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of prior_sqinvgamma</title>
+  <meta name="keywords" content="prior_sqinvgamma">
+  <meta name="description" content="PRIOR_SQINVGAMMA  Inverse-Gamma prior structure for square inverse of the parameter">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; prior_sqinvgamma.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>prior_sqinvgamma
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>PRIOR_SQINVGAMMA  Inverse-Gamma prior structure for square inverse of the parameter</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p = prior_sqinvgamma(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">PRIOR_SQINVGAMMA  Inverse-Gamma prior structure for square inverse of the parameter
+
+  Description
+    P = PRIOR_SQINVGAMMA('PARAM1', VALUE1, 'PARAM2', VALUE2, ...) 
+    creates inverse-Gamma prior structure for square inverse of the
+    parameter in which the named parameters have the specified
+    values. Any unspecified parameters are set to default values.
+
+    P = PRIOR_SQINVGAMMA(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)
+    modify a prior structure with the named parameters altered
+    with the specified values.
+  
+    The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,
+    and Rubin (2013). Bayesian Data Analysis, third edition.
+
+    Parameters for inverse-Gamma prior [default]
+      sh       - shape [4]
+      s        - scale [1]
+      sh_prior - prior for sh [prior_fixed]
+      s_prior  - prior for s [prior_fixed]
+
+  See also
+    PRIOR_*
+
+ Copyright (c) 2000-2001,2010,2012 Aki Vehtari
+ Copyright (c) 2010 Jaakko Riihimäki</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = prior_sqinvgamma_pak(p)</a></li><li><a href="#_sub2" class="code">function [p, w] = prior_sqinvgamma_unpak(p, w)</a></li><li><a href="#_sub3" class="code">function lp = prior_sqinvgamma_lp(x, p)</a></li><li><a href="#_sub4" class="code">function lpg = prior_sqinvgamma_lpg(x, p)</a></li><li><a href="#_sub5" class="code">function rec = prior_sqinvgamma_recappend(rec, ri, p)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p = prior_sqinvgamma(varargin)</a>
+0002 <span class="comment">%PRIOR_SQINVGAMMA  Inverse-Gamma prior structure for square inverse of the parameter</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    P = PRIOR_SQINVGAMMA('PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0006 <span class="comment">%    creates inverse-Gamma prior structure for square inverse of the</span>
+0007 <span class="comment">%    parameter in which the named parameters have the specified</span>
+0008 <span class="comment">%    values. Any unspecified parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    P = PRIOR_SQINVGAMMA(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0011 <span class="comment">%    modify a prior structure with the named parameters altered</span>
+0012 <span class="comment">%    with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,</span>
+0015 <span class="comment">%    and Rubin (2013). Bayesian Data Analysis, third edition.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    Parameters for inverse-Gamma prior [default]</span>
+0018 <span class="comment">%      sh       - shape [4]</span>
+0019 <span class="comment">%      s        - scale [1]</span>
+0020 <span class="comment">%      sh_prior - prior for sh [prior_fixed]</span>
+0021 <span class="comment">%      s_prior  - prior for s [prior_fixed]</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%  See also</span>
+0024 <span class="comment">%    PRIOR_*</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">% Copyright (c) 2000-2001,2010,2012 Aki Vehtari</span>
+0027 <span class="comment">% Copyright (c) 2010 Jaakko Riihimäki</span>
+0028 
+0029 <span class="comment">% This software is distributed under the GNU General Public</span>
+0030 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0031 <span class="comment">% License.txt, included with the software, for details.</span>
+0032 
+0033   ip=inputParser;
+0034   ip.FunctionName = <span class="string">'PRIOR_SQINVGAMMA'</span>;
+0035   ip.addOptional(<span class="string">'p'</span>, [], @isstruct);
+0036   ip.addParamValue(<span class="string">'sh'</span>,4, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0037   ip.addParamValue(<span class="string">'sh_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0038   ip.addParamValue(<span class="string">'is'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0039   ip.addParamValue(<span class="string">'is_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0040   ip.parse(varargin{:});
+0041   p=ip.Results.p;
+0042   
+0043   <span class="keyword">if</span> isempty(p)
+0044     init=true;
+0045     p.type = <span class="string">'SqInv-Gamma'</span>;
+0046   <span class="keyword">else</span>
+0047     <span class="keyword">if</span> ~isfield(p,<span class="string">'type'</span>) &amp;&amp; ~isequal(p.type,<span class="string">'SqInv-Gamma'</span>)
+0048       error(<span class="string">'First argument does not seem to be a valid prior structure'</span>)
+0049     <span class="keyword">end</span>
+0050     init=false;
+0051   <span class="keyword">end</span>
+0052 
+0053   <span class="comment">% Initialize parameters</span>
+0054   <span class="keyword">if</span> init || ~ismember(<span class="string">'sh'</span>,ip.UsingDefaults)
+0055     p.sh = ip.Results.sh;
+0056   <span class="keyword">end</span>
+0057   <span class="keyword">if</span> init || ~ismember(<span class="string">'is'</span>,ip.UsingDefaults)
+0058     p.is = ip.Results.is;
+0059   <span class="keyword">end</span>
+0060   <span class="comment">% Initialize prior structure</span>
+0061   <span class="keyword">if</span> init
+0062     p.p=[];
+0063   <span class="keyword">end</span>
+0064   <span class="keyword">if</span> init || ~ismember(<span class="string">'sh_prior'</span>,ip.UsingDefaults)
+0065     p.p.sh=ip.Results.sh_prior;
+0066   <span class="keyword">end</span>
+0067   <span class="keyword">if</span> init || ~ismember(<span class="string">'is_prior'</span>,ip.UsingDefaults)
+0068     p.p.is=ip.Results.is_prior;
+0069   <span class="keyword">end</span>
+0070 
+0071   <span class="keyword">if</span> init
+0072     <span class="comment">% set functions</span>
+0073     p.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = prior_sqinvgamma_pak(p)">prior_sqinvgamma_pak</a>;
+0074     p.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [p, w] = prior_sqinvgamma_unpak(p, w)">prior_sqinvgamma_unpak</a>;
+0075     p.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = prior_sqinvgamma_lp(x, p)">prior_sqinvgamma_lp</a>;
+0076     p.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = prior_sqinvgamma_lpg(x, p)">prior_sqinvgamma_lpg</a>;
+0077     p.fh.recappend = @<a href="#_sub5" class="code" title="subfunction rec = prior_sqinvgamma_recappend(rec, ri, p)">prior_sqinvgamma_recappend</a>;
+0078   <span class="keyword">end</span>
+0079 
+0080 <span class="keyword">end</span>
+0081 
+0082 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = prior_sqinvgamma_pak(p)</a>
+0083   
+0084   w=[];
+0085   s={};
+0086   h=[];
+0087   <span class="keyword">if</span> ~isempty(p.p.sh)
+0088     w = log(p.sh);
+0089     s=[s; <span class="string">'log(SqInv-Gamma.sh)'</span>];
+0090     h = 1;
+0091   <span class="keyword">end</span>
+0092   <span class="keyword">if</span> ~isempty(p.p.is)
+0093     w = [w log(p.is)];
+0094     s=[s; <span class="string">'log(SqInv-Gamma.is)'</span>];
+0095     h = [h 1];
+0096   <span class="keyword">end</span>
+0097 <span class="keyword">end</span>
+0098 
+0099 <a name="_sub2" href="#_subfunctions" class="code">function [p, w] = prior_sqinvgamma_unpak(p, w)</a>
+0100 
+0101   <span class="keyword">if</span> ~isempty(p.p.sh)
+0102     i1=1;
+0103     p.sh = exp(w(i1));
+0104     w = w(i1+1:end);
+0105   <span class="keyword">end</span>
+0106   <span class="keyword">if</span> ~isempty(p.p.is)
+0107     i1=1;
+0108     p.is = exp(w(i1));
+0109     w = w(i1+1:end);
+0110   <span class="keyword">end</span>
+0111 <span class="keyword">end</span>
+0112 
+0113 <a name="_sub3" href="#_subfunctions" class="code">function lp = prior_sqinvgamma_lp(x, p)</a>
+0114   
+0115   lJ = -log(x)*3 + log(2);  <span class="comment">% log(-2/x^3) log(|J|) of transformation</span>
+0116   xt = x.^-2;               <span class="comment">% transformation</span>
+0117   lp = sum(-p.is.*xt + (p.sh-1).*log(xt) +p.sh.*log(p.is)  -gammaln(p.sh) +lJ);
+0118   
+0119   <span class="keyword">if</span> ~isempty(p.p.sh)
+0120     lp = lp + p.p.sh.fh.lp(p.sh, p.p.sh) + log(p.sh);
+0121   <span class="keyword">end</span>
+0122   <span class="keyword">if</span> ~isempty(p.p.is)
+0123     lp = lp + p.p.is.fh.lp(p.is, p.p.is) + log(p.is);
+0124   <span class="keyword">end</span>
+0125 <span class="keyword">end</span>
+0126 
+0127 <a name="_sub4" href="#_subfunctions" class="code">function lpg = prior_sqinvgamma_lpg(x, p)</a>
+0128   
+0129   lJg = -3./x;              <span class="comment">% gradient of log(|J|) of transformation</span>
+0130   xt  = x.^-2;              <span class="comment">% transformation</span>
+0131   xtg = -2/x.^3;            <span class="comment">% derivative of transformation</span>
+0132   lpg = xtg.*((p.sh-1)./xt - p.is) + lJg;
+0133   
+0134   <span class="keyword">if</span> ~isempty(p.p.sh)
+0135     lpgsh = (sum(-digamma1(p.sh) + log(p.is) + log(x)) + p.p.sh.fh.lpg(p.sh, p.p.sh)).*p.sh + 1;
+0136     lpg = [lpg lpgsh];
+0137   <span class="keyword">end</span>
+0138   <span class="keyword">if</span> ~isempty(p.p.is)
+0139     lpgis = (sum(p.sh./p.is+x) + p.p.is.fh.lpg(p.is, p.p.is)).*p.is + 1;
+0140     lpg = [lpg lpgis];
+0141   <span class="keyword">end</span>
+0142   
+0143 <span class="keyword">end</span>
+0144 
+0145 <a name="_sub5" href="#_subfunctions" class="code">function rec = prior_sqinvgamma_recappend(rec, ri, p)</a>
+0146 <span class="comment">% The parameters are not sampled in any case.</span>
+0147   rec = rec;
+0148   <span class="keyword">if</span> ~isempty(p.p.sh)
+0149     rec.sh(ri,:) = p.sh;
+0150   <span class="keyword">end</span>
+0151   <span class="keyword">if</span> ~isempty(p.p.is)
+0152     rec.is(ri,:) = p.is;
+0153   <span class="keyword">end</span>
+0154 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

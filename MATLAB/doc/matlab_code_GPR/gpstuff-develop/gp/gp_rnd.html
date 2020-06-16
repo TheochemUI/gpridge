@@ -1,0 +1,712 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_rnd</title>
+  <meta name="keywords" content="gp_rnd">
+  <meta name="description" content="GP_RND  Random draws from the posterior Gaussian process">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_rnd.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_rnd
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_RND  Random draws from the posterior Gaussian process</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [sampft, sampyt] = gp_rnd(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_RND  Random draws from the posterior Gaussian process
+
+  Description
+    [SAMPFT, SAMPYT] = GP_RND(GP, X, Y, XT, OPTIONS) takes a
+    Gaussian process structure, record structure (from gp_mc) or
+    array (from gp_ia) GP together with a matrix XT of input
+    vectors, matrix X of training inputs and vector Y of training
+    targets, and returns a random sample SAMPFT and SAMPYT from
+    the posterior distribution p(ft|x,y,xt) and the predictive
+    distribution p(yt|x,y,xt) at locations XT.
+
+    OPTIONS is optional parameter-value pair
+      nsamp     - determines the number of samples (default = 1).
+      predcf    - index vector telling which covariance functions are 
+                  used for prediction. Default is all (1:gpcfn)
+      tstind    - a vector defining, which rows of X belong to which 
+                  training block in *IC type sparse models. Default is [].
+                  See also <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">GP_PRED</a>.
+      z         - optional observed quantity in triplet (x_i,y_i,z_i)
+                  Some likelihoods may use this. For example, in case of
+                  Poisson likelihood we have z_i=E_i, that is, expected
+                  value
+                  for ith case.
+      fcorr     - Method used for latent marginal posterior corrections.
+                  Default is 'off'. Possible methods are 'fact' for EP
+                  and either 'fact', 'cm2' or 'lr' for Laplace. If method is
+                  'on', 'fact' is used for EP and 'cm2' for Laplace.
+                  See <a href="gp_predcm.html" class="code" title="function [pc, fvecm2, p, c] = gp_predcm(gp,x,y,varargin)">GP_PREDCM</a> and Cseke &amp; Heskes (2011) for more information.
+      splitnormal - determines if the samples are drawn from
+                  split-Normal approximation (Geweke, 1989) in the
+                  case of non-Gaussian likelihood.
+                  Possible values are 'on' (default) and 'off'.
+      n_scale   - the maximum number of the most significant principal
+                  component directories to scale in the split-Normal
+                  approximation (default 50).
+
+    If likelihood is non-Gaussian and gp.latent_method is Laplace the
+    samples are drawn from split-Normal approximation (see option
+    splitnormal), and if gp.latent_method is EP the samples are drawn
+    from the normal approximation.
+
+  Reference
+    Cseke &amp; Heskes (2011). Approximate Marginals in Latent Gaussian
+    Models. Journal of Machine Learning Research 12 (2011), 417-454
+
+    Geweke, J. (1989).  Bayesian inference in econometric models using
+    Monte Carlo integration. Econometrica 57:1317-1339.
+
+  See also
+    <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">GP_PRED</a>, <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">GP_PAK</a>, <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">GP_UNPAK</a></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>	GP_JPRED  Joint predictions with Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_predcm.html" class="code" title="function [pc, fvecm2, p, c] = gp_predcm(gp,x,y,varargin)">gp_predcm</a>	GP_PREDCM  Corrections for latent marginal posterior</li><li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li><li><a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>	GPLA_E  Do Laplace approximation and return marginal log posterior estimate</li><li><a href="scaled_mh.html" class="code" title="function [f, energ, diagn] = scaled_mh(f, opt, gp, x, y, z)">scaled_mh</a>	SCALED_MH  A scaled Metropolis-Hastings sampling for latent values</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_binomial2.html" class="code" title="">demo_binomial2</a>	DEMO_BINOMIAL2  Demonstration of Gaussian process model with binomial</li><li><a href="demo_improvemarginals2.html" class="code" title="">demo_improvemarginals2</a>	DEMO_IMPROVEMARGINALS  Demonstration of joint marginal posterior improvements</li><li><a href="gp_avpredcomp.html" class="code" title="function [apcs,apcss]=gp_avpredcomp(gp, x, y, varargin)">gp_avpredcomp</a>	GP_AVPREDCOMP  Average predictive comparison for Gaussian process model</li><li><a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>	GP_DIC The DIC and the effective number of parameters in a GP model</li><li><a href="gp_predprctmu.html" class="code" title="function prctmus = gp_predprctmu(gp, x, y, varargin)">gp_predprctmu</a>	GP_PREPRCTMU  Percentiles of the distribution of the location parameter</li><li><a href="gp_predprcty.html" class="code" title="function prctys = gp_predprcty(gp, x, y, varargin)">gp_predprcty</a>	GP_PREDRCTY  Percentiles of the predictive distribution at test points</li><li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li><li><a href="gpep_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpep_jpred(gp, x, y, varargin)">gpep_jpred</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpla_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpla_jpred(gp, x, y, varargin)">gpla_jpred</a>	GPLA_PRED  Predictions with Gaussian Process Laplace approximation</li><li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li><li><a href="lik_gaussiansmt.html" class="code" title="function lik = lik_gaussiansmt(varargin)">lik_gaussiansmt</a>	LIK_GAUSSIANSMT  Create a Gaussian scale mixture likelihood structure</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_RND  Random draws from the posterior Gaussian process</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [SAMPFT, SAMPYT] = GP_RND(GP, X, Y, XT, OPTIONS) takes a</span>
+0006 <span class="comment">%    Gaussian process structure, record structure (from gp_mc) or</span>
+0007 <span class="comment">%    array (from gp_ia) GP together with a matrix XT of input</span>
+0008 <span class="comment">%    vectors, matrix X of training inputs and vector Y of training</span>
+0009 <span class="comment">%    targets, and returns a random sample SAMPFT and SAMPYT from</span>
+0010 <span class="comment">%    the posterior distribution p(ft|x,y,xt) and the predictive</span>
+0011 <span class="comment">%    distribution p(yt|x,y,xt) at locations XT.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0014 <span class="comment">%      nsamp     - determines the number of samples (default = 1).</span>
+0015 <span class="comment">%      predcf    - index vector telling which covariance functions are</span>
+0016 <span class="comment">%                  used for prediction. Default is all (1:gpcfn)</span>
+0017 <span class="comment">%      tstind    - a vector defining, which rows of X belong to which</span>
+0018 <span class="comment">%                  training block in *IC type sparse models. Default is [].</span>
+0019 <span class="comment">%                  See also GP_PRED.</span>
+0020 <span class="comment">%      z         - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0021 <span class="comment">%                  Some likelihoods may use this. For example, in case of</span>
+0022 <span class="comment">%                  Poisson likelihood we have z_i=E_i, that is, expected</span>
+0023 <span class="comment">%                  value</span>
+0024 <span class="comment">%                  for ith case.</span>
+0025 <span class="comment">%      fcorr     - Method used for latent marginal posterior corrections.</span>
+0026 <span class="comment">%                  Default is 'off'. Possible methods are 'fact' for EP</span>
+0027 <span class="comment">%                  and either 'fact', 'cm2' or 'lr' for Laplace. If method is</span>
+0028 <span class="comment">%                  'on', 'fact' is used for EP and 'cm2' for Laplace.</span>
+0029 <span class="comment">%                  See GP_PREDCM and Cseke &amp; Heskes (2011) for more information.</span>
+0030 <span class="comment">%      splitnormal - determines if the samples are drawn from</span>
+0031 <span class="comment">%                  split-Normal approximation (Geweke, 1989) in the</span>
+0032 <span class="comment">%                  case of non-Gaussian likelihood.</span>
+0033 <span class="comment">%                  Possible values are 'on' (default) and 'off'.</span>
+0034 <span class="comment">%      n_scale   - the maximum number of the most significant principal</span>
+0035 <span class="comment">%                  component directories to scale in the split-Normal</span>
+0036 <span class="comment">%                  approximation (default 50).</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%    If likelihood is non-Gaussian and gp.latent_method is Laplace the</span>
+0039 <span class="comment">%    samples are drawn from split-Normal approximation (see option</span>
+0040 <span class="comment">%    splitnormal), and if gp.latent_method is EP the samples are drawn</span>
+0041 <span class="comment">%    from the normal approximation.</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%  Reference</span>
+0044 <span class="comment">%    Cseke &amp; Heskes (2011). Approximate Marginals in Latent Gaussian</span>
+0045 <span class="comment">%    Models. Journal of Machine Learning Research 12 (2011), 417-454</span>
+0046 <span class="comment">%</span>
+0047 <span class="comment">%    Geweke, J. (1989).  Bayesian inference in econometric models using</span>
+0048 <span class="comment">%    Monte Carlo integration. Econometrica 57:1317-1339.</span>
+0049 <span class="comment">%</span>
+0050 <span class="comment">%  See also</span>
+0051 <span class="comment">%    GP_PRED, GP_PAK, GP_UNPAK</span>
+0052 
+0053 <span class="comment">%  Internal comments</span>
+0054 <span class="comment">%    - sampling with FIC, PIC and CS+FIC forms full nxn matrix and</span>
+0055 <span class="comment">%       works only when sampling for the training inputs</span>
+0056 <span class="comment">%    - The code is not optimized</span>
+0057 <span class="comment">%</span>
+0058 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0059 <span class="comment">% Copyright (c) 2008      Jouni Hartikainen</span>
+0060 <span class="comment">% Copyright (c) 2011      Aki Vehtari</span>
+0061 
+0062 <span class="comment">% This software is distributed under the GNU General Public</span>
+0063 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0064 <span class="comment">% License.txt, included with the software, for details.</span>
+0065 
+0066 ip=inputParser;
+0067 ip.FunctionName = <span class="string">'GP_RND'</span>;
+0068 ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0069 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0070 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0071 ip.addOptional(<span class="string">'xt'</span>, [], @(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))))
+0072 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0073 ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0074 ip.addParamValue(<span class="string">'predcf'</span>, [], @(x) isempty(x) || <span class="keyword">...</span>
+0075                  isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0))
+0076 ip.addParamValue(<span class="string">'tstind'</span>, [], @(x) isempty(x) || iscell(x) ||<span class="keyword">...</span>
+0077                  (isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0)))
+0078 ip.addParamValue(<span class="string">'nsamp'</span>, 1, @(x) isreal(x) &amp;&amp; isscalar(x))
+0079 ip.addParamValue(<span class="string">'fcorr'</span>, <span class="string">'off'</span>, @(x) ismember(x, {<span class="string">'fact'</span>,<span class="string">'cm2'</span>,<span class="string">'off'</span>,<span class="string">'on'</span>,<span class="string">'lr'</span>}))
+0080 ip.addParamValue(<span class="string">'splitnormal'</span>, <span class="string">'on'</span>, @(x) (islogical(x) &amp;&amp; isscalar(x))|| <span class="keyword">...</span>
+0081                  ismember(x,{<span class="string">'on'</span> <span class="string">'off'</span> <span class="string">'full'</span>}))
+0082 ip.addParamValue(<span class="string">'n_scale'</span>,50, @(x) isnumeric(x) &amp;&amp; x&gt;=0);
+0083 <span class="keyword">if</span> numel(varargin)==0 || isnumeric(varargin{1})
+0084   <span class="comment">% inputParser should handle this, but it doesn't</span>
+0085   ip.parse(gp, x, y, varargin{:});
+0086 <span class="keyword">else</span>
+0087   ip.parse(gp, x, y, [], varargin{:});
+0088 <span class="keyword">end</span>
+0089 xt=ip.Results.xt;
+0090 z=ip.Results.z;
+0091 zt=ip.Results.zt;
+0092 tn = size(x,1);
+0093 predcf=ip.Results.predcf;
+0094 tstind=ip.Results.tstind;
+0095 nsamp=ip.Results.nsamp;
+0096 fcorr=ip.Results.fcorr;
+0097 splitnormal = ip.Results.splitnormal;
+0098 n_scale = min(tn, floor(ip.Results.n_scale));
+0099 <span class="keyword">if</span> isempty(xt)
+0100   xt=x;
+0101   <span class="keyword">if</span> isempty(tstind)
+0102     <span class="keyword">if</span> iscell(gp)
+0103       gptype=gp{1}.type;
+0104     <span class="keyword">else</span>
+0105       gptype=gp.type;
+0106     <span class="keyword">end</span>
+0107     <span class="keyword">switch</span> gptype
+0108       <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0109         tstind = [];
+0110       <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0111         tstind = 1:size(x,1);
+0112       <span class="keyword">case</span> <span class="string">'PIC'</span>
+0113         <span class="keyword">if</span> iscell(gp)
+0114           tstind = gp{1}.tr_index;
+0115         <span class="keyword">else</span>
+0116           tstind = gp.tr_index;
+0117         <span class="keyword">end</span>
+0118     <span class="keyword">end</span>
+0119   <span class="keyword">end</span>
+0120 <span class="keyword">end</span>
+0121 
+0122 <span class="keyword">if</span> isfield(gp, <span class="string">'latent_method'</span>)
+0123   <span class="keyword">if</span> iscell(gp)
+0124       gplatmet=gp{1}.latent_method;
+0125   <span class="keyword">else</span>
+0126       gplatmet=gp.latent_method;
+0127   <span class="keyword">end</span>
+0128   <span class="keyword">if</span> ~strcmp(gplatmet, <span class="string">'Laplace'</span>) &amp;&amp; strcmp(splitnormal,<span class="string">'on'</span>)
+0129       <span class="comment">% splitnormal is applicable only with Laplace</span>
+0130       splitnormal=<span class="string">'off'</span>;
+0131   <span class="keyword">end</span>
+0132 <span class="keyword">end</span>
+0133 
+0134 
+0135 sampyt=[];
+0136 <span class="keyword">if</span> isstruct(gp) &amp;&amp; numel(gp.jitterSigma2)==1
+0137   <span class="comment">% Single GP</span>
+0138   <span class="keyword">if</span> isfield(gp, <span class="string">'monotonic'</span>) &amp;&amp; gp.monotonic
+0139       [gp,x,y,z,xt,zt] = gp.fh.setUpDataForMonotonic(gp,x,y,z,xt,zt);
+0140   <span class="keyword">end</span>
+0141   
+0142   <span class="keyword">if</span> (isfield(gp.lik.fh,<span class="string">'trcov'</span>) &amp;&amp; ~isfield(gp,<span class="string">'lik_mono'</span>)) <span class="keyword">...</span>
+0143       || isfield(gp, <span class="string">'latentValues'</span>)
+0144     <span class="comment">% ====================================================</span>
+0145     <span class="comment">%    Gaussian likelihood or MCMC with latent values</span>
+0146     <span class="comment">% ====================================================</span>
+0147     
+0148     <span class="keyword">if</span> nargout &gt; 1
+0149       [Eft, Covft, ~, Eyt, Covyt] <span class="keyword">...</span>
+0150         = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(gp,x,y,xt,<span class="string">'z'</span>,z,<span class="string">'predcf'</span>,predcf,<span class="string">'tstind'</span>,tstind);
+0151     <span class="keyword">else</span>
+0152       [Eft, Covft] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(gp,x,y,xt,<span class="string">'z'</span>,z, <span class="keyword">...</span>
+0153                               <span class="string">'predcf'</span>,predcf,<span class="string">'tstind'</span>,tstind);
+0154     <span class="keyword">end</span>
+0155     rr = randn(size(Eft,1),nsamp);
+0156     sampft = bsxfun(@plus, Eft, chol(Covft,<span class="string">'lower'</span>)*rr);
+0157     <span class="keyword">if</span> nargout &gt; 1
+0158       sampyt = bsxfun(@plus, Eyt, chol(Covyt,<span class="string">'lower'</span>)*rr);
+0159     <span class="keyword">end</span>
+0160     
+0161   <span class="keyword">else</span>
+0162     <span class="comment">% =============================</span>
+0163     <span class="comment">%    non-Gaussian likelihood</span>
+0164     <span class="comment">% =============================</span>
+0165     
+0166     <span class="keyword">if</span> nargout &gt; 1
+0167       warning(<span class="string">'Sampling of yt is not implemented for non-Gaussian likelihoods'</span>);
+0168     <span class="keyword">end</span>
+0169     <span class="keyword">if</span> strcmp(splitnormal,<span class="string">'on'</span>) &amp;&amp; isfield(gp,<span class="string">'meanf'</span>)
+0170         warning(<span class="string">'Split-Normal is not implemented for mean functions'</span>);
+0171         splitnormal=<span class="string">'off'</span>;
+0172     <span class="keyword">end</span>
+0173     <span class="keyword">if</span> strcmp(splitnormal,<span class="string">'on'</span>) &amp;&amp; isfield(gp.lik, <span class="string">'nondiagW'</span>)
+0174         warning(<span class="string">'Split-Normal is not implemented for likelihoods with nondiagonal Hessian'</span>)
+0175         splitnormal=<span class="string">'off'</span>;
+0176     <span class="keyword">end</span>
+0177     <span class="keyword">if</span> strcmp(splitnormal,<span class="string">'on'</span>) &amp;&amp; ~isequal(fcorr, <span class="string">'off'</span>)
+0178         warning(<span class="string">'Split-Normal is not used when latent marginal posterior corrections are used'</span>)
+0179         splitnormal=<span class="string">'off'</span>;
+0180     <span class="keyword">end</span>
+0181     
+0182     <span class="keyword">if</span> strcmp(splitnormal,<span class="string">'on'</span>)
+0183       <span class="comment">% ------------------</span>
+0184       <span class="comment">%    Splitnormal on</span>
+0185       <span class="comment">% ------------------</span>
+0186       
+0187       <span class="keyword">switch</span> gp.type
+0188         
+0189         <span class="comment">% ---------------------------</span>
+0190         <span class="keyword">case</span> <span class="string">'FULL'</span>
+0191           
+0192           [e,~,~, param] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+0193           <span class="keyword">if</span> isnan(e)
+0194             error(<span class="string">'Laplace-algorithm returned NaN'</span>);
+0195           <span class="keyword">end</span>
+0196           [Ef, L, W] = deal(param.f, param.L, param.La2);
+0197 
+0198           <span class="comment">% Evaluate the covariance</span>
+0199           K = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0200           K_ss = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,xt,predcf);
+0201           K_nf = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,x,predcf);
+0202           <span class="keyword">if</span> W &gt;= 0
+0203             <span class="comment">% Likelihood is log concave</span>
+0204             <span class="keyword">if</span> issparse(K) &amp;&amp; issparse(L)
+0205               <span class="keyword">if</span> issparse(W)
+0206                 sqrtWK = sqrt(W)*K;
+0207               <span class="keyword">else</span>
+0208                 sqrtWK = sparse(1:tn,1:tn,sqrt(W),tn,tn)*K;
+0209               <span class="keyword">end</span>
+0210               Covf = K - sqrtWK'*ldlsolve(L,sqrtWK);
+0211             <span class="keyword">else</span>
+0212               V = linsolve(L,bsxfun(@times,sqrt(W),K),struct(<span class="string">'LT'</span>,true));
+0213               Covf = K - V'*V;
+0214             <span class="keyword">end</span>
+0215           <span class="keyword">else</span>
+0216             <span class="comment">% Likelihood is not log concave</span>
+0217             V = bsxfun(@times,L,W');
+0218             Covf = K - K*(diag(W) - V'*V)*K;
+0219           <span class="keyword">end</span>
+0220           
+0221         <span class="comment">% ---------------------------</span>
+0222         <span class="keyword">case</span> <span class="string">'FIC'</span>
+0223           
+0224           <span class="keyword">if</span> ~isempty(tstind) &amp;&amp; length(tstind) ~= tn
+0225             error(<span class="string">'tstind (if provided) has to be of same length as x.'</span>)
+0226           <span class="keyword">end</span>
+0227 
+0228           <span class="comment">% Ensure the direction of tstind</span>
+0229           tstind = tstind(:);
+0230 
+0231           [e,~,~, param] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+0232           <span class="keyword">if</span> isnan(e)
+0233             error(<span class="string">'Laplace-algorithm returned NaN'</span>);
+0234           <span class="keyword">end</span>
+0235           Ef = param.f;
+0236 
+0237           u = gp.X_u;
+0238           K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,u,predcf);
+0239           K_uu = (K_uu+K_uu')./2;          <span class="comment">% ensure the symmetry</span>
+0240           Luu = chol(K_uu, <span class="string">'lower'</span>);
+0241 
+0242           B = Luu\<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,u,x,predcf);
+0243           B2 = Luu\<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,u,xt,predcf);
+0244           K = B'*B;
+0245           K_ss = B2'*B2;
+0246           K_nf = B2'*B;
+0247           clear K_uu Luu B B2
+0248 
+0249           <span class="comment">% If the prediction is made for training set, evaluate Lav</span>
+0250           <span class="comment">% also for prediction points.</span>
+0251           <span class="keyword">if</span> ~isempty(tstind)
+0252             kss = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);
+0253             <span class="comment">% Replace diagonals</span>
+0254             K(1:length(K)+1:numel(K)) = kss(tstind);
+0255             K_ss(1:length(K_ss)+1:numel(K_ss)) = kss;
+0256             <span class="comment">% Replace common samples in K_nf</span>
+0257             K_nf(tstind+(0:size(xt,1):(tn-1)*size(xt,1))') = kss(tstind);
+0258             clear kss
+0259           <span class="keyword">else</span>
+0260             <span class="comment">% Add lambda</span>
+0261             <span class="comment">% Replace diagonals</span>
+0262             K(1:length(K)+1:numel(K)) = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,x,predcf);
+0263             K_ss(1:length(K_ss)+1:numel(K_ss)) = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);
+0264           <span class="keyword">end</span>
+0265 
+0266           Wsqrt = -gp.lik.fh.llg2(gp.lik, y, Ef, <span class="string">'latent'</span>, z);
+0267           <span class="keyword">if</span> any(Wsqrt &lt; 0)
+0268             error(<span class="string">'FIC not implemented for non-log-concave likelihoods'</span>)
+0269           <span class="keyword">end</span>
+0270           Wsqrt = sqrt(Wsqrt);
+0271           L = chol(eye(size(K)) + bsxfun(@times,bsxfun(@times,Wsqrt,K),Wsqrt'), <span class="string">'lower'</span>);
+0272 
+0273           <span class="comment">% Evaluate the covariance for the posterior of f</span>
+0274           V = linsolve(L,bsxfun(@times,Wsqrt,K),struct(<span class="string">'LT'</span>,true));
+0275           Covf = K - V'*V;
+0276           
+0277         <span class="comment">% ---------------------------</span>
+0278         <span class="keyword">case</span> {<span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span>}
+0279               
+0280           u = gp.X_u;
+0281           K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,x,u,predcf);         <span class="comment">% f x u</span>
+0282           K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,u,predcf);         <span class="comment">% u x u, noiseles covariance K_uu</span>
+0283           K_uu = (K_uu+K_uu')./2;               <span class="comment">% ensure the symmetry of K_uu</span>
+0284 
+0285           ind = gp.tr_index;
+0286           Luu = chol(K_uu)';
+0287           B=Luu\(K_fu');
+0288           B2 = Luu\(<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,u,xt,predcf));
+0289           clear Luu
+0290 
+0291           [e,~,~, p] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+0292           <span class="keyword">if</span> isnan(e)
+0293             error(<span class="string">'Laplace-algorithm returned NaN'</span>);
+0294           <span class="keyword">end</span>
+0295           [Ef, La2] = deal(p.f, p.La2);
+0296 
+0297           <span class="comment">% Evaluate the variance</span>
+0298           sqrtW = -gp.lik.fh.llg2(gp.lik, y, Ef, <span class="string">'latent'</span>, z);
+0299           <span class="keyword">if</span> any(sqrtW &lt; 0)
+0300             error(<span class="string">'PIC not implemented for non-log-concave likelihoods'</span>)
+0301           <span class="keyword">end</span>
+0302           sqrtW = sqrt(sqrtW);
+0303           <span class="comment">% Components for (I + W^(1/2)*(Qff + La2)*W^(1/2))^(-1) = Lahat^(-1) - L2*L2'</span>
+0304           Lahat = cell(length(ind),1);
+0305           <span class="keyword">for</span> i=1:length(ind)
+0306             Lahat{i} = eye(length(ind{i})) + bsxfun(@times,bsxfun(@times,sqrtW(ind{i}),La2{i}),sqrtW(ind{i})');
+0307           <span class="keyword">end</span>
+0308           sKfu = bsxfun(@times, sqrtW, K_fu);
+0309           iLasKfu = zeros(size(K_fu));
+0310           <span class="keyword">for</span> i=1:length(ind)
+0311             iLasKfu(ind{i},:) = Lahat{i}\sKfu(ind{i},:);
+0312           <span class="keyword">end</span>
+0313           A2 = K_uu + sKfu'*iLasKfu; A2=(A2+A2')./2;
+0314           L2 = iLasKfu/chol(A2);
+0315 
+0316           <span class="comment">% NOTE!</span>
+0317           <span class="comment">% This is done with full matrices at the moment.</span>
+0318           <span class="comment">% Needs to be rewritten.</span>
+0319           K_ss = B2'*B2;
+0320           K_nf = B2'*B;
+0321           K = B'*B;
+0322           C = -L2*L2';
+0323           <span class="keyword">for</span> i=1:length(ind)
+0324             <span class="comment">% Originally</span>
+0325             <span class="comment">% &gt;&gt; La = gp_trcov(gp, xt(tstind{i},:), predcf) - B2(:,tstind{i})'*B2(:,tstind{i});</span>
+0326             <span class="comment">% &gt;&gt; K_ss(ind{i},ind{i}) =  K_ss(ind{i},ind{i}) + La;</span>
+0327             <span class="comment">% changed into (works if xt is not the same as x)</span>
+0328             <span class="comment">% &gt;&gt; La = gp_trcov(gp, xt(tstind{i},:), predcf) - B2(:,tstind{i})'*B2(:,tstind{i});</span>
+0329             <span class="comment">% &gt;&gt; K_ss(tstind{i},tstind{i}) =  K_ss(tstind{i},tstind{i}) + La;</span>
+0330             <span class="comment">% which is implemented in the line bellow</span>
+0331             K_ss(tstind{i},tstind{i}) =  <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xt(tstind{i},:), predcf);
+0332             K_nf(tstind{i},ind{i}) = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt(tstind{i},:), x(ind{i},:),predcf);
+0333             K(ind{i},ind{i}) = K(ind{i},ind{i}) + La2{i};
+0334             C(ind{i},ind{i}) =  C(ind{i},ind{i}) + inv(Lahat{i});
+0335           <span class="keyword">end</span>
+0336 
+0337           Covf = K - K * bsxfun(@times,bsxfun(@times,sqrtW,C),sqrtW') * K;
+0338           
+0339         <span class="comment">% ---------------------------</span>
+0340         <span class="keyword">case</span> <span class="string">'CS+FIC'</span>
+0341           
+0342           <span class="keyword">if</span> ~isempty(tstind) &amp;&amp; length(tstind) ~= tn
+0343             error(<span class="string">'tstind (if provided) has to be of same length as x.'</span>)
+0344           <span class="keyword">end</span>
+0345 
+0346           <span class="comment">% Ensure the direction of tstind</span>
+0347           tstind = tstind(:);
+0348 
+0349           <span class="comment">% Indexes to all non-compact support and compact support covariances.</span>
+0350           cscf = cellfun(@(x) isfield(x,<span class="string">'cs'</span>), gp.cf);
+0351           predcf1 = find(~cscf);
+0352           predcf2 = find(cscf);
+0353           <span class="keyword">if</span> ~isempty(predcf)
+0354             predcf1 = intersect(predcf1,predcf);
+0355             predcf2 = intersect(predcf2,predcf);
+0356           <span class="keyword">end</span>
+0357 
+0358           <span class="comment">% Laplace approximation</span>
+0359           [e,~,~, param] = <a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y, <span class="string">'z'</span>, z);
+0360           <span class="keyword">if</span> isnan(e)
+0361             error(<span class="string">'Laplace-algorithm returned NaN'</span>);
+0362           <span class="keyword">end</span>
+0363           Ef = param.f;
+0364 
+0365           u = gp.X_u;
+0366 
+0367           K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,u,predcf1);
+0368           K_uu = (K_uu+K_uu')./2;
+0369           Luu = chol(K_uu)';
+0370 
+0371           B=Luu\(<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,u,x,predcf1));
+0372           B2=Luu\(<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,u,xt,predcf1));
+0373           K = B'*B;
+0374           K_ss = B2'*B2;
+0375           K_nf = B2'*B;
+0376           clear K_uu Luu B B2
+0377 
+0378           <span class="keyword">if</span> ~isempty(tstind)
+0379             <span class="comment">% Add Lambda</span>
+0380             kss = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf1);
+0381             <span class="comment">% Replace diagonals</span>
+0382             K(1:length(K)+1:numel(K)) = kss(tstind);
+0383             K_ss(1:length(K_ss)+1:numel(K_ss)) = kss;
+0384             <span class="comment">% Replace common samples in K_nf</span>
+0385             K_nf(tstind+(0:size(xt,1):(tn-1)*size(xt,1))') = kss(tstind);
+0386 
+0387             <span class="comment">% Add CS covariance</span>
+0388             kss = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xt, predcf2);
+0389             K = K + kss(tstind,tstind);
+0390             K_ss = K_ss + kss;
+0391             clear kss
+0392 
+0393           <span class="keyword">else</span>
+0394             <span class="comment">% Add lambda</span>
+0395             <span class="comment">% Replace diagonals</span>
+0396             K(1:length(K)+1:numel(K)) = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,x,predcf1);
+0397             K_ss(1:length(K_ss)+1:numel(K_ss)) = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf1);
+0398 
+0399             <span class="comment">% Add CS covariance</span>
+0400             K = K + <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, predcf2);
+0401             K_ss = K_ss + <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xt, predcf2);
+0402 
+0403           <span class="keyword">end</span>
+0404 
+0405           <span class="comment">% Add CS covariance for K_nf</span>
+0406           K_nf = K_nf + <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt, x, predcf2);
+0407 
+0408           sqrtW = -gp.lik.fh.llg2(gp.lik, y, Ef, <span class="string">'latent'</span>, z);
+0409           <span class="keyword">if</span> any(sqrtW &lt; 0)
+0410             error(<span class="string">'CS+FIC not implemented for non-log-concave likelihoods'</span>)
+0411           <span class="keyword">end</span>
+0412           sqrtW = sqrt(sqrtW);
+0413           L = chol(eye(size(K)) + bsxfun(@times,bsxfun(@times,sqrtW,K),sqrtW'), <span class="string">'lower'</span>);
+0414           V = linsolve(L,bsxfun(@times,sqrtW,K),struct(<span class="string">'LT'</span>,true));
+0415           Covf = K - V'*V;
+0416           
+0417         <span class="keyword">otherwise</span>
+0418           error(<span class="string">'Split-Normal not implemented for %s'</span>, gp.type)
+0419           
+0420       <span class="keyword">end</span>
+0421       
+0422       <span class="comment">% Scaling n_scale principal component directions</span>
+0423       <span class="comment">% Split-normal approximation: Geweke (1989)</span>
+0424 
+0425       <span class="comment">% N.B. svd of sparse matrix is not generally sparse (unless Covf is</span>
+0426       <span class="comment">% block diagonal or can be made such by reordering the dimensions).</span>
+0427       <span class="comment">% Scaling using the Cholesky factorisation could possibly be done</span>
+0428       <span class="comment">% sparsely but the directions would be different (not split-Normal).</span>
+0429       <span class="comment">% Thus full matrices has to be used.</span>
+0430       [V, D, ~] = svd(full(Covf));
+0431       T = real(V) * sqrt(real(D)); <span class="comment">% Ensuring the real</span>
+0432 
+0433       L = chol(K,<span class="string">'lower'</span>);
+0434 
+0435       <span class="comment">% Optimise the skewness</span>
+0436       delta = [-6:0.5:-0.5, 0.5:0.5:6];
+0437       D = bsxfun(@plus, kron(delta,T(:,1:n_scale)), Ef);
+0438       ll = zeros(1,n_scale*length(delta)); <span class="comment">% Here looping is faster than cellfun</span>
+0439       <span class="keyword">for</span> i = 1:n_scale*length(delta)
+0440         ll(i) = 2*gp.lik.fh.ll(gp.lik,y,D(:,i),z);
+0441       <span class="keyword">end</span>
+0442       ll = ll - sum(D.*(L'\(L\D)));
+0443       ll0 = 2*gp.lik.fh.ll(gp.lik, y, Ef, z) - Ef'*(L'\(L\Ef));
+0444       ll(ll &gt;= ll0) = NaN;
+0445       f = bsxfun(@rdivide, abs(delta), reshape(sqrt(ll0-ll),n_scale,length(delta)));
+0446       clear D V ll ll0
+0447       q = max(f(:,delta&gt;0),[],2);
+0448       r = max(f(:,delta&lt;0),[],2);
+0449       q(isnan(q)) = 1;
+0450       r(isnan(r)) = 1;
+0451       <span class="comment">% Safety limits [1/10, 10]</span>
+0452       q = min(max(q,0.1),10);
+0453       r = min(max(r,0.1),10);
+0454       <span class="keyword">if</span> n_scale &lt; tn
+0455         q = [q;ones(tn-n_scale,1)];
+0456         r = [r;ones(tn-n_scale,1)];
+0457       <span class="keyword">end</span>
+0458       
+0459       <span class="comment">% Draw samples from split-Normal approximated posterior of f and</span>
+0460       <span class="comment">% sample from the conditional distribution of ft for each sample of f</span>
+0461       u = rand(tn,nsamp);
+0462       c = r./(r+q);
+0463       Covft = K_ss - K_nf*(L'\(L\K_nf'));
+0464       Covft_ind = find(diag(Covft)&gt;gp.jitterSigma2);
+0465       <span class="keyword">if</span> length(Covft_ind) == size(xt,1)
+0466         <span class="comment">% The following evaluates samples of ft directly by</span>
+0467         <span class="comment">% Eft + chol(Covft)*randn,</span>
+0468         <span class="comment">% where Eft = K_nf*K\f and Covft = K_ss - K_nf*K\K_nf'</span>
+0469         sampft = K_nf*(L'\(L\ <span class="keyword">...</span>
+0470           bsxfun(@plus,Ef,T*((bsxfun(@times,q,double(bsxfun(@ge,u,c))) <span class="keyword">...</span>
+0471           +bsxfun(@times,-r,double(bsxfun(@lt,u,c)))).*abs(randn(tn,nsamp)))) <span class="keyword">...</span>
+0472           )) + chol(Covft,<span class="string">'lower'</span>)*randn(size(xt,1),nsamp);
+0473       <span class="keyword">else</span>
+0474         <span class="comment">% Zero variance dimensions in p(ft|X,xt,f)</span>
+0475         <span class="comment">% Evaluate first Eft for each f</span>
+0476         sampft = K_nf*(L'\(L\ <span class="keyword">...</span>
+0477             bsxfun(@plus,Ef,T*((bsxfun(@times,q,double(bsxfun(@ge,u,c))) <span class="keyword">...</span>
+0478             +bsxfun(@times,-r,double(bsxfun(@lt,u,c)))).*abs(randn(tn,nsamp)))) ));
+0479         <span class="comment">% Add variability only from non-zero variance dimensions</span>
+0480         sampft(Covft_ind,:) = sampft(Covft_ind,:) <span class="keyword">...</span>
+0481           + chol(Covft(Covft_ind,Covft_ind),<span class="string">'lower'</span>)*randn(length(Covft_ind),nsamp);
+0482       <span class="keyword">end</span>
+0483       
+0484     <span class="keyword">else</span>
+0485       <span class="comment">% -------------------</span>
+0486       <span class="comment">%    split-Normal off</span>
+0487       <span class="comment">% -------------------</span>
+0488       [Eft, Covft] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(gp,x,y,xt,<span class="string">'z'</span>,z, <span class="keyword">...</span>
+0489         <span class="string">'predcf'</span>,predcf, <span class="string">'tstind'</span>,tstind, <span class="string">'fcorr'</span>,<span class="string">'off'</span>);
+0490       sampft = bsxfun(@plus, Eft, chol(Covft,<span class="string">'lower'</span>)*randn(size(xt,1),nsamp));
+0491       
+0492       <span class="keyword">if</span> ~isequal(fcorr, <span class="string">'off'</span>)
+0493         <span class="comment">% Do marginal corrections for samples</span>
+0494         [pc_predm, fvecm] = <a href="gp_predcm.html" class="code" title="function [pc, fvecm2, p, c] = gp_predcm(gp,x,y,varargin)">gp_predcm</a>(gp, x, y, xt, <span class="string">'z'</span>, z, <span class="string">'ind'</span>, 1:size(xt,1), <span class="string">'fcorr'</span>, fcorr);
+0495         <span class="keyword">for</span> i=1:size(xt,1)
+0496           <span class="comment">% Remove NaNs and zeros</span>
+0497           pc_pred=pc_predm(:,i);
+0498           dii=isnan(pc_pred)|pc_pred==0;
+0499           pc_pred(dii)=[];
+0500           fvec=fvecm(:,i);
+0501           fvec(dii)=[];
+0502           <span class="comment">% compute cdf</span>
+0503           cumsumpc = cumsum(pc_pred)/sum(pc_pred);
+0504           <span class="comment">% Remove non-unique values from grid vector &amp; distribution</span>
+0505           [cumsumpc, inds] = unique(cumsumpc);
+0506           fvec = fvec(inds);
+0507           <span class="comment">% use inverse cdf to make marginal transformation</span>
+0508           fsnc = normcdf(sampft(i,:), Eft(i,1), sqrt(diag(Covft(i,i))));
+0509           sampft(i,:) = interp1(cumsumpc,fvec,fsnc);
+0510         <span class="keyword">end</span>
+0511       <span class="keyword">end</span>
+0512     <span class="keyword">end</span>
+0513       
+0514     
+0515     
+0516   <span class="keyword">end</span>
+0517 
+0518 <span class="keyword">elseif</span> isstruct(gp) &amp;&amp; numel(gp.jitterSigma2)&gt;1
+0519   <span class="comment">% MCMC</span>
+0520   nmc=size(gp.jitterSigma2,1);
+0521   <span class="comment">% resample nsamp cases from nmc samples</span>
+0522   <span class="comment">% deterministic resampling has low variance and small bias for</span>
+0523   <span class="comment">% equal weights</span>
+0524   gi=resampdet(ones(nmc,1),nsamp,1);
+0525   sampft = zeros(size(xt,1),nsamp);
+0526   <span class="keyword">if</span> nargout&gt;=2
+0527     sampyt = zeros(size(xt,1),nsamp);
+0528   <span class="keyword">end</span>
+0529   <span class="keyword">for</span> i1=1:nmc
+0530     sampind = find(gi==i1);
+0531     nsampi = length(sampind);
+0532     <span class="keyword">if</span> nsampi&gt;0
+0533       Gp = take_nth(gp,i1);
+0534       <span class="keyword">if</span> isfield(Gp,<span class="string">'latent_method'</span>) &amp;&amp; isequal(Gp.latent_method,<span class="string">'MCMC'</span>)
+0535         Gp = rmfield(Gp,<span class="string">'latent_method'</span>);
+0536       <span class="keyword">end</span>
+0537       <span class="keyword">if</span> isfield(gp, <span class="string">'latentValues'</span>) &amp;&amp; ~isempty(gp.latentValues)
+0538         <span class="comment">% Non-Gaussian likelihood. The latent variables should be used in</span>
+0539         <span class="comment">% place of observations</span>
+0540         <span class="keyword">for</span> ni=1:nsampi
+0541           <span class="keyword">if</span> ni==1
+0542             <span class="comment">% use stored latent values</span>
+0543             f = gp.latentValues(i1,:);
+0544           <span class="keyword">else</span>
+0545             <span class="comment">% need to resample latent values</span>
+0546             opt=<a href="scaled_mh.html" class="code" title="function [f, energ, diagn] = scaled_mh(f, opt, gp, x, y, z)">scaled_mh</a>();
+0547             f=<a href="scaled_mh.html" class="code" title="function [f, energ, diagn] = scaled_mh(f, opt, gp, x, y, z)">scaled_mh</a>(f, opt, Gp, x, y, z);
+0548           <span class="keyword">end</span>
+0549           <span class="keyword">if</span> nargout&lt;2
+0550             sampft(:,sampind(ni)) = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(Gp, x, f', xt, <span class="string">'nsamp'</span>, 1, <span class="keyword">...</span>
+0551                              <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt, <span class="string">'predcf'</span>, predcf, <span class="keyword">...</span>
+0552                              <span class="string">'tstind'</span>, tstind);
+0553           <span class="keyword">else</span>
+0554             [tsampft, tsampyt] = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(Gp, x, f', xt, <span class="string">'nsamp'</span>, <span class="keyword">...</span>
+0555                                         1, <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt, <span class="keyword">...</span>
+0556                                         <span class="string">'predcf'</span>, predcf, <span class="string">'tstind'</span>, tstind);
+0557             
+0558             sampft(:,sampind(ni)) = tsampft;
+0559             sampyt(:,sampind(ni)) = tsampyt;
+0560           <span class="keyword">end</span>
+0561 
+0562           
+0563         <span class="keyword">end</span>
+0564       <span class="keyword">else</span>         
+0565         <span class="comment">% Gaussian likelihood</span>
+0566         <span class="keyword">if</span> nargout&lt;2
+0567           sampft(:,sampind) = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(Gp, x, y, xt, <span class="string">'nsamp'</span>, nsampi, <span class="keyword">...</span>
+0568                            <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt, <span class="string">'predcf'</span>, predcf, <span class="keyword">...</span>
+0569                            <span class="string">'tstind'</span>, tstind);
+0570         <span class="keyword">else</span>
+0571           [tsampft, tsampyt] = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(Gp, x, y, xt, <span class="string">'nsamp'</span>, <span class="keyword">...</span>
+0572                                       nsampi, <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt, <span class="keyword">...</span>
+0573                                       <span class="string">'predcf'</span>, predcf, <span class="string">'tstind'</span>, tstind);
+0574           sampft(:,sampind) = tsampft;
+0575           sampyt(:,sampind) = tsampyt;
+0576         <span class="keyword">end</span>
+0577       <span class="keyword">end</span>
+0578     <span class="keyword">end</span>
+0579   <span class="keyword">end</span>
+0580 <span class="keyword">elseif</span> iscell(gp)
+0581   <span class="comment">% gp_ia</span>
+0582   ngp=length(gp);
+0583   <span class="keyword">if</span> isfield(gp{1},<span class="string">'ia_weight'</span>)
+0584     gw = zeros(ngp,1);
+0585     <span class="keyword">for</span> i1=1:ngp
+0586       gw(i1)=gp{i1}.ia_weight;
+0587     <span class="keyword">end</span>
+0588   <span class="keyword">else</span>
+0589     gw=ones(ngp,1);
+0590   <span class="keyword">end</span>
+0591   <span class="comment">% resample nsamp cases from nmc samples</span>
+0592   <span class="comment">% stratified resampling has has higher variance than deterministic</span>
+0593   <span class="comment">% resampling, but has a smaller bias, and thus it should be more</span>
+0594   <span class="comment">% suitable for unequal weights</span>
+0595   gi=resampstr(gw,nsamp,1);
+0596   sampft = zeros(size(xt,1),nsamp);
+0597   <span class="keyword">if</span> nargout&gt;=2
+0598     sampyt = zeros(size(xt,1),nsamp);
+0599   <span class="keyword">end</span>
+0600   <span class="keyword">for</span> i1 = 1:ngp
+0601     nsampi=sum(gi==i1);
+0602     <span class="keyword">if</span> nsampi&gt;0
+0603       <span class="keyword">if</span> nargout&lt;2
+0604         sampft(:,gi==i1) = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(gp{i1}, x, y, xt, <span class="string">'nsamp'</span>, nsampi, <span class="keyword">...</span>
+0605                          <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt, <span class="string">'predcf'</span>, predcf, <span class="keyword">...</span>
+0606                          <span class="string">'tstind'</span>, tstind, <span class="string">'fcorr'</span>, fcorr);
+0607       <span class="keyword">else</span>
+0608         [tsampft, tsampyt] = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(gp{i1}, x, y, xt, <span class="string">'nsamp'</span>, nsampi, <span class="keyword">...</span>
+0609                                     <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt, <span class="string">'predcf'</span>, predcf, <span class="keyword">...</span>
+0610                                     <span class="string">'tstind'</span>, tstind, <span class="string">'fcorr'</span>, fcorr);
+0611         sampft(:,gi==i1) = tsampft;
+0612         sampyt(:,gi==i1) = tsampyt;
+0613       <span class="keyword">end</span>
+0614     <span class="keyword">end</span>
+0615   <span class="keyword">end</span>
+0616 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

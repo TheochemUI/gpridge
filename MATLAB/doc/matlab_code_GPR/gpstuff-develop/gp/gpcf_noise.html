@@ -1,0 +1,504 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpcf_noise</title>
+  <meta name="keywords" content="gpcf_noise">
+  <meta name="description" content="GPCF_NOISE  Create a independent noise covariance function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpcf_noise.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpcf_noise
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPCF_NOISE  Create a independent noise covariance function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gpcf = gpcf_noise(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPCF_NOISE  Create a independent noise covariance function
+
+  Description
+    GPCF = GPCF_NOISE('PARAM1',VALUE1,'PARAM2,VALUE2,...) creates
+    independent noise covariance function structure in which the
+    named parameters have the specified values. Any unspecified
+    parameters are set to default values.
+
+    GPCF = GPCF_NOISE(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a covariance function structure with the named
+    parameters altered with the specified values.
+
+    Parameters for independent noise covariance function [default]
+      noiseSigma2       - variance of the independent noise [0.1]
+      noiseSigma2_prior - prior for noiseSigma2 [prior_logunif]
+
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*, PRIOR_*
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari
+ Copyright (c) 2014 Arno Solin</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = gpcf_noise_pak(gpcf)</a></li><li><a href="#_sub2" class="code">function [gpcf, w] = gpcf_noise_unpak(gpcf, w)</a></li><li><a href="#_sub3" class="code">function lp = gpcf_noise_lp(gpcf)</a></li><li><a href="#_sub4" class="code">function lpg = gpcf_noise_lpg(gpcf)</a></li><li><a href="#_sub5" class="code">function DKff = gpcf_noise_cfg(gpcf, x, x2, mask, i1)</a></li><li><a href="#_sub6" class="code">function DKff = gpcf_noise_ginput(gpcf, x, t, i1)</a></li><li><a href="#_sub7" class="code">function C = gpcf_noise_cov(gpcf, x1, x2)</a></li><li><a href="#_sub8" class="code">function C = gpcf_noise_trcov(gpcf, x)</a></li><li><a href="#_sub9" class="code">function C = gpcf_noise_trvar(gpcf, x)</a></li><li><a href="#_sub10" class="code">function reccf = gpcf_noise_recappend(reccf, ri, gpcf)</a></li><li><a href="#_sub11" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_noise_cf2ss(gpcf, x)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gpcf = gpcf_noise(varargin)</a>
+0002 <span class="comment">%GPCF_NOISE  Create a independent noise covariance function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GPCF = GPCF_NOISE('PARAM1',VALUE1,'PARAM2,VALUE2,...) creates</span>
+0006 <span class="comment">%    independent noise covariance function structure in which the</span>
+0007 <span class="comment">%    named parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    GPCF = GPCF_NOISE(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a covariance function structure with the named</span>
+0012 <span class="comment">%    parameters altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for independent noise covariance function [default]</span>
+0015 <span class="comment">%      noiseSigma2       - variance of the independent noise [0.1]</span>
+0016 <span class="comment">%      noiseSigma2_prior - prior for noiseSigma2 [prior_logunif]</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0019 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0020 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%  See also</span>
+0023 <span class="comment">%    GP_SET, GPCF_*, PRIOR_*</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0026 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0027 <span class="comment">% Copyright (c) 2014 Arno Solin</span>
+0028 
+0029 <span class="comment">% This software is distributed under the GNU General Public</span>
+0030 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0031 <span class="comment">% License.txt, included with the software, for details.</span>
+0032 
+0033   ip=inputParser;
+0034   ip.FunctionName = <span class="string">'GPCF_NOISE'</span>;
+0035   ip.addOptional(<span class="string">'gpcf'</span>, [], @isstruct);
+0036   ip.addParamValue(<span class="string">'noiseSigma2'</span>,0.1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0037   ip.addParamValue(<span class="string">'noiseSigma2_prior'</span>,prior_logunif, @(x) isstruct(x) || isempty(x));
+0038   ip.parse(varargin{:});
+0039   gpcf=ip.Results.gpcf;
+0040   
+0041   <span class="keyword">if</span> isempty(gpcf)
+0042     init=true;
+0043     gpcf.type = <span class="string">'gpcf_noise'</span>;
+0044   <span class="keyword">else</span>
+0045     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'type'</span>) &amp;&amp; ~isequal(gpcf.type,<span class="string">'gpcf_noise'</span>)
+0046       error(<span class="string">'First argument does not seem to be a valid covariance function structure'</span>)
+0047     <span class="keyword">end</span>
+0048     init=false;
+0049   <span class="keyword">end</span>
+0050   
+0051   <span class="comment">% Initialize parameter</span>
+0052   <span class="keyword">if</span> init || ~ismember(<span class="string">'noiseSigma2'</span>,ip.UsingDefaults)
+0053     gpcf.noiseSigma2=ip.Results.noiseSigma2;
+0054   <span class="keyword">end</span>
+0055   
+0056   <span class="comment">% Initialize prior structure</span>
+0057   <span class="keyword">if</span> init
+0058     gpcf.p=[];
+0059   <span class="keyword">end</span>
+0060   <span class="keyword">if</span> init || ~ismember(<span class="string">'noiseSigma2_prior'</span>,ip.UsingDefaults)
+0061     gpcf.p.noiseSigma2=ip.Results.noiseSigma2_prior;
+0062   <span class="keyword">end</span>
+0063   
+0064   <span class="keyword">if</span> init
+0065     <span class="comment">% Set the function handles to the subfunctions</span>
+0066     gpcf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = gpcf_noise_pak(gpcf)">gpcf_noise_pak</a>;
+0067     gpcf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_noise_unpak(gpcf, w)">gpcf_noise_unpak</a>;
+0068     gpcf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_noise_lp(gpcf)">gpcf_noise_lp</a>;
+0069     gpcf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_noise_lpg(gpcf)">gpcf_noise_lpg</a>;
+0070     gpcf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_noise_cfg(gpcf, x, x2, mask, i1)">gpcf_noise_cfg</a>;
+0071     gpcf.fh.ginput = @<a href="#_sub6" class="code" title="subfunction DKff = gpcf_noise_ginput(gpcf, x, t, i1)">gpcf_noise_ginput</a>;
+0072     gpcf.fh.cov = @<a href="#_sub7" class="code" title="subfunction C = gpcf_noise_cov(gpcf, x1, x2)">gpcf_noise_cov</a>;
+0073     gpcf.fh.trcov  = @<a href="#_sub8" class="code" title="subfunction C = gpcf_noise_trcov(gpcf, x)">gpcf_noise_trcov</a>;
+0074     gpcf.fh.trvar  = @<a href="#_sub9" class="code" title="subfunction C = gpcf_noise_trvar(gpcf, x)">gpcf_noise_trvar</a>;
+0075     gpcf.fh.recappend = @<a href="#_sub10" class="code" title="subfunction reccf = gpcf_noise_recappend(reccf, ri, gpcf)">gpcf_noise_recappend</a>;
+0076     gpcf.fh.cf2ss = @<a href="#_sub11" class="code" title="subfunction [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_noise_cf2ss(gpcf, x)">gpcf_noise_cf2ss</a>;
+0077   <span class="keyword">end</span>        
+0078 
+0079 <span class="keyword">end</span>
+0080 
+0081 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = gpcf_noise_pak(gpcf)</a>
+0082 <span class="comment">%GPCF_NOISE_PAK  Combine GP covariance function parameters into</span>
+0083 <span class="comment">%                one vector.</span>
+0084 <span class="comment">%</span>
+0085 <span class="comment">%  Description</span>
+0086 <span class="comment">%    W = GPCF_NOISE_PAK(GPCF) takes a covariance function data</span>
+0087 <span class="comment">%    structure GPCF and combines the covariance function</span>
+0088 <span class="comment">%    parameters and their hyperparameters into a single row</span>
+0089 <span class="comment">%    vector W. This is a mandatory subfunction used for example</span>
+0090 <span class="comment">%    in energy and gradient computations.</span>
+0091 <span class="comment">%</span>
+0092 <span class="comment">%       w = [ log(gpcf.noiseSigma2)</span>
+0093 <span class="comment">%             (hyperparameters of gpcf.magnSigma2)]'</span>
+0094 <span class="comment">%</span>
+0095 <span class="comment">%</span>
+0096 <span class="comment">%  See also</span>
+0097 <span class="comment">%    GPCF_NOISE_UNPAK</span>
+0098 
+0099 
+0100   w = []; s = {}; h=[];
+0101   <span class="keyword">if</span> ~isempty(gpcf.p.noiseSigma2)
+0102     w(1) = log(gpcf.noiseSigma2);
+0103     s = [s <span class="string">'log(noise.noiseSigma2)'</span>];
+0104     h = 1;
+0105     <span class="comment">% Hyperparameters of noiseSigma2</span>
+0106     [wh, sh, hh] = gpcf.p.noiseSigma2.fh.pak(gpcf.p.noiseSigma2);
+0107     sh=strcat(repmat(<span class="string">'prior-'</span>, size(sh,1),1),sh);
+0108     w = [w wh];
+0109     s = [s sh];
+0110     h = [h 1+hh];
+0111   <span class="keyword">end</span>    
+0112 
+0113 <span class="keyword">end</span>
+0114 
+0115 <a name="_sub2" href="#_subfunctions" class="code">function [gpcf, w] = gpcf_noise_unpak(gpcf, w)</a>
+0116 <span class="comment">%GPCF_NOISE_UNPAK  Sets the covariance function parameters</span>
+0117 <span class="comment">%                     into the structure</span>
+0118 <span class="comment">%</span>
+0119 <span class="comment">%  Description</span>
+0120 <span class="comment">%    [GPCF, W] = GPCF_NOISE_UNPAK(GPCF, W) takes a covariance</span>
+0121 <span class="comment">%    function data structure GPCF and a hyper-parameter vector W,</span>
+0122 <span class="comment">%    and returns a covariance function data structure identical</span>
+0123 <span class="comment">%    to the input, except that the covariance hyper-parameters</span>
+0124 <span class="comment">%    have been set to the values in W. Deletes the values set to</span>
+0125 <span class="comment">%    GPCF from W and returns the modified W. This is a mandatory</span>
+0126 <span class="comment">%    subfunction used for example in energy and gradient computations.</span>
+0127 <span class="comment">%</span>
+0128 <span class="comment">%    Assignment is inverse of</span>
+0129 <span class="comment">%       w = [ log(gpcf.noiseSigma2)</span>
+0130 <span class="comment">%             (hyperparameters of gpcf.magnSigma2)]'</span>
+0131 <span class="comment">%</span>
+0132 <span class="comment">%  See also</span>
+0133 <span class="comment">%    GPCF_NOISE_PAK</span>
+0134 
+0135   
+0136   <span class="keyword">if</span> ~isempty(gpcf.p.noiseSigma2)
+0137     gpcf.noiseSigma2 = exp(w(1));
+0138     w = w(2:end);
+0139     
+0140     <span class="comment">% Hyperparameters of lengthScale</span>
+0141     [p, w] = gpcf.p.noiseSigma2.fh.unpak(gpcf.p.noiseSigma2, w);
+0142     gpcf.p.noiseSigma2 = p;
+0143   <span class="keyword">end</span>
+0144 <span class="keyword">end</span>
+0145 
+0146 
+0147 <a name="_sub3" href="#_subfunctions" class="code">function lp = gpcf_noise_lp(gpcf)</a>
+0148 <span class="comment">%GPCF_NOISE_LP  Evaluate the log prior of covariance function parameters</span>
+0149 <span class="comment">%</span>
+0150 <span class="comment">%  Description</span>
+0151 <span class="comment">%    LP = GPCF_NOISE_LP(GPCF) takes a covariance function</span>
+0152 <span class="comment">%    structure GPCF and returns log(p(th)), where th collects the</span>
+0153 <span class="comment">%    parameters. This is a mandatory subfunction used for example</span>
+0154 <span class="comment">%    in energy computations.</span>
+0155 <span class="comment">%</span>
+0156 <span class="comment">%  See also</span>
+0157 <span class="comment">%   GPCF_NOISE_PAK, GPCF_NOISE_UNPAK, GPCF_NOISE_G, GP_E</span>
+0158 
+0159 <span class="comment">% Evaluate the prior contribution to the error. The parameters that</span>
+0160 <span class="comment">% are sampled are from space W = log(w) where w is all the</span>
+0161 <span class="comment">% &quot;real&quot; samples. On the other hand errors are evaluated in the</span>
+0162 <span class="comment">% W-space so we need take into account also the Jacobian of</span>
+0163 <span class="comment">% transformation W -&gt; w = exp(W). See Gelman et al. (2013),</span>
+0164 <span class="comment">% Bayesian Data Analysis, third edition, p. 21.</span>
+0165   
+0166   lp = 0;
+0167   gpp=gpcf.p;
+0168 
+0169   <span class="keyword">if</span> ~isempty(gpcf.p.noiseSigma2)
+0170     <span class="comment">% Evaluate the prior contribution to the error.</span>
+0171     lp = gpp.noiseSigma2.fh.lp(gpcf.noiseSigma2, gpp.noiseSigma2) +log(gpcf.noiseSigma2);
+0172   <span class="keyword">end</span>
+0173 <span class="keyword">end</span>
+0174 
+0175 <a name="_sub4" href="#_subfunctions" class="code">function lpg = gpcf_noise_lpg(gpcf)</a>
+0176 <span class="comment">%GPCF_NOISE_LPG  Evaluate gradient of the log prior with respect</span>
+0177 <span class="comment">%                to the parameters.</span>
+0178 <span class="comment">%</span>
+0179 <span class="comment">%  Description</span>
+0180 <span class="comment">%    LPG = GPCF_NOISE_LPG(GPCF) takes a covariance function</span>
+0181 <span class="comment">%    structure GPCF and returns LPG = d log (p(th))/dth, where th</span>
+0182 <span class="comment">%    is the vector of parameters. This is a mandatory subfunction</span>
+0183 <span class="comment">%    used for example in gradient computations.</span>
+0184 <span class="comment">%</span>
+0185 <span class="comment">%  See also</span>
+0186 <span class="comment">%    GPCF_NOISE_PAK, GPCF_NOISE_UNPAK, GPCF_NOISE_LP, GP_G</span>
+0187 
+0188   lpg = [];
+0189   gpp=gpcf.p;
+0190   
+0191   <span class="keyword">if</span> ~isempty(gpcf.p.noiseSigma2)            
+0192     lpgs = gpp.noiseSigma2.fh.lpg(gpcf.noiseSigma2, gpp.noiseSigma2);
+0193     lpg = [lpg lpgs(1).*gpcf.noiseSigma2+1 lpgs(2:end)];
+0194   <span class="keyword">end</span>
+0195 <span class="keyword">end</span>
+0196 
+0197 <a name="_sub5" href="#_subfunctions" class="code">function DKff = gpcf_noise_cfg(gpcf, x, x2, mask, i1)</a>
+0198 <span class="comment">%GPCF_NOISE_CFG  Evaluate gradient of covariance function</span>
+0199 <span class="comment">%                with respect to the parameters</span>
+0200 <span class="comment">%</span>
+0201 <span class="comment">%  Description</span>
+0202 <span class="comment">%    DKff = GPCF_NOISE_CFG(GPCF, X) takes a covariance function</span>
+0203 <span class="comment">%    data structure GPCF, a matrix X of input vectors and returns</span>
+0204 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+0205 <span class="comment">%    respect to th (cell array with matrix elements). This is a</span>
+0206 <span class="comment">%    mandatory subfunction used in gradient computations.</span>
+0207 <span class="comment">%</span>
+0208 <span class="comment">%    DKff = GPCF_NOISE_CFG(GPCF, X, X2) takes a covariance</span>
+0209 <span class="comment">%    function data structure GPCF, a matrix X of input vectors</span>
+0210 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+0211 <span class="comment">%    k(X,X2) with respect to th (cell array with matrix</span>
+0212 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0213 <span class="comment">%    approximations (e.g. FIC).</span>
+0214 <span class="comment">%</span>
+0215 <span class="comment">%    DKff = GPCF_NOISE_CFG(GPCF, X, [], MASK) takes a covariance</span>
+0216 <span class="comment">%    function data structure GPCF, a matrix X of input vectors</span>
+0217 <span class="comment">%    and returns DKff, the diagonal of gradients of covariance</span>
+0218 <span class="comment">%    matrix Kff = k(X,X2) with respect to th (cell array with</span>
+0219 <span class="comment">%    matrix elements). This subfunction is needed when using</span>
+0220 <span class="comment">%    sparse approximations (e.g. FIC).</span>
+0221 <span class="comment">%</span>
+0222 <span class="comment">%  See also</span>
+0223 <span class="comment">%    GPCF_NOISE_PAK, GPCF_NOISE_UNPAK, GPCF_NOISE_E, GP_G</span>
+0224 
+0225   DKff = {};
+0226 
+0227   <span class="keyword">if</span> ~isempty(gpcf.p.noiseSigma2)
+0228     [n, m] =size(x);
+0229     n1=n+1;
+0230     D = sparse([],[],[],n,n,0);
+0231     D(1:n1:end)=D(1:n1:end)+gpcf.noiseSigma2;
+0232     gpp=gpcf.p;
+0233     DKff{1}=D;
+0234   <span class="keyword">end</span>
+0235   <span class="keyword">if</span> nargin==4
+0236     <span class="comment">% Use memory save option</span>
+0237     <span class="keyword">if</span> i1==0
+0238       <span class="comment">% Return number of hyperparameters</span>
+0239       DKff=1;
+0240       <span class="keyword">return</span>
+0241     <span class="keyword">end</span>
+0242     DKff=DKff{1};
+0243   <span class="keyword">end</span>
+0244   
+0245 <span class="keyword">end</span>
+0246 
+0247 <a name="_sub6" href="#_subfunctions" class="code">function DKff = gpcf_noise_ginput(gpcf, x, t, i1)</a>
+0248 <span class="comment">%GPCF_NOISE_GINPUT  Evaluate gradient of covariance function with</span>
+0249 <span class="comment">%                   respect to x</span>
+0250 <span class="comment">%</span>
+0251 <span class="comment">%  Description</span>
+0252 <span class="comment">%    DKff = GPCF_NOISE_GINPUT(GPCF, X) takes a covariance</span>
+0253 <span class="comment">%    function data structure GPCF, a matrix X of input vectors</span>
+0254 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+0255 <span class="comment">%    k(X,X) with respect to X (cell array with matrix elements).</span>
+0256 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+0257 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+0258 <span class="comment">%</span>
+0259 <span class="comment">%    DKff = GPCF_NOISE_GINPUT(GPCF, X, X2) takes a covariance</span>
+0260 <span class="comment">%    function data structure GPCF, a matrix X of input vectors</span>
+0261 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+0262 <span class="comment">%    k(X,X2) with respect to X (cell array with matrix elements).</span>
+0263 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+0264 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+0265 <span class="comment">%</span>
+0266 <span class="comment">%  See also</span>
+0267 <span class="comment">%    GPCF_NOISE_PAK, GPCF_NOISE_UNPAK, GPCF_NOISE_E, GP_G</span>
+0268 
+0269 <span class="keyword">end</span>
+0270 
+0271 <a name="_sub7" href="#_subfunctions" class="code">function C = gpcf_noise_cov(gpcf, x1, x2)</a>
+0272 <span class="comment">% GP_NOISE_COV     Evaluate covariance matrix between two input vectors</span>
+0273 <span class="comment">%</span>
+0274 <span class="comment">%  Description</span>
+0275 <span class="comment">%    C = GP_NOISE_COV(GP, TX, X) takes in covariance function of</span>
+0276 <span class="comment">%    a Gaussian process GP and two matrixes TX and X that contain</span>
+0277 <span class="comment">%    input vectors to GP. Returns covariance matrix C. Every</span>
+0278 <span class="comment">%    element ij of C contains covariance between inputs i in TX</span>
+0279 <span class="comment">%    and j in X. This is a mandatory subfunction used for example in</span>
+0280 <span class="comment">%    prediction and energy computations.</span>
+0281 <span class="comment">%</span>
+0282 <span class="comment">%  See also</span>
+0283 <span class="comment">%    GPCF_NOISE_TRCOV, GPCF_NOISE_TRVAR, GP_COV, GP_TRCOV</span>
+0284 
+0285 
+0286   <span class="keyword">if</span> isempty(x2)
+0287     x2=x1;
+0288   <span class="keyword">end</span>
+0289   [n1,m1]=size(x1);
+0290   [n2,m2]=size(x2);
+0291 
+0292   <span class="keyword">if</span> m1~=m2
+0293     error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+0294   <span class="keyword">end</span>
+0295 
+0296   C = sparse([],[],[],n1,n2,0);
+0297 <span class="keyword">end</span>
+0298 
+0299 <a name="_sub8" href="#_subfunctions" class="code">function C = gpcf_noise_trcov(gpcf, x)</a>
+0300 <span class="comment">%GP_NOISE_TRCOV  Evaluate training covariance matrix of inputs</span>
+0301 <span class="comment">%</span>
+0302 <span class="comment">%  Description</span>
+0303 <span class="comment">%    C = GP_NOISE_TRCOV(GP, TX) takes in covariance function of a</span>
+0304 <span class="comment">%    Gaussian process GP and matrix TX that contains training</span>
+0305 <span class="comment">%    input vectors. Returns covariance matrix C. Every element ij</span>
+0306 <span class="comment">%    of C contains covariance between inputs i and j in TX. This is</span>
+0307 <span class="comment">%    a mandatory subfunction used for example in prediction and</span>
+0308 <span class="comment">%    energy computations.</span>
+0309 <span class="comment">%</span>
+0310 <span class="comment">%</span>
+0311 <span class="comment">%  See also</span>
+0312 <span class="comment">%    GPCF_NOISE_COV, GPCF_NOISE_TRVAR, GP_COV, GP_TRCOV</span>
+0313 
+0314   [n, m] =size(x);
+0315   n1=n+1;
+0316 
+0317   C = sparse([],[],[],n,n,0);
+0318   C(1:n1:end)=C(1:n1:end)+gpcf.noiseSigma2;
+0319 
+0320 <span class="keyword">end</span>
+0321 
+0322 <a name="_sub9" href="#_subfunctions" class="code">function C = gpcf_noise_trvar(gpcf, x)</a>
+0323 <span class="comment">% GP_NOISE_TRVAR     Evaluate training variance vector</span>
+0324 <span class="comment">%</span>
+0325 <span class="comment">%    Description</span>
+0326 <span class="comment">%    C = GP_NOISE_TRVAR(GPCF, TX) takes in covariance function</span>
+0327 <span class="comment">%    of a Gaussian process GPCF and matrix TX that contains</span>
+0328 <span class="comment">%    training inputs. Returns variance vector C. Every</span>
+0329 <span class="comment">%    element i of C contains variance of input i in TX. This is</span>
+0330 <span class="comment">%    a mandatory subfunction used for example in prediction and</span>
+0331 <span class="comment">%    energy computations.</span>
+0332 <span class="comment">%</span>
+0333 <span class="comment">%</span>
+0334 <span class="comment">%    See also</span>
+0335 <span class="comment">%    GPCF_NOISE_COV, GP_COV, GP_TRCOV</span>
+0336 
+0337 
+0338 
+0339   [n, m] =size(x);
+0340   C=ones(n,1)*gpcf.noiseSigma2;
+0341 
+0342 <span class="keyword">end</span>
+0343 
+0344 <a name="_sub10" href="#_subfunctions" class="code">function reccf = gpcf_noise_recappend(reccf, ri, gpcf)</a>
+0345 <span class="comment">%RECAPPEND Record append</span>
+0346 <span class="comment">%</span>
+0347 <span class="comment">%  Description</span>
+0348 <span class="comment">%    RECCF = GPCF_NOISE_RECAPPEND(RECCF, RI, GPCF) takes a</span>
+0349 <span class="comment">%    covariance function record structure RECCF, record index RI</span>
+0350 <span class="comment">%    and covariance function structure GPCF with the current MCMC</span>
+0351 <span class="comment">%    samples of the hyperparameters. Returns RECCF which contains</span>
+0352 <span class="comment">%    all the old samples and the current samples from GPCF.</span>
+0353 <span class="comment">%    This subfunction is needed when using MCMC sampling (gp_mc).</span>
+0354 <span class="comment">%</span>
+0355 <span class="comment">%  See also</span>
+0356 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+0357 
+0358   <span class="keyword">if</span> nargin == 2
+0359     <span class="comment">% Initialize the record</span>
+0360     reccf.type = <span class="string">'gpcf_noise'</span>;
+0361     
+0362     <span class="comment">% Initialize parameters</span>
+0363     reccf.noiseSigma2 = []; 
+0364     
+0365     <span class="comment">% Set the function handles</span>
+0366     reccf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = gpcf_noise_pak(gpcf)">gpcf_noise_pak</a>;
+0367     reccf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_noise_unpak(gpcf, w)">gpcf_noise_unpak</a>;
+0368     reccf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_noise_lp(gpcf)">gpcf_noise_lp</a>;
+0369     reccf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_noise_lpg(gpcf)">gpcf_noise_lpg</a>;
+0370     reccf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_noise_cfg(gpcf, x, x2, mask, i1)">gpcf_noise_cfg</a>;
+0371     reccf.fh.cov = @<a href="#_sub7" class="code" title="subfunction C = gpcf_noise_cov(gpcf, x1, x2)">gpcf_noise_cov</a>;
+0372     reccf.fh.trcov  = @<a href="#_sub8" class="code" title="subfunction C = gpcf_noise_trcov(gpcf, x)">gpcf_noise_trcov</a>;
+0373     reccf.fh.trvar  = @<a href="#_sub9" class="code" title="subfunction C = gpcf_noise_trvar(gpcf, x)">gpcf_noise_trvar</a>;
+0374     <span class="comment">%  gpcf.fh.sampling = @hmc2;</span>
+0375     reccf.sampling_opt = hmc2_opt;
+0376     reccf.fh.recappend = @<a href="#_sub10" class="code" title="subfunction reccf = gpcf_noise_recappend(reccf, ri, gpcf)">gpcf_noise_recappend</a>;  
+0377     reccf.p=[];
+0378     reccf.p.noiseSigma2=[];
+0379     <span class="keyword">if</span> ~isempty(ri.p.noiseSigma2)
+0380       reccf.p.noiseSigma2 = ri.p.noiseSigma2;
+0381     <span class="keyword">end</span>
+0382   <span class="keyword">else</span>
+0383     <span class="comment">% Append to the record</span>
+0384     gpp = gpcf.p;
+0385 
+0386     <span class="comment">% record noiseSigma2</span>
+0387     reccf.noiseSigma2(ri,:)=gpcf.noiseSigma2;
+0388     <span class="keyword">if</span> isfield(gpp,<span class="string">'noiseSigma2'</span>) &amp;&amp; ~isempty(gpp.noiseSigma2)
+0389       reccf.p.noiseSigma2 = gpp.noiseSigma2.fh.recappend(reccf.p.noiseSigma2, ri, gpcf.p.noiseSigma2);
+0390     <span class="keyword">end</span>
+0391   <span class="keyword">end</span>
+0392 <span class="keyword">end</span>
+0393 
+0394 <a name="_sub11" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_noise_cf2ss(gpcf, x)</a>
+0395 <span class="comment">%GPCF_NOISE_CF2SS Convert the covariance function to state space form</span>
+0396 <span class="comment">%</span>
+0397 <span class="comment">%  Description</span>
+0398 <span class="comment">%    Convert the covariance function to state space form such that</span>
+0399 <span class="comment">%    the process can be described by the stochastic differential equation</span>
+0400 <span class="comment">%    of the form:</span>
+0401 <span class="comment">%      df(t)/dt = F f(t) + L w(t),</span>
+0402 <span class="comment">%    where w(t) is a white noise process. The observation model now</span>
+0403 <span class="comment">%    corresponds to y_k = H f(t_k) + r_k, where r_k ~ N(0,sigma2).</span>
+0404 <span class="comment">%</span>
+0405 
+0406   <span class="comment">% Check inputs</span>
+0407   <span class="keyword">if</span> nargin&lt;2, x=[]; <span class="keyword">end</span>
+0408 
+0409   <span class="comment">% Define the model</span>
+0410   F      = -inf; 
+0411   L      = 1; 
+0412   Qc     = gpcf.noiseSigma2; 
+0413   H      = 1;
+0414   Pinf   = gpcf.noiseSigma2;
+0415   dF     = 0;
+0416   dQc    = 1;
+0417   dPinf  = 1;
+0418 
+0419   <span class="comment">% Set params</span>
+0420   params.stationary = true;
+0421   
+0422   <span class="comment">% Check which parameters are optimized</span>
+0423   <span class="keyword">if</span> isempty(gpcf.p.noiseSigma2), ind(1) = false; <span class="keyword">else</span> ind(1) = true; <span class="keyword">end</span>
+0424   
+0425   <span class="comment">% Return only those derivatives that are needed</span>
+0426   dF    = dF(:,:,ind);
+0427   dQc   = dQc(:,:,ind);
+0428   dPinf = dPinf(:,:,ind);
+0429   
+0430 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

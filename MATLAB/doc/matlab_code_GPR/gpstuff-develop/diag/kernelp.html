@@ -1,0 +1,108 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of kernelp</title>
+  <meta name="keywords" content="kernelp">
+  <meta name="description" content="KERNELP 1D Kernel density estimation of data, with automatic kernel width">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; kernelp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>kernelp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>KERNELP 1D Kernel density estimation of data, with automatic kernel width</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [p,xx,sh]=kernelp(x,xx) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">KERNELP 1D Kernel density estimation of data, with automatic kernel width
+
+  [P,XX]=KERNELP(X,XX) return density estimates P in points XX,
+  given data and optionally evaluation points XX. Density
+  estimate is based on simple Gaussian kernel density estimate
+  where all kernels have equal width and this width is selected by
+  optimising plug-in partial predictive density. Works well with
+  reasonable sized X.
+
+ Copyright (C) 2001-2003,2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function e=err(s,xd)</a></li><li><a href="#_sub2" class="code">function y = normpdf(x,mu,sigma)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [p,xx,sh]=kernelp(x,xx)</a>
+0002 <span class="comment">%KERNELP 1D Kernel density estimation of data, with automatic kernel width</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  [P,XX]=KERNELP(X,XX) return density estimates P in points XX,</span>
+0005 <span class="comment">%  given data and optionally evaluation points XX. Density</span>
+0006 <span class="comment">%  estimate is based on simple Gaussian kernel density estimate</span>
+0007 <span class="comment">%  where all kernels have equal width and this width is selected by</span>
+0008 <span class="comment">%  optimising plug-in partial predictive density. Works well with</span>
+0009 <span class="comment">%  reasonable sized X.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">% Copyright (C) 2001-2003,2010 Aki Vehtari</span>
+0012 
+0013 <span class="comment">% This software is distributed under the GNU General Public</span>
+0014 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0015 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0016 
+0017 <span class="keyword">if</span> nargin &lt; 1
+0018   error(<span class="string">'Too few arguments'</span>);
+0019 <span class="keyword">end</span>
+0020 [n,m]=size(x);
+0021 <span class="keyword">if</span> n&gt;1 &amp;&amp; m&gt;1
+0022   error(<span class="string">'X must be a vector'</span>);
+0023 <span class="keyword">end</span>
+0024 x=x(:);
+0025 [n,m]=size(x);
+0026 
+0027 xa=min(x);xb=max(x);xab=xb-xa;
+0028 <span class="keyword">if</span> nargin &lt; 2
+0029   nn=200;
+0030   xa=xa-xab/20;xb=xb+xab/20;
+0031   xx=linspace(xa,xb,nn);
+0032 <span class="keyword">else</span>
+0033   [mm,nn]=size(xx);
+0034   <span class="keyword">if</span> nn&gt;1 &amp;&amp; mm&gt;1
+0035     error(<span class="string">'XX must be a vector'</span>);
+0036   <span class="keyword">end</span>
+0037 <span class="keyword">end</span>
+0038 xx=xx(:);
+0039 m=length(x)/2;
+0040 rp=randperm(n);
+0041 xd=bsxfun(@minus,x(rp(1:m)),x(rp(m+1:end))');
+0042 sh=fminbnd(@(s) <a href="#_sub1" class="code" title="subfunction e=err(s,xd)">err</a>(s,xd),xab/n*4,xab,optimset(<span class="string">'TolX'</span>,xab/n*4));
+0043 p=mean(<a href="#_sub2" class="code" title="subfunction y = normpdf(x,mu,sigma)">normpdf</a>(bsxfun(@minus,x(rp(1:m)),xx'),0,sh));
+0044 
+0045 <a name="_sub1" href="#_subfunctions" class="code">function e=err(s,xd)</a>
+0046 e=-sum(log(sum(<a href="#_sub2" class="code" title="subfunction y = normpdf(x,mu,sigma)">normpdf</a>(xd,0,s))));
+0047 
+0048 <a name="_sub2" href="#_subfunctions" class="code">function y = normpdf(x,mu,sigma)</a>
+0049 y = -0.5 * ((x-mu)./sigma).^2 -log(sigma) -log(2*pi)/2;
+0050 y=exp(y);</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

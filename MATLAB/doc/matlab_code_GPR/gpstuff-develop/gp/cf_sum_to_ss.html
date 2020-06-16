@@ -1,0 +1,213 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of cf_sum_to_ss</title>
+  <meta name="keywords" content="cf_sum_to_ss">
+  <meta name="description" content="% CF_SUM_TO_SS - Sum of several state space models">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; cf_sum_to_ss.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>cf_sum_to_ss
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>% CF_SUM_TO_SS - Sum of several state space models</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_sum_to_ss(cf2ss) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">% CF_SUM_TO_SS - Sum of several state space models
+
+ Syntax:
+   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_sum_to_ss(cf2ss)
+
+ In:
+   cf2ss       - Cell vector of function handles (see below)
+
+ Out:
+   F           - Feedback matrix
+   L           - Noise effect matrix
+   Qc          - Spectral density of white noise process w(t)
+   H           - Observation model matrix
+   Pinf        - Covariance of the stationary process
+   dF          - Derivatives of F w.r.t. parameters
+   dQc         - Derivatives of Qc w.r.t. parameters
+   dPinf       - Derivatives of Pinf w.r.t. parameters
+   params      - Input and output parameter information
+
+ Description:
+   Calculate the state space formulation corresponding the the following
+   covariance function:
+
+     k(t) = k_1(t) + k_2(t) + ... + k_n(t),
+    
+   that is, the state space model of a sum of several state space
+   models. The state space model corresponding to covaraince function
+   k_j is given by the function handle in cf2ss{j} such that:
+
+     [F,L,Qc,H,Pinf,dF,dQc,dPinf] = cf2ss{k}();
+
+ Copyright:
+   2012-2014   Arno Solin
+   2013-2014   Jukka Koskenranta
+
+   This software is distributed under the GNU General Public
+   License (version 3 or later); please refer to the file
+   License.txt, included with the software, for details.
+
+ This software is distributed under the GNU General Public
+ License (version 3 or later); please refer to the file
+ License.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gpcf_sum.html" class="code" title="function gpcf = gpcf_sum(varargin)">gpcf_sum</a>	GPCF_SUM  Create a sum form covariance function</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function C = mblk(A,B)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_sum_to_ss(cf2ss)  </a>
+0002 <span class="comment">%% CF_SUM_TO_SS - Sum of several state space models</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">% Syntax:</span>
+0005 <span class="comment">%   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_sum_to_ss(cf2ss)</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">% In:</span>
+0008 <span class="comment">%   cf2ss       - Cell vector of function handles (see below)</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">% Out:</span>
+0011 <span class="comment">%   F           - Feedback matrix</span>
+0012 <span class="comment">%   L           - Noise effect matrix</span>
+0013 <span class="comment">%   Qc          - Spectral density of white noise process w(t)</span>
+0014 <span class="comment">%   H           - Observation model matrix</span>
+0015 <span class="comment">%   Pinf        - Covariance of the stationary process</span>
+0016 <span class="comment">%   dF          - Derivatives of F w.r.t. parameters</span>
+0017 <span class="comment">%   dQc         - Derivatives of Qc w.r.t. parameters</span>
+0018 <span class="comment">%   dPinf       - Derivatives of Pinf w.r.t. parameters</span>
+0019 <span class="comment">%   params      - Input and output parameter information</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">% Description:</span>
+0022 <span class="comment">%   Calculate the state space formulation corresponding the the following</span>
+0023 <span class="comment">%   covariance function:</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%     k(t) = k_1(t) + k_2(t) + ... + k_n(t),</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%   that is, the state space model of a sum of several state space</span>
+0028 <span class="comment">%   models. The state space model corresponding to covaraince function</span>
+0029 <span class="comment">%   k_j is given by the function handle in cf2ss{j} such that:</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%     [F,L,Qc,H,Pinf,dF,dQc,dPinf] = cf2ss{k}();</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">% Copyright:</span>
+0034 <span class="comment">%   2012-2014   Arno Solin</span>
+0035 <span class="comment">%   2013-2014   Jukka Koskenranta</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%   This software is distributed under the GNU General Public</span>
+0038 <span class="comment">%   License (version 3 or later); please refer to the file</span>
+0039 <span class="comment">%   License.txt, included with the software, for details.</span>
+0040 <span class="comment">%</span>
+0041 <span class="comment">% This software is distributed under the GNU General Public</span>
+0042 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0043 <span class="comment">% License.txt, included with the software, for details.</span>
+0044 
+0045 <span class="comment">%% Sums of two state space models by stacking the models</span>
+0046 
+0047   <span class="comment">% Initialize model matrices</span>
+0048   F      = [];
+0049   L      = [];
+0050   Qc     = [];
+0051   H      = [];
+0052   Pinf   = [];
+0053   dF     = [];
+0054   dQc    = [];
+0055   dPinf  = [];
+0056   params = {};
+0057   
+0058   <span class="comment">% Initialize</span>
+0059   params.stationary = true;
+0060   
+0061   <span class="comment">% Stack state space models</span>
+0062   <span class="keyword">for</span> k=1:length(cf2ss)    
+0063     
+0064     <span class="comment">% Form ss model j</span>
+0065     <span class="keyword">if</span> nargout &gt; 5
+0066         [jF,jL,jQc,jH,jPinf,jdF,jdQc,jdPinf,jparams] = cf2ss{k}();
+0067     <span class="keyword">else</span>
+0068         [jF,jL,jQc,jH,jPinf] = cf2ss{k}();
+0069     <span class="keyword">end</span>
+0070     
+0071     <span class="comment">% Stack matrices</span>
+0072     F  = blkdiag(F,jF);
+0073     L  = blkdiag(L,jL);
+0074     Qc = blkdiag(Qc,jQc);
+0075     H  = [H jH];    
+0076     Pinf = blkdiag(Pinf,jPinf);
+0077     
+0078     <span class="comment">% Stack derivative matrices</span>
+0079     <span class="keyword">if</span> nargout &gt; 5
+0080         
+0081       dF  = <a href="#_sub1" class="code" title="subfunction C = mblk(A,B)">mblk</a>(dF,jdF);
+0082       dQc = <a href="#_sub1" class="code" title="subfunction C = mblk(A,B)">mblk</a>(dQc,jdQc);
+0083       dPinf = <a href="#_sub1" class="code" title="subfunction C = mblk(A,B)">mblk</a>(dPinf,jdPinf);
+0084       
+0085       <span class="comment">% Parameters</span>
+0086       params.stationary = params.stationary &amp; jparams.stationary;
+0087 
+0088     <span class="keyword">end</span>    
+0089   <span class="keyword">end</span>
+0090 
+0091 <span class="keyword">end</span>
+0092 
+0093 <a name="_sub1" href="#_subfunctions" class="code">function C = mblk(A,B)</a>
+0094 <span class="comment">% Three-dimensional version of the blk function</span>
+0095 
+0096   <span class="comment">% Get sizes</span>
+0097   sA=size(A); sB=size(B);
+0098 
+0099   <span class="comment">% Check if A or B is empty</span>
+0100   Ae = ~any(sA==0); Be = ~any(sB==0);
+0101   
+0102   <span class="comment">% Numel of sizes to 3</span>
+0103   sA = [sA Ae]; sA = sA(1:3);
+0104   sB = [sB Be]; sB = sB(1:3);
+0105   
+0106   <span class="comment">% Assign space for C</span>
+0107   C = zeros(sA+sB);
+0108   
+0109   <span class="comment">% Set values of A if there is any</span>
+0110   <span class="keyword">if</span> Ae
+0111       C(1:sA(1), 1:sA(2), 1:sA(3)) = A;
+0112   <span class="keyword">end</span>
+0113   
+0114   <span class="comment">% Set values of B if there is any</span>
+0115   <span class="keyword">if</span> Be
+0116       C(sA(1)+(1:sB(1)), <span class="keyword">...</span>
+0117         sA(2)+(1:sB(2)), <span class="keyword">...</span>
+0118         sA(3)+(1:sB(3))) = B;
+0119   <span class="keyword">end</span>
+0120 
+0121 <span class="keyword">end</span>
+0122 
+0123</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

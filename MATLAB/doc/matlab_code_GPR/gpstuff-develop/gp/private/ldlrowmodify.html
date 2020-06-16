@@ -1,0 +1,179 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of ldlrowmodify</title>
+  <meta name="keywords" content="ldlrowmodify">
+  <meta name="description" content="LDLROWMODIFY  Function to modify the sparse cholesky factorization">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../../index.html">gpstuff-develop</a> &gt; <a href="../index.html">gp</a> &gt; <a href="index.html">private</a> &gt; ldlrowmodify.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../../index.html"><img alt="<" border="0" src="../../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp/private&nbsp;<img alt=">" border="0" src="../../../../right.png"></a></td></tr></table>-->
+
+<h1>ldlrowmodify
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>LDLROWMODIFY  Function to modify the sparse cholesky factorization</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>function L = ldlrowmodify(L, c2, k) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LDLROWMODIFY  Function to modify the sparse cholesky factorization
+              L*D*L' = C, when a row and column k of C have changed
+
+  Description
+    L = rowmodify(L, c2, k)
+    Function to modify the Cholesky factorization L*D*L' = C
+    (which is stored in L), when a row and column k of C have
+    changed from c to c2. The change in C is assumed to be such
+    that the sparsity structure of C is remained the same. c is
+    the old kth column of C and c2 is the new column.
+   
+    See GPEP_E for usage
+
+  Reference  
+    See Davis and Hager 2005 (Row Modification of a sparse
+    Cholesky factorization) section 4 for details of the
+    algorithm.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function L = ldlrowmodify(L, c2, k)</a>
+0002 <span class="comment">%LDLROWMODIFY  Function to modify the sparse cholesky factorization</span>
+0003 <span class="comment">%              L*D*L' = C, when a row and column k of C have changed</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    L = rowmodify(L, c2, k)</span>
+0007 <span class="comment">%    Function to modify the Cholesky factorization L*D*L' = C</span>
+0008 <span class="comment">%    (which is stored in L), when a row and column k of C have</span>
+0009 <span class="comment">%    changed from c to c2. The change in C is assumed to be such</span>
+0010 <span class="comment">%    that the sparsity structure of C is remained the same. c is</span>
+0011 <span class="comment">%    the old kth column of C and c2 is the new column.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    See GPEP_E for usage</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%  Reference</span>
+0016 <span class="comment">%    See Davis and Hager 2005 (Row Modification of a sparse</span>
+0017 <span class="comment">%    Cholesky factorization) section 4 for details of the</span>
+0018 <span class="comment">%    algorithm.</span>
+0019     
+0020 <span class="comment">%  Copyright (c) 2009-2010 Jarno Vanhatalo</span>
+0021     
+0022 <span class="comment">% This software is distributed under the GNU General Public</span>
+0023 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0024 <span class="comment">% License.txt, included with the software, for details.</span>
+0025 
+0026 <span class="comment">% First evaluate the l_21 vector. That is the kth row vector of L</span>
+0027     
+0028 <span class="comment">% Evaluate the old c. NOTE! The C-version (mex-file) of this algorithm</span>
+0029 <span class="comment">% does not need the old c. However, this m-version is an old</span>
+0030 <span class="comment">% implementation</span>
+0031     [L2, D] = ldlsplit(L);
+0032     c = L2(k,:)*D(k)*L2(k,:)';
+0033     
+0034     n = size(L,1);
+0035     <span class="keyword">if</span> k&gt;1
+0036         deltac12 = c2(1:k-1)-c(1:k-1);
+0037         [L2, D] = ldlsplit(L);
+0038 
+0039         <span class="comment">%deltal12 = D(1:k-1,1:k-1) \ (L2(1:k-1,1:k-1)\deltac12);</span>
+0040         
+0041         x = deltac12;
+0042         [I,J,ld] = find(L);
+0043         a2 = cumsum(histc(J,1:n));
+0044         Lp=zeros(n,1);
+0045         Lp(1) = 1; Lp(2:end) = a2(1:end-1) + 1; Lp(end+1) = a2(end);
+0046         Li = I;
+0047         Lx = ld;
+0048 
+0049         <span class="keyword">for</span> j=1:k-1
+0050             x(j) = x(j);
+0051             <span class="keyword">for</span> p = Lp(j)+1:Lp(j+1)-1
+0052                 <span class="keyword">if</span> Li(p) &gt;= k
+0053                     <span class="keyword">break</span>
+0054                 <span class="keyword">end</span>
+0055                 x(Li(p)) = x(Li(p))-Lx(p).*x(j);
+0056             <span class="keyword">end</span>
+0057             x(j) = x(j)./Lx(Lp(j));
+0058         <span class="keyword">end</span>
+0059         
+0060         deltal12 = x;
+0061         
+0062         l12 = L(k,1:k-1)';
+0063         l12b = l12 + deltal12;
+0064         L(k,1:k-1) = l12b;
+0065         
+0066         d = D(k,k);
+0067         db = d + c2(k)-c(k) - sum( deltal12.*(l12 + l12b).*diag(D(1:k-1,1:k-1)));
+0068         L(k,k) = db;       
+0069     <span class="keyword">else</span>
+0070         d = L(k,k);
+0071         db = d + c2(k)-c(k);
+0072         L(k,k) = db;
+0073     <span class="keyword">end</span>
+0074     
+0075     <span class="keyword">if</span> k &lt; n
+0076         deltac32 = c2(k+1:n)-c(k+1:n);    
+0077         l32 = L(k+1:n,k);
+0078         <span class="keyword">if</span> k&gt;1
+0079             l32b = (deltac32 + l32.*d - L(k+1:n,1:k-1)*D(1:k-1,1:k-1)*deltal12)./db;
+0080         <span class="keyword">else</span>
+0081             l32b = (deltac32 + l32.*d )./db;
+0082         <span class="keyword">end</span>
+0083         
+0084         w = L(:,k).*sqrt(d);
+0085         L(k+1:n,k) = l32b;
+0086         w2 =L(:,k).*sqrt(db);
+0087 
+0088         
+0089         <span class="comment">% Then update the L_33 part. That is L(k+1:n, k+1:n)</span>
+0090         alpha = 1;
+0091         alpha2 = 1;
+0092         <span class="keyword">for</span> i = k+1:n    <span class="comment">% Li(Lp(k)+1:Lp(k+1)-1)</span>
+0093             
+0094             <span class="keyword">if</span> w(i) ~= 0
+0095                 beta = alpha + w(i).^2 / L(i,i); 
+0096                 gamma = w(i) / (beta*L(i,i));
+0097                 L(i,i) = (beta/alpha)*L(i,i);
+0098                 alpha = beta;
+0099                 
+0100                 beta2 = alpha2 - w2(i).^2 /L(i,i);
+0101                 gamma2 = w2(i) / (beta2*L(i,i));        
+0102                 L(i,i) = (beta2/alpha2)*L(i,i);
+0103                 alpha2 = beta2;
+0104                 
+0105             
+0106                 <span class="keyword">if</span> (i == n) <span class="keyword">return</span>, <span class="keyword">end</span>
+0107                 
+0108                 w(i+1:n) = w(i+1:n) - w(i).*L(i+1:n, i);
+0109                 L(i+1:n,i) = L(i+1:n,i) + gamma.*w(i+1:n);
+0110                 
+0111                 w2(i+1:n) = w2(i+1:n) - w2(i).*L(i+1:n, i);
+0112                 L(i+1:n,i) = L(i+1:n,i) - gamma2.*w2(i+1:n);
+0113             <span class="keyword">end</span>
+0114         <span class="keyword">end</span>
+0115     <span class="keyword">end</span>
+0116 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

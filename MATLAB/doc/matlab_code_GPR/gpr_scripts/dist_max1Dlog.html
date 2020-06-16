@@ -1,0 +1,121 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of dist_max1Dlog</title>
+  <meta name="keywords" content="dist_max1Dlog">
+  <meta name="description" content="%%%% dist_max1Dlog.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; dist_max1Dlog.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>dist_max1Dlog
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% dist_max1Dlog.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function dist = dist_max1Dlog(x1,x2,conf_info) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% dist_max1Dlog.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 11.7.2018
+%%%% 
+%%%% This function gives the maximum difference in the logarithmic inter-atomic distances
+%%%% between atomic configurations C and C'.
+%%%%
+%%%% dist(C,C') = MAX_ij{|log(r_ij')-log(r_ij)|} = MAX_ij{|log(r_ij'/r_ij)|}, where r_ij and
+%%%% r_ij' are the distances between atoms i and j in configurations C and C', respectively.
+%%%%
+%%%% The input vectors x1 and x2 are assumed to be row vectors including the
+%%%% coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
+%%%%
+%%%% Input:   x1           coordinates of the moving atoms in configurations C (n1 x 3*N_mov)
+%%%%          x2           coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)
+%%%%          conf_info    structure array including information about the configurations necessary for the GP model
+%%%%                       - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
+%%%%                       - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+%%%%                       - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
+%%%%                       - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+%%%%                       - conf_info.n_pt: number of active pairtypes
+%%%%
+%%%% Output:  dist         matrix including the &quot;distances&quot; from configurations C to configurations C' (n1 x n2)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="atomic_GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_NEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_AIE</a>	%%%% atomic_GP_NEB_AIE.m</li><li><a href="atomic_GP_NEB_AIE2.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,Elevel,obs_at,E_R_acc,E_R_gp,maxG_R_perp_acc,maxF_R_gp,maxG_CI_acc,maxG_CI_gp,param_gp] =atomic_GP_NEB_AIE2(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,method_force,param_force,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_initpath,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,num_bigiter_hess,eps_hess,load_file,save_file,quatern)">atomic_GP_NEB_AIE2</a>	%%%% atomic_GP_NEB_AIE2.m</li><li><a href="atomic_GP_NEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_NEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_OIE</a>	%%%% atomic_GP_NEB_OIE.m</li><li><a href="atomic_GP_NEB_OIE2.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,Elevel,obs_at,E_R_ae,E_R_gp,maxG_R_perp_ae,maxF_R_gp,maxG_CI_ae,maxG_CI_gp,param_gp] =atomic_GP_NEB_OIE2(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,method_force,param_force,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_initpath,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,num_bigiter_hess,eps_hess,load_file,save_file,quatern)">atomic_GP_NEB_OIE2</a>	%%%% atomic_GP_NEB_OIE2.m</li><li><a href="atomic_GP_dimer.html" class="code" title="function [R,orient,E_R,G_R,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,maxF_R_acc,maxF_R_gp,param_gp_initrot,param_gp,obs_initrot,obs_total,num_esmax,num_es1,num_es2] =atomic_GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_all_init,E_all_init,G_all_init,R_init,E_init,G_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,eval_image1,T_dimer,initrot_nogp,T_anglerot_init,num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp,disp_max,ratio_at_limit,num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file)">atomic_GP_dimer</a>	%%%% atomic_GP_dimer.m</li><li><a href="atomic_GP_sNEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_sNEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_AIE</a>	%%%% atomic_GP_sNEB_AIE.m</li><li><a href="atomic_GP_sNEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_sNEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_OIE</a>	%%%% atomic_GP_sNEB_OIE.m</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% dist_max1Dlog.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 11.7.2018</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function gives the maximum difference in the logarithmic inter-atomic distances</span>
+0005 <span class="comment">%%%%% between atomic configurations C and C'.</span>
+0006 <span class="comment">%%%%%</span>
+0007 <span class="comment">%%%%% dist(C,C') = MAX_ij{|log(r_ij')-log(r_ij)|} = MAX_ij{|log(r_ij'/r_ij)|}, where r_ij and</span>
+0008 <span class="comment">%%%%% r_ij' are the distances between atoms i and j in configurations C and C', respectively.</span>
+0009 <span class="comment">%%%%%</span>
+0010 <span class="comment">%%%%% The input vectors x1 and x2 are assumed to be row vectors including the</span>
+0011 <span class="comment">%%%%% coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].</span>
+0012 <span class="comment">%%%%%</span>
+0013 <span class="comment">%%%%% Input:   x1           coordinates of the moving atoms in configurations C (n1 x 3*N_mov)</span>
+0014 <span class="comment">%%%%%          x2           coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)</span>
+0015 <span class="comment">%%%%%          conf_info    structure array including information about the configurations necessary for the GP model</span>
+0016 <span class="comment">%%%%%                       - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)</span>
+0017 <span class="comment">%%%%%                       - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)</span>
+0018 <span class="comment">%%%%%                       - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)</span>
+0019 <span class="comment">%%%%%                       - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0020 <span class="comment">%%%%%                       - conf_info.n_pt: number of active pairtypes</span>
+0021 <span class="comment">%%%%%</span>
+0022 <span class="comment">%%%%% Output:  dist         matrix including the &quot;distances&quot; from configurations C to configurations C' (n1 x n2)</span>
+0023 
+0024 <a name="_sub0" href="#_subfunctions" class="code">function dist = dist_max1Dlog(x1,x2,conf_info)</a>
+0025     
+0026     conf_fro = conf_info.conf_fro;
+0027     [n1,N_mov] = size(x1);
+0028     N_mov = N_mov/3;
+0029     N_fro = size(conf_fro,1);
+0030     n2 = size(x2,1);
+0031     dist = zeros(n1,n2);
+0032     <span class="comment">% distances between moving atoms</span>
+0033     <span class="keyword">if</span> N_mov &gt; 1
+0034         <span class="keyword">for</span> i = 1:N_mov-1
+0035             <span class="keyword">for</span> j = (i+1):N_mov
+0036                 r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0037                 r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0038                 dist = max(dist,abs(log(bsxfun(@rdivide,r_ij_2',r_ij_1))));
+0039             <span class="keyword">end</span>
+0040         <span class="keyword">end</span>
+0041     <span class="keyword">end</span>
+0042     <span class="comment">% distances from moving atoms to active frozen atoms</span>
+0043     <span class="keyword">if</span> N_fro &gt; 0
+0044         <span class="keyword">for</span> j = 1:N_mov
+0045             <span class="keyword">for</span> i = 1:N_fro
+0046                 r_ij_1 = sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0047                 r_ij_2 = sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0048                 dist = max(dist,abs(log(bsxfun(@rdivide,r_ij_2',r_ij_1))));
+0049             <span class="keyword">end</span>
+0050         <span class="keyword">end</span>
+0051     <span class="keyword">end</span>
+0052     
+0053 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

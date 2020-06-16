@@ -1,0 +1,416 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_modelassesment2</title>
+  <meta name="keywords" content="demo_modelassesment2">
+  <meta name="description" content="DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_modelassesment2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_modelassesment2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation 
+                      model is non-Gaussian
+
+  Description
+    We will consider the classification problem in demo_classific. 
+    The analysis is conducted with full Gaussian process using
+    both probit and logit likelihood. The performance of these two
+    models are compared by evaluating the ten-fold
+    cross-validation, leave-one-out cross-validation, WAIC, DIC
+    and the effective number of parameters The inference will be
+    conducted using maximum a posterior (MAP) estimate for the
+    parameters using EP and Laplace approximation, via full Markov
+    chain Monte Carlo (MCMC) and with an integration approximation
+    (IA) for the parameters.
+
+    This demo is organised in two parts:
+     1) data analysis with with probit likelihood
+     2) data analysis with with logit likelihood
+
+  See also
+    DEMO_CLASSIFIC1, <a href="demo_modelassesment1.html" class="code" title="">DEMO_MODELASSESMENT1</a>
+
+ Copyright (c) 2009-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>	GP_DIC The DIC and the effective number of parameters in a GP model</li><li><a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>	GP_IA Integration approximation with grid, Monte Carlo or CCD integration</li><li><a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>	GP_KFCV  K-fold cross validation for GP model</li><li><a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>	GP_LOOPRED  Leave-one-out predictions assuming Gaussian observation model</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>	GP_PEFF  The effective number of parameters in GP model with focus</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>	GP_WAIC The widely applicable information criterion (WAIC) for GP model</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_logit.html" class="code" title="function lik = lik_logit(varargin)">lik_logit</a>	LIK_LOGIT  Create a Logit likelihood structure</li><li><a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>	LIK_PROBIT  Create a Probit likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation</span>
+0002 <span class="comment">%                      model is non-Gaussian</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    We will consider the classification problem in demo_classific.</span>
+0006 <span class="comment">%    The analysis is conducted with full Gaussian process using</span>
+0007 <span class="comment">%    both probit and logit likelihood. The performance of these two</span>
+0008 <span class="comment">%    models are compared by evaluating the ten-fold</span>
+0009 <span class="comment">%    cross-validation, leave-one-out cross-validation, WAIC, DIC</span>
+0010 <span class="comment">%    and the effective number of parameters The inference will be</span>
+0011 <span class="comment">%    conducted using maximum a posterior (MAP) estimate for the</span>
+0012 <span class="comment">%    parameters using EP and Laplace approximation, via full Markov</span>
+0013 <span class="comment">%    chain Monte Carlo (MCMC) and with an integration approximation</span>
+0014 <span class="comment">%    (IA) for the parameters.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    This demo is organised in two parts:</span>
+0017 <span class="comment">%     1) data analysis with with probit likelihood</span>
+0018 <span class="comment">%     2) data analysis with with logit likelihood</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%  See also</span>
+0021 <span class="comment">%    DEMO_CLASSIFIC1, DEMO_MODELASSESMENT1</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">% Copyright (c) 2009-2010 Jarno Vanhatalo</span>
+0024 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0025 
+0026 <span class="comment">% This software is distributed under the GNU General Public</span>
+0027 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0028 <span class="comment">% License.txt, included with the software, for details.</span>
+0029 
+0030 
+0031 <span class="comment">% =====================================</span>
+0032 <span class="comment">% 1) data analysis with probit likelihood</span>
+0033 <span class="comment">% =====================================</span>
+0034 disp(<span class="string">'Data analysis with probit likelihood'</span>)
+0035 S = which(<span class="string">'demo_classific'</span>);
+0036 L = strrep(S,<span class="string">'demo_classific.m'</span>,<span class="string">'demodata/synth.tr'</span>);
+0037 x=load(L);
+0038 y=x(:,end);
+0039 y = 2.*y-1;
+0040 x(:,end)=[];
+0041 [n, nin] = size(x);
+0042 
+0043 DIC=repmat(NaN,1,8);DIC2=repmat(NaN,1,8);DIC_latent=repmat(NaN,1,8);
+0044 p_eff=repmat(NaN,1,8);p_eff2=repmat(NaN,1,8);p_eff_latent=repmat(NaN,1,8);p_eff_latent2=repmat(NaN,1,8);
+0045 
+0046 <span class="comment">% Create covariance functions</span>
+0047 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [0.9 0.9], <span class="string">'magnSigma2'</span>, 2);
+0048 
+0049 <span class="comment">% Set the prior for the parameters of covariance functions</span>
+0050 pl = prior_logunif();
+0051 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(gpcf, <span class="string">'lengthScale_prior'</span>, pl,<span class="string">'magnSigma2_prior'</span>, pl); <span class="comment">%</span>
+0052 
+0053 <span class="comment">% Create the GP structure</span>
+0054 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, <a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-4);
+0055 
+0056 <span class="comment">% ------- Laplace approximation --------</span>
+0057 disp([<span class="string">'Probit with Laplace integration over the latent values '</span>; <span class="keyword">...</span>
+0058       <span class="string">'and MAP estimate for the parameters                    '</span>])
+0059 
+0060 <span class="comment">% Set the approximate inference method</span>
+0061 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0062 
+0063 n=length(y);
+0064 
+0065 <span class="comment">% Set the options for the optimization</span>
+0066 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0067 <span class="comment">% Optimize with the quasi-Newton method</span>
+0068 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0069 
+0070 <span class="comment">% Evaluate the effective number of parameters and DIC with focus on</span>
+0071 <span class="comment">% latent variables.</span>
+0072 models{1} = <span class="string">'pr_Laplace'</span>;
+0073 p_eff_latent(1) = <a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>(gp, x, y);
+0074 [DIC_latent(1), p_eff_latent2(1)] = <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp, x, y);
+0075 WAIC(1) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(gp,x,y);
+0076 
+0077 <span class="comment">% Evaluate the 10-fold cross-validation results.</span>
+0078 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0079 mlpd_cv(1) = cvres.mlpd_cv;
+0080 
+0081 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0082 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp, x, y);
+0083 mlpd_loo(1) = mean(lpy);
+0084 
+0085 <span class="comment">% ------- Expectation propagation --------</span>
+0086 disp([<span class="string">'Probit with EP integration over the latent values and MAP '</span>; <span class="keyword">...</span>
+0087       <span class="string">'estimate for the parameters                               '</span>])
+0088 
+0089 <span class="comment">% Set the approximate inference method</span>
+0090 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0091 
+0092 <span class="comment">% Set the options for the optimization</span>
+0093 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0094 <span class="comment">% Optimize with the BFGS quasi-Newton method</span>
+0095 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0096 
+0097 <span class="comment">% Evaluate the effective number of parameters and DIC with focus on</span>
+0098 <span class="comment">% latent variables.</span>
+0099 models{2} = <span class="string">'pr_EP'</span>;
+0100 p_eff_latent(2) = <a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>(gp, x, y) ;
+0101 [DIC_latent(2), p_eff_latent2(2)] = <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp, x, y);
+0102 WAIC(2) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(gp,x,y);
+0103 
+0104 <span class="comment">% Evaluate the 10-fold cross-validation results.</span>
+0105 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0106 mlpd_cv(2) = cvres.mlpd_cv;
+0107 
+0108 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0109 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp, x, y);
+0110 mlpd_loo(2) = mean(lpy);
+0111 
+0112 <span class="comment">% ------- MCMC ---------------</span>
+0113 disp([<span class="string">'Probit with MCMC integration over the latent values and '</span>; <span class="keyword">...</span>
+0114       <span class="string">'the parameters                                          '</span>])
+0115 
+0116 <span class="comment">% Set the approximate inference method</span>
+0117 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'MCMC'</span>);
+0118 
+0119 <span class="comment">% Sample</span>
+0120 mcopt.nsamples=220;mcopt.display=20;
+0121 [rgp,gp]=<a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, x, y, mcopt);
+0122 rgp=thin(rgp, 21, 2);
+0123 
+0124 <span class="comment">% Evaluate the effective number of parameters and DIC with focus on</span>
+0125 <span class="comment">% latent variables.</span>
+0126 models{3} = <span class="string">'pr_MCMC'</span>;
+0127 [DIC(3), p_eff(3)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(rgp, x, y, <span class="string">'focus'</span>, <span class="string">'hyper'</span>);
+0128 [DIC2(3), p_eff2(3)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(rgp, x, y);
+0129 WAIC(3) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(rgp,x,y);
+0130 
+0131 <span class="comment">% Evaluate the 10-fold cross-validation results.</span>
+0132 mcopt.nsamples=50;mcopt.display=20;
+0133 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'inf_method'</span>, <span class="string">'MCMC'</span>, <span class="string">'opt'</span>, mcopt, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0134 mlpd_cv(3) = cvres.mlpd_cv;
+0135 
+0136 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0137 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(rgp, x, y);
+0138 mlpd_loo(3) = mean(lpy);
+0139 
+0140 <span class="comment">% --- Integration approximation approach ---</span>
+0141 disp([<span class="string">'Probit with EP integration over the latent values and '</span>; <span class="keyword">...</span>
+0142       <span class="string">'grid integration over the parameters                  '</span>])
+0143 
+0144 <span class="comment">% Use EP</span>
+0145 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0146 
+0147 <span class="comment">% Set the options for the optimization</span>
+0148 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0149 <span class="comment">% Optimize with the BFGS quasi-Newton method</span>
+0150 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0151 
+0152 <span class="comment">% now perform the integration</span>
+0153 clear opt
+0154 opt.int_method = <span class="string">'grid'</span>;
+0155 opt.step_size = 2;
+0156 gp_array = <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gp, x, y, opt);
+0157 
+0158 models{4} = <span class="string">'pr_IA'</span>; 
+0159 [DIC(4), p_eff(4)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp_array, x, y, <span class="string">'focus'</span>, <span class="string">'hyper'</span>);
+0160 [DIC2(4), p_eff2(4)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp_array, x, y);
+0161 WAIC(4) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(gp_array,x,y);
+0162 
+0163 <span class="comment">% Then the 10 fold cross-validation.</span>
+0164 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'inf_method'</span>, <span class="string">'IA'</span>, <span class="string">'opt'</span>, opt, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0165 mlpd_cv(4) = cvres.mlpd_cv;
+0166 
+0167 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0168 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp_array, x, y);
+0169 mlpd_loo(4) = mean(lpy);
+0170 
+0171 <span class="comment">% =====================================</span>
+0172 <span class="comment">% 2) data analysis with logit likelihood</span>
+0173 <span class="comment">% =====================================</span>
+0174 disp(<span class="string">'Data analysis with logit likelihood'</span>)
+0175 
+0176 S = which(<span class="string">'demo_classific'</span>);
+0177 L = strrep(S,<span class="string">'demo_classific.m'</span>,<span class="string">'demodata/synth.tr'</span>);
+0178 x=load(L);
+0179 y=x(:,end);
+0180 y = 2.*y-1;
+0181 x(:,end)=[];
+0182 [n, nin] = size(x);
+0183 
+0184 <span class="comment">% Create covariance functions</span>
+0185 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [0.9 0.9], <span class="string">'magnSigma2'</span>, 2);
+0186 
+0187 <span class="comment">% Set the prior for the parameters of covariance functions</span>
+0188 pl = prior_logunif();
+0189 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(gpcf, <span class="string">'lengthScale_prior'</span>, pl,<span class="string">'magnSigma2_prior'</span>, pl); <span class="comment">%</span>
+0190 
+0191 <span class="comment">% Create the likelihood structure</span>
+0192 lik = (<span class="string">'init'</span>);
+0193 
+0194 <span class="comment">% Create the GP structure</span>
+0195 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, <a href="lik_logit.html" class="code" title="function lik = lik_logit(varargin)">lik_logit</a>, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-4);
+0196 
+0197 
+0198 <span class="comment">% ------- Laplace approximation --------</span>
+0199 disp([<span class="string">'Logit with Laplace integration over the latent values and '</span>; <span class="keyword">...</span>
+0200       <span class="string">'MAP estimate for the parameters                           '</span>])
+0201 
+0202 <span class="comment">% Set the approximate inference method</span>
+0203 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0204 
+0205 <span class="comment">% Set the options for the optimization</span>
+0206 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0207 <span class="comment">% Optimize with the BFGS quasi-Newton method</span>
+0208 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0209 
+0210 <span class="comment">% Evaluate the effective number of parameters and DIC with focus on</span>
+0211 <span class="comment">% latent variables.</span>
+0212 models{5} = <span class="string">'lo_Laplace'</span>;
+0213 p_eff_latent(5) = <a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>(gp, x, y);
+0214 [DIC_latent(5), p_eff_latent2(5)] = <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp, x, y);
+0215 WAIC(5) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(gp,x,y);
+0216 
+0217 <span class="comment">% Evaluate the 10-fold cross-validation results.</span>
+0218 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0219 mlpd_cv(5) = cvres.mlpd_cv;
+0220 
+0221 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0222 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp, x, y);
+0223 mlpd_loo(5) = mean(lpy);
+0224 
+0225 <span class="comment">% ------- Expectation propagation --------</span>
+0226 disp([<span class="string">'Logit with EP integration over the latent values and MAP'</span>; <span class="keyword">...</span>
+0227       <span class="string">'estimate for the parameters                             '</span>])
+0228 
+0229 <span class="comment">% Set the approximate inference method</span>
+0230 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0231 
+0232 <span class="comment">% Set the options for the optimization</span>
+0233 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0234 <span class="comment">% Optimize with the BFGS quasi-Newton method</span>
+0235 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0236 
+0237 <span class="comment">% Evaluate the effective number of parameters and DIC with focus on</span>
+0238 <span class="comment">% latent variables.</span>
+0239 models{6} = <span class="string">'lo_EP'</span>;
+0240 p_eff_latent(6) = <a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>(gp, x, y) ;
+0241 [DIC_latent(6), p_eff_latent2(6)] = <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp, x, y);
+0242 WAIC(6) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(gp,x,y);
+0243 
+0244 <span class="comment">% Evaluate the 10-fold cross-validation results.</span>
+0245 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0246 mlpd_cv(6) = cvres.mlpd_cv;
+0247 
+0248 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0249 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp, x, y);
+0250 mlpd_loo(6) = mean(lpy);
+0251 
+0252 <span class="comment">% ------- MCMC ---------------</span>
+0253 disp([<span class="string">'Logit with MCMC integration over the latent values and '</span>; <span class="keyword">...</span>
+0254       <span class="string">'the parameters                                         '</span>])
+0255 
+0256 <span class="comment">% Set the approximate inference method</span>
+0257 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'MCMC'</span>);
+0258 
+0259 <span class="comment">% Sample</span>
+0260 mcopt.nsamples=200;mcopt.display=20;
+0261 [rgp,gp] = <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, x, y, mcopt);
+0262 rgp=thin(rgp, 21, 2);
+0263 
+0264 <span class="comment">% Evaluate the effective number of parameters and DIC with focus on latent variables.</span>
+0265 models{7} = <span class="string">'lo_MCMC'</span>;
+0266 [DIC(7), p_eff(7)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(rgp, x, y, <span class="string">'focus'</span>, <span class="string">'hyper'</span>);
+0267 [DIC2(7), p_eff2(7)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(rgp, x, y);
+0268 WAIC(7) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(rgp,x,y);
+0269 
+0270 <span class="comment">% Evaluate the 10-fold cross-validation results.</span>
+0271 mcopt.nsamples=50;mcopt.display=20;
+0272 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'inf_method'</span>, <span class="string">'MCMC'</span>, <span class="string">'opt'</span>, mcopt, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0273 mlpd_cv(7) = cvres.mlpd_cv;
+0274 
+0275 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0276 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(rgp, x, y);
+0277 mlpd_loo(7) = mean(lpy);
+0278 
+0279 <span class="comment">% --- Integration approximation approach ---</span>
+0280 disp([<span class="string">'Logit with EP integration over the latent values and grid '</span>; <span class="keyword">...</span>
+0281       <span class="string">'integration over the parameters                           '</span>])
+0282 
+0283 <span class="comment">% Use EP</span>
+0284 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0285 
+0286 <span class="comment">% Set the options for the optimization</span>
+0287 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0288 <span class="comment">% Optimize with the BFGS quasi-Newton method</span>
+0289 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0290 
+0291 <span class="comment">% now perform the integration</span>
+0292 clear opt
+0293 opt.int_method = <span class="string">'grid'</span>;
+0294 opt.step_size = 2;
+0295 gp_array = <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gp, x, y, opt);
+0296 
+0297 models{8} = <span class="string">'lo_IA'</span>; 
+0298 [DIC(8), p_eff(8)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp_array, x, y, <span class="string">'focus'</span>, <span class="string">'hyper'</span>);
+0299 [DIC2(8), p_eff2(8)] =  <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>(gp_array, x, y);
+0300 WAIC(8) = <a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(gp_array,x,y);
+0301 
+0302 <span class="comment">% Then the 10 fold cross-validation.</span>
+0303 cvres = <a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>(gp, x, y, <span class="string">'inf_method'</span>, <span class="string">'IA'</span>, <span class="string">'opt'</span>, opt, <span class="string">'display'</span>, <span class="string">'fold'</span>);
+0304 mlpd_cv(8) = cvres.mlpd_cv;
+0305 
+0306 <span class="comment">% Evaluate the leave-one-out cross-validation results.</span>
+0307 [Ef,Varf,lpy] =  <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp_array, x, y);
+0308 mlpd_loo(8) = mean(lpy);
+0309 
+0310 <span class="comment">%========================================================</span>
+0311 <span class="comment">% PART 4 Print the results</span>
+0312 <span class="comment">%========================================================</span>
+0313 disp(<span class="string">'Summary of the results'</span>)
+0314 
+0315 S = <span class="string">'       '</span>;
+0316 <span class="keyword">for</span> i = 1:length(models)
+0317     S = [S <span class="string">'  '</span> models{i}];
+0318 <span class="keyword">end</span>
+0319 
+0320 S = sprintf([S <span class="string">'\n CV-mlpd  %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], mlpd_cv);
+0321 S = sprintf([S <span class="string">'\n LOO-mlpd %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], mlpd_loo);
+0322 S = sprintf([S <span class="string">'\n '</span>]);
+0323 S = sprintf([S <span class="string">'\n WAIC     %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], WAIC);
+0324 S = sprintf([S <span class="string">'\n '</span>]);
+0325 S = sprintf([S <span class="string">'\n DIC_h    %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], DIC);
+0326 S = sprintf([S <span class="string">'\n DIC_a    %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], DIC2);
+0327 S = sprintf([S <span class="string">'\n DIC_l    %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], DIC_latent);
+0328 S = sprintf([S <span class="string">'\n peff_h   %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], p_eff);
+0329 S = sprintf([S <span class="string">'\n peff_a   %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], p_eff2);
+0330 S = sprintf([S <span class="string">'\n peff_l   %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], p_eff_latent);
+0331 S = sprintf([S <span class="string">'\n peff_l2  %6.2f    %6.2f  %6.2f  %6.2f   %6.2f    %6.2f  %6.2f  %6.2f'</span>], p_eff_latent2);
+0332 S = sprintf([S <span class="string">'\n '</span>]);
+0333 S = sprintf([S <span class="string">'\n The notation is as follows:'</span>]);
+0334 S = sprintf([S <span class="string">'\n pr_*     = probit likelihood and inference method'</span>]);
+0335 S = sprintf([S <span class="string">'\n lo_*     = logit likelihood and inference method'</span>]);
+0336 S = sprintf([S <span class="string">'\n CV-mlpd  = mean log predictive density from the 10-fold CV. '</span>]);
+0337 S = sprintf([S <span class="string">'\n LOO-mlpd = mean log predictive density from the 10-fold CV. '</span>]);
+0338 S = sprintf([S <span class="string">'\n WAIC     = Widely applicable information criterion. '</span>]);
+0339 S = sprintf([S <span class="string">'\n DIC_h    = DIC with focus on parameters. '</span>]);
+0340 S = sprintf([S <span class="string">'\n DIC_a    = DIC with focus on parameters and laten variables (all). '</span>]);
+0341 S = sprintf([S <span class="string">'\n DIC_l    = DIC with focus on latent variables. '</span>]);
+0342 S = sprintf([S <span class="string">'\n peff_h   = effective number of parameters (latent variables marginalized). '</span>]);
+0343 S = sprintf([S <span class="string">'\n peff_a   = effective number of parameters and latent variables. '</span>]);
+0344 S = sprintf([S <span class="string">'\n peff_l   = effective number of latent variables evaluated with gp_peff. '</span>]);
+0345 S = sprintf([S <span class="string">'\n peff_l2  = effective number of latent variables evaluated with gp_dic. '</span>]);
+0346 S = sprintf([S <span class="string">'\n '</span>])</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

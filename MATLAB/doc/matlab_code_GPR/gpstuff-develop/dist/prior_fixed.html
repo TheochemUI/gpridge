@@ -1,0 +1,77 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of prior_fixed</title>
+  <meta name="keywords" content="prior_fixed">
+  <meta name="description" content="PRIOR_UNIF  Fix parameter to its current value. Do no infer it.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; prior_fixed.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>prior_fixed
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>PRIOR_UNIF  Fix parameter to its current value. Do no infer it.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p = prior_fixed(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">PRIOR_UNIF  Fix parameter to its current value. Do no infer it.
+       
+  Description
+    P = PRIOR_FIXED returns an empty [], which used as instead of
+    a prior structure keeps a parameter fixed to its current
+    value.
+    
+  See also
+    PRIOR_*, GPCF_*, LIKELIH_*
+
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p = prior_fixed(varargin)</a>
+0002 <span class="comment">%PRIOR_UNIF  Fix parameter to its current value. Do no infer it.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    P = PRIOR_FIXED returns an empty [], which used as instead of</span>
+0006 <span class="comment">%    a prior structure keeps a parameter fixed to its current</span>
+0007 <span class="comment">%    value.</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%  See also</span>
+0010 <span class="comment">%    PRIOR_*, GPCF_*, LIKELIH_*</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0013 
+0014 <span class="comment">% This software is distributed under the GNU General Public</span>
+0015 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0016 <span class="comment">% License.txt, included with the software, for details.</span>
+0017 
+0018   p=[];
+0019   
+0020 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

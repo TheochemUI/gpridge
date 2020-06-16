@@ -1,0 +1,119 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of kernels</title>
+  <meta name="keywords" content="kernels">
+  <meta name="description" content="KERNELS Kernel density estimation of principal components of data">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; kernels.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>kernels
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>KERNELS Kernel density estimation of principal components of data</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [P,X,V,D] = kernels(T,varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">KERNELS Kernel density estimation of principal components of data
+
+   [P,X,V,D] = kernels(T,[sigma,bins]) returns kernel based
+   marginal density estimate of each pricipal component of T.
+   Default value for the number of bins is min{50,sqrt(|T|)}.
+   Default value for the standard deviation sigma is the STD(T*)/2
+   where T* is the independent component of T.
+
+   If no output arguments is given, functions plots the
+   graphs of each density component. Otherwise densities are
+   returned in P, the corresponding coordinates in X, directions
+   of principal components in V and variances of the principal
+   components in diagonal of D.
+
+   Returned pricipal components are the uncorrelated (but not
+   independent) directions of the density. Relationship between
+   T and coordinates in X is X = T*V.
+
+   See also
+     <a href="kernel1.html" class="code" title="function [P,X,sigma] = kernel1(T,sigma,bins,extra)">KERNEL1</a>
+
+ Copyright (C) 1999 Simo S�kk�
+ This software is distributed under the GNU General Public
+ Licence (version 3 or later); please refer to the file
+ Licence.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="kernel1.html" class="code" title="function [P,X,sigma] = kernel1(T,sigma,bins,extra)">kernel1</a>	KERNEL1 1D Kernel density estimation of data</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [P,X,V,D] = kernels(T,varargin)</a>
+0002 <span class="comment">%KERNELS Kernel density estimation of principal components of data</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   [P,X,V,D] = kernels(T,[sigma,bins]) returns kernel based</span>
+0005 <span class="comment">%   marginal density estimate of each pricipal component of T.</span>
+0006 <span class="comment">%   Default value for the number of bins is min{50,sqrt(|T|)}.</span>
+0007 <span class="comment">%   Default value for the standard deviation sigma is the STD(T*)/2</span>
+0008 <span class="comment">%   where T* is the independent component of T.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%   If no output arguments is given, functions plots the</span>
+0011 <span class="comment">%   graphs of each density component. Otherwise densities are</span>
+0012 <span class="comment">%   returned in P, the corresponding coordinates in X, directions</span>
+0013 <span class="comment">%   of principal components in V and variances of the principal</span>
+0014 <span class="comment">%   components in diagonal of D.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%   Returned pricipal components are the uncorrelated (but not</span>
+0017 <span class="comment">%   independent) directions of the density. Relationship between</span>
+0018 <span class="comment">%   T and coordinates in X is X = T*V.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%   See also</span>
+0021 <span class="comment">%     KERNEL1</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">% Copyright (C) 1999 Simo S�kk�</span>
+0024 <span class="comment">% This software is distributed under the GNU General Public</span>
+0025 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0026 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0027 
+0028 
+0029 m = mean(T);
+0030 [V,D] = eig(cov(T));
+0031 [C,A,W] = fastica((T-repmat(m,size(T,1),1))',<span class="string">'verbose'</span>,<span class="string">'off'</span>,<span class="keyword">...</span>
+0032                   <span class="string">'displayMode'</span>,<span class="string">'off'</span>);
+0033 V = A';
+0034 V = V ./ repmat(sqrt(sum(V.*V)),size(V,1),1);
+0035 [P,X] = <a href="kernel1.html" class="code" title="function [P,X,sigma] = kernel1(T,sigma,bins,extra)">kernel1</a>(C'+repmat(m,size(T,1),1),varargin{:});
+0036 <span class="keyword">if</span> nargout == 0
+0037   m = 2;
+0038   n = ceil(size(X,2)/m);
+0039   <span class="keyword">while</span> m*m &lt; n
+0040     m = m + 1;
+0041     n = ceil(size(X,2)/m);
+0042   <span class="keyword">end</span>
+0043   <span class="keyword">for</span> i=1:size(X,2)
+0044     subplot(m,n,i);
+0045     plot(X(:,i),P(:,i));
+0046     title([<span class="string">'T^*_'</span> num2str(i) <span class="string">' = '</span> <span class="string">'[ '</span> num2str(V(:,i)',<span class="string">' %.2f'</span>) <span class="string">' ]'</span>]);
+0047   <span class="keyword">end</span>
+0048 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>
