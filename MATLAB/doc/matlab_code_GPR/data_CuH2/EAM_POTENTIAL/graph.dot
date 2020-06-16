@@ -1,7 +1,0 @@
-/* Created by mdot for Matlab */
-digraph m2html {
-
-  CuH2 [URL="CuH2.html"];
-  test [URL="test.html"];
-  writecoord [URL="writecoord.html"];
-}
