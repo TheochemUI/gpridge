@@ -1,0 +1,124 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_svi_regression</title>
+  <meta name="keywords" content="demo_svi_regression">
+  <meta name="description" content="DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_svi_regression.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_svi_regression
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP
+
+  Description
+    Demonstration of sochastic variational inference GP model regression.
+    The problem is similar as in the Hensman et. al (2013). The dataset is
+    made synthetically in two dimensions using sinusoidal functions.
+
+  See also
+    <a href="demo_svi_classific.html" class="code" title="">DEMO_SVI_CLASSIFIC</a>
+
+  References:
+    Hensman, J., Fusi, N. and Lawrence, N. D. (2013). Gaussian processes
+    for big data. arXiv preprint arXiv:1309.6835.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>	GPSVI_PRED  Make predictions with SVI GP</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li><li><a href="svigp.html" class="code" title="function [gp, diagnosis] = svigp(gp, x, y, varargin)">svigp</a>	SVIGP  Stochastic variational inference for GP</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP</span>
+0002 <span class="comment">%</span>
+0003 <span class="comment">%  Description</span>
+0004 <span class="comment">%    Demonstration of sochastic variational inference GP model regression.</span>
+0005 <span class="comment">%    The problem is similar as in the Hensman et. al (2013). The dataset is</span>
+0006 <span class="comment">%    made synthetically in two dimensions using sinusoidal functions.</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%  See also</span>
+0009 <span class="comment">%    DEMO_SVI_CLASSIFIC</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%  References:</span>
+0012 <span class="comment">%    Hensman, J., Fusi, N. and Lawrence, N. D. (2013). Gaussian processes</span>
+0013 <span class="comment">%    for big data. arXiv preprint arXiv:1309.6835.</span>
+0014 
+0015 <span class="comment">% Copyright (c) 2014 Tuomas Sivula</span>
+0016 
+0017 <span class="comment">% This software is distributed under the GNU General Public</span>
+0018 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0019 <span class="comment">% License.txt, included with the software, for details.</span>
+0020 
+0021 
+0022 <span class="comment">% Generate toy data</span>
+0023 n = 2000;
+0024 s2 = 0.01;
+0025 <span class="comment">% Training samples</span>
+0026 x = rand(n,2)*2*pi - pi;
+0027 y = sin(x(:,1)).*sin(x(:,2)) + sqrt(s2).*randn(n,1);
+0028 <span class="comment">% Test samples</span>
+0029 nt = 100;
+0030 xt = rand(nt,2)*2*pi - pi;
+0031 yt = sin(xt(:,1)).*sin(xt(:,2));
+0032 
+0033 <span class="comment">% Prediction grid</span>
+0034 [X1,X2] = meshgrid(-4:0.2:4, -4:0.2:4);
+0035 grid = [X1(:), X2(:)];
+0036 
+0037 <span class="comment">% Build gp structure</span>
+0038 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>,<a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>, <span class="string">'cf'</span>, <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>, <span class="string">'latent_method'</span>, <span class="string">'SVI'</span>);
+0039 <span class="comment">% Optimise</span>
+0040 nu = 50;    <span class="comment">% The number of inducing inputs</span>
+0041 maxi = 150; <span class="comment">% The maximum number of iteration rounds</span>
+0042 [gp, diagnosis] = <a href="svigp.html" class="code" title="function [gp, diagnosis] = svigp(gp, x, y, varargin)">svigp</a>(gp,x,y,<span class="string">'xt'</span>,xt,<span class="string">'yt'</span>,yt,<span class="string">'nu'</span>,nu,<span class="string">'maxiter'</span>,maxi);
+0043 <span class="comment">% Predict</span>
+0044 Eft = <a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>(gp,x,y,grid);
+0045 
+0046 <span class="comment">% ------- Plot --------</span>
+0047 <span class="comment">% Prediction</span>
+0048 figure()
+0049 contour(X1, X2, reshape(Eft, size(X1)), 16)
+0050 hold on
+0051 scatter(x(:,1), x(:,2), 20, y, <span class="string">'filled'</span>)
+0052 scatter(gp.X_u(:,1), gp.X_u(:,2), 30)
+0053 legend(<span class="string">'Eft'</span>, <span class="string">'data'</span>, <span class="string">'Z'</span>)
+0054 <span class="comment">% Convergence analysis</span>
+0055 figure()
+0056 subplot(3,1,1)
+0057 plot(mean(diagnosis.e,2))
+0058 title(<span class="string">'energy'</span>)
+0059 subplot(3,1,2)
+0060 plot(diagnosis.mlpd)
+0061 title(<span class="string">'mean log predictive density'</span>)
+0062 subplot(3,1,3)
+0063 plot(diagnosis.rmse)
+0064 title(<span class="string">'root mean square error'</span>)
+0065 xlabel(<span class="string">'iteration'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

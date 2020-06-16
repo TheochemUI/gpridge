@@ -1,0 +1,272 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_optim</title>
+  <meta name="keywords" content="gp_optim">
+  <meta name="description" content="GP_OPTIM  Optimize paramaters of a Gaussian process">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_optim.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_optim
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_OPTIM  Optimize paramaters of a Gaussian process</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [gp, varargout] = gp_optim(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_OPTIM  Optimize paramaters of a Gaussian process 
+
+  Description
+    GP = GP_OPTIM(GP, X, Y, OPTIONS) optimises the parameters of a
+    GP structure given matrix X of training inputs and vector
+    Y of training targets.
+
+    [GP, OUTPUT1, OUTPUT2, ...] = GP_OPTIM(GP, X, Y, OPTIONS)
+    optionally returns outputs of the optimization function.
+
+    OPTIONS is optional parameter-value pair
+      z      - optional observed quantity in triplet (x_i,y_i,z_i)
+               Some likelihoods may use this. For example, in case of
+               Poisson likelihood we have z_i=E_i, that is, expected
+               value for ith case.
+      optimf - function handle for an optimization function, which is
+               assumed to have similar input and output arguments
+               as usual fmin*-functions. Default is @fminscg.
+      opt    - options structure for the minimization function. 
+               Use optimset to set these options. By default options
+               'GradObj' is 'on', 'LargeScale' is 'off'.
+      loss   - 'e' to minimize the marginal posterior energy (default) or
+               'loo' to minimize the negative leave-one-out lpd
+               'kfcv' to minimize the negative k-fold-cv lpd
+               'waic' to minimize the WAIC loss
+               only 'e' and 'loo' with Gaussian likelihood have gradients
+      k      - number of folds in kfcv
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_e.html" class="code" title="function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)">GP_E</a>, <a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">GP_G</a>, <a href="gp_eg.html" class="code" title="function [e, g] = gp_eg(w, gp, x, y, varargin)">GP_EG</a>, FMINSCG, FMINLBFGS, OPTIMSET, DEMO_REGRESSION*
+
+ Copyright (c) 2010-2012 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_eg.html" class="code" title="function [e, g] = gp_eg(w, gp, x, y, varargin)">gp_eg</a>	GP_EG  Evaluate the energy function (un-normalized negative marginal</li><li><a href="gp_kfcve.html" class="code" title="function ekfcv = gp_kfcve(w, gp, x, y, varargin)">gp_kfcve</a>	GPEP_KFCVE Evaluate the mean negative log k-fold-cv predictive</li><li><a href="gp_looeg.html" class="code" title="function [e, g] = gp_looeg(w, gp, x, y, varargin)">gp_looeg</a>	GP_LOOEG  Evaluate the mean negative log leave-one-out predictive density</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li><li><a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>	GP_WAIC The widely applicable information criterion (WAIC) for GP model</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_additive.html" class="code" title="">demo_additive</a>	DEMO_ADDITIVE  A toy data regression example for additive covariance</li><li><a href="demo_bayesoptimization1.html" class="code" title="">demo_bayesoptimization1</a>	DEMO_BAYESIANOPTIMIZATION1  A demonstration program for Bayesian</li><li><a href="demo_bayesoptimization2.html" class="code" title="">demo_bayesoptimization2</a>	DEMO_BAYESIANOPTIMIZATION 2 A demonstration program for Bayesian</li><li><a href="demo_bayesoptimization3.html" class="code" title="">demo_bayesoptimization3</a>	DEMO_BAYESIANOPTIMIZATION3  A demonstration program for Bayesian</li><li><a href="demo_binomial1.html" class="code" title="">demo_binomial1</a>	DEMO_BINOMIAL1  Demonstration of Gaussian process model with binomial</li><li><a href="demo_binomial2.html" class="code" title="">demo_binomial2</a>	DEMO_BINOMIAL2  Demonstration of Gaussian process model with binomial</li><li><a href="demo_binomial_apc.html" class="code" title="">demo_binomial_apc</a>	DEMO_BINOMIAL_APC  Demonstration for modeling age-period-cohort data</li><li><a href="demo_classific.html" class="code" title="">demo_classific</a>	DEMO_CLASSIFIC  Classification problem demonstration for 2 classes</li><li><a href="demo_derivativeobs.html" class="code" title="">demo_derivativeobs</a>	DEMO_DERIVATIVEOBS  Regression problem demonstration with derivative</li><li><a href="demo_derivatives.html" class="code" title="">demo_derivatives</a>	DEMO_DERIVATIVES   Demonstration on use of observations on derivatives,</li><li><a href="demo_epinf.html" class="code" title="">demo_epinf</a>	DEMO_EPINF Demonstration of input dependent noise and magnitude model</li><li><a href="demo_hierprior.html" class="code" title="">demo_hierprior</a>	DEMO_HIERPRIOR  Demonstration of hierarchical prior structures for</li><li><a href="demo_hurdle.html" class="code" title="">demo_hurdle</a>	DEMO_HURDLE Demonstration of Logit Negative-binomial hurdle model</li><li><a href="demo_improvemarginals2.html" class="code" title="">demo_improvemarginals2</a>	DEMO_IMPROVEMARGINALS  Demonstration of joint marginal posterior improvements</li><li><a href="demo_inputdependentnoise.html" class="code" title="">demo_inputdependentnoise</a>	DEMO_INPUTDEPENDENTNOISE Demonstration of input dependent-noise</li><li><a href="demo_inputdependentweibull.html" class="code" title="">demo_inputdependentweibull</a>	</li><li><a href="demo_kalman1.html" class="code" title="">demo_kalman1</a>	Kalman Demo 1 (Sinc Regression)</li><li><a href="demo_kalman2.html" class="code" title="">demo_kalman2</a>	Kalman Demo 2 (Mauna Loa Periodic CO2 Readings)</li><li><a href="demo_loopred.html" class="code" title="">demo_loopred</a>	DEMO_LOOPRED  Leave-one-out prediction demonstration for 2 classes</li><li><a href="demo_mcmc.html" class="code" title="">demo_mcmc</a>	DEMO_MCMC  Demonstration of Markov Chain Monte Carlo sampling methods in</li><li><a href="demo_memorysave.html" class="code" title="">demo_memorysave</a>	DEMO_MEMORYSAVE  Demonstration of memory save option in GPstuff</li><li><a href="demo_modelassesment1.html" class="code" title="">demo_modelassesment1</a>	DEMO_MODELASSESMENT1 Demonstration for model assessment with WAIC,</li><li><a href="demo_modelassesment2.html" class="code" title="">demo_modelassesment2</a>	DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation</li><li><a href="demo_monotonic.html" class="code" title="">demo_monotonic</a>	DEMO_MONOTONIC  Demonstration of monotonic GP regression</li><li><a href="demo_multiclass.html" class="code" title="">demo_multiclass</a>	DEMO_MULTICLASS  Classification problem demonstration for 3 classes</li><li><a href="demo_multiclass_nested_ep.html" class="code" title="">demo_multiclass_nested_ep</a>	DEMO_MULTICLASS_NESTED_EP Demonstrate the fully-coupled nested EP for</li><li><a href="demo_multinom.html" class="code" title="">demo_multinom</a>	DEMO_MULTINOM   Demonstration of Gaussian process model with multinomial</li><li><a href="demo_multivariategp.html" class="code" title="">demo_multivariategp</a>	DEMO_MGP ─ A practical example of the multivariate Gaussian process model</li><li><a href="demo_neuralnetcov.html" class="code" title="">demo_neuralnetcov</a>	DEMO_NEURALNETCOV  Demonstration of Gaussian process with a neural</li><li><a href="demo_passgp.html" class="code" title="">demo_passgp</a>	DEMO_PASSGP Demonstration of PASS-GP method for GP classification</li><li><a href="demo_periodic.html" class="code" title="">demo_periodic</a>	DEMO_PERIODIC  Regression problem demonstration for periodic data</li><li><a href="demo_quantilegp.html" class="code" title="">demo_quantilegp</a>	DEMO_QUANTILEGP Demonstration of Quantile GP regression</li><li><a href="demo_regression1.html" class="code" title="">demo_regression1</a>	DEMO_REGRESSION1  Regression problem demonstration for 2-input</li><li><a href="demo_regression_additive1.html" class="code" title="">demo_regression_additive1</a>	DEMO_REGRESSION_ADDITIVE1  Regression demonstration with additive model</li><li><a href="demo_regression_additive2.html" class="code" title="">demo_regression_additive2</a>	DEMO_REGRESSION_ADDITIVE2  Regression demonstration with additive Gaussian</li><li><a href="demo_regression_hier.html" class="code" title="">demo_regression_hier</a>	DEMO_REGRESSION_HIER  Hierarchical regression demonstration using</li><li><a href="demo_regression_meanf.html" class="code" title="">demo_regression_meanf</a>	DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a</li><li><a href="demo_regression_ppcs.html" class="code" title="">demo_regression_ppcs</a>	DEMO_REGRESSION_PPCS  Regression problem demonstration for 2-input</li><li><a href="demo_regression_robust.html" class="code" title="">demo_regression_robust</a>	DEMO_REGRESSION_ROBUST A regression demo with Student-t</li><li><a href="demo_regression_sparse1.html" class="code" title="">demo_regression_sparse1</a>	DEMO_REGRESSION_SPARSE1  Regression problem demonstration for 2-input</li><li><a href="demo_regression_sparse2.html" class="code" title="">demo_regression_sparse2</a>	DEMO_REGRESSION_SPARSE2  Regression demo comparing different sparse</li><li><a href="demo_spatial1.html" class="code" title="">demo_spatial1</a>	DEMO_SPATIAL1  Demonstration for a disease mapping problem</li><li><a href="demo_spatial2.html" class="code" title="">demo_spatial2</a>	DEMO_SPATIAL2  Demonstration for a disease mapping problem with Gaussian</li><li><a href="demo_survival_aft.html" class="code" title="">demo_survival_aft</a>	DEMO_SURVIVAL_AFT  Survival model using accelerated failure time (AFT) models</li><li><a href="demo_survival_coxph.html" class="code" title="">demo_survival_coxph</a>	DEMO_SURVIVAL_COXPH  Survival model using Cox proportional hazard model</li><li><a href="demo_ziloggaussian.html" class="code" title="">demo_ziloggaussian</a>	DEMO_ZILOGGAUSSIAN  Regression problem demonstration for 2-input</li><li><a href="demo_zinegbin.html" class="code" title="">demo_zinegbin</a>	DEMO_ZINEGBIN  Demonstration of zero-inflated Negative-binomial model</li><li><a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>	GP_KFCV  K-fold cross validation for GP model</li><li><a href="gp_kfcv_cdf.html" class="code" title="function [cdf] = gp_kfcv_cdf(gp,x,y,varargin)">gp_kfcv_cdf</a>	GP_KFCV_CDF  K-fold cross validation to predict CDF for GP model</li><li><a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>	GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the</li><li><a href="lgcp.html" class="code" title="function [l,lq,xt,gp] = lgcp(x,varargin)">lgcp</a>	LGCP - Log Gaussian Cox Process intensity estimate for 1D and 2D data</li><li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li><li><a href="passgp.html" class="code" title="function [gp, indA] = passgp(gp, x, y, varargin)">passgp</a>	PASSGP   Optimize active set and hyperparameters of PASS-GP</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function opt=setOpt(optdefault, opt)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [gp, varargout] = gp_optim(gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_OPTIM  Optimize paramaters of a Gaussian process</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GP = GP_OPTIM(GP, X, Y, OPTIONS) optimises the parameters of a</span>
+0006 <span class="comment">%    GP structure given matrix X of training inputs and vector</span>
+0007 <span class="comment">%    Y of training targets.</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%    [GP, OUTPUT1, OUTPUT2, ...] = GP_OPTIM(GP, X, Y, OPTIONS)</span>
+0010 <span class="comment">%    optionally returns outputs of the optimization function.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0013 <span class="comment">%      z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0014 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0015 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, expected</span>
+0016 <span class="comment">%               value for ith case.</span>
+0017 <span class="comment">%      optimf - function handle for an optimization function, which is</span>
+0018 <span class="comment">%               assumed to have similar input and output arguments</span>
+0019 <span class="comment">%               as usual fmin*-functions. Default is @fminscg.</span>
+0020 <span class="comment">%      opt    - options structure for the minimization function.</span>
+0021 <span class="comment">%               Use optimset to set these options. By default options</span>
+0022 <span class="comment">%               'GradObj' is 'on', 'LargeScale' is 'off'.</span>
+0023 <span class="comment">%      loss   - 'e' to minimize the marginal posterior energy (default) or</span>
+0024 <span class="comment">%               'loo' to minimize the negative leave-one-out lpd</span>
+0025 <span class="comment">%               'kfcv' to minimize the negative k-fold-cv lpd</span>
+0026 <span class="comment">%               'waic' to minimize the WAIC loss</span>
+0027 <span class="comment">%               only 'e' and 'loo' with Gaussian likelihood have gradients</span>
+0028 <span class="comment">%      k      - number of folds in kfcv</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%  See also</span>
+0031 <span class="comment">%    GP_SET, GP_E, GP_G, GP_EG, FMINSCG, FMINLBFGS, OPTIMSET, DEMO_REGRESSION*</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">% Copyright (c) 2010-2012 Aki Vehtari</span>
+0034 
+0035 <span class="comment">% This software is distributed under the GNU General Public</span>
+0036 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0037 <span class="comment">% License.txt, included with the software, for details.</span>
+0038 
+0039 ip=inputParser;
+0040 ip.FunctionName = <span class="string">'GP_OPTIM'</span>;
+0041 ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || isempty(x));
+0042 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0043 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0044 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0045 ip.addParamValue(<span class="string">'optimf'</span>, @fminscg, @(x) isa(x,<span class="string">'function_handle'</span>))
+0046 ip.addParamValue(<span class="string">'opt'</span>, [], @isstruct)
+0047 ip.addParamValue(<span class="string">'loss'</span>, <span class="string">'e'</span>, @(x) ismember(lower(x),{<span class="string">'e'</span>, <span class="string">'loo'</span>, <span class="string">'kfcv'</span>, <span class="string">'waic'</span> <span class="string">'waic'</span> <span class="string">'waicv'</span> <span class="string">'waicg'</span>}))
+0048 ip.addParamValue(<span class="string">'k'</span>, 10, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0049 ip.parse(gp, x, y, varargin{:});
+0050 <span class="keyword">if</span> isempty(gp)
+0051   gp=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>();
+0052 <span class="keyword">end</span>
+0053 <span class="keyword">if</span> isempty(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp))
+0054   <span class="comment">% nothing to optimize</span>
+0055   <span class="keyword">return</span>
+0056 <span class="keyword">end</span>
+0057 z=ip.Results.z;
+0058 optimf=ip.Results.optimf;
+0059 opt=ip.Results.opt;
+0060 loss=ip.Results.loss;
+0061 k=ip.Results.k;
+0062 
+0063 
+0064 <span class="keyword">switch</span> lower(loss)
+0065   <span class="keyword">case</span> <span class="string">'e'</span>
+0066     fh_eg=@(ww) <a href="gp_eg.html" class="code" title="function [e, g] = gp_eg(w, gp, x, y, varargin)">gp_eg</a>(ww, gp, x, y, <span class="string">'z'</span>, z);
+0067     optdefault=struct(<span class="string">'GradObj'</span>,<span class="string">'on'</span>,<span class="string">'LargeScale'</span>,<span class="string">'off'</span>);
+0068   <span class="keyword">case</span> <span class="string">'loo'</span>
+0069     fh_eg=@(ww) <a href="gp_looeg.html" class="code" title="function [e, g] = gp_looeg(w, gp, x, y, varargin)">gp_looeg</a>(ww, gp, x, y, <span class="string">'z'</span>, z);
+0070     <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>) || isequal(gp.latent_method, <span class="string">'EP'</span>)
+0071       optdefault=struct(<span class="string">'GradObj'</span>,<span class="string">'on'</span>,<span class="string">'LargeScale'</span>,<span class="string">'off'</span>);
+0072     <span class="keyword">else</span>
+0073       <span class="comment">% Laplace-LOO does not have yet gradients</span>
+0074       optdefault=struct(<span class="string">'Algorithm'</span>,<span class="string">'interior-point'</span>);
+0075       <span class="keyword">if</span> ismember(<span class="string">'optimf'</span>,ip.UsingDefaults)
+0076         optimf=@fmincon;
+0077       <span class="keyword">end</span>
+0078     <span class="keyword">end</span>
+0079   <span class="keyword">case</span> <span class="string">'kfcv'</span>
+0080     <span class="comment">% kfcv does not have yet gradients</span>
+0081     fh_eg=@(ww) <a href="gp_kfcve.html" class="code" title="function ekfcv = gp_kfcve(w, gp, x, y, varargin)">gp_kfcve</a>(ww, gp, x, y, <span class="string">'z'</span>, z, <span class="string">'k'</span>, k);
+0082     optdefault=struct(<span class="string">'Algorithm'</span>,<span class="string">'interior-point'</span>);
+0083     <span class="keyword">if</span> ismember(<span class="string">'optimf'</span>,ip.UsingDefaults)
+0084       optimf=@fmincon;
+0085     <span class="keyword">end</span>
+0086   <span class="keyword">case</span> {<span class="string">'waic'</span> <span class="string">'waicv'</span>}
+0087     <span class="comment">% waic does not have yet gradients</span>
+0088     fh_eg=@(ww) -<a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,ww), x, y, <span class="string">'z'</span>, z);
+0089     optdefault=struct(<span class="string">'Algorithm'</span>,<span class="string">'interior-point'</span>);
+0090     <span class="keyword">if</span> ismember(<span class="string">'optimf'</span>,ip.UsingDefaults)
+0091       optimf=@fmincon;
+0092     <span class="keyword">end</span>
+0093   <span class="keyword">case</span> <span class="string">'waicg'</span>
+0094     <span class="comment">% waic does not have yet gradients</span>
+0095     fh_eg=@(ww) -<a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>(<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,ww), x, y, <span class="string">'z'</span>, z, <span class="string">'method'</span>, <span class="string">'G'</span>);
+0096     optdefault=struct(<span class="string">'Algorithm'</span>,<span class="string">'interior-point'</span>);
+0097     <span class="keyword">if</span> ismember(<span class="string">'optimf'</span>,ip.UsingDefaults)
+0098       optimf=@fmincon;
+0099     <span class="keyword">end</span>
+0100 <span class="keyword">end</span>
+0101 
+0102 opt=<a href="#_sub1" class="code" title="subfunction opt=setOpt(optdefault, opt)">setOpt</a>(optdefault,opt);
+0103 w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0104 <span class="keyword">if</span> isequal(lower(loss),<span class="string">'e'</span>) || (isequal(lower(loss),<span class="string">'loo'</span>)) &amp;&amp; (isfield(gp.lik.fh,<span class="string">'trcov'</span>) || isequal(gp.latent_method, <span class="string">'EP'</span>))
+0105   <span class="keyword">switch</span> nargout
+0106     <span class="keyword">case</span> 6
+0107       [w,fval,exitflag,output,grad,hessian] = optimf(fh_eg, w, opt);
+0108       varargout={fval,exitflag,output,grad,hessian};
+0109     <span class="keyword">case</span> 5
+0110       [w,fval,exitflag,output,grad] = optimf(fh_eg, w, opt);
+0111       varargout={fval,exitflag,output,grad};
+0112     <span class="keyword">case</span> 4
+0113       [w,fval,exitflag,output] = optimf(fh_eg, w, opt);
+0114       varargout={fval,exitflag,output};
+0115     <span class="keyword">case</span> 3
+0116       [w,fval,exitflag] = optimf(fh_eg, w, opt);
+0117       varargout={fval,exitflag};
+0118     <span class="keyword">case</span> 2
+0119       [w,fval] = optimf(fh_eg, w, opt);
+0120       varargout={fval};
+0121     <span class="keyword">case</span> 1
+0122       <span class="comment">% Start time measurement</span>
+0123       tStart_optimf = tic;
+0124       
+0125       profile off
+0126       profile on -history
+0127       
+0128       w = optimf(fh_eg, w, opt);
+0129       
+0130       p = profile(<span class="string">'info'</span>)
+0131     <span class="comment">%   p.FunctionTable(3)</span>
+0132       <span class="keyword">for</span> n = 1:size(p.FunctionHistory,2)
+0133           <span class="keyword">if</span> p.FunctionHistory(1,n)==0
+0134                  str = <span class="string">'entering function: '</span>;
+0135           <span class="keyword">else</span>
+0136                  str = <span class="string">' exiting function: '</span>;
+0137           <span class="keyword">end</span>
+0138         <span class="comment">%   disp([str p.FunctionTable(p.FunctionHistory(2,n)).FunctionName])</span>
+0139         <span class="comment">%   disp([str p.FunctionTable(p.FunctionHistory(2,n)).TotalTime])</span>
+0140         disp([str p.FunctionTable(p.FunctionHistory(2,n)).FunctionName])
+0141         disp([p.FunctionTable(p.FunctionHistory(2,n)).TotalTime])
+0142       <span class="keyword">end</span>
+0143       profile off
+0144       profile -timestamp
+0145 
+0146       <span class="comment">% End time measurement</span>
+0147       tEnd_optimf = toc(tStart_optimf);
+0148       fprintf(<span class="string">'\t ######## optimf: %f %d\n'</span>, tEnd_optimf, nargout)
+0149       varargout={};
+0150   <span class="keyword">end</span>
+0151 <span class="keyword">else</span>
+0152   lb=repmat(-8,size(w));
+0153   ub=repmat(10,size(w));
+0154   <span class="keyword">switch</span> nargout
+0155     <span class="keyword">case</span> 6
+0156       [w,fval,exitflag,output,grad,hessian] = optimf(fh_eg, w, [], [], [], [], lb, ub, [], opt);
+0157       varargout={fval,exitflag,output,grad,hessian};
+0158     <span class="keyword">case</span> 5
+0159       [w,fval,exitflag,output,grad] = optimf(fh_eg, w, [], [], [], [], lb, ub, [], opt);
+0160       varargout={fval,exitflag,output,grad};
+0161     <span class="keyword">case</span> 4
+0162       [w,fval,exitflag,output] = optimf(fh_eg, w, [], [], [], [], lb, ub, [], opt);
+0163       varargout={fval,exitflag,output};
+0164     <span class="keyword">case</span> 3
+0165       [w,fval,exitflag] = optimf(fh_eg, w, [], [], [], [], lb, ub, [], opt);
+0166       varargout={fval,exitflag};
+0167     <span class="keyword">case</span> 2
+0168       [w,fval] = optimf(fh_eg, w, [], [], [], [], lb, ub, [], opt);
+0169       varargout={fval};
+0170     <span class="keyword">case</span> 1
+0171       w = optimf(fh_eg, w, [], [], [], [], lb, ub, [], opt);
+0172       varargout={};
+0173   <span class="keyword">end</span>
+0174 <span class="keyword">end</span>
+0175 gp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,w);
+0176 <span class="keyword">end</span>
+0177 
+0178 
+0179 <a name="_sub1" href="#_subfunctions" class="code">function opt=setOpt(optdefault, opt)</a>
+0180   <span class="comment">% Set default options</span>
+0181   opttmp=optimset(optdefault,opt);
+0182   
+0183   <span class="comment">% Set some additional options for @fminscg</span>
+0184   <span class="keyword">if</span> isfield(opt,<span class="string">'lambda'</span>)
+0185     opttmp.lambda=opt.lambda;
+0186   <span class="keyword">end</span>
+0187   <span class="keyword">if</span> isfield(opt,<span class="string">'lambdalim'</span>)
+0188     opttmp.lambdalim=opt.lambdalim;
+0189   <span class="keyword">end</span>
+0190   opt=opttmp;
+0191 <span class="keyword">end</span>
+0192</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

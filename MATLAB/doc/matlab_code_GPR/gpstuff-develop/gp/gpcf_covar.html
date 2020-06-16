@@ -1,0 +1,1215 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpcf_covar</title>
+  <meta name="keywords" content="gpcf_covar">
+  <meta name="description" content="GPCF_COVAR creates a gpstuff covariance structure for the multivariate">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpcf_covar.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpcf_covar
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPCF_COVAR creates a gpstuff covariance structure for the multivariate</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gpcf = gpcf_covar(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">   GPCF_COVAR creates a gpstuff covariance structure for the multivariate 
+   Gaussian Process model based on the coregionalization models (LMC). 
+   See Gelfand et al. (2004) in nonstationary multivariate process modelling
+   through spatially varying coregionalization. Sociedad de Estadistica e
+   Investigacion Operativa, Test.
+
+   The coregionalization matrix is a covariance matrix and its
+   parametrization is given via variances and the correlation matrix. The
+   correlation matrix is parametrizated with the transformation proposed by 
+   Lewandowski et al. (2009) in generating correlation matrices based on
+   vines and extended onion method. Journal of multivariate analysis.
+  
+   Description :
+
+   ─ GPCF = GPCF_COVAR('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+     creates correlation matrix structure in which
+     the named parameters have the specified values. Any
+     unspecified parameters are set to default values.
+
+   ─ GPCF = GPCF_COVAR(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a covariance function structure with the named
+    parameters altered with the specified values.
+  
+   ─ Parameters (of the gpstuff structure) for the covariance structure [default]
+     R_prior             - prior for correlation matrix  [prior_corrunif()]
+     V_prior             - prior for the variances. Must be a structure 
+                           with each component being also a structure (the
+                           priors). Otherwise, just use prior_fixed.
+     corrFun             - structure containing other covariance
+                           functions. More specifically, each element of 
+                           the structure must be a correlation function
+                           (σ²_f = 1). Each element of the structure can
+                           also be a combination of covariance functions, 
+                           which will result to a correlation function.
+                           You always need to follow this structure when
+                           using that specific type of covariance function
+                           in the gpstructure (gp_set).
+      
+     numberClass         - number of classes (GPs, categories, species, ...)
+                           being modelled (this is required to initialize 
+                           other parameters)
+
+     degreeFreedom_prior - prior for degree of freedoms 'nu' [prior_corrunif()]
+     classVariables      - value defining which column of x is used to
+                           identify the class variables. If this is not
+                           given returns an error. They have to be given
+                           increasing downwards, otherwise you get an
+                           error.
+
+   »» Note «« 
+   If the prior is 'prior_fixed' then the parameter in
+   question is considered fixed and it is not handled in
+   optimization, grid integration, MCMC etc.
+
+ * See also
+   <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*, PRIOR_*
+
+ ─────────────── 2018 Marcelo Hartmann.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_multivariategp.html" class="code" title="">demo_multivariategp</a>	DEMO_MGP ─ A practical example of the multivariate Gaussian process model</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function y = gpcf_covar_realtoz(x, a, d)</a></li><li><a href="#_sub2" class="code">function y = gpcf_covar_ztoreal(x, a)</a></li><li><a href="#_sub3" class="code">function y = gpcf_covar_rhotoreal(gpcf)</a></li><li><a href="#_sub4" class="code">function y = gpcf_covar_realtorho(gpcf, w, d)</a></li><li><a href="#_sub5" class="code">function [w, s, h] = gpcf_covar_pak(gpcf, w)</a></li><li><a href="#_sub6" class="code">function [gpcf, w] = gpcf_covar_unpak(gpcf, w)</a></li><li><a href="#_sub7" class="code">function lp = gpcf_covar_lp(gpcf)</a></li><li><a href="#_sub8" class="code">function lpg = gpcf_covar_lpg(gpcf)</a></li><li><a href="#_sub9" class="code">function C = gpcf_covar_sigma(gpcf, type)</a></li><li><a href="#_sub10" class="code">function C = gpcf_covar_cov(gpcf, x1, x2)</a></li><li><a href="#_sub11" class="code">function dCRV = gpcf_covar_cfg(gpcf, x, x2, mask, i1)</a></li><li><a href="#_sub12" class="code">function C = gpcf_covar_trcov(gpcf, x)</a></li><li><a href="#_sub13" class="code">function C = gpcf_covar_trvar(gpcf, x)</a></li><li><a href="#_sub14" class="code">function reccf = gpcf_covar_recappend(reccf, ri, gpcf)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gpcf = gpcf_covar(varargin)</a>
+0002 <span class="comment">%   GPCF_COVAR creates a gpstuff covariance structure for the multivariate</span>
+0003 <span class="comment">%   Gaussian Process model based on the coregionalization models (LMC).</span>
+0004 <span class="comment">%   See Gelfand et al. (2004) in nonstationary multivariate process modelling</span>
+0005 <span class="comment">%   through spatially varying coregionalization. Sociedad de Estadistica e</span>
+0006 <span class="comment">%   Investigacion Operativa, Test.</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%   The coregionalization matrix is a covariance matrix and its</span>
+0009 <span class="comment">%   parametrization is given via variances and the correlation matrix. The</span>
+0010 <span class="comment">%   correlation matrix is parametrizated with the transformation proposed by</span>
+0011 <span class="comment">%   Lewandowski et al. (2009) in generating correlation matrices based on</span>
+0012 <span class="comment">%   vines and extended onion method. Journal of multivariate analysis.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%   Description :</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%   ─ GPCF = GPCF_COVAR('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0017 <span class="comment">%     creates correlation matrix structure in which</span>
+0018 <span class="comment">%     the named parameters have the specified values. Any</span>
+0019 <span class="comment">%     unspecified parameters are set to default values.</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%   ─ GPCF = GPCF_COVAR(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0022 <span class="comment">%    modify a covariance function structure with the named</span>
+0023 <span class="comment">%    parameters altered with the specified values.</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%   ─ Parameters (of the gpstuff structure) for the covariance structure [default]</span>
+0026 <span class="comment">%     R_prior             - prior for correlation matrix  [prior_corrunif()]</span>
+0027 <span class="comment">%     V_prior             - prior for the variances. Must be a structure</span>
+0028 <span class="comment">%                           with each component being also a structure (the</span>
+0029 <span class="comment">%                           priors). Otherwise, just use prior_fixed.</span>
+0030 <span class="comment">%     corrFun             - structure containing other covariance</span>
+0031 <span class="comment">%                           functions. More specifically, each element of</span>
+0032 <span class="comment">%                           the structure must be a correlation function</span>
+0033 <span class="comment">%                           (σ²_f = 1). Each element of the structure can</span>
+0034 <span class="comment">%                           also be a combination of covariance functions,</span>
+0035 <span class="comment">%                           which will result to a correlation function.</span>
+0036 <span class="comment">%                           You always need to follow this structure when</span>
+0037 <span class="comment">%                           using that specific type of covariance function</span>
+0038 <span class="comment">%                           in the gpstructure (gp_set).</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">%     numberClass         - number of classes (GPs, categories, species, ...)</span>
+0041 <span class="comment">%                           being modelled (this is required to initialize</span>
+0042 <span class="comment">%                           other parameters)</span>
+0043 <span class="comment">%</span>
+0044 <span class="comment">%     degreeFreedom_prior - prior for degree of freedoms 'nu' [prior_corrunif()]</span>
+0045 <span class="comment">%     classVariables      - value defining which column of x is used to</span>
+0046 <span class="comment">%                           identify the class variables. If this is not</span>
+0047 <span class="comment">%                           given returns an error. They have to be given</span>
+0048 <span class="comment">%                           increasing downwards, otherwise you get an</span>
+0049 <span class="comment">%                           error.</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%   »» Note ««</span>
+0052 <span class="comment">%   If the prior is 'prior_fixed' then the parameter in</span>
+0053 <span class="comment">%   question is considered fixed and it is not handled in</span>
+0054 <span class="comment">%   optimization, grid integration, MCMC etc.</span>
+0055 <span class="comment">%</span>
+0056 <span class="comment">% * See also</span>
+0057 <span class="comment">%   GP_SET, GPCF_*, PRIOR_*</span>
+0058 <span class="comment">%</span>
+0059 <span class="comment">% ─────────────── 2018 Marcelo Hartmann.</span>
+0060 
+0061 <span class="comment">% If you use this file. Learn to recognize its author. Copyright is good but</span>
+0062 <span class="comment">% misleading.</span>
+0063 
+0064 <span class="comment">% This software is distributed under the GNU General Public</span>
+0065 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0066 <span class="comment">% License.txt, included with the software, for details.</span>
+0067 
+0068   <span class="keyword">if</span> nargin &gt; 0 &amp;&amp; ischar(varargin{1}) &amp;&amp; ismember(varargin{1}, {<span class="string">'init'</span> <span class="string">'set'</span>})
+0069     <span class="comment">% remove init and set if isfield(gpcf,'metric')</span>
+0070     varargin(1) = [];
+0071   <span class="keyword">end</span>
+0072   
+0073   ip = inputParser;
+0074   ip.FunctionName = <span class="string">'GPCF_COVAR'</span>;
+0075   ip.addOptional(<span class="string">'gpcf'</span>, [], @isstruct);
+0076   ip.addParamValue(<span class="string">'R'</span>, 0.01, @(x) isvector(x) &amp;&amp; ~any(abs(x) &gt; 1));  
+0077   ip.addParamValue(<span class="string">'V'</span>, 1, @(x) isvector(x) &amp;&amp; ~any(x &lt; 0)); 
+0078   ip.addParamValue(<span class="string">'R_prior'</span>, prior_corrunif(), @(x) isstruct(x) || isempty(x));
+0079   ip.addParamValue(<span class="string">'V_prior'</span>, prior_t(<span class="string">'s2'</span>, 2), @(x) isstruct(x) || isempty(x));
+0080   ip.addParamValue(<span class="string">'corrFun'</span>, {}, @(x) ~isempty(x) &amp;&amp; iscell(x));
+0081   ip.addParamValue(<span class="string">'classVariables'</span>, [], @(x) ~isempty(x) &amp;&amp; mod(x, 1) == 0 &amp;&amp; x &gt; 0);
+0082   ip.addParamValue(<span class="string">'numberClass'</span>, [], @(x) mod(x, 1) == 0 &amp;&amp; x &gt; 1);
+0083   ip.addParamValue(<span class="string">'aValue'</span>, 1, @(x) isreal(x) &amp;&amp;  x &gt; 0);
+0084   
+0085   ip.parse(varargin{:});
+0086   
+0087   gpcf = ip.Results.gpcf;
+0088   
+0089   <span class="keyword">if</span> isempty(gpcf)
+0090       init = true;
+0091       gpcf.type = <span class="string">'gpcf_covar'</span>;
+0092   <span class="keyword">else</span>
+0093       <span class="keyword">if</span> ~isfield(gpcf, <span class="string">'type'</span>) &amp;&amp; ~isequal(gpcf.type, <span class="string">'gpcf_covar'</span>)
+0094           error(<span class="string">'First argument does not seem to be a valid correlation structure'</span>)
+0095       <span class="keyword">end</span>
+0096       init = false;
+0097   <span class="keyword">end</span>
+0098   
+0099   <span class="keyword">if</span> init
+0100       <span class="comment">% Set the function handles to the subfunctions</span>
+0101       gpcf.fh.realtoz = @<a href="#_sub1" class="code" title="subfunction y = gpcf_covar_realtoz(x, a, d)">gpcf_covar_realtoz</a>;
+0102       gpcf.fh.ztoreal = @<a href="#_sub2" class="code" title="subfunction y = gpcf_covar_ztoreal(x, a)">gpcf_covar_ztoreal</a>;
+0103       gpcf.fh.rhotoreal = @<a href="#_sub3" class="code" title="subfunction y = gpcf_covar_rhotoreal(gpcf)">gpcf_covar_rhotoreal</a>;
+0104       gpcf.fh.realtorho = @<a href="#_sub4" class="code" title="subfunction y = gpcf_covar_realtorho(gpcf, w, d)">gpcf_covar_realtorho</a>;
+0105       gpcf.fh.pak = @<a href="#_sub5" class="code" title="subfunction [w, s, h] = gpcf_covar_pak(gpcf, w)">gpcf_covar_pak</a>;
+0106       gpcf.fh.unpak = @<a href="#_sub6" class="code" title="subfunction [gpcf, w] = gpcf_covar_unpak(gpcf, w)">gpcf_covar_unpak</a>;
+0107       gpcf.fh.lp = @<a href="#_sub7" class="code" title="subfunction lp = gpcf_covar_lp(gpcf)">gpcf_covar_lp</a>;
+0108       gpcf.fh.lpg = @<a href="#_sub8" class="code" title="subfunction lpg = gpcf_covar_lpg(gpcf)">gpcf_covar_lpg</a>;
+0109       gpcf.fh.cfg = @<a href="#_sub11" class="code" title="subfunction dCRV = gpcf_covar_cfg(gpcf, x, x2, mask, i1)">gpcf_covar_cfg</a>;
+0110       gpcf.fh.cov = @<a href="#_sub10" class="code" title="subfunction C = gpcf_covar_cov(gpcf, x1, x2)">gpcf_covar_cov</a>;
+0111       gpcf.fh.sigma = @<a href="#_sub9" class="code" title="subfunction C = gpcf_covar_sigma(gpcf, type)">gpcf_covar_sigma</a>;
+0112       gpcf.fh.trcov = @<a href="#_sub12" class="code" title="subfunction C = gpcf_covar_trcov(gpcf, x)">gpcf_covar_trcov</a>;
+0113       gpcf.fh.trvar = @<a href="#_sub13" class="code" title="subfunction C = gpcf_covar_trvar(gpcf, x)">gpcf_covar_trvar</a>;
+0114       gpcf.fh.recappend = @<a href="#_sub14" class="code" title="subfunction reccf = gpcf_covar_recappend(reccf, ri, gpcf)">gpcf_covar_recappend</a>;
+0115   <span class="keyword">end</span>
+0116   
+0117   <span class="comment">% initialize class variables and selected variables</span>
+0118   <span class="keyword">if</span> isempty(ip.Results.classVariables) || isempty(ip.Results.numberClass)
+0119       error(<span class="string">'class variables and number of classes must be given'</span>)
+0120   <span class="keyword">end</span>
+0121   gpcf.classVariables = ip.Results.classVariables;
+0122   gpcf.numberClass = ip.Results.numberClass;
+0123   gpcf.vectSize = (gpcf.numberClass^2 - gpcf.numberClass)/2;  
+0124   gpcf.aValue = ip.Results.aValue;
+0125   
+0126   <span class="comment">% create indexes which will easy our lives from now on</span>
+0127   seq = 1:gpcf.vectSize;
+0128   i = ceil(0.5 + 0.5 * sqrt(1 + 8 * seq)); <span class="comment">% ith column</span>
+0129   j = seq - (i - 2).*(i - 1)/2;            <span class="comment">% jth column</span>
+0130   ind1 = (j - 1) * gpcf.numberClass + i;   <span class="comment">% linear indexes for lower triangular</span>
+0131   ind2 = (i - 1) * gpcf.numberClass + j;   <span class="comment">% linear indexes for upper triangular</span>
+0132   gpcf.index = [i; j; ind1; ind2; seq]';
+0133   
+0134   <span class="comment">% Initialize correlations functions</span>
+0135   <span class="keyword">if</span> init || ~ismember(<span class="string">'corrFun'</span>, ip.UsingDefaults)
+0136       gpcf.corrFun = ip.Results.corrFun;
+0137   <span class="keyword">end</span>
+0138 
+0139   <span class="keyword">if</span> length(gpcf.corrFun) ~= gpcf.numberClass
+0140       error(<span class="string">'the number of correlation functions must match the number of classes'</span>)
+0141   <span class="keyword">end</span>
+0142 
+0143   <span class="comment">% Initialize correlations parameters</span>
+0144   <span class="keyword">if</span> init &amp;&amp; ~ismember(<span class="string">'R'</span>, ip.UsingDefaults)
+0145       gpcf.R = ip.Results.R;
+0146       <span class="keyword">if</span> length(gpcf.R) ~= gpcf.vectSize
+0147           error(<span class="string">'length of the vector does not agree with the number of classes'</span>)
+0148       <span class="keyword">end</span>
+0149   <span class="keyword">elseif</span> init
+0150       gpcf.R = (-0.99 + 1.98.*rand(1, gpcf.vectSize)) * 0.001;
+0151   <span class="keyword">end</span>
+0152   
+0153   <span class="comment">% Initialize variance parameters</span>
+0154   <span class="keyword">if</span> init &amp;&amp; ~ismember(<span class="string">'V'</span>, ip.UsingDefaults)
+0155       gpcf.V = ip.Results.V;
+0156       <span class="keyword">if</span> length(gpcf.V) ~= gpcf.numberClass
+0157           error(<span class="string">'length of the variance vector does not agree with the number of classes'</span>)
+0158       <span class="keyword">end</span>
+0159   <span class="keyword">elseif</span> init
+0160       <span class="comment">% takes one if nothing is given.</span>
+0161       gpcf.V = ones(1, gpcf.numberClass);
+0162   <span class="keyword">end</span>
+0163   
+0164   <span class="comment">% initialize prior structure</span>
+0165   <span class="keyword">if</span> init
+0166       gpcf.p = [];
+0167   <span class="keyword">end</span>
+0168   
+0169   <span class="comment">% initialize correlations</span>
+0170   <span class="keyword">if</span> init || ~ismember(<span class="string">'R_prior'</span>, ip.UsingDefaults)
+0171     gpcf.p.R = ip.Results.R_prior; 
+0172     <span class="keyword">if</span> ~isempty(gpcf.p.R)
+0173         <span class="comment">% corrects the prior</span>
+0174         gpcf.p.R.numberClass = gpcf.numberClass;
+0175         gpcf.p.R.vectSize = gpcf.vectSize;
+0176         gpcf.p.R.aValue = gpcf.aValue;
+0177         <span class="keyword">if</span> gpcf.p.R.numberClass &gt; gpcf.p.R.nu
+0178             error(<span class="string">'degrees of freedom must be greater than number of classes'</span>)
+0179         <span class="keyword">end</span>
+0180     <span class="keyword">end</span>
+0181   <span class="keyword">end</span>
+0182   
+0183   <span class="comment">% initialize variances</span>
+0184   <span class="keyword">if</span> init &amp;&amp; ~ismember(<span class="string">'V_prior'</span>, ip.UsingDefaults)
+0185       gpcf.p.V = ip.Results.V_prior; 
+0186       <span class="keyword">if</span> ~isempty(ip.Results.V_prior)
+0187           gpcf.varfields = (fields(gpcf.p.V)');
+0188           <span class="keyword">if</span> length(structfun(@numel, gpcf.p.V)) ~= gpcf.numberClass
+0189               error(<span class="string">'prior missing for some variance'</span>)
+0190           <span class="keyword">end</span>
+0191       <span class="keyword">end</span>
+0192   <span class="keyword">else</span>
+0193       var = [repmat(<span class="string">'var'</span>, gpcf.numberClass , 1), num2str((1:gpcf.numberClass)')];
+0194       <span class="keyword">for</span> ind = 1:size(var, 1)
+0195           var_aux = var(ind, :); 
+0196           var_aux = var_aux(~isspace(var_aux));
+0197           Vpriors.(var_aux).p = ip.Results.V_prior;
+0198           <span class="comment">%Vpriors.(var(ind, :)).p = ip.Results.V_prior;</span>
+0199       <span class="keyword">end</span>
+0200       gpcf.p.V = Vpriors;
+0201       gpcf.varfields = (fields(gpcf.p.V)');
+0202   <span class="keyword">end</span>
+0203  
+0204 <span class="keyword">end</span>   
+0205 
+0206 
+0207 <a name="_sub1" href="#_subfunctions" class="code">function y = gpcf_covar_realtoz(x, a, d)</a>
+0208 <span class="comment">% Description :</span>
+0209 <span class="comment">%   · Transforms the real line to the interval (-1, 1) using the shifted</span>
+0210 <span class="comment">%   logistic function</span>
+0211 <span class="comment">%</span>
+0212 <span class="comment">%   · rho = 2 ./ (1 + exp(-a*x)) - 1;</span>
+0213 <span class="comment">%   · x is the vector on the real line</span>
+0214 <span class="comment">%   · d equals to [], 1 or 2, and indicates whether the output corresponds</span>
+0215 <span class="comment">%     no derivatives, first or second derivative.</span>
+0216 
+0217 <span class="keyword">if</span> isempty(d)
+0218     <span class="comment">% modified logistic distribution function</span>
+0219     y = 2 ./ (1 + exp(-a*x)) - 1;
+0220 <span class="keyword">elseif</span> d == 1
+0221     <span class="comment">% repeated terms</span>
+0222     eminax = exp(-a*x);    
+0223     <span class="comment">% 1st derivative, drho/dx</span>
+0224     y = 2 * a * (1 + eminax).^(-2) .* eminax;    
+0225 <span class="keyword">elseif</span> d == 2
+0226     <span class="comment">% repeated terms</span>
+0227     a2 = a ^ 2;
+0228     eminax = exp(-a*x); 
+0229     <span class="comment">% 2nd derivative, d2rho/dx2</span>
+0230     y = 4 * a2 * (1 + eminax).^(-3) .* eminax.^2 - 2 * a2 * (1 + eminax).^(-2) .* eminax;   
+0231 <span class="keyword">else</span>
+0232     error(<span class="string">'Something is wrong. Maybe d should be [], 1 or 2'</span>)
+0233 <span class="keyword">end</span>
+0234 <span class="keyword">end</span>
+0235 
+0236 
+0237 <a name="_sub2" href="#_subfunctions" class="code">function y = gpcf_covar_ztoreal(x, a)</a>
+0238 <span class="comment">%  Description :</span>
+0239 <span class="comment">%   · Transforms the interval (-1, 1) to the real line, using the inverse</span>
+0240 <span class="comment">%   hyperbolic tangent function</span>
+0241 <span class="comment">%</span>
+0242 <span class="comment">%   · y = - 1/a * log(2/(x+1) - 1)</span>
+0243 <span class="comment">%   · x in (-1, 1)^(dim(x))</span>
+0244 
+0245 <span class="keyword">if</span> any(abs(x) &gt;= 1)
+0246     error(<span class="string">'domain error'</span>);
+0247 <span class="keyword">else</span>
+0248     y = -1/a * log(2./(x+1) - 1);
+0249 <span class="keyword">end</span>
+0250 <span class="keyword">end</span>
+0251 
+0252 
+0253 <a name="_sub3" href="#_subfunctions" class="code">function y = gpcf_covar_rhotoreal(gpcf)</a>
+0254 <span class="comment">%  Description :</span>
+0255 <span class="comment">%   · Transforms the matrix R to the matrix Z (composed by the elements</span>
+0256 <span class="comment">%   gamma on the real line)</span>
+0257 
+0258 ind1 = gpcf.index(:, 3);
+0259 ind2 = gpcf.index(:, 4);
+0260 
+0261 Z = zeros(gpcf.numberClass, gpcf.numberClass);
+0262 R = eye(gpcf.numberClass);  
+0263 R([ind1, ind2]) = [gpcf.R'; gpcf.R'];  
+0264 
+0265 W = chol(R);
+0266 Z(1, 2:gpcf.numberClass) = W(1, 2:gpcf.numberClass);
+0267 <span class="keyword">for</span> i1 = 2:(gpcf.numberClass-1)
+0268     <span class="keyword">for</span> j1 = (i1+1):gpcf.numberClass
+0269         Z(i1, j1) = W(i1, j1) .* exp(-0.5*sum(log(1-Z(1:(i1-1), j1).^2)));
+0270         <span class="comment">% Z(i1, j1) = W(i1, j1) .* 1/sqrt(prod(1-Z(1:(i1-1), j1).^2));</span>
+0271     <span class="keyword">end</span>
+0272 <span class="keyword">end</span>
+0273 
+0274 y = gpcf.fh.ztoreal(Z(ind2), gpcf.aValue);
+0275 <span class="keyword">end</span>
+0276 
+0277 
+0278 <a name="_sub4" href="#_subfunctions" class="code">function y = gpcf_covar_realtorho(gpcf, w, d)</a>
+0279 <span class="comment">%  Description :</span>
+0280 <span class="comment">%   · Transforms the vector gamma on the real line to the matrix R (in a vector);</span>
+0281 
+0282 <span class="comment">%   · z = 2 ./ (1 + exp(-a*x)) - 1;</span>
+0283 <span class="comment">%   · x is the vector on the real line</span>
+0284 <span class="comment">%   · d equals to [], 1 or 2, and indicates whether the output corresponds</span>
+0285 <span class="comment">%     no derivatives, first or second derivative.</span>
+0286 
+0287 i = gpcf.index(:, 1);
+0288 j = gpcf.index(:, 2);
+0289 ind2 = gpcf.index(:, 4);
+0290 seq = gpcf.index(:, end);
+0291 i2 = gpcf.vectSize;
+0292 
+0293 Z = zeros(gpcf.numberClass, gpcf.numberClass);
+0294 W = eye(gpcf.numberClass, gpcf.numberClass);
+0295 
+0296 Z(ind2) = gpcf.fh.realtoz(w(1:i2), gpcf.aValue, []);
+0297 W(1, 2:gpcf.numberClass) = Z(1, 2:gpcf.numberClass);
+0298 
+0299 <span class="keyword">for</span> i1 = 2:gpcf.numberClass
+0300     <span class="keyword">for</span> j1 = i1:gpcf.numberClass
+0301         ztmp = 0.5.*sum(log(1 - Z(1:(i1-1), j1).^2));
+0302         W(i1, j1) = ((i1 == j1) + (i1 ~= j1)*Z(i1, j1)) * exp(ztmp);
+0303         <span class="comment">% ztmp = sqrt(1-Z(1:(i1-1), j1).^2);</span>
+0304         <span class="comment">% W(i1, j1) = ((i1 == j1) + ~(i1 == j1)*Z(i1, j1)) * prod(ztmp);</span>
+0305     <span class="keyword">end</span>
+0306 <span class="keyword">end</span>
+0307 
+0308 <span class="keyword">if</span> isempty(d)
+0309     <span class="comment">% correlation matrix</span>
+0310     R = W'*W;
+0311     y = R(ind2);    
+0312     
+0313 <span class="keyword">elseif</span> d == 1
+0314     <span class="comment">% indexes</span>
+0315     ind3 = [j i seq];
+0316     
+0317     <span class="comment">% derivatives of the cholesk decomposition w.r.t values on the real line</span>
+0318     dW = zeros(gpcf.numberClass, gpcf.numberClass, i2); 
+0319     dL = zeros(gpcf.numberClass, gpcf.numberClass, i2); 
+0320     z = Z(ind2);
+0321     dz = gpcf.fh.realtoz(w, gpcf.aValue, 1);
+0322 
+0323     fz = sqrt(1 - z.^2); 
+0324     dfz = - 1./sqrt(1 - z.^2) .*  z .* dz;
+0325     
+0326     <span class="keyword">for</span> k = 1:i2
+0327         <span class="comment">% take the column</span>
+0328         j1 = ind3(ind3(:, 3) == k, 2);
+0329 
+0330         <span class="comment">% take the indexes for that column</span>
+0331         ind4 = ind3(ind3(:, 2) == j1, end);
+0332         
+0333         fzaux = fz(ind4);
+0334         dfzaux = dfz(ind4);
+0335         
+0336         <span class="keyword">for</span> i1 = 1:j1
+0337             <span class="keyword">if</span> i1 == 1
+0338                 dW(i1, j1, k) = (k == ind4(1))*dz(k);
+0339                 
+0340             <span class="keyword">elseif</span> i1 ~= j1
+0341                 kaux = ind4(i1);
+0342              
+0343                 <span class="keyword">if</span> kaux &lt; k
+0344                     <span class="keyword">continue</span>
+0345                 <span class="keyword">else</span>
+0346                     ind5 = ind4(1:(i1-1));
+0347                     fzaux2 = fz(ind5);
+0348                     dfzaux2 = dfz(ind5);
+0349                     e = (k == ind5);
+0350                     
+0351                     <span class="keyword">if</span>  kaux == k
+0352                         <span class="comment">%dW(i1, j1, k) = dz(k).*prod(fzaux2(~e));</span>
+0353                         dW(i1, j1, k) = dz(k).*exp(sum(log(fzaux2(~e))));
+0354                     <span class="keyword">end</span>
+0355                                                            
+0356                     <span class="keyword">if</span> kaux &gt; k
+0357                         <span class="comment">%dW(i1, j1, k) = z(kaux).*dfzaux2(e)*prod(fzaux2(~e));</span>
+0358                         dW(i1, j1, k) = z(kaux).*dfzaux2(e)*exp(sum(log(fzaux2(~e))));
+0359                     <span class="keyword">end</span>
+0360                 <span class="keyword">end</span>
+0361                 
+0362             <span class="keyword">elseif</span> i1 == j1
+0363                 e = (k == ind4);
+0364                 <span class="comment">%dW(i1, j1, k) = dfzaux(e)*prod(fzaux(~e));</span>
+0365                 dW(i1, j1, k) = dfzaux(e)*exp(sum(log(fzaux(~e))));
+0366                 
+0367             <span class="keyword">end</span>
+0368         <span class="keyword">end</span>
+0369         dL(:, :, k) = dW(:, :, k)';
+0370         
+0371     <span class="keyword">end</span>
+0372     y = dL;
+0373     
+0374 <span class="keyword">elseif</span> d == 2
+0375     <span class="comment">% lower cholesk decompostion of R</span>
+0376     y = W';
+0377 
+0378 <span class="keyword">end</span>
+0379 <span class="keyword">end</span>
+0380 
+0381 
+0382 <a name="_sub5" href="#_subfunctions" class="code">function [w, s, h] = gpcf_covar_pak(gpcf, w)</a>
+0383 <span class="comment">%  GPCF_COVAR_PAK Combine GP correlation matrix values into one vector</span>
+0384 <span class="comment">%   keeping the order of input below.</span>
+0385 <span class="comment">%</span>
+0386 <span class="comment">%  Description :</span>
+0387 <span class="comment">%   · W = GPCF_COVAR_PAK(GPCF) takes the non-diagonal elements of</span>
+0388 <span class="comment">%     the correlation matrix and put them into a single row vector w</span>
+0389 <span class="comment">%     This is a mandatory subfunction used for example</span>
+0390 <span class="comment">%     in energy and gradient computations.</span>
+0391 <span class="comment">%</span>
+0392 <span class="comment">%   · w = [rho_(1, 2), ..., rho_(1, J), rho_(2, 3), ..., rho_(2, J), ..., rho_((J-1), J)]</span>
+0393 <span class="comment">%</span>
+0394 <span class="comment">%  * See also</span>
+0395 <span class="comment">%    GPCF_covar_UNPAK</span>
+0396 
+0397   w = []; s = {}; h = [];
+0398 
+0399   <span class="comment">% pak parameters of correlation functions</span>
+0400   <span class="keyword">for</span> i = 1:gpcf.numberClass
+0401       [wh, sh, hh] = gpcf.corrFun{i}.fh.pak(gpcf.corrFun{i});
+0402       w = [w wh];
+0403       s = [s; sh];
+0404       h = [h 1+hh];
+0405   <span class="keyword">end</span>
+0406   
+0407   <span class="comment">% pak correlations</span>
+0408   <span class="keyword">if</span> ~isempty(gpcf.p.R)
+0409       i = gpcf.index(:, 1);
+0410       j = gpcf.index(:, 2);
+0411       waux = gpcf.fh.rhotoreal(gpcf);
+0412       w = [w waux'];
+0413       S = [repmat(<span class="string">'realcorr.'</span>, gpcf.vectSize, 1), num2str(j), num2str(i)];
+0414       s = [s; cellstr(S)];
+0415       h = [h 1];
+0416       
+0417       <span class="comment">% pak hyperparameters of R</span>
+0418       [wh, sh, hh] = gpcf.p.R.fh.pak(gpcf.p.R);
+0419       sh = strcat(repmat(<span class="string">'prior-'</span>, size(sh, 1), 1), sh);
+0420       w = [w wh];
+0421       s = [s; sh];
+0422       h = [h 1+hh];
+0423   <span class="keyword">end</span>
+0424   
+0425   <span class="comment">% pak variances</span>
+0426   <span class="keyword">if</span> ~isempty(gpcf.p.V)
+0427     w = [w log(gpcf.V)];
+0428     S = [repmat(<span class="string">'log var.'</span>, gpcf.numberClass, 1), num2str((1:gpcf.numberClass)')];
+0429     s = [s; cellstr(S)];
+0430     h = [h 1];
+0431     
+0432     <span class="comment">% pak hyperparameters of V</span>
+0433     <span class="keyword">for</span> i = 1:gpcf.numberClass
+0434         cfvf = gpcf.varfields{i};
+0435         [wh, sh, hh] = gpcf.p.V.(cfvf).p.fh.pak(gpcf.p.V.(cfvf).p);
+0436         sh = strcat(repmat(<span class="string">'prior-'</span>, size(sh, 1), 1), sh);
+0437         w = [w wh];
+0438         s = [s; sh];
+0439         h = [h 1+hh];
+0440     <span class="keyword">end</span>
+0441    
+0442    <span class="keyword">end</span>        
+0443 <span class="keyword">end</span>
+0444 
+0445 
+0446 <a name="_sub6" href="#_subfunctions" class="code">function [gpcf, w] = gpcf_covar_unpak(gpcf, w)</a>
+0447 <span class="comment">%  GPCF_covar_UNPAK Sets the covariance function parameters into the</span>
+0448 <span class="comment">%   structure</span>
+0449 <span class="comment">%</span>
+0450 <span class="comment">%  Description :</span>
+0451 <span class="comment">%   · [GPCF, W] = GPCF_COVAR_UNPAK(GPCF, W) takes a covariance</span>
+0452 <span class="comment">%     function structure GPCF and a hyperparameter vector W,</span>
+0453 <span class="comment">%     and returns a covariance function structure identical to</span>
+0454 <span class="comment">%     the input, except that the covariance hyperparameters have</span>
+0455 <span class="comment">%     been set to the values in W. Deletes the values set to GPCF</span>
+0456 <span class="comment">%     from W and returns the modified W. This is a mandatory</span>
+0457 <span class="comment">%     subfunction used for example in energy and gradient computations.</span>
+0458 <span class="comment">%</span>
+0459 <span class="comment">%  * See also</span>
+0460 <span class="comment">%    GPCF_covar_PAK</span>
+0461 
+0462   <span class="comment">% unpak parameters of correlations functions</span>
+0463   <span class="keyword">for</span> i = 1:gpcf.numberClass
+0464       cf = gpcf.corrFun{i};
+0465       [gpcf.corrFun{i}, w] = cf.fh.unpak(cf, w);
+0466   <span class="keyword">end</span>
+0467   
+0468   gpp = gpcf.p; 
+0469   
+0470   <span class="comment">% unpak for Σ</span>
+0471   <span class="keyword">if</span> ~ isempty(gpp.R)
+0472       gpcf.R = gpcf.fh.realtorho(gpcf, w(1:gpcf.vectSize), [])';       
+0473       w = w((gpcf.vectSize + 1):end);
+0474       
+0475       <span class="comment">% unpak hyperparameters of R</span>
+0476       [p, w] = gpcf.p.R.fh.unpak(gpcf.p.R, w);
+0477       gpcf.p.R = p;
+0478   <span class="keyword">end</span>
+0479   
+0480   <span class="keyword">if</span> ~ isempty(gpp.V)
+0481       i3 = gpcf.numberClass;
+0482       gpcf.V = exp(w(1:i3));
+0483       w = w((i3 + 1):end);
+0484       
+0485       <span class="comment">% unpak hyperparameters of V</span>
+0486       <span class="comment">% loop for the hyperpriors</span>
+0487       <span class="keyword">for</span> i = 1:gpcf.numberClass
+0488           cfvf = gpcf.varfields{i};
+0489           [p, w] = gpcf.p.V.(cfvf).p.fh.unpak(gpcf.p.V.(cfvf).p, w);
+0490           gpcf.p.V.(cfvf).p = p;
+0491       <span class="keyword">end</span>
+0492   <span class="keyword">end</span>
+0493 <span class="keyword">end</span>
+0494 
+0495 
+0496 <a name="_sub7" href="#_subfunctions" class="code">function lp = gpcf_covar_lp(gpcf)</a>
+0497 <span class="comment">%  GPCF_COVAR_LP Evaluate the log prior of covariance function parameters</span>
+0498 <span class="comment">%</span>
+0499 <span class="comment">%  Description :</span>
+0500 <span class="comment">%   · LP = GPCF_COVAR_LP(GPCF, X, T) takes a correlation function</span>
+0501 <span class="comment">%     structure GPCF and evaluates log-prior(R)</span>
+0502 <span class="comment">%</span>
+0503 <span class="comment">%  * See also</span>
+0504 <span class="comment">%    GPCF_COVAR_PAK, GPCF_covar_UNPAK, GPCF_covar_LPG, GP_E</span>
+0505 
+0506   lp = 0;
+0507   
+0508   <span class="comment">% add log-prior for correlations functions parameters</span>
+0509   <span class="keyword">for</span> i = 1:gpcf.numberClass
+0510       lp = lp + gpcf.corrFun{i}.fh.lp(gpcf.corrFun{i});
+0511   <span class="keyword">end</span>
+0512   
+0513   gpp = gpcf.p;
+0514   
+0515   <span class="comment">% log-prior for correlations</span>
+0516   <span class="keyword">if</span> ~isempty(gpp.R)
+0517      <span class="comment">% mapping to the real line</span>
+0518      x  = gpcf.fh.rhotoreal(gpcf);
+0519      z  = gpcf.fh.realtoz(x, gpcf.aValue, []);
+0520      dz = gpcf.fh.realtoz(x, gpcf.aValue, 1);
+0521      
+0522      <span class="comment">% add log-prior on rho parameterization</span>
+0523      lp = lp + gpp.R.fh.lp(gpcf.R, gpp.R);
+0524      
+0525      <span class="comment">% add log(|det J|) on the real line parameterization. Equation 11 in</span>
+0526      <span class="comment">% Lewandowski et al (2009).</span>
+0527      pwr = gpcf.numberClass - gpcf.index(:, 2) - 1;
+0528      lp = lp + 0.5 .* sum(pwr .* log(1 - z.^2)) + sum(log(dz));
+0529 
+0530   <span class="keyword">end</span>
+0531   
+0532   <span class="comment">% log-prior for variances</span>
+0533   <span class="keyword">if</span> ~isempty(gpp.V)
+0534       <span class="keyword">for</span> i = 1:gpcf.numberClass
+0535           cfvf = gpcf.varfields{i};
+0536           
+0537           lp = lp + gpp.V.(cfvf).p.fh.lp(gpcf.V(i), <span class="keyword">...</span>
+0538               gpp.V.(cfvf).p) + log(gpcf.V(i));
+0539       <span class="keyword">end</span>
+0540   <span class="keyword">end</span>
+0541 <span class="keyword">end</span>
+0542 
+0543 
+0544 <a name="_sub8" href="#_subfunctions" class="code">function lpg = gpcf_covar_lpg(gpcf)</a>
+0545 <span class="comment">%  GPCF_COVAR_LPG Evaluate gradient of the log prior with respect</span>
+0546 <span class="comment">%   to the parameters.</span>
+0547 <span class="comment">%</span>
+0548 <span class="comment">%  Description :</span>
+0549 <span class="comment">%   · LPG = GPCF_COVAR_LPG(GPCF) takes a covariance function</span>
+0550 <span class="comment">%     structure GPCF and returns LPG = d log (p(th))/dth, where th</span>
+0551 <span class="comment">%     is the parametric vector of correlations and variances.</span>
+0552 <span class="comment">%     This is a mandatory subfunction used for example in gradient</span>
+0553 <span class="comment">%     computations.</span>
+0554 <span class="comment">%</span>
+0555 <span class="comment">%  * See also</span>
+0556 <span class="comment">%    GPCF_covar_PAK, GPCF_covar_UNPAK, GPCF_covar_LP, GP_G</span>
+0557 
+0558   lpg = [];
+0559   
+0560   <span class="comment">% stack grad vector of the correlation functions parameters</span>
+0561   <span class="keyword">for</span> i = 1:gpcf.numberClass
+0562       lpg = [lpg gpcf.corrFun{i}.fh.lpg(gpcf.corrFun{i})];
+0563   <span class="keyword">end</span>
+0564   
+0565   gpp = gpcf.p;
+0566   
+0567   <span class="comment">% for correlations</span>
+0568   <span class="keyword">if</span> ~isempty(gpcf.p.R)    
+0569       <span class="comment">% mapping to the real line</span>
+0570       real = gpcf.fh.rhotoreal(gpcf);
+0571       z   = gpcf.fh.realtoz(real, gpcf.aValue, [])';
+0572       dz  = gpcf.fh.realtoz(real, gpcf.aValue, 1)';
+0573       d2z = gpcf.fh.realtoz(real, gpcf.aValue, 2)';
+0574       pwr = (gpcf.numberClass - gpcf.index(:, 2) - 1)';
+0575            
+0576       <span class="comment">% cholesk decomposition</span>
+0577       L = gpcf.fh.realtorho(gpcf, real, 2);
+0578       
+0579       <span class="comment">% transforming to first derivative of L w.r.t gammas</span>
+0580       dL = gpcf.fh.realtorho(gpcf, real, 1);
+0581       
+0582       b = zeros(gpcf.vectSize, gpcf.vectSize);
+0583       <span class="keyword">for</span> k = 1:size(dL, 3)
+0584           dRaux = dL(:, :, k)*L' + L*dL(:, :, k)';
+0585           b(:, k) = dRaux(gpcf.index(:, 4));
+0586       <span class="keyword">end</span>
+0587       
+0588       <span class="comment">% dlogp(R(gamma))/dgamma</span>
+0589       dlpdgm = gpp.R.fh.lpg(gpcf.R, gpp.R) * b;
+0590       
+0591       lpgs = dlpdgm - pwr.*(z.*dz./(1 - z.^2)) + d2z./dz;
+0592       lpg = [lpg lpgs];
+0593   <span class="keyword">end</span>
+0594   
+0595   <span class="comment">% for variances</span>
+0596   <span class="keyword">if</span> ~isempty(gpp.V)
+0597       <span class="comment">% building the grad vector on the real line parameterization</span>
+0598       <span class="keyword">for</span> i = 1:gpcf.numberClass
+0599           cfvf = gpcf.varfields{i};
+0600           lpgs = gpp.V.(cfvf).p.fh.lpg(gpcf.V(i), gpp.V.(cfvf).p);
+0601           lpg = [lpg lpgs(1).*gpcf.V(i)+1 lpgs(2:end)];
+0602       <span class="keyword">end</span>
+0603   <span class="keyword">end</span>
+0604 <span class="keyword">end</span>
+0605 
+0606 
+0607 <a name="_sub9" href="#_subfunctions" class="code">function C = gpcf_covar_sigma(gpcf, type)</a>
+0608 <span class="comment">%  GP_COVAR_COV  Evaluate the covariance matrix Σ of the linear model of</span>
+0609 <span class="comment">%  coregionalization and its Cholesky decomposition.</span>
+0610 <span class="comment">%</span>
+0611 <span class="comment">%  Description :</span>
+0612 <span class="comment">%   · C = GP_COVAR_COV(GP, i1) takes the gpcf structure and</span>
+0613 <span class="comment">%     returns the covariance matrix Σ and its Cholesky decomposition.</span>
+0614 <span class="comment">%     Every element (i, j) of Σ contains the covariance (parameterised by</span>
+0615 <span class="comment">%     correlation and variances) between class i and class j. This is a</span>
+0616 <span class="comment">%     mandatory subfunction.</span>
+0617 <span class="comment">%</span>
+0618 <span class="comment">%  * See also</span>
+0619 <span class="comment">%    GPCF_COVAR_TRCOV, GPCF_COVAR_TRVAR, GP_COV, GP_TRCOV</span>
+0620 
+0621 <span class="comment">% linear indexes</span>
+0622 ind1 = gpcf.index(:, 3);
+0623 ind2 = gpcf.index(:, 4);
+0624     
+0625 <span class="comment">% corr matrix</span>
+0626 R = eye(gpcf.numberClass);  
+0627 
+0628 <span class="comment">% filling elements in lower and upper part</span>
+0629 R([ind1, ind2]) = [gpcf.R, gpcf.R];  
+0630 
+0631 <span class="comment">% matrix Σ</span>
+0632 Sig = bsxfun(@times, bsxfun(@times, sqrt(gpcf.V)', R), sqrt(gpcf.V));
+0633 <span class="comment">% Sig = S * R * S;</span>
+0634 
+0635 <span class="comment">% other options</span>
+0636 <span class="keyword">if</span> nargin == 2
+0637     <span class="keyword">switch</span> type
+0638         <span class="keyword">case</span> <span class="string">'cov'</span>
+0639             <span class="comment">% empty matrix</span>
+0640             C{1} = Sig;
+0641   
+0642             <span class="comment">% calcule cholesk decomposition of Sigma</span>
+0643             [L, notpositivedefinite] = chol(Sig, <span class="string">'lower'</span>);
+0644             <span class="comment">% test whether is positive-definite or not</span>
+0645             <span class="keyword">if</span> notpositivedefinite
+0646                 L = NaN(gpcf.numberClass, gpcf.numberClass);
+0647                 L(ind2) = 0;
+0648             <span class="keyword">end</span>
+0649             
+0650             <span class="comment">% take cholesky decomposition</span>
+0651             C{2} = L;
+0652             
+0653         <span class="keyword">case</span> <span class="string">'corr'</span>
+0654             x = gpcf.fh.rhotoreal(gpcf);
+0655             L = gpcf.fh.realtorho(gpcf, x, 2);
+0656 
+0657             C{1} = L*L';
+0658             C{2} = L;
+0659     <span class="keyword">end</span>
+0660 <span class="keyword">else</span>
+0661     C = Sig;
+0662     
+0663 <span class="keyword">end</span>
+0664 <span class="keyword">end</span>
+0665 
+0666 
+0667 <a name="_sub10" href="#_subfunctions" class="code">function C = gpcf_covar_cov(gpcf, x1, x2)</a>
+0668 <span class="comment">%  GP_COVAR_COV  Evaluate the covariance matrix between two input vectors</span>
+0669 <span class="comment">%</span>
+0670 <span class="comment">%  Description</span>
+0671 <span class="comment">%   · C = GP_COVAR_COV(GP, TX, X) takes in correlation structure</span>
+0672 <span class="comment">%     and two matrixes TX and X that contain input vectors to GP.</span>
+0673 <span class="comment">%     Returns covariance matrix C.</span>
+0674 <span class="comment">%     Every element ij of C contains correlation between inputs i</span>
+0675 <span class="comment">%     in TX and j in X. This is a mandatory subfunction used for</span>
+0676 <span class="comment">%     example in prediction and energy computations.</span>
+0677 <span class="comment">%</span>
+0678 <span class="comment">%</span>
+0679 <span class="comment">%  * See also</span>
+0680 <span class="comment">%    GPCF_COVAR_TRCOV, GPCF_COVAR_TRVAR, GP_COV, GP_TRCOV</span>
+0681  
+0682  <span class="keyword">if</span> isempty(x2)
+0683      x2 = x1;
+0684  <span class="keyword">end</span>
+0685  
+0686  <span class="keyword">if</span> size(x1, 2) ~= size(x2, 2)
+0687      error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+0688  <span class="keyword">end</span>
+0689  
+0690  xClass1 = x1(:, gpcf.classVariables);
+0691  xClass2 = x2(:, gpcf.classVariables);
+0692  
+0693  <span class="keyword">if</span> ~issorted(xClass1) || ~issorted(xClass2)
+0694      error(<span class="string">'you need to give the class variable increasing downwards'</span>);
+0695  <span class="keyword">end</span>
+0696  
+0697  <span class="keyword">if</span> max(xClass1) &gt; gpcf.numberClass || max(xClass2) &gt; gpcf.numberClass
+0698      error(<span class="string">'more classes than the given number of classes'</span>);
+0699  <span class="keyword">end</span> 
+0700  
+0701  n1 = size(xClass1, 1);
+0702  n2 = size(xClass2, 1);
+0703  
+0704  <span class="comment">% information of the classes in the data</span>
+0705  ind1 = unique(xClass1)'; nind1 = size(ind1, 2);
+0706  ind2 = unique(xClass2)'; nind2 = size(ind2, 2);
+0707  
+0708  <span class="comment">% positions of observations in each vector</span>
+0709  nb1 = find(diff([-inf xClass1' inf]));
+0710  nb2 = find(diff([-inf xClass2' inf]));
+0711  
+0712  <span class="comment">% chol(Σ)</span>
+0713  M = gpcf.fh.sigma(gpcf, <span class="string">'cov'</span>);
+0714  L = M{2};
+0715  
+0716  <span class="comment">% M = gpcf.fh.sigma(gpcf, 'corr');</span>
+0717  <span class="comment">% L = bsxfun(@times, sqrt(gpcf.V)', M{2});</span>
+0718  
+0719  C = zeros(n1, n2);
+0720  <span class="keyword">for</span> k = 1:gpcf.numberClass
+0721      
+0722      <span class="comment">% kth column of the cholesk decomposition of Σ = SRS</span>
+0723      T = L(:, k) * L(:, k)';
+0724      
+0725      <span class="keyword">for</span> i = 1:nind1
+0726          <span class="keyword">for</span> j = 1:nind2
+0727              inb1 = nb1(i) : nb1(i + 1) - 1;
+0728              inb2 = nb2(j) : nb2(j + 1) - 1;
+0729              K(inb1, inb2) = T(ind1(i), ind2(j));
+0730          <span class="keyword">end</span>
+0731      <span class="keyword">end</span>
+0732      
+0733      cf = gpcf.corrFun{k};
+0734      C = C + cf.fh.cov(cf, x1, x2) .* K;
+0735 <span class="keyword">end</span>
+0736  
+0737  C(abs(C) &lt; eps) = 0;
+0738 <span class="keyword">end</span>
+0739 
+0740 
+0741 <a name="_sub11" href="#_subfunctions" class="code">function dCRV = gpcf_covar_cfg(gpcf, x, x2, mask, i1)</a>
+0742 <span class="comment">%  GPCF_COVAR_CFG  Evaluate the derivarive of the covar matrix</span>
+0743 <span class="comment">%</span>
+0744 <span class="comment">%  Description :</span>
+0745 <span class="comment">%   · dRff = GPCF_COVAR_CFG(GPCF, X) takes a</span>
+0746 <span class="comment">%     covariance structure GPCF, a matrix of inputs</span>
+0747 <span class="comment">%     vectors and returns dSRS/drho and/or dSRS/dV, the gradients of</span>
+0748 <span class="comment">%     SRS matrix</span>
+0749 <span class="comment">%</span>
+0750 <span class="comment">%   · dRff = GPCF_COVAR_CFG(GPCF, X, X2) takes a</span>
+0751 <span class="comment">%     covariance structure GPCF, a matrix X of input</span>
+0752 <span class="comment">%     vectors and returns  dSRS/drho and/or dSRS/dV, the gradients of</span>
+0753 <span class="comment">%     SRS matrix with respect to rho (cell array with matrix</span>
+0754 <span class="comment">%     elements). This subfunction is needed when using sparse</span>
+0755 <span class="comment">%     approximations (e.g. FIC).</span>
+0756 <span class="comment">%</span>
+0757 <span class="comment">%  * See also</span>
+0758 <span class="comment">%    GPCF_COVAR_PAK, GPCF_COVAR_UNPAK, GPCF_COVAR_LP, GP_G</span>
+0759 
+0760 dCRV = {}; 
+0761 
+0762 <span class="comment">% covariance matrix Σ and chol(Σ)</span>
+0763 M = gpcf.fh.sigma(gpcf, <span class="string">'corr'</span>); <span class="comment">% R = M{1};</span>
+0764 L = M{2};
+0765 
+0766 <span class="comment">% covariance matrix</span>
+0767 <span class="comment">%Sig = sVL * sVL';</span>
+0768 
+0769 <span class="comment">% \sqrt(diag(var)) times L</span>
+0770 sVL = bsxfun(@times, sqrt(gpcf.V)', L);
+0771 
+0772 <span class="comment">% take class variables</span>
+0773 xC = x(:, gpcf.classVariables);
+0774 
+0775 <span class="comment">% positions of the observations</span>
+0776 nb = diff([0 xC' xC(end) + 1]) .* (1:(length(xC) + 1));
+0777 nb = nb(nb ~= 0);
+0778 
+0779 <span class="comment">% number of observation in each class</span>
+0780 diffnb = diff(nb);
+0781 
+0782 <span class="comment">% number of classes</span>
+0783 nc = gpcf.numberClass;
+0784 
+0785 <span class="comment">% number of observations</span>
+0786 n = length(xC);
+0787 
+0788 <span class="comment">% use savememory option</span>
+0789 savememory = nargin == 5;
+0790 
+0791 <span class="keyword">if</span> nargin == 2 || (isempty(x2) &amp;&amp; isempty(mask)) 
+0792     
+0793     <span class="comment">% Evaluate the values (dSRS/dgamma_12, dSRS/dgamma_13, ..., dSRS/dgamma_(J-1)J</span>
+0794     <span class="comment">% and/or dSRS/dV_1 ...  dSRS/dV_J</span>
+0795     
+0796     <span class="comment">% build the big Tj's</span>
+0797     T = cell(1, gpcf.numberClass);
+0798 
+0799     <span class="keyword">for</span>  k = 1:gpcf.numberClass
+0800         Taux = sVL(:, k) * sVL(:, k)';
+0801         
+0802         <span class="keyword">for</span> i = 1:gpcf.numberClass
+0803             inb1 = nb(i) : nb(i + 1) - 1;
+0804             T{k}(inb1, inb1) = Taux(i, i);
+0805             
+0806             <span class="keyword">for</span> j = (i + 1):gpcf.numberClass
+0807                 inb2 = nb(j):nb(j + 1) - 1;
+0808                 
+0809                 T{k}(inb1, inb2) = Taux(i, j);
+0810                 T{k}(inb2, inb1) = Taux(j, i);
+0811             <span class="keyword">end</span>
+0812         <span class="keyword">end</span>
+0813     <span class="keyword">end</span>    
+0814     
+0815     <span class="comment">% correlations matrices</span>
+0816     dC = {};
+0817     
+0818     <span class="keyword">for</span> i1 = 1:nc
+0819         dKK = gpcf.corrFun{i1}.fh.cfg(gpcf.corrFun{i1}, x);
+0820         
+0821         <span class="keyword">if</span> ~isempty(dKK)
+0822             <span class="comment">% number of derivatives of the correlation function</span>
+0823             i2 = length(dKK);
+0824             
+0825             <span class="comment">% derivatives of the specific correlation function</span>
+0826             <span class="keyword">for</span> i3 = 1:i2
+0827                 dC{end + 1} = dKK{i3} .* T{i1}; 
+0828             <span class="keyword">end</span>
+0829         <span class="keyword">end</span>
+0830     <span class="keyword">end</span>
+0831         
+0832     <span class="comment">% correlations and variances in Σ = sqrt(S) L L sqrt(S)</span>
+0833     sVdL = []; 
+0834     dsVL = [];
+0835     
+0836     <span class="keyword">if</span> ~isempty(gpcf.p.R) || ~isempty(gpcf.p.V)
+0837      
+0838         <span class="comment">% for gammas in Σ</span>
+0839         <span class="keyword">if</span> ~isempty(gpcf.p.R)
+0840             <span class="comment">% transforming to the real line</span>
+0841             real = gpcf.fh.rhotoreal(gpcf);
+0842             
+0843             <span class="comment">% transforming to first derivative of L w.r.t gammas</span>
+0844             dL = gpcf.fh.realtorho(gpcf, real, 1);
+0845             
+0846             <span class="comment">% variances times first derivatives w.r.t correlations</span>
+0847             <span class="comment">% \sqrt(diag(var)) (dLj/dΘ)</span>
+0848             sVdL = bsxfun(@times, sqrt(gpcf.V)', dL);
+0849         <span class="keyword">end</span>
+0850         
+0851         <span class="comment">% for variances in Σ</span>
+0852         <span class="keyword">if</span> ~isempty(gpcf.p.V) 
+0853             dV = 0.5 .* sqrt(gpcf.V);  
+0854             dsVLm = bsxfun(@times, dV', L); <span class="comment">% take the lines ...</span>
+0855             dsVL = zeros(nc, nc, nc);
+0856 
+0857             <span class="keyword">for</span> k = 1:nc
+0858                 dsVL(k, :, k) = dsVLm(k, :);
+0859             <span class="keyword">end</span>
+0860         <span class="keyword">end</span>
+0861         
+0862         <span class="comment">% derivatives w.r.t to correlations or/and variances</span>
+0863         dSig = cat(3, sVdL, dsVL);
+0864         
+0865         <span class="keyword">if</span> ~isempty(dSig)
+0866 
+0867             nSig = length(dSig);
+0868             dL = cell(1, nSig);
+0869             <span class="comment">% dCorr = zeros(n, n);</span>
+0870             
+0871             <span class="keyword">for</span> k = 1:nSig
+0872                 <span class="comment">% sum_j R_j kron (daj/dΘ * aj' + aj * daj/dΘ')</span>
+0873                 dL{k} = zeros(n, n);
+0874                 
+0875                 <span class="keyword">for</span> j = 1:nc
+0876                     aj  = repelem(sVL(:, j).', diffnb);
+0877                     daj = repelem(dSig(:, j, k), diffnb);
+0878                     dd = daj * aj; 
+0879                     
+0880                     cf = gpcf.corrFun{j};
+0881                     dCorr = cf.fh.trcov(cf, x) .* (dd + dd.');
+0882                     dL{k} = dL{k} + dCorr;
+0883                 <span class="keyword">end</span>
+0884             <span class="keyword">end</span>
+0885         <span class="keyword">end</span>
+0886     <span class="keyword">end</span>
+0887     
+0888     <span class="comment">% return matrices</span>
+0889     dCRV = [dC dL];    
+0890     
+0891 <span class="comment">% related to sparse approximations</span>
+0892 <span class="keyword">elseif</span> nargin == 3 || isempty(mask)  
+0893     error(<span class="string">'nargin == 3 || isempty(mask) not implemented yet'</span>);   
+0894     
+0895 <span class="keyword">elseif</span> nargin == 4 || nargin == 5
+0896     error(<span class="string">'nargin == 4 || nargin == 5 not implemented yet'</span>);
+0897     
+0898 <span class="keyword">end</span>
+0899 <span class="keyword">end</span>
+0900 
+0901 
+0902 <a name="_sub12" href="#_subfunctions" class="code">function C = gpcf_covar_trcov(gpcf, x)</a>
+0903 <span class="comment">%  GP_COVAR_TRCOV  Evaluate training covariance matrix of inputs</span>
+0904 <span class="comment">%</span>
+0905 <span class="comment">%  Description :</span>
+0906 <span class="comment">%   · C = GP_COVAR_TRCOV(GP, TX) takes in correlation structure</span>
+0907 <span class="comment">%     matrix TX that contains training input vectors.</span>
+0908 <span class="comment">%     Returns covariance matrix C. Every element ij of C contains</span>
+0909 <span class="comment">%     the correlation between inputs i and j in TX.</span>
+0910 <span class="comment">%     This is a mandatory subfunction used for example in</span>
+0911 <span class="comment">%     prediction and energy computations.</span>
+0912 <span class="comment">%</span>
+0913 <span class="comment">%  * See also</span>
+0914 <span class="comment">%    GPCF_COVAR_COV, GPCF_COVAR_TRVAR, GP_COV, GP_TRCOV</span>
+0915 <span class="comment">%</span>
+0916 <span class="comment">% HERE IS TO TAKE ADVANTAGE OF THE SYMMETRIC MATRIX</span>
+0917 
+0918 <span class="comment">% takes the class variables</span>
+0919 xC = x(:, gpcf.classVariables);
+0920 
+0921 <span class="comment">% checking</span>
+0922 <span class="keyword">if</span> ~issorted(xC) 
+0923     error(<span class="string">'class variable should increasing downwards'</span>);
+0924 <span class="keyword">end</span>
+0925 
+0926 <span class="comment">% number of observations</span>
+0927 n = size(xC, 1);
+0928 
+0929 <span class="comment">% getting the information of the classes in the data</span>
+0930 a = unique(xC); <span class="comment">% na = size(a, 1);</span>
+0931 
+0932 <span class="comment">% checking</span>
+0933 <span class="keyword">if</span> max(a) &gt; gpcf.numberClass
+0934 <span class="comment">% if na ~= gpcf.numberClass || max(a) ~= gpcf.numberClass</span>
+0935     error(<span class="string">'more or less classes than given to the model'</span>);
+0936 <span class="keyword">end</span>
+0937 
+0938 <span class="comment">% getting the information of the classes in the data</span>
+0939 ind = unique(xC)'; nind = size(ind, 2);
+0940 
+0941 <span class="comment">% number of observations in each class</span>
+0942 nb = find(diff([-inf xC' inf]));
+0943 
+0944 <span class="comment">% Try to use the C implementation</span>
+0945 <span class="comment">% C = trcov_corr(gpcf, x1);</span>
+0946 
+0947 C = NaN;
+0948 
+0949 <span class="keyword">if</span> isnan(C)
+0950     <span class="comment">% take chol(Σ)</span>
+0951     M = gpcf.fh.sigma(gpcf, <span class="string">'cov'</span>);
+0952     L = M{2};
+0953        
+0954     <span class="comment">% full matrices</span>
+0955     C = zeros(n, n);  K = zeros(n, n);
+0956     
+0957     <span class="keyword">for</span> k = 1:gpcf.numberClass
+0958         <span class="comment">% T_k = a_k * a_k' matrices,</span>
+0959         T =  L(:, k) * L(:, k)';
+0960         
+0961         <span class="keyword">for</span> i = 1:nind
+0962             inb1 = nb(i) : nb(i + 1) - 1;
+0963             K(inb1, inb1) = T(ind(i), ind(i));
+0964             
+0965             <span class="keyword">for</span> j = (i + 1):nind
+0966                 inb2 = nb(j) : nb(j + 1) - 1;
+0967                 
+0968                 K(inb1, inb2) = T(ind(i), ind(j));
+0969                 K(inb2, inb1) = T(ind(j), ind(i));
+0970             <span class="keyword">end</span>
+0971         <span class="keyword">end</span>
+0972         
+0973         <span class="comment">% corrFun kronecker T_k</span>
+0974         cf = gpcf.corrFun{k};
+0975         C = C + cf.fh.trcov(cf, x) .* K;
+0976     <span class="keyword">end</span>
+0977     
+0978     C(abs(C) &lt; eps) = 0;
+0979 <span class="keyword">end</span>
+0980 <span class="keyword">end</span>
+0981 
+0982 
+0983 <a name="_sub13" href="#_subfunctions" class="code">function C = gpcf_covar_trvar(gpcf, x)</a>
+0984 <span class="comment">%  GP_COVAR_VECTOR  Evaluate training variance vector</span>
+0985 <span class="comment">%</span>
+0986 <span class="comment">%  Description:</span>
+0987 <span class="comment">%   · C = GP_COVAR_TRVAR(GPCF, TX) takes in correlation structure</span>
+0988 <span class="comment">%     of and matrix TX that contains training inputs.</span>
+0989 <span class="comment">%     Returns correlation vector C, which are ones.</span>
+0990 <span class="comment">%     Every element i of C contains the correlation of the input in TX.</span>
+0991 <span class="comment">%     This is a mandatory subfunction used for example in prediction and</span>
+0992 <span class="comment">%     energy computations.</span>
+0993 <span class="comment">%</span>
+0994 <span class="comment">%  * See also:</span>
+0995 <span class="comment">%    GPCF_COVAR_COV, GP_COV, GP_TRCOV</span>
+0996 
+0997  <span class="comment">% take indicator class</span>
+0998  x = x(:, gpcf.classVariables);
+0999   
+1000  <span class="comment">% information of the classes in the data</span>
+1001  a = unique(x);
+1002  
+1003  <span class="comment">% locate each class</span>
+1004  nb = find(diff([-inf x' inf]));
+1005  
+1006  <span class="comment">% number of observation in each class</span>
+1007  diffnb = diff(nb);
+1008  
+1009  C = repelem(gpcf.V(a), diffnb)';
+1010  <span class="keyword">end</span>
+1011 
+1012 
+1013 <a name="_sub14" href="#_subfunctions" class="code">function reccf = gpcf_covar_recappend(reccf, ri, gpcf)</a>
+1014 <span class="comment">%  RECAPPEND  Record append</span>
+1015 <span class="comment">%</span>
+1016 <span class="comment">%  Description:</span>
+1017 <span class="comment">%   · RECCF = GPCF_COVAR_RECAPPEND(RECCF, RI, GPCF) takes a</span>
+1018 <span class="comment">%     correlation structure record structure RECCF, record index RI</span>
+1019 <span class="comment">%     and correlation structure GPCF with the current MCMC</span>
+1020 <span class="comment">%     samples of the parameters. Returns RECCF which contains</span>
+1021 <span class="comment">%     all the old samples and the current samples from GPCF.</span>
+1022 <span class="comment">%     This subfunction is needed when using MCMC sampling (gp_mc).</span>
+1023 <span class="comment">%</span>
+1024 <span class="comment">%  * See also:</span>
+1025 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+1026 
+1027   <span class="keyword">if</span> nargin == 2
+1028       <span class="comment">% initialize the record</span>
+1029       reccf.type = <span class="string">'gpcf_covar'</span>;
+1030       
+1031       <span class="comment">% initialize parameters for correlations functions</span>
+1032       <span class="keyword">for</span> i = 1:ri.numberClass
+1033           reccf.corrFun{i} = ri.corrFun{i}.fh.recappend([], ri.corrFun{i});
+1034       <span class="keyword">end</span>
+1035       
+1036       <span class="comment">% Initialize parameters</span>
+1037       reccf.R = [];
+1038       reccf.V = [];
+1039       
+1040       <span class="comment">% Set the function handles</span>
+1041       reccf.fh.realtoz = @<a href="#_sub1" class="code" title="subfunction y = gpcf_covar_realtoz(x, a, d)">gpcf_covar_realtoz</a>;
+1042       reccf.fh.ztoreal = @<a href="#_sub2" class="code" title="subfunction y = gpcf_covar_ztoreal(x, a)">gpcf_covar_ztoreal</a>;
+1043       reccf.fh.rhotoreal = @<a href="#_sub3" class="code" title="subfunction y = gpcf_covar_rhotoreal(gpcf)">gpcf_covar_rhotoreal</a>;
+1044       reccf.fh.realtorho = @<a href="#_sub4" class="code" title="subfunction y = gpcf_covar_realtorho(gpcf, w, d)">gpcf_covar_realtorho</a>;
+1045       reccf.fh.pak = @<a href="#_sub5" class="code" title="subfunction [w, s, h] = gpcf_covar_pak(gpcf, w)">gpcf_covar_pak</a>;
+1046       reccf.fh.unpak = @<a href="#_sub6" class="code" title="subfunction [gpcf, w] = gpcf_covar_unpak(gpcf, w)">gpcf_covar_unpak</a>;
+1047       reccf.fh.lp = @<a href="#_sub7" class="code" title="subfunction lp = gpcf_covar_lp(gpcf)">gpcf_covar_lp</a>;
+1048       reccf.fh.lpg = @<a href="#_sub8" class="code" title="subfunction lpg = gpcf_covar_lpg(gpcf)">gpcf_covar_lpg</a>;
+1049       reccf.fh.cfg = @<a href="#_sub11" class="code" title="subfunction dCRV = gpcf_covar_cfg(gpcf, x, x2, mask, i1)">gpcf_covar_cfg</a>;
+1050       reccf.fh.cov = @<a href="#_sub10" class="code" title="subfunction C = gpcf_covar_cov(gpcf, x1, x2)">gpcf_covar_cov</a>;
+1051       reccf.fh.sigma = @<a href="#_sub9" class="code" title="subfunction C = gpcf_covar_sigma(gpcf, type)">gpcf_covar_sigma</a>;
+1052       reccf.fh.trcov = @<a href="#_sub12" class="code" title="subfunction C = gpcf_covar_trcov(gpcf, x)">gpcf_covar_trcov</a>;
+1053       reccf.fh.trvar = @<a href="#_sub13" class="code" title="subfunction C = gpcf_covar_trvar(gpcf, x)">gpcf_covar_trvar</a>;
+1054       reccf.fh.recappend = @<a href="#_sub14" class="code" title="subfunction reccf = gpcf_covar_recappend(reccf, ri, gpcf)">gpcf_covar_recappend</a>;
+1055       reccf.p = [];
+1056       reccf.p.R = [];
+1057       reccf.p.V = [];
+1058       
+1059       <span class="keyword">if</span> isfield(ri.p, <span class="string">'R'</span>) &amp;&amp; ~isempty(ri.p.R)
+1060           reccf.p.R = ri.p.R;
+1061       <span class="keyword">end</span>
+1062             
+1063       <span class="keyword">if</span> isfield(ri.p, <span class="string">'V'</span>) &amp;&amp; ~isempty(ri.p.V)
+1064           <span class="keyword">for</span> i = 1:ri.numberClass
+1065               reccf.p.V.(ri.varfields{i}).p = ri.p.V.(ri.varfields{i}).p;
+1066           <span class="keyword">end</span>
+1067       <span class="keyword">end</span>
+1068      
+1069       <span class="keyword">if</span> isfield(ri, <span class="string">'classVariables'</span>) 
+1070           reccf.classVariables = ri.classVariables;
+1071           reccf.numberClass = ri.numberClass;
+1072           reccf.vectSize = ri.vectSize;
+1073           reccf.aValue = ri.aValue;
+1074           reccf.varfields = ri.varfields;
+1075           reccf.index = ri.index;
+1076       <span class="keyword">end</span>
+1077       
+1078   <span class="keyword">else</span>
+1079       <span class="comment">% Append to the record</span>
+1080       gpp = gpcf.p;
+1081       
+1082       <span class="keyword">if</span> ~ isfield(gpcf,<span class="string">'metric'</span>)
+1083           <span class="comment">% record correlation function elements</span>
+1084           <span class="keyword">for</span> i = 1:gpcf.numberClass
+1085               cf = gpcf.corrFun{i};
+1086               reccf.corrFun{i} = cf.fh.recappend(reccf.corrFun{i}, ri, cf);
+1087           <span class="keyword">end</span>
+1088           
+1089           <span class="comment">% record R elements</span>
+1090           reccf.R(ri, :) = gpcf.R;
+1091           <span class="keyword">if</span> isfield(gpp, <span class="string">'R'</span>) &amp;&amp; ~isempty(gpp.R)
+1092               reccf.p.R = gpp.R.fh.recappend(reccf.p.R, ri, gpcf.p.R);
+1093           <span class="keyword">end</span>
+1094           
+1095           <span class="comment">% record V elements</span>
+1096           reccf.V(ri, :) = gpcf.V;
+1097           <span class="keyword">if</span> isfield(gpp, <span class="string">'V'</span>) &amp;&amp; ~isempty(gpp.V)
+1098               <span class="keyword">for</span> i = 1:gpcf.numberClass
+1099                   cfvf = gpcf.varfields{i};
+1100                   reccf.p.V.(cfvf).p = <span class="keyword">...</span><span class="comment"> </span>
+1101                       gpp.V.(cfvf).p.fh.recappend(reccf.p.V.(cfvf).p, <span class="keyword">...</span><span class="comment"> </span>
+1102                       ri, gpcf.p.V.(cfvf).p); 
+1103               <span class="keyword">end</span>
+1104           <span class="keyword">end</span>
+1105       <span class="keyword">end</span>
+1106       
+1107   <span class="keyword">end</span>
+1108 <span class="keyword">end</span>
+1109</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

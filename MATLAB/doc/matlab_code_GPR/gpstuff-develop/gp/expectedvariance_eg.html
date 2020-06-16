@@ -1,0 +1,101 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of expectedvariance_eg</title>
+  <meta name="keywords" content="expectedvariance_eg">
+  <meta name="description" content="expectedVariance_eg    Calculate the negative expected variance and its">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; expectedvariance_eg.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>expectedvariance_eg
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>expectedVariance_eg    Calculate the negative expected variance and its</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [e, g] = expectedvariance_eg(x_new, gp, x, ~, invC, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> expectedVariance_eg    Calculate the negative expected variance and its
+                        gradient  
+
+expectedVariance_eg(x_new, gp, x, [], invC)
+ Arguments to the function are:
+   x_new  - query point 
+   gp     - GP model for the objective function
+   x      - previous query points for which we have calculated objective
+            function value y 
+   invC   - [~, C] = gp_trcov(gp,x); invC = inv(C);
+
+ Copyright (c) 2015 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_bayesoptimization2.html" class="code" title="">demo_bayesoptimization2</a>	DEMO_BAYESIANOPTIMIZATION 2 A demonstration program for Bayesian</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [e, g] = expectedvariance_eg(x_new, gp, x, ~, invC, varargin)</a>
+0002 <span class="comment">% expectedVariance_eg    Calculate the negative expected variance and its</span>
+0003 <span class="comment">%                        gradient</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%expectedVariance_eg(x_new, gp, x, [], invC)</span>
+0006 <span class="comment">% Arguments to the function are:</span>
+0007 <span class="comment">%   x_new  - query point</span>
+0008 <span class="comment">%   gp     - GP model for the objective function</span>
+0009 <span class="comment">%   x      - previous query points for which we have calculated objective</span>
+0010 <span class="comment">%            function value y</span>
+0011 <span class="comment">%   invC   - [~, C] = gp_trcov(gp,x); invC = inv(C);</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">% Copyright (c) 2015 Jarno Vanhatalo</span>
+0014 
+0015 <span class="comment">% This software is distributed under the GNU General Public</span>
+0016 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0017 <span class="comment">% License.txt, included with the software, for details.</span>
+0018 
+0019 
+0020 K = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,x_new,x);
+0021 e = - ( <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,x_new)-diag((K*invC*K')) );
+0022 
+0023 <span class="keyword">if</span> nargout &gt; 1
+0024     ncf = length(gp.cf);
+0025     tmpK=zeros(1,size(x_new,2));
+0026     tmpC= cell(size(x_new,2),1);
+0027     <span class="keyword">for</span> j1=1:length(tmpC)
+0028         tmpC{j1} = zeros(1,size(x,1));
+0029     <span class="keyword">end</span>
+0030     <span class="keyword">for</span> i1=1:ncf
+0031         gpcft = gp.cf{i1};
+0032         tmpK = tmpK + cell2mat(gpcft.fh.ginput(gpcft,x_new));
+0033         apu = gpcft.fh.ginput(gpcft,x_new,x);
+0034         <span class="keyword">for</span> j1= 1:length(apu)
+0035             tmpC{j1} = tmpC{j1} + apu{j1};
+0036         <span class="keyword">end</span>
+0037     <span class="keyword">end</span>
+0038     g = tmpK;
+0039     <span class="keyword">for</span> j1=1:length(tmpC)
+0040         g(j1) = g(j1) - tmpC{j1}*invC*K' - K*invC*tmpC{j1}';
+0041     <span class="keyword">end</span>
+0042     g=-g;
+0043 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

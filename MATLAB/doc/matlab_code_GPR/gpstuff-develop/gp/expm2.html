@@ -1,0 +1,224 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of expm2</title>
+  <meta name="keywords" content="expm2">
+  <meta name="description" content="EXPM   Matrix exponential.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; expm2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>expm2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>EXPM   Matrix exponential.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function F = expm(A) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">EXPM   Matrix exponential.
+   EXPM(X) is the matrix exponential of X.  EXPM is computed using
+   a scaling and squaring algorithm with a Pade approximation.
+
+   Although it is not computed this way, if X has a full set
+   of eigenvectors V with corresponding eigenvalues D, then
+   [V,D] = EIG(X) and EXPM(X) = V*diag(exp(diag(D)))/V.
+
+   EXP(X) computes the exponential of X element-by-element.
+
+   See also LOGM, SQRTM, FUNM.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_e.html" class="code" title="function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)">gp_e</a>	GP_E  Evaluate the energy function (un-normalized negative</li><li><a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">gp_g</a>	GP_G  Evaluate the gradient of energy (GP_E) for Gaussian Process</li><li><a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>	GP_JPRED  Joint predictions with Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [m_vals, theta, classA] = expmchk</a></li><li><a href="#_sub2" class="code">function F = PadeApproximantOfDegree(m)</a></li><li><a href="#_sub3" class="code">function c = getPadeCoefficients</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function F = expm(A)</a>
+0002 <span class="comment">%EXPM   Matrix exponential.</span>
+0003 <span class="comment">%   EXPM(X) is the matrix exponential of X.  EXPM is computed using</span>
+0004 <span class="comment">%   a scaling and squaring algorithm with a Pade approximation.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%   Although it is not computed this way, if X has a full set</span>
+0007 <span class="comment">%   of eigenvectors V with corresponding eigenvalues D, then</span>
+0008 <span class="comment">%   [V,D] = EIG(X) and EXPM(X) = V*diag(exp(diag(D)))/V.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%   EXP(X) computes the exponential of X element-by-element.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%   See also LOGM, SQRTM, FUNM.</span>
+0013 
+0014 <span class="comment">%   Reference:</span>
+0015 <span class="comment">%   N. J. Higham, The scaling and squaring method for the matrix</span>
+0016 <span class="comment">%   exponential revisited. SIAM J. Matrix Anal. Appl.,</span>
+0017 <span class="comment">%   26(4) (2005), pp. 1179-1193.</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%   Nicholas J. Higham</span>
+0020 <span class="comment">%   Copyright 1984-2005 The MathWorks, Inc.</span>
+0021 <span class="comment">%             2014      Arno Solin</span>
+0022 
+0023 <span class="comment">% Deal with special values:</span>
+0024 
+0025 <span class="comment">% The exponential function evaluated at negative infnity equals zero).</span>
+0026 [inf_ind] = find(A==-Inf);
+0027 A(inf_ind) = 0;
+0028 
+0029 <span class="comment">% Remove nan values caused by pathological cases</span>
+0030 [nan_ind] = find(isnan(A));
+0031 A(nan_ind) = 0;
+0032 
+0033 <span class="comment">% The usual expm Pade approximation</span>
+0034 [m_vals, theta, classA] = <a href="#_sub1" class="code" title="subfunction [m_vals, theta, classA] = expmchk">expmchk</a>; <span class="comment">% Initialization</span>
+0035 normA = norm(A,1);
+0036 
+0037 <span class="keyword">if</span> normA &lt;= theta(end)
+0038     <span class="comment">% no scaling and squaring is required.</span>
+0039     <span class="keyword">for</span> i = 1:length(m_vals)
+0040         <span class="keyword">if</span> normA &lt;= theta(i)
+0041             F = <a href="#_sub2" class="code" title="subfunction F = PadeApproximantOfDegree(m)">PadeApproximantOfDegree</a>(m_vals(i));
+0042             <span class="keyword">break</span>;
+0043         <span class="keyword">end</span>
+0044     <span class="keyword">end</span>
+0045 <span class="keyword">else</span>
+0046 
+0047     [t s] = log2(normA/theta(end));
+0048     s = s - (t == 0.5); <span class="comment">% adjust s if normA/theta(end) is a power of 2.</span>
+0049     A = A/2^s;    <span class="comment">% Scaling</span>
+0050     F = <a href="#_sub2" class="code" title="subfunction F = PadeApproximantOfDegree(m)">PadeApproximantOfDegree</a>(m_vals(end));
+0051     <span class="keyword">for</span> i = 1:s
+0052         F = F*F;  <span class="comment">% Squaring</span>
+0053     <span class="keyword">end</span>
+0054 <span class="keyword">end</span>
+0055 <span class="comment">% End of expm</span>
+0056 
+0057 <span class="comment">% Deal with special values</span>
+0058 F(inf_ind) = 0;
+0059 F(nan_ind) = 0; <span class="comment">% A bit risky, but let's have it this way for now</span>
+0060 
+0061 <span class="comment">%%%%Nested Functions%%%%</span>
+0062     <a name="_sub1" href="#_subfunctions" class="code">function [m_vals, theta, classA] = expmchk</a>
+0063         <span class="comment">%EXPMCHK Check the class of input A and</span>
+0064         <span class="comment">%    initialize M_VALS and THETA accordingly.</span>
+0065         classA = class(A);
+0066         <span class="keyword">switch</span> classA
+0067             <span class="keyword">case</span> <span class="string">'double'</span>
+0068                 m_vals = [3 5 7 9 13];
+0069                 <span class="comment">% theta_m for m=1:13.</span>
+0070                 theta = [<span class="comment">%3.650024139523051e-008</span>
+0071                          <span class="comment">%5.317232856892575e-004</span>
+0072                           1.495585217958292e-002  <span class="comment">% m_vals = 3</span>
+0073                          <span class="comment">%8.536352760102745e-002</span>
+0074                           2.539398330063230e-001  <span class="comment">% m_vals = 5</span>
+0075                          <span class="comment">%5.414660951208968e-001</span>
+0076                           9.504178996162932e-001  <span class="comment">% m_vals = 7</span>
+0077                          <span class="comment">%1.473163964234804e+000</span>
+0078                           2.097847961257068e+000  <span class="comment">% m_vals = 9</span>
+0079                          <span class="comment">%2.811644121620263e+000</span>
+0080                          <span class="comment">%3.602330066265032e+000</span>
+0081                          <span class="comment">%4.458935413036850e+000</span>
+0082                           5.371920351148152e+000];<span class="comment">% m_vals = 13</span>
+0083             <span class="keyword">case</span> <span class="string">'single'</span>
+0084                 m_vals = [3 5 7];
+0085                 <span class="comment">% theta_m for m=1:7.</span>
+0086                 theta = [<span class="comment">%8.457278879935396e-004</span>
+0087                          <span class="comment">%8.093024012430565e-002</span>
+0088                           4.258730016922831e-001  <span class="comment">% m_vals = 3</span>
+0089                          <span class="comment">%1.049003250386875e+000</span>
+0090                           1.880152677804762e+000  <span class="comment">% m_vals = 5</span>
+0091                          <span class="comment">%2.854332750593825e+000</span>
+0092                           3.925724783138660e+000];<span class="comment">% m_vals = 7</span>
+0093             <span class="keyword">otherwise</span>
+0094                 error(message(<span class="string">'MATLAB:expm:inputType'</span>))
+0095         <span class="keyword">end</span>
+0096     <span class="keyword">end</span>
+0097 
+0098     <a name="_sub2" href="#_subfunctions" class="code">function F = PadeApproximantOfDegree(m)</a>
+0099         <span class="comment">%PADEAPPROXIMANTOFDEGREE  Pade approximant to exponential.</span>
+0100         <span class="comment">%   F = PADEAPPROXIMANTOFDEGREE(M) is the degree M diagonal</span>
+0101         <span class="comment">%   Pade approximant to EXP(A), where M = 3, 5, 7, 9 or 13.</span>
+0102         <span class="comment">%   Series are evaluated in decreasing order of powers, which is</span>
+0103         <span class="comment">%   in approx. increasing order of maximum norms of the terms.</span>
+0104 
+0105         n = length(A);
+0106         c = <a href="#_sub3" class="code" title="subfunction c = getPadeCoefficients">getPadeCoefficients</a>;
+0107 
+0108         <span class="comment">% Evaluate Pade approximant.</span>
+0109         <span class="keyword">switch</span> m
+0110 
+0111             <span class="keyword">case</span> {3, 5, 7, 9}
+0112 
+0113                 Apowers = cell(ceil((m+1)/2),1);
+0114                 Apowers{1} = eye(n,classA);
+0115                 Apowers{2} = A*A;
+0116                 <span class="keyword">for</span> j = 3:ceil((m+1)/2)
+0117                     Apowers{j} = Apowers{j-1}*Apowers{2};
+0118                 <span class="keyword">end</span>
+0119                 U = zeros(n,classA); V = zeros(n,classA);
+0120 
+0121                 <span class="keyword">for</span> j = m+1:-2:2
+0122                     U = U + c(j)*Apowers{j/2};
+0123                 <span class="keyword">end</span>
+0124                 U = A*U;
+0125                 <span class="keyword">for</span> j = m:-2:1
+0126                     V = V + c(j)*Apowers{(j+1)/2};
+0127                 <span class="keyword">end</span>
+0128                 F = (-U+V)\(U+V);
+0129 
+0130             <span class="keyword">case</span> 13
+0131 
+0132                 <span class="comment">% For optimal evaluation need different formula for m &gt;= 12.</span>
+0133                 A2 = A*A; A4 = A2*A2; A6 = A2*A4;
+0134                 U = A * (A6*(c(14)*A6 + c(12)*A4 + c(10)*A2) <span class="keyword">...</span>
+0135                     + c(8)*A6 + c(6)*A4 + c(4)*A2 + c(2)*eye(n,classA) );
+0136                 V = A6*(c(13)*A6 + c(11)*A4 + c(9)*A2) <span class="keyword">...</span>
+0137                     + c(7)*A6 + c(5)*A4 + c(3)*A2 + c(1)*eye(n,classA);
+0138                 F = (-U+V)\(U+V);
+0139 
+0140         <span class="keyword">end</span>
+0141 
+0142         <a name="_sub3" href="#_subfunctions" class="code">function c = getPadeCoefficients</a>
+0143             <span class="comment">% GETPADECOEFFICIENTS Coefficients of numerator P of Pade approximant</span>
+0144             <span class="comment">%    C = GETPADECOEFFICIENTS returns coefficients of numerator</span>
+0145             <span class="comment">%    of [M/M] Pade approximant, where M = 3,5,7,9,13.</span>
+0146             <span class="keyword">switch</span> m
+0147                 <span class="keyword">case</span> 3
+0148                     c = [120, 60, 12, 1];
+0149                 <span class="keyword">case</span> 5
+0150                     c = [30240, 15120, 3360, 420, 30, 1];
+0151                 <span class="keyword">case</span> 7
+0152                     c = [17297280, 8648640, 1995840, 277200, 25200, 1512, 56, 1];
+0153                 <span class="keyword">case</span> 9
+0154                     c = [17643225600, 8821612800, 2075673600, 302702400, 30270240, <span class="keyword">...</span>
+0155                          2162160, 110880, 3960, 90, 1];
+0156                 <span class="keyword">case</span> 13
+0157                     c = [64764752532480000, 32382376266240000, 7771770303897600, <span class="keyword">...</span>
+0158                          1187353796428800,  129060195264000,   10559470521600, <span class="keyword">...</span>
+0159                          670442572800,      33522128640,       1323241920,<span class="keyword">...</span>
+0160                          40840800,          960960,            16380,  182,  1];
+0161             <span class="keyword">end</span>
+0162         <span class="keyword">end</span>
+0163     <span class="keyword">end</span>
+0164 <span class="comment">%%%%Nested Functions%%%%</span>
+0165 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

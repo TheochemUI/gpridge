@@ -1,0 +1,523 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_regression_robust</title>
+  <meta name="keywords" content="demo_regression_robust">
+  <meta name="description" content="DEMO_REGRESSION_ROBUST A regression demo with Student-t">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_regression_robust.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_regression_robust
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_REGRESSION_ROBUST A regression demo with Student-t</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_REGRESSION_ROBUST A regression demo with Student-t
+                       distribution as a residual model.
+
+  Description
+    The synthetic data used here is the same used by Radford M. 
+    Neal in his regression problem with outliers example in
+    Software for Flexible Bayesian Modeling
+    (http://www.cs.toronto.edu/~radford/fbm.software.html). The
+    problem consist of one dimensional input and target variables. 
+    The input data, x, is sampled from standard Gaussian
+    distribution and the corresponding target values come from a
+    distribution with mean given by
+
+           f = 0.3 + 0.4x + 0.5sin(2.7x) + 1.1/(1+x^2).
+
+    For most of the cases the distribution about this mean is
+    Gaussian with standard deviation of 0.1, but with probability
+    0.05 a case is an outlier for wchich the standard deviation is
+    1.0. There are total 200 cases from which the first 100 are
+    used for training and the last 100 for testing.
+
+    We use Student-t distribution as an abservation model
+
+          y ~ St(f, nu, s^2),
+
+    where f is the mean, nu the degrees of freedom and s^2 the
+    scale. The mean is given a GP prior
+
+          f ~ N(0, K).
+
+    The model can be inferred with MCMC or Laplace approximation. 
+    The MCMC can be performed either by utilizing the scale
+    mixture representation of the Student-t distribution or the
+    actual distribution. The scale mixture representation is given
+    as in Gelman et al. (2013)
+
+          y_i ~ N (f_i, a^2*U_i)
+          U_i ~ Inv-Chi^2 (nu, t^2),
+
+    where nu represents the degrees of freedom and a*t = s in the
+    Student-t distribution.
+
+    The demo is organized as follows:
+
+     1) Optimization approach with Normal noise
+     2) MCMC approach with scale mixture noise model (~=Student-t)
+        All parameters sampled
+     3) Laplace approximation Student-t likelihood
+        All parameters optimized
+     4) MCMC approach with Student-t likelihood nu kept fixed to 4
+     5) Laplace approximation Student-t likelihood
+        nu kept fixed to 4
+     6) EP approximation with fractional EP Student-t likelihood
+
+  See Vanhatalo et.al. for discussion on the model and methods.
+
+  References
+
+    Jarno Vanhatalo, Pasi Jylänki and Aki Vehtari (2009). Gaussian
+    process regression with Student-t likelihood. In Y. Bengio et al,
+    editors, Advances in Neural Information Processing Systems 22,
+    pp. 1910-1918
+
+    Pasi Jylänki, Jarno Vanhatalo and Aki Vehtari (2011). Robust
+    Gaussian process regression with a Student-t likelihood. Journal
+    of Machine Learning Research, 12(Nov):3227-3257.
+
+    Gelman, Carlin, Stern, Dunson, Vehtari, and Rubin (2013). 
+    Bayesian data Analysis, third edition.
+
+ Copyright (c) 2010 Jarno Vanhatalo, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_e.html" class="code" title="function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)">gp_e</a>	GP_E  Evaluate the energy function (un-normalized negative</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li><li><a href="lik_gaussiansmt.html" class="code" title="function lik = lik_gaussiansmt(varargin)">lik_gaussiansmt</a>	LIK_GAUSSIANSMT  Create a Gaussian scale mixture likelihood structure</li><li><a href="lik_t.html" class="code" title="function lik = lik_t(varargin)">lik_t</a>	LIK_T  Create a Student-t likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_REGRESSION_ROBUST A regression demo with Student-t</span>
+0002 <span class="comment">%                       distribution as a residual model.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    The synthetic data used here is the same used by Radford M.</span>
+0006 <span class="comment">%    Neal in his regression problem with outliers example in</span>
+0007 <span class="comment">%    Software for Flexible Bayesian Modeling</span>
+0008 <span class="comment">%    (http://www.cs.toronto.edu/~radford/fbm.software.html). The</span>
+0009 <span class="comment">%    problem consist of one dimensional input and target variables.</span>
+0010 <span class="comment">%    The input data, x, is sampled from standard Gaussian</span>
+0011 <span class="comment">%    distribution and the corresponding target values come from a</span>
+0012 <span class="comment">%    distribution with mean given by</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%           f = 0.3 + 0.4x + 0.5sin(2.7x) + 1.1/(1+x^2).</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    For most of the cases the distribution about this mean is</span>
+0017 <span class="comment">%    Gaussian with standard deviation of 0.1, but with probability</span>
+0018 <span class="comment">%    0.05 a case is an outlier for wchich the standard deviation is</span>
+0019 <span class="comment">%    1.0. There are total 200 cases from which the first 100 are</span>
+0020 <span class="comment">%    used for training and the last 100 for testing.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    We use Student-t distribution as an abservation model</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%          y ~ St(f, nu, s^2),</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%    where f is the mean, nu the degrees of freedom and s^2 the</span>
+0027 <span class="comment">%    scale. The mean is given a GP prior</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%          f ~ N(0, K).</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%    The model can be inferred with MCMC or Laplace approximation.</span>
+0032 <span class="comment">%    The MCMC can be performed either by utilizing the scale</span>
+0033 <span class="comment">%    mixture representation of the Student-t distribution or the</span>
+0034 <span class="comment">%    actual distribution. The scale mixture representation is given</span>
+0035 <span class="comment">%    as in Gelman et al. (2013)</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%          y_i ~ N (f_i, a^2*U_i)</span>
+0038 <span class="comment">%          U_i ~ Inv-Chi^2 (nu, t^2),</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">%    where nu represents the degrees of freedom and a*t = s in the</span>
+0041 <span class="comment">%    Student-t distribution.</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%    The demo is organized as follows:</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">%     1) Optimization approach with Normal noise</span>
+0046 <span class="comment">%     2) MCMC approach with scale mixture noise model (~=Student-t)</span>
+0047 <span class="comment">%        All parameters sampled</span>
+0048 <span class="comment">%     3) Laplace approximation Student-t likelihood</span>
+0049 <span class="comment">%        All parameters optimized</span>
+0050 <span class="comment">%     4) MCMC approach with Student-t likelihood nu kept fixed to 4</span>
+0051 <span class="comment">%     5) Laplace approximation Student-t likelihood</span>
+0052 <span class="comment">%        nu kept fixed to 4</span>
+0053 <span class="comment">%     6) EP approximation with fractional EP Student-t likelihood</span>
+0054 <span class="comment">%</span>
+0055 <span class="comment">%  See Vanhatalo et.al. for discussion on the model and methods.</span>
+0056 <span class="comment">%</span>
+0057 <span class="comment">%  References</span>
+0058 <span class="comment">%</span>
+0059 <span class="comment">%    Jarno Vanhatalo, Pasi Jylänki and Aki Vehtari (2009). Gaussian</span>
+0060 <span class="comment">%    process regression with Student-t likelihood. In Y. Bengio et al,</span>
+0061 <span class="comment">%    editors, Advances in Neural Information Processing Systems 22,</span>
+0062 <span class="comment">%    pp. 1910-1918</span>
+0063 <span class="comment">%</span>
+0064 <span class="comment">%    Pasi Jylänki, Jarno Vanhatalo and Aki Vehtari (2011). Robust</span>
+0065 <span class="comment">%    Gaussian process regression with a Student-t likelihood. Journal</span>
+0066 <span class="comment">%    of Machine Learning Research, 12(Nov):3227-3257.</span>
+0067 <span class="comment">%</span>
+0068 <span class="comment">%    Gelman, Carlin, Stern, Dunson, Vehtari, and Rubin (2013).</span>
+0069 <span class="comment">%    Bayesian data Analysis, third edition.</span>
+0070 <span class="comment">%</span>
+0071 <span class="comment">% Copyright (c) 2010 Jarno Vanhatalo, Aki Vehtari</span>
+0072 
+0073 <span class="comment">% This software is distributed under the GNU General Public</span>
+0074 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0075 <span class="comment">% License.txt, included with the software, for details.</span>
+0076 
+0077 <span class="comment">% ========================================</span>
+0078 <span class="comment">% Optimization approach with Normal noise</span>
+0079 <span class="comment">% ========================================</span>
+0080 
+0081 <span class="comment">% load the data. First 100 variables are for training</span>
+0082 <span class="comment">% and last 100 for test</span>
+0083 S = which(<span class="string">'demo_regression_robust'</span>);
+0084 L = strrep(S,<span class="string">'demo_regression_robust.m'</span>,<span class="string">'demodata/odata.txt'</span>);
+0085 x = load(L);
+0086 y = x(1:100,2);
+0087 x = x(1:100,1);
+0088 [n, nin] = size(x); 
+0089 
+0090 <span class="comment">% Test data</span>
+0091 xt = [-2.7:0.01:2.7]';
+0092 yt = 0.3+0.4*xt+0.5*sin(2.7*xt)+1.1./(1+xt.^2);
+0093 
+0094 <span class="comment">% We create a Gaussian process and priors for GP parameters. Prior for GP</span>
+0095 <span class="comment">% parameters is Gaussian multivariate hierarchical. The residual is given at</span>
+0096 <span class="comment">% first Gaussian prior to find good starting value for noise variances</span>
+0097 
+0098 <span class="comment">% Construct the priors for the parameters of covariance functions</span>
+0099 pl = prior_t();
+0100 pm = prior_sqrtunif();
+0101 pn = prior_logunif();
+0102 
+0103 <span class="comment">% create the Gaussian process</span>
+0104 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0105                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0106 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0107 
+0108 <span class="comment">% ... Finally create the GP structure</span>
+0109 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-9)
+0110 
+0111 <span class="comment">% --- MAP estimate ---</span>
+0112 disp(<span class="string">'Gaussian noise model and MAP estimate for parameters'</span>)
+0113 
+0114 <span class="comment">% Set the options for the optimization</span>
+0115 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0116 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0117 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0118 
+0119 <span class="comment">% Prediction</span>
+0120 [Eft, Varft, lpyt, Eyt, Varyt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt, <span class="string">'yt'</span>, ones(size(xt)));
+0121 std_ft = sqrt(Varft);
+0122 
+0123 <span class="comment">% Plot the prediction and data</span>
+0124 <span class="comment">% plot the training data with dots and the underlying</span>
+0125 <span class="comment">% mean of it as a line</span>
+0126 figure
+0127 hold on
+0128 h1=plot(xt,yt, <span class="string">'k'</span>);
+0129 h2=plot(xt, Eft, xt, Eft-2*std_ft, <span class="string">'r--'</span>, xt, Eft+2*std_ft, <span class="string">'r--'</span>);
+0130 h3=plot(x,y,<span class="string">'b.'</span>);
+0131 <span class="comment">%plot(xt,yt,'r.')</span>
+0132 legend([h1 h2(1) h2(3) h3],<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0133 axis on;
+0134 title(<span class="string">'The predictions and the data points (Gaussian noise model with MAP estimate for parameters)'</span>);
+0135 drawnow
+0136 S1 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f  \n'</span>, <span class="keyword">...</span>
+0137              gp.cf{1}.lengthScale, gp.cf{1}.magnSigma2)
+0138 
+0139 <span class="comment">% ========================================</span>
+0140 <span class="comment">% MCMC approach with scale mixture noise model (~=Student-t)</span>
+0141 <span class="comment">% Here we sample all the variables</span>
+0142 <span class="comment">%     (lengthScale, magnSigma, sigma(noise-t) and nu)</span>
+0143 <span class="comment">% ========================================</span>
+0144 disp([<span class="string">'Scale mixture Gaussian (~=Student-t) noise model                '</span>;<span class="keyword">...</span>
+0145       <span class="string">'using MCMC integration over the latent values and parameters    '</span>])
+0146 
+0147 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0148                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0149 <span class="comment">% Here, set own Sigma2 for every data point</span>
+0150 lik = <a href="lik_gaussiansmt.html" class="code" title="function lik = lik_gaussiansmt(varargin)">lik_gaussiansmt</a>(<span class="string">'ndata'</span>, n, <span class="string">'sigma2'</span>, repmat(0.2^2,n,1), <span class="keyword">...</span>
+0151                       <span class="string">'nu_prior'</span>, prior_logunif());
+0152 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-9);
+0153 
+0154 <span class="comment">% Sample</span>
+0155 [r,g,opt]=<a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, x, y, <span class="string">'nsamples'</span>, 300, <span class="string">'display'</span>, 20);
+0156 
+0157 <span class="comment">% thin the record</span>
+0158 rr = thin(r,100,2);
+0159 
+0160 figure 
+0161 subplot(2,2,1)
+0162 hist(rr.lik.nu,20)
+0163 title(<span class="string">'Mixture model, \nu'</span>)
+0164 subplot(2,2,2)
+0165 hist(sqrt(rr.lik.tau2).*rr.lik.alpha,20)
+0166 title(<span class="string">'Mixture model, \sigma'</span>)
+0167 subplot(2,2,3) 
+0168 hist(rr.cf{1}.lengthScale,20)
+0169 title(<span class="string">'Mixture model, length-scale'</span>)
+0170 subplot(2,2,4) 
+0171 hist(rr.cf{1}.magnSigma2,20)
+0172 title(<span class="string">'Mixture model, magnSigma2'</span>)
+0173 
+0174 <span class="comment">% make predictions for test set</span>
+0175 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(rr,x,y,xt);
+0176 std_ft=sqrt(Varft);
+0177 
+0178 <span class="comment">% Plot the network outputs as '.', and underlying mean with '--'</span>
+0179 figure
+0180 hold on
+0181 h1=plot(xt,yt, <span class="string">'k'</span>);
+0182 h2=plot(xt, Eft, xt, Eft-2*std_ft, <span class="string">'r--'</span>, xt, Eft+2*std_ft, <span class="string">'r--'</span>);
+0183 h3=plot(x,y,<span class="string">'b.'</span>);
+0184 <span class="comment">%plot(xt,yt,'r.')</span>
+0185 legend([h1 h2(1) h2(3) h3],<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0186 axis on;
+0187 title(<span class="string">'The predictions and the data points (Scale mixture noise model with MCMC)'</span>)
+0188 drawnow
+0189 S2 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f \n'</span>, <span class="keyword">...</span>
+0190              mean(rr.cf{1}.lengthScale), mean(rr.cf{1}.magnSigma2))
+0191 
+0192 <span class="comment">% ========================================</span>
+0193 <span class="comment">% Laplace approximation Student-t likelihood</span>
+0194 <span class="comment">%  Here we optimize all the variables</span>
+0195 <span class="comment">%  (lengthScale, magnSigma2, sigma(noise-t) and nu)</span>
+0196 <span class="comment">% ========================================</span>
+0197 disp([<span class="string">'Student-t noise model using Laplace integration over the '</span>; <span class="keyword">...</span>
+0198       <span class="string">'latent values and MAP estimate for the parameters        '</span>])
+0199 
+0200 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0201                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0202 
+0203 <span class="comment">% Create the likelihood structure</span>
+0204 pn = prior_logunif();
+0205 lik = <a href="lik_t.html" class="code" title="function lik = lik_t(varargin)">lik_t</a>(<span class="string">'nu'</span>, 4, <span class="string">'nu_prior'</span>, pn, <span class="keyword">...</span>
+0206             <span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0207 
+0208 <span class="comment">% ... Finally create the GP structure</span>
+0209 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-6, <span class="keyword">...</span>
+0210             <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0211 
+0212 <span class="comment">% Set the options for the optimization</span>
+0213 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0214 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0215 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0216 
+0217 <span class="comment">% Predictions to test points</span>
+0218 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0219 std_ft = sqrt(Varft);
+0220 
+0221 <span class="comment">% Plot the prediction and data</span>
+0222 figure
+0223 hold on
+0224 h1=plot(xt,yt, <span class="string">'k'</span>);
+0225 h2=plot(xt, Eft, xt, Eft-2*std_ft, <span class="string">'r--'</span>, xt, Eft+2*std_ft, <span class="string">'r--'</span>);
+0226 h3=plot(x,y,<span class="string">'b.'</span>);
+0227 <span class="comment">%plot(xt,yt,'r.')</span>
+0228 legend([h1 h2(1) h2(3) h3],<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0229 axis on;
+0230 title(sprintf(<span class="string">'The predictions and the data points (Student-t noise model (nu=%.2f,sigma2=%.3f) noise) with Laplace+MAP, '</span>,gp.lik.nu, gp.lik.sigma2));
+0231 drawnow
+0232 S3 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f \n'</span>, <span class="keyword">...</span>
+0233              gp.cf{1}.lengthScale, gp.cf{1}.magnSigma2)
+0234 
+0235  
+0236 <span class="comment">% ========================================</span>
+0237 <span class="comment">% EP approximation Student-t likelihood</span>
+0238 <span class="comment">%  Here we optimize all the variables</span>
+0239 <span class="comment">%   (lengthScale, magnSigma2, sigma(noise-t) and nu)</span>
+0240 <span class="comment">% ========================================</span>
+0241 disp([<span class="string">'Student-t noise model using EP integration over the'</span>;<span class="keyword">...</span>
+0242       <span class="string">'latent values and MAP estimate for parameters      '</span>])
+0243 
+0244 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0245                  <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0246 <span class="comment">% Create the likelihood structure</span>
+0247 pnu = prior_loglogunif();
+0248 lik = <a href="lik_t.html" class="code" title="function lik = lik_t(varargin)">lik_t</a>(<span class="string">'nu'</span>, 4, <span class="string">'nu_prior'</span>, pnu, <span class="string">'sigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0249             <span class="string">'sigma2_prior'</span>, pn);
+0250 
+0251 <span class="comment">% ... Finally create the GP structure</span>
+0252 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-4, <span class="keyword">...</span>
+0253             <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0254 
+0255 <span class="comment">% --- MAP estimate ---</span>
+0256 
+0257 <span class="comment">% Set the options for the optimization</span>
+0258 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3,<span class="string">'display'</span>,<span class="string">'iter'</span>);
+0259 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0260 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0261 
+0262 <span class="comment">% Predictions to test points</span>
+0263 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0264 std_ft = sqrt(Varft);
+0265 
+0266 <span class="comment">% Plot the prediction and data</span>
+0267 figure
+0268 plot(xt,yt,<span class="string">'k'</span>)
+0269 hold on
+0270 plot(xt,Eft)
+0271 plot(xt, Eft-2*std_ft, <span class="string">'r--'</span>)
+0272 plot(x,y,<span class="string">'.'</span>)
+0273 legend(<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0274 plot(xt, Eft+2*std_ft, <span class="string">'r--'</span>)
+0275 title(sprintf(<span class="string">'The predictions and the data points (Student-t noise model, (nu=%.2f,sigma=%.3f) with EP+MAP)'</span>,gp.lik.nu, sqrt(gp.lik.sigma2)));
+0276 drawnow
+0277 S4 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f \n'</span>, gp.cf{1}.lengthScale, gp.cf{1}.magnSigma2)
+0278            
+0279            
+0280            
+0281 <span class="comment">% ========================================</span>
+0282 <span class="comment">% MCMC approach with Student-t likelihood</span>
+0283 <span class="comment">%  Here we analyse the model with fixed degrees of freedom</span>
+0284 <span class="comment">%   nu = 4</span>
+0285 <span class="comment">% ========================================</span>
+0286 disp([<span class="string">'Student-t noise model with nu= 4 and using MCMC integration'</span>;<span class="keyword">...</span>
+0287       <span class="string">'over the latent values and parameters                      '</span>])
+0288 
+0289 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0290                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0291 
+0292 <span class="comment">% Create the likelihood structure</span>
+0293 pn = prior_logunif();
+0294 lik = <a href="lik_t.html" class="code" title="function lik = lik_t(varargin)">lik_t</a>(<span class="string">'nu'</span>, 4, <span class="string">'nu_prior'</span>, [], <span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0295 
+0296 <span class="comment">% ... Finally create the GP structure</span>
+0297 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-4, <span class="keyword">...</span>
+0298              <span class="string">'latent_method'</span>, <span class="string">'MCMC'</span>);
+0299 f=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,x,y,x);
+0300 gp=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_opt'</span>, struct(<span class="string">'f'</span>, f));
+0301 
+0302 <span class="comment">% Sample</span>
+0303 [rgp,g,opt]=<a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, x, y, <span class="string">'nsamples'</span>, 400, <span class="string">'display'</span>, 20);
+0304 rr = thin(rgp,100,2);
+0305 
+0306 <span class="comment">% make predictions for test set</span>
+0307 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(rr,x,y,xt);
+0308 std_ft = sqrt(Varft);
+0309 
+0310 <span class="comment">% Plot the network outputs as '.', and underlying mean with '--'</span>
+0311 figure
+0312 plot(xt,yt,<span class="string">'k'</span>)
+0313 hold on
+0314 plot(xt,Eft)
+0315 plot(xt, Eft-2*std_ft, <span class="string">'r--'</span>)
+0316 plot(x,y,<span class="string">'.'</span>)
+0317 legend(<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0318 plot(xt, Eft+2*std_ft, <span class="string">'r--'</span>)
+0319 title(<span class="string">'The predictions and the data points (Student-t noise model, nu fixed (nu=4), with MCMC)'</span>)
+0320 drawnow
+0321 S5 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f \n'</span>, mean(rr.cf{1}.lengthScale), mean(rr.cf{1}.magnSigma2))
+0322 
+0323 <span class="comment">% ========================================</span>
+0324 <span class="comment">% Laplace approximation Student-t likelihood</span>
+0325 <span class="comment">%  Here we analyse the model with fixed degrees of freedom</span>
+0326 <span class="comment">%   nu = 4</span>
+0327 <span class="comment">% ========================================</span>
+0328 disp([<span class="string">'Student-t noise model with nu=4 using Laplace integration over'</span>;<span class="keyword">...</span>
+0329       <span class="string">'the latent values and MAP estimate for the parameters         '</span>])
+0330 
+0331 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0332                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0333 <span class="comment">% Create the likelihood structure</span>
+0334 pn = prior_logunif();
+0335 lik = <a href="lik_t.html" class="code" title="function lik = lik_t(varargin)">lik_t</a>(<span class="string">'nu'</span>, 4, <span class="string">'nu_prior'</span>, [], <span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0336 
+0337 <span class="comment">% ... Finally create the GP structure</span>
+0338 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-9, <span class="keyword">...</span>
+0339             <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0340 e = <a href="gp_e.html" class="code" title="function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)">gp_e</a>(<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp), gp, x, y);
+0341 
+0342 <span class="comment">% --- MAP estimate ---</span>
+0343 
+0344 <span class="comment">% Set the options for the optimization</span>
+0345 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0346 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0347 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0348 
+0349 <span class="comment">% Predictions to test points</span>
+0350 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0351 std_ft = sqrt(Varft);
+0352 
+0353 <span class="comment">% Plot the prediction and data</span>
+0354 figure
+0355 plot(xt,yt,<span class="string">'k'</span>)
+0356 hold on
+0357 plot(xt,Eft)
+0358 plot(xt, Eft-2*std_ft, <span class="string">'r--'</span>)
+0359 plot(x,y,<span class="string">'.'</span>)
+0360 legend(<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0361 plot(xt, Eft+2*std_ft, <span class="string">'r--'</span>)
+0362 title(sprintf(<span class="string">'The predictions and the data points (Student-t noise model, nu fixed (nu=%.2f,sigma=%.3f) with Laplace+MAP)'</span>,gp.lik.nu, sqrt(gp.lik.sigma2)));
+0363 drawnow
+0364 S6 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f \n'</span>, gp.cf{1}.lengthScale, gp.cf{1}.magnSigma2)
+0365 
+0366 
+0367 <span class="comment">% ========================================</span>
+0368 <span class="comment">% EP approximation Student-t likelihood</span>
+0369 <span class="comment">%  Here we analyse the model with fixed degrees of freedom</span>
+0370 <span class="comment">%   nu = 4</span>
+0371 <span class="comment">% ========================================</span>
+0372 disp([<span class="string">'Student-t noise model with nu=4 using EP integration over'</span>;<span class="keyword">...</span>
+0373       <span class="string">'the latent values and MAP estimate for parameters        '</span>])
+0374 
+0375 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 1, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0376                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0377 <span class="comment">% Create the likelihood structure</span>
+0378 lik = <a href="lik_t.html" class="code" title="function lik = lik_t(varargin)">lik_t</a>(<span class="string">'nu'</span>, 4, <span class="string">'nu_prior'</span>, [], <span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0379 
+0380 <span class="comment">% ... Finally create the GP structure</span>
+0381 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-4, <span class="keyword">...</span>
+0382             <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0383 
+0384 <span class="comment">% --- MAP estimate ---</span>
+0385 
+0386 <span class="comment">% Set the options for the optimization</span>
+0387 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0388 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0389 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0390 
+0391 <span class="comment">% Predictions to test points</span>
+0392 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0393 std_ft = sqrt(Varft);
+0394 
+0395 <span class="comment">% Plot the prediction and data</span>
+0396 figure
+0397 plot(xt,yt,<span class="string">'k'</span>)
+0398 hold on
+0399 plot(xt,Eft)
+0400 plot(xt, Eft-2*std_ft, <span class="string">'r--'</span>)
+0401 plot(x,y,<span class="string">'.'</span>)
+0402 legend(<span class="string">'real f'</span>, <span class="string">'Ef'</span>, <span class="string">'Ef+-2*std(f)'</span>,<span class="string">'y'</span>)
+0403 plot(xt, Eft+2*std_ft, <span class="string">'r--'</span>)
+0404 title(sprintf(<span class="string">'The predictions and the data points (Student-t noise model, nu fixed (nu=%.2f,sigma=%.3f) with EP+MAP)'</span>,gp.lik.nu, sqrt(gp.lik.sigma2)));
+0405 drawnow
+0406 S7 = sprintf(<span class="string">'length-scale: %.3f, magnSigma2: %.3f \n'</span>, gp.cf{1}.lengthScale, gp.cf{1}.magnSigma2)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

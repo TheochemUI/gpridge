@@ -1,0 +1,460 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_gaussiansmt</title>
+  <meta name="keywords" content="lik_gaussiansmt">
+  <meta name="description" content="LIK_GAUSSIANSMT  Create a Gaussian scale mixture likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_gaussiansmt.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_gaussiansmt
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_GAUSSIANSMT  Create a Gaussian scale mixture likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_gaussiansmt(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_GAUSSIANSMT  Create a Gaussian scale mixture likelihood structure
+                 with priors producing approximation of the Student's t
+
+  Description
+    LIK = LIK_GAUSSIANSMT('ndata',N,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates a scale mixture noise covariance function structure
+    (with priors producing approximation of the Student's t) in
+    which the named parameters have the specified values. Any
+    unspecified parameters are set to default values. Obligatory
+    parameter is 'ndata', which tells the number of data points,
+    that is, number of mixture components.
+
+    LIK = LIK_GAUSSIANSMT(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a covariance function structure with the named
+    parameters altered with the specified values.
+ 
+    Parameters for the Gaussian scale mixture approximation of the
+    Student's t
+      sigma2    - Variances of the mixture components.
+                  The default is 1 x ndata vector of 0.1's.
+      U         - Part of the parameter expansion, see below.
+                  The default is 1 x ndata vector of 1's.
+      tau2      - Part of the parameter expansion, see below.
+                  The default is 0.1.
+      alpha     - Part of the parameter expansion, see below.
+                  The default is 0.5.
+      nu        - Degrees of freedom. The default is 4.
+      nu_prior  - Prior for nu. The default is prior_fixed().
+      gibbs     - Whether Gibbs sampling is 'on' (default) or 'off'.
+
+    Parametrisation and non-informative priors for alpha and tau
+    are same as in Gelman et. al. (2013) page 293-295:
+      y-E[y] ~ N(0, alpha^2 * U), 
+      where U = diag(u_1, u_2, ..., u_n)
+          u_i ~ Inv-Chi^2(nu, tau^2)
+
+    The parameters of this likelihood can be inferred only by
+    Gibbs sampling by calling GP_MC.
+
+    If degrees of freedom nu is given a prior (other than
+    prior_fixed), it is sampled using slice sampling within Gibbs
+    sampling with limits [0,128].
+
+  Reference
+    Gelman, Carlin, Stern, Dunson, Vehtari, and Rubin (2013). 
+    Bayesian data Analysis, third edition.
+  
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, PRIOR_*, LIK_*
+
+ Copyright (c) 1998,1999,2010 Aki Vehtari
+ Copyright (c) 2007-2010 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_regression_robust.html" class="code" title="">demo_regression_robust</a>	DEMO_REGRESSION_ROBUST A regression demo with Student-t</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_gaussiansmt_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_gaussiansmt_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp =lik_gaussiansmt_lp(lik)</a></li><li><a href="#_sub4" class="code">function lpg  = lik_gaussiansmt_lpg(lik)</a></li><li><a href="#_sub5" class="code">function DKff  = lik_gaussiansmt_cfg(lik, x, x2)</a></li><li><a href="#_sub6" class="code">function C = lik_gaussiansmt_trcov(lik, x)</a></li><li><a href="#_sub7" class="code">function C = lik_gaussiansmt_trvar(lik, x)</a></li><li><a href="#_sub8" class="code">function [lik, y] = lik_gaussiansmt_gibbs(gp, lik, x, y)</a></li><li><a href="#_sub9" class="code">function reccf = lik_gaussiansmt_recappend(reccf, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_gaussiansmt(varargin)</a>
+0002 <span class="comment">%LIK_GAUSSIANSMT  Create a Gaussian scale mixture likelihood structure</span>
+0003 <span class="comment">%                 with priors producing approximation of the Student's t</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    LIK = LIK_GAUSSIANSMT('ndata',N,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0007 <span class="comment">%    creates a scale mixture noise covariance function structure</span>
+0008 <span class="comment">%    (with priors producing approximation of the Student's t) in</span>
+0009 <span class="comment">%    which the named parameters have the specified values. Any</span>
+0010 <span class="comment">%    unspecified parameters are set to default values. Obligatory</span>
+0011 <span class="comment">%    parameter is 'ndata', which tells the number of data points,</span>
+0012 <span class="comment">%    that is, number of mixture components.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    LIK = LIK_GAUSSIANSMT(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0015 <span class="comment">%    modify a covariance function structure with the named</span>
+0016 <span class="comment">%    parameters altered with the specified values.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Parameters for the Gaussian scale mixture approximation of the</span>
+0019 <span class="comment">%    Student's t</span>
+0020 <span class="comment">%      sigma2    - Variances of the mixture components.</span>
+0021 <span class="comment">%                  The default is 1 x ndata vector of 0.1's.</span>
+0022 <span class="comment">%      U         - Part of the parameter expansion, see below.</span>
+0023 <span class="comment">%                  The default is 1 x ndata vector of 1's.</span>
+0024 <span class="comment">%      tau2      - Part of the parameter expansion, see below.</span>
+0025 <span class="comment">%                  The default is 0.1.</span>
+0026 <span class="comment">%      alpha     - Part of the parameter expansion, see below.</span>
+0027 <span class="comment">%                  The default is 0.5.</span>
+0028 <span class="comment">%      nu        - Degrees of freedom. The default is 4.</span>
+0029 <span class="comment">%      nu_prior  - Prior for nu. The default is prior_fixed().</span>
+0030 <span class="comment">%      gibbs     - Whether Gibbs sampling is 'on' (default) or 'off'.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%    Parametrisation and non-informative priors for alpha and tau</span>
+0033 <span class="comment">%    are same as in Gelman et. al. (2013) page 293-295:</span>
+0034 <span class="comment">%      y-E[y] ~ N(0, alpha^2 * U),</span>
+0035 <span class="comment">%      where U = diag(u_1, u_2, ..., u_n)</span>
+0036 <span class="comment">%          u_i ~ Inv-Chi^2(nu, tau^2)</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%    The parameters of this likelihood can be inferred only by</span>
+0039 <span class="comment">%    Gibbs sampling by calling GP_MC.</span>
+0040 <span class="comment">%</span>
+0041 <span class="comment">%    If degrees of freedom nu is given a prior (other than</span>
+0042 <span class="comment">%    prior_fixed), it is sampled using slice sampling within Gibbs</span>
+0043 <span class="comment">%    sampling with limits [0,128].</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">%  Reference</span>
+0046 <span class="comment">%    Gelman, Carlin, Stern, Dunson, Vehtari, and Rubin (2013).</span>
+0047 <span class="comment">%    Bayesian data Analysis, third edition.</span>
+0048 <span class="comment">%</span>
+0049 <span class="comment">%  See also</span>
+0050 <span class="comment">%    GP_SET, PRIOR_*, LIK_*</span>
+0051 <span class="comment">%</span>
+0052 <span class="comment">% Copyright (c) 1998,1999,2010 Aki Vehtari</span>
+0053 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0054 
+0055 <span class="comment">% This software is distributed under the GNU General Public</span>
+0056 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0057 <span class="comment">% License.txt, included with the software, for details.</span>
+0058 
+0059   ip=inputParser;
+0060   ip.FunctionName = <span class="string">'LIK_GAUSSIANSMT'</span>;
+0061   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0062   ip.addParamValue(<span class="string">'ndata'</span>,[], @(x) isscalar(x) &amp;&amp; x&gt;0 &amp;&amp; mod(x,1)==0);
+0063   ip.addParamValue(<span class="string">'sigma2'</span>,[], @(x) isvector(x) &amp;&amp; all(x&gt;0));
+0064   ip.addParamValue(<span class="string">'U'</span>,[], @isvector);
+0065   ip.addParamValue(<span class="string">'tau2'</span>,0.1, @isscalar);
+0066   ip.addParamValue(<span class="string">'alpha'</span>,0.5, @isscalar);
+0067   ip.addParamValue(<span class="string">'nu'</span>,4, @isscalar);
+0068   ip.addParamValue(<span class="string">'nu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0069   ip.addParamValue(<span class="string">'censored'</span>,[], @(x) isstruct);
+0070   ip.addParamValue(<span class="string">'gibbs'</span>,<span class="string">'on'</span>, @(x) ismember(x,{<span class="string">'on'</span> <span class="string">'off'</span>}));
+0071   ip.parse(varargin{:});
+0072   lik=ip.Results.lik;
+0073 
+0074   <span class="keyword">if</span> isempty(lik)
+0075     init=true;
+0076     lik.type = <span class="string">'Gaussian-smt'</span>;
+0077   <span class="keyword">else</span>
+0078     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Gaussian-smt'</span>)
+0079       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0080     <span class="keyword">end</span>
+0081     init=false;
+0082   <span class="keyword">end</span>
+0083   
+0084   <span class="comment">% Initialize parameters</span>
+0085   <span class="keyword">if</span> init || ~ismember(<span class="string">'ndata'</span>,ip.UsingDefaults)
+0086     ndata = ip.Results.ndata;
+0087     lik.ndata=ndata;
+0088     lik.r = zeros(ndata,1);
+0089   <span class="keyword">end</span>
+0090   <span class="keyword">if</span> isempty(ndata)
+0091     error(<span class="string">'NDATA has to be defined'</span>)
+0092   <span class="keyword">end</span>
+0093   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2'</span>,ip.UsingDefaults)
+0094     sigma2=ip.Results.sigma2;
+0095     <span class="keyword">if</span> isempty(sigma2)
+0096       lik.sigma2 = repmat(0.1,ndata,1);
+0097     <span class="keyword">else</span>
+0098       <span class="keyword">if</span> (size(sigma2,1) == lik.ndata &amp;&amp; size(sigma2,2) == 1)
+0099         lik.sigma2 = sigma2;
+0100       <span class="keyword">else</span>
+0101         error(<span class="string">'The size of sigma2 has to be NDATAx1'</span>)
+0102       <span class="keyword">end</span>
+0103     <span class="keyword">end</span>
+0104     lik.sigma2 = sigma2;
+0105   <span class="keyword">end</span>
+0106   <span class="keyword">if</span> init || ~ismember(<span class="string">'U'</span>,ip.UsingDefaults)
+0107     U=ip.Results.U;
+0108     <span class="keyword">if</span> isempty(U)
+0109       lik.U = ones(ndata,1);
+0110     <span class="keyword">else</span>
+0111       <span class="keyword">if</span> size(U,1) == lik.ndata
+0112         lik.U = U;
+0113       <span class="keyword">else</span>
+0114         error(<span class="string">'the size of U has to be NDATAx1'</span>)
+0115       <span class="keyword">end</span>
+0116     <span class="keyword">end</span>
+0117   <span class="keyword">end</span>
+0118   <span class="keyword">if</span> init || ~ismember(<span class="string">'tau2'</span>,ip.UsingDefaults)
+0119     lik.tau2=ip.Results.tau2;
+0120   <span class="keyword">end</span>
+0121   <span class="keyword">if</span> init || ~ismember(<span class="string">'alpha'</span>,ip.UsingDefaults)
+0122     lik.alpha=ip.Results.alpha;
+0123   <span class="keyword">end</span>
+0124   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu'</span>,ip.UsingDefaults)
+0125     lik.nu=ip.Results.nu;
+0126   <span class="keyword">end</span>
+0127   <span class="keyword">if</span> init || ~ismember(<span class="string">'censored'</span>,ip.UsingDefaults)
+0128     censored=ip.Results.censored;
+0129     <span class="keyword">if</span> ~isempty(censored)
+0130       lik.censored = censored{1};
+0131       yy = censored{2};
+0132       <span class="keyword">if</span> lik.censored(1) &gt;= lik.censored(2)
+0133         error(<span class="string">'lik_gaussiansmt -&gt; if censored model is used, the limits must be given in increasing order.'</span>)
+0134       <span class="keyword">end</span>
+0135       
+0136       imis1 = [];
+0137       imis2 = [];
+0138       <span class="keyword">if</span> lik.censored(1) &gt; -inf
+0139         imis1 = find(yy&lt;=lik.censored(1));
+0140       <span class="keyword">end</span>            
+0141       <span class="keyword">if</span> lik.censored(1) &lt; inf
+0142         imis2 = find(yy&gt;=lik.censored(2));
+0143       <span class="keyword">end</span>                                
+0144       lik.cy = yy([imis1 ; imis2])';
+0145       lik.imis = [imis1 ; imis2];
+0146     <span class="keyword">end</span>
+0147   <span class="keyword">end</span>
+0148   <span class="comment">% Initialize prior structure</span>
+0149   lik.p=[];
+0150   lik.p.sigma=[];
+0151   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu_prior'</span>,ip.UsingDefaults)
+0152     lik.p.nu=ip.Results.nu_prior;
+0153   <span class="keyword">end</span>
+0154   <span class="comment">% using Gibbs or not</span>
+0155   <span class="keyword">if</span> init || ~ismember(<span class="string">'gibbs'</span>,ip.UsingDefaults)
+0156     lik.gibbs = ip.Results.gibbs;
+0157   <span class="keyword">end</span>
+0158   <span class="keyword">if</span> init
+0159     <span class="comment">% Set the function handles to the subfunctions</span>
+0160     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_gaussiansmt_pak(lik)">lik_gaussiansmt_pak</a>;
+0161     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_gaussiansmt_unpak(lik, w)">lik_gaussiansmt_unpak</a>;
+0162     lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp =lik_gaussiansmt_lp(lik)">lik_gaussiansmt_lp</a>;
+0163     lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg  = lik_gaussiansmt_lpg(lik)">lik_gaussiansmt_lpg</a>;
+0164     lik.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff  = lik_gaussiansmt_cfg(lik, x, x2)">lik_gaussiansmt_cfg</a>;
+0165     lik.fh.trcov  = @<a href="#_sub6" class="code" title="subfunction C = lik_gaussiansmt_trcov(lik, x)">lik_gaussiansmt_trcov</a>;
+0166     lik.fh.trvar  = @<a href="#_sub7" class="code" title="subfunction C = lik_gaussiansmt_trvar(lik, x)">lik_gaussiansmt_trvar</a>;
+0167     lik.fh.gibbs = @<a href="#_sub8" class="code" title="subfunction [lik, y] = lik_gaussiansmt_gibbs(gp, lik, x, y)">lik_gaussiansmt_gibbs</a>;
+0168     lik.fh.recappend = @<a href="#_sub9" class="code" title="subfunction reccf = lik_gaussiansmt_recappend(reccf, ri, lik)">lik_gaussiansmt_recappend</a>;
+0169   <span class="keyword">end</span>
+0170 
+0171 <span class="keyword">end</span>
+0172 
+0173 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_gaussiansmt_pak(lik)</a>
+0174   w = []; s = {};h=[];
+0175 <span class="keyword">end</span>
+0176 
+0177 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_gaussiansmt_unpak(lik, w)</a>
+0178 
+0179 <span class="keyword">end</span>
+0180 
+0181 <a name="_sub3" href="#_subfunctions" class="code">function lp =lik_gaussiansmt_lp(lik)</a>
+0182   lp = 0;
+0183 <span class="keyword">end</span>
+0184 
+0185 <a name="_sub4" href="#_subfunctions" class="code">function lpg  = lik_gaussiansmt_lpg(lik)</a>
+0186   lpg = [];
+0187 <span class="keyword">end</span>
+0188 
+0189 <a name="_sub5" href="#_subfunctions" class="code">function DKff  = lik_gaussiansmt_cfg(lik, x, x2)</a>
+0190   DKff = [];
+0191 <span class="keyword">end</span>
+0192 
+0193 <a name="_sub6" href="#_subfunctions" class="code">function C = lik_gaussiansmt_trcov(lik, x)</a>
+0194 <span class="comment">%LIK_GAUSSIANSMT_TRCOV  Evaluate training covariance matrix</span>
+0195 <span class="comment">%                    corresponding to Gaussian noise</span>
+0196 <span class="comment">%  Description</span>
+0197 <span class="comment">%    C = LIK_GAUSSIANSMT_TRCOV(GP, TX) takes in covariance function</span>
+0198 <span class="comment">%    of a Gaussian process GP and matrix TX that contains</span>
+0199 <span class="comment">%    training input vectors. Returns covariance matrix C. Every</span>
+0200 <span class="comment">%    element ij of C contains covariance between inputs i and j</span>
+0201 <span class="comment">%    in TX. This subfunction is needed only in Gaussian likelihoods.</span>
+0202 <span class="comment">%</span>
+0203 <span class="comment">%  See also</span>
+0204 <span class="comment">%    LIK_GAUSSIANSMT_COV, LIK_GAUSSIANSMT_TRVAR, GP_COV, GP_TRCOV</span>
+0205 
+0206   [n, m] =size(x);
+0207   n1=n+1;
+0208   
+0209   <span class="keyword">if</span> n ~= lik.ndata
+0210     error([<span class="string">'lik_gaussiansmt -&gt; _trvar: The training variance can be evaluated'</span><span class="keyword">...</span><span class="comment"> </span>
+0211            <span class="string">'      only for training data.                                 '</span>])
+0212   <span class="keyword">end</span>
+0213   
+0214   C = sparse(1:n, 1:n, lik.sigma2, n, n);
+0215 <span class="keyword">end</span>
+0216 
+0217 <a name="_sub7" href="#_subfunctions" class="code">function C = lik_gaussiansmt_trvar(lik, x)</a>
+0218 <span class="comment">%LIK_GAUSSIANSMT_TRVAR  Evaluate training variance vector</span>
+0219 <span class="comment">%                    corresponding to Gaussian noise</span>
+0220 <span class="comment">%</span>
+0221 <span class="comment">%  Description</span>
+0222 <span class="comment">%    C = LIK_GAUSSIANSMT_TRVAR(LIK, TX) takes in covariance function</span>
+0223 <span class="comment">%    of a Gaussian process LIK and matrix TX that contains</span>
+0224 <span class="comment">%    training inputs. Returns variance vector C. Every</span>
+0225 <span class="comment">%    element i of C contains variance of input i in TX. This</span>
+0226 <span class="comment">%    subfunction is needed  only in Gaussian likelihoods.</span>
+0227 <span class="comment">%</span>
+0228 <span class="comment">%</span>
+0229 <span class="comment">%  See also</span>
+0230 <span class="comment">%    LIK_GAUSSIANSMT_COV, GP_COV, GP_TRCOV</span>
+0231   
+0232   [n, m] =size(x);
+0233   <span class="keyword">if</span> n ~= lik.ndata
+0234     error([<span class="string">'lik_gaussiansmt -&gt; _trvar: The training variance can be evaluated'</span><span class="keyword">...</span><span class="comment"> </span>
+0235            <span class="string">'      only for training data.                                 '</span>])
+0236   <span class="keyword">end</span>
+0237   C = lik.sigma2;
+0238   
+0239 <span class="keyword">end</span>
+0240 
+0241 <a name="_sub8" href="#_subfunctions" class="code">function [lik, y] = lik_gaussiansmt_gibbs(gp, lik, x, y)</a>
+0242 <span class="comment">%LIK_GAUSSIANSMT_GIBBS  Function for sampling the sigma2's</span>
+0243 <span class="comment">%</span>
+0244 <span class="comment">%  Description</span>
+0245 <span class="comment">%    Perform Gibbs sampling for the scale mixture variances. This</span>
+0246 <span class="comment">%    function is likelihood specific.</span>
+0247 
+0248   [n,m] = size(x);
+0249   
+0250   <span class="comment">% Draw a sample of the mean of y. Its distribution is</span>
+0251   <span class="comment">% f ~ N(K*inv(C)*y, K - K*inv(C)*K')</span>
+0252   <span class="keyword">switch</span> gp.type
+0253     <span class="keyword">case</span> <span class="string">'FULL'</span>
+0254       sampy = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(gp, x, y, x);
+0255     <span class="keyword">case</span> <span class="string">'FIC'</span>
+0256       sampy = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(gp, x, y, x, <span class="string">'tstind'</span>, 1:n);
+0257     <span class="keyword">case</span> {<span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span>}
+0258       sampy = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(gp, x, y, x, <span class="string">'tstind'</span>, gp.tr_index);
+0259   <span class="keyword">end</span>
+0260   <span class="comment">% Calculate the residual</span>
+0261   r = y-sampy;
+0262   
+0263   U = lik.U;
+0264   t2 = lik.tau2;
+0265   alpha = lik.alpha;
+0266   nu = lik.nu;
+0267   rss2=alpha.^2.*U;
+0268   
+0269   <span class="comment">% Perform the gibbs sampling (Gelman et.al. (2013) page 393-295)</span>
+0270   <span class="comment">% Notice that 'sinvchi2rand' is parameterized as in Gelman et. al. (2013)</span>
+0271   U=sinvchi2rand(nu+1, (nu.*t2+(r./alpha).^2)./(nu+1));        
+0272   shape = n*nu./2;                               <span class="comment">% These are parameters...</span>
+0273   invscale = nu.*sum(1./U)./2;                   <span class="comment">% used in Gelman et al</span>
+0274   t2=gamrnd(shape, 1./invscale);                 <span class="comment">% Notice! The matlab parameterization is different</span>
+0275   alpha2=sinvchi2rand(n,mean(r.^2./U));
+0276   rss2=alpha2.*U;
+0277   <span class="keyword">if</span> ~isempty(lik.p.nu)
+0278     <span class="comment">% Sample nu using Gibbs sampling</span>
+0279     pp = lik.p.nu;
+0280     opt=struct(<span class="string">'nomit'</span>,4,<span class="string">'display'</span>,0,<span class="string">'method'</span>,<span class="string">'doubling'</span>, <span class="keyword">...</span>
+0281                <span class="string">'wsize'</span>,4,<span class="string">'plimit'</span>,5,<span class="string">'unimodal'</span>,1,<span class="string">'mmlimits'</span>,[0; 128]);
+0282     nu=sls(@(nu) (-sum(sinvchi2_lpdf(U,nu,t2))-pp.fh.lp(nu, pp)),nu,opt);
+0283   <span class="keyword">end</span>
+0284   lik.sigma2 = rss2;
+0285   lik.U = U;
+0286   lik.tau2 = t2;
+0287   lik.alpha = sqrt(alpha2);
+0288   lik.nu = nu;
+0289   lik.r = r;
+0290   <span class="keyword">if</span> isfield(lik, <span class="string">'censored'</span>)   
+0291     imis1 = [];
+0292     imis2 = [];
+0293     <span class="keyword">if</span> lik.censored(1) &gt; -inf
+0294       imis1 = find(y&lt;=lik.censored(1));
+0295       y(imis1)=normrtrand(sampy(imis1),alpha2*U(imis1),lik.censored(1));
+0296     <span class="keyword">end</span>
+0297     
+0298     <span class="keyword">if</span> lik.censored(1) &lt; inf
+0299       imis2 = find(y&gt;=lik.censored(2));
+0300       y(imis2)=normltrand(sampy(imis2),alpha2*U(imis2),lik.censored(2));
+0301     <span class="keyword">end</span>
+0302     lik.cy = y([imis1 ; imis2]);
+0303   <span class="keyword">end</span>
+0304 <span class="keyword">end</span>
+0305 
+0306 <a name="_sub9" href="#_subfunctions" class="code">function reccf = lik_gaussiansmt_recappend(reccf, ri, lik)</a>
+0307 <span class="comment">%RECAPPEND  Record append</span>
+0308 <span class="comment">%</span>
+0309 <span class="comment">%  Description</span>
+0310 <span class="comment">%    RECCF = LIK_GAUSSIANSMT_RECAPPEND(RECCF, RI, LIK)</span>
+0311 <span class="comment">%    takes a likelihood record structure RECCF, record</span>
+0312 <span class="comment">%    index RI and likelihood structure LIK with the</span>
+0313 <span class="comment">%    current MCMC samples of the parameters. Returns</span>
+0314 <span class="comment">%    RECCF which contains all the old samples and the</span>
+0315 <span class="comment">%    current samples from LIK . This subfunction is</span>
+0316 <span class="comment">%    needed when using MCMC sampling (gp_mc).</span>
+0317 <span class="comment">%</span>
+0318 <span class="comment">%  See also</span>
+0319 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+0320   
+0321   
+0322   <span class="keyword">if</span> nargin == 2
+0323     <span class="comment">% Initialize the record</span>
+0324     reccf.type = <span class="string">'Gaussian-smt'</span>;
+0325     lik.ndata = [];
+0326     
+0327     <span class="comment">% Initialize parameters</span>
+0328     reccf.sigma2 = [];
+0329     
+0330     <span class="comment">% Set the function handles</span>
+0331     reccf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_gaussiansmt_pak(lik)">lik_gaussiansmt_pak</a>;
+0332     reccf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_gaussiansmt_unpak(lik, w)">lik_gaussiansmt_unpak</a>;
+0333     reccf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp =lik_gaussiansmt_lp(lik)">lik_gaussiansmt_lp</a>;
+0334     reccf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg  = lik_gaussiansmt_lpg(lik)">lik_gaussiansmt_lpg</a>;
+0335     reccf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff  = lik_gaussiansmt_cfg(lik, x, x2)">lik_gaussiansmt_cfg</a>;
+0336     reccf.fh.cov = @lik_gaussiansmt_cov;
+0337     reccf.fh.trcov  = @<a href="#_sub6" class="code" title="subfunction C = lik_gaussiansmt_trcov(lik, x)">lik_gaussiansmt_trcov</a>;
+0338     reccf.fh.trvar  = @<a href="#_sub7" class="code" title="subfunction C = lik_gaussiansmt_trvar(lik, x)">lik_gaussiansmt_trvar</a>;
+0339     reccf.fh.gibbs = @<a href="#_sub8" class="code" title="subfunction [lik, y] = lik_gaussiansmt_gibbs(gp, lik, x, y)">lik_gaussiansmt_gibbs</a>;
+0340     reccf.fh.recappend = @<a href="#_sub9" class="code" title="subfunction reccf = lik_gaussiansmt_recappend(reccf, ri, lik)">lik_gaussiansmt_recappend</a>;
+0341   <span class="keyword">else</span>  
+0342     <span class="comment">% Append to the record</span>
+0343     reccf.ndata = lik.ndata;
+0344     gpp = lik.p;
+0345   
+0346     <span class="comment">% record noiseSigma</span>
+0347     reccf.sigma2(ri,:)=lik.sigma2;
+0348     <span class="keyword">if</span> ~isempty(lik.nu)
+0349       reccf.nu(ri,:)=lik.nu;
+0350       reccf.U(ri,:) = lik.U;
+0351       reccf.tau2(ri,:) = lik.tau2;
+0352       reccf.alpha(ri,:) = lik.alpha;
+0353       reccf.r(ri,:) = lik.r;
+0354     <span class="keyword">end</span>
+0355     <span class="keyword">if</span> isfield(lik, <span class="string">'censored'</span>)
+0356       reccf.cy(ri,:) = lik.cy';
+0357     <span class="keyword">end</span>
+0358   <span class="keyword">end</span>
+0359 <span class="keyword">end</span>
+0360</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

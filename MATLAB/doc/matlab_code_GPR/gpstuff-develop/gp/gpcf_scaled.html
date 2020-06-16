@@ -1,0 +1,542 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpcf_scaled</title>
+  <meta name="keywords" content="gpcf_scaled">
+  <meta name="description" content="GPCF_SCALED  Create a scaled covariance function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpcf_scaled.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpcf_scaled
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPCF_SCALED  Create a scaled covariance function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gpcf = gpcf_scaled(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPCF_SCALED  Create a scaled covariance function
+
+  Description
+    GPCF = GPCF_SCALED('cf', {GPCF_1, GPCF_2, ...}) 
+    creates a scaled version of a covariance function as follows
+          GPCF_SCALED = diag(x(:,scaler))*GPCF*diag(x(:,scaler))
+    where x is the matrix of inputs (see, e.g. gp_trcov).
+
+    Parameters for the scaled covariance function are [default]
+      cf        - covariance function to be scaled (compulsory)
+      scaler    - the input that is used for scaling [1]
+
+    For more information on models leading to scaled covariance function see,
+    for example: 
+      Gelfand, Kim, Sirmans, and Banerjee (2003). Spatial Modeling With
+      Spatially Varying Coefficient Processes. Journal of the American
+      Statistical Association June 2003, Vol. 98, No. 462
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*
+
+ Copyright (c) 2009-2012 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = gpcf_scaled_pak(gpcf)</a></li><li><a href="#_sub2" class="code">function [gpcf, w] = gpcf_scaled_unpak(gpcf, w)</a></li><li><a href="#_sub3" class="code">function lp = gpcf_scaled_lp(gpcf)</a></li><li><a href="#_sub4" class="code">function lpg = gpcf_scaled_lpg(gpcf)</a></li><li><a href="#_sub5" class="code">function DKff = gpcf_scaled_cfg(gpcf, x, x2, mask, i1)</a></li><li><a href="#_sub6" class="code">function DKff = gpcf_scaled_ginput(gpcf, x, x2,i1)</a></li><li><a href="#_sub7" class="code">function C = gpcf_scaled_cov(gpcf, x1, x2)</a></li><li><a href="#_sub8" class="code">function C = gpcf_scaled_trcov(gpcf, x)</a></li><li><a href="#_sub9" class="code">function C = gpcf_scaled_trvar(gpcf, x)</a></li><li><a href="#_sub10" class="code">function reccf = gpcf_scaled_recappend(reccf, ri, gpcf)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gpcf = gpcf_scaled(varargin)</a>
+0002 <span class="comment">%GPCF_SCALED  Create a scaled covariance function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GPCF = GPCF_SCALED('cf', {GPCF_1, GPCF_2, ...})</span>
+0006 <span class="comment">%    creates a scaled version of a covariance function as follows</span>
+0007 <span class="comment">%          GPCF_SCALED = diag(x(:,scaler))*GPCF*diag(x(:,scaler))</span>
+0008 <span class="comment">%    where x is the matrix of inputs (see, e.g. gp_trcov).</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    Parameters for the scaled covariance function are [default]</span>
+0011 <span class="comment">%      cf        - covariance function to be scaled (compulsory)</span>
+0012 <span class="comment">%      scaler    - the input that is used for scaling [1]</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    For more information on models leading to scaled covariance function see,</span>
+0015 <span class="comment">%    for example:</span>
+0016 <span class="comment">%      Gelfand, Kim, Sirmans, and Banerjee (2003). Spatial Modeling With</span>
+0017 <span class="comment">%      Spatially Varying Coefficient Processes. Journal of the American</span>
+0018 <span class="comment">%      Statistical Association June 2003, Vol. 98, No. 462</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%  See also</span>
+0021 <span class="comment">%    GP_SET, GPCF_*</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">% Copyright (c) 2009-2012 Jarno Vanhatalo</span>
+0024 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0025 
+0026 <span class="comment">% This software is distributed under the GNU General Public</span>
+0027 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0028 <span class="comment">% License.txt, included with the software, for details.</span>
+0029 
+0030   ip=inputParser;
+0031   ip.FunctionName = <span class="string">'GPCF_SCALED'</span>;
+0032   ip.addOptional(<span class="string">'gpcf'</span>, [], @isstruct);
+0033   ip.addParamValue(<span class="string">'cf'</span>,[], @isstruct);
+0034   ip.addParamValue(<span class="string">'scaler'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0035   ip.parse(varargin{:});
+0036   gpcf=ip.Results.gpcf;
+0037 
+0038   <span class="keyword">if</span> isempty(gpcf)
+0039     init=true;
+0040     gpcf.type = <span class="string">'gpcf_scaled'</span>;
+0041   <span class="keyword">else</span>
+0042     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'type'</span>) &amp;&amp; ~isequal(gpcf.type,<span class="string">'gpcf_scaled'</span>)
+0043       error(<span class="string">'First argument does not seem to be a valid covariance function structure'</span>)
+0044     <span class="keyword">end</span>
+0045     init=false;
+0046   <span class="keyword">end</span>
+0047   
+0048   <span class="keyword">if</span> init || ~ismember(<span class="string">'cf'</span>,ip.UsingDefaults)
+0049     <span class="comment">% Initialize parameters</span>
+0050     gpcf.cf = {};
+0051     cfs=ip.Results.cf;
+0052     <span class="keyword">if</span> ~isempty(cfs)
+0053         gpcf.cf{1} = cfs;
+0054     <span class="keyword">else</span>
+0055       error(<span class="string">'A covariance function has to be given in cf'</span>);
+0056     <span class="keyword">end</span>
+0057   <span class="keyword">end</span>
+0058   
+0059   <span class="keyword">if</span> init || ~ismember(<span class="string">'scaler'</span>,ip.UsingDefaults)
+0060       gpcf.scaler = ip.Results.scaler;
+0061   <span class="keyword">end</span>
+0062   
+0063   <span class="keyword">if</span> init
+0064     <span class="comment">% Set the function handles to the subfunctions</span>
+0065     gpcf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = gpcf_scaled_pak(gpcf)">gpcf_scaled_pak</a>;
+0066     gpcf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_scaled_unpak(gpcf, w)">gpcf_scaled_unpak</a>;
+0067     gpcf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_scaled_lp(gpcf)">gpcf_scaled_lp</a>;
+0068     gpcf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_scaled_lpg(gpcf)">gpcf_scaled_lpg</a>;
+0069     gpcf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_scaled_cfg(gpcf, x, x2, mask, i1)">gpcf_scaled_cfg</a>;
+0070     gpcf.fh.ginput = @<a href="#_sub6" class="code" title="subfunction DKff = gpcf_scaled_ginput(gpcf, x, x2,i1)">gpcf_scaled_ginput</a>;
+0071     gpcf.fh.cov = @<a href="#_sub7" class="code" title="subfunction C = gpcf_scaled_cov(gpcf, x1, x2)">gpcf_scaled_cov</a>;
+0072     gpcf.fh.trcov  = @<a href="#_sub8" class="code" title="subfunction C = gpcf_scaled_trcov(gpcf, x)">gpcf_scaled_trcov</a>;
+0073     gpcf.fh.trvar  = @<a href="#_sub9" class="code" title="subfunction C = gpcf_scaled_trvar(gpcf, x)">gpcf_scaled_trvar</a>;
+0074     gpcf.fh.recappend = @<a href="#_sub10" class="code" title="subfunction reccf = gpcf_scaled_recappend(reccf, ri, gpcf)">gpcf_scaled_recappend</a>;
+0075   <span class="keyword">end</span>
+0076 
+0077 <span class="keyword">end</span>
+0078 
+0079 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = gpcf_scaled_pak(gpcf)</a>
+0080 <span class="comment">%GPCF_scaled_PAK  Combine GP covariance function parameters into one vector</span>
+0081 <span class="comment">%</span>
+0082 <span class="comment">%  Description</span>
+0083 <span class="comment">%    W = GPCF_scaled_PAK(GPCF, W) loops through all the covariance</span>
+0084 <span class="comment">%    functions and packs their parameters into one vector as</span>
+0085 <span class="comment">%    described in the respective functions. This is a mandatory</span>
+0086 <span class="comment">%    subfunction used for example in energy and gradient computations.</span>
+0087 <span class="comment">%</span>
+0088 <span class="comment">%  See also</span>
+0089 <span class="comment">%    GPCF_scaled_UNPAK</span>
+0090   
+0091   w = []; s = {}; h=[];
+0092   
+0093   cf = gpcf.cf{1};
+0094   [wi si, hi] = feval(cf.fh.pak, cf);
+0095   w = [w wi];
+0096   s = [s; si];
+0097   h = [h hi];
+0098 <span class="keyword">end</span>
+0099 
+0100 <a name="_sub2" href="#_subfunctions" class="code">function [gpcf, w] = gpcf_scaled_unpak(gpcf, w)</a>
+0101 <span class="comment">%GPCF_scaled_UNPAK  Sets the covariance function parameters into</span>
+0102 <span class="comment">%                 the structures</span>
+0103 <span class="comment">%</span>
+0104 <span class="comment">%  Description</span>
+0105 <span class="comment">%    [GPCF, W] = GPCF_scaled_UNPAK(GPCF, W) loops through all the</span>
+0106 <span class="comment">%    covariance functions and unpacks their parameters from W to</span>
+0107 <span class="comment">%    each covariance function structure. This is a mandatory</span>
+0108 <span class="comment">%    subfunction used for example in energy and gradient computations.</span>
+0109 <span class="comment">%</span>
+0110 <span class="comment">%  See also</span>
+0111 <span class="comment">%    GPCF_scaled_PAK</span>
+0112 <span class="comment">%</span>
+0113  
+0114     cf = gpcf.cf{1};
+0115     [cf, w] = feval(cf.fh.unpak, cf, w);
+0116     gpcf.cf{1} = cf;
+0117  
+0118 <span class="keyword">end</span>
+0119 
+0120 <a name="_sub3" href="#_subfunctions" class="code">function lp = gpcf_scaled_lp(gpcf)</a>
+0121 <span class="comment">%GPCF_scaled_LP  Evaluate the log prior of covariance function parameters</span>
+0122 <span class="comment">%</span>
+0123 <span class="comment">%  Description</span>
+0124 <span class="comment">%    LP = GPCF_scaled_LP(GPCF, X, T) takes a covariance function</span>
+0125 <span class="comment">%    structure GPCF and returns log(p(th)), where th collects the</span>
+0126 <span class="comment">%    parameters. This is a mandatory subfunction used for example</span>
+0127 <span class="comment">%    in energy computations.</span>
+0128 <span class="comment">%</span>
+0129 <span class="comment">%  See also</span>
+0130 <span class="comment">%    GPCF_scaled_PAK, GPCF_scaled_UNPAK, GPCF_scaled_LPG, GP_E</span>
+0131   
+0132   lp = 0;
+0133   
+0134   cf = gpcf.cf{1};
+0135   lp = lp + feval(cf.fh.lp, cf);
+0136   
+0137 <span class="keyword">end</span>
+0138 
+0139 <a name="_sub4" href="#_subfunctions" class="code">function lpg = gpcf_scaled_lpg(gpcf)</a>
+0140 <span class="comment">%GPCF_scaled_LPG  Evaluate gradient of the log prior with respect</span>
+0141 <span class="comment">%               to the parameters.</span>
+0142 <span class="comment">%</span>
+0143 <span class="comment">%  Description</span>
+0144 <span class="comment">%    LPG = GPCF_scaled_LPG(GPCF) takes a covariance function</span>
+0145 <span class="comment">%    structure GPCF and returns LPG = d log (p(th))/dth, where th</span>
+0146 <span class="comment">%    is the vector of parameters. This is a mandatory subfunction</span>
+0147 <span class="comment">%    used for example in gradient computations.</span>
+0148 <span class="comment">%</span>
+0149 <span class="comment">%  See also</span>
+0150 <span class="comment">%    GPCF_scaled_PAK, GPCF_scaled_UNPAK, GPCF_scaled_LP, GP_G</span>
+0151   lpg = [];
+0152   
+0153   <span class="comment">% Evaluate the gradients</span>
+0154   cf = gpcf.cf{1};
+0155   lpg=[lpg cf.fh.lpg(cf)];
+0156 <span class="keyword">end</span>
+0157 
+0158 <a name="_sub5" href="#_subfunctions" class="code">function DKff = gpcf_scaled_cfg(gpcf, x, x2, mask, i1)</a>
+0159 <span class="comment">%GPCF_scaled_CFG  Evaluate gradient of covariance function</span>
+0160 <span class="comment">%               with respect to the parameters.</span>
+0161 <span class="comment">%</span>
+0162 <span class="comment">%  Description</span>
+0163 <span class="comment">%    DKff = GPCF_scaled_CFG(GPCF, X) takes a covariance function</span>
+0164 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0165 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+0166 <span class="comment">%    respect to th (cell array with matrix elements). This is a</span>
+0167 <span class="comment">%    mandatory subfunction used in gradient computations.</span>
+0168 <span class="comment">%</span>
+0169 <span class="comment">%    DKff = GPCF_scaled_CFG(GPCF, X, X2) takes a covariance</span>
+0170 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0171 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0172 <span class="comment">%    k(X,X2) with respect to th (cell array with matrix</span>
+0173 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0174 <span class="comment">%    approximations (e.g. FIC).</span>
+0175 <span class="comment">%</span>
+0176 <span class="comment">%    DKff = GPCF_scaled_CFG(GPCF, X, [], MASK) takes a covariance</span>
+0177 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0178 <span class="comment">%    returns DKff, the diagonal of gradients of covariance matrix</span>
+0179 <span class="comment">%    Kff = k(X,X2) with respect to th (cell array with matrix</span>
+0180 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0181 <span class="comment">%    approximations (e.g. FIC).</span>
+0182 <span class="comment">%</span>
+0183 <span class="comment">%    DKff = GPCF_scaled_CFG(GPCF, X, X2, [], i) takes a covariance</span>
+0184 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0185 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0186 <span class="comment">%    k(X,X2), or k(X,X) if X2 is empty, with respect to ith</span>
+0187 <span class="comment">%    hyperparameter. This subfunction is needed when using memory</span>
+0188 <span class="comment">%    save option in gp_set.</span>
+0189 <span class="comment">%</span>
+0190 <span class="comment">%  See also</span>
+0191 <span class="comment">%    GPCF_scaled_PAK, GPCF_scaled_UNPAK, GPCF_scaled_LP, GP_G</span>
+0192 
+0193   [n, m] =size(x);
+0194   <span class="keyword">if</span> nargin==5
+0195     <span class="comment">% Use memory save option</span>
+0196     savememory=1;
+0197     <span class="keyword">if</span> i1==0
+0198       <span class="comment">% Return number of hyperparameters</span>
+0199       DKff=gpcf.cf{1}.fh.cfg(gpcf.cf{1},[],[],[],0);
+0200       <span class="keyword">return</span>
+0201     <span class="keyword">end</span>
+0202   <span class="keyword">else</span>
+0203     savememory=0;
+0204   <span class="keyword">end</span>
+0205   DKff = {};
+0206   <span class="comment">% Evaluate: DKff{1} = d Kff / d magnSigma2</span>
+0207   <span class="comment">%           DKff{2} = d Kff / d lengthScale</span>
+0208   <span class="comment">% NOTE! Here we have already taken into account that the parameters are transformed</span>
+0209   <span class="comment">% through log() and thus dK/dlog(p) = p * dK/dp</span>
+0210 
+0211   <span class="comment">% evaluate the gradient for training covariance</span>
+0212   <span class="keyword">if</span> nargin == 2 || (isempty(x2) &amp;&amp; isempty(mask))
+0213     
+0214     scale = sparse(1:n,1:n,x(:,gpcf.scaler),n,n);
+0215     
+0216     <span class="comment">% Evaluate the gradients</span>
+0217     DKff = {};
+0218     cf = gpcf.cf{1};
+0219     <span class="keyword">if</span> ~savememory
+0220       DK = cf.fh.cfg(cf, x);
+0221     <span class="keyword">else</span>
+0222       DK = {cf.fh.cfg(cf,x,[],[],i1)};
+0223     <span class="keyword">end</span>
+0224     <span class="keyword">for</span> j = 1:length(DK)
+0225         DKff{end+1} = scale*DK{j}*scale;
+0226     <span class="keyword">end</span>
+0227     
+0228     <span class="comment">% Evaluate the gradient of non-symmetric covariance (e.g. K_fu)</span>
+0229   <span class="keyword">elseif</span> nargin == 3 || isempty(mask)
+0230     <span class="keyword">if</span> size(x,2) ~= size(x2,2)
+0231       error(<span class="string">'gpcf_scaled -&gt; _ghyper: The number of columns in x and x2 has to be the same. '</span>)
+0232     <span class="keyword">end</span>
+0233     scale = sparse(1:n,1:n,x(:,gpcf.scaler),n,n);
+0234     n2 = length(x2);
+0235     scale2 = sparse(1:n2,1:n2,x2(:,gpcf.scaler),n2,n2);
+0236     
+0237     <span class="comment">% Evaluate the gradients</span>
+0238     DKff = {};
+0239     cf = gpcf.cf{1};
+0240     <span class="keyword">if</span> ~savememory
+0241       DK = cf.fh.cfg(cf, x, x2);
+0242     <span class="keyword">else</span>
+0243       DK = {cf.fh.cfg(cf,x, x2, [], i1)};
+0244     <span class="keyword">end</span>
+0245     
+0246     <span class="keyword">for</span> j = 1:length(DK)
+0247         DKff{end+1} = scale*DK{j}*scale2;
+0248     <span class="keyword">end</span>
+0249     
+0250     <span class="comment">% Evaluate: DKff{1}    = d mask(Kff,I) / d magnSigma2</span>
+0251     <span class="comment">%           DKff{2...} = d mask(Kff,I) / d lengthScale</span>
+0252   <span class="keyword">elseif</span> nargin == 4 || nargin == 5
+0253       
+0254       <span class="comment">% Evaluate the gradients</span>
+0255       DKff = {};
+0256       scale = x(:,gpcf.scaler);
+0257       
+0258       cf = gpcf.cf{1};
+0259       <span class="keyword">if</span> ~savememory
+0260         DK = cf.fh.cfg(cf, x, [], 1);
+0261       <span class="keyword">else</span>
+0262         DK = cf.fh.cfg(cf, x, [], 1, i1);
+0263       <span class="keyword">end</span>
+0264       
+0265       <span class="keyword">for</span> j = 1:length(DK)
+0266           DKff{end+1} = scale.*DK{j}.*scale;
+0267       <span class="keyword">end</span>
+0268       
+0269   <span class="keyword">end</span>
+0270   <span class="keyword">if</span> savememory
+0271     DKff=DKff{1};
+0272   <span class="keyword">end</span>
+0273 <span class="keyword">end</span>
+0274 
+0275 
+0276 <a name="_sub6" href="#_subfunctions" class="code">function DKff = gpcf_scaled_ginput(gpcf, x, x2,i1)</a>
+0277 <span class="comment">%GPCF_scaled_GINPUT  Evaluate gradient of covariance function with</span>
+0278 <span class="comment">%                  respect to x</span>
+0279 <span class="comment">%</span>
+0280 <span class="comment">%  Description</span>
+0281 <span class="comment">%    DKff = GPCF_scaled_GINPUT(GPCF, X) takes a covariance function</span>
+0282 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0283 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+0284 <span class="comment">%    respect to X (cell array with matrix elements). This subfunction</span>
+0285 <span class="comment">%    is needed when computing gradients with respect to inducing</span>
+0286 <span class="comment">%    inputs in sparse approximations.</span>
+0287 <span class="comment">%</span>
+0288 <span class="comment">%    DKff = GPCF_scaled_GINPUT(GPCF, X, X2) takes a covariance</span>
+0289 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0290 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0291 <span class="comment">%    k(X,X2) with respect to X (cell array with matrix elements).</span>
+0292 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+0293 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+0294 <span class="comment">%</span>
+0295 <span class="comment">%    DKff = GPCF_scaled_GINPUT(GPCF, X, X2) takes a covariance</span>
+0296 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0297 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0298 <span class="comment">%    k(X,X2), or k(X,X) if X2 is empty, with respect to ith</span>
+0299 <span class="comment">%    covariate in X (cell array with matrix elements). This</span>
+0300 <span class="comment">%    subfunction is needed when using memory save option in</span>
+0301 <span class="comment">%    gp_set.</span>
+0302 <span class="comment">%</span>
+0303 <span class="comment">%  See also</span>
+0304 <span class="comment">%    GPCF_scaled_PAK, GPCF_scaled_UNPAK, GPCF_scaled_LP, GP_G</span>
+0305   
+0306   [n, m] =size(x);
+0307   <span class="keyword">if</span> nargin==4
+0308     <span class="comment">% Use memory save option</span>
+0309     savememory=1;
+0310     <span class="keyword">if</span> i1==0
+0311       <span class="comment">% Return number of covariates</span>
+0312       <span class="keyword">if</span> isfield(gpcf,<span class="string">'selectedVariables'</span>)
+0313         DKff=length(gpcf.selectedVariables);
+0314       <span class="keyword">else</span>
+0315         DKff=m;
+0316       <span class="keyword">end</span>
+0317       <span class="keyword">return</span>
+0318     <span class="keyword">end</span>
+0319   <span class="keyword">else</span>
+0320     savememory=0;
+0321   <span class="keyword">end</span>
+0322 
+0323   <span class="comment">% evaluate the gradient for training covariance</span>
+0324   <span class="keyword">if</span> nargin == 2 || isempty(x2)
+0325     scale = sparse(1:n,1:n,x(:,gpcf.scaler),n,n);
+0326     DKff = {};
+0327     
+0328     cf = gpcf.cf{1};
+0329     <span class="keyword">if</span> ~savememory
+0330       DK = cf.fh.ginput(cf, x);
+0331     <span class="keyword">else</span>
+0332       DK = cf.fh.ginput(cf,x,[],i1);
+0333     <span class="keyword">end</span>
+0334     
+0335     <span class="keyword">for</span> j = 1:length(DK)
+0336         DKff{end+1} = scale*DK{j}*scale;
+0337     <span class="keyword">end</span>
+0338 
+0339     <span class="comment">% Evaluate the gradient of non-symmetric covariance (e.g. K_fu)</span>
+0340   <span class="keyword">elseif</span> nargin == 3 || nargin == 4
+0341       <span class="keyword">if</span> size(x,2) ~= size(x2,2)
+0342           error(<span class="string">'gpcf_scaled -&gt; _ghyper: The number of columns in x and x2 has to be the same. '</span>)
+0343       <span class="keyword">end</span>
+0344       scale = sparse(1:n,1:n,x(:,gpcf.scaler),n,n);
+0345       n2 = length(x2);
+0346       scale2 = sparse(1:n2,1:n2,x2(:,gpcf.scaler),n2,n2);
+0347       
+0348       cf = gpcf.cf{1};
+0349       <span class="keyword">if</span> ~savememory
+0350         DK = cf.fh.ginput(cf, x, x2);
+0351       <span class="keyword">else</span>
+0352         DK = cf.fh.ginput(cf,x,x2,i1);
+0353       <span class="keyword">end</span>
+0354       
+0355       <span class="keyword">for</span> j = 1:length(DK)
+0356           DKff{end+1} = scale*DK{j}*scale2;
+0357       <span class="keyword">end</span>
+0358   <span class="keyword">end</span>
+0359   
+0360 <span class="keyword">end</span>
+0361 
+0362 
+0363 <a name="_sub7" href="#_subfunctions" class="code">function C = gpcf_scaled_cov(gpcf, x1, x2)</a>
+0364 <span class="comment">%GP_scaled_COV  Evaluate covariance matrix between two input vectors</span>
+0365 <span class="comment">%</span>
+0366 <span class="comment">%  Description</span>
+0367 <span class="comment">%    C = GP_scaled_COV(GP, TX, X) takes in covariance function of a</span>
+0368 <span class="comment">%    Gaussian process GP and two matrixes TX and X that contain</span>
+0369 <span class="comment">%    input vectors to GP. Returns covariance matrix C. Every</span>
+0370 <span class="comment">%    element ij of C contains covariance between inputs i in TX</span>
+0371 <span class="comment">%    and j in X. This is a mandatory subfunction used for example in</span>
+0372 <span class="comment">%    prediction and energy computations.</span>
+0373 <span class="comment">%</span>
+0374 <span class="comment">%</span>
+0375 <span class="comment">%  See also</span>
+0376 <span class="comment">%    GPCF_scaled_TRCOV, GPCF_scaled_TRVAR, GP_COV, GP_TRCOV</span>
+0377   
+0378   <span class="keyword">if</span> isempty(x2)
+0379     x2=x1;
+0380   <span class="keyword">end</span>
+0381   [n1,m1]=size(x1);
+0382   [n2,m2]=size(x2);
+0383   scale = sparse(1:n1,1:n1,x1(:,gpcf.scaler),n1,n1);
+0384   scale2 = sparse(1:n2,1:n2,x2(:,gpcf.scaler),n2,n2);
+0385 
+0386   <span class="keyword">if</span> m1~=m2
+0387     error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+0388   <span class="keyword">end</span>
+0389 
+0390   cf = gpcf.cf{1};
+0391   C = scale*feval(cf.fh.cov, cf, x1, x2)*scale2;
+0392 <span class="keyword">end</span>
+0393 
+0394 <a name="_sub8" href="#_subfunctions" class="code">function C = gpcf_scaled_trcov(gpcf, x)</a>
+0395 <span class="comment">%GP_scaled_TRCOV     Evaluate training covariance matrix of inputs</span>
+0396 <span class="comment">%</span>
+0397 <span class="comment">%  Description</span>
+0398 <span class="comment">%    C = GP_scaled_TRCOV(GP, TX) takes in covariance function of a</span>
+0399 <span class="comment">%    Gaussian process GP and matrix TX that contains training</span>
+0400 <span class="comment">%    input vectors. Returns covariance matrix C. Every element ij</span>
+0401 <span class="comment">%    of C contains covariance between inputs i and j in TX. This</span>
+0402 <span class="comment">%    is a mandatory subfunction used for example in prediction</span>
+0403 <span class="comment">%    and energy computations.</span>
+0404 <span class="comment">%</span>
+0405 <span class="comment">%  See also</span>
+0406 <span class="comment">%    GPCF_scaled_COV, GPCF_scaled_TRVAR, GP_COV, GP_TRCOV</span>
+0407   n = length(x);
+0408   scale = sparse(1:n,1:n,x(:,gpcf.scaler),n,n);
+0409   
+0410   cf = gpcf.cf{1};
+0411   C = scale*feval(cf.fh.trcov, cf, x)*scale;
+0412 <span class="keyword">end</span>
+0413 
+0414 <a name="_sub9" href="#_subfunctions" class="code">function C = gpcf_scaled_trvar(gpcf, x)</a>
+0415 <span class="comment">% GP_scaled_TRVAR     Evaluate training variance vector</span>
+0416 <span class="comment">%</span>
+0417 <span class="comment">%  Description</span>
+0418 <span class="comment">%    C = GP_scaled_TRVAR(GPCF, TX) takes in covariance function of</span>
+0419 <span class="comment">%    a Gaussian process GPCF and matrix TX that contains training</span>
+0420 <span class="comment">%    inputs. Returns variance vector C. Every element i of C</span>
+0421 <span class="comment">%    contains variance of input i in TX. This is a mandatory</span>
+0422 <span class="comment">%    subfunction used for example in prediction and energy computations.</span>
+0423 <span class="comment">%</span>
+0424 <span class="comment">%  See also</span>
+0425 <span class="comment">%    GPCF_scaled_COV, GP_COV, GP_TRCOV</span>
+0426 
+0427     cf = gpcf.cf{1};
+0428     C = x(:,gpcf.scaler).*feval(cf.fh.trvar, cf, x).*x(:,gpcf.scaler);
+0429 <span class="keyword">end</span>
+0430 
+0431 <a name="_sub10" href="#_subfunctions" class="code">function reccf = gpcf_scaled_recappend(reccf, ri, gpcf)</a>
+0432 <span class="comment">%RECAPPEND  Record append</span>
+0433 <span class="comment">%</span>
+0434 <span class="comment">%  Description</span>
+0435 <span class="comment">%    RECCF = GPCF_scaled_RECAPPEND(RECCF, RI, GPCF) takes a</span>
+0436 <span class="comment">%    covariance function record structure RECCF, record index RI</span>
+0437 <span class="comment">%    and covariance function structure GPCF with the current MCMC</span>
+0438 <span class="comment">%    samples of the parameters. Returns RECCF which contains all</span>
+0439 <span class="comment">%    the old samples and the current samples from GPCF. This</span>
+0440 <span class="comment">%    subfunction is needed when using MCMC sampling (gp_mc).</span>
+0441 <span class="comment">%</span>
+0442 <span class="comment">%  See also</span>
+0443 <span class="comment">%    GP_MC, GP_MC-&gt;RECAPPEND</span>
+0444   
+0445 <span class="comment">% Initialize record</span>
+0446   <span class="keyword">if</span> nargin == 2
+0447     reccf.type = <span class="string">'gpcf_scaled'</span>;
+0448 
+0449     cf = ri.cf{1};
+0450     reccf.cf{1} = feval(cf.fh.recappend, [], ri.cf{1});
+0451     reccf.scaler = ri.scaler;
+0452     
+0453     <span class="comment">% Set the function handles</span>
+0454     reccf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = gpcf_scaled_pak(gpcf)">gpcf_scaled_pak</a>;
+0455     reccf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_scaled_unpak(gpcf, w)">gpcf_scaled_unpak</a>;
+0456     reccf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_scaled_lp(gpcf)">gpcf_scaled_lp</a>;
+0457     reccf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_scaled_lpg(gpcf)">gpcf_scaled_lpg</a>;
+0458     reccf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_scaled_cfg(gpcf, x, x2, mask, i1)">gpcf_scaled_cfg</a>;
+0459     reccf.fh.cov = @<a href="#_sub7" class="code" title="subfunction C = gpcf_scaled_cov(gpcf, x1, x2)">gpcf_scaled_cov</a>;
+0460     reccf.fh.trcov  = @<a href="#_sub8" class="code" title="subfunction C = gpcf_scaled_trcov(gpcf, x)">gpcf_scaled_trcov</a>;
+0461     reccf.fh.trvar  = @<a href="#_sub9" class="code" title="subfunction C = gpcf_scaled_trvar(gpcf, x)">gpcf_scaled_trvar</a>;
+0462     reccf.fh.recappend = @<a href="#_sub10" class="code" title="subfunction reccf = gpcf_scaled_recappend(reccf, ri, gpcf)">gpcf_scaled_recappend</a>;
+0463     <span class="keyword">return</span>
+0464   <span class="keyword">end</span>
+0465   
+0466   <span class="comment">%loop over all of the covariance functions</span>
+0467   cf = gpcf.cf{1};
+0468   reccf.cf{1} = feval(cf.fh.recappend, reccf.cf{1}, ri, cf);
+0469   
+0470 <span class="keyword">end</span>
+0471</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

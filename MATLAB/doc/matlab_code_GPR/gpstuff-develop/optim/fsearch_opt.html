@@ -1,0 +1,113 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of fsearch_opt</title>
+  <meta name="keywords" content="fsearch_opt">
+  <meta name="description" content="FSEARCH_OPT Default options for forward search">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">optim</a> &gt; fsearch_opt.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/optim&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>fsearch_opt
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>FSEARCH_OPT Default options for forward search</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function opt = fsearch_opt(opt) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">FSEARCH_OPT Default options for forward search
+
+   Default options for FSEARCH
+
+    opt=fsearch_options;
+      return default otions
+    opt=fsearch_options(opt);
+      fill empty options with default values
+
+   The options and defaults are
+   display (0)
+     0 off
+     1 on 
+     2 more
+   nsel(Inf)
+     maximum number of columns, Inf means all
+   stop (0)
+     stop if the value does not increase
+   stopvalue (-Inf)
+     stop if the current best value smaller than stopvalue
+
+ Copyright (c) Aki Vehtari (2004-2007)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="fsearch.html" class="code" title="function [x,rec] = fsearch(fun,x0,varargin)">fsearch</a>	FSEARCH Finds the minimum of a combinatorial function using forward search</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function opt = fsearch_opt(opt)</a>
+0002 <span class="comment">%FSEARCH_OPT Default options for forward search</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   Default options for FSEARCH</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%    opt=fsearch_options;</span>
+0007 <span class="comment">%      return default otions</span>
+0008 <span class="comment">%    opt=fsearch_options(opt);</span>
+0009 <span class="comment">%      fill empty options with default values</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%   The options and defaults are</span>
+0012 <span class="comment">%   display (0)</span>
+0013 <span class="comment">%     0 off</span>
+0014 <span class="comment">%     1 on</span>
+0015 <span class="comment">%     2 more</span>
+0016 <span class="comment">%   nsel(Inf)</span>
+0017 <span class="comment">%     maximum number of columns, Inf means all</span>
+0018 <span class="comment">%   stop (0)</span>
+0019 <span class="comment">%     stop if the value does not increase</span>
+0020 <span class="comment">%   stopvalue (-Inf)</span>
+0021 <span class="comment">%     stop if the current best value smaller than stopvalue</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">% Copyright (c) Aki Vehtari (2004-2007)</span>
+0024 
+0025 <span class="comment">% This software is distributed under the GNU General Public</span>
+0026 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0027 <span class="comment">% License.txt, included with the software, for details.</span>
+0028 
+0029 <span class="keyword">if</span> nargin &lt; 1
+0030   opt=[];
+0031 <span class="keyword">end</span>
+0032 
+0033 <span class="keyword">if</span> ~isfield(opt,<span class="string">'display'</span>)
+0034   opt.display=0;
+0035 <span class="keyword">end</span>
+0036 <span class="keyword">if</span> ~isfield(opt,<span class="string">'nsel'</span>)
+0037   opt.nsel=Inf;
+0038 <span class="keyword">end</span>
+0039 nsel = max(1,opt.nsel);
+0040 <span class="keyword">if</span> ~isfield(opt,<span class="string">'stop'</span>)
+0041   opt.stop=0;
+0042 <span class="keyword">end</span>
+0043 <span class="keyword">if</span> ~isfield(opt,<span class="string">'stopvalue'</span>)
+0044   opt.stopvalue=-Inf;
+0045 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,182 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of mean_prep</title>
+  <meta name="keywords" content="mean_prep">
+  <meta name="description" content="MEAN_PREP  Calculates help terms needed in inference with mean function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../../index.html">gpstuff-develop</a> &gt; <a href="../index.html">gp</a> &gt; <a href="index.html">private</a> &gt; mean_prep.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../../index.html"><img alt="<" border="0" src="../../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp/private&nbsp;<img alt=">" border="0" src="../../../../right.png"></a></td></tr></table>-->
+
+<h1>mean_prep
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>MEAN_PREP  Calculates help terms needed in inference with mean function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>function [H,b,B,Hs] = mean_prep(gp,x,xs) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">MEAN_PREP  Calculates help terms needed in inference with mean function
+
+  Description
+    [H,b,B,Hs] = mean_prep(gpmf,x) takes in GP structure, test and
+    training inputs. Returns base functions' values evaluated at
+    training inputs x and test inputs xs in matrices H and Hs
+    (corresponding order), base functions' weigths' prior mean
+    vector b and prior covariance matrix B.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+<li><a href="mean_gf.html" class="code" title="function [dMNM trA HinvC] = mean_gf(gp,x,Ky,invKy,DKff,Stildesqroot,y,latent_method)">mean_gf</a>	MEAN_GF  Calculates help terms needed in gradient calculation with</li><li><a href="mean_jpredf.html" class="code" title="function [RB RAR] = mean_jpredf(gp,x,xt,K_nf,L,Ksy,latent_method,S)">mean_jpredf</a>	MEAN_PREDF  Calculates help terms needed in prediction with mean function</li><li><a href="mean_predf.html" class="code" title="function [RB RAR] = mean_predf(gp,x,xt,K_nf,L,Ksy,latent_method,S)">mean_predf</a>	MEAN_PREDF Calculates help terms needed in prediction with mean function</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [H,b,B,Hs] = mean_prep(gp,x,xs)</a>
+0002 <span class="comment">%MEAN_PREP  Calculates help terms needed in inference with mean function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [H,b,B,Hs] = mean_prep(gpmf,x) takes in GP structure, test and</span>
+0006 <span class="comment">%    training inputs. Returns base functions' values evaluated at</span>
+0007 <span class="comment">%    training inputs x and test inputs xs in matrices H and Hs</span>
+0008 <span class="comment">%    (corresponding order), base functions' weigths' prior mean</span>
+0009 <span class="comment">%    vector b and prior covariance matrix B.</span>
+0010 <span class="comment">%</span>
+0011   
+0012 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0013 
+0014 <span class="comment">% This software is distributed under the GNU General Public</span>
+0015 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0016 <span class="comment">% License.txt, included with the software, for details.</span>
+0017 
+0018   <span class="keyword">if</span> ~isfield(gp,<span class="string">'meanf'</span>)
+0019     <span class="comment">% No mean functions</span>
+0020     H=0;b=0;B=0;Hs=0;
+0021     <span class="keyword">return</span>
+0022   <span class="keyword">end</span>
+0023 
+0024 <span class="comment">% Prepare variables</span>
+0025   Hapu = cell(1,length(gp.meanf));
+0026   dimcount=0;
+0027   num_mf=length(gp.meanf);          <span class="comment">% number of base functions used</span>
+0028   meanf_dim=zeros(num_mf,2);        <span class="comment">% col 1: base func nro i, col 2: amount of relevant input dimensions</span>
+0029   [n m]=size(x);
+0030   <span class="keyword">if</span> ~isempty(xs)
+0031     Hapu2 = cell(1,length(gp.meanf));
+0032   <span class="keyword">end</span>
+0033   <span class="keyword">for</span> i=1:num_mf
+0034     gpmf=gp.meanf{i};
+0035     <span class="comment">% base functions' values</span>
+0036     Hapu{i}=gpmf.fh.geth(gpmf,x);
+0037     <span class="keyword">if</span> ~isempty(xs)
+0038       Hapu2{i}=gpmf.fh.geth(gpmf,xs);
+0039     <span class="keyword">end</span>
+0040     [dim,~] = size(Hapu{i});
+0041     dimcount=dimcount+dim;          <span class="comment">% amount of input dimensions total</span>
+0042     meanf_dim(i,:)=[i dim];         
+0043     
+0044     
+0045     <span class="comment">% Gather prior mean for base functions into one vector</span>
+0046     <span class="keyword">if</span> i==1                         <span class="comment">% starting round?</span>
+0047        <span class="keyword">if</span> dim==1 
+0048           b=gpmf.b; 
+0049        <span class="keyword">else</span>
+0050           <span class="keyword">if</span> length(gpmf.b)==1
+0051              b=repmat(gpmf.b,dim,1);
+0052           <span class="keyword">else</span>
+0053              b=gpmf.b'; 
+0054           <span class="keyword">end</span>
+0055        <span class="keyword">end</span> 
+0056     <span class="keyword">else</span>                        
+0057        <span class="keyword">if</span> dim==1 
+0058           b=cat(1,b,gpmf.b'); 
+0059        <span class="keyword">else</span>
+0060           <span class="keyword">if</span> length(gpmf.b)==1
+0061              bvec=repmat(gpmf.b,dim,1);
+0062              b=cat(1,b,bvec);
+0063           <span class="keyword">else</span>
+0064              b=cat(1,b,gpmf.b'); 
+0065           <span class="keyword">end</span>
+0066        <span class="keyword">end</span>
+0067     <span class="keyword">end</span>
+0068 
+0069   <span class="keyword">end</span>
+0070   
+0071   [nm mm]=size(meanf_dim);
+0072   <span class="comment">% Gather base functions' values in one matrix</span>
+0073   H = cat(1,Hapu{1:end});
+0074   <span class="comment">% Gather prior covariances in one matrix B</span>
+0075   B=zeros(dimcount,dimcount);
+0076   i1=1;
+0077   <span class="keyword">for</span> i=1:nm
+0078       <span class="keyword">if</span> meanf_dim(i,2)==1
+0079           <span class="keyword">if</span> length(gp.meanf{i}.B)==1
+0080               B(i1,i1)=gp.meanf{i}.B;
+0081               i1=i1+1;
+0082           <span class="keyword">else</span>
+0083               B(i1,:)=gp.meanf{i}.B;
+0084               i1=i1+1;
+0085           <span class="keyword">end</span>
+0086       <span class="keyword">else</span>
+0087           <span class="keyword">if</span> length(gp.meanf{i}.B)&gt;1 &amp;&amp; length(gp.meanf{i}.B{i})==1
+0088               <span class="keyword">for</span> j=1:meanf_dim(i,2)
+0089                   B(i1+j-1,i1+j-1)=gp.meanf{i}.B{j};
+0090                   i1=i1+1;
+0091               <span class="keyword">end</span>
+0092           <span class="keyword">elseif</span> length(gp.meanf{i}.B)&gt;1 &amp;&amp; length(gp.meanf{i}.B{i})&gt;1
+0093               <span class="keyword">for</span> j=1:meanf_dim(i,2)
+0094                   B(i1+j-1,:)=gp.meanf{i}.B{i};
+0095               <span class="keyword">end</span>
+0096               i1=i1+meanf_dim(i,2);
+0097           <span class="keyword">else</span>
+0098               <span class="keyword">for</span> j=1:meanf_dim(i,2)
+0099                   B(i1+j-1,i1+j-1)=gp.meanf{i}.B;
+0100               <span class="keyword">end</span>
+0101               i1=i1+meanf_dim(i,2);
+0102           <span class="keyword">end</span>
+0103       <span class="keyword">end</span>
+0104   <span class="keyword">end</span>
+0105 
+0106   <span class="comment">%===</span>
+0107   
+0108       <span class="comment">% old way</span>
+0109 <span class="comment">% %   if ~iscell(gp.meanf{1}.p.B)             % scalars provided</span>
+0110 <span class="comment">% %     if length(gp.meanf{1}.p.B)==1</span>
+0111 <span class="comment">% %       B=diag(Bvec);</span>
+0112 <span class="comment">% %     else</span>
+0113 <span class="comment">% %       B=reshape(Bvec,dimcount,dimcount);  % vector values</span>
+0114 <span class="comment">% %     end</span>
+0115 <span class="comment">% %   else</span>
+0116 <span class="comment">% %     if length(gp.meanf{1}.p.B(1))==1</span>
+0117 <span class="comment">% %       B=diag(Bvec);                       % scalar values</span>
+0118 <span class="comment">% %     else</span>
+0119 <span class="comment">% %       B=reshape(Bvec,dimcount,dimcount);  % vector values</span>
+0120 <span class="comment">% %     end</span>
+0121 <span class="comment">% %   end</span>
+0122   
+0123   
+0124   
+0125   <span class="keyword">if</span> ~isempty(xs)
+0126     Hs = cat(1,Hapu2{1:end});
+0127   <span class="keyword">end</span>
+0128 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

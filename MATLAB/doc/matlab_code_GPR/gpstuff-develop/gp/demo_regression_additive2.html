@@ -1,0 +1,313 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_regression_additive2</title>
+  <meta name="keywords" content="demo_regression_additive2">
+  <meta name="description" content="DEMO_REGRESSION_ADDITIVE2  Regression demonstration with additive Gaussian">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_regression_additive2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_regression_additive2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_REGRESSION_ADDITIVE2  Regression demonstration with additive Gaussian</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_REGRESSION_ADDITIVE2  Regression demonstration with additive Gaussian
+                           process using linear, squared exponential and
+                           neural network covariance fucntions 
+
+  Description
+    Gaussian process solutions in 2D regression problem using
+    constant, linear, squared exponential (sexp) and neural
+    network covariance functions, and with various additive
+    combinations of these four covariance functions. The noisy
+    observations y are assumed to satisfy
+
+         y = f + e,    where e ~ N(0, s^2)
+
+    where f is an unknown underlying function. A zero mean Gaussian
+    process prior is assumed for f
+
+         f ~ N(0, K),
+
+    where K is the covariance matrix whose elements are given by one of
+    the following six covariance function:
+    
+    - constant + linear
+    - costant + sexp for 1. input + linear for 2. input
+    - sexp for 1. input + sexp for 2. input
+    - sexp
+    - neural network for 1. input + neural network for 2. input
+    - neural network
+
+    A prior is assumed for parameters of the covariance functions,
+    and the inference is done with a MAP estimate for parameter
+    values.
+
+    For more detailed discussion of  covariance functions, see e.g.
+
+    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+    Processes for Machine Learning. The MIT Press.
+
+
+  See also
+    <a href="demo_regression1.html" class="code" title="">DEMO_REGRESSION1</a>
+
+ Copyright (c) 2010 Jaakko Riihimäki, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_constant.html" class="code" title="function gpcf = gpcf_constant(varargin)">gpcf_constant</a>	GPCF_CONSTANT  Create a constant covariance function</li><li><a href="gpcf_linear.html" class="code" title="function gpcf = gpcf_linear(varargin)">gpcf_linear</a>	GPCF_LINEAR  Create a linear (dot product) covariance function</li><li><a href="gpcf_neuralnetwork.html" class="code" title="function gpcf = gpcf_neuralnetwork(varargin)">gpcf_neuralnetwork</a>	GPCF_NEURALNETWORK  Create a neural network covariance function</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_REGRESSION_ADDITIVE2  Regression demonstration with additive Gaussian</span>
+0002 <span class="comment">%                           process using linear, squared exponential and</span>
+0003 <span class="comment">%                           neural network covariance fucntions</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    Gaussian process solutions in 2D regression problem using</span>
+0007 <span class="comment">%    constant, linear, squared exponential (sexp) and neural</span>
+0008 <span class="comment">%    network covariance functions, and with various additive</span>
+0009 <span class="comment">%    combinations of these four covariance functions. The noisy</span>
+0010 <span class="comment">%    observations y are assumed to satisfy</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%         y = f + e,    where e ~ N(0, s^2)</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    where f is an unknown underlying function. A zero mean Gaussian</span>
+0015 <span class="comment">%    process prior is assumed for f</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%         f ~ N(0, K),</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    where K is the covariance matrix whose elements are given by one of</span>
+0020 <span class="comment">%    the following six covariance function:</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    - constant + linear</span>
+0023 <span class="comment">%    - costant + sexp for 1. input + linear for 2. input</span>
+0024 <span class="comment">%    - sexp for 1. input + sexp for 2. input</span>
+0025 <span class="comment">%    - sexp</span>
+0026 <span class="comment">%    - neural network for 1. input + neural network for 2. input</span>
+0027 <span class="comment">%    - neural network</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%    A prior is assumed for parameters of the covariance functions,</span>
+0030 <span class="comment">%    and the inference is done with a MAP estimate for parameter</span>
+0031 <span class="comment">%    values.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%    For more detailed discussion of  covariance functions, see e.g.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian</span>
+0036 <span class="comment">%    Processes for Machine Learning. The MIT Press.</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%  See also</span>
+0040 <span class="comment">%    DEMO_REGRESSION1</span>
+0041 <span class="comment">%</span>
+0042 <span class="comment">% Copyright (c) 2010 Jaakko Riihimäki, Aki Vehtari</span>
+0043 
+0044 <span class="comment">% This software is distributed under the GNU General Public</span>
+0045 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0046 <span class="comment">% License.txt, included with the software, for details.</span>
+0047 
+0048 
+0049 <span class="comment">% REGRESSION TOY DATA</span>
+0050 <span class="comment">% Create an example regression data</span>
+0051 x=rand(225,2)*2-1;
+0052 y=3*norm_cdf(2*x(:,2))+2*norm_cdf(4*x(:,1));
+0053 <span class="comment">% add some noise</span>
+0054 y=y+randn(size(y))*0.25;
+0055 y=y-mean(y);
+0056 [n, nin] = size(x);
+0057 <span class="comment">% create equally spaced points to visualise the predictions:</span>
+0058 [xt1,xt2]=meshgrid(-2:0.1:2,-2:0.1:2);
+0059 xt=[xt1(:) xt2(:)];
+0060 nxt=size(xt1,1);
+0061 
+0062 <span class="comment">% Assume a Student-t distribution for the GP parameters</span>
+0063 pt = prior_t(<span class="string">'nu'</span>, 4, <span class="string">'s2'</span>, 10);    <span class="comment">% a prior structure</span>
+0064 
+0065 <span class="comment">% Create a Gaussian noise model</span>
+0066 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2);
+0067 
+0068 <span class="comment">% Set a small amount of jitter</span>
+0069 jitter=1e-4;
+0070 
+0071 <span class="comment">% Set the options for the optimization</span>
+0072 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0073 
+0074 <span class="comment">% CONSTANT + LINEAR COVARIANCE FUNCTION</span>
+0075 disp(<span class="string">'Constant + linear covariance function'</span>)
+0076 <span class="comment">% constant covariance function</span>
+0077 gpcf_c = <a href="gpcf_constant.html" class="code" title="function gpcf = gpcf_constant(varargin)">gpcf_constant</a>(<span class="string">'constSigma2'</span>, 1, <span class="string">'constSigma2_prior'</span>, pt);
+0078 <span class="comment">% linear covariance function</span>
+0079 gpcf_l = <a href="gpcf_linear.html" class="code" title="function gpcf = gpcf_linear(varargin)">gpcf_linear</a>(<span class="string">'coeffSigma2_prior'</span>, pt);
+0080 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf_c gpcf_l}, <span class="string">'jitterSigma2'</span>, jitter);
+0081 
+0082 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0083 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0084 
+0085 <span class="comment">% Compute predictions in a grid using the MAP estimate</span>
+0086 Eft_map = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0087 
+0088 <span class="comment">% Plot the prediction and data</span>
+0089 figure
+0090 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>)
+0091 mesh(xt1, xt2, reshape(Eft_map,nxt,nxt));
+0092 hold on
+0093 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0094 xlabel(<span class="string">'x_1'</span>), ylabel(<span class="string">'x_2'</span>)
+0095 title(<span class="string">'The predicted underlying function (constant + linear)'</span>);
+0096 
+0097 <span class="comment">% CONSTANT + SQUARED EXPONENTIAL COVARIANCE FUNCTION (W.R.T. THE</span>
+0098 <span class="comment">% FIRST INPUT DIMENSION) + LINEAR (W.R.T. THE SECOND INPUT</span>
+0099 <span class="comment">% DIMENSION)</span>
+0100 fprintf([<span class="string">'Constant + squared exponential covariance function\n'</span> <span class="keyword">...</span>
+0101          <span class="string">'(w.r.t. the first input dimension) + linear (w.r.t.\n'</span> <span class="keyword">...</span>
+0102          <span class="string">'the second input dimension)\n'</span>])
+0103 
+0104 <span class="comment">%Covariance function for the first input variable</span>
+0105 gpcf_s1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, 1, <span class="string">'lengthScale'</span>,0.5, <span class="keyword">...</span>
+0106                     <span class="string">'lengthScale_prior'</span>, pt, <span class="string">'magnSigma2'</span>, 0.15, <span class="keyword">...</span>
+0107                     <span class="string">'magnSigma2_prior'</span>, pt);
+0108 <span class="comment">% gpcf_s1 can be construted also as</span>
+0109 <span class="comment">%metric1 = metric_euclidean('components', {[1]}, 'lengthScale',[0.5], ...</span>
+0110 <span class="comment">%                           'lengthScale_prior', pt);</span>
+0111 <span class="comment">%gpcf_s1 = gpcf_sexp('magnSigma2', 0.15, 'magnSigma2_prior', pt, ...</span>
+0112 <span class="comment">%                    'metric', metric1);</span>
+0113 <span class="comment">%Covariance function for the second input variable</span>
+0114 gpcf_l2 = <a href="gpcf_linear.html" class="code" title="function gpcf = gpcf_linear(varargin)">gpcf_linear</a>(<span class="string">'selectedVariables'</span>, 2, <span class="string">'coeffSigma2_prior'</span>, pt);
+0115 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf_c gpcf_s1 gpcf_l2}, <span class="string">'jitterSigma2'</span>, jitter);
+0116 
+0117 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0118 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0119 
+0120 <span class="comment">% Compute predictions in a grid using the MAP estimate</span>
+0121 Eft_map = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0122 
+0123 <span class="comment">% Plot the prediction and data</span>
+0124 figure
+0125 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>)
+0126 mesh(xt1, xt2, reshape(Eft_map,nxt,nxt));
+0127 hold on
+0128 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0129 xlabel(<span class="string">'x_1'</span>), ylabel(<span class="string">'x_2'</span>)
+0130 title(<span class="string">'The predicted underlying function (sexp for 1. input + linear for 2. input )'</span>);
+0131 
+0132 <span class="comment">% ADDITIVE SQUARED EXPONENTIAL COVARIANCE FUNCTION</span>
+0133 disp(<span class="string">'Additive squared exponential covariance function'</span>)
+0134 
+0135 <span class="comment">% Covariance function for the second input variable</span>
+0136 gpcf_s2 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, 2,<span class="string">'lengthScale'</span>,0.5, <span class="keyword">...</span>
+0137                     <span class="string">'lengthScale_prior'</span>, pt, <span class="string">'magnSigma2'</span>, 0.15, <span class="keyword">...</span>
+0138                     <span class="string">'magnSigma2_prior'</span>, pt);
+0139 <span class="comment">% gpcf_s2 can be construted also as</span>
+0140 <span class="comment">%metric2 = metric_euclidean('components', {[2]},'lengthScale',[0.5], 'lengthScale_prior', pt);</span>
+0141 <span class="comment">%gpcf_s2 = gpcf_sexp('magnSigma2', 0.15, 'magnSigma2_prior', pt, 'metric', metric2);</span>
+0142 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf_s1,gpcf_s2}, <span class="string">'jitterSigma2'</span>, jitter);
+0143 
+0144 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0145 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0146 
+0147 <span class="comment">% Compute predictions in a grid using the MAP estimate</span>
+0148 Eft_map = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0149 
+0150 <span class="comment">% Plot the prediction and data</span>
+0151 figure
+0152 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>)
+0153 mesh(xt1, xt2, reshape(Eft_map,nxt,nxt));
+0154 hold on
+0155 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0156 xlabel(<span class="string">'x_1'</span>), ylabel(<span class="string">'x_2'</span>)
+0157 title(<span class="string">'The predicted underlying function (additive sexp)'</span>);
+0158 
+0159 <span class="comment">% SQUARED EXPONENTIAL COVARIANCE FUNCTION</span>
+0160 disp(<span class="string">'Squared exponential covariance function'</span>)
+0161 
+0162 gpcf_s = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, ones(1,nin), <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0163                    <span class="string">'lengthScale_prior'</span>, pt, <span class="string">'magnSigma2_prior'</span>, pt);
+0164 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf_s}, <span class="string">'jitterSigma2'</span>, jitter);
+0165 
+0166 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0167 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0168 
+0169 <span class="comment">% Compute predictions in a grid using the MAP estimate</span>
+0170 Eft_map = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0171 
+0172 <span class="comment">% Plot the prediction and data</span>
+0173 figure
+0174 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>)
+0175 mesh(xt1, xt2, reshape(Eft_map,nxt,nxt));
+0176 hold on
+0177 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0178 xlabel(<span class="string">'x_1'</span>), ylabel(<span class="string">'x_2'</span>)
+0179 title(<span class="string">'The predicted underlying function (sexp)'</span>);
+0180 
+0181 <span class="comment">% ADDITIVE NEURAL NETWORK COVARIANCE FUNCTION</span>
+0182 disp(<span class="string">'Additive neural network covariance function'</span>);
+0183 
+0184 gpcf_nn1 = <a href="gpcf_neuralnetwork.html" class="code" title="function gpcf = gpcf_neuralnetwork(varargin)">gpcf_neuralnetwork</a>(<span class="string">'weightSigma2'</span>, 1, <span class="string">'biasSigma2'</span>, 1, <span class="string">'selectedVariables'</span>, [1], <span class="keyword">...</span>
+0185                               <span class="string">'weightSigma2_prior'</span>, pt, <span class="string">'biasSigma2_prior'</span>, pt);
+0186 gpcf_nn2 = <a href="gpcf_neuralnetwork.html" class="code" title="function gpcf = gpcf_neuralnetwork(varargin)">gpcf_neuralnetwork</a>(<span class="string">'weightSigma2'</span>, 1, <span class="string">'biasSigma2'</span>, 1, <span class="string">'selectedVariables'</span>, [2], <span class="keyword">...</span>
+0187                               <span class="string">'weightSigma2_prior'</span>, pt, <span class="string">'biasSigma2_prior'</span>, pt);
+0188 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf_nn1,gpcf_nn2}, <span class="string">'jitterSigma2'</span>, jitter);
+0189 
+0190 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0191 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0192 
+0193 <span class="comment">% Compute predictions in a grid using the MAP estimate</span>
+0194 Eft_map = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0195 
+0196 <span class="comment">% Plot the prediction and data</span>
+0197 figure
+0198 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>)
+0199 mesh(xt1, xt2, reshape(Eft_map,nxt,nxt));
+0200 hold on
+0201 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0202 xlabel(<span class="string">'x_1'</span>), ylabel(<span class="string">'x_2'</span>)
+0203 title(<span class="string">'The predicted underlying function (additive neural network)'</span>);
+0204 
+0205 <span class="comment">% NEURAL NETWORK COVARIANCE FUNCTION</span>
+0206 disp(<span class="string">'Neural network covariance function'</span>)
+0207 
+0208 gpcf_nn = <a href="gpcf_neuralnetwork.html" class="code" title="function gpcf = gpcf_neuralnetwork(varargin)">gpcf_neuralnetwork</a>(<span class="string">'weightSigma2'</span>, ones(1,nin), <span class="string">'biasSigma2'</span>, 1, <span class="keyword">...</span>
+0209                              <span class="string">'weightSigma2_prior'</span>, pt, <span class="string">'biasSigma2_prior'</span>, pt);
+0210 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf_nn}, <span class="string">'jitterSigma2'</span>, jitter);
+0211 
+0212 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0213 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0214 
+0215 <span class="comment">% Compute predictions in a grid using the MAP estimate</span>
+0216 Eft_map = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0217 
+0218 <span class="comment">% Plot the prediction and data</span>
+0219 figure
+0220 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>)
+0221 mesh(xt1, xt2, reshape(Eft_map,nxt,nxt));
+0222 hold on
+0223 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0224 xlabel(<span class="string">'x_1'</span>), ylabel(<span class="string">'x_2'</span>)
+0225 title(<span class="string">'The predicted underlying function (neural network)'</span>);</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

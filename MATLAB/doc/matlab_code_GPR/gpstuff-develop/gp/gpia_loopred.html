@@ -1,0 +1,233 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpia_loopred</title>
+  <meta name="keywords" content="gpia_loopred">
+  <meta name="description" content="GPIA_LOOPRED  Leave-one-out predictions with Gaussian Process IA approximation">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpia_loopred.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpia_loopred
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPIA_LOOPRED  Leave-one-out predictions with Gaussian Process IA approximation</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [Eft, Varft, lpyt, Eyt, Varyt] = gpia_loopred(gp_array, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPIA_LOOPRED  Leave-one-out predictions with Gaussian Process IA approximation
+
+  Description
+    [EFT, VARFT, LPYT, EYT, VARYT] = GPIA_LOOPRED(RECGP, X, Y)
+    takes a cell array of GP structures together with matrix X of
+    input vectors, matrix X of training inputs and vector Y of
+    training targets, and evaluates the leave-one-out predictive
+    distribution at inputs X and returns means EFT and variances
+    VARFT of latent variables, the logarithm of the predictive
+    densities PYT, and the predictive means EYT and variances
+    VARYT of observations at input locations X.
+
+    OPTIONS is optional parameter-value pair
+      z      - optional observed quantity in triplet (x_i,y_i,z_i)
+               Some likelihoods may use this. For example, in case of 
+               Poisson likelihood we have z_i=E_i, that is, expected value 
+               for ith case. 
+      is     - defines if importance sampling weighting is used 'on'
+               (default). If set to 'off', integration points and
+               weights for the full posterior are used.
+  
+    Given Gaussian likelihood or non-Gaussian likelihood and
+    latent method Laplace or EP, LOO-posterior given
+    hyperparameters is computed analytically or with analytic
+    approximation and LOO-posterior of the hyperparameters is
+    approximated using importance sampling reweighted integration
+    points from gp_ia. Optionally integration weights for full data
+    posterior of hyperparameters can be used (by setting option
+    'is' to 'off').
+
+  References:
+    Aki Vehtari and Jouko Lampinen (2002). Bayesian model
+    assessment and comparison using cross-validation predictive
+    densities. Neural Computation, 14(10):2439-2468.
+
+  See also
+   <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">GP_LOOPRED</a>, <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">GP_IA</a>, <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">GP_PRED</a>
+
+ Copyright (c) 2009 Ville Pietil�inen
+ Copyright (c) 2009-2010 Jarno Vanhatalo
+ Copyright (c) 2010,2012 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>	GP_LOOPRED  Leave-one-out predictions assuming Gaussian observation model</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>	GP_LOOPRED  Leave-one-out predictions assuming Gaussian observation model</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [Eft, Varft, lpyt, Eyt, Varyt] = gpia_loopred(gp_array, x, y, varargin)</a>
+0002 <span class="comment">%GPIA_LOOPRED  Leave-one-out predictions with Gaussian Process IA approximation</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [EFT, VARFT, LPYT, EYT, VARYT] = GPIA_LOOPRED(RECGP, X, Y)</span>
+0006 <span class="comment">%    takes a cell array of GP structures together with matrix X of</span>
+0007 <span class="comment">%    input vectors, matrix X of training inputs and vector Y of</span>
+0008 <span class="comment">%    training targets, and evaluates the leave-one-out predictive</span>
+0009 <span class="comment">%    distribution at inputs X and returns means EFT and variances</span>
+0010 <span class="comment">%    VARFT of latent variables, the logarithm of the predictive</span>
+0011 <span class="comment">%    densities PYT, and the predictive means EYT and variances</span>
+0012 <span class="comment">%    VARYT of observations at input locations X.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0015 <span class="comment">%      z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0016 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0017 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, expected value</span>
+0018 <span class="comment">%               for ith case.</span>
+0019 <span class="comment">%      is     - defines if importance sampling weighting is used 'on'</span>
+0020 <span class="comment">%               (default). If set to 'off', integration points and</span>
+0021 <span class="comment">%               weights for the full posterior are used.</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%    Given Gaussian likelihood or non-Gaussian likelihood and</span>
+0024 <span class="comment">%    latent method Laplace or EP, LOO-posterior given</span>
+0025 <span class="comment">%    hyperparameters is computed analytically or with analytic</span>
+0026 <span class="comment">%    approximation and LOO-posterior of the hyperparameters is</span>
+0027 <span class="comment">%    approximated using importance sampling reweighted integration</span>
+0028 <span class="comment">%    points from gp_ia. Optionally integration weights for full data</span>
+0029 <span class="comment">%    posterior of hyperparameters can be used (by setting option</span>
+0030 <span class="comment">%    'is' to 'off').</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%  References:</span>
+0033 <span class="comment">%    Aki Vehtari and Jouko Lampinen (2002). Bayesian model</span>
+0034 <span class="comment">%    assessment and comparison using cross-validation predictive</span>
+0035 <span class="comment">%    densities. Neural Computation, 14(10):2439-2468.</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%  See also</span>
+0038 <span class="comment">%   GP_LOOPRED, GP_IA, GP_PRED</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">% Copyright (c) 2009 Ville Pietil�inen</span>
+0041 <span class="comment">% Copyright (c) 2009-2010 Jarno Vanhatalo</span>
+0042 <span class="comment">% Copyright (c) 2010,2012 Aki Vehtari</span>
+0043 
+0044 <span class="comment">% This software is distributed under the GNU General Public</span>
+0045 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0046 <span class="comment">% License.txt, included with the software, for details.</span>
+0047 
+0048   ip=inputParser;
+0049   ip.FunctionName = <span class="string">'GPIA_LOOPRED'</span>;
+0050   ip.addRequired(<span class="string">'gp_array'</span>,@iscell);
+0051   ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0052   ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0053   ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0054   ip.addParamValue(<span class="string">'is'</span>, <span class="string">'on'</span>, @(x) ismember(x,{<span class="string">'on'</span> <span class="string">'off'</span>}))
+0055   ip.parse(gp_array, x, y, varargin{:});
+0056   z=ip.Results.z;
+0057   is=ip.Results.is;
+0058 
+0059   nGP = numel(gp_array);
+0060   n=size(x,1);
+0061   
+0062   P_TH = zeros(1,nGP);
+0063   Efts = zeros(n,nGP);
+0064   Varfts = zeros(n,nGP);
+0065   lpyts = zeros(n,nGP);
+0066   <span class="keyword">if</span> nargout &gt; 3
+0067     Eyts = zeros(n,nGP);
+0068     Varyts = zeros(n,nGP);
+0069   <span class="keyword">end</span>
+0070   
+0071   <span class="keyword">for</span> i1=1:nGP
+0072     Gp=gp_array{i1};
+0073     P_TH(1,i1) = Gp.ia_weight;
+0074     <span class="comment">% compute leave-one-out predictions for each hyperparameter sample</span>
+0075     <span class="comment">% if latent method is MCMC, then these samples are for latent values, too</span>
+0076     <span class="keyword">if</span> nargout &lt;= 3
+0077       [Efts(:,i1), Varfts(:,i1), lpyts(:,i1)] = <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(Gp, x, y, <span class="string">'z'</span>, z);
+0078     <span class="keyword">else</span>
+0079       [Efts(:,i1), Varfts(:,i1), lpyts(:,i1), Eyts_temp, Varyts_temp] = <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(Gp, x, y, <span class="string">'z'</span>, z);
+0080       <span class="keyword">if</span> ~isempty(Eyts_temp)
+0081         Eyts(:,i1) = Eyts_temp;
+0082       <span class="keyword">end</span>
+0083       <span class="keyword">if</span> ~isempty(Varyts_temp)
+0084         Varyts(:,i1) = Varyts_temp;
+0085       <span class="keyword">end</span>
+0086     <span class="keyword">end</span>
+0087   <span class="keyword">end</span>
+0088 
+0089   <span class="keyword">if</span> isequal(is,<span class="string">'off'</span>)
+0090     P_TH=repmat(P_TH,n,1);
+0091   <span class="keyword">else</span>
+0092     <span class="comment">% log importance sampling weights</span>
+0093     lw=-lpyts;
+0094     <span class="comment">% normalize weights</span>
+0095     <span class="keyword">for</span> i2=1:n
+0096       <span class="comment">% this works even when lw have large magnitudes</span>
+0097       lw(i2,:)=lw(i2,:)-sumlogs(lw(i2,:));
+0098     <span class="keyword">end</span>
+0099     <span class="comment">% importance sampling weights</span>
+0100     w=exp(lw);
+0101     <span class="comment">% reweight ia weights</span>
+0102     P_TH=bsxfun(@times,P_TH,w);
+0103     P_TH=bsxfun(@rdivide,P_TH,sum(P_TH,2));
+0104     <span class="comment">% check the effective sample size</span>
+0105     m_eff=1./sum(P_TH.^2,2);
+0106     <span class="keyword">if</span> min(m_eff)&lt;nGP/5
+0107       warning(sprintf(<span class="string">'For %d folds the effective sample size in IS is less than m/5'</span>,sum(m_eff&lt;(nGP/5))))
+0108     <span class="keyword">end</span>
+0109     <span class="comment">%fprintf('nGP=%d, min(neff)=%.0f, min(neff)/nGP=%.2f\n',nGP, min(1./sum(P_TH.^2,2)), min(1./sum(P_TH.^2,2))./nGP)</span>
+0110     <span class="comment">% PSIS</span>
+0111     <span class="keyword">if</span> nGP&gt;=200
+0112         <span class="comment">% (new) default sample size for is_normal and is_t is 200</span>
+0113         <span class="comment">% CCD with nParam&gt;=12 has at least 281 points</span>
+0114         [lw,pk] = psislw(log(P_TH'),10);
+0115         P_TH=exp(lw');
+0116         <span class="comment">% check whether the variance and mean of the raw importance ratios is finite</span>
+0117         <span class="comment">% PSIS weights have always finite variance and mean, but if raw importance</span>
+0118         <span class="comment">% ratios have infinite variance the convergence to true value is</span>
+0119         <span class="comment">% slower and if raw importance ratios have non-existing mean the the</span>
+0120         <span class="comment">% estimate can't converge to true value</span>
+0121         vkn1=sum(pk&gt;=0.5&amp;pk&lt;0.7);
+0122         vkn2=sum(pk&gt;=0.7&amp;pk&lt;1);
+0123         vkn3=sum(pk&gt;=1);
+0124         n=numel(pk);
+0125         <span class="keyword">if</span> vkn1&gt;0
+0126             warning(<span class="string">'%d (%.0f%%) PSIS Pareto k estimates between 0.5 and .7'</span>,vkn1,vkn1/n*100)
+0127         <span class="keyword">end</span>
+0128         <span class="keyword">if</span> vkn2&gt;0
+0129             warning(<span class="string">'%d (%.0f%%) PSIS Pareto k estimates between 0.7 and 1'</span>,vkn2,vkn2/n*100)
+0130         <span class="keyword">end</span>
+0131         <span class="keyword">if</span> vkn3&gt;0
+0132             warning(<span class="string">'%d (%.0f%%) PSIS Pareto k estimates greater than 1'</span>,vkn3,vkn3/n*100)
+0133         <span class="keyword">end</span>
+0134     <span class="keyword">end</span>
+0135   <span class="keyword">end</span>
+0136 
+0137   <span class="comment">% compute combined predictions</span>
+0138   Eft = sum(Efts.*P_TH, 2);
+0139   Varft = sum(Varfts.*P_TH,2) + sum(bsxfun(@minus,Efts,Eft).^2.*P_TH,2);
+0140   <span class="keyword">if</span> nargout &gt; 2
+0141     lpyt = log(sum(exp(lpyts+log(P_TH)),2));
+0142     <span class="keyword">if</span> nargout &gt; 3
+0143       Eyt = sum(Eyts.*P_TH,2);
+0144       Varyt = sum(Varyts.*P_TH,2) + sum(bsxfun(@minus,Eyts,Eyt).^2.*P_TH, 2);
+0145     <span class="keyword">end</span>
+0146   <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

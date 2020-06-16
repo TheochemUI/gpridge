@@ -1,0 +1,206 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of violinplot</title>
+  <meta name="keywords" content="violinplot">
+  <meta name="description" content="VIOLINPLOT Plot a vertical violinplot">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">misc</a> &gt; violinplot.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/misc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>violinplot
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>VIOLINPLOT Plot a vertical violinplot</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function hh = violinplot(x,varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">VIOLINPLOT Plot a vertical violinplot
+   
+  Description
+    VIOLINPLOT(X,Y,OPTIONS) Plot a vertical violin illustrating
+    the density of the data Y at location given by X. X is 1xM
+    vector and Y is NxM matrix. If X is NxM vector and Y is 1xM
+    matrix, the horizontal violin is plotted. 
+  
+    For each column of X and Y, one violinplot and 5%, 50% and 95%
+    lines presenting the estimated distribution of Y is plotted. 
+    The density estimate is made using LGPDENS.
+  
+    H=VIOLINPLOT(X,Y,OPTIONS) returns graphics handles.
+
+    OPTIONS is optional parameter-value pair
+      color  - color used can be given as character or RGB value vector
+               color is used for edgecolor and lighter version for facecolor 
+      range  - tells the estimation range, default is 
+               [min(min(x),mean(x)-3*std(x)), max(max(x),mean(x)+3*std(x))]
+      dots   - indicates whether extreme points outside violin are plotted
+               on or off (default)
+      cutoff - cutoff for not plotting thin tails. Default is
+               0.01, that is, 1% of the mass in both tails is not plotted
+      gridn  - optional number of grid points used. Default is 400
+      bounded - tells if the density is bounded from left or right 
+                (default is [0 0]). In unbounded case, decreasing tails 
+                are assumed.
+
+ Copyright (c) 2011,2016 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="binsgeq.html" class="code" title="function s=binsgeq(pc,p)">binsgeq</a>	BINSGEQ  Binary search of sorted vector</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function hh = violinplot(x,varargin)</a>
+0002 <span class="comment">%VIOLINPLOT Plot a vertical violinplot</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    VIOLINPLOT(X,Y,OPTIONS) Plot a vertical violin illustrating</span>
+0006 <span class="comment">%    the density of the data Y at location given by X. X is 1xM</span>
+0007 <span class="comment">%    vector and Y is NxM matrix. If X is NxM vector and Y is 1xM</span>
+0008 <span class="comment">%    matrix, the horizontal violin is plotted.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    For each column of X and Y, one violinplot and 5%, 50% and 95%</span>
+0011 <span class="comment">%    lines presenting the estimated distribution of Y is plotted.</span>
+0012 <span class="comment">%    The density estimate is made using LGPDENS.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    H=VIOLINPLOT(X,Y,OPTIONS) returns graphics handles.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0017 <span class="comment">%      color  - color used can be given as character or RGB value vector</span>
+0018 <span class="comment">%               color is used for edgecolor and lighter version for facecolor</span>
+0019 <span class="comment">%      range  - tells the estimation range, default is</span>
+0020 <span class="comment">%               [min(min(x),mean(x)-3*std(x)), max(max(x),mean(x)+3*std(x))]</span>
+0021 <span class="comment">%      dots   - indicates whether extreme points outside violin are plotted</span>
+0022 <span class="comment">%               on or off (default)</span>
+0023 <span class="comment">%      cutoff - cutoff for not plotting thin tails. Default is</span>
+0024 <span class="comment">%               0.01, that is, 1% of the mass in both tails is not plotted</span>
+0025 <span class="comment">%      gridn  - optional number of grid points used. Default is 400</span>
+0026 <span class="comment">%      bounded - tells if the density is bounded from left or right</span>
+0027 <span class="comment">%                (default is [0 0]). In unbounded case, decreasing tails</span>
+0028 <span class="comment">%                are assumed.</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">% Copyright (c) 2011,2016 Aki Vehtari</span>
+0031 
+0032 <span class="comment">% This software is distributed under the GNU General Public</span>
+0033 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0034 <span class="comment">% License.txt, included with the software, for details.</span>
+0035   
+0036   ip=inputParser;
+0037   ip.FunctionName = <span class="string">'VIOLINPLOT'</span>;
+0038   ip.addRequired(<span class="string">'x'</span>, @(x) isnumeric(x));
+0039   ip.addOptional(<span class="string">'y'</span>, [], @(x) isnumeric(x));
+0040   ip.addParamValue(<span class="string">'color'</span>,<span class="string">'k'</span>, @(x) ischar(x) || <span class="keyword">...</span>
+0041                    (isnumeric(x) &amp; isequal(size(x),[1 3])));
+0042   ip.addParamValue(<span class="string">'range'</span>,[], @(x) isreal(x)&amp;&amp;(length(x)==2||length(x)==4));
+0043   ip.addParamValue(<span class="string">'cutoff'</span>,.01, @(x) isreal(x)&amp;&amp; isscalar(x) &amp;&amp; x&gt;0 &amp;&amp; x&lt;1);
+0044   ip.addParamValue(<span class="string">'dots'</span>, <span class="string">'off'</span>, @(x) islogical(x) || <span class="keyword">...</span>
+0045                    ismember(x,{<span class="string">'on'</span> <span class="string">'off'</span>}))
+0046   ip.addParamValue(<span class="string">'gridn'</span>,400, @(x) isnumeric(x));
+0047   ip.addParamValue(<span class="string">'bounded'</span>,[0 0], @(x) isnumeric(x) &amp;&amp; min(size(x))==1 &amp;&amp; max(size(x))==2);
+0048   ip.parse(x,varargin{:});
+0049   x=ip.Results.x;
+0050   y=ip.Results.y;
+0051   color=ip.Results.color;
+0052   xrange=ip.Results.range;
+0053   cutoff=ip.Results.cutoff;
+0054   dots=ip.Results.dots;
+0055   gridn=ip.Results.gridn;
+0056   bounded=ip.Results.bounded;
+0057   
+0058   horiz=true;
+0059   <span class="keyword">if</span> isempty(y)
+0060     y=x;
+0061     x=1:size(y,2);
+0062   <span class="keyword">elseif</span> (isvector(y) &amp;&amp; ~isvector(x)) || isscalar(y)
+0063     horiz=false;
+0064     tmp=x;
+0065     x=y;
+0066     y=tmp;
+0067   <span class="keyword">end</span>
+0068   
+0069   [n,m]=size(y);
+0070   <span class="keyword">for</span> i1=1:m
+0071     [p,notused,yy]=lgpdens(y(:,i1),<span class="string">'gridn'</span>,200,<span class="string">'range'</span>,xrange,<span class="string">'bounded'</span>,bounded,<span class="string">'gridn'</span>,gridn);
+0072     cp=cumsum(p./sum(p));
+0073     qicutofflo=<a href="binsgeq.html" class="code" title="function s=binsgeq(pc,p)">binsgeq</a>(cp,cutoff/2);
+0074     qicutoffhi=<a href="binsgeq.html" class="code" title="function s=binsgeq(pc,p)">binsgeq</a>(cp,1-cutoff/2);
+0075     p([1:qicutofflo qicutoffhi:end])=[];
+0076     yy([1:qicutofflo qicutoffhi:end])=[];
+0077     cp=cumsum(p./sum(p));
+0078     qi5=<a href="binsgeq.html" class="code" title="function s=binsgeq(pc,p)">binsgeq</a>(cp,0.05);
+0079     qi50=<a href="binsgeq.html" class="code" title="function s=binsgeq(pc,p)">binsgeq</a>(cp,0.5);
+0080     qi95=<a href="binsgeq.html" class="code" title="function s=binsgeq(pc,p)">binsgeq</a>(cp,0.95);
+0081     p=p./max(p)/5;
+0082     <span class="comment">% if color was character, this will be rgb vector</span>
+0083     <span class="keyword">if</span> horiz
+0084       hp(1,i1)=patch(x(i1)+[p; -p(end:-1:1)],[yy; yy(end:-1:1)],color);
+0085     <span class="keyword">else</span>
+0086       hp(1,i1)=patch([yy; yy(end:-1:1)],x(i1)+[p; -p(end:-1:1)],color);
+0087     <span class="keyword">end</span>
+0088     <span class="keyword">if</span> i1==1
+0089       color=get(hp(1,i1),<span class="string">'facecolor'</span>);
+0090     <span class="keyword">end</span>
+0091     set(hp(1,i1),<span class="string">'edgecolor'</span>,color);
+0092     set(hp(1,i1),<span class="string">'facecolor'</span>,color.*0.2+[.8 .8 .8])
+0093     <span class="keyword">if</span> horiz
+0094       <span class="comment">% median line</span>
+0095       h(1,i1)=line([x(i1)-p(qi50) x(i1)+p(qi50)],[yy(qi50) yy(qi50)],<span class="string">'color'</span>,color,<span class="string">'linewidth'</span>,1);
+0096       <span class="comment">% 5% line</span>
+0097       h(1,i1)=line([x(i1)-p(qi5) x(i1)+p(qi5)],[yy(qi5) yy(qi5)],<span class="string">'color'</span>,color,<span class="string">'linewidth'</span>,1);
+0098       <span class="comment">% 95% line</span>
+0099       h(1,i1)=line([x(i1)-p(qi95) x(i1)+p(qi95)],[yy(qi95) yy(qi95)],<span class="string">'color'</span>,color,<span class="string">'linewidth'</span>,1);
+0100     <span class="keyword">else</span>
+0101       <span class="comment">% median line</span>
+0102       h(1,i1)=line([yy(qi50) yy(qi50)],[x(i1)-p(qi50) x(i1)+p(qi50)],<span class="string">'color'</span>,color,<span class="string">'linewidth'</span>,1);
+0103       <span class="comment">% 5% line</span>
+0104       h(1,i1)=line([yy(qi5) yy(qi5)],[x(i1)-p(qi5) x(i1)+p(qi5)],<span class="string">'color'</span>,color,<span class="string">'linewidth'</span>,1);
+0105       <span class="comment">% 95% line</span>
+0106       h(1,i1)=line([yy(qi95) yy(qi95)],[x(i1)-p(qi95) x(i1)+p(qi95)],<span class="string">'color'</span>,color,<span class="string">'linewidth'</span>,1);
+0107     <span class="keyword">end</span>
+0108     <span class="keyword">if</span> isequal(dots,<span class="string">'on'</span>)
+0109       ydots=y(y(:,i1)&gt;max(yy),i1);
+0110       <span class="keyword">if</span> ~isempty(ydots)
+0111         <span class="keyword">if</span> horiz
+0112           line(x(i1),ydots,<span class="string">'marker'</span>,<span class="string">'.'</span>,<span class="string">'linestyle'</span>,<span class="string">'none'</span>,<span class="string">'color'</span>,color)
+0113         <span class="keyword">else</span>
+0114           line(ydots,x(i1),<span class="string">'marker'</span>,<span class="string">'.'</span>,<span class="string">'linestyle'</span>,<span class="string">'none'</span>,<span class="string">'color'</span>,color)
+0115         <span class="keyword">end</span>
+0116       <span class="keyword">end</span>
+0117       ydots=y(y(:,i1)&lt;min(yy),i1);
+0118       <span class="keyword">if</span> ~isempty(ydots)
+0119         <span class="keyword">if</span> horiz
+0120           line(x(i1),ydots,<span class="string">'marker'</span>,<span class="string">'.'</span>,<span class="string">'linestyle'</span>,<span class="string">'none'</span>,<span class="string">'color'</span>,color)
+0121         <span class="keyword">else</span>
+0122           line(ydots,x(i1),<span class="string">'marker'</span>,<span class="string">'.'</span>,<span class="string">'linestyle'</span>,<span class="string">'none'</span>,<span class="string">'color'</span>,color)
+0123         <span class="keyword">end</span>
+0124       <span class="keyword">end</span>
+0125     <span class="keyword">end</span>
+0126   <span class="keyword">end</span>
+0127   <span class="keyword">if</span> nargout&gt;0
+0128     hh=[hp; h];
+0129     hh=hh(:);
+0130   <span class="keyword">end</span>
+0131</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,306 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of dimer2</title>
+  <meta name="keywords" content="dimer2">
+  <meta name="description" content="%%%% dimer2.m (performs initial rotations)">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; dimer2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>dimer2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% dimer2.m (performs initial rotations)</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function [R,orient,E_R,G_R,R_all,E_all,G_all,E_R_acc,maxF_R_acc,obs_initrot,obs_total,Curv_initrot] = dimer2(pot_general,R_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,T_dimer,T_anglerot,num_iter_rot,num_iter) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% dimer2.m (performs initial rotations)
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 26.1.2020
+%%%%
+%%%% This function uses the dimer method to converge to a saddle point,
+%%%% starting from somewhere inside the convergence area.
+%%%% A rotation step rotates the dimer (a pair of images) towards its minimum energy orientation
+%%%% to find the lowest curvature mode of the potential energy.
+%%%% A translation step moves the dimer towards the saddle point by inverting the
+%%%% force component in the direction of the dimer.
+%%%%
+%%%% Input:
+%%%%   pot_general        accurate potential and gradient function
+%%%%   R_init             coordinates of the middle point of the initial dimer (1 x D)
+%%%%   orient_init        unit vector along the direction of the initial dimer (1 x D)
+%%%%   dimer_sep          dimer separation (distance from the middle point of the dimer to the two images)
+%%%%   method_rot         a function defining the rotation step
+%%%%   method_trans       a function defining the translation step
+%%%%   param_trans        parameters of the translation method (shape depends on 'method_trans')
+%%%%   T_dimer            final convergence threshold (the algorithm is stopped when
+%%%%                        all components of force acting on the middle point of the dimer are less than this)
+%%%%   T_anglerot         convergence threshold for rotation angle (the dimer is
+%%%%                        not rotated when the estimated rotation angle is less than this)
+%%%%   num_iter_rot       maximum number of rotation iterations per translation
+%%%%   num_iter           maximum number of iterations
+%%%%
+%%%% Output:
+%%%%   R                  coordinates of the middle point of the final dimer (1 x D)
+%%%%   orient             unit vector along the direction of the final dimer (1 x D)
+%%%%   E_R                energy at the middle point of the final dimer
+%%%%   G_R                gradient at the middle point of the final dimer (1 x D)
+%%%%   R_all              coordinates of all observation points (N_obs x D)
+%%%%   E_all              energies for all observation points (N_obs x 1)
+%%%%   G_all              gradients for all observation points (N_obs x D)
+%%%%   E_R_acc            energy at the middle point of the dimer for each iteration
+%%%%   maxF_R_acc         maximum component of the force at the middle point of the dimer for each iteration
+%%%%   obs_initrot        number of observations required for initial rotations
+%%%%   obs_total          total number of observations
+%%%%   Curv_initrot       curvature after initial rotations</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="subtract_Elevel.html" class="code" title="function [E_R,G_R] = subtract_Elevel(pot_general,R,Elevel)">subtract_Elevel</a>	</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% dimer2.m (performs initial rotations)</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 26.1.2020</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function uses the dimer method to converge to a saddle point,</span>
+0005 <span class="comment">%%%%% starting from somewhere inside the convergence area.</span>
+0006 <span class="comment">%%%%% A rotation step rotates the dimer (a pair of images) towards its minimum energy orientation</span>
+0007 <span class="comment">%%%%% to find the lowest curvature mode of the potential energy.</span>
+0008 <span class="comment">%%%%% A translation step moves the dimer towards the saddle point by inverting the</span>
+0009 <span class="comment">%%%%% force component in the direction of the dimer.</span>
+0010 <span class="comment">%%%%%</span>
+0011 <span class="comment">%%%%% Input:</span>
+0012 <span class="comment">%%%%%   pot_general        accurate potential and gradient function</span>
+0013 <span class="comment">%%%%%   R_init             coordinates of the middle point of the initial dimer (1 x D)</span>
+0014 <span class="comment">%%%%%   orient_init        unit vector along the direction of the initial dimer (1 x D)</span>
+0015 <span class="comment">%%%%%   dimer_sep          dimer separation (distance from the middle point of the dimer to the two images)</span>
+0016 <span class="comment">%%%%%   method_rot         a function defining the rotation step</span>
+0017 <span class="comment">%%%%%   method_trans       a function defining the translation step</span>
+0018 <span class="comment">%%%%%   param_trans        parameters of the translation method (shape depends on 'method_trans')</span>
+0019 <span class="comment">%%%%%   T_dimer            final convergence threshold (the algorithm is stopped when</span>
+0020 <span class="comment">%%%%%                        all components of force acting on the middle point of the dimer are less than this)</span>
+0021 <span class="comment">%%%%%   T_anglerot         convergence threshold for rotation angle (the dimer is</span>
+0022 <span class="comment">%%%%%                        not rotated when the estimated rotation angle is less than this)</span>
+0023 <span class="comment">%%%%%   num_iter_rot       maximum number of rotation iterations per translation</span>
+0024 <span class="comment">%%%%%   num_iter           maximum number of iterations</span>
+0025 <span class="comment">%%%%%</span>
+0026 <span class="comment">%%%%% Output:</span>
+0027 <span class="comment">%%%%%   R                  coordinates of the middle point of the final dimer (1 x D)</span>
+0028 <span class="comment">%%%%%   orient             unit vector along the direction of the final dimer (1 x D)</span>
+0029 <span class="comment">%%%%%   E_R                energy at the middle point of the final dimer</span>
+0030 <span class="comment">%%%%%   G_R                gradient at the middle point of the final dimer (1 x D)</span>
+0031 <span class="comment">%%%%%   R_all              coordinates of all observation points (N_obs x D)</span>
+0032 <span class="comment">%%%%%   E_all              energies for all observation points (N_obs x 1)</span>
+0033 <span class="comment">%%%%%   G_all              gradients for all observation points (N_obs x D)</span>
+0034 <span class="comment">%%%%%   E_R_acc            energy at the middle point of the dimer for each iteration</span>
+0035 <span class="comment">%%%%%   maxF_R_acc         maximum component of the force at the middle point of the dimer for each iteration</span>
+0036 <span class="comment">%%%%%   obs_initrot        number of observations required for initial rotations</span>
+0037 <span class="comment">%%%%%   obs_total          total number of observations</span>
+0038 <span class="comment">%%%%%   Curv_initrot       curvature after initial rotations</span>
+0039 
+0040 <a name="_sub0" href="#_subfunctions" class="code">function [R,orient,E_R,G_R,R_all,E_all,G_all,E_R_acc,maxF_R_acc,obs_initrot,obs_total,Curv_initrot] = dimer2(pot_general,R_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,T_dimer,T_anglerot,num_iter_rot,num_iter)</a>
+0041 
+0042 
+0043     <span class="comment">%%%</span>
+0044     <span class="comment">%%% THIS INFORMATION IS ASSUMED TO BE KNOWN BEFORE BEGINNING</span>
+0045     <span class="comment">%%%</span>
+0046     
+0047     D = size(R_init,2); <span class="comment">% dimension of the space</span>
+0048     <span class="keyword">if</span> isempty(orient_init) <span class="comment">% if 'orient_init' is empty, draw random unit vector</span>
+0049         orient_init = normrnd(zeros(1,D),ones(1,D));
+0050     <span class="keyword">end</span>
+0051     orient_init = orient_init/sqrt(sum(orient_init.^2,2));
+0052     obs_initrot = 0;
+0053     Curv_initrot = 0;
+0054     
+0055     
+0056     <span class="comment">%%%</span>
+0057     <span class="comment">%%% THE ALGORITHM BEGINS HERE</span>
+0058     <span class="comment">%%%</span>
+0059     
+0060     R = R_init; <span class="comment">% coordinates of the middle point of the dimer</span>
+0061     orient = orient_init; <span class="comment">% unit vector along the direction of the dimer</span>
+0062     [E_R,G_R] = pot_general(R); <span class="comment">% energy and gradient at the middle point of the dimer</span>
+0063     Elevel = E_R; <span class="comment">% set zero level of biased potential to the energy of the middle point of the initial dimer</span>
+0064     pot_biased = @(R) <a href="subtract_Elevel.html" class="code" title="function [E_R,G_R] = subtract_Elevel(pot_general,R,Elevel)">subtract_Elevel</a>(pot_general,R,Elevel); <span class="comment">% define biased potential with zero level at 'Elevel'</span>
+0065     E_R = E_R - Elevel;
+0066     
+0067     R_all = R; <span class="comment">% coordinates of all observation points</span>
+0068     E_all = E_R; <span class="comment">% energy for all observation points</span>
+0069     G_all = G_R; <span class="comment">% gradient for all observation points</span>
+0070     E_R_acc = []; <span class="comment">% vector gathering the energy at the middle point of the dimer for each iteration</span>
+0071     maxF_R_acc = []; <span class="comment">% vector gathering the maximum component of the force at the middle point of the dimer for each iteration</span>
+0072     
+0073     rotinfo.F_rot_old = 0; <span class="comment">% rotational force of the previous rotation iteration</span>
+0074     rotinfo.F_modrot_old = 0; <span class="comment">% modified rotational force of the previous rotation iteration (in conjugated gradients method)</span>
+0075     rotinfo.orient_rot_oldplane = 0; <span class="comment">% unit vector perpendicular to 'orient' within the rotation plane of the previous rotation iteration (in conjugated gradients method)</span>
+0076     rotinfo.cgiter_rot = 0; <span class="comment">% number of conjugated rotation iterations (in conjugated gradients method)</span>
+0077     rotinfo.num_cgiter_rot = D; <span class="comment">% maximum number of conjugated rotation iterations before resetting the conjugate directions (in conjugated gradients method)</span>
+0078     rotinfo.deltaR_mem = []; <span class="comment">% change of orientation in m previous rotation iterations (in L-BFGS)</span>
+0079     rotinfo.deltaF_mem = []; <span class="comment">% change of rotational force in m previous rotation iterations excluding the last one (in L-BFGS)</span>
+0080     rotinfo.num_lbfgsiter_rot = D; <span class="comment">% maximum number of previous rotation iterations kept in memory (in L-BFGS)</span>
+0081     rotinfo.G1 = [];
+0082     transinfo.potential = pot_biased;
+0083     transinfo.F_trans_old = 0; <span class="comment">% translational force of the previous translation iteration (in conjugated gradients method)</span>
+0084     transinfo.F_modtrans_old = 0; <span class="comment">% modified translational force of the previous translation iteration (in conjugated gradients method)</span>
+0085     transinfo.V_old = 0; <span class="comment">% velocity of the middle point of the dimer in the previous translation iteration (in quick-min velocity-Verlet)</span>
+0086     transinfo.zeroV = 1; <span class="comment">% indicator if zero velocity used (in quick-min velocity-Verlet)</span>
+0087     transinfo.cgiter_trans = 0; <span class="comment">% number of conjugated transition iterations (in conjugated gradients method)</span>
+0088     transinfo.num_cgiter_trans = D; <span class="comment">% maximum number of conjugated transition iterations before resetting the conjugate directions (in conjugated gradients method)</span>
+0089     transinfo.deltaR_mem = []; <span class="comment">% change of location in m previous translation iterations (in L-BFGS)</span>
+0090     transinfo.deltaF_mem = []; <span class="comment">% change of translational force in m previous translation iterations excluding the last one (in L-BFGS)</span>
+0091     transinfo.num_lbfgsiter_trans = D; <span class="comment">% maximum number of previous translation iterations kept in memory (in L-BFGS)</span>
+0092     
+0093     <span class="comment">% in case of 2D space, plot the energy surface</span>
+0094     <span class="keyword">if</span> D == 2
+0095         [X1,X2] = meshgrid(-2:0.01:0.5,-0.4:0.01:1.8);
+0096         E_true = zeros(size(X1,1),size(X1,2));
+0097         <span class="keyword">for</span> j = 1:size(X1,2)
+0098             E_true(:,j) = pot_biased([X1(:,j),X2(:,j)]);
+0099         <span class="keyword">end</span>
+0100         figure(1)
+0101         pcolor(X1,X2,E_true),shading flat;
+0102         colorbar;
+0103         axis equal tight;
+0104         hold on;
+0105     <span class="keyword">end</span>
+0106     
+0107     <span class="keyword">for</span> iter = 0:num_iter
+0108         
+0109         <span class="comment">% in case of 2D space, plot the dimer</span>
+0110         <span class="keyword">if</span> D == 2
+0111             figure(1)
+0112             plot([R(1,1)-dimer_sep*orient(1,1);R(1,1)+dimer_sep*orient(1,1)],[R(1,2)-dimer_sep*orient(1,2);R(1,2)+dimer_sep*orient(1,2)],<span class="string">'y-'</span>)
+0113         <span class="keyword">end</span>
+0114         
+0115         <span class="comment">% stop the algorithm if converged</span>
+0116         E_R_acc = [E_R_acc,E_R];
+0117         maxF_R = max(abs(G_R));
+0118         maxF_R_acc = [maxF_R_acc,maxF_R];
+0119         <span class="keyword">if</span> maxF_R &lt; T_dimer
+0120             fprintf(<span class="string">'Stopped the algorithm: converged after %g iterations (%g image evaluations).\n'</span>, iter, size(E_all,1));
+0121             <span class="keyword">break</span>;
+0122         <span class="keyword">end</span>
+0123         
+0124         <span class="comment">% stop the algorithm if maximum number of iterations reached</span>
+0125         <span class="keyword">if</span> iter == num_iter
+0126             fprintf(<span class="string">'Stopped the algorithm: maximum number of iterations (%g) reached.\n'</span>, iter);
+0127             <span class="keyword">break</span>;
+0128         <span class="keyword">end</span>
+0129         
+0130         <span class="comment">% evaluate energy and gradient at image 1</span>
+0131         R1 = R + dimer_sep*orient;
+0132         [E1,G1] = pot_biased(R1);
+0133         R_all = [R_all;R1];
+0134         E_all = [E_all;E1];
+0135         G_all = [G_all;G1];
+0136 
+0137         <span class="comment">% if necessary, rotate the dimer and re-evaluate energy and gradient at image 1</span>
+0138         <span class="keyword">if</span> iter &lt; 1
+0139             num_iter_rot2 = max(D,num_iter_rot);
+0140         <span class="keyword">else</span> 
+0141             num_iter_rot2 = num_iter_rot;
+0142         <span class="keyword">end</span>
+0143         <span class="keyword">for</span> iter_rot = 1:num_iter_rot2
+0144             orient_old = orient;
+0145             [orient,Curv,R_obs,E_obs,G_obs,rotinfo] = method_rot(R,orient,[G_R;G1],pot_biased,dimer_sep,T_anglerot,1,rotinfo);
+0146             <span class="keyword">if</span> isempty(R_obs)
+0147                 <span class="keyword">break</span>;
+0148             <span class="keyword">else</span>
+0149                 R_all = [R_all;R_obs];
+0150                 E_all = [E_all;E_obs];
+0151                 G_all = [G_all;G_obs];
+0152                 <span class="comment">% in case of 2D space, plot the dimer</span>
+0153                 <span class="keyword">if</span> D == 2
+0154                     figure(1)
+0155                     plot([2*R(1,1)-R_obs(1,1);R_obs(1,1)],[2*R(1,2)-R_obs(1,2);R_obs(1,2)],<span class="string">'y-'</span>)
+0156                     plot([R(1,1)-dimer_sep*orient(1,1);R(1,1)+dimer_sep*orient(1,1)],[R(1,2)-dimer_sep*orient(1,2);R(1,2)+dimer_sep*orient(1,2)],<span class="string">'y-'</span>)
+0157                 <span class="keyword">end</span>
+0158                 <span class="keyword">if</span> iter_rot == num_iter_rot2 || acos(orient*orient_old') &lt; T_anglerot
+0159                     <span class="keyword">break</span>;
+0160                 <span class="keyword">elseif</span> isempty(rotinfo.G1)
+0161                     R1 = R+dimer_sep*orient;
+0162                     [E1,G1] = pot_biased(R1);
+0163                     R_all = [R_all;R1];
+0164                     E_all = [E_all;E1];
+0165                     G_all = [G_all;G1];
+0166                 <span class="keyword">else</span>
+0167                     G1 = rotinfo.G1;
+0168                     rotinfo.G1 = [];
+0169                 <span class="keyword">end</span>
+0170             <span class="keyword">end</span>
+0171         <span class="keyword">end</span>
+0172         rotinfo.deltaR_mem = [];
+0173         rotinfo.deltaF_mem = [];
+0174         
+0175         <span class="comment">% translate the dimer and re-evaluate energy and gradient at the middle point</span>
+0176         <span class="keyword">if</span> isempty(Curv)
+0177             Curv = (-G_R(1,:)+G1(1,:))*orient'/dimer_sep;
+0178         <span class="keyword">end</span>
+0179         <span class="keyword">if</span> iter &lt; 1
+0180             Curv_initrot = Curv;
+0181             obs_initrot = size(E_all,1);
+0182         <span class="keyword">end</span>
+0183 <span class="comment">%        R</span>
+0184 <span class="comment">%        Curv</span>
+0185 <span class="comment">%        G_R</span>
+0186 <span class="comment">%        -G_R - 2*(-G_R*orient')*orient</span>
+0187 <span class="comment">%        plot(R(1,1),R(1,3),'x')</span>
+0188 <span class="comment">%        hold on</span>
+0189         [R,R_obs,E_obs,G_obs,transinfo] = method_trans(R,orient,-G_R,Curv,param_trans,transinfo);
+0190         <span class="keyword">if</span> ~isempty(R_obs)
+0191             R_all = [R_all;R_obs];
+0192             E_all = [E_all;E_obs];
+0193             G_all = [G_all;G_obs];
+0194             <span class="comment">% in case of 2D space, plot the test dimer</span>
+0195             <span class="keyword">if</span> D == 2
+0196                 figure(1)
+0197                 plot([R_obs(1,1)-dimer_sep*orient(1,1);R_obs(1,1)+dimer_sep*orient(1,1)],[R_obs(1,2)-dimer_sep*orient(1,2);R_obs(1,2)+dimer_sep*orient(1,2)],<span class="string">'y-'</span>)
+0198             <span class="keyword">end</span>
+0199         <span class="keyword">end</span>
+0200         <span class="comment">% in case of 2D space, plot the dimer</span>
+0201         <span class="keyword">if</span> D == 2
+0202             figure(1)
+0203             plot([R(1,1)-dimer_sep*orient(1,1);R(1,1)+dimer_sep*orient(1,1)],[R(1,2)-dimer_sep*orient(1,2);R(1,2)+dimer_sep*orient(1,2)],<span class="string">'y-'</span>)
+0204         <span class="keyword">end</span>
+0205         [E_R,G_R] = pot_biased(R);
+0206         R_all = [R_all;R];
+0207         E_all = [E_all;E_R];
+0208         G_all = [G_all;G_R];
+0209 
+0210     <span class="keyword">end</span>
+0211     
+0212     <span class="comment">% in case of 2D space, emphasize the final dimer and plot all observation points</span>
+0213     <span class="keyword">if</span> D == 2
+0214         figure(1)
+0215         plot([R(1,1)-dimer_sep*orient(1,1);R(1,1)+dimer_sep*orient(1,1)],[R(1,2)-dimer_sep*orient(1,2);R(1,2)+dimer_sep*orient(1,2)],<span class="string">'r-'</span>,<span class="string">'lineWidth'</span>,2)
+0216         plot(R_all(:,1),R_all(:,2),<span class="string">'r+'</span>)
+0217     <span class="keyword">end</span>
+0218     
+0219     obs_total = size(E_all,1);
+0220     
+0221 <span class="keyword">end</span>
+0222</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

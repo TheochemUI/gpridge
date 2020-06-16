@@ -1,0 +1,323 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of set_PIC</title>
+  <meta name="keywords" content="set_PIC">
+  <meta name="description" content="SET_PIC     Set the inducing inputs and blocks for two dimensional input data">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">misc</a> &gt; set_PIC.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/misc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>set_PIC
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SET_PIC     Set the inducing inputs and blocks for two dimensional input data</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function  [blocks, Xu, tstblocks] = set_PIC(x, dims, blocksize, indtype, visualize, xtest) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> SET_PIC     Set the inducing inputs and blocks for two dimensional input data
+
+  [blocks, Xu] = set_PIC(x, dims, blocksize, indtype, visualize)
+     x = input matrix, where each row is length two co-ordinate vector, 
+     dims = dimensions of the area that needs to be covered with inducing inputs 
+           and block. The format is, e.g., dims = [1    60     1    35];
+     blocksize = length of the block edge (blocks are square)
+     indtype = 'corners' (inducing inputs on the corners of the blocks)
+               'corners+1xside' (inducing inputs on the corners of the blocks and 
+                                 one on each block boundary)
+               'corners+2xside' (inducing inputs on the corners of the blocks and 
+                                 two on each block boundary)
+     visualize = 1 for plottin the data, blocks and inducing inputs
+                 0 for no plot
+
+     Returns:  
+     blocks = cell array with vectors appointing the block indeces
+     Xu = matrix of inducing inputs
+
+   [blocks, Xu, tstblocks] = set_PIC(x, dims, blocksize, indtype, visualize, xtest)
+     takes also test inputs 'xtest' and returns:
+     tstblocks = cell array with vectors appointing the block indeces for xtest
+
+     NOTE! The function works for test data only if the data is inside a square
+      area limeted by min(x) and max(x).
+
+   BUGS:
+    - The function works only if the data is distributed in the upper right quadrant
+      The reason for this is that the function was written for spatial data where this 
+      is the case. 
+
+ Copyright (c) 2007-2008 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function  [blocks, Xu, tstblocks] = set_PIC(x, dims, blocksize, indtype, visualize, xtest)</a>
+0002 <span class="comment">% SET_PIC     Set the inducing inputs and blocks for two dimensional input data</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  [blocks, Xu] = set_PIC(x, dims, blocksize, indtype, visualize)</span>
+0005 <span class="comment">%     x = input matrix, where each row is length two co-ordinate vector,</span>
+0006 <span class="comment">%     dims = dimensions of the area that needs to be covered with inducing inputs</span>
+0007 <span class="comment">%           and block. The format is, e.g., dims = [1    60     1    35];</span>
+0008 <span class="comment">%     blocksize = length of the block edge (blocks are square)</span>
+0009 <span class="comment">%     indtype = 'corners' (inducing inputs on the corners of the blocks)</span>
+0010 <span class="comment">%               'corners+1xside' (inducing inputs on the corners of the blocks and</span>
+0011 <span class="comment">%                                 one on each block boundary)</span>
+0012 <span class="comment">%               'corners+2xside' (inducing inputs on the corners of the blocks and</span>
+0013 <span class="comment">%                                 two on each block boundary)</span>
+0014 <span class="comment">%     visualize = 1 for plottin the data, blocks and inducing inputs</span>
+0015 <span class="comment">%                 0 for no plot</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%     Returns:</span>
+0018 <span class="comment">%     blocks = cell array with vectors appointing the block indeces</span>
+0019 <span class="comment">%     Xu = matrix of inducing inputs</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%   [blocks, Xu, tstblocks] = set_PIC(x, dims, blocksize, indtype, visualize, xtest)</span>
+0022 <span class="comment">%     takes also test inputs 'xtest' and returns:</span>
+0023 <span class="comment">%     tstblocks = cell array with vectors appointing the block indeces for xtest</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%     NOTE! The function works for test data only if the data is inside a square</span>
+0026 <span class="comment">%      area limeted by min(x) and max(x).</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%   BUGS:</span>
+0029 <span class="comment">%    - The function works only if the data is distributed in the upper right quadrant</span>
+0030 <span class="comment">%      The reason for this is that the function was written for spatial data where this</span>
+0031 <span class="comment">%      is the case.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">% Copyright (c) 2007-2008 Jarno Vanhatalo</span>
+0034 
+0035 <span class="comment">% This software is distributed under the GNU General Public</span>
+0036 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0037 <span class="comment">% License.txt, included with the software, for details.</span>
+0038 
+0039 <span class="comment">% Find the indeces also for test data</span>
+0040 <span class="keyword">if</span> nargin &gt;= 6
+0041     also_test = 1;
+0042     indextest={};
+0043 <span class="keyword">else</span>
+0044     also_test = 0;
+0045 <span class="keyword">end</span>
+0046 
+0047 ly = dims(2)/blocksize;
+0048 lx = dims(4)/blocksize;
+0049 
+0050 b1 = linspace(0,dims(4),lx);
+0051 b2 = linspace(0,dims(2),ly);
+0052 index={}; indexsize = []; 
+0053 <span class="keyword">for</span> i1=1:length(b1)-1
+0054     <span class="keyword">for</span> i2=1:length(b2)-1
+0055         ind = 1:size(x,1);
+0056         ind = ind(: , b1(i1)&lt;=x(ind',1) &amp; x(ind',1) &lt; b1(i1+1));
+0057         ind = ind(: , b2(i2)&lt;=x(ind',2) &amp; x(ind',2) &lt; b2(i2+1));
+0058         <span class="keyword">if</span> ~isempty(ind)
+0059             index{end+1} = ind';
+0060             indexsize(end+1) = length(ind);
+0061             <span class="keyword">if</span> also_test == 1 
+0062                 indtest = 1:size(xtest,1);
+0063                 indtest = indtest(: , b1(i1)&lt;=xtest(indtest',1) &amp; xtest(indtest',1) &lt; b1(i1+1));
+0064                 indtest = indtest(: , b2(i2)&lt;=xtest(indtest',2) &amp; xtest(indtest',2) &lt; b2(i2+1));
+0065                 indextest{length(index)} = indtest';
+0066             <span class="keyword">end</span> 
+0067         <span class="keyword">end</span>
+0068     <span class="keyword">end</span>       
+0069 <span class="keyword">end</span>
+0070 minblock = min(indexsize); maxblock = max(indexsize); avgblock = mean(indexsize);
+0071 
+0072 <span class="keyword">switch</span> indtype
+0073   <span class="keyword">case</span> <span class="string">'corners'</span>
+0074     [xii,yii]=meshgrid(b1,b2);
+0075     xii=[xii(:) yii(:)];
+0076     qm=min(sqrt(bsxfun(@minus,x(:,1),xii(:,1)').^2+bsxfun(@minus,x(:,2),xii(:,2)').^2));
+0077     qii=qm&lt;=blocksize/2;
+0078     Xu = unique(xii(qii,:), <span class="string">'rows'</span>);
+0079   <span class="keyword">case</span> <span class="string">'corners+1xside'</span>
+0080     b12 = linspace((b1(2)-b1(1))/2,dims(4)+(b1(2)-b1(1))/2,lx);
+0081     b22 = linspace((b2(2)-b2(1))/2,dims(2)+(b2(2)-b2(1))/2,ly);
+0082 
+0083     [xii,yii]=meshgrid(b1,b2);
+0084     xii=[xii(:) yii(:)];
+0085     [xii2,yii2]=meshgrid(b12,b2);
+0086     xii2=[xii2(:) yii2(:)];
+0087     xii = [xii;xii2];
+0088     [xii2,yii2]=meshgrid(b1,b22);
+0089     xii2=[xii2(:) yii2(:)];
+0090     xii = [xii;xii2];
+0091     qm=min(sqrt(bsxfun(@minus,x(:,1),xii(:,1)').^2+bsxfun(@minus,x(:,2),xii(:,2)').^2));
+0092     <span class="comment">%qii=qm&lt;=blocksize/4;sum(qii);</span>
+0093     qii=qm&lt;=blocksize/4;
+0094     Xu = unique(xii(qii,:), <span class="string">'rows'</span>);
+0095   <span class="keyword">case</span> <span class="string">'corners+2xside'</span>
+0096     b12 = linspace((b1(2)-b1(1))/3,dims(4)+(b1(2)-b1(1))/3,lx);
+0097     b22 = linspace((b2(2)-b2(1))/3,dims(2)+(b2(2)-b2(1))/3,ly);
+0098     b13 = linspace(2*(b1(2)-b1(1))/3,dims(4)+2*(b1(2)-b1(1))/3,lx);
+0099     b23 = linspace(2*(b2(2)-b2(1))/3,dims(2)+2*(b2(2)-b2(1))/3,ly);
+0100         
+0101     [xii,yii]=meshgrid(b1,b2);
+0102     [xii2a,yii2a]=meshgrid(b12,b2);
+0103     [xii2b,yii2b]=meshgrid(b1,b22);
+0104     [xii3a,yii3a]=meshgrid(b13,b2);
+0105     [xii3b,yii3b]=meshgrid(b1,b23);
+0106     xii = [xii(:) yii(:) ; xii2a(:) yii2a(:) ; xii2b(:) yii2b(:) ; xii3a(:) yii3a(:) ; xii3b(:) yii3b(:)];
+0107     qm=min(sqrt(bsxfun(@minus,x(:,1),xii(:,1)').^2+bsxfun(@minus,x(:,2),xii(:,2)').^2));
+0108     <span class="comment">%qii=qm&lt;=blocksize/4;sum(qii);</span>
+0109     qii=qm&lt;=blocksize/6;
+0110     Xu = unique(xii(qii,:), <span class="string">'rows'</span>);
+0111 <span class="keyword">end</span>
+0112 
+0113 numu = length(Xu);
+0114 <span class="comment">% $$$ D = 0;</span>
+0115 <span class="comment">% $$$ for i1 = 1:size(Xu,2);</span>
+0116 <span class="comment">% $$$     D = D + bsxfun(@minus,Xu(:,i1), Xu(:,i1)').^2;</span>
+0117 <span class="comment">% $$$ end</span>
+0118 <span class="comment">% $$$ meandist = mean(mean(sqrt(D)));</span>
+0119 
+0120 <span class="comment">% Include the blocks with too few data points into larger ones</span>
+0121 go = 1; i1=1;
+0122 <span class="keyword">while</span> go == 1
+0123     <span class="comment">% If the block is too small include it in an other block</span>
+0124     <span class="keyword">if</span> length(index{i1}) &lt; (blocksize^2/4)
+0125         meandist=[];
+0126         <span class="keyword">if</span> i1&gt;1
+0127             others = 1:i1-1;
+0128         <span class="keyword">else</span>
+0129             others = [];
+0130         <span class="keyword">end</span>
+0131         <span class="keyword">if</span> i1 &lt; length(index)
+0132             others = [others i1+1:length(index)];
+0133         <span class="keyword">end</span>;
+0134         <span class="keyword">for</span> i2 = 1:length(others)
+0135             D = 0;
+0136             <span class="keyword">for</span> i3 = 1:size(x,2);
+0137                 D = D + bsxfun(@minus,x(index{i1},i3), x(index{others(i2)},i3)').^2;
+0138             <span class="keyword">end</span>
+0139             meandist(i2) = mean(mean(sqrt(D)));
+0140         <span class="keyword">end</span>
+0141         sortedmeandist = sort(meandist);
+0142         minmean = others(find(meandist == min(meandist)));
+0143         <span class="keyword">if</span> max(size(minmean)) &gt; 1 
+0144             minmean = minmean(1);
+0145         <span class="keyword">end</span>
+0146         index{i1} =  sort([index{i1};index{minmean}]);
+0147 <span class="comment">% $$$         % Set the block into the nearest (in averige) if the total block size is</span>
+0148 <span class="comment">% $$$         % less than 1.5 x max blocksize</span>
+0149 <span class="comment">% $$$         if length(index{i1})+length(index{minmean}) &lt; 1.25*maxblock</span>
+0150 <span class="comment">% $$$             index{i1} =  sort([index{i1};index{minmean}]);</span>
+0151 <span class="comment">% $$$             % Else take the second nearest and so on until found reasonable block</span>
+0152 <span class="comment">% $$$         elseif length(index{i1})+length(index{others(find(meandist == sortedmeandist(2)))}) &lt; 1.25*maxblock</span>
+0153 <span class="comment">% $$$             minmean = others(find(meandist == sortedmeandist(2)));</span>
+0154 <span class="comment">% $$$             index{i1} =  sort([index{i1};index{minmean}]);</span>
+0155 <span class="comment">% $$$             % Else take the third nearest and so on until found reasonable block</span>
+0156 <span class="comment">% $$$         elseif length(index{i1})+length(index{others(find(meandist == sortedmeandist(3)))}) &lt; 1.25*maxblock</span>
+0157 <span class="comment">% $$$             minmean = others(find(meandist == sortedmeandist(3)));</span>
+0158 <span class="comment">% $$$             index{i1} =  sort([index{i1};index{minmean}]);</span>
+0159 <span class="comment">% $$$             % Else take the fourth nearest and so on until found reasonable block</span>
+0160 <span class="comment">% $$$         else length(index{i1})+length(index{others(find(meandist == sortedmeandist(4)))}) &lt; 1.25*maxblock</span>
+0161 <span class="comment">% $$$             minmean = others(find(meandist == sortedmeandist(4)));</span>
+0162 <span class="comment">% $$$             index{i1} =  sort([index{i1};index{minmean}]);</span>
+0163 <span class="comment">% $$$         end</span>
+0164         <span class="keyword">if</span> minmean==1
+0165             index = {index{2:end}};
+0166         <span class="keyword">elseif</span> minmean==length(index)
+0167             index = {index{1:end-1}};
+0168         <span class="keyword">else</span>
+0169             index = {index{1:minmean-1} index{minmean+1:end}};
+0170         <span class="keyword">end</span>
+0171         
+0172         <span class="comment">% Set also the test indeces</span>
+0173         <span class="keyword">if</span> also_test == 1
+0174             indextest{i1} =  sort([indextest{i1};indextest{minmean}]);
+0175             <span class="keyword">if</span> minmean==1
+0176                 indextest = {indextest{2:end}};
+0177             <span class="keyword">elseif</span> minmean==length(indextest)
+0178                 indextest = {indextest{1:end-1}};
+0179             <span class="keyword">else</span>
+0180                 indextest = {indextest{1:minmean-1} indextest{minmean+1:end}};
+0181             <span class="keyword">end</span>          
+0182         <span class="keyword">end</span>        
+0183     <span class="keyword">else</span>
+0184         i1 = i1+1;
+0185     <span class="keyword">end</span>
+0186     <span class="keyword">if</span> i1 &gt; length(index)
+0187         go = 0;
+0188     <span class="keyword">end</span>
+0189 <span class="keyword">end</span>
+0190 
+0191 <span class="keyword">for</span> i1 = 1:length(index)
+0192     indexsize2(i1) = length(index{i1});
+0193 <span class="keyword">end</span>
+0194 minblock = min(indexsize2); maxblock = max(indexsize2); avgblock = mean(indexsize2);
+0195 
+0196 
+0197 <span class="keyword">if</span> visualize == 1
+0198         
+0199      col = {<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'y.'</span>,<span class="string">'k.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>;
+0200           <span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'y.'</span>,<span class="string">'k.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'b.'</span>;
+0201           <span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'y.'</span>,<span class="string">'k.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>;
+0202           <span class="string">'m.'</span>,<span class="string">'y.'</span>,<span class="string">'k.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>;
+0203           <span class="string">'y.'</span>,<span class="string">'k.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>;
+0204           <span class="string">'k.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'y.'</span>;
+0205           <span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'y.'</span>,<span class="string">'k.'</span>;};
+0206 
+0207     
+0208     figure 
+0209     set(gcf,<span class="string">'units'</span>,<span class="string">'centimeters'</span>);
+0210     hold on
+0211     <span class="keyword">for</span> i1=1:length(index)
+0212         plot(x(index{i1},1),x(index{i1},2),<span class="string">'.'</span>, <span class="string">'Color'</span>, [i1./length(index) abs(sin(i1)) 1/i1])
+0213     <span class="keyword">end</span>
+0214     plot(Xu(:,1),Xu(:,2), <span class="string">'r*'</span>, <span class="string">'MarkerSize'</span>, 8, <span class="string">'LineWidth'</span>, 2)
+0215 
+0216     tmpy = 1:dims(2);
+0217     tmpx = 1:dims(4);
+0218     <span class="keyword">for</span> i1 = 1:length(b1)
+0219         plot(repmat(b1(i1), 1, length(tmpy)), tmpy,<span class="string">'k--'</span>)
+0220     <span class="keyword">end</span>
+0221     <span class="keyword">for</span> i1 = 1:length(b2)
+0222         plot(tmpx, repmat(b2(i1), 1, length(tmpx)),<span class="string">'k--'</span>)
+0223     <span class="keyword">end</span>
+0224     axis equal
+0225     xlim([0 dims(4)])
+0226     ylim([0 dims(2)])
+0227     set(gcf, <span class="string">'pos'</span>, [11.3896   15.9581   15   25])
+0228     
+0229     S = sprintf(<span class="string">'%d blocks, with %.f data points in averige and %d/%d at most/least \n %d inducing inputs.'</span>, <span class="keyword">...</span>
+0230                 length(index), avgblock, maxblock, minblock, numu);
+0231     H = text(-5, -5, S);
+0232     set(H, <span class="string">'FontSize'</span>, 14);
+0233 <span class="keyword">end</span>
+0234 
+0235 
+0236 <span class="keyword">if</span> also_test == 1
+0237     <span class="keyword">for</span> i=1:length(indextest)
+0238         <span class="keyword">if</span> min(size(indextest{i})) == 0
+0239             indextest{i} = [];
+0240         <span class="keyword">end</span>        
+0241     <span class="keyword">end</span>
+0242     tstblocks = indextest;
+0243 <span class="keyword">end</span>
+0244 
+0245 blocks = index;</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

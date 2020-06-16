@@ -1,0 +1,456 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_kfcv_cdf</title>
+  <meta name="keywords" content="gp_kfcv_cdf">
+  <meta name="description" content="GP_KFCV_CDF  K-fold cross validation to predict CDF for GP model">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_kfcv_cdf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_kfcv_cdf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_KFCV_CDF  K-fold cross validation to predict CDF for GP model</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [cdf] = gp_kfcv_cdf(gp,x,y,varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_KFCV_CDF  K-fold cross validation to predict CDF for GP model
+
+  Description
+    [cdf] = GP_KFCV_CDF(GP, X, Y, OPTIONS)
+    Performs K-fold cross-validation for a GP model given input matrix X
+    and target vector Y.
+
+    OPTIONS is optional parameter-value pair
+      z          - optional observed quantity in triplet (x_i,y_i,z_i)
+                   Some likelihoods may use this. For example, in
+                   case of Poisson likelihood we have z_i=E_i,
+                   that is, expected value for ith case.
+      yt         - optional observed yt in test points.
+                   Default option for yt is yt=y.
+      inf_method - inference method. Possible methods are
+                    'MAP'      parameters optimized to MAP (default)
+                    'MCMC'     MCMC sampling using GP_MC
+                    'IA'       integration approximation using GP_IA
+                    'fixed'    parameters are fixed, it either use MAP
+                               or integration approximation, depending if
+                               GP is a single GP structure or a GP array
+                               (for example from GP_IA)
+      optimf     - function handle for an optimization function, which is
+                   assumed to have similar input and output arguments
+                   as usual fmin*-functions. Default is @fminscg.
+      opt        - options for the inference method. If 'MAP' is used
+                   use optimset to set options for optimization.
+                   Default options for optimization are 'GradObj'
+                   is 'on', 'LargeScale' is 'off', 'Display' is 'off'
+      k          - number of folds in CV, default k=10
+      rstream    - number of a random stream to be used for
+                   permuting the data befor division. This way
+                   same permutation can be obtained for different
+                   models. Default is 1. See doc RandStream for
+                   more information.
+      trindex    - k-fold CV training indices. A cell array with k
+                   fields each containing index vector for respective
+                   training set.
+      tstindex   - k-fold CV test indices. A cell array with k
+                   fields each containing index vector for
+                   respective test set.
+      display    - defines if messages are displayed.
+                   - 'iter' displays output at each iteration
+
+    The output argument is
+
+           cdf- Predictive Cumulative Distribiton function evaluated in y
+           (default) or yt.
+
+
+  See also
+    DEMO_MODELCOMPARISON1, DEMO_MODELCOMPARISON2
+
+ Copyright (c) 2009-2010 Jarno Vanhatalo
+ Copyright (c) 2010-2011 Aki Vehtari
+ Copyright (c) 2012 Ernesto Ulloa</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>	GP_IA Integration approximation with grid, Monte Carlo or CCD integration</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [cdf] = gp_kfcv_cdf(gp,x,y,varargin)</a>
+0002 <span class="comment">%GP_KFCV_CDF  K-fold cross validation to predict CDF for GP model</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [cdf] = GP_KFCV_CDF(GP, X, Y, OPTIONS)</span>
+0006 <span class="comment">%    Performs K-fold cross-validation for a GP model given input matrix X</span>
+0007 <span class="comment">%    and target vector Y.</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0010 <span class="comment">%      z          - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0011 <span class="comment">%                   Some likelihoods may use this. For example, in</span>
+0012 <span class="comment">%                   case of Poisson likelihood we have z_i=E_i,</span>
+0013 <span class="comment">%                   that is, expected value for ith case.</span>
+0014 <span class="comment">%      yt         - optional observed yt in test points.</span>
+0015 <span class="comment">%                   Default option for yt is yt=y.</span>
+0016 <span class="comment">%      inf_method - inference method. Possible methods are</span>
+0017 <span class="comment">%                    'MAP'      parameters optimized to MAP (default)</span>
+0018 <span class="comment">%                    'MCMC'     MCMC sampling using GP_MC</span>
+0019 <span class="comment">%                    'IA'       integration approximation using GP_IA</span>
+0020 <span class="comment">%                    'fixed'    parameters are fixed, it either use MAP</span>
+0021 <span class="comment">%                               or integration approximation, depending if</span>
+0022 <span class="comment">%                               GP is a single GP structure or a GP array</span>
+0023 <span class="comment">%                               (for example from GP_IA)</span>
+0024 <span class="comment">%      optimf     - function handle for an optimization function, which is</span>
+0025 <span class="comment">%                   assumed to have similar input and output arguments</span>
+0026 <span class="comment">%                   as usual fmin*-functions. Default is @fminscg.</span>
+0027 <span class="comment">%      opt        - options for the inference method. If 'MAP' is used</span>
+0028 <span class="comment">%                   use optimset to set options for optimization.</span>
+0029 <span class="comment">%                   Default options for optimization are 'GradObj'</span>
+0030 <span class="comment">%                   is 'on', 'LargeScale' is 'off', 'Display' is 'off'</span>
+0031 <span class="comment">%      k          - number of folds in CV, default k=10</span>
+0032 <span class="comment">%      rstream    - number of a random stream to be used for</span>
+0033 <span class="comment">%                   permuting the data befor division. This way</span>
+0034 <span class="comment">%                   same permutation can be obtained for different</span>
+0035 <span class="comment">%                   models. Default is 1. See doc RandStream for</span>
+0036 <span class="comment">%                   more information.</span>
+0037 <span class="comment">%      trindex    - k-fold CV training indices. A cell array with k</span>
+0038 <span class="comment">%                   fields each containing index vector for respective</span>
+0039 <span class="comment">%                   training set.</span>
+0040 <span class="comment">%      tstindex   - k-fold CV test indices. A cell array with k</span>
+0041 <span class="comment">%                   fields each containing index vector for</span>
+0042 <span class="comment">%                   respective test set.</span>
+0043 <span class="comment">%      display    - defines if messages are displayed.</span>
+0044 <span class="comment">%                   - 'iter' displays output at each iteration</span>
+0045 <span class="comment">%</span>
+0046 <span class="comment">%    The output argument is</span>
+0047 <span class="comment">%</span>
+0048 <span class="comment">%           cdf- Predictive Cumulative Distribiton function evaluated in y</span>
+0049 <span class="comment">%           (default) or yt.</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%</span>
+0052 <span class="comment">%  See also</span>
+0053 <span class="comment">%    DEMO_MODELCOMPARISON1, DEMO_MODELCOMPARISON2</span>
+0054 <span class="comment">%</span>
+0055 <span class="comment">% Copyright (c) 2009-2010 Jarno Vanhatalo</span>
+0056 <span class="comment">% Copyright (c) 2010-2011 Aki Vehtari</span>
+0057 <span class="comment">% Copyright (c) 2012 Ernesto Ulloa</span>
+0058 
+0059 
+0060 <span class="comment">% This software is distributed under the GNU General Public</span>
+0061 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0062 <span class="comment">% License.txt, included with the software, for details.</span>
+0063 
+0064 ip=inputParser;
+0065 ip.FunctionName = <span class="string">'GP_KFCV'</span>;
+0066 ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0067 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0068 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0069 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0070 ip.addParamValue(<span class="string">'yt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0071 ip.addParamValue(<span class="string">'inf_method'</span>, <span class="string">'MAP'</span>, @(x) <span class="keyword">...</span>
+0072   ismember(x,{<span class="string">'MAP'</span> <span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span> <span class="string">'MCMC'</span> <span class="string">'IA'</span> <span class="string">'fixed'</span>}))
+0073 ip.addParamValue(<span class="string">'optimf'</span>, @fminscg, @(x) isa(x,<span class="string">'function_handle'</span>))
+0074 ip.addParamValue(<span class="string">'opt'</span>, struct(), @isstruct)
+0075 ip.addParamValue(<span class="string">'k'</span>, 10, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0076 ip.addParamValue(<span class="string">'rstream'</span>, 1, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0077 ip.addParamValue(<span class="string">'trindex'</span>, [], @(x) isempty(x) || iscell(x))
+0078 ip.addParamValue(<span class="string">'tstindex'</span>, [], @(x) isempty(x) || iscell(x))
+0079 ip.addParamValue(<span class="string">'display'</span>, <span class="string">'on'</span>, @(x) islogical(x) || <span class="keyword">...</span>
+0080   ismember(x,{<span class="string">'iter'</span> <span class="string">'fold'</span>}))
+0081 ip.parse(gp, x, y, varargin{:});
+0082 z=ip.Results.z;
+0083 yt=ip.Results.yt;
+0084 inf_method=ip.Results.inf_method;
+0085 optimf=ip.Results.optimf;
+0086 opt=ip.Results.opt;
+0087 k=ip.Results.k;
+0088 rstream=ip.Results.rstream;
+0089 trindex=ip.Results.trindex;
+0090 tstindex=ip.Results.tstindex;
+0091 display = ip.Results.display;
+0092 <span class="keyword">if</span> isequal(display,<span class="string">'fold'</span>);display=<span class="string">'iter'</span>;<span class="keyword">end</span>
+0093 
+0094 [n,nin] = size(x);
+0095 
+0096 gp_orig = gp;
+0097 
+0098 <span class="keyword">if</span> ismember(inf_method,{<span class="string">'MAP'</span> <span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span>})
+0099   optdefault=struct(<span class="string">'Display'</span>,<span class="string">'off'</span>);
+0100   opt=optimset(optdefault,opt);
+0101 <span class="keyword">end</span>
+0102 
+0103 <span class="keyword">if</span> (isempty(trindex) &amp;&amp; ~isempty(tstindex)) || (~isempty(trindex) &amp;&amp; isempty(tstindex))
+0104   error(<span class="string">'gp_kfcv: If you give cross-validation indexes, you need to provide both trindex and tstindex.'</span>)
+0105 <span class="keyword">end</span>
+0106 
+0107 <span class="keyword">if</span> isempty(trindex) || isempty(tstindex)
+0108   [trindex, tstindex] = cvit(n, k, rstream);
+0109 <span class="keyword">end</span>
+0110 
+0111 <span class="comment">% *** note: yt must can be: a scalar or a vector of size(y)x1 or even a matrix of</span>
+0112 <span class="comment">% size(y)xN</span>
+0113 
+0114 <span class="keyword">if</span> ~isempty(yt)
+0115   <span class="keyword">if</span> size(yt,1)==size(y,1)
+0116     yt=yt;
+0117   <span class="keyword">elseif</span> size(yt,1)==1
+0118     yt=bsxfun(@times,ones(size(y)),yt);
+0119   <span class="keyword">else</span>
+0120     error(<span class="string">'size of yt does not match y nor is it a scalar'</span>);
+0121   <span class="keyword">end</span>
+0122   ytflag=1;
+0123 <span class="keyword">else</span>
+0124   ytflag=0;
+0125   yt=y;
+0126 <span class="keyword">end</span>
+0127 
+0128 cvws=[];
+0129 trw=[];
+0130 <span class="comment">% loop over the crossvalidation sets</span>
+0131 
+0132 <span class="keyword">for</span> i=1:length(trindex)
+0133   <span class="keyword">if</span> isempty(tstindex{i})
+0134     <span class="keyword">continue</span>
+0135   <span class="keyword">end</span>
+0136   
+0137   <span class="keyword">if</span> isequal(display,<span class="string">'iter'</span>)
+0138     fprintf(<span class="string">' The CV-fold number: %d/%d \n'</span>, i, k)
+0139   <span class="keyword">end</span>
+0140   
+0141   <span class="comment">% Set the training and test sets for i'th cross-validation set</span>
+0142   xtr = x(trindex{i},:);
+0143   ytr = y(trindex{i},:);
+0144   yttr= yt(trindex{i},:);
+0145   
+0146   xtst = x(tstindex{i},:);
+0147   ytst = y(tstindex{i},:);
+0148   yttst = yt(tstindex{i},:);
+0149   
+0150   <span class="keyword">if</span> ~isempty(z)
+0151     ztr = z(trindex{i},:);
+0152     zt = z;
+0153     flagz=1;
+0154     <span class="comment">%* yt = y;</span>
+0155     <span class="comment">%       opt_tst.zt = z;</span>
+0156     <span class="comment">%       opt_tst.yt = y;</span>
+0157   <span class="keyword">else</span>
+0158     flagz=0;
+0159     ztr = [];
+0160     <span class="comment">%*yt = y;</span>
+0161     zt = [];
+0162     <span class="comment">%       opt_tr = struct();</span>
+0163     <span class="comment">%       opt_tst.yt = y;</span>
+0164   <span class="keyword">end</span>
+0165   
+0166   gp = gp_orig;
+0167   
+0168   <span class="keyword">if</span> iscell(gp)
+0169     gptype=gp{1}.type;
+0170   <span class="keyword">else</span>
+0171     gptype=gp.type;
+0172   <span class="keyword">end</span>
+0173   tstind2 = [];
+0174   
+0175   <span class="keyword">switch</span> gptype
+0176     <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0177       tstind2 = trindex{i};
+0178     <span class="keyword">case</span> <span class="string">'PIC'</span>
+0179       <span class="comment">% Set the block indices for the cv set of data points. Variable</span>
+0180       <span class="comment">% naming(e.g tstind2) because parfor loop.</span>
+0181       ntr = size(xtr,1);
+0182       ntst = size(xtst,1);
+0183       trind2 = [];
+0184       <span class="keyword">for</span> i1=1:length(gp.tr_index)
+0185         tstind2{i1} = [];
+0186         trind2{i1} = [];
+0187         <span class="keyword">for</span> j1 = 1:length(gp.tr_index{i1})
+0188           indtmp = find( sum((xtr - repmat(x(gp.tr_index{i1}(j1),:),ntr,1)).^2,2) == 0 );
+0189           <span class="keyword">if</span> isempty( indtmp )
+0190             indtmp = find( sum((xtst - repmat(x(gp.tr_index{i1}(j1),:),ntst,1)).^2,2) == 0 );
+0191             tstind2{i1} = [tstind2{i1} indtmp];
+0192           <span class="keyword">else</span>
+0193             trind2{i1} = [trind2{i1} indtmp];
+0194           <span class="keyword">end</span>
+0195         <span class="keyword">end</span>
+0196       <span class="keyword">end</span>
+0197       <span class="keyword">if</span> iscell(gp)
+0198         <span class="keyword">for</span> j=1:numel(gp)
+0199           gp{j}.tr_index=trind2;
+0200         <span class="keyword">end</span>
+0201       <span class="keyword">else</span>
+0202         gp.tr_index = trind2;
+0203       <span class="keyword">end</span>
+0204   <span class="keyword">end</span>
+0205   
+0206   <span class="comment">% Conduct inference</span>
+0207   <span class="keyword">switch</span> inf_method
+0208     <span class="keyword">case</span> <span class="string">'MAP'</span>
+0209       <span class="keyword">if</span> flagz
+0210         gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr(:,size(z,2)),<span class="string">'opt'</span>,opt, <span class="string">'optimf'</span>, optimf);
+0211         w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0212         cvws(i,:)=w;
+0213       <span class="keyword">else</span>
+0214         gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr,<span class="string">'opt'</span>,opt, <span class="string">'optimf'</span>, optimf);
+0215         w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0216         cvws(i,:)=w;
+0217       <span class="keyword">end</span>
+0218     <span class="keyword">case</span> {<span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span>}
+0219       <span class="keyword">if</span> ismember(<span class="string">'optimf'</span>,ip.UsingDefaults)
+0220         
+0221         <span class="keyword">if</span> flagz
+0222           gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr(:,size(z,2)),<span class="string">'opt'</span>,opt,<span class="string">'loss'</span>,inf_method);
+0223         <span class="keyword">else</span>
+0224           gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr,<span class="string">'opt'</span>,opt,<span class="string">'loss'</span>,inf_method);
+0225         <span class="keyword">end</span>
+0226         
+0227       <span class="keyword">else</span>
+0228         <span class="keyword">if</span> flagz
+0229           gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr(:,size(z,2)),<span class="string">'opt'</span>,opt,<span class="string">'loss'</span>,inf_method, <span class="string">'optimf'</span>, optimf);
+0230         <span class="keyword">else</span>
+0231           gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr,<span class="string">'opt'</span>,opt,<span class="string">'loss'</span>,inf_method, <span class="string">'optimf'</span>, optimf);
+0232         <span class="keyword">end</span>
+0233       <span class="keyword">end</span>
+0234       w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0235       cvws(i,:)=w;
+0236     <span class="keyword">case</span> <span class="string">'MCMC'</span>
+0237       <span class="keyword">if</span> numel(gp.jitterSigma2)&gt;1
+0238         gp=thin(gp,numel(gp.jitterSigma2)-1);
+0239       <span class="keyword">end</span>
+0240       <span class="comment">% Scaled mixture noise model is a special case</span>
+0241       <span class="comment">% where we need to modify the noiseSigmas2 vector</span>
+0242       <span class="comment">% to a right length</span>
+0243       <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'lik_smt'</span>)
+0244         gp.lik.noiseSigmas2 = gp_orig.lik.noiseSigmas2(trindex{i});
+0245         gp.lik.r = gp_orig.lik.r(trindex{i});
+0246         gp.lik.U = gp_orig.lik.U(trindex{i});
+0247         gp.lik.ndata = length(trindex{i});
+0248       <span class="keyword">end</span>
+0249       <span class="comment">% Pick latent values for the training set in this fold</span>
+0250       <span class="keyword">if</span> isfield(gp,<span class="string">'latentValues'</span>)
+0251         <span class="keyword">if</span> (~isfield(gp.lik, <span class="string">'nondiagW'</span>) || ismember(gp.lik.type, {<span class="string">'Softmax'</span>, <span class="string">'Multinom'</span>, <span class="keyword">...</span>
+0252             <span class="string">'LGP'</span>, <span class="string">'LGPC'</span>}))
+0253           latentValues=reshape(gp_orig.latentValues, size(y,1), size(y,2));
+0254           gp.latentValues=reshape(latentValues(trindex{i},:), size(y,2)*length(trindex{i}), 1);
+0255           <span class="comment">% gp.latentValues=gp_orig.latentValues(trindex{i});</span>
+0256         <span class="keyword">else</span>
+0257           <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'xtime'</span>)
+0258             nl=length(gp.comp_cf);
+0259             gp.latentValues=gp_orig.latentValues(trindex{i}+(0:nl-1)*n);
+0260           <span class="keyword">else</span>
+0261             ntime=size(gp.lik.xtime,1);
+0262             gp.latentValues=gp_orig.latentValues([1:ntime, (ntime+trindex{i})]);
+0263           <span class="keyword">end</span>
+0264         <span class="keyword">end</span>
+0265       <span class="keyword">end</span>
+0266       <span class="keyword">if</span> flagz
+0267         gp = <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, xtr, ytr, <span class="string">'z'</span>, ztr(:,size(z,2)), opt);
+0268       <span class="keyword">else</span>
+0269         gp = <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, xtr, ytr, <span class="string">'z'</span>, ztr, opt);
+0270       <span class="keyword">end</span>
+0271       nburnin = floor(length(gp.etr)/3);
+0272       gp = thin(gp,nburnin);
+0273     <span class="keyword">case</span> <span class="string">'IA'</span>
+0274       <span class="keyword">if</span> flagz
+0275         [gp,P_TH] = <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gp, xtr, ytr, <span class="string">'z'</span>, ztr(:,size(z,2)), opt);
+0276       <span class="keyword">else</span>
+0277         [gp,P_TH] = <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gp, xtr, ytr, <span class="string">'z'</span>, ztr, opt);
+0278       <span class="keyword">end</span>
+0279     <span class="keyword">case</span> <span class="string">'fixed'</span>
+0280       <span class="comment">% nothing to do here</span>
+0281   <span class="keyword">end</span>
+0282   
+0283   <span class="keyword">if</span> iscell(gp)
+0284     gplik=gp{1}.lik;
+0285   <span class="keyword">else</span>
+0286     gplik=gp.lik;
+0287   <span class="keyword">end</span>
+0288   
+0289   <span class="keyword">switch</span> inf_method
+0290     <span class="keyword">case</span> {<span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span> <span class="string">'MAP'</span>}
+0291       <span class="keyword">if</span> ~isfield(gplik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gp.lik.fh,<span class="string">'predcdf'</span>)
+0292         <span class="keyword">for</span> it=1:size(yt,2)
+0293           [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x, <span class="string">'tstind'</span>, tstind2, <span class="string">'z'</span>, ztr(:,it), <span class="string">'yt'</span>, yt(:,it), <span class="string">'zt'</span>, zt(:,it));
+0294           cdftemp{it}= gp.lik.fh.predcdf(gplik, Eft, Varft,yt(:,it));
+0295         <span class="keyword">end</span>
+0296       <span class="keyword">elseif</span> isfield(gplik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gp.lik.fh,<span class="string">'predcdf'</span>)
+0297         <span class="keyword">for</span> it=1:size(yt,2)
+0298           [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x, <span class="string">'tstind'</span>, tstind2,<span class="string">'yt'</span>, yt(:,it));
+0299           cdftemp{it}= gp.lik.fh.predcdf(gplik, Eft, Varft,yt(:,it));
+0300         <span class="keyword">end</span>
+0301       <span class="keyword">else</span>
+0302         error(<span class="string">'This likelihood has not been implemented for this function'</span>)
+0303       <span class="keyword">end</span>
+0304     <span class="keyword">case</span> <span class="string">'MCMC'</span>
+0305       nsamples=size(gp.etr,1);
+0306       <span class="keyword">for</span> i2=1:nsamples
+0307         Gp=take_nth(gp,i2);
+0308         gplik=Gp.lik;
+0309         <span class="keyword">if</span> ~isfield(gplik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gp.lik.fh,<span class="string">'predcdf'</span>)
+0310           <span class="keyword">for</span> it=1:size(yt,2)
+0311             [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(Gp, xtr, ytr, x, <span class="string">'tstind'</span>, tstind2, <span class="string">'z'</span>, ztr(:,it), <span class="string">'yt'</span>, yt(:,it), <span class="string">'zt'</span>, zt(:,it));
+0312             cdftemp{it,i2}= gp.lik.fh.predcdf(gplik, Eft, Varft,yt(:,it));
+0313           <span class="keyword">end</span>
+0314         <span class="keyword">elseif</span> isfield(gplik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gp.lik.fh,<span class="string">'predcdf'</span>)
+0315           <span class="keyword">for</span> it=1:size(yt,2)
+0316             [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x, <span class="string">'tstind'</span>, tstind2,<span class="string">'yt'</span>, yt(:,it));
+0317             cdftemp{it,i2}= gp.lik.fh.predcdf(gplik, Eft, Varft,yt(:,it));
+0318           <span class="keyword">end</span>
+0319         <span class="keyword">else</span>
+0320           error(<span class="string">'This likelihood has not been implemented for this function'</span>)
+0321         <span class="keyword">end</span>
+0322       <span class="keyword">end</span>
+0323       cdftemp = mat2cell(mean(cell2mat(cdftemp),2),repmat(1043,1,10),1);
+0324     <span class="keyword">case</span> <span class="string">'IA'</span>
+0325       nsamples=length(gp);
+0326       <span class="keyword">for</span> i2=1:nsamples
+0327         Gp=gp{i2};
+0328         gplik=Gp.lik;
+0329         <span class="keyword">if</span> ~isfield(gplik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gplik.fh,<span class="string">'predcdf'</span>)
+0330           <span class="keyword">for</span> it=1:size(yt,2)
+0331             [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(Gp, xtr, ytr, x, <span class="string">'tstind'</span>, tstind2, <span class="string">'z'</span>, ztr(:,it), <span class="string">'yt'</span>, yt(:,it), <span class="string">'zt'</span>, zt(:,it));
+0332             cdftemp{it,i2}= gplik.fh.predcdf(gplik, Eft, Varft,yt(:,it));
+0333           <span class="keyword">end</span>
+0334         <span class="keyword">elseif</span> isfield(gplik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gplik.fh,<span class="string">'predcdf'</span>)
+0335           <span class="keyword">for</span> it=1:size(yt,2)
+0336             [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x, <span class="string">'tstind'</span>, tstind2,<span class="string">'yt'</span>, yt(:,it));
+0337             cdftemp{it,i2}= gplik.fh.predcdf(gplik, Eft, Varft,yt(:,it));
+0338           <span class="keyword">end</span>
+0339         <span class="keyword">else</span>
+0340           error(<span class="string">'This likelihood has not been implemented for this function'</span>)
+0341         <span class="keyword">end</span>
+0342       <span class="keyword">end</span>
+0343       cdftemp = mat2cell(sum(bsxfun(@times,cell2mat(cdftemp),P_TH'),2),repmat(1043,1,10),1);
+0344   <span class="keyword">end</span>
+0345   
+0346   <span class="keyword">for</span> it=1:size(yt,2)
+0347     cdf_cv(tstindex{i},it)=cdftemp{it}(tstindex{i},:);
+0348   <span class="keyword">end</span>
+0349   
+0350 <span class="keyword">end</span>
+0351 
+0352 cdf=cdf_cv;
+0353 <span class="keyword">end</span>
+0354</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

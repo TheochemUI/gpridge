@@ -1,0 +1,1010 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpcf_matern52</title>
+  <meta name="keywords" content="gpcf_matern52">
+  <meta name="description" content="GPCF_MATERN52	Create a  Matern nu=5/2 covariance function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpcf_matern52.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpcf_matern52
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPCF_MATERN52	Create a  Matern nu=5/2 covariance function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gpcf = gpcf_matern52(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPCF_MATERN52    Create a  Matern nu=5/2 covariance function
+
+  Description
+    GPCF = GPCF_MATERN52('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates Matern nu=5/2 covariance function structure in which
+    the named parameters have the specified values. Any
+    unspecified parameters are set to default values.
+
+    GPCF = GPCF_MATERN52(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a covariance function structure with the named
+    parameters altered with the specified values.
+  
+    Parameters for Matern nu=5/2 covariance function [default]
+      magnSigma2        - magnitude (squared) [0.1]
+      lengthScale       - length scale for each input. [1]
+                          This can be either scalar corresponding
+                          to an isotropic function or vector
+                          defining own length-scale for each input
+                          direction.
+      magnSigma2_prior  - prior for magnSigma2  [prior_logunif]
+      lengthScale_prior - prior for lengthScale [prior_t]
+      metric            - metric structure used by the covariance function []
+      selectedVariables - vector defining which inputs are used [all]
+                          selectedVariables is shorthand for using
+                          metric_euclidean with corresponding components
+
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*, PRIOR_*, METRIC_*
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari
+ Copyright (c) 2014 Arno Solin and Jukka Koskenranta</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="cf_matern52_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_matern52_to_ss(magnSigma2, lengthScale)">cf_matern52_to_ss</a>	CF_MATERN52_TO_SS - Matern covariance functions, nu=5/2, to state space</li><li><a href="metric_euclidean.html" class="code" title="function metric = metric_euclidean(varargin)">metric_euclidean</a>	METRIC_EUCLIDEAN An euclidean metric function</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_kalman1.html" class="code" title="">demo_kalman1</a>	Kalman Demo 1 (Sinc Regression)</li><li><a href="demo_kalman2.html" class="code" title="">demo_kalman2</a>	Kalman Demo 2 (Mauna Loa Periodic CO2 Readings)</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = gpcf_matern52_pak(gpcf, w)</a></li><li><a href="#_sub2" class="code">function [gpcf, w] = gpcf_matern52_unpak(gpcf, w)</a></li><li><a href="#_sub3" class="code">function lp = gpcf_matern52_lp(gpcf)</a></li><li><a href="#_sub4" class="code">function lpg = gpcf_matern52_lpg(gpcf)</a></li><li><a href="#_sub5" class="code">function DKff = gpcf_matern52_cfg(gpcf, x, x2, mask, i1)</a></li><li><a href="#_sub6" class="code">function DKff = gpcf_matern52_ginput(gpcf, x, x2, i1)</a></li><li><a href="#_sub7" class="code">function C = gpcf_matern52_cov(gpcf, x1, x2)</a></li><li><a href="#_sub8" class="code">function C = gpcf_matern52_trcov(gpcf, x)</a></li><li><a href="#_sub9" class="code">function C = gpcf_matern52_trvar(gpcf, x)</a></li><li><a href="#_sub10" class="code">function reccf = gpcf_matern52_recappend(reccf, ri, gpcf)</a></li><li><a href="#_sub11" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_matern52_cf2ss(gpcf,x)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gpcf = gpcf_matern52(varargin)</a>
+0002 <span class="comment">%GPCF_MATERN52    Create a  Matern nu=5/2 covariance function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GPCF = GPCF_MATERN52('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates Matern nu=5/2 covariance function structure in which</span>
+0007 <span class="comment">%    the named parameters have the specified values. Any</span>
+0008 <span class="comment">%    unspecified parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    GPCF = GPCF_MATERN52(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a covariance function structure with the named</span>
+0012 <span class="comment">%    parameters altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for Matern nu=5/2 covariance function [default]</span>
+0015 <span class="comment">%      magnSigma2        - magnitude (squared) [0.1]</span>
+0016 <span class="comment">%      lengthScale       - length scale for each input. [1]</span>
+0017 <span class="comment">%                          This can be either scalar corresponding</span>
+0018 <span class="comment">%                          to an isotropic function or vector</span>
+0019 <span class="comment">%                          defining own length-scale for each input</span>
+0020 <span class="comment">%                          direction.</span>
+0021 <span class="comment">%      magnSigma2_prior  - prior for magnSigma2  [prior_logunif]</span>
+0022 <span class="comment">%      lengthScale_prior - prior for lengthScale [prior_t]</span>
+0023 <span class="comment">%      metric            - metric structure used by the covariance function []</span>
+0024 <span class="comment">%      selectedVariables - vector defining which inputs are used [all]</span>
+0025 <span class="comment">%                          selectedVariables is shorthand for using</span>
+0026 <span class="comment">%                          metric_euclidean with corresponding components</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0029 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0030 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%  See also</span>
+0033 <span class="comment">%    GP_SET, GPCF_*, PRIOR_*, METRIC_*</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0036 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0037 <span class="comment">% Copyright (c) 2014 Arno Solin and Jukka Koskenranta</span>
+0038 
+0039 <span class="comment">% This software is distributed under the GNU General Public</span>
+0040 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0041 <span class="comment">% License.txt, included with the software, for details.</span>
+0042 
+0043   <span class="keyword">if</span> nargin&gt;0 &amp;&amp; ischar(varargin{1}) &amp;&amp; ismember(varargin{1},{<span class="string">'init'</span> <span class="string">'set'</span>})
+0044     <span class="comment">% remove init and set</span>
+0045     varargin(1)=[];
+0046   <span class="keyword">end</span>
+0047   
+0048   ip=inputParser;
+0049   ip.FunctionName = <span class="string">'GPCF_MATERN52'</span>;
+0050   ip.addOptional(<span class="string">'gpcf'</span>, [], @isstruct);
+0051   ip.addParamValue(<span class="string">'magnSigma2'</span>,0.1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0052   ip.addParamValue(<span class="string">'lengthScale'</span>,1, @(x) isvector(x) &amp;&amp; all(x&gt;0));
+0053   ip.addParamValue(<span class="string">'metric'</span>,[], @isstruct);
+0054   ip.addParamValue(<span class="string">'magnSigma2_prior'</span>, prior_logunif(), <span class="keyword">...</span>
+0055                    @(x) isstruct(x) || isempty(x));
+0056   ip.addParamValue(<span class="string">'lengthScale_prior'</span>,prior_t(), <span class="keyword">...</span>
+0057                    @(x) isstruct(x) || isempty(x));
+0058   ip.addParamValue(<span class="string">'selectedVariables'</span>,[], @(x) isempty(x) || <span class="keyword">...</span>
+0059                    (isvector(x) &amp;&amp; all(x&gt;0)));
+0060   ip.parse(varargin{:});
+0061   gpcf=ip.Results.gpcf;
+0062   
+0063   <span class="keyword">if</span> isempty(gpcf)
+0064     init=true;
+0065     gpcf.type = <span class="string">'gpcf_matern52'</span>;
+0066   <span class="keyword">else</span>
+0067     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'type'</span>) &amp;&amp; ~isequal(gpcf.type,<span class="string">'gpcf_matern52'</span>)
+0068       error(<span class="string">'First argument does not seem to be a valid covariance function structure'</span>)
+0069     <span class="keyword">end</span>
+0070     init=false;
+0071   <span class="keyword">end</span>
+0072   <span class="keyword">if</span> init
+0073     <span class="comment">% Set the function handles to the subfunctions</span>
+0074     gpcf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = gpcf_matern52_pak(gpcf, w)">gpcf_matern52_pak</a>;
+0075     gpcf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_matern52_unpak(gpcf, w)">gpcf_matern52_unpak</a>;
+0076     gpcf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_matern52_lp(gpcf)">gpcf_matern52_lp</a>;
+0077     gpcf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_matern52_lpg(gpcf)">gpcf_matern52_lpg</a>;
+0078     gpcf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_matern52_cfg(gpcf, x, x2, mask, i1)">gpcf_matern52_cfg</a>;
+0079     gpcf.fh.ginput = @<a href="#_sub6" class="code" title="subfunction DKff = gpcf_matern52_ginput(gpcf, x, x2, i1)">gpcf_matern52_ginput</a>;
+0080     gpcf.fh.cov = @<a href="#_sub7" class="code" title="subfunction C = gpcf_matern52_cov(gpcf, x1, x2)">gpcf_matern52_cov</a>;
+0081     gpcf.fh.trcov  = @<a href="#_sub8" class="code" title="subfunction C = gpcf_matern52_trcov(gpcf, x)">gpcf_matern52_trcov</a>;
+0082     gpcf.fh.trvar  = @<a href="#_sub9" class="code" title="subfunction C = gpcf_matern52_trvar(gpcf, x)">gpcf_matern52_trvar</a>;
+0083     gpcf.fh.recappend = @<a href="#_sub10" class="code" title="subfunction reccf = gpcf_matern52_recappend(reccf, ri, gpcf)">gpcf_matern52_recappend</a>;
+0084     gpcf.fh.cf2ss = @<a href="#_sub11" class="code" title="subfunction [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_matern52_cf2ss(gpcf,x)">gpcf_matern52_cf2ss</a>;
+0085   <span class="keyword">end</span>
+0086   
+0087   <span class="comment">% Initialize parameters</span>
+0088   <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScale'</span>,ip.UsingDefaults)
+0089     gpcf.lengthScale = ip.Results.lengthScale;
+0090   <span class="keyword">end</span>
+0091   <span class="keyword">if</span> init || ~ismember(<span class="string">'magnSigma2'</span>,ip.UsingDefaults)
+0092     gpcf.magnSigma2 = ip.Results.magnSigma2;
+0093   <span class="keyword">end</span>
+0094 
+0095   <span class="comment">% Initialize prior structure</span>
+0096   <span class="keyword">if</span> init
+0097     gpcf.p=[];
+0098   <span class="keyword">end</span>
+0099   <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScale_prior'</span>,ip.UsingDefaults)
+0100     gpcf.p.lengthScale=ip.Results.lengthScale_prior;
+0101   <span class="keyword">end</span>
+0102   <span class="keyword">if</span> init || ~ismember(<span class="string">'magnSigma2_prior'</span>,ip.UsingDefaults)
+0103     gpcf.p.magnSigma2=ip.Results.magnSigma2_prior;
+0104   <span class="keyword">end</span>
+0105 
+0106   <span class="comment">%Initialize metric</span>
+0107   <span class="keyword">if</span> ~ismember(<span class="string">'metric'</span>,ip.UsingDefaults)
+0108     <span class="keyword">if</span> ~isempty(ip.Results.metric)
+0109       gpcf.metric = ip.Results.metric;
+0110       gpcf = rmfield(gpcf, <span class="string">'lengthScale'</span>);
+0111       gpcf.p = rmfield(gpcf.p, <span class="string">'lengthScale'</span>);
+0112     <span class="keyword">elseif</span> isfield(gpcf,<span class="string">'metric'</span>)
+0113       <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'lengthScale'</span>)
+0114         gpcf.lengthScale = gpcf.metric.lengthScale;
+0115       <span class="keyword">end</span>
+0116       <span class="keyword">if</span> ~isfield(gpcf.p,<span class="string">'lengthScale'</span>)
+0117         gpcf.p.lengthScale = gpcf.metric.p.lengthScale;
+0118       <span class="keyword">end</span>
+0119       gpcf = rmfield(gpcf, <span class="string">'metric'</span>);
+0120     <span class="keyword">end</span>
+0121   <span class="keyword">end</span>
+0122   
+0123   <span class="comment">% selectedVariables options implemented using metric_euclidean</span>
+0124   <span class="keyword">if</span> ~ismember(<span class="string">'selectedVariables'</span>,ip.UsingDefaults)
+0125     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'metric'</span>)
+0126       <span class="keyword">if</span> ~isempty(ip.Results.selectedVariables)
+0127         gpcf.selectedVariables = ip.Results.selectedVariables;
+0128 <span class="comment">%         gpcf.metric=metric_euclidean('components',...</span>
+0129 <span class="comment">%                                      num2cell(ip.Results.selectedVariables),...</span>
+0130 <span class="comment">%                                      'lengthScale',gpcf.lengthScale,...</span>
+0131 <span class="comment">%                                      'lengthScale_prior',gpcf.p.lengthScale);</span>
+0132 <span class="comment">%         gpcf = rmfield(gpcf, 'lengthScale');</span>
+0133 <span class="comment">%         gpcf.p = rmfield(gpcf.p, 'lengthScale');</span>
+0134       <span class="keyword">end</span>
+0135     <span class="keyword">elseif</span> isfield(gpcf,<span class="string">'metric'</span>) 
+0136       <span class="keyword">if</span> ~isempty(ip.Results.selectedVariables)
+0137         gpcf.metric=<a href="metric_euclidean.html" class="code" title="function metric = metric_euclidean(varargin)">metric_euclidean</a>(gpcf.metric,<span class="keyword">...</span>
+0138                                      <span class="string">'components'</span>,<span class="keyword">...</span>
+0139                                      num2cell(ip.Results.selectedVariables));
+0140         <span class="keyword">if</span> ~ismember(<span class="string">'lengthScale'</span>,ip.UsingDefaults)
+0141           gpcf.metric.lengthScale=ip.Results.lengthScale;
+0142           gpcf = rmfield(gpcf, <span class="string">'lengthScale'</span>);
+0143         <span class="keyword">end</span>
+0144         <span class="keyword">if</span> ~ismember(<span class="string">'lengthScale_prior'</span>,ip.UsingDefaults)
+0145           gpcf.metric.p.lengthScale=ip.Results.lengthScale_prior;
+0146           gpcf.p = rmfield(gpcf.p, <span class="string">'lengthScale'</span>);
+0147         <span class="keyword">end</span>
+0148       <span class="keyword">else</span>
+0149         <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'lengthScale'</span>)
+0150           gpcf.lengthScale = gpcf.metric.lengthScale;
+0151         <span class="keyword">end</span>
+0152         <span class="keyword">if</span> ~isfield(gpcf.p,<span class="string">'lengthScale'</span>)
+0153           gpcf.p.lengthScale = gpcf.metric.p.lengthScale;
+0154         <span class="keyword">end</span>
+0155         gpcf = rmfield(gpcf, <span class="string">'metric'</span>);
+0156       <span class="keyword">end</span>
+0157     <span class="keyword">end</span>
+0158   <span class="keyword">end</span>
+0159 
+0160 <span class="keyword">end</span>
+0161 
+0162 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = gpcf_matern52_pak(gpcf, w)</a>
+0163 <span class="comment">%GPCF_MATERN52_PAK  Combine GP covariance function hyper-parameters</span>
+0164 <span class="comment">%                   into one vector.</span>
+0165 <span class="comment">%</span>
+0166 <span class="comment">%  Description</span>
+0167 <span class="comment">%    W = GPCF_MATERN52_PAK(GPCF) takes a covariance function</span>
+0168 <span class="comment">%    structure GPCF and combines the covariance function</span>
+0169 <span class="comment">%    parameters and their hyperparameters into a single row</span>
+0170 <span class="comment">%    vector W. This is a mandatory subfunction used for example</span>
+0171 <span class="comment">%    in energy and gradient computations.</span>
+0172 <span class="comment">%</span>
+0173 <span class="comment">%       w = [ log(gpcf.magnSigma2)</span>
+0174 <span class="comment">%             (hyperparameters of gpcf.magnSigma2)</span>
+0175 <span class="comment">%             log(gpcf.lengthScale(:))</span>
+0176 <span class="comment">%             (hyperparameters of gpcf.lengthScale)]'</span>
+0177 <span class="comment">%</span>
+0178 <span class="comment">%  See also</span>
+0179 <span class="comment">%    GPCF_MATERN52_UNPAK</span>
+0180 
+0181   w = []; s = {}; h=[];
+0182   
+0183   <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0184     w = [w log(gpcf.magnSigma2)];
+0185     s = [s; <span class="string">'log(matern52.magnSigma2)'</span>];
+0186     h = [h 1];
+0187     <span class="comment">% Hyperparameters of magnSigma2</span>
+0188     [wh sh hh] = gpcf.p.magnSigma2.fh.pak(gpcf.p.magnSigma2);
+0189     sh=strcat(repmat(<span class="string">'prior-'</span>, size(sh,1),1),sh);
+0190     w = [w wh];
+0191     s = [s; sh];
+0192     h = [h 1+hh];
+0193   <span class="keyword">end</span>        
+0194   
+0195   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0196     [wm sm hm] = gpcf.metric.fh.pak(gpcf.metric);
+0197     w = [w wm];
+0198     s = [s; sm];
+0199     h = [h hm];
+0200   <span class="keyword">else</span>
+0201     <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0202       w = [w log(gpcf.lengthScale)];
+0203       <span class="keyword">if</span> numel(gpcf.lengthScale)&gt;1
+0204         s = [s; sprintf(<span class="string">'log(matern52.lengthScale x %d)'</span>,numel(gpcf.lengthScale))];
+0205       <span class="keyword">else</span>
+0206         s = [s; <span class="string">'log(matern52.lengthScale)'</span>];
+0207       <span class="keyword">end</span>
+0208       h = [h ones(1,numel(gpcf.lengthScale))];
+0209       <span class="comment">% Hyperparameters of lengthScale</span>
+0210       [wh, sh, hh] = gpcf.p.lengthScale.fh.pak(gpcf.p.lengthScale);
+0211       sh=strcat(repmat(<span class="string">'prior-'</span>, size(sh,1),1),sh);
+0212       w = [w wh];
+0213       s = [s; sh];
+0214       h = [h 1+hh];
+0215     <span class="keyword">end</span>
+0216   <span class="keyword">end</span>
+0217   
+0218 <span class="keyword">end</span>
+0219 
+0220 <a name="_sub2" href="#_subfunctions" class="code">function [gpcf, w] = gpcf_matern52_unpak(gpcf, w)</a>
+0221 <span class="comment">%GPCF_MATERN52_UNPAK  Sets the covariance function parameters</span>
+0222 <span class="comment">%                     into the structure</span>
+0223 <span class="comment">%</span>
+0224 <span class="comment">%  Description</span>
+0225 <span class="comment">%    [GPCF, W] = GPCF_MATERN52_UNPAK(GPCF, W) takes a covariance</span>
+0226 <span class="comment">%    function structure GPCF and a hyper-parameter vector W,</span>
+0227 <span class="comment">%    and returns a covariance function structure identical to</span>
+0228 <span class="comment">%    the input, except that the covariance hyper-parameters have</span>
+0229 <span class="comment">%    been set to the values in W. Deletes the values set to GPCF</span>
+0230 <span class="comment">%    from W and returns the modified W. This is a mandatory</span>
+0231 <span class="comment">%    subfunction used for example in energy and gradient computations.</span>
+0232 <span class="comment">%</span>
+0233 <span class="comment">%    Assignment is inverse of</span>
+0234 <span class="comment">%       w = [ log(gpcf.magnSigma2)</span>
+0235 <span class="comment">%             (hyperparameters of gpcf.magnSigma2)</span>
+0236 <span class="comment">%             log(gpcf.lengthScale(:))</span>
+0237 <span class="comment">%             (hyperparameters of gpcf.lengthScale)]'</span>
+0238 <span class="comment">%</span>
+0239 <span class="comment">%  See also</span>
+0240 <span class="comment">%    GPCF_MATERN52_PAK</span>
+0241   
+0242   gpp=gpcf.p;
+0243   <span class="keyword">if</span> ~isempty(gpp.magnSigma2)
+0244     gpcf.magnSigma2 = exp(w(1));
+0245     w = w(2:end);
+0246     <span class="comment">% Hyperparameters of magnSigma2</span>
+0247     [p, w] = gpcf.p.magnSigma2.fh.unpak(gpcf.p.magnSigma2, w);
+0248     gpcf.p.magnSigma2 = p;
+0249   <span class="keyword">end</span>
+0250   
+0251   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0252     [metric, w] = gpcf.metric.fh.unpak(gpcf.metric, w);
+0253     gpcf.metric = metric;
+0254   <span class="keyword">else</span>            
+0255     <span class="keyword">if</span> ~isempty(gpp.lengthScale)
+0256       i1=1;
+0257       i2=length(gpcf.lengthScale);
+0258       gpcf.lengthScale = exp(w(i1:i2));
+0259       w = w(i2+1:end);
+0260       <span class="comment">% Hyperparameters of lengthScale</span>
+0261       [p, w] = gpcf.p.lengthScale.fh.unpak(gpcf.p.lengthScale, w);
+0262       gpcf.p.lengthScale = p;
+0263     <span class="keyword">end</span>
+0264   <span class="keyword">end</span>
+0265   
+0266 <span class="keyword">end</span>
+0267 
+0268 <a name="_sub3" href="#_subfunctions" class="code">function lp = gpcf_matern52_lp(gpcf)</a>
+0269 <span class="comment">%GPCF_MATERN52_LP  Evaluate the log prior of covariance function parameters</span>
+0270 <span class="comment">%</span>
+0271 <span class="comment">%  Description</span>
+0272 <span class="comment">%    LP = GPCF_MATERN52_LP(GPCF, X, T) takes a covariance function</span>
+0273 <span class="comment">%    structure GPCF together with a matrix X of input</span>
+0274 <span class="comment">%    vectors and a vector T of target vectors and evaluates log</span>
+0275 <span class="comment">%    p(th) x J, where th is a vector of MATERN52 parameters and J</span>
+0276 <span class="comment">%    is the Jacobian of transformation exp(w) = th. (Note that</span>
+0277 <span class="comment">%    the parameters are log transformed, when packed.) This is a</span>
+0278 <span class="comment">%    mandatory subfunction used for example in energy computations.</span>
+0279 <span class="comment">%</span>
+0280 <span class="comment">%  See also</span>
+0281 <span class="comment">%    GPCF_MATERN52_PAK, GPCF_MATERN52_UNPAK, GPCF_MATERN52_LPG, GP_E</span>
+0282 <span class="comment">%</span>
+0283 
+0284 <span class="comment">% Evaluate the prior contribution to the error. The parameters that</span>
+0285 <span class="comment">% are sampled are transformed, e.g., W = log(w) where w is all</span>
+0286 <span class="comment">% the &quot;real&quot; samples. On the other hand errors are evaluated in</span>
+0287 <span class="comment">% the W-space so we need take into account also the Jacobian of</span>
+0288 <span class="comment">% transformation, e.g., W -&gt; w = exp(W). See Gelman et al. (2013),</span>
+0289 <span class="comment">% Bayesian Data Analysis, third edition, p. 21.</span>
+0290   lp = 0;
+0291   gpp=gpcf.p;
+0292   
+0293   <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0294     lp = lp +gpp.magnSigma2.fh.lp(gpcf.magnSigma2, <span class="keyword">...</span>
+0295                    gpp.magnSigma2) +log(gpcf.magnSigma2);
+0296   <span class="keyword">end</span>
+0297   
+0298   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)            
+0299     lp = lp +gpcf.metric.fh.lp(gpcf.metric);
+0300   <span class="keyword">elseif</span> ~isempty(gpp.lengthScale)
+0301     lp = lp +gpp.lengthScale.fh.lp(gpcf.lengthScale, <span class="keyword">...</span>
+0302                    gpp.lengthScale) +sum(log(gpcf.lengthScale));
+0303   <span class="keyword">end</span>
+0304 <span class="keyword">end</span>
+0305 
+0306 <a name="_sub4" href="#_subfunctions" class="code">function lpg = gpcf_matern52_lpg(gpcf)</a>
+0307 <span class="comment">%GPCF_MATERN52_LPG  Evaluate gradient of the log prior with respect</span>
+0308 <span class="comment">%                   to the parameters.</span>
+0309 <span class="comment">%</span>
+0310 <span class="comment">%  Description</span>
+0311 <span class="comment">%    LPG = GPCF_MATERN52_LPG(GPCF) takes a covariance function</span>
+0312 <span class="comment">%    structure GPCF and returns LPG = d log (p(th))/dth, where th</span>
+0313 <span class="comment">%    is the vector of parameters. This is a mandatory subfunction</span>
+0314 <span class="comment">%    used for example in gradient computations.</span>
+0315 <span class="comment">%</span>
+0316 <span class="comment">%  See also</span>
+0317 <span class="comment">%    GPCF_MATERN52_PAK, GPCF_MATERN52_UNPAK, GPCF_MATERN52_LP, GP_G</span>
+0318 
+0319   lpg = [];
+0320   gpp=gpcf.p;
+0321   
+0322   <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)            
+0323     lpgs = gpp.magnSigma2.fh.lpg(gpcf.magnSigma2, gpp.magnSigma2);
+0324     lpg = [lpg lpgs(1).*gpcf.magnSigma2+1 lpgs(2:end)];
+0325   <span class="keyword">end</span>
+0326   
+0327   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0328     lpg_dist = gpcf.metric.fh.lpg(gpcf.metric);
+0329     lpg=[lpg lpg_dist];
+0330   <span class="keyword">else</span>
+0331     <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0332       lll = length(gpcf.lengthScale);
+0333       lpgs = gpp.lengthScale.fh.lpg(gpcf.lengthScale, gpp.lengthScale);
+0334       lpg = [lpg lpgs(1:lll).*gpcf.lengthScale+1 lpgs(lll+1:end)];
+0335     <span class="keyword">end</span>
+0336   <span class="keyword">end</span>
+0337 <span class="keyword">end</span>
+0338 
+0339 <a name="_sub5" href="#_subfunctions" class="code">function DKff = gpcf_matern52_cfg(gpcf, x, x2, mask, i1)</a>
+0340 <span class="comment">%GPCF_MATERN52_CFG  Evaluate gradient of covariance function</span>
+0341 <span class="comment">%                      with respect to the parameters</span>
+0342 <span class="comment">%</span>
+0343 <span class="comment">%  Description</span>
+0344 <span class="comment">%    DKff = GPCF_MATERN52_CFG(GPCF, X) takes a</span>
+0345 <span class="comment">%    covariance function structure GPCF, a matrix X of input</span>
+0346 <span class="comment">%    vectors and returns DKff, the gradients of covariance matrix</span>
+0347 <span class="comment">%    Kff = k(X,X) with respect to th (cell array with matrix</span>
+0348 <span class="comment">%    elements). This is a mandatory subfunction used for example</span>
+0349 <span class="comment">%    in gradient computations.</span>
+0350 <span class="comment">%</span>
+0351 <span class="comment">%    DKff = GPCF_MATERN52_CFG(GPCF, X, X2) takes a</span>
+0352 <span class="comment">%    covariance function structure GPCF, a matrix X of input</span>
+0353 <span class="comment">%    vectors and returns DKff, the gradients of covariance matrix</span>
+0354 <span class="comment">%    Kff = k(X,X2) with respect to th (cell array with matrix</span>
+0355 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0356 <span class="comment">%    approximations (e.g. FIC).</span>
+0357 <span class="comment">%</span>
+0358 <span class="comment">%    DKff = GPCF_MATERN52_CFG(GPCF, X, [], MASK)</span>
+0359 <span class="comment">%    takes a covariance function structure GPCF, a matrix X</span>
+0360 <span class="comment">%    of input vectors and returns DKff, the diagonal of gradients</span>
+0361 <span class="comment">%    of covariance matrix Kff = k(X,X2) with respect to th (cell</span>
+0362 <span class="comment">%    array with matrix elements). This subfunction is needed when</span>
+0363 <span class="comment">%    using sparse approximations (e.g. FIC).</span>
+0364 <span class="comment">%</span>
+0365 <span class="comment">%    DKff = GPCF_MATERN52_CFG(GPCF, X, X2, [], i) takes a</span>
+0366 <span class="comment">%    covariance function structure GPCF, a matrix X of input</span>
+0367 <span class="comment">%    vectors and returns DKff, the gradients of covariance matrix</span>
+0368 <span class="comment">%    Kff = k(X,X2), or k(X,X) if X2 is empty, with respect to ith</span>
+0369 <span class="comment">%    hyperparameter. This subfunction is needed when using memory</span>
+0370 <span class="comment">%    save option in gp_set.</span>
+0371 <span class="comment">%</span>
+0372 <span class="comment">%  See also</span>
+0373 <span class="comment">%    GPCF_MATERN52_PAK, GPCF_MATERN52_UNPAK, GPCF_MATERN52_LP, GP_G</span>
+0374 
+0375   gpp=gpcf.p;
+0376 
+0377   i2=1;
+0378   DKff = {};
+0379   gprior = [];
+0380   
+0381   <span class="keyword">if</span> nargin==5
+0382     <span class="comment">% Use memory save option</span>
+0383     savememory=1;
+0384     <span class="keyword">if</span> i1==0
+0385       <span class="comment">% Return number of hyperparameters</span>
+0386       i=0;
+0387       <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0388         i=1;
+0389       <span class="keyword">end</span>
+0390       <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0391         i=i+length(gpcf.lengthScale);
+0392       <span class="keyword">end</span>
+0393       DKff=i;
+0394       <span class="keyword">return</span>
+0395     <span class="keyword">end</span>
+0396   <span class="keyword">else</span>
+0397     savememory=0;
+0398   <span class="keyword">end</span>
+0399 
+0400   <span class="comment">% Evaluate: DKff{1} = d Kff / d magnSigma2</span>
+0401   <span class="comment">%           DKff{2} = d Kff / d lengthScale</span>
+0402   <span class="comment">% NOTE! Here we have already taken into account that the parameters</span>
+0403   <span class="comment">% are transformed through log() and thus dK/dlog(p) = p * dK/dp</span>
+0404   <span class="comment">% evaluate the gradient for training covariance</span>
+0405   <span class="keyword">if</span> nargin == 2 || (isempty(x2) &amp;&amp; isempty(mask))
+0406     Cdm = <a href="#_sub8" class="code" title="subfunction C = gpcf_matern52_trcov(gpcf, x)">gpcf_matern52_trcov</a>(gpcf, x);
+0407 
+0408     ii1=0;
+0409     <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0410       ii1 = ii1 +1;
+0411       DKff{ii1} = Cdm;
+0412     <span class="keyword">end</span>
+0413 
+0414     <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0415       dist = gpcf.metric.fh.dist(gpcf.metric, x);
+0416       distg = gpcf.metric.fh.distg(gpcf.metric, x);
+0417       gprior_dist = gpcf.metric.fh.lpg(gpcf.metric);
+0418       ma2 = gpcf.magnSigma2;
+0419       <span class="keyword">for</span> i=1:length(distg)
+0420         ii1 = ii1+1;
+0421         DKff{ii1} = ma2.*(sqrt(5) + 10.*dist./3).*distg{i}.*exp(-sqrt(5).*dist);
+0422         DKff{ii1} = DKff{ii1} - ma2.*(1+sqrt(5).*dist+5.*dist.^2./3).*exp(-sqrt(5).*dist).*sqrt(5).*distg{i};
+0423       <span class="keyword">end</span>
+0424     <span class="keyword">else</span>
+0425       <span class="keyword">if</span> isfield(gpcf, <span class="string">'selectedVariables'</span>)
+0426         x = x(:,gpcf.selectedVariables);
+0427       <span class="keyword">end</span>
+0428       [n, m] =size(x);
+0429       <span class="keyword">if</span> ~savememory
+0430         i1=1:m;
+0431       <span class="keyword">else</span>
+0432         <span class="keyword">if</span> i1==1
+0433           DKff=DKff{1};
+0434           <span class="keyword">return</span>
+0435         <span class="keyword">end</span>
+0436         ii1=ii1-1;
+0437         i1=i1-1;
+0438       <span class="keyword">end</span>
+0439       <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0440         ma2 = gpcf.magnSigma2;
+0441         <span class="comment">% loop over all the lengthScales</span>
+0442         <span class="keyword">if</span> length(gpcf.lengthScale) == 1
+0443           <span class="comment">% In the case of isotropic MATERN52</span>
+0444           s = 1./gpcf.lengthScale;
+0445           dist = 0;
+0446           <span class="keyword">for</span> i=1:m
+0447             dist = dist + bsxfun(@minus,x(:,i),x(:,i)').^2;
+0448           <span class="keyword">end</span>
+0449           D = ma2./3.*(5.*dist.*s^2 + 5.*sqrt(5.*dist).*dist.*s.^3).*exp(-sqrt(5.*dist).*s);
+0450           ii1 = ii1+1;
+0451           DKff{ii1} = D;
+0452         <span class="keyword">else</span>
+0453           <span class="comment">% In the case ARD is used</span>
+0454           s = 1./gpcf.lengthScale.^2;
+0455           dist = 0;
+0456           <span class="keyword">for</span> i=1:m
+0457             dist = dist + s(i).*(bsxfun(@minus,x(:,i),x(:,i)')).^2;
+0458           <span class="keyword">end</span>
+0459           dist=sqrt(dist);
+0460           <span class="keyword">for</span> i=i1
+0461             D = ma2.*s(i).*((5+5.*sqrt(5).*dist)/3).*(bsxfun(@minus,x(:,i),x(:,i)')).^2.*exp(-sqrt(5).*dist);
+0462             
+0463             ii1 = ii1+1;
+0464             DKff{ii1} = D;
+0465           <span class="keyword">end</span>
+0466         <span class="keyword">end</span>
+0467       <span class="keyword">end</span>
+0468     <span class="keyword">end</span>
+0469     <span class="comment">% Evaluate the gradient of non-symmetric covariance (e.g. K_fu)</span>
+0470   <span class="keyword">elseif</span> nargin == 3 || isempty(mask)
+0471     <span class="keyword">if</span> size(x,2) ~= size(x2,2)
+0472       error(<span class="string">'gpcf_matern52 -&gt; _ghyper: The number of columns in x and x2 has to be the same. '</span>)
+0473     <span class="keyword">end</span>
+0474 
+0475     ii1=0;
+0476     K = gpcf.fh.cov(gpcf, x, x2);
+0477     <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0478       ii1 = ii1 +1;
+0479       DKff{ii1} = K;
+0480     <span class="keyword">end</span>
+0481     
+0482     <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)                
+0483       dist = gpcf.metric.fh.dist(gpcf.metric, x, x2);
+0484       distg = gpcf.metric.fh.distg(gpcf.metric, x, x2);
+0485       gprior_dist = gpcf.metric.fh.lpg(gpcf.metric);
+0486       <span class="keyword">for</span> i=1:length(distg)
+0487         ii1 = ii1+1;
+0488         ma2 = gpcf.magnSigma2;
+0489         DKff{ii1} = ma2.*(sqrt(5) + 10.*dist./3).*distg{i}.*exp(-sqrt(5).*dist);
+0490         DKff{ii1} = DKff{ii1} - ma2.*(1+sqrt(5).*dist+5.*dist.^2./3).*exp(-sqrt(5).*dist).*sqrt(5).*distg{i};
+0491       <span class="keyword">end</span>
+0492     <span class="keyword">else</span>
+0493       <span class="keyword">if</span> isfield(gpcf, <span class="string">'selectedVariables'</span>)
+0494         x = x(:,gpcf.selectedVariables);
+0495         x2 = x2(:,gpcf.selectedVariables);
+0496       <span class="keyword">end</span>
+0497       [n, m] =size(x);
+0498       <span class="keyword">if</span> ~savememory
+0499         i1=1:m;
+0500       <span class="keyword">else</span>
+0501         <span class="keyword">if</span> i1==1
+0502           DKff=DKff{1};
+0503           <span class="keyword">return</span>
+0504         <span class="keyword">end</span>
+0505         ii1=ii1-1;
+0506         i1=i1-1;
+0507       <span class="keyword">end</span>
+0508       <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0509         <span class="comment">% Evaluate help matrix for calculations of derivatives with respect</span>
+0510         <span class="comment">% to the lengthScale</span>
+0511         <span class="keyword">if</span> length(gpcf.lengthScale) == 1
+0512           <span class="comment">% In the case of an isotropic matern52</span>
+0513           s = 1./gpcf.lengthScale;
+0514           ma2 = gpcf.magnSigma2;
+0515           dist = 0; 
+0516           <span class="keyword">for</span> i=1:m
+0517             dist = dist + bsxfun(@minus,x(:,i),x2(:,i)').^2;
+0518           <span class="keyword">end</span>
+0519           DK = ma2./3.*(5.*dist.*s^2 + 5.*sqrt(5.*dist).*dist.*s.^3).*exp(-sqrt(5.*dist).*s);
+0520           ii1 = ii1+1;
+0521           DKff{ii1} = DK;
+0522         <span class="keyword">else</span>
+0523           <span class="comment">% In the case ARD is used</span>
+0524           s = 1./gpcf.lengthScale.^2;
+0525           ma2 = gpcf.magnSigma2;
+0526           dist = 0;
+0527           <span class="keyword">for</span> i=1:m
+0528             dist = dist + s(i).*(bsxfun(@minus,x(:,i),x2(:,i)')).^2;
+0529           <span class="keyword">end</span>
+0530           <span class="keyword">for</span> i=i1
+0531             D1 = ma2.*exp(-sqrt(5.*dist)).*s(i).*(bsxfun(@minus,x(:,i),x2(:,i)')).^2;;
+0532             DK = (5./3 + 5.*sqrt(5.*dist)/3).*D1;
+0533             ii1=ii1+1;
+0534             DKff{ii1} = DK;
+0535           <span class="keyword">end</span>     
+0536         <span class="keyword">end</span>
+0537       <span class="keyword">end</span>
+0538     <span class="keyword">end</span>
+0539     <span class="comment">% Evaluate: DKff{1}    = d mask(Kff,I) / d magnSigma2</span>
+0540     <span class="comment">%           DKff{2...} = d mask(Kff,I) / d lengthScale</span>
+0541   <span class="keyword">elseif</span> nargin == 4 || nargin == 5
+0542     ii1=0;
+0543     
+0544     <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2) &amp;&amp; (~savememory || all(i1==1))
+0545       ii1 = ii1+1;
+0546       DKff{ii1} = gpcf.fh.trvar(gpcf, x);   <span class="comment">% d mask(Kff,I) / d magnSigma2</span>
+0547     <span class="keyword">end</span>
+0548     <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0549       dist = 0;
+0550       distg = gpcf.metric.fh.distg(gpcf.metric, x, [], 1);
+0551       gprior_dist = gpcf.metric.fh.lpg(gpcf.metric);
+0552       <span class="keyword">for</span> i=1:length(distg)
+0553         ii1 = ii1+1;
+0554         DKff{ii1} = 0;
+0555       <span class="keyword">end</span>
+0556     <span class="keyword">else</span>
+0557       <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0558         <span class="keyword">for</span> i2=1:length(gpcf.lengthScale)
+0559           ii1 = ii1+1;
+0560           DKff{ii1}  = 0; <span class="comment">% d mask(Kff,I) / d lengthScale</span>
+0561         <span class="keyword">end</span>
+0562       <span class="keyword">end</span>
+0563     <span class="keyword">end</span>
+0564   <span class="keyword">end</span>
+0565   <span class="keyword">if</span> savememory
+0566     DKff=DKff{1};
+0567   <span class="keyword">end</span>
+0568 <span class="keyword">end</span>
+0569 
+0570 <a name="_sub6" href="#_subfunctions" class="code">function DKff = gpcf_matern52_ginput(gpcf, x, x2, i1)</a>
+0571 <span class="comment">%GPCF_MATERN52_GINPUT  Evaluate gradient of covariance function with</span>
+0572 <span class="comment">%                      respect to x.</span>
+0573 <span class="comment">%</span>
+0574 <span class="comment">%  Description</span>
+0575 <span class="comment">%    DKff = GPCF_MATERN52_GINPUT(GPCF, X) takes a covariance</span>
+0576 <span class="comment">%    function structure GPCF, a matrix X of input vectors</span>
+0577 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+0578 <span class="comment">%    k(X,X) with respect to X (cell array with matrix elements).</span>
+0579 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+0580 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+0581 <span class="comment">%</span>
+0582 <span class="comment">%    DKff = GPCF_MATERN52_GINPUT(GPCF, X, X2) takes a covariance</span>
+0583 <span class="comment">%    function structure GPCF, a matrix X of input vectors</span>
+0584 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+0585 <span class="comment">%    k(X,X2) with respect to X (cell array with matrix elements).</span>
+0586 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+0587 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+0588 <span class="comment">%</span>
+0589 <span class="comment">%    DKff = GPCF_MATERN52_GINPUT(GPCF, X, X2, [], i) takes a covariance</span>
+0590 <span class="comment">%    function structure GPCF, a matrix X of input vectors</span>
+0591 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+0592 <span class="comment">%    k(X,X2), or k(X,X) if X2 is empty, with respect to ith covariate</span>
+0593 <span class="comment">%    in X. This subfunction is needed when using memory save option</span>
+0594 <span class="comment">%    in gp_set.</span>
+0595 <span class="comment">%</span>
+0596 <span class="comment">%  See also</span>
+0597 <span class="comment">%    GPCF_MATERN52_PAK, GPCF_MATERN52_UNPAK, GPCF_MATERN52_LP, GP_G</span>
+0598 
+0599   [n, m] =size(x);
+0600   ma2 = gpcf.magnSigma2;
+0601   ii1 = 0;
+0602   <span class="keyword">if</span> nargin==4
+0603     <span class="comment">% Use memory save option</span>
+0604     savememory=1;
+0605     <span class="keyword">if</span> i1==0
+0606       <span class="comment">% Return number of covariates</span>
+0607       <span class="keyword">if</span> isfield(gpcf,<span class="string">'selectedVariables'</span>)
+0608         DKff=length(gpcf.selectedVariables);
+0609       <span class="keyword">else</span>
+0610         DKff=m;
+0611       <span class="keyword">end</span>
+0612       <span class="keyword">return</span>
+0613     <span class="keyword">end</span>
+0614   <span class="keyword">else</span>
+0615     savememory=0;
+0616   <span class="keyword">end</span>
+0617   <span class="keyword">if</span> nargin == 2 || isempty(x2)
+0618     <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0619       K = gpcf.fh.trcov(gpcf, x);
+0620       dist = gpcf.metric.fh.dist(gpcf.metric, x);
+0621       gdist = gpcf.metric.fh.ginput(gpcf.metric, x);
+0622       <span class="keyword">for</span> i=1:length(gdist)
+0623         ii1 = ii1+1;
+0624         ma2 = gpcf.magnSigma2;
+0625         DKff{ii1} = ma2.*(sqrt(5) + 10.*dist./3).*gdist{i}.*exp(-sqrt(5).*dist);
+0626         DKff{ii1} = DKff{ii1} - ma2.*(1+sqrt(5).*dist+5.*dist.^2./3).*exp(-sqrt(5).*dist).*sqrt(5).*gdist{i};
+0627       <span class="keyword">end</span>
+0628     <span class="keyword">else</span>
+0629       <span class="keyword">if</span> length(gpcf.lengthScale) == 1
+0630         <span class="comment">% In the case of an isotropic</span>
+0631         s = repmat(1./gpcf.lengthScale.^2, 1, m);
+0632       <span class="keyword">else</span>
+0633         s = 1./gpcf.lengthScale.^2;
+0634       <span class="keyword">end</span>
+0635       dist=0;
+0636       <span class="keyword">for</span> i2=1:m
+0637         dist = dist + s(i2).*(bsxfun(@minus,x(:,i2),x(:,i2)')).^2;
+0638       <span class="keyword">end</span>
+0639       dist=sqrt(dist);
+0640       <span class="keyword">if</span> ~savememory
+0641         i1=1:m;
+0642       <span class="keyword">end</span>
+0643       <span class="keyword">for</span> j = 1:n
+0644         <span class="keyword">for</span> i=i1
+0645           D1 = zeros(n,n);
+0646           D1(j,:) = sqrt(s(i)).*bsxfun(@minus,x(j,i),x(:,i)');
+0647           D1 = D1 + D1';
+0648           DK = ma2.*(10/3 - 5 - 5.*sqrt(5).*dist./3).*exp(-sqrt(5).*dist).*D1;                    
+0649           
+0650           ii1 = ii1 + 1;
+0651           DKff{ii1} = DK;
+0652         <span class="keyword">end</span>
+0653       <span class="keyword">end</span>
+0654     <span class="keyword">end</span>
+0655   <span class="keyword">elseif</span> nargin == 3 || nargin == 4
+0656     <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0657       K = gpcf.fh.cov(gpcf, x, x2);
+0658       dist = gpcf.metric.fh.dist(gpcf.metric, x, x2);
+0659       gdist = gpcf.metric.fh.ginput(gpcf.metric, x, x2);
+0660       ma2 = gpcf.magnSigma2;
+0661       <span class="keyword">for</span> i=1:length(gdist)
+0662         ii1 = ii1+1;
+0663         DKff{ii1} = ma2.*(sqrt(5) + 10.*dist./3).*gdist{i}.*exp(-sqrt(5).*dist);
+0664         DKff{ii1} = DKff{ii1} - ma2.*(1+sqrt(5).*dist+5.*dist.^2./3).*exp(-sqrt(5).*dist).*sqrt(5).*gdist{i};
+0665       <span class="keyword">end</span>
+0666     <span class="keyword">else</span>
+0667       [n2, m2] =size(x2);
+0668       <span class="keyword">if</span> length(gpcf.lengthScale) == 1
+0669         s = repmat(1./gpcf.lengthScale.^2, 1, m);
+0670       <span class="keyword">else</span>
+0671         s = 1./gpcf.lengthScale.^2;
+0672       <span class="keyword">end</span>
+0673       dist=0; 
+0674       <span class="keyword">for</span> i2=1:m
+0675         dist = dist + s(i2).*(bsxfun(@minus,x(:,i2),x2(:,i2)')).^2;
+0676       <span class="keyword">end</span>
+0677       dist=sqrt(dist);
+0678       ii1 = 0;
+0679       <span class="keyword">if</span> ~savememory
+0680         i1=1:m;
+0681       <span class="keyword">end</span>
+0682       <span class="keyword">for</span> j = 1:n
+0683         <span class="keyword">for</span> i=i1
+0684           D1 = zeros(n,n2);
+0685           D1(j,:) = sqrt(s(i)).*bsxfun(@minus,x(j,i),x2(:,i)');
+0686           DK = ma2.*(10/3 - 5 - 5.*sqrt(5).*dist./3).*exp(-sqrt(5).*dist).*D1;                    
+0687           
+0688           ii1 = ii1 + 1;
+0689           DKff{ii1} = DK;
+0690         <span class="keyword">end</span>
+0691       <span class="keyword">end</span>
+0692     <span class="keyword">end</span>
+0693   <span class="keyword">end</span>
+0694 <span class="keyword">end</span>
+0695 
+0696 <a name="_sub7" href="#_subfunctions" class="code">function C = gpcf_matern52_cov(gpcf, x1, x2)</a>
+0697 <span class="comment">%GP_MATERN52_COV  Evaluate covariance matrix between two input vectors</span>
+0698 <span class="comment">%</span>
+0699 <span class="comment">%  Description</span>
+0700 <span class="comment">%    C = GP_MATERN52_COV(GP, TX, X) takes in covariance function</span>
+0701 <span class="comment">%    of a Gaussian process GP and two matrixes TX and X that</span>
+0702 <span class="comment">%    contain input vectors to GP. Returns covariance matrix C.</span>
+0703 <span class="comment">%    Every element ij of C contains covariance between inputs i</span>
+0704 <span class="comment">%    in TX and j in X. This is a mandatory subfunction used for</span>
+0705 <span class="comment">%    example in prediction and energy computations.</span>
+0706 <span class="comment">%</span>
+0707 <span class="comment">%</span>
+0708 <span class="comment">%  See also</span>
+0709 <span class="comment">%    GPCF_MATERN52_TRCOV, GPCF_MATERN52_TRVAR, GP_COV, GP_TRCOV</span>
+0710   
+0711   <span class="keyword">if</span> isempty(x2)
+0712     x2=x1;
+0713   <span class="keyword">end</span>
+0714 
+0715   <span class="keyword">if</span> size(x1,2)~=size(x2,2)
+0716     error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+0717   <span class="keyword">end</span>
+0718 
+0719   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0720     ma2 = gpcf.magnSigma2;
+0721     dist = sqrt(5).*gpcf.metric.fh.dist(gpcf.metric, x1, x2);
+0722     dist(dist&lt;eps) = 0;
+0723     C = ma2.*(1 + dist + dist.^2./3).*exp(-dist);
+0724     C(C&lt;eps)=0;
+0725   <span class="keyword">else</span>
+0726     <span class="keyword">if</span> isfield(gpcf, <span class="string">'selectedVariables'</span>)
+0727       x1 = x1(:,gpcf.selectedVariables);
+0728       x2 = x2(:,gpcf.selectedVariables);
+0729     <span class="keyword">end</span>
+0730     [n1,m1]=size(x1);
+0731     [n2,m2]=size(x2);
+0732     C=zeros(n1,n2);
+0733     ma2 = gpcf.magnSigma2;
+0734     
+0735     <span class="comment">% Evaluate the covariance</span>
+0736     <span class="keyword">if</span> ~isempty(gpcf.lengthScale)
+0737       s2 = 1./gpcf.lengthScale.^2;
+0738       <span class="comment">% If ARD is not used make s a vector of</span>
+0739       <span class="comment">% equal elements</span>
+0740       <span class="keyword">if</span> size(s2)==1
+0741         s2 = repmat(s2,1,m1);
+0742       <span class="keyword">end</span>
+0743       dist2=zeros(n1,n2);
+0744       <span class="keyword">for</span> j=1:m1
+0745         dist2 = dist2 + s2(:,j).*(bsxfun(@minus,x1(:,j),x2(:,j)')).^2;
+0746       <span class="keyword">end</span>
+0747       dist = sqrt(5.*dist2);
+0748       C = ma2.*(1 + dist + 5.*dist2./3).*exp(-dist);
+0749     <span class="keyword">end</span>
+0750     C(C&lt;eps)=0;
+0751   <span class="keyword">end</span>
+0752 <span class="keyword">end</span>
+0753 
+0754 <a name="_sub8" href="#_subfunctions" class="code">function C = gpcf_matern52_trcov(gpcf, x)</a>
+0755 <span class="comment">%GP_MATERN52_TRCOV  Evaluate training covariance matrix of inputs</span>
+0756 <span class="comment">%</span>
+0757 <span class="comment">%  Description</span>
+0758 <span class="comment">%    C = GP_MATERN52_TRCOV(GP, TX) takes in covariance function</span>
+0759 <span class="comment">%    of a Gaussian process GP and matrix TX that contains</span>
+0760 <span class="comment">%    training input vectors. Returns covariance matrix C. Every</span>
+0761 <span class="comment">%    element ij of C contains covariance between inputs i and j</span>
+0762 <span class="comment">%    in TX. This is a mandatory subfunction used for example in</span>
+0763 <span class="comment">%    prediction and energy computations.</span>
+0764 <span class="comment">%</span>
+0765 <span class="comment">%  See also</span>
+0766 <span class="comment">%    GPCF_MATERN52_COV, GPCF_MATERN52_TRVAR, GP_COV, GP_TRCOV</span>
+0767   
+0768   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0769     ma2 = gpcf.magnSigma2;
+0770     dist = sqrt(5).*gpcf.metric.fh.dist(gpcf.metric, x);
+0771     C = ma2.*(1 + dist + dist.^2./3).*exp(-dist);
+0772   <span class="keyword">else</span>
+0773     <span class="comment">% Try to use the C-implementation</span>
+0774     C = trcov(gpcf,x);
+0775     <span class="keyword">if</span> isnan(C)
+0776       <span class="comment">% If there wasn't C-implementation do here</span>
+0777       <span class="keyword">if</span> isfield(gpcf, <span class="string">'selectedVariable'</span>)
+0778         x = x(:,gpcf.selectedVariables);
+0779       <span class="keyword">end</span>
+0780       [n, m] =size(x);
+0781       
+0782       s2 = 1./(gpcf.lengthScale).^2;
+0783       <span class="keyword">if</span> size(s2)==1
+0784         s2 = repmat(s2,1,m);
+0785       <span class="keyword">end</span>
+0786       ma2 = gpcf.magnSigma2;
+0787       
+0788       <span class="comment">% Here we take advantage of the</span>
+0789       <span class="comment">% symmetry of covariance matrix</span>
+0790       C=zeros(n,n);
+0791       <span class="keyword">for</span> i1=2:n
+0792         i1n=(i1-1)*n;
+0793         <span class="keyword">for</span> i2=1:i1-1
+0794           ii=i1+(i2-1)*n;
+0795           <span class="keyword">for</span> i3=1:m
+0796             C(ii)=C(ii)+s2(i3).*(x(i1,i3)-x(i2,i3)).^2;       <span class="comment">% the covariance function</span>
+0797           <span class="keyword">end</span>
+0798           C(i1n+i2)=C(ii);
+0799         <span class="keyword">end</span>
+0800       <span class="keyword">end</span>
+0801       dist = sqrt(5.*C);
+0802       C = ma2.*(1 + dist + 5.*C./3).*exp(-dist);
+0803       C(C&lt;eps)=0;
+0804     <span class="keyword">end</span>
+0805   <span class="keyword">end</span>
+0806 <span class="keyword">end</span>
+0807 
+0808 <a name="_sub9" href="#_subfunctions" class="code">function C = gpcf_matern52_trvar(gpcf, x)</a>
+0809 <span class="comment">%GP_MATERN52_TRVAR  Evaluate training variance vector</span>
+0810 <span class="comment">%</span>
+0811 <span class="comment">%  Description</span>
+0812 <span class="comment">%    C = GP_MATERN52_TRVAR(GPCF, TX) takes in covariance function</span>
+0813 <span class="comment">%    of a Gaussian process GPCF and matrix TX that contains</span>
+0814 <span class="comment">%    training inputs. Returns variance vector C. Every element i</span>
+0815 <span class="comment">%    of C contains variance of input i in TX. This is a mandatory</span>
+0816 <span class="comment">%    subfunction used for example in prediction and energy computations.</span>
+0817 <span class="comment">%</span>
+0818 <span class="comment">%</span>
+0819 <span class="comment">%  See also</span>
+0820 <span class="comment">%    GPCF_MATERN52_COV, GP_COV, GP_TRCOV</span>
+0821   [n, m] =size(x);
+0822 
+0823   C = ones(n,1).*gpcf.magnSigma2;
+0824   C(C&lt;eps)=0;
+0825 <span class="keyword">end</span>
+0826 
+0827 <a name="_sub10" href="#_subfunctions" class="code">function reccf = gpcf_matern52_recappend(reccf, ri, gpcf)</a>
+0828 <span class="comment">%RECAPPEND  Record append</span>
+0829 <span class="comment">%</span>
+0830 <span class="comment">%  Description</span>
+0831 <span class="comment">%    RECCF = GPCF_MATERN52_RECAPPEND(RECCF, RI, GPCF) takes a</span>
+0832 <span class="comment">%    covariance function record structure RECCF, record index RI</span>
+0833 <span class="comment">%    and covariance function structure GPCF with the current MCMC</span>
+0834 <span class="comment">%    samples of the parameters. Returns RECCF which contains</span>
+0835 <span class="comment">%    all the old samples and the current samples from GPCF .</span>
+0836 <span class="comment">%    This subfunction is needed when using MCMC sampling (gp_mc).</span>
+0837 <span class="comment">%</span>
+0838 <span class="comment">%  See also</span>
+0839 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+0840 
+0841   <span class="keyword">if</span> nargin == 2
+0842     <span class="comment">% Initialize the record</span>
+0843     reccf.type = <span class="string">'gpcf_matern52'</span>;
+0844 
+0845     <span class="comment">% Initialize parameters</span>
+0846     reccf.lengthScale= [];
+0847     reccf.magnSigma2 = [];
+0848 
+0849     <span class="comment">% Set the function handles</span>
+0850     reccf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = gpcf_matern52_pak(gpcf, w)">gpcf_matern52_pak</a>;
+0851     reccf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_matern52_unpak(gpcf, w)">gpcf_matern52_unpak</a>;
+0852     reccf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_matern52_lp(gpcf)">gpcf_matern52_lp</a>;
+0853     reccf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_matern52_lpg(gpcf)">gpcf_matern52_lpg</a>;
+0854     reccf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_matern52_cfg(gpcf, x, x2, mask, i1)">gpcf_matern52_cfg</a>;
+0855     reccf.fh.cov = @<a href="#_sub7" class="code" title="subfunction C = gpcf_matern52_cov(gpcf, x1, x2)">gpcf_matern52_cov</a>;
+0856     reccf.fh.trcov  = @<a href="#_sub8" class="code" title="subfunction C = gpcf_matern52_trcov(gpcf, x)">gpcf_matern52_trcov</a>;
+0857     reccf.fh.trvar  = @<a href="#_sub9" class="code" title="subfunction C = gpcf_matern52_trvar(gpcf, x)">gpcf_matern52_trvar</a>;
+0858     reccf.fh.recappend = @<a href="#_sub10" class="code" title="subfunction reccf = gpcf_matern52_recappend(reccf, ri, gpcf)">gpcf_matern52_recappend</a>;  
+0859     reccf.p=[];
+0860     reccf.p.lengthScale=[];
+0861     reccf.p.magnSigma2=[];
+0862     <span class="keyword">if</span> isfield(ri.p,<span class="string">'lengthScale'</span>) &amp;&amp; ~isempty(ri.p.lengthScale)
+0863       reccf.p.lengthScale = ri.p.lengthScale;
+0864     <span class="keyword">end</span>
+0865     <span class="keyword">if</span> ~isempty(ri.p.magnSigma2)
+0866       reccf.p.magnSigma2 = ri.p.magnSigma2;
+0867     <span class="keyword">end</span>
+0868     <span class="keyword">if</span> isfield(ri, <span class="string">'selectedVariables'</span>)
+0869         reccf.selectedVariables = ri.selectedVariables;
+0870     <span class="keyword">end</span>  
+0871   <span class="keyword">else</span>
+0872     <span class="comment">% Append to the record</span>
+0873     gpp = gpcf.p;
+0874 
+0875     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'metric'</span>)
+0876       <span class="comment">% record lengthScale</span>
+0877       reccf.lengthScale(ri,:)=gpcf.lengthScale;
+0878       <span class="keyword">if</span> isfield(gpp,<span class="string">'lengthScale'</span>) &amp;&amp; ~isempty(gpp.lengthScale)
+0879         reccf.p.lengthScale = gpp.lengthScale.fh.recappend(reccf.p.lengthScale, ri, gpcf.p.lengthScale);
+0880       <span class="keyword">end</span>
+0881     <span class="keyword">end</span>
+0882     <span class="comment">% record magnSigma2</span>
+0883     reccf.magnSigma2(ri,:)=gpcf.magnSigma2;
+0884     <span class="keyword">if</span> isfield(gpp,<span class="string">'magnSigma2'</span>) &amp;&amp; ~isempty(gpp.magnSigma2)
+0885       reccf.p.magnSigma2 = gpp.magnSigma2.fh.recappend(reccf.p.magnSigma2, ri, gpcf.p.magnSigma2);
+0886     <span class="keyword">end</span>
+0887   <span class="keyword">end</span>
+0888 <span class="keyword">end</span>
+0889 
+0890 <a name="_sub11" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_matern52_cf2ss(gpcf,x)</a>
+0891 <span class="comment">%GPCF_MATERN52_CF2SS Convert the covariance function to state space form</span>
+0892 <span class="comment">%</span>
+0893 <span class="comment">%  Description</span>
+0894 <span class="comment">%    Convert the covariance function to state space form such that</span>
+0895 <span class="comment">%    the process can be described by the stochastic differential equation</span>
+0896 <span class="comment">%    of the form:</span>
+0897 <span class="comment">%      df(t)/dt = F f(t) + L w(t),</span>
+0898 <span class="comment">%    where w(t) is a white noise process. The observation model now</span>
+0899 <span class="comment">%    corresponds to y_k = H f(t_k) + r_k, where r_k ~ N(0,sigma2).</span>
+0900 <span class="comment">%</span>
+0901 <span class="comment">%  References:</span>
+0902 <span class="comment">%    Simo Sarkka, Arno Solin, Jouni Hartikainen (2013).</span>
+0903 <span class="comment">%    Spatiotemporal learning via infinite-dimensional Bayesian</span>
+0904 <span class="comment">%    filtering and smoothing. IEEE Signal Processing Magazine,</span>
+0905 <span class="comment">%    30(4):51-61.</span>
+0906 <span class="comment">%</span>
+0907 
+0908   <span class="comment">% Check arguments</span>
+0909   <span class="keyword">if</span> nargin &lt; 2, x = []; <span class="keyword">end</span>
+0910 
+0911   <span class="comment">% Return model matrices, derivatives and parameter information</span>
+0912   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = <span class="keyword">...</span>
+0913       <a href="cf_matern52_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_matern52_to_ss(magnSigma2, lengthScale)">cf_matern52_to_ss</a>(gpcf.magnSigma2, gpcf.lengthScale);
+0914   
+0915   <span class="comment">% Check which parameters are optimized</span>
+0916   <span class="keyword">if</span> isempty(gpcf.p.magnSigma2), ind(1) = false; <span class="keyword">else</span> ind(1) = true; <span class="keyword">end</span>
+0917   <span class="keyword">if</span> isempty(gpcf.p.lengthScale), ind(2) = false; <span class="keyword">else</span> ind(2) = true; <span class="keyword">end</span>
+0918   
+0919   <span class="comment">% Return only those derivatives that are needed</span>
+0920   dF    = dF(:,:,ind);
+0921   dQc   = dQc(:,:,ind);
+0922   dPinf = dPinf(:,:,ind);
+0923   
+0924 <span class="keyword">end</span>
+0925 
+0926</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

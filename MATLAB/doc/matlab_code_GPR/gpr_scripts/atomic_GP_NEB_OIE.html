@@ -1,0 +1,706 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of atomic_GP_NEB_OIE</title>
+  <meta name="keywords" content="atomic_GP_NEB_OIE">
+  <meta name="description" content="%%%% atomic_GP_NEB_OIE.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; atomic_GP_NEB_OIE.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>atomic_GP_NEB_OIE
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% atomic_GP_NEB_OIE.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_NEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% atomic_GP_NEB_OIE.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 7.3.2019
+%%%%
+%%%% This is the one-image-evaluated (OIE) version of the
+%%%% atomic GP-NEB algorithm for finding a minimum energy path and a saddle
+%%%% point between two minimum energy configurations.
+%%%% The relaxation of the path on the approximated energy surface
+%%%% is done according to the nudged elastic band (NEB) method with
+%%%% a climbing image option for the highest-energy image.
+%%%% After each relaxation phase, the energy and gradient are acquired only for
+%%%% the image with the highest uncertainty, and the GP hyperparameters are
+%%%% reoptimized.
+%%%% If the (overoptimistic) GP estimate for the maximum norm of NEB force remains below the
+%%%% convergence threshold after the new evaluation, more images are evaluated without moving the path,
+%%%% until the estimate rises over the threshold or all images become evaluated.
+%%%%
+%%%% The atomic version of GP-NEB uses a special GPstuff covariance function 'gpcf_sexpat.m'
+%%%% (not included in the GPstuff installation) where the distance between configurations C and C'
+%%%% is based on the changes of the inter-atomic distances. The distance function is implemented
+%%%% in 'dist_at.m', which is needed when defining the prior distributions for the lengthscales
+%%%% during the algorithm. When defining the stopping criteria for the path relaxation phases,
+%%%% also another distance function 'dist_max1Dlog.m' is needed. One more auxiliary function required
+%%%% is 'mindist_interatomic.m', which gives the minimum inter-atomic distance in a configuration.
+%%%% To update the set of active frozen atoms, also an auxiliary function 'update_active_fro.m' is needed.
+%%%%
+%%%% Using the function requires that the develop version of GPstuff is installed and added to the path in Matlab.
+%%%%
+%%%% Input:
+%%%%   pot_general          accurate potential and gradient function
+%%%%   conf_info            structure array including information about the configurations necessary for the GP model
+%%%%                        - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
+%%%%                        - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+%%%%                        - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
+%%%%                        - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+%%%%                        - conf_info.n_pt: number of active pairtypes
+%%%%   conf_info_inactive   structure array including information about inactive frozen atoms
+%%%%                        - conf_info_inactive.conf_ifro: coordinates of inactive frozen atoms (N_ifro x 3)
+%%%%                        - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen atoms (1 x N_ifro)
+%%%%   actdist_fro          activation distance for moving+frozen atom pairs (inf if all active)
+%%%%   R_init               coordinates for the images on the initial path (N_im x D)
+%%%%   method_step          a function defining the following step during path relaxation
+%%%%   param_step           parameters of the path relaxation method (shape depends on 'method_step')
+%%%%   k_par                parallel spring constant
+%%%%   T_MEP                final convergence threshold (the algorithm is stopped when the accurate norm of
+%%%%                          NEB force is less than this for all images)
+%%%%   T_CI                 additional final convergence threshold for the climbing image
+%%%%   T_CIon_gp            premilinary GP convergence threshold after which the climbing image
+%%%%                          mode is turned on during relaxation phase (use 0 if CI not used at all)
+%%%%   divisor_T_MEP_gp     if this option is set on (&gt; 0), the convergence threshold for a relaxation phase
+%%%%                          is 1/'divisor_T_MEP_gp' of the smallest accurate norm of NEB force obtained so far
+%%%%                          on any of the intermediate images, but not less than 1/10 of the lowest final threshold
+%%%%                          (otherwise the GP convergence threshold is always 1/10 of the lowest final threshold)
+%%%%   disp_max             maximum displacement of image from the nearest observed data point
+%%%%                          relative to the length of the initial path
+%%%%                          (the relaxation phase is stopped if 'disp_max' is reached for any image)
+%%%%   ratio_at_limit       limit for the ratio (&lt; 1) of inter-atomic distances between image and its &quot;nearest&quot; observed data point
+%%%%                          (the relaxation phase is stopped if 'ratio_at_limit' is reached for any image)
+%%%%   num_bigiter_init     number of outer iterations started from the initial path 'R_init'
+%%%%                        - Until 'num_bigiter_init' is reached, each relaxation phase is started from the initial path 'R_init'
+%%%%                            (if climbing image is used, the CI phase is continued from the &quot;preliminarily converged&quot; evenly spaced path)
+%%%%                        - After that, each relaxation phase is started from the latest converged path
+%%%%                            (if climbing image is used, each relaxation phase is started
+%%%%                             from the latest &quot;preliminarily converged&quot; evenly spaced path,
+%%%%                             and the CI phase is started from the latest converged CI-path if CI is unchanged
+%%%%                             (otherwise continued from the current &quot;preliminarily converged&quot; evenly spaced path))
+%%%%   num_bigiter          maximum number of outer iterations (new sets of evaluations)
+%%%%   num_iter             maximum number of inner iterations (steps during a relaxation phase)
+%%%%   num_bigiter_hess     number of outer iterations using the &quot;virtual Hessian&quot; around the minimum points
+%%%%   eps_hess             epsilon for the &quot;virtual Hessian&quot;
+%%%%
+%%%% Output:
+%%%%   R                    coordinates for the images on the final path (N_im x D)
+%%%%   E_R                  energy at the images on the final path (N_im x 1)
+%%%%   G_R                  gradient at the images on the final path (N_im x D)
+%%%%   i_CI                 index of the climbing image among the intermediate images of the final path
+%%%%   gp                   the final GP model
+%%%%   R_all                coordinates for all image observations
+%%%%   E_all                energy for all image observations
+%%%%   G_all                gradient for all image observations
+%%%%   obs_at               total numbers of inner iterations before new observations were taken
+%%%%   E_R_ae               accurate/estimated energies of the images after each evaluation (thus includes one or more accurate values)
+%%%%   E_R_gp               estimated energies of the images for each inner iteration
+%%%%   normF_R_ae           accurate/estimated norm of NEB force acting on each image after each evaluation (thus includes one or more accurate values)
+%%%%   normF_R_gp           estimated norm of NEB force acting on each image for each inner iteration
+%%%%   normFCI_ae           accurate/estimated norm of NEB force acting on the climbing image after each evaluation (0 if CI is off)
+%%%%   normFCI_gp           estimated norm of NEB force acting on the climbing image for each inner iteration (0 if CI is off)
+%%%%   param_gp             optimized GP hyperparameters for after each evaluation (in logarithmic scale)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>	%%%% dist_at.m</li><li><a href="dist_max1Dlog.html" class="code" title="function dist = dist_max1Dlog(x1,x2,conf_info)">dist_max1Dlog</a>	%%%% dist_max1Dlog.m</li><li><a href="dist_maxrel_atomwise2.html" class="code" title="function dist = dist_maxrel_atomwise2(x1,x2,conf_info)">dist_maxrel_atomwise2</a>	%%%% dist_maxrel_atomwise2.m</li><li><a href="dist_maxrel_atomwise3.html" class="code" title="function dist = dist_maxrel_atomwise3(x1,x2,conf_info)">dist_maxrel_atomwise3</a>	%%%% dist_maxrel_atomwise3.m</li><li><a href="force_NEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)">force_NEB</a>	%%%% force_NEB.m</li><li><a href="get_hessian_points.html" class="code" title="function Rh = get_hessian_points(R,epsilon)">get_hessian_points</a>	%%%% get_hessian_points.m</li><li><a href="get_variance.html" class="code" title="function [VarE_R,VarG_R] = get_variance(gp,R,L,KK)">get_variance</a>	%%%% get_variance.m</li><li><a href="gpcf_sexpat.html" class="code" title="function gpcf = gpcf_sexpat(varargin)">gpcf_sexpat</a>	%%%% gpcf_sexpat.m</li><li><a href="mindist_interatomic.html" class="code" title="function dist = mindist_interatomic(x,conf_info)">mindist_interatomic</a>	%%%% mindist_interatomic.m</li><li><a href="update_active_fro.html" class="code" title="function [conf_info,conf_info_inactive,new_act] = update_active_fro(conf_info,conf_info_inactive,R_new,actdist_fro)">update_active_fro</a>	%%%% update_active_fro.m</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% atomic_GP_NEB_OIE.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 7.3.2019</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This is the one-image-evaluated (OIE) version of the</span>
+0005 <span class="comment">%%%%% atomic GP-NEB algorithm for finding a minimum energy path and a saddle</span>
+0006 <span class="comment">%%%%% point between two minimum energy configurations.</span>
+0007 <span class="comment">%%%%% The relaxation of the path on the approximated energy surface</span>
+0008 <span class="comment">%%%%% is done according to the nudged elastic band (NEB) method with</span>
+0009 <span class="comment">%%%%% a climbing image option for the highest-energy image.</span>
+0010 <span class="comment">%%%%% After each relaxation phase, the energy and gradient are acquired only for</span>
+0011 <span class="comment">%%%%% the image with the highest uncertainty, and the GP hyperparameters are</span>
+0012 <span class="comment">%%%%% reoptimized.</span>
+0013 <span class="comment">%%%%% If the (overoptimistic) GP estimate for the maximum norm of NEB force remains below the</span>
+0014 <span class="comment">%%%%% convergence threshold after the new evaluation, more images are evaluated without moving the path,</span>
+0015 <span class="comment">%%%%% until the estimate rises over the threshold or all images become evaluated.</span>
+0016 <span class="comment">%%%%%</span>
+0017 <span class="comment">%%%%% The atomic version of GP-NEB uses a special GPstuff covariance function 'gpcf_sexpat.m'</span>
+0018 <span class="comment">%%%%% (not included in the GPstuff installation) where the distance between configurations C and C'</span>
+0019 <span class="comment">%%%%% is based on the changes of the inter-atomic distances. The distance function is implemented</span>
+0020 <span class="comment">%%%%% in 'dist_at.m', which is needed when defining the prior distributions for the lengthscales</span>
+0021 <span class="comment">%%%%% during the algorithm. When defining the stopping criteria for the path relaxation phases,</span>
+0022 <span class="comment">%%%%% also another distance function 'dist_max1Dlog.m' is needed. One more auxiliary function required</span>
+0023 <span class="comment">%%%%% is 'mindist_interatomic.m', which gives the minimum inter-atomic distance in a configuration.</span>
+0024 <span class="comment">%%%%% To update the set of active frozen atoms, also an auxiliary function 'update_active_fro.m' is needed.</span>
+0025 <span class="comment">%%%%%</span>
+0026 <span class="comment">%%%%% Using the function requires that the develop version of GPstuff is installed and added to the path in Matlab.</span>
+0027 <span class="comment">%%%%%</span>
+0028 <span class="comment">%%%%% Input:</span>
+0029 <span class="comment">%%%%%   pot_general          accurate potential and gradient function</span>
+0030 <span class="comment">%%%%%   conf_info            structure array including information about the configurations necessary for the GP model</span>
+0031 <span class="comment">%%%%%                        - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)</span>
+0032 <span class="comment">%%%%%                        - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)</span>
+0033 <span class="comment">%%%%%                        - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)</span>
+0034 <span class="comment">%%%%%                        - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0035 <span class="comment">%%%%%                        - conf_info.n_pt: number of active pairtypes</span>
+0036 <span class="comment">%%%%%   conf_info_inactive   structure array including information about inactive frozen atoms</span>
+0037 <span class="comment">%%%%%                        - conf_info_inactive.conf_ifro: coordinates of inactive frozen atoms (N_ifro x 3)</span>
+0038 <span class="comment">%%%%%                        - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen atoms (1 x N_ifro)</span>
+0039 <span class="comment">%%%%%   actdist_fro          activation distance for moving+frozen atom pairs (inf if all active)</span>
+0040 <span class="comment">%%%%%   R_init               coordinates for the images on the initial path (N_im x D)</span>
+0041 <span class="comment">%%%%%   method_step          a function defining the following step during path relaxation</span>
+0042 <span class="comment">%%%%%   param_step           parameters of the path relaxation method (shape depends on 'method_step')</span>
+0043 <span class="comment">%%%%%   k_par                parallel spring constant</span>
+0044 <span class="comment">%%%%%   T_MEP                final convergence threshold (the algorithm is stopped when the accurate norm of</span>
+0045 <span class="comment">%%%%%                          NEB force is less than this for all images)</span>
+0046 <span class="comment">%%%%%   T_CI                 additional final convergence threshold for the climbing image</span>
+0047 <span class="comment">%%%%%   T_CIon_gp            premilinary GP convergence threshold after which the climbing image</span>
+0048 <span class="comment">%%%%%                          mode is turned on during relaxation phase (use 0 if CI not used at all)</span>
+0049 <span class="comment">%%%%%   divisor_T_MEP_gp     if this option is set on (&gt; 0), the convergence threshold for a relaxation phase</span>
+0050 <span class="comment">%%%%%                          is 1/'divisor_T_MEP_gp' of the smallest accurate norm of NEB force obtained so far</span>
+0051 <span class="comment">%%%%%                          on any of the intermediate images, but not less than 1/10 of the lowest final threshold</span>
+0052 <span class="comment">%%%%%                          (otherwise the GP convergence threshold is always 1/10 of the lowest final threshold)</span>
+0053 <span class="comment">%%%%%   disp_max             maximum displacement of image from the nearest observed data point</span>
+0054 <span class="comment">%%%%%                          relative to the length of the initial path</span>
+0055 <span class="comment">%%%%%                          (the relaxation phase is stopped if 'disp_max' is reached for any image)</span>
+0056 <span class="comment">%%%%%   ratio_at_limit       limit for the ratio (&lt; 1) of inter-atomic distances between image and its &quot;nearest&quot; observed data point</span>
+0057 <span class="comment">%%%%%                          (the relaxation phase is stopped if 'ratio_at_limit' is reached for any image)</span>
+0058 <span class="comment">%%%%%   num_bigiter_init     number of outer iterations started from the initial path 'R_init'</span>
+0059 <span class="comment">%%%%%                        - Until 'num_bigiter_init' is reached, each relaxation phase is started from the initial path 'R_init'</span>
+0060 <span class="comment">%%%%%                            (if climbing image is used, the CI phase is continued from the &quot;preliminarily converged&quot; evenly spaced path)</span>
+0061 <span class="comment">%%%%%                        - After that, each relaxation phase is started from the latest converged path</span>
+0062 <span class="comment">%%%%%                            (if climbing image is used, each relaxation phase is started</span>
+0063 <span class="comment">%%%%%                             from the latest &quot;preliminarily converged&quot; evenly spaced path,</span>
+0064 <span class="comment">%%%%%                             and the CI phase is started from the latest converged CI-path if CI is unchanged</span>
+0065 <span class="comment">%%%%%                             (otherwise continued from the current &quot;preliminarily converged&quot; evenly spaced path))</span>
+0066 <span class="comment">%%%%%   num_bigiter          maximum number of outer iterations (new sets of evaluations)</span>
+0067 <span class="comment">%%%%%   num_iter             maximum number of inner iterations (steps during a relaxation phase)</span>
+0068 <span class="comment">%%%%%   num_bigiter_hess     number of outer iterations using the &quot;virtual Hessian&quot; around the minimum points</span>
+0069 <span class="comment">%%%%%   eps_hess             epsilon for the &quot;virtual Hessian&quot;</span>
+0070 <span class="comment">%%%%%</span>
+0071 <span class="comment">%%%%% Output:</span>
+0072 <span class="comment">%%%%%   R                    coordinates for the images on the final path (N_im x D)</span>
+0073 <span class="comment">%%%%%   E_R                  energy at the images on the final path (N_im x 1)</span>
+0074 <span class="comment">%%%%%   G_R                  gradient at the images on the final path (N_im x D)</span>
+0075 <span class="comment">%%%%%   i_CI                 index of the climbing image among the intermediate images of the final path</span>
+0076 <span class="comment">%%%%%   gp                   the final GP model</span>
+0077 <span class="comment">%%%%%   R_all                coordinates for all image observations</span>
+0078 <span class="comment">%%%%%   E_all                energy for all image observations</span>
+0079 <span class="comment">%%%%%   G_all                gradient for all image observations</span>
+0080 <span class="comment">%%%%%   obs_at               total numbers of inner iterations before new observations were taken</span>
+0081 <span class="comment">%%%%%   E_R_ae               accurate/estimated energies of the images after each evaluation (thus includes one or more accurate values)</span>
+0082 <span class="comment">%%%%%   E_R_gp               estimated energies of the images for each inner iteration</span>
+0083 <span class="comment">%%%%%   normF_R_ae           accurate/estimated norm of NEB force acting on each image after each evaluation (thus includes one or more accurate values)</span>
+0084 <span class="comment">%%%%%   normF_R_gp           estimated norm of NEB force acting on each image for each inner iteration</span>
+0085 <span class="comment">%%%%%   normFCI_ae           accurate/estimated norm of NEB force acting on the climbing image after each evaluation (0 if CI is off)</span>
+0086 <span class="comment">%%%%%   normFCI_gp           estimated norm of NEB force acting on the climbing image for each inner iteration (0 if CI is off)</span>
+0087 <span class="comment">%%%%%   param_gp             optimized GP hyperparameters for after each evaluation (in logarithmic scale)</span>
+0088 
+0089 <a name="_sub0" href="#_subfunctions" class="code">function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] = </a><span class="keyword">...</span>
+0090              atomic_GP_NEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI, <span class="keyword">...</span>
+0091              T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)
+0092       
+0093   <span class="comment">%if ~exist('restart_file.mat')</span>
+0094       
+0095     <span class="comment">%%%</span>
+0096     <span class="comment">%%% THIS INFORMATION IS ASSUMED TO BE KNOWN BEFORE BEGINNING</span>
+0097     <span class="comment">%%%</span>
+0098     
+0099     N_im = size(R_init,1); <span class="comment">% number of images on the path</span>
+0100     D = size(R_init,2); <span class="comment">% dimension of the space</span>
+0101     min1 = R_init(1,:); <span class="comment">% minimum point 1</span>
+0102     min2 = R_init(<span class="keyword">end</span>,:); <span class="comment">% minimum point 2</span>
+0103     scale = 0;
+0104     <span class="keyword">for</span> im = 1:N_im-1 
+0105         scale = scale + sqrt(sum((R_init(im+1,:)-R_init(im,:)).^2)); <span class="comment">% length of the initial path</span>
+0106     <span class="keyword">end</span>
+0107     [E_min1,G_min1] = pot_general(min1); <span class="comment">% energy and gradient at minimum point 1</span>
+0108     [E_min2,G_min2] = pot_general(min2); <span class="comment">% energy and gradient at minimum point 2</span>
+0109     <span class="comment">% Elevel = min([E_min1,E_min2]); % zero level of energy is set to the lower minimum</span>
+0110     Elevel = E_min1; <span class="comment">% zero level of energy is set to minimum point 1</span>
+0111     E_min1 = E_min1 - Elevel;
+0112     E_min2 = E_min2 - Elevel;
+0113     <span class="keyword">if</span> num_bigiter_hess &gt; 0
+0114         R_h = <a href="get_hessian_points.html" class="code" title="function Rh = get_hessian_points(R,epsilon)">get_hessian_points</a>(R_init,eps_hess); <span class="comment">% define the &quot;virtual Hessian&quot; points if used</span>
+0115         [E_h,G_h] = pot_general(R_h); <span class="comment">% energy and gradient at the &quot;virtual Hessian&quot; points</span>
+0116         E_h = E_h - Elevel;
+0117     <span class="keyword">else</span>
+0118         R_h = [];
+0119         E_h = [];
+0120         G_h = [];
+0121     <span class="keyword">end</span>
+0122     R_all = [R_h;min1;min2]; <span class="comment">% coordinates of all observation points</span>
+0123     E_all = [E_h;E_min1;E_min2]; <span class="comment">% energy for all observation points</span>
+0124     G_all = [G_h;G_min1;G_min2]; <span class="comment">% gradient for all observation points</span>
+0125 
+0126     <span class="comment">% initialize the GP model</span>
+0127     cfc = gpcf_constant(<span class="string">'constSigma2_prior'</span>,prior_fixed);
+0128     [conf_info,conf_info_inactive,~] = <a href="update_active_fro.html" class="code" title="function [conf_info,conf_info_inactive,new_act] = update_active_fro(conf_info,conf_info_inactive,R_new,actdist_fro)">update_active_fro</a>(conf_info,conf_info_inactive,R_all,actdist_fro);
+0129     fprintf(<span class="string">'%g active and %g inactive frozen atoms in the beginning.\n'</span>, size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
+0130     cfat = <a href="gpcf_sexpat.html" class="code" title="function gpcf = gpcf_sexpat(varargin)">gpcf_sexpat</a>(<span class="string">'magnSigma2_prior'</span>,prior_sqrtt(<span class="string">'nu'</span>,20),<span class="string">'lengthScale_prior'</span>,prior_gaussian(),<span class="string">'conf_info'</span>,conf_info);
+0131     lik = lik_gaussian(<span class="string">'sigma2'</span>, 1e-8, <span class="string">'sigma2_prior'</span>, prior_fixed);
+0132     gp = gp_set(<span class="string">'cf'</span>, {cfc,cfat}, <span class="string">'lik'</span>, lik, <span class="string">'deriv'</span>, D+1, <span class="string">'jitterSigma2'</span>, 0);
+0133     opt = optimset(<span class="string">'TolFun'</span>,1e-4,<span class="string">'TolX'</span>,1e-4,<span class="string">'display'</span>,<span class="string">'off'</span>);
+0134     optimf = @fminscg;
+0135     
+0136     
+0137     <span class="comment">%%%</span>
+0138     <span class="comment">%%% THE ALGORITHM BEGINS HERE</span>
+0139     <span class="comment">%%%</span>
+0140     
+0141     R = R_init; <span class="comment">% coordinates of the images</span>
+0142     R_latest_equal = []; <span class="comment">% latest evenly spaced path (no climbing image)</span>
+0143     <span class="keyword">if</span> T_CIon_gp &gt; 0
+0144         i_CI_latest = 0; <span class="comment">% latest climbing image index among the intermediate images</span>
+0145     <span class="keyword">end</span>
+0146     eval_next_i = 0;
+0147     eval_next_CI = 0;
+0148     i_CI = 0;
+0149     uneval = [0;ones(N_im-2,1);0]; <span class="comment">% indicator of unevaluated images on the current path</span>
+0150     N_uneval = sum(uneval); <span class="comment">% number of unevaluated images on the current path</span>
+0151     E_R = [E_min1;zeros(N_im-2,1);E_min2]; <span class="comment">% energy at the images</span>
+0152     G_R = [G_min1;zeros(N_im-2,D);G_min2]; <span class="comment">% gradient at the images</span>
+0153     
+0154     <span class="comment">% optimize the GP hyperparameters and calculate some necessary variables to estimate the uncertainties</span>
+0155     <span class="keyword">if</span> actdist_fro &lt; inf
+0156         [conf_info,conf_info_inactive,new_act] = <a href="update_active_fro.html" class="code" title="function [conf_info,conf_info_inactive,new_act] = update_active_fro(conf_info,conf_info_inactive,R_new,actdist_fro)">update_active_fro</a>(conf_info,conf_info_inactive,R(2:(N_im-1),:),actdist_fro);
+0157         <span class="keyword">if</span> new_act &gt; 0
+0158             fprintf(<span class="string">'More frozen atoms activated. Now %g active and %g inactive frozen atoms.\n'</span>, size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
+0159             gp.cf{2}.conf_info = conf_info;
+0160         <span class="keyword">end</span>
+0161     <span class="keyword">end</span>
+0162     <span class="keyword">if</span> num_bigiter_hess &gt; 0
+0163         mean_y = mean(E_all(2*D+1:<span class="keyword">end</span>,:));
+0164         range_y = max(E_all(2*D+1:<span class="keyword">end</span>,:))-min(E_all(2*D+1:<span class="keyword">end</span>,:));
+0165         range_x = max(max(<a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>(R_all(2*D+1:<span class="keyword">end</span>,:),R_all(2*D+1:<span class="keyword">end</span>,:),conf_info,1)));
+0166     <span class="keyword">else</span>
+0167         mean_y = mean(E_all);
+0168         range_y = max(E_all)-min(E_all);
+0169         range_x = max(max(<a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>(R_all,R_all,conf_info,1)));
+0170     <span class="keyword">end</span>
+0171     gp.cf{1}.constSigma2 = mean_y^2;
+0172     gp.cf{2}.magnSigma2 = norminv(0.75,0,range_y/3)^2;
+0173     gp.cf{2}.p.magnSigma2.s2 = (range_y/3)^2;
+0174     gp.cf{2}.lengthScale = repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
+0175     gp.cf{2}.p.lengthScale.s2 = (range_x/3)^2;
+0176     R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+0177     gp = gp_optim(gp,R_all2,[E_all;G_all(:)],<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,optimf);
+0178     param_gp_init = gp_pak(gp) <span class="comment">% optimized GP hyperparameters for the initial data (in logarithmic scale)</span>
+0179     [~, C] = gp_trcov(gp, R_all2);
+0180     L = chol(C,<span class="string">'lower'</span>);
+0181     
+0182     E_R_ae = []; <span class="comment">% matrix gathering accurate/estimated energies of the images after each evaluation (thus includes one or more accurate values)</span>
+0183     E_R_gp = []; <span class="comment">% matrix gathering estimated energies of the images for each inner iteration</span>
+0184     normF_R_ae = []; <span class="comment">% matrix gathering accurate/estimated norm of the NEB force acting on each intermediate image after each evaluation (thus includes one or more accurate values)</span>
+0185     normF_R_gp = []; <span class="comment">% matrix gathering estimated norm of the NEB force acting on each intermediate image for each inner iteration</span>
+0186     normFCI_ae = []; <span class="comment">% vector gathering accurate/estimated norm of the NEB force acting on the climbing image after each evaluation (0 if CI is off)</span>
+0187     normFCI_gp = []; <span class="comment">% vector gathering estimated norm of the NEB force acting on the climbing image for each inner iteration (0 if CI is off)</span>
+0188     obs_at = []; <span class="comment">% vector gathering the total numbers of inner iterations before new observations were taken</span>
+0189     smallest_acc_normF = inf; <span class="comment">% smallest accurate norm of NEB force obtained so far on any of the intermediate images</span>
+0190     param_gp = []; <span class="comment">% optimized GP hyperparameters after each evaluation (in logarithmic scale)</span>
+0191     bigiter_init = 0;
+0192     
+0193   <span class="comment">%else</span>
+0194         
+0195     <span class="comment">%load('restart_file.mat');</span>
+0196     <span class="comment">%bigiter_init = bigiter + 1;</span>
+0197    
+0198   <span class="comment">%end</span>
+0199     
+0200     <span class="keyword">for</span> bigiter = bigiter_init:num_bigiter <span class="comment">% OUTER ITERATION LOOP</span>
+0201         
+0202         <span class="keyword">if</span> eval_next_i &gt; 0
+0203             <span class="comment">% acquire the accurate energy and gradient at the image that was too far from nearest observed data point</span>
+0204             i_eval = eval_next_i; <span class="comment">% index of the image to be evaluated among the intermediate images</span>
+0205             fprintf(<span class="string">'Evaluate image that caused early stopping (image %g)...\n'</span>,i_eval+1);
+0206         <span class="keyword">elseif</span> eval_next_CI &gt; 0 &amp;&amp; i_CI &gt; 0
+0207             <span class="comment">% acquire the accurate energy and gradient at the climbing image</span>
+0208             i_eval = i_CI; <span class="comment">% index of the image to be evaluated among the intermediate images</span>
+0209             fprintf(<span class="string">'Evaluate the climbing image (image %g)...\n'</span>,i_eval+1);
+0210         <span class="keyword">else</span>
+0211             <span class="comment">% acquire the accurate energy and gradient at the image with the highest uncertainty</span>
+0212             KK = gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
+0213             [VarE_R,VarG_R] = <a href="get_variance.html" class="code" title="function [VarE_R,VarG_R] = get_variance(gp,R,L,KK)">get_variance</a>(gp,R,L,KK);
+0214             [maxVar,im_maxVar] = max(uneval.*VarE_R);
+0215             i_eval = im_maxVar-1;
+0216             fprintf(<span class="string">'Evaluate the image with the highest uncertainty (image %g)...\n'</span>,i_eval+1);
+0217         <span class="keyword">end</span>
+0218         uneval(i_eval+1,1) = 0;
+0219         N_uneval = sum(uneval);
+0220         R_eval = R(i_eval+1,:); <span class="comment">% coordinates of the image to be evaluated</span>
+0221         R_all = [R_all;R_eval];
+0222         [E_R_eval,G_R_eval] = pot_general(R_eval);
+0223         E_R_eval = E_R_eval-Elevel;
+0224         E_R(i_eval+1,1) = E_R_eval; 
+0225         G_R(i_eval+1,:) = G_R_eval; 
+0226         E_all = [E_all;E_R_eval];
+0227         G_all = [G_all;G_R_eval];
+0228     
+0229         <span class="comment">% if all images evaluated, check final convergence</span>
+0230         <span class="keyword">if</span> N_uneval == 0
+0231             [F_R,normFCI,i_CI] = <a href="force_NEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)">force_NEB</a>(R,E_R,G_R,k_par,T_CIon_gp);  
+0232             <span class="keyword">if</span> max(sqrt(sum(F_R.^2,2))) &lt; T_MEP &amp;&amp; normFCI &lt; T_CI
+0233                 E_R_ae = [E_R_ae,E_R];
+0234                 normF_R_ae = [normF_R_ae,sqrt(sum(F_R.^2,2))]; 
+0235                 normFCI_ae = [normFCI_ae,normFCI];
+0236                 obs_at = [obs_at; size(E_R_gp,2)];
+0237                 fprintf(<span class="string">'Accurate values after %g image evaluations (including all %g intermediate images of the current path):\n meanE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g, normFCI = %1.3g (image %g) \n\n'</span>,bigiter+1,N_im-2-N_uneval,mean(E_R),max(sqrt(sum(F_R.^2,2))),min(sqrt(sum(F_R.^2,2))),normFCI,i_CI+1);
+0238                 fprintf(<span class="string">'Final convergence obtained after %g image evaluations.\n'</span>, bigiter+1);
+0239                 <span class="keyword">break</span>;
+0240             <span class="keyword">end</span>
+0241         <span class="keyword">end</span>
+0242         
+0243         <span class="comment">% remove the &quot;virtual Hessian&quot; observations if needed</span>
+0244         <span class="keyword">if</span> num_bigiter_hess &gt; 0 &amp;&amp; bigiter == num_bigiter_hess
+0245             R_all(1:2*D,:) = [];
+0246             E_all(1:2*D,:) = [];
+0247             G_all(1:2*D,:) = [];
+0248         <span class="keyword">end</span>
+0249         
+0250         <span class="comment">% reoptimize the GP hyperparameters and calculate some variables unchanged during the relaxation</span>
+0251         <span class="keyword">if</span> actdist_fro &lt; inf
+0252             [conf_info,conf_info_inactive,new_act] = <a href="update_active_fro.html" class="code" title="function [conf_info,conf_info_inactive,new_act] = update_active_fro(conf_info,conf_info_inactive,R_new,actdist_fro)">update_active_fro</a>(conf_info,conf_info_inactive,R(2:(N_im-1),:),actdist_fro);
+0253             <span class="keyword">if</span> new_act &gt; 0
+0254                 fprintf(<span class="string">'More frozen atoms activated. Now %g active and %g inactive frozen atoms.\n'</span>, size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
+0255                 gp.cf{2}.conf_info = conf_info;
+0256             <span class="keyword">end</span>
+0257         <span class="keyword">end</span>
+0258         <span class="keyword">if</span> bigiter &lt; num_bigiter_hess
+0259             mean_y = mean(E_all(2*D+1:<span class="keyword">end</span>,:));
+0260             range_y = max(E_all(2*D+1:<span class="keyword">end</span>,:))-min(E_all(2*D+1:<span class="keyword">end</span>,:));
+0261             range_x = max(max(<a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>(R_all(2*D+1:<span class="keyword">end</span>,:),R_all(2*D+1:<span class="keyword">end</span>,:),conf_info,1)));
+0262         <span class="keyword">else</span>
+0263             mean_y = mean(E_all);
+0264             range_y = max(E_all)-min(E_all);
+0265             range_x = max(max(<a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>(R_all,R_all,conf_info,1)));
+0266         <span class="keyword">end</span>
+0267         gp.cf{1}.constSigma2 = mean_y^2;
+0268         gp.cf{2}.magnSigma2 = norminv(0.75,0,range_y/3)^2;
+0269         gp.cf{2}.p.magnSigma2.s2 = (range_y/3)^2;
+0270         gp.cf{2}.lengthScale = repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
+0271         gp.cf{2}.p.lengthScale.s2 = (range_x/3)^2;
+0272         R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+0273         gp = gp_optim(gp,R_all2,[E_all;G_all(:)],<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,optimf);
+0274         param_gp = [param_gp;gp_pak(gp)]
+0275         [~, C] = gp_trcov(gp, R_all2);
+0276         L = chol(C,<span class="string">'lower'</span>);
+0277         a = L'\(L\[E_all;G_all(:)]);
+0278         
+0279         <span class="comment">% update the approximated energy and gradient at the unevaluated images,</span>
+0280         <span class="comment">% update the NEB forces and save the values to the gathering matrices/vector</span>
+0281         KK_uneval = gp_cov(gp,R_all2,[repmat(R(uneval&gt;0,:),D+1,1),reshape(repmat(0:D,N_uneval,1),[],1)]);
+0282         EG_R_uneval = KK_uneval'*a;
+0283         E_R(uneval&gt;0,1) = EG_R_uneval(1:N_uneval,1);
+0284         G_R(uneval&gt;0,:) = reshape(EG_R_uneval(N_uneval+1:<span class="keyword">end</span>,1),N_uneval,D);
+0285         [F_R,normFCI,i_CI] = <a href="force_NEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)">force_NEB</a>(R,E_R,G_R,k_par,T_CIon_gp);
+0286         E_R_ae = [E_R_ae,E_R];
+0287         normF_R_ae = [normF_R_ae,sqrt(sum(F_R.^2,2))]; 
+0288         normFCI_ae = [normFCI_ae,normFCI];
+0289         obs_at = [obs_at; size(E_R_gp,2)];
+0290         <span class="keyword">if</span> normF_R_ae(i_eval,end) &lt; smallest_acc_normF
+0291             smallest_acc_normF = normF_R_ae(i_eval,end);
+0292         <span class="keyword">end</span>
+0293         <span class="keyword">if</span> N_uneval == 0
+0294             <span class="keyword">if</span> T_CIon_gp &gt; 0
+0295                 fprintf(<span class="string">'Accurate values after %g image evaluations (including all %g intermediate images of the current path):\n meanE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g, normFCI = %1.3g (image %g) \n\n'</span>,bigiter+1,N_im-2-N_uneval,mean(E_R_ae(:,end)),max(normF_R_ae(:,end)),min(normF_R_ae(:,end)),normFCI_ae(end),i_CI+1);
+0296             <span class="keyword">else</span>
+0297                 fprintf(<span class="string">'Accurate values after %g image evaluations (including all %g intermediate images of the current path):\n meanE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g \n\n'</span>,bigiter+1,N_im-2-N_uneval,mean(E_R_ae(:,end)),max(normF_R_ae(:,end)),min(normF_R_ae(:,end)));
+0298             <span class="keyword">end</span>
+0299         <span class="keyword">else</span>
+0300             <span class="keyword">if</span> T_CIon_gp &gt; 0
+0301                 <span class="keyword">if</span> uneval(i_CI+1) == 0
+0302                     fprintf(<span class="string">'Approximations after %g image evaluations (including %g/%g of the intermediate images of the current path):\n meanE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g, normFCI = %1.3g (image %g, accurate) \n\n'</span>,bigiter+1,N_im-2-N_uneval,N_im-2,mean(E_R_ae(:,end)),max(normF_R_ae(:,end)),min(normF_R_ae(:,end)),normFCI_ae(end),i_CI+1);
+0303                 <span class="keyword">else</span>
+0304                     fprintf(<span class="string">'Approximations after %g image evaluations (including %g/%g of the intermediate images of the current path):\n meanE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g, normFCI = %1.3g (image %g, approximation) \n\n'</span>,bigiter+1,N_im-2-N_uneval,N_im-2,mean(E_R_ae(:,end)),max(normF_R_ae(:,end)),min(normF_R_ae(:,end)),normFCI_ae(end),i_CI+1);
+0305                 <span class="keyword">end</span>
+0306             <span class="keyword">else</span>
+0307                 fprintf(<span class="string">'Approximations after %g image evaluations (including %g/%g of the intermediate images of the current path):\n meanE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g \n\n'</span>,bigiter+1,N_im-2-N_uneval,N_im-2,mean(E_R_ae(:,end)),max(normF_R_ae(:,end)),min(normF_R_ae(:,end)));
+0308             <span class="keyword">end</span>
+0309         <span class="keyword">end</span>
+0310         <span class="comment">%%%%%%%%%%%%% FOR TESTING (comment these if not testing)</span>
+0311         <span class="comment">%[E_R_true,G_R_true] = pot_general(R);</span>
+0312         <span class="comment">%E_R_true = E_R_true - Elevel</span>
+0313         <span class="comment">%[F_R_true,normFCI_true,i_CI_true] = force_NEB(R,E_R_true,G_R_true,k_par,CI_on);</span>
+0314         <span class="comment">%normF_R_true = sqrt(sum(F_R_true.^2,2))</span>
+0315         <span class="comment">%fprintf('TRUE VALUES: sumE_R = %1.3g, maxnormF_R = %1.3g, minnormF_R = %1.3g, normFCI = %1.3g \n\n',sum(E_R_true),max(normF_R_true),min(normF_R_true),normFCI_true);</span>
+0316         <span class="comment">%%%%%%%%%%%%%</span>
+0317                
+0318         <span class="comment">% stop the algorithm if maximum number of outer iterations is reached</span>
+0319         <span class="keyword">if</span> bigiter == num_bigiter
+0320             fprintf(<span class="string">'Stopped the algorithm: Maximum number of outer iterations (%g) reached.\n'</span>, bigiter);
+0321             <span class="keyword">break</span>;
+0322         <span class="keyword">end</span>
+0323         
+0324         <span class="comment">% visualize the true energy along the spline interpolation of the relaxed path</span>
+0325         <span class="comment">%figure(10)</span>
+0326         <span class="comment">%hold on</span>
+0327         <span class="comment">%visualize_path_true</span>
+0328         <span class="comment">%hold off</span>
+0329      
+0330         <span class="comment">% If the (overptimistic) GP estimate for the maximum norm of NEB force is over the</span>
+0331         <span class="comment">% final convergence threshold, relaxation is started on the approximated GP surface.</span>
+0332         <span class="comment">% Otherwise, evaluate the climbing image without moving the path if not already evaluated.</span>
+0333         <span class="comment">% If the climbing image has already been evaluated and the additional convergence threshold for CI has been reached,</span>
+0334         <span class="comment">% evaluate more images without moving the path, otherwise relax the path and re-evaluate the climbing image.</span>
+0335         eval_next_i = 0;
+0336         <span class="keyword">if</span> max(normF_R_ae(:,end)) &gt;= T_MEP
+0337             start_relax = 1;
+0338             eval_next_CI = 0;
+0339         <span class="keyword">else</span>
+0340             <span class="keyword">if</span> uneval(i_CI+1) &gt; 0
+0341                 start_relax = 0;
+0342                 eval_next_CI = 1;
+0343             <span class="keyword">else</span>
+0344                 <span class="keyword">if</span> normFCI_ae(end) &lt; T_CI
+0345                     start_relax = 0;
+0346                     eval_next_CI = 0;
+0347                 <span class="keyword">else</span>
+0348                     start_relax = 1;
+0349                     eval_next_CI = 1;
+0350                 <span class="keyword">end</span>
+0351             <span class="keyword">end</span>
+0352         <span class="keyword">end</span>
+0353         
+0354         <span class="comment">% START A RELAXATION PHASE IF DESIRED</span>
+0355         <span class="keyword">if</span> start_relax &gt; 0
+0356                   
+0357             <span class="comment">% define the convergence threshold for the relaxation phase</span>
+0358             <span class="keyword">if</span> divisor_T_MEP_gp &gt; 0
+0359                 <span class="comment">% if this option is set on, the GP convergence threshold is 1/'divisor_conv_GP'</span>
+0360                 <span class="comment">% of the smallest accurate norm of NEB force obtained so far on any of the intermediate images,</span>
+0361                 <span class="comment">% but not less than 1/10 of the lowest final threshold</span>
+0362                 T_MEP_gp = max([smallest_acc_normF/divisor_T_MEP_gp,min([T_MEP/10,T_CI/10])]);
+0363             <span class="keyword">else</span>
+0364                 <span class="comment">% otherwise the GP convergence threshold is always 1/10 of the lowest final threshold</span>
+0365                 T_MEP_gp = min([T_MEP,T_CI])/10;
+0366             <span class="keyword">end</span>
+0367 
+0368             <span class="comment">% define the start path for the relaxation phase</span>
+0369             <span class="keyword">if</span> bigiter+1 &gt; num_bigiter_init &amp;&amp; ~isempty(R_latest_equal)
+0370                 R = R_latest_equal;
+0371                 <span class="keyword">if</span> T_CIon_gp &gt; 0
+0372                     fprintf(<span class="string">'Started relaxation phase on round %g from the latest &quot;preliminarily converged&quot; evenly spaced path (no climbing image).\n'</span>, bigiter+1);
+0373                 <span class="keyword">else</span>
+0374                     fprintf(<span class="string">'Started relaxation phase on round %g from the latest converged path.\n'</span>, bigiter+1);
+0375                 <span class="keyword">end</span>
+0376             <span class="keyword">else</span>
+0377                 R = R_init;
+0378                 fprintf(<span class="string">'Started relaxation phase on round %g from the initial path.\n'</span>, bigiter+1);
+0379             <span class="keyword">end</span>
+0380 
+0381             iters = 0;
+0382             CI_on = 0; <span class="comment">% set climbing image mode off in the beginning</span>
+0383             V_old = zeros(N_im-2,D); <span class="comment">% velocities of the intermediate images (given as an output of the previous step)</span>
+0384             F_R_old = 0; <span class="comment">% NEB forces on the intermediate images of the previous path</span>
+0385             zeroV = 1; <span class="comment">% indicator if zero velocity used (for the first iteration)</span>
+0386 
+0387             <span class="keyword">for</span> iter = 0:num_iter <span class="comment">% INNER ITERATION LOOP</span>
+0388 
+0389                 <span class="comment">% calculate approximated energy and gradient on the path</span>
+0390                 KK = gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
+0391                 EG_R = KK'*a;
+0392                 E_R = EG_R(1:N_im,1);
+0393                 G_R = reshape(EG_R(N_im+1:<span class="keyword">end</span>,1),N_im,D);
+0394                 [F_R,normFCI,i_CI] = <a href="force_NEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)">force_NEB</a>(R,E_R,G_R,k_par,CI_on);
+0395                 normF_R = sqrt(sum(F_R.^2,2));
+0396                 
+0397                 <span class="comment">% turn climbing image mode on and correct the NEB force accordingly if sufficiently relaxed</span>
+0398                 <span class="keyword">if</span> CI_on &lt;= 0 &amp;&amp; max(normF_R) &lt; T_CIon_gp
+0399                     R_latest_equal = R;
+0400                     CI_on = 1;
+0401                     [~,i_CI_test] = max(E_R(2:(N_im-1),:));
+0402                     fprintf(<span class="string">'Climbing image (image %g) turned on after %g inner iterations. \n'</span>, i_CI_test+1, iters);
+0403                     <span class="keyword">if</span> bigiter+1 &gt; num_bigiter_init &amp;&amp; i_CI_test == i_CI_latest
+0404                         KK_test2 = gp_cov(gp,R_all2,[repmat(R_latest_climb,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
+0405                         EG_R_test2 = KK_test2'*a;
+0406                         E_R_test2 = EG_R_test2(1:N_im,1);
+0407                         [~,i_CI_test2] = max(E_R_test2(2:(N_im-1),:));
+0408                         <span class="keyword">if</span> i_CI_test2 == i_CI_latest
+0409                             R = R_latest_climb;
+0410                             E_R = E_R_test2;
+0411                             G_R = reshape(EG_R_test2(N_im+1:<span class="keyword">end</span>,1),N_im,D);
+0412                             fprintf(<span class="string">'CI unchanged: continued from the latest converged CI-path. \n'</span>);
+0413                         <span class="keyword">end</span>
+0414                     <span class="keyword">end</span>
+0415                     [F_R,normFCI,i_CI] = <a href="force_NEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)">force_NEB</a>(R,E_R,G_R,k_par,CI_on);
+0416                     normF_R = sqrt(sum(F_R.^2,2));
+0417                     zeroV = 1;
+0418                 <span class="keyword">end</span>
+0419                 
+0420                 E_R_gp = [E_R_gp,E_R];
+0421                 normF_R_gp = [normF_R_gp,normF_R];
+0422                 normFCI_gp = [normFCI_gp,normFCI];
+0423                 
+0424                 <span class="comment">% stop the relaxation phase if converged</span>
+0425                 <span class="keyword">if</span> ( T_CIon_gp &lt;= 0 || CI_on &gt; 0 ) &amp;&amp; max(normF_R) &lt; T_MEP_gp &amp;&amp; iters &gt; 0
+0426                     <span class="keyword">if</span> CI_on &gt; 0
+0427                         R_latest_climb = R;
+0428                         i_CI_latest = i_CI;
+0429                         fprintf(<span class="string">'Stopped the relaxation phase: converged after %g inner iterations (CI: image %g).\n'</span>, iters, i_CI+1);
+0430                     <span class="keyword">else</span>
+0431                         R_latest_equal = R;
+0432                         fprintf(<span class="string">'Stopped the relaxation phase: converged after %g inner iterations.\n'</span>, iters);
+0433                     <span class="keyword">end</span>
+0434                     <span class="keyword">break</span>;
+0435                 <span class="keyword">end</span>
+0436                 
+0437                 <span class="comment">% stop the relaxation phase if maximum number of inner iterations reached</span>
+0438                 <span class="keyword">if</span> iters == num_iter
+0439                     fprintf(<span class="string">'Stopped the relaxation phase: maximum number of inner iterations (%g) reached.\n'</span>, iters)
+0440                     <span class="keyword">break</span>;
+0441                 <span class="keyword">end</span>
+0442                 
+0443                 <span class="comment">% move the path one step along the NEB force according to the chosen method</span>
+0444                 [R_new,V_old] = method_step(R,F_R,param_step,F_R_old,V_old,zeroV);
+0445                 zeroV = 0;
+0446                 
+0447                 <span class="keyword">if</span> actdist_fro &lt; inf
+0448                     <span class="comment">% check if new active frozen atoms and update 'conf_info' and 'conf_info_inactive'</span>
+0449                     [conf_info,conf_info_inactive,new_act] = <a href="update_active_fro.html" class="code" title="function [conf_info,conf_info_inactive,new_act] = update_active_fro(conf_info,conf_info_inactive,R_new,actdist_fro)">update_active_fro</a>(conf_info,conf_info_inactive,R_new(2:(N_im-1),:),actdist_fro);
+0450                     <span class="comment">% if new active frozen atoms, update the GP model and reoptimize hyperparameters</span>
+0451                     <span class="keyword">if</span> new_act &gt; 0
+0452                         fprintf(<span class="string">'More frozen atoms activated. Now %g active and %g inactive frozen atoms.\n'</span>, size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
+0453                         gp.cf{2}.conf_info = conf_info;
+0454                         <span class="keyword">if</span> bigiter &lt; num_bigiter_hess
+0455                             range_x = max(max(<a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>(R_all(2*D+1:<span class="keyword">end</span>,:),R_all(2*D+1:<span class="keyword">end</span>,:),conf_info,1)));
+0456                         <span class="keyword">else</span>
+0457                             range_x = max(max(<a href="dist_at.html" class="code" title="function dist = dist_at(x1,x2,conf_info,lengthscale)">dist_at</a>(R_all,R_all,conf_info,1)));
+0458                         <span class="keyword">end</span>
+0459                         gp.cf{2}.lengthScale = repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
+0460                         gp.cf{2}.p.lengthScale.s2 = (range_x/3)^2;
+0461                         R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+0462                         gp = gp_optim(gp,R_all2,[E_all;G_all(:)],<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,optimf);
+0463                         [~, C] = gp_trcov(gp, R_all2);
+0464                         L = chol(C,<span class="string">'lower'</span>);
+0465                         a = L'\(L\[E_all;G_all(:)]);
+0466                         zeroV = 1;
+0467                     <span class="keyword">end</span>
+0468                 <span class="keyword">end</span>
+0469                 
+0470                 <span class="comment">% limit the move if step length is larger than 99 % of 'disp_max' times the length of the initial path or</span>
+0471                 <span class="comment">% if any atom-wise step length is larger than 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance</span>
+0472                 steplength = sqrt(sum((R_new(2:N_im-1,:)-R(2:N_im-1,:)).^2,2));
+0473                 steplength_atomwise = sqrt((R_new(2:N_im-1,1:3:end)-R(2:N_im-1,1:3:end)).^2+(R_new(2:N_im-1,2:3:end)-R(2:N_im-1,2:3:end)).^2+(R_new(2:N_im-1,3:3:end)-R(2:N_im-1,3:3:end)).^2); <span class="comment">% atom-wise step lengths of the intermediate images</span>
+0474                 steplength_atomwise_limit = 0.5*(1-ratio_at_limit)*<a href="mindist_interatomic.html" class="code" title="function dist = mindist_interatomic(x,conf_info)">mindist_interatomic</a>(R(2:N_im-1,:),conf_info);
+0475                 <span class="keyword">if</span> any(steplength &gt; 0.99*disp_max*scale) || any(any(steplength_atomwise &gt; 0.99*steplength_atomwise_limit))
+0476                     step_coeff = min(ones(N_im-2,1),0.99*disp_max*scale./steplength);
+0477                     step_coeff = min(step_coeff,0.99*min(steplength_atomwise_limit./steplength_atomwise,[],2));
+0478                     fprintf(<span class="string">'Warning: the step length of inner iteration %g limited.\n'</span>, iters+1)
+0479                     R_new(2:N_im-1,:) = R(2:N_im-1,:) + bsxfun(@times,step_coeff,R_new(2:N_im-1,:)-R(2:N_im-1,:));
+0480                     zeroV = 1;
+0481                 <span class="keyword">end</span>
+0482 
+0483                 <span class="comment">% STOPPING CRITERION FOR INTER-ATOMIC DISTANCES</span>
+0484                 <span class="comment">% reject the step and stop the relaxation phase if the following does not hold for some of the current images:</span>
+0485                 <span class="comment">% there is an observed data point so that all inter-atomic distances of the current image are more than 'ratio_at_limit'</span>
+0486                 <span class="comment">% (by default 2/3) but less than 1/'ratio_at_limit' (3/2) times the corresponding inter-atomic distance of the observed data point,</span>
+0487                 <span class="comment">% i.e., |log(r_im/r_nearobs)| &lt; |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055 )</span>
+0488                 [disp1D_nearest,obs_nearest] = min(<a href="dist_max1Dlog.html" class="code" title="function dist = dist_max1Dlog(x1,x2,conf_info)">dist_max1Dlog</a>(R_new(2:N_im-1,:),R_all,conf_info),[],2);
+0489                 [maxdisp1D_nearest,i_maxdisp1D_nearest] = max(disp1D_nearest);
+0490                 <span class="keyword">if</span> maxdisp1D_nearest &gt; abs(log(ratio_at_limit))
+0491                     fprintf(<span class="string">'Stopped the relaxation phase after %g inner iterations: inter-atomic distance in image %g changes too much compared to &quot;nearest&quot; observed data point.\n'</span>, iters, i_maxdisp1D_nearest+1)
+0492                     eval_next_i = i_maxdisp1D_nearest;
+0493                     <span class="keyword">break</span>;
+0494                 <span class="keyword">end</span>
+0495 
+0496                 <span class="comment">%{</span>
+0497                 <span class="comment">% STOPPING CRITERION FOR JOINT MOVEMENT OF ATOMS (OPTIONAL)</span>
+0498                 <span class="comment">% reject the step and stop the relaxation phase if, for some of the current images, there does not exist</span>
+0499                 <span class="comment">% an observed data point that fulfils the following requirement:</span>
+0500                 <span class="comment">% for all moving atoms, the change in the position of the atom between the current image and</span>
+0501                 <span class="comment">% the observed data point is not more than 1/2 of the distance from the atom to its nearest</span>
+0502                 <span class="comment">% neighbour atom in the current image or the observed data point</span>
+0503                 [dispmaxrel_nearest,obs_nearest] = min(<a href="dist_maxrel_atomwise3.html" class="code" title="function dist = dist_maxrel_atomwise3(x1,x2,conf_info)">dist_maxrel_atomwise3</a>(R_new(2:N_im-1,:),R_all,conf_info),[],2);
+0504                 [maxdispmaxrel_nearest,i_maxdispmaxrel_nearest] = max(dispmaxrel_nearest);
+0505                 <span class="keyword">if</span> maxdispmaxrel_nearest &gt; 1/2
+0506                     fprintf(<span class="string">'Stopped the relaxation phase after %g inner iterations: atom position in image %g changes too much compared to &quot;nearest&quot; observed data point.\n'</span>, iters, i_maxdispmaxrel_nearest+1)
+0507                     eval_next_i = i_maxdispmaxrel_nearest;
+0508                     <span class="keyword">break</span>;
+0509                 <span class="keyword">end</span>
+0510                 <span class="comment">%}</span>
+0511                 
+0512                 <span class="comment">%{</span>
+0513                 <span class="comment">% ALTERNATIVE STOPPING CRITERION FOR JOINT MOVEMENT OF ATOMS (OPTIONAL)</span>
+0514                 <span class="comment">% reject the step and stop the relaxation phase if, for some of the current images, there does not exist</span>
+0515                 <span class="comment">% an observed data point that fulfils the following requirement:</span>
+0516                 <span class="comment">% for all moving atoms, the change in the position of the atom between the current image and</span>
+0517                 <span class="comment">% the observed data point is not more than 1/4 of the distance from the atom to its nearest</span>
+0518                 <span class="comment">% neighbour atom in the observed data point</span>
+0519                 [dispmaxrel_nearest,obs_nearest] = min(<a href="dist_maxrel_atomwise2.html" class="code" title="function dist = dist_maxrel_atomwise2(x1,x2,conf_info)">dist_maxrel_atomwise2</a>(R_new(2:N_im-1,:),R_all,conf_info.conf_fro),[],2);
+0520                 [maxdispmaxrel_nearest,i_maxdispmaxrel_nearest] = max(dispmaxrel_nearest);
+0521                 <span class="keyword">if</span> maxdispmaxrel_nearest &gt; 1/4
+0522                     fprintf(<span class="string">'Stopped the relaxation phase after %g inner iterations: atom position in image %g changes too much compared to &quot;nearest&quot; observed data point.\n'</span>, iters, i_maxdispmaxrel_nearest+1)
+0523                     eval_next_i = i_maxdispmaxrel_nearest;
+0524                     <span class="keyword">break</span>;
+0525                 <span class="keyword">end</span>
+0526                 <span class="comment">%}</span>
+0527                 
+0528                 <span class="comment">% THE OLD STOPPING CRITERION FOR RAW DISPLACEMENT</span>
+0529                 <span class="comment">% reject the step and stop the relaxation phase if the distance from any current image to the</span>
+0530                 <span class="comment">% nearest observed data point is larger than 'disp_max' times the length of the initial path</span>
+0531                 disp_nearest = zeros(N_im-2,1);
+0532                 <span class="keyword">for</span> im = 2:N_im-1
+0533                     disp_nearest(im-1,1) = sqrt(min(sum((repmat(R_new(im,:),size(R_all,1),1)-R_all).^2,2)));
+0534                 <span class="keyword">end</span>
+0535                 [maxdisp_nearest,i_maxdisp_nearest] = max(disp_nearest);
+0536                 <span class="keyword">if</span> maxdisp_nearest &gt; disp_max*scale
+0537                     fprintf(<span class="string">'Stopped the relaxation phase after %g inner iterations: image %g too far from the nearest observed data point.\n'</span>, iters, i_maxdisp_nearest+1)
+0538                     eval_next_i = i_maxdisp_nearest;
+0539                     <span class="keyword">break</span>;
+0540                 <span class="keyword">end</span>
+0541 
+0542                 <span class="comment">% otherwise accept the step and continue the relaxation</span>
+0543                 iters = iters + 1;
+0544                 R = R_new;
+0545                 F_R_old = F_R;
+0546 
+0547             <span class="keyword">end</span> <span class="comment">% END OF INNER ITERATION LOOP</span>
+0548             
+0549             uneval = [0;ones(N_im-2,1);0];
+0550             N_uneval = sum(uneval);
+0551             E_R = [E_min1;zeros(N_im-2,1);E_min2];
+0552             G_R = [G_min1;zeros(N_im-2,D);G_min2];
+0553 
+0554         <span class="keyword">end</span> <span class="comment">% END OF THE RELAXATION PHASE</span>
+0555         
+0556         <span class="comment">%save('restart_file.mat');</span>
+0557         
+0558     <span class="keyword">end</span> <span class="comment">% END OF OUTER ITERATION LOOP</span>
+0559     
+0560     <span class="comment">% visualize the true energy along the spline interpolation of the final path</span>
+0561     <span class="comment">%figure(10)</span>
+0562     <span class="comment">%hold on</span>
+0563     <span class="comment">%N_im = size(R,1);</span>
+0564     <span class="comment">%R_spline = spline((0:N_im-1)/(N_im-1),R',(0:0.1:N_im-1)/(N_im-1))';</span>
+0565     <span class="comment">%[E_spline,G_spline] = pot_general(R_spline);</span>
+0566     <span class="comment">%E_spline = E_spline - Elevel;</span>
+0567     <span class="comment">%[E_images,G_images] = pot_general(R);</span>
+0568     <span class="comment">%E_images = E_images - Elevel;</span>
+0569     <span class="comment">%plot(1:0.1:N_im,E_spline,'b','LineWidth',2);</span>
+0570     <span class="comment">%plot(1:N_im,E_images,'o','MarkerEdgeColor','b','MarkerFaceColor','b')</span>
+0571     <span class="comment">%hold off</span>
+0572     
+0573 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

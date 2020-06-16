@@ -1,0 +1,483 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_multinomprobit</title>
+  <meta name="keywords" content="lik_multinomprobit">
+  <meta name="description" content="LIK_MULTINOMPROBIT  Create a multinomial probit likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_multinomprobit.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_multinomprobit
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_MULTINOMPROBIT  Create a multinomial probit likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_multinomprobit(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_MULTINOMPROBIT  Create a multinomial probit likelihood structure 
+
+  Description
+    LIK = LIK_MULTINOMPROBIT creates the multinomial probit
+    likelihood for multi-class classification problem. The observed
+    class label with C classes is given as 1xC vector where C-1
+    entries are 0 and the observed class label is 1.
+
+    Note that when using LIK_MULTINOMPROBIT, gp_predy returns Ey=[]
+    and Vary=[], as we think that they are not worth computing,
+    because they do not describe the predictive distribution well.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*
+
+ Copyright (c) 2011-2013 Jaakko Riihimäki, Pasi Jylänki, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_multiclass_nested_ep.html" class="code" title="">demo_multiclass_nested_ep</a>	DEMO_MULTICLASS_NESTED_EP Demonstrate the fully-coupled nested EP for</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_multinomprobit_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_multinomprobit_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function ll = lik_multinomprobit_ll(lik, y, f2, z)</a></li><li><a href="#_sub4" class="code">function llg = lik_multinomprobit_llg(lik, y, f2, param, z)</a></li><li><a href="#_sub5" class="code">function llg2 = lik_multinomprobit_llg2(lik, y, f2, param, z)</a></li><li><a href="#_sub6" class="code">function llg3 = lik_multinomprobit_llg3(lik, y, f2, param, z)</a></li><li><a href="#_sub7" class="code">function [alphatilde, betatilde, m_1, sigm2hati1, lm_0] = lik_multinomprobit_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z, alphatildeold, betatildeold)</a></li><li><a href="#_sub8" class="code">function [lpy, Ey, Vary] = lik_multinomprobit_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub9" class="code">function reclik = lik_multinomprobit_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_multinomprobit(varargin)</a>
+0002 <span class="comment">%LIK_MULTINOMPROBIT  Create a multinomial probit likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_MULTINOMPROBIT creates the multinomial probit</span>
+0006 <span class="comment">%    likelihood for multi-class classification problem. The observed</span>
+0007 <span class="comment">%    class label with C classes is given as 1xC vector where C-1</span>
+0008 <span class="comment">%    entries are 0 and the observed class label is 1.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    Note that when using LIK_MULTINOMPROBIT, gp_predy returns Ey=[]</span>
+0011 <span class="comment">%    and Vary=[], as we think that they are not worth computing,</span>
+0012 <span class="comment">%    because they do not describe the predictive distribution well.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%  See also</span>
+0015 <span class="comment">%    GP_SET, LIK_*</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">% Copyright (c) 2011-2013 Jaakko Riihimäki, Pasi Jylänki, Aki Vehtari</span>
+0018 
+0019 <span class="comment">% This software is distributed under the GNU General Public</span>
+0020 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0021 <span class="comment">% License.txt, included with the software, for details.</span>
+0022 
+0023   ip=inputParser;
+0024   ip.FunctionName = <span class="string">'LIK_MULTINOMPROBIT'</span>;
+0025   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0026   ip.parse(varargin{:});
+0027   lik=ip.Results.lik;
+0028 
+0029   <span class="keyword">if</span> isempty(lik)
+0030     init=true;
+0031     lik.type = <span class="string">'Multinomprobit'</span>;
+0032     lik.nondiagW = true;
+0033   <span class="keyword">else</span>
+0034     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) &amp;&amp; ~isequal(lik.type,<span class="string">'Multinomprobit'</span>)
+0035       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0036     <span class="keyword">end</span>
+0037     init=false;
+0038   <span class="keyword">end</span>
+0039   
+0040   <span class="keyword">if</span> init
+0041     <span class="comment">% Set the function handles to the nested functions</span>
+0042     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_multinomprobit_pak(lik)">lik_multinomprobit_pak</a>;
+0043     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_multinomprobit_unpak(lik, w)">lik_multinomprobit_unpak</a>;
+0044     lik.fh.ll = @<a href="#_sub3" class="code" title="subfunction ll = lik_multinomprobit_ll(lik, y, f2, z)">lik_multinomprobit_ll</a>;
+0045     lik.fh.llg = @<a href="#_sub4" class="code" title="subfunction llg = lik_multinomprobit_llg(lik, y, f2, param, z)">lik_multinomprobit_llg</a>;    
+0046     lik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction llg2 = lik_multinomprobit_llg2(lik, y, f2, param, z)">lik_multinomprobit_llg2</a>;
+0047     lik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction llg3 = lik_multinomprobit_llg3(lik, y, f2, param, z)">lik_multinomprobit_llg3</a>;
+0048     lik.fh.tiltedMoments = @<a href="#_sub7" class="code" title="subfunction [alphatilde, betatilde, m_1, sigm2hati1, lm_0] = lik_multinomprobit_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z, alphatildeold, betatildeold)">lik_multinomprobit_tiltedMoments</a>;
+0049     lik.fh.predy = @<a href="#_sub8" class="code" title="subfunction [lpy, Ey, Vary] = lik_multinomprobit_predy(lik, Ef, Varf, yt, zt)">lik_multinomprobit_predy</a>;
+0050     lik.fh.recappend = @<a href="#_sub9" class="code" title="subfunction reclik = lik_multinomprobit_recappend(reclik, ri, lik)">lik_multinomprobit_recappend</a>;
+0051   <span class="keyword">end</span>
+0052   
+0053 
+0054   <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_multinomprobit_pak(lik)</a>
+0055   <span class="comment">%LIK_MULTINOMPROBIT_PAK  Combine likelihood parameters into one vector.</span>
+0056   <span class="comment">%</span>
+0057   <span class="comment">%  Description</span>
+0058   <span class="comment">%    W = LIK_MULTINOMPROBIT_PAK(LIK) takes a likelihood structure LIK and</span>
+0059   <span class="comment">%    returns an empty verctor W. If multinomprobit likelihood had</span>
+0060   <span class="comment">%    parameters this would combine them into a single row vector</span>
+0061   <span class="comment">%    W (see e.g. lik_negbin).</span>
+0062   <span class="comment">%</span>
+0063   <span class="comment">%</span>
+0064   <span class="comment">%  See also</span>
+0065   <span class="comment">%    LIK_MULTINOMPROBIT_UNPAK, GP_PAK</span>
+0066     
+0067     w = []; s = {}; h=[];
+0068   <span class="keyword">end</span>
+0069 
+0070 
+0071   <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_multinomprobit_unpak(lik, w)</a>
+0072   <span class="comment">%LIK_MULTINOMPROBIT_UNPAK  Extract likelihood parameters from the vector.</span>
+0073   <span class="comment">%</span>
+0074   <span class="comment">%  Description</span>
+0075   <span class="comment">%    W = LIK_MULTINOMPROBIT_UNPAK(W, LIK) Doesn't do anything.</span>
+0076   <span class="comment">%</span>
+0077   <span class="comment">%    If MULTINOMPROBIT likelihood had parameters this would extracts them</span>
+0078   <span class="comment">%    parameters from the vector W to the LIK structure.</span>
+0079   <span class="comment">%</span>
+0080   <span class="comment">%</span>
+0081   <span class="comment">%  See also</span>
+0082   <span class="comment">%    LIK_MULTINOMPROBIT_PAK, GP_UNPAK</span>
+0083 
+0084     lik=lik;
+0085     w=w;
+0086   <span class="keyword">end</span>
+0087 
+0088 
+0089   <a name="_sub3" href="#_subfunctions" class="code">function ll = lik_multinomprobit_ll(lik, y, f2, z)</a>
+0090   <span class="comment">%LIK_MULTINOMPROBIT_LL  Log likelihood</span>
+0091   <span class="comment">%</span>
+0092   <span class="comment">%  Description</span>
+0093   <span class="comment">%    LL = LIK_MULTINOMPROBIT_LL(LIK, Y, F) takes a likelihood structure</span>
+0094   <span class="comment">%    LIK, class labels Y (NxC matrix), and latent values F (NxC</span>
+0095   <span class="comment">%    matrix). Returns the log likelihood, log p(y|f,z).</span>
+0096   <span class="comment">%</span>
+0097   <span class="comment">%  See also</span>
+0098   <span class="comment">%    LIK_MULTINOMPROBIT_LLG, LIK_MULTINOMPROBIT_LLG3, LIK_MULTINOMPROBIT_LLG2, GPLA_E</span>
+0099     
+0100     <span class="keyword">if</span> ~isempty(find(y~=1 &amp; y~=0))
+0101       error(<span class="string">'lik_multinomprobit: The class labels have to be {0,1}'</span>)
+0102     <span class="keyword">end</span>
+0103     
+0104     [n,nout]=size(y);
+0105     minf=-6;
+0106     maxf=6;
+0107 
+0108     ind=1:nout;
+0109     ll=0;
+0110     
+0111     <span class="keyword">for</span> i1=1:n
+0112       indr=ind(y(i1,:)==0);
+0113       indi=ind(y(i1,:)==1);
+0114       <span class="keyword">if</span> nout==3
+0115         integrand = @(u) normpdf(u).*normcdf(u+f2(i1,indi)-f2(i1,indr(1))).*normcdf(u+f2(i1,indi)-f2(i1,indr(2)));
+0116         ll =ll + log(quadgk(integrand,minf,maxf));
+0117       <span class="keyword">else</span>
+0118         error(<span class="string">'lik_multinomprobit: Log likelihood not yet implemented'</span>)
+0119       <span class="keyword">end</span>
+0120     <span class="keyword">end</span>
+0121     
+0122   <span class="keyword">end</span>
+0123 
+0124   <a name="_sub4" href="#_subfunctions" class="code">function llg = lik_multinomprobit_llg(lik, y, f2, param, z)</a>
+0125   <span class="comment">%LIK_MULTINOMPROBIT_LLG  Log likelihood</span>
+0126   <span class="comment">%</span>
+0127   <span class="comment">%  Description</span>
+0128   <span class="comment">%    LL = LIK_MULTINOMPROBIT_LL(LIK, Y, F, PARAM) takes a likelihood structure</span>
+0129   <span class="comment">%    LIK, class labels Y (NxC matrix), and latent values F (NxC</span>
+0130   <span class="comment">%    matrix). Returns the gradient of the log likelihood</span>
+0131   <span class="comment">%    with respect to PARAM. At the moment PARAM can be 'param' or</span>
+0132   <span class="comment">%    'latent'. This subfunction is needed when using Laplace</span>
+0133   <span class="comment">%    approximation or MCMC for inference with non-Gaussian</span>
+0134   <span class="comment">%    likelihoods.</span>
+0135   <span class="comment">%</span>
+0136   <span class="comment">%  See also</span>
+0137   <span class="comment">%    LIK_MULTINOMPROBIT_LLG, LIK_MULTINOMPROBIT_LLG3, LIK_MULTINOMPROBIT_LLG2, GPLA_E</span>
+0138   
+0139     error(<span class="string">'llg not implememented for multinomial probit likelihood'</span>);
+0140   <span class="keyword">end</span>
+0141 
+0142   <a name="_sub5" href="#_subfunctions" class="code">function llg2 = lik_multinomprobit_llg2(lik, y, f2, param, z)</a>
+0143   <span class="comment">%LIK_MULTINOMPROBIT_LLG2  Log likelihood</span>
+0144   <span class="comment">%</span>
+0145   <span class="comment">%  Description</span>
+0146   <span class="comment">%    LL = LIK_MULTINOMPROBIT_LL(LIK, Y, F) takes a likelihood structure</span>
+0147   <span class="comment">%    LIK, class labels Y (NxC matrix), and latent values F (NxC</span>
+0148   <span class="comment">%    matrix). Returns the Hessian of the log</span>
+0149   <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0150   <span class="comment">%    only 'latent'. G2 is a vector with diagonal elements of the</span>
+0151   <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0152   <span class="comment">%    is needed when using Laplace approximation or EP for inference</span>
+0153   <span class="comment">%    with non-Gaussian likelihoods.</span>
+0154   <span class="comment">%</span>
+0155   <span class="comment">%  See also</span>
+0156   <span class="comment">%    LIK_MULTINOMPROBIT_LLG, LIK_MULTINOMPROBIT_LLG3, LIK_MULTINOMPROBIT_LLG2, GPLA_E</span>
+0157   
+0158     error(<span class="string">'llg2 not implememented for multinomial probit likelihood'</span>);
+0159   <span class="keyword">end</span>
+0160 
+0161   <a name="_sub6" href="#_subfunctions" class="code">function llg3 = lik_multinomprobit_llg3(lik, y, f2, param, z)</a>
+0162   <span class="comment">%LIK_MULTINOMPROBIT_LLG3  Log likelihood</span>
+0163   <span class="comment">%</span>
+0164   <span class="comment">%  Description</span>
+0165   <span class="comment">%    LL = LIK_MULTINOMPROBIT_LL(LIK, Y, F) takes a likelihood structure</span>
+0166   <span class="comment">%    LIK, class labels Y (NxC matrix), and latent values F (NxC</span>
+0167   <span class="comment">%    matrix). Returns the third gradients of the</span>
+0168   <span class="comment">%    log likelihood with respect to PARAM. At the moment PARAM</span>
+0169   <span class="comment">%    can be only 'latent'. G3 is a vector with third gradients.</span>
+0170   <span class="comment">%    This subfunction is needed when using Laplace appoximation</span>
+0171   <span class="comment">%    for inference with non-Gaussian likelihoods.</span>
+0172   <span class="comment">%</span>
+0173   <span class="comment">%  See also</span>
+0174   <span class="comment">%    LIK_MULTINOMPROBIT_LLG, LIK_MULTINOMPROBIT_LLG3, LIK_MULTINOMPROBIT_LLG2, GPLA_E</span>
+0175   
+0176     error(<span class="string">'llg3 not implememented for multinomial probit likelihood'</span>);
+0177   <span class="keyword">end</span>
+0178 
+0179   <a name="_sub7" href="#_subfunctions" class="code">function [alphatilde, betatilde, m_1, sigm2hati1, lm_0] = lik_multinomprobit_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z, alphatildeold, betatildeold)</a>
+0180 
+0181     <span class="comment">% Approximating tilted moments for fully-coupled nested EP with a</span>
+0182     <span class="comment">% multinomial probit likelihood as described in Appendix A of the</span>
+0183     <span class="comment">% paper:</span>
+0184     <span class="comment">%</span>
+0185     <span class="comment">%   Jaakko Riihimäki, Pasi Jylänki and Aki Vehtari (2013). Nested</span>
+0186     <span class="comment">%   Expectation Propagation for Gaussian Process Classification with a</span>
+0187     <span class="comment">%   Multinomial Probit Likelihood. Journal of Machine Learning Research</span>
+0188     <span class="comment">%   14:75-109, 2013.</span>
+0189     <span class="comment">%</span>
+0190     
+0191     <span class="comment">% tolerance for convergence</span>
+0192     tol=1e-6;
+0193 
+0194     <span class="comment">% number of output classes</span>
+0195     nout=size(y,2);
+0196 
+0197     <span class="comment">% observed class label</span>
+0198     ci=find(y(i1,:)==1);
+0199     <span class="comment">% other class labels excluding the observed class label</span>
+0200     cni=find(y(i1,:)==0);
+0201     
+0202     <span class="comment">% w=[u f_1 f_2 ... f_C]^T</span>
+0203     Btilde=zeros(nout-1,nout+1);
+0204     Btilde(:,1)=1;
+0205     Btilde(:,ci+1)=1;
+0206     <span class="keyword">for</span> k1=1:(nout-1)
+0207       Btilde(k1,cni(k1)+1)=-1;
+0208     <span class="keyword">end</span>
+0209     <span class="comment">% Note that in the notation of the paper (Riihimäki et al., 2013)</span>
+0210     <span class="comment">% matrix Btilde is transposed and the vector w is defined</span>
+0211     <span class="comment">% w=[f_1 f_2 ... f_C u]^T, where the auxiliary variable u is the</span>
+0212     <span class="comment">% last argument in the vector w (instead of being the first argument as</span>
+0213     <span class="comment">% in this implementation).</span>
+0214     
+0215     <span class="comment">% site parameters</span>
+0216     <span class="keyword">if</span> nargin &gt; 6
+0217       <span class="comment">% incremental update (only one inner-loop iteration per site)</span>
+0218       max_ep_iter=1;
+0219       alphatilde=alphatildeold;
+0220       betatilde=betatildeold;
+0221       mw0=[0; mu_i];
+0222       Vw0=[1 zeros(1,nout); zeros(nout,1) sigm2_i];
+0223 
+0224       <span class="comment">% prior cholesky</span>
+0225       Lprior=chol(Vw0,<span class="string">'lower'</span>);
+0226       iLmprior=Lprior\eye(nout+1);
+0227 
+0228       Lpost=chol(Btilde'*diag(alphatildeold)*Btilde+(iLmprior'*iLmprior),<span class="string">'lower'</span>);
+0229       iLpost=Lpost\eye(nout+1);
+0230       Vw=(iLpost'*iLpost);
+0231       mw=Vw*(Btilde'*betatildeold+Lprior'\(Lprior\mw0));
+0232     <span class="keyword">else</span>
+0233       <span class="comment">% standard update (inner-loops are run until convergence)</span>
+0234       max_ep_iter=20;
+0235       alphatilde=zeros(nout-1,1);
+0236       betatilde=zeros(nout-1,1);
+0237       mw=[0; mu_i];
+0238       Vw=[1 zeros(1,nout); zeros(nout,1) sigm2_i];
+0239       <span class="comment">% priors</span>
+0240       mw0=mw;
+0241       Vw0=Vw;
+0242     <span class="keyword">end</span>
+0243 
+0244     Zw=zeros(nout-1,1);
+0245 
+0246     <span class="comment">% vectors for cavity parameters</span>
+0247     mcvec=zeros(nout-1,1);
+0248     vcvec=zeros(nout-1,1);
+0249 
+0250     <span class="comment">% vectors for tilted moment parameters</span>
+0251     mhatvec=zeros(nout-1,1);
+0252     vhatvec=zeros(nout-1,1);
+0253 
+0254     betatilde0=Inf; alphatilde0=Inf;
+0255     ep_iter=1;
+0256 
+0257     <span class="keyword">while</span> ep_iter &lt;= max_ep_iter &amp;&amp; (sum(abs(betatilde0-betatilde)&gt;tol) || sum(abs(alphatilde0-alphatilde)&gt;tol))
+0258 
+0259       betatilde0=betatilde; alphatilde0=alphatilde;
+0260 
+0261       <span class="keyword">for</span> k1=1:(nout-1)
+0262 
+0263         btilde = Btilde(k1,:)';
+0264 
+0265         <span class="comment">% 1. Cavity evaluations:</span>
+0266         vi=btilde'*Vw*btilde;
+0267         mi=btilde'*mw;
+0268 
+0269         vc=1./(1./vi-alphatilde(k1));
+0270         mc=vc*(mi./vi-betatilde(k1));
+0271 
+0272         <span class="comment">% store cavity parameters</span>
+0273         vcvec(k1)=vc;
+0274         mcvec(k1)=mc;
+0275 
+0276         
+0277         <span class="comment">% 2. Tilted moments:</span>
+0278         sqvc=sqrt(1+vc);
+0279         zi=mc./sqvc;
+0280         <span class="comment">%normcdfzw=normcdf(zi);</span>
+0281         normcdfzw=0.5*erfc(-zi./sqrt(2));
+0282         <span class="comment">%normpdfzw=normpdf(zi);</span>
+0283         normpdfzw=exp(-0.5*zi.^2)./sqrt(2*pi);
+0284 
+0285         rhoi=normpdfzw./normcdfzw./sqvc;
+0286         bi=rhoi.^2+zi.*rhoi./sqvc;
+0287 
+0288         Zw(k1) = normcdfzw;
+0289         mhat=rhoi*vc+mc;
+0290         vhat=vc-vc.^2*bi;
+0291 
+0292         <span class="comment">% store tilted moment parameters</span>
+0293         mhatvec(k1)=mhat;
+0294         vhatvec(k1)=vhat;
+0295 
+0296 
+0297         <span class="comment">% 3. Site updates (without damping):</span>
+0298         dalphatilde=1./vhat-1./vi;
+0299         dbetatilde=mhat./vhat-mi./vi;
+0300 
+0301         alphatilde(k1)=alphatilde(k1)+dalphatilde;
+0302         betatilde(k1)=betatilde(k1)+dbetatilde;
+0303 
+0304 
+0305         <span class="comment">% 4. Sequential rank-1 covariance update:</span>
+0306         ui=Vw*btilde;
+0307         Vw = Vw - ui.*dalphatilde./(1+vi.*dalphatilde)*ui';
+0308         mw = mw + ui./(1+dalphatilde*vi)*(dbetatilde-dalphatilde*mi);
+0309         
+0310       <span class="keyword">end</span>
+0311       ep_iter=ep_iter+1;
+0312     <span class="keyword">end</span>
+0313     
+0314     muhati=mw(2:end);
+0315     sigm2hati=Vw(2:<span class="keyword">end</span>,2:end);
+0316 
+0317     <span class="comment">% posterior marginals</span>
+0318     mivec=Btilde*mw;
+0319     vivec=sum(Btilde'.*(Vw*Btilde'))';
+0320 
+0321     <span class="comment">% posterior cholesky</span>
+0322     Lpost=chol(Vw,<span class="string">'lower'</span>);
+0323     iLm=Lpost\mw;
+0324 
+0325     <span class="comment">% prior cholesky</span>
+0326     Lprior=chol(Vw0,<span class="string">'lower'</span>);
+0327     iLmprior=Lprior\mw0;
+0328     
+0329     <span class="comment">% posterior mean</span>
+0330     m_1=muhati;
+0331     <span class="comment">% posterior covariance</span>
+0332     sigm2hati1=sigm2hati;
+0333     
+0334     <span class="keyword">if</span> nargout == 5
+0335       <span class="comment">% normalization of the tilted distribution</span>
+0336       lm_0 = 0.5*(iLm'*iLm) + sum(log(diag(Lpost))) - 0.5*(iLmprior'*iLmprior) - sum(log(diag(Lprior))) + <span class="keyword">...</span>
+0337         sum(log(Zw)) + <span class="keyword">...</span>
+0338         sum( 0.5*mcvec.^2./vcvec + 0.5*log(vcvec) - 0.5*mivec.^2./vivec - 0.5*log(vivec) );
+0339     <span class="keyword">end</span>
+0340     
+0341   <span class="keyword">end</span>
+0342   
+0343   <a name="_sub8" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_multinomprobit_predy(lik, Ef, Varf, yt, zt)</a>
+0344   <span class="comment">%LIK_MULTINOMPROBIT_PREDY  Returns the predictive mean, variance and density of</span>
+0345   <span class="comment">%y</span>
+0346   <span class="comment">%</span>
+0347   <span class="comment">%  Description</span>
+0348   <span class="comment">%    LPY = LIK_MULTINOMPROBIT_PREDY(LIK, EF, VARF YT, ZT)</span>
+0349   <span class="comment">%    Returns the predictive density of YT, that is</span>
+0350   <span class="comment">%        p(yt | y, zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0351   <span class="comment">%    This requires also the succes counts YT, numbers of trials ZT.</span>
+0352   <span class="comment">%</span>
+0353   <span class="comment">%    [LPY, EY, VARY] = LIK_MULTINOMPROBIT_PREDY(LIK, EF, VARF) takes a</span>
+0354   <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0355   <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0356   <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0357   <span class="comment">%    observations related to the latent variables</span>
+0358   <span class="comment">%</span>
+0359   <span class="comment">%  See also</span>
+0360   <span class="comment">%    GPEP_PRED, GPLA_PRED, GPMC_PRED</span>
+0361   
+0362   
+0363   <span class="comment">%if ~isempty(find(yt~=1 &amp; yt~=0))</span>
+0364   <span class="comment">%  error('lik_multinomprobit: The class labels have to be {0,1}')</span>
+0365   <span class="comment">%end</span>
+0366   
+0367   ntest=size(Varf,3);
+0368   nout=size(Varf,1);
+0369   
+0370   M0=zeros(ntest,nout);
+0371   <span class="keyword">for</span> i1=1:ntest
+0372     sigm2_i=Varf(:,:,i1);
+0373     mu_i=Ef(i1:ntest:end);
+0374     <span class="comment">% approximate the predictive class probabilities</span>
+0375     <span class="keyword">for</span> k1=1:nout
+0376       ytmp=zeros(1,nout); ytmp(k1)=1;
+0377       [tmp,tmp,tmp,tmp,M0(i1,k1)] = lik.fh.tiltedMoments(lik, ytmp, 1, sigm2_i, mu_i);
+0378     <span class="keyword">end</span>
+0379   <span class="keyword">end</span>
+0380   M0=exp(M0);
+0381   lpy=log(bsxfun(@rdivide,M0,sum(M0,2)));  
+0382   <span class="comment">% Don't compute Ey and Vary as they don't describe the predictive distribution well</span>
+0383   Ey=[];
+0384   Vary=[];
+0385   
+0386   <span class="keyword">end</span>
+0387 
+0388   <a name="_sub9" href="#_subfunctions" class="code">function reclik = lik_multinomprobit_recappend(reclik, ri, lik)</a>
+0389   <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0390   <span class="comment">%</span>
+0391   <span class="comment">%  Description</span>
+0392   <span class="comment">%    RECLIK = LIK_MULTINOMPROBIT_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0393   <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0394   <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0395   <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0396   <span class="comment">%    samples and the current samples from LIK.</span>
+0397   <span class="comment">%</span>
+0398   <span class="comment">%  See also</span>
+0399   <span class="comment">%    GP_MC</span>
+0400 
+0401     <span class="keyword">if</span> nargin == 2
+0402       reclik.type = <span class="string">'Multinomprobit'</span>;
+0403       reclik.nondiagW = true;
+0404 
+0405       <span class="comment">% Set the function handles</span>
+0406       reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_multinomprobit_pak(lik)">lik_multinomprobit_pak</a>;
+0407       reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_multinomprobit_unpak(lik, w)">lik_multinomprobit_unpak</a>;
+0408       reclik.fh.ll = @<a href="#_sub3" class="code" title="subfunction ll = lik_multinomprobit_ll(lik, y, f2, z)">lik_multinomprobit_ll</a>;
+0409       reclik.fh.llg = @<a href="#_sub4" class="code" title="subfunction llg = lik_multinomprobit_llg(lik, y, f2, param, z)">lik_multinomprobit_llg</a>;
+0410       reclik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction llg2 = lik_multinomprobit_llg2(lik, y, f2, param, z)">lik_multinomprobit_llg2</a>;
+0411       reclik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction llg3 = lik_multinomprobit_llg3(lik, y, f2, param, z)">lik_multinomprobit_llg3</a>;
+0412       reclik.fh.tiltedMoments = @<a href="#_sub7" class="code" title="subfunction [alphatilde, betatilde, m_1, sigm2hati1, lm_0] = lik_multinomprobit_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z, alphatildeold, betatildeold)">lik_multinomprobit_tiltedMoments</a>;
+0413       reclik.fh.predy = @<a href="#_sub8" class="code" title="subfunction [lpy, Ey, Vary] = lik_multinomprobit_predy(lik, Ef, Varf, yt, zt)">lik_multinomprobit_predy</a>;
+0414       reclik.fh.recappend = @<a href="#_sub9" class="code" title="subfunction reclik = lik_multinomprobit_recappend(reclik, ri, lik)">lik_multinomprobit_recappend</a>;
+0415       <span class="keyword">return</span>
+0416     <span class="keyword">end</span>
+0417     
+0418   <span class="keyword">end</span>
+0419 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

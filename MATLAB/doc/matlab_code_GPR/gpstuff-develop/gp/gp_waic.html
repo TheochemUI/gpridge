@@ -1,0 +1,769 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_waic</title>
+  <meta name="keywords" content="gp_waic">
+  <meta name="description" content="GP_WAIC The widely applicable information criterion (WAIC) for GP model">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_waic.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_waic
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_WAIC The widely applicable information criterion (WAIC) for GP model</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function waic = gp_waic(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_WAIC The widely applicable information criterion (WAIC) for GP model
+ 
+  Description
+    WAIC = GP_WAIC(GP, X, Y, OPTIONS) evaluates WAIC defined by
+    Watanabe (2010) given a Gaussian process model GP, training
+    inputs X and training outputs Y. Instead of Bayes loss we
+    compute the Bayes utility which is just the negative of loss
+    used by Watanabe.
+ 
+    WAIC is evaluated as follows when using the variance form
+        
+      WAIC(n) = BUt(n) - V/n
+        
+    where BUt(n) is Bayesian training utility,  V is functional variance
+    and n is the number of training inputs.
+
+      BUt = mean(log(p(yt | xt, x, y)))
+      V = sum(E[log(p(y|th))^2] - E[log(p(y|th))]^2)
+
+    When using the Gibbs training loss, WAIC is evaluated as follows
+
+          WAIC(n) = BUt(n) - 2*(BUt(n) - GUt(n))
+
+    where BUt(n) is as above and GUt is Gibbs training utility
+
+          GUt(n) = E_th[mean(log(p(y|th)))].
+     
+    GP can be a Gaussian process structure, a record structure
+    from GP_MC or an array of GPs from GP_IA.
+
+  OPTIONS is optional parameter-value pair
+    method - method to evaluate waic, 'V' = Variance method, 'G' = Gibbs
+             training utility method (default = 'V')
+    form   - return form: 'mean' returns the mean value, 'sum' returns the 
+             sum value, 'dic' return the -2*sum value (deviance)
+             and 'all' returns the values for all data points
+             (default = 'mean')
+    z      - optional observed quantity in triplet (x_i,y_i,z_i)
+             Some likelihoods may use this. For example, in case of 
+             Poisson likelihood we have z_i=E_i, that is, expected value 
+             for ith case. 
+
+  See also
+    <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">GP_DIC</a>, <a href="demo_modelassesment1.html" class="code" title="">DEMO_MODELASSESMENT1</a>, <a href="demo_modelassesment2.html" class="code" title="">DEMO_MODELASSESMENT2</a>
+
+  References
+
+    Watanabe(2010). Equations of states in singular statistical
+    estimation. Neural Networks 23 (2010), 20-34
+
+    Watanabe(2010). Asymptotic Equivalance of Bayes Cross Validation and
+    Widely applicable Information Criterion in Singular Learning Theory.
+    Journal of Machine Learning Research 11 (2010), 3571-3594.
+
+    Andrew Gelman, Jessica Hwang and Aki Vehtari (2013).
+    Understanding predictive information criteria for Bayesian
+    models. Statistics and Computing, in press
+
+ Copyright (c) 2011-2013 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gpmc_preds.html" class="code" title="function [Ef, Varf, lpy, Ey, Vary] = gpmc_preds(gp, x, y, varargin)">gpmc_preds</a>	GPMC_PREDS  Predictions with Gaussian Process MCMC approximation.</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_modelassesment1.html" class="code" title="">demo_modelassesment1</a>	DEMO_MODELASSESMENT1 Demonstration for model assessment with WAIC,</li><li><a href="demo_modelassesment2.html" class="code" title="">demo_modelassesment2</a>	DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function lls=llvec(gp, y, fs, z)</a></li><li><a href="#_sub2" class="code">function mpdf = multi_npdf(f, mean, sigma2)</a></li><li><a href="#_sub3" class="code">function [m_0, m_1, m_2, m_3, m_4] = moments(fun, a, b, rtol, atol, minsubs)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function waic = gp_waic(gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_WAIC The widely applicable information criterion (WAIC) for GP model</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    WAIC = GP_WAIC(GP, X, Y, OPTIONS) evaluates WAIC defined by</span>
+0006 <span class="comment">%    Watanabe (2010) given a Gaussian process model GP, training</span>
+0007 <span class="comment">%    inputs X and training outputs Y. Instead of Bayes loss we</span>
+0008 <span class="comment">%    compute the Bayes utility which is just the negative of loss</span>
+0009 <span class="comment">%    used by Watanabe.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    WAIC is evaluated as follows when using the variance form</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%      WAIC(n) = BUt(n) - V/n</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    where BUt(n) is Bayesian training utility,  V is functional variance</span>
+0016 <span class="comment">%    and n is the number of training inputs.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%      BUt = mean(log(p(yt | xt, x, y)))</span>
+0019 <span class="comment">%      V = sum(E[log(p(y|th))^2] - E[log(p(y|th))]^2)</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    When using the Gibbs training loss, WAIC is evaluated as follows</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%          WAIC(n) = BUt(n) - 2*(BUt(n) - GUt(n))</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%    where BUt(n) is as above and GUt is Gibbs training utility</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%          GUt(n) = E_th[mean(log(p(y|th)))].</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%    GP can be a Gaussian process structure, a record structure</span>
+0030 <span class="comment">%    from GP_MC or an array of GPs from GP_IA.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%  OPTIONS is optional parameter-value pair</span>
+0033 <span class="comment">%    method - method to evaluate waic, 'V' = Variance method, 'G' = Gibbs</span>
+0034 <span class="comment">%             training utility method (default = 'V')</span>
+0035 <span class="comment">%    form   - return form: 'mean' returns the mean value, 'sum' returns the</span>
+0036 <span class="comment">%             sum value, 'dic' return the -2*sum value (deviance)</span>
+0037 <span class="comment">%             and 'all' returns the values for all data points</span>
+0038 <span class="comment">%             (default = 'mean')</span>
+0039 <span class="comment">%    z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0040 <span class="comment">%             Some likelihoods may use this. For example, in case of</span>
+0041 <span class="comment">%             Poisson likelihood we have z_i=E_i, that is, expected value</span>
+0042 <span class="comment">%             for ith case.</span>
+0043 <span class="comment">%</span>
+0044 <span class="comment">%  See also</span>
+0045 <span class="comment">%    GP_DIC, DEMO_MODELASSESMENT1, DEMO_MODELASSESMENT2</span>
+0046 <span class="comment">%</span>
+0047 <span class="comment">%  References</span>
+0048 <span class="comment">%</span>
+0049 <span class="comment">%    Watanabe(2010). Equations of states in singular statistical</span>
+0050 <span class="comment">%    estimation. Neural Networks 23 (2010), 20-34</span>
+0051 <span class="comment">%</span>
+0052 <span class="comment">%    Watanabe(2010). Asymptotic Equivalance of Bayes Cross Validation and</span>
+0053 <span class="comment">%    Widely applicable Information Criterion in Singular Learning Theory.</span>
+0054 <span class="comment">%    Journal of Machine Learning Research 11 (2010), 3571-3594.</span>
+0055 <span class="comment">%</span>
+0056 <span class="comment">%    Andrew Gelman, Jessica Hwang and Aki Vehtari (2013).</span>
+0057 <span class="comment">%    Understanding predictive information criteria for Bayesian</span>
+0058 <span class="comment">%    models. Statistics and Computing, in press</span>
+0059 <span class="comment">%</span>
+0060 <span class="comment">% Copyright (c) 2011-2013 Ville Tolvanen</span>
+0061 
+0062   ip=inputParser;
+0063   ip.FunctionName = <span class="string">'GP_WAIC'</span>;
+0064   ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0065   ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0066   ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0067   ip.addParamValue(<span class="string">'method'</span>, <span class="string">'V'</span>, @(x) ismember(x,{<span class="string">'V'</span> <span class="string">'G'</span>}))
+0068   ip.addParamValue(<span class="string">'form'</span>, <span class="string">'mean'</span>, @(x) ismember(x,{<span class="string">'mean'</span>,<span class="string">'all'</span>,<span class="string">'sum'</span>,<span class="string">'dic'</span>}))
+0069   ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0070   ip.parse(gp, x, y, varargin{:});
+0071   method=ip.Results.method;
+0072   form=ip.Results.form;
+0073   <span class="comment">% pass these forward</span>
+0074   options=struct();
+0075   z = ip.Results.z;
+0076   <span class="keyword">if</span> ~isempty(ip.Results.z)
+0077     options.zt=ip.Results.z;
+0078     options.z=ip.Results.z;
+0079   <span class="keyword">end</span>
+0080   
+0081   [tn, nin] = size(x);
+0082   
+0083   <span class="comment">% ====================================================</span>
+0084   <span class="keyword">if</span> isstruct(gp)     <span class="comment">% Single GP or MCMC solution</span>
+0085     <span class="keyword">switch</span> gp.type
+0086       <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0087         tstind = [];
+0088       <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0089         tstind = 1:tn;
+0090       <span class="keyword">case</span> <span class="string">'PIC'</span>
+0091         tstind = gp.tr_index;
+0092     <span class="keyword">end</span>
+0093 
+0094     <span class="keyword">if</span> isfield(gp, <span class="string">'etr'</span>)
+0095       <span class="comment">% MCMC solution</span>
+0096       [Ef, Varf, BUt] = <a href="gpmc_preds.html" class="code" title="function [Ef, Varf, lpy, Ey, Vary] = gpmc_preds(gp, x, y, varargin)">gpmc_preds</a>(gp,x,y, x, <span class="string">'yt'</span>, y, <span class="string">'tstind'</span>, tstind, options);
+0097       BUt=log(mean(exp(BUt),2));
+0098       GUt = zeros(tn,1);
+0099       Elog = zeros(tn,1);
+0100       Elog2 = zeros(tn,1);
+0101       
+0102       nsamples = length(gp.edata);
+0103       <span class="keyword">if</span> strcmp(gp.type, <span class="string">'PIC'</span>)
+0104         tr_index = gp.tr_index;
+0105         gp = rmfield(gp, <span class="string">'tr_index'</span>);
+0106       <span class="keyword">else</span>
+0107         tr_index = [];
+0108       <span class="keyword">end</span>
+0109       
+0110       <span class="comment">%Ef = zeros(tn, nsamples);</span>
+0111       <span class="comment">%Varf = zeros(tn, nsamples);</span>
+0112       sigma2 = zeros(tn, nsamples);
+0113       <span class="keyword">for</span> j = 1:nsamples
+0114         Gp = take_nth(gp,j);
+0115         <span class="keyword">if</span>  strcmp(gp.type, <span class="string">'FIC'</span>) | strcmp(gp.type, <span class="string">'PIC'</span>)  || strcmp(gp.type, <span class="string">'CS+FIC'</span>) || strcmp(gp.type, <span class="string">'VAR'</span>) || strcmp(gp.type, <span class="string">'DTC'</span>) || strcmp(gp.type, <span class="string">'SOR'</span>)
+0116           Gp.X_u = reshape(Gp.X_u,length(Gp.X_u)/nin,nin);
+0117         <span class="keyword">end</span>
+0118         Gp.tr_index = tr_index;
+0119 
+0120         gp_array{j} = Gp;
+0121         <span class="comment">%[Ef(:,j), Varf(:,j)] = gp_pred(Gp, x, y, x, 'yt', y, 'tstind', tstind, options);</span>
+0122         <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0123           sigma2(:,j) = repmat(Gp.lik.sigma2,1,tn);
+0124         <span class="keyword">end</span>
+0125       <span class="keyword">end</span>
+0126       
+0127       <span class="keyword">if</span> isequal(method,<span class="string">'V'</span>)
+0128         <span class="comment">% Evaluate WAIC using the Variance method</span>
+0129         
+0130         <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0131           <span class="comment">% Gaussian likelihood</span>
+0132           <span class="keyword">for</span> i=1:tn
+0133 <span class="comment">%             fmin = mean(Ef(i,:) - 9*sqrt(Varf(i,:)));</span>
+0134 <span class="comment">%             fmax = mean(Ef(i,:) + 9*sqrt(Varf(i,:)));</span>
+0135 <span class="comment">%             Elog(i) = quadgk(@(f) mean(multi_npdf(f,Ef(i,:),(Varf(i,:))) ...</span>
+0136 <span class="comment">%                                        .*bsxfun(@minus,-bsxfun(@rdivide,(repmat((y(i)-f),nsamples,1)).^2,(2.*sigma2(i,:))'), 0.5*log(2*pi*sigma2(i,:))').^2), fmin, fmax);</span>
+0137 <span class="comment">%             Elog2(i) = quadgk(@(f) mean(multi_npdf(f,Ef(i,:),(Varf(i,:))) ...</span>
+0138 <span class="comment">%                                         .*bsxfun(@minus,-bsxfun(@rdivide,(repmat((y(i)-f),nsamples,1)).^2,(2.*sigma2(i,:))'), 0.5*log(2*pi*sigma2(i,:))')), fmin, fmax);</span>
+0139 <span class="comment">%</span>
+0140             m = Ef(i,:);
+0141             s2 = Varf(i,:);
+0142             m0 = 1; m1 = m; m2 = m.^2 + s2; m3 = m.*(m.^2+3*s2);
+0143             m4 = m.^4+6.*m.^2.*s2+3*s2.^2;
+0144             Elog2(i) = mean((-0.5.*log(2.*pi.*sigma2(i,:)) - y(i).^2./(2.*sigma2(i,:))).*m0 - 1./(2.*sigma2(i,:)) .* m2 + y(i)./sigma2(i,:) .* m1);
+0145             Elog(i) = mean((1/4 .* m4 - y(i) .* m3 + (3.*y(i).^2./2+0.5.*log(2.*pi.*sigma2(i,:)).*sigma2(i,:)) .* m2 <span class="keyword">...</span>
+0146               - (y(i).^3 + y(i).*log(2.*pi.*sigma2(i,:)).*sigma2(i,:)) .* m1 + (y(i).^4./4 + 0.5.*y(i).^2.*log(2.*pi.*sigma2(i,:)).*sigma2(i,:) <span class="keyword">...</span>
+0147               + 0.25.*log(2.*pi.*sigma2(i,:)).^2.*sigma2(i,:).^2) .* m0) ./ sigma2(i,:).^2);
+0148           <span class="keyword">end</span>
+0149           Elog2 = Elog2.^2;
+0150           Vn = (Elog-Elog2);
+0151           waic = BUt - Vn;
+0152         <span class="keyword">else</span>
+0153           <span class="comment">% non-Gaussian likelihood</span>
+0154           <span class="keyword">for</span> i=1:tn
+0155             <span class="keyword">if</span> ~isempty(z)
+0156               z1 = z(i);
+0157             <span class="keyword">else</span>
+0158               z1 = [];
+0159             <span class="keyword">end</span>
+0160             <span class="keyword">if</span> ~isequal(gp.lik.type, <span class="string">'Coxph'</span>)
+0161               fmin = mean(Ef(i,:) - 9*sqrt(Varf(i,:)));
+0162               fmax = mean(Ef(i,:) + 9*sqrt(Varf(i,:)));
+0163               Elog(i) = quadgk(@(f) mean(<a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))) <span class="keyword">...</span>
+0164                 .*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp_array, y(i), f, z1).^2), fmin, fmax);
+0165               Elog2(i) = quadgk(@(f) mean(<a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))) <span class="keyword">...</span>
+0166                 .*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp_array, y(i), f, z1)), fmin, fmax);
+0167             <span class="keyword">else</span>
+0168               ntime = size(gp.lik.xtime,1);
+0169               <span class="keyword">for</span> i2=1:nsamples
+0170                 <span class="comment">% Use MC to integrate over latents</span>
+0171                 ns = 10000;
+0172                 Sigma_tmp = diag(Varf([1:ntime ntime+i],i2));
+0173                 f = mvnrnd(Ef([1:ntime ntime+i],i2), Sigma_tmp, ns);
+0174                 tmp2(i2) =  1/ns * sum(<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp_array{i2}, y(i,:), f', z1));
+0175                 tmp(i2) = 1/ns * sum((<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp_array{i2}, y(i,:), f', z1)).^2);
+0176               <span class="keyword">end</span>
+0177               Elog2(i)=mean(tmp2);
+0178               Elog(i)=mean(tmp);
+0179             <span class="keyword">end</span>
+0180           <span class="keyword">end</span>
+0181           Elog2 = Elog2.^2;
+0182           Vn = (Elog-Elog2);
+0183           waic = BUt - Vn;
+0184         <span class="keyword">end</span>
+0185         
+0186       <span class="keyword">else</span>
+0187         <span class="comment">% Evaluate WAIC using the expected value form via Gibbs training</span>
+0188         <span class="comment">% loss</span>
+0189         
+0190         <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0191           <span class="comment">% Gaussian likelihood</span>
+0192           <span class="keyword">for</span> i=1:tn
+0193             fmin = mean(Ef(i,:) - 9*sqrt(Varf(i,:)));
+0194             fmax = mean(Ef(i,:) + 9*sqrt(Varf(i,:)));
+0195             GUt(i) = quadgk(@(f) mean(<a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))) <span class="keyword">...</span>
+0196                                       .*bsxfun(@minus,-bsxfun(@rdivide,(repmat((y(i)-f),nsamples,1)).^2,(2.*sigma2(i,:))'), 0.5*log(2*pi*sigma2(i,:))')), fmin, fmax);
+0197           <span class="keyword">end</span>
+0198           waic = BUt-2*(BUt-GUt);
+0199         <span class="keyword">else</span>
+0200           <span class="comment">% non-Gaussian likelihood</span>
+0201           <span class="keyword">for</span> i=1:tn
+0202             <span class="keyword">if</span> ~isempty(z)
+0203               z1 = z(i);
+0204             <span class="keyword">else</span>
+0205               z1 = [];
+0206             <span class="keyword">end</span>
+0207             fmin = mean(Ef(i,:) - 9*sqrt(Varf(i,:)));
+0208             fmax = mean(Ef(i,:) + 9*sqrt(Varf(i,:)));
+0209             GUt(i) = quadgk(@(f) mean(<a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))) <span class="keyword">...</span>
+0210                                       .*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp_array, y(i), f, z1)), fmin, fmax);
+0211           <span class="keyword">end</span>
+0212           waic = BUt-2*(BUt-GUt);
+0213         <span class="keyword">end</span>
+0214       <span class="keyword">end</span>
+0215       
+0216       
+0217     <span class="keyword">else</span>
+0218       <span class="comment">% A single GP solution</span>
+0219       [Ef, Varf, BUt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x, <span class="string">'yt'</span>, y, <span class="string">'tstind'</span>, tstind, options);
+0220 
+0221       GUt = zeros(tn,1);
+0222       Elog = zeros(tn,1);
+0223       Elog2 = zeros(tn,1);
+0224 
+0225       <span class="keyword">if</span> isequal(method,<span class="string">'V'</span>)
+0226         <span class="comment">% Estimate WAIC with variance form</span>
+0227         <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0228           sigma2s=gp.lik.sigma2;
+0229           <span class="comment">% Gaussian likelihood</span>
+0230           <span class="keyword">if</span> strcmp(gp.lik.type,<span class="string">'GaussianBL'</span>)
+0231             sigma2=zeros(tn,1);
+0232             bl_indic=gp.lik.bl_indic;
+0233             <span class="keyword">for</span> i1 = 1:length(bl_indic)
+0234               ind = find(x(:,end)==bl_indic(i1));
+0235               sigma2(ind) = sigma2s(i1);
+0236             <span class="keyword">end</span>
+0237           <span class="keyword">else</span>
+0238             sigma2 = repmat(sigma2s,tn,1);
+0239           <span class="keyword">end</span>
+0240           <span class="keyword">for</span> i=1:tn
+0241             <span class="comment">% Analytical moments for Gaussian distribution</span>
+0242             m0 = 1; m1 = Ef(i); m2 = Ef(i)^2 + Varf(i); m3 = Ef(i)*(Ef(i)^2+3*Varf(i));
+0243             m4 = Ef(i)^4+6*Ef(i)^2*Varf(i)+3*Varf(i)^2;
+0244           
+0245             Elog2(i) = (-0.5*log(2*pi*sigma2(i)) - y(i).^2./(2.*sigma2(i)))*m0 - 1./(2.*sigma2(i)) * m2 + y(i)./sigma2(i) * m1;
+0246             Elog(i) = (1/4 * m4 - y(i) * m3 + (3*y(i).^2./2+0.5*log(2*pi*sigma2(i)).*sigma2(i)) * m2 <span class="keyword">...</span>
+0247                        - (y(i).^3 + y(i).*log(2*pi*sigma2(i)).*sigma2(i)) * m1 + (y(i).^4/4 + 0.5*y(i).^2*log(2*pi*sigma2(i)).*sigma2(i) <span class="keyword">...</span>
+0248                                                               + 0.25*log(2*pi*sigma2(i)).^2.*sigma2(i).^2) * m0) ./ sigma2(i).^2;
+0249           <span class="keyword">end</span>
+0250           Elog2 = Elog2.^2;
+0251           Vn = Elog-Elog2;
+0252           waic = BUt - Vn;
+0253 
+0254         <span class="keyword">else</span>
+0255           <span class="comment">% Non-Gaussian likelihood</span>
+0256           <span class="keyword">for</span> i=1:tn
+0257             <span class="keyword">if</span> ~isempty(z)
+0258               z1 = z(i);
+0259             <span class="keyword">else</span>
+0260               z1 = [];
+0261             <span class="keyword">end</span>
+0262             <span class="keyword">if</span> ~isequal(gp.lik.type, <span class="string">'Coxph'</span>)
+0263               fmin = Ef(i)-9*sqrt(Varf(i));
+0264               fmax = Ef(i)+9*sqrt(Varf(i));
+0265               Elog(i) = quadgk(@(f) norm_pdf(f, Ef(i), sqrt(Varf(i))).*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f, z1).^2 ,<span class="keyword">...</span>
+0266                 fmin, fmax);
+0267               Elog2(i) = quadgk(@(f) norm_pdf(f, Ef(i), sqrt(Varf(i))).*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f, z1) ,<span class="keyword">...</span>
+0268                 fmin, fmax);
+0269             <span class="keyword">else</span>
+0270               <span class="comment">% Use MC to integrate over latents</span>
+0271               ntime = size(gp.lik.xtime,1);
+0272               ns = 10000;
+0273               Sigma_tmp = Varf([1:ntime ntime+i], [1:ntime ntime+i]);
+0274               Sigma_tmp = (Sigma_tmp + Sigma_tmp') ./ 2;
+0275               f = mvnrnd(Ef([1:ntime ntime+i]), Sigma_tmp, ns);
+0276               Elog2(i) = 1/ns * sum(<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i,:), f', z1));
+0277               Elog(i) = 1/ns * sum((<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i,:), f', z1)).^2);
+0278             <span class="keyword">end</span>
+0279           <span class="keyword">end</span>
+0280           Elog2 = Elog2.^2;
+0281           Vn = Elog-Elog2;
+0282           waic = BUt - Vn;
+0283           
+0284         <span class="keyword">end</span>
+0285         
+0286       <span class="keyword">else</span>
+0287         <span class="comment">% WAIC using the expected value form via Gibbs training loss GUt</span>
+0288         
+0289         <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0290           <span class="comment">% Gaussian likelihood</span>
+0291           sigma2s=gp.lik.sigma2;
+0292           <span class="keyword">if</span> strcmp(gp.lik.type,<span class="string">'GaussianBL'</span>)
+0293             sigma2=zeros(tn,1);
+0294             bl_indic=gp.lik.bl_indic;
+0295             <span class="keyword">for</span> i1 = 1:length(bl_indic)
+0296               ind = find(x(:,end)==bl_indic(i1));
+0297               sigma2(ind) = sigma2s(i1);
+0298             <span class="keyword">end</span>
+0299           <span class="keyword">else</span>
+0300             sigma2 = repmat(sigma2s,tn,1);
+0301           <span class="keyword">end</span>
+0302           <span class="keyword">for</span> i=1:tn
+0303             <span class="keyword">if</span> Varf(i)&lt;eps
+0304               GUt(i)=(-0.5*log(2*pi*sigma2)- (y(i) - Ef(i)).^2/(2.*sigma2));
+0305             <span class="keyword">else</span>
+0306               
+0307               <span class="comment">% GUt(i) = quadgk(@(f) norm_pdf(f,Ef(i),sqrt(Varf(i))).*(-0.5*log(2*pi*sigma2)- (y(i) - f).^2/(2.*sigma2)), fmin, fmax);</span>
+0308 
+0309               m0 = 1; m1 = Ef(i); m2 = Ef(i)^2 + Varf(i);
+0310               
+0311               GUt(i) = (-0.5*log(2*pi*sigma2(i)) - y(i).^2./(2.*sigma2(i)))*m0 - 1./(2.*sigma2(i)) * m2 + y(i)./sigma2(i) * m1;
+0312             <span class="keyword">end</span>
+0313           <span class="keyword">end</span>
+0314           waic = BUt-2*(BUt-GUt);
+0315         <span class="keyword">else</span>
+0316           <span class="comment">% Non-Gaussian likelihood</span>
+0317           <span class="keyword">for</span> i=1:tn
+0318             <span class="keyword">if</span> ~isempty(z)
+0319               z1 = z(i);
+0320             <span class="keyword">else</span>
+0321               z1 = [];
+0322             <span class="keyword">end</span>
+0323             <span class="keyword">if</span> ~isequal(gp.lik.type, <span class="string">'Coxph'</span>)
+0324               fmin = Ef(i)-9*sqrt(Varf(i));
+0325               fmax = Ef(i)+9*sqrt(Varf(i));
+0326               GUt(i) = quadgk(@(f) norm_pdf(f, Ef(i), sqrt(Varf(i))).*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f, z1) ,<span class="keyword">...</span>
+0327                 fmin, fmax);
+0328             <span class="keyword">else</span>
+0329               <span class="comment">% If likelihood coxph use mc to integrate over latents</span>
+0330               ntime = size(gp.lik.xtime,1);
+0331               ns = 10000;
+0332               Sigma_tmp = Varf([1:ntime ntime+i], [1:ntime ntime+i]);
+0333               Sigma_tmp = (Sigma_tmp + Sigma_tmp') ./ 2;
+0334               f = mvnrnd(Ef([1:ntime ntime+i]), Sigma_tmp, ns);
+0335               GUt(i) = 1/ns * sum(<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f', z1));
+0336             <span class="keyword">end</span>
+0337           <span class="keyword">end</span>
+0338           waic = BUt-2*(BUt-GUt);
+0339         <span class="keyword">end</span>
+0340         
+0341       <span class="keyword">end</span>
+0342       
+0343       
+0344     <span class="keyword">end</span>
+0345     
+0346   <span class="keyword">elseif</span> iscell(gp)
+0347     
+0348     <span class="comment">% gp_ia solution</span>
+0349     
+0350     <span class="keyword">switch</span> gp{1}.type
+0351       <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0352         tstind = [];
+0353       <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0354         tstind = 1:tn;
+0355       <span class="keyword">case</span> <span class="string">'PIC'</span>
+0356         tstind = gp{1}.tr_index;
+0357     <span class="keyword">end</span>
+0358     
+0359     [tmp, tmp, BUt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,x,y, x, <span class="string">'yt'</span>, y, <span class="string">'tstind'</span>, tstind, options);
+0360     GUt = zeros(tn,1);
+0361     Elog = zeros(tn,1);
+0362     Elog2 = zeros(tn,1);
+0363     
+0364     nsamples = length(gp);
+0365     <span class="keyword">for</span> j = 1:nsamples
+0366       Gp = gp{j};
+0367       weight(j) = Gp.ia_weight;
+0368       w(j,:) = <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(Gp);
+0369       [Ef(:,j), Varf(:,j)] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(Gp, x, y, x, <span class="string">'yt'</span>, y, <span class="string">'tstind'</span>, tstind, options);
+0370       <span class="keyword">if</span> isfield(Gp.lik.fh,<span class="string">'trcov'</span>)
+0371         <span class="comment">% Gaussian likelihood</span>
+0372         <span class="keyword">if</span> strcmp(Gp.lik.type,<span class="string">'GaussianBL'</span>)
+0373           sigma2s=Gp.lik.sigma2;
+0374           bl_indic=Gp.lik.bl_indic;
+0375           <span class="keyword">for</span> i1 = 1:length(bl_indic)
+0376             ind = find(x(:,end)==bl_indic(i1));
+0377             sigma2(ind,j) = sigma2s(i1);
+0378           <span class="keyword">end</span>
+0379         <span class="keyword">else</span>
+0380           sigma2(:,j) = repmat(Gp.lik.sigma2,1,tn);
+0381         <span class="keyword">end</span>
+0382       <span class="keyword">end</span>
+0383     <span class="keyword">end</span>
+0384     <span class="keyword">if</span> isequal(method,<span class="string">'V'</span>)
+0385       <span class="comment">% Evaluate WAIC using the variance form</span>
+0386       
+0387       <span class="keyword">if</span> isfield(gp{1}.lik.fh,<span class="string">'trcov'</span>)
+0388         <span class="comment">% Gaussian likelihood</span>
+0389 
+0390         <span class="keyword">for</span> i=1:tn
+0391 <span class="comment">%           fmin = sum(weight.*Ef(i,:) - 9*weight.*sqrt(Varf(i,:)));</span>
+0392 <span class="comment">%           fmax = sum(weight.*Ef(i,:) + 9*weight.*sqrt(Varf(i,:)));</span>
+0393           Elog(i) = sum((Ef(i,:).^4 + 3.*Varf(i,:).^2 - 4.*Ef(i,:).^3.*y(i) + 6.*Varf(i,:).*y(i).^2 + y(i).^4 + 6.*Ef(i,:).^2.*(Varf(i,:) + y(i).^2) <span class="keyword">...</span>
+0394             -4.*Ef(i,:).*(3.*Varf(i,:).*y(i) + y(i).^3) + 2.*sigma2(i,:).*(Ef(i,:).^2 + Varf(i,:) - 2.*Ef(i,:).*y(i) + y(i).^2) <span class="keyword">...</span>
+0395             .*log(2.*pi.*sigma2(i,:)) + sigma2(i,:).^2.*log(2.*pi.*sigma2(i,:)).^2)./(4.*sigma2(i,:).^2).*weight);
+0396           Elog2(i) = sum(((-Ef(i,:).^2-Varf(i,:)+2.*Ef(i,:).*y(i)-y(i).^2-sigma2(i,:).*log(2*pi*sigma2(i,:))) <span class="keyword">...</span>
+0397             ./(2.*sigma2(i,:))).*weight);
+0398 <span class="comment">%           Elog(i) = quadgk(@(f) sum(bsxfun(@times, multi_npdf(f,Ef(i,:),(Varf(i,:))),weight') ...</span>
+0399 <span class="comment">%                                     .*bsxfun(@minus,-bsxfun(@rdivide,(repmat((y(i)-f),nsamples,1)).^2,(2.*sigma2(i,:))'), 0.5*log(2*pi*sigma2(i,:))').^2), fmin, fmax);</span>
+0400 <span class="comment">%           Elog2(i) = quadgk(@(f) sum(bsxfun(@times, multi_npdf(f,Ef(i,:),(Varf(i,:))),weight') ...</span>
+0401 <span class="comment">%                                      .*bsxfun(@minus,-bsxfun(@rdivide,(repmat((y(i)-f),nsamples,1)).^2,(2.*sigma2(i,:))'), 0.5*log(2*pi*sigma2(i,:))')), fmin, fmax);</span>
+0402         <span class="keyword">end</span>
+0403         Elog2 = Elog2.^2;
+0404         Vn = (Elog-Elog2);
+0405         waic = BUt - Vn;
+0406       <span class="keyword">else</span>
+0407         <span class="comment">% non-Gaussian likelihood</span>
+0408         <span class="keyword">for</span> i=1:tn
+0409           <span class="keyword">if</span> ~isempty(z)
+0410             z1 = z(i);
+0411           <span class="keyword">else</span>
+0412             z1 = [];
+0413           <span class="keyword">end</span>
+0414           fmin = sum(weight.*Ef(i,:) - 9*weight.*sqrt(Varf(i,:)));
+0415           fmax = sum(weight.*Ef(i,:) + 9*weight.*sqrt(Varf(i,:)));
+0416           Elog(i) = quadgk(@(f) sum(bsxfun(@times, <a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))),weight') <span class="keyword">...</span>
+0417                                     .*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f, z1).^2), fmin, fmax);
+0418           Elog2(i) = quadgk(@(f) sum(bsxfun(@times, <a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))),weight') <span class="keyword">...</span>
+0419                                      .*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f, z1)), fmin, fmax);
+0420         <span class="keyword">end</span>
+0421         Elog2 = Elog2.^2;
+0422         Vn = (Elog-Elog2);
+0423         waic = BUt - Vn;
+0424         
+0425       <span class="keyword">end</span>
+0426       
+0427     <span class="keyword">else</span>
+0428       <span class="comment">% Evaluate WAIC using the expected value form via Gibbs training loss</span>
+0429       
+0430       <span class="keyword">if</span> isfield(gp{1}.lik.fh,<span class="string">'trcov'</span>)
+0431         <span class="comment">% Gaussian likelihood</span>
+0432         <span class="keyword">for</span> i=1:tn
+0433 <span class="comment">%           fmin = sum(weight.*Ef(i,:) - 9*weight.*sqrt(Varf(i,:)));</span>
+0434 <span class="comment">%           fmax = sum(weight.*Ef(i,:) + 9*weight.*sqrt(Varf(i,:)));</span>
+0435           GUt(i) = sum(((-Ef(i,:).^2-Varf(i,:)+2.*Ef(i,:).*y(i)-y(i).^2-sigma2(i,:).*log(2*pi*sigma2(i,:))) <span class="keyword">...</span>
+0436             ./(2.*sigma2(i,:))).*weight);
+0437 <span class="comment">%           GUt(i) = quadgk(@(f) sum(bsxfun(@times, multi_npdf(f,Ef(i,:),(Varf(i,:))),weight') ...</span>
+0438 <span class="comment">%                                    .*bsxfun(@minus,-bsxfun(@rdivide,(repmat((y(i)-f),nsamples,1)).^2,(2.*sigma2(i,:))'), 0.5*log(2*pi*sigma2(i,:))')), fmin, fmax);</span>
+0439         <span class="keyword">end</span>
+0440         waic = BUt-2*(BUt-GUt);
+0441 
+0442       <span class="keyword">else</span>
+0443         <span class="comment">% non-gaussian likelihood</span>
+0444         <span class="keyword">for</span> i=1:tn
+0445           <span class="keyword">if</span> ~isempty(z)
+0446             z1 = z(i);
+0447           <span class="keyword">else</span>
+0448             z1 = [];
+0449           <span class="keyword">end</span>
+0450           fmin = sum(weight.*Ef(i,:) - 9*weight.*sqrt(Varf(i,:)));
+0451           fmax = sum(weight.*Ef(i,:) + 9*weight.*sqrt(Varf(i,:)));
+0452           GUt(i) = quadgk(@(f) sum(bsxfun(@times, <a href="#_sub2" class="code" title="subfunction mpdf = multi_npdf(f, mean, sigma2)">multi_npdf</a>(f,Ef(i,:),(Varf(i,:))),weight') <span class="keyword">...</span>
+0453                                    .*<a href="#_sub1" class="code" title="subfunction lls=llvec(gp, y, fs, z)">llvec</a>(gp, y(i), f, z1)), fmin, fmax);
+0454         <span class="keyword">end</span>
+0455         waic = BUt-2*(BUt-GUt);
+0456 
+0457       <span class="keyword">end</span>
+0458     <span class="keyword">end</span>
+0459     
+0460   <span class="keyword">end</span>
+0461   <span class="keyword">switch</span> form
+0462     <span class="keyword">case</span> <span class="string">'mean'</span>
+0463       waic=mean(waic);
+0464     <span class="keyword">case</span> <span class="string">'sum'</span>
+0465       waic=sum(waic);
+0466     <span class="keyword">case</span> <span class="string">'dic'</span>
+0467       waic=-2*sum(waic);
+0468     <span class="keyword">case</span> <span class="string">'all'</span>
+0469   <span class="keyword">end</span>
+0470   
+0471 <span class="keyword">end</span>
+0472 
+0473 <a name="_sub1" href="#_subfunctions" class="code">function lls=llvec(gp, y, fs, z)</a>
+0474 <span class="comment">% Compute a vector of lls for vector argument fs used by quadgk. In</span>
+0475 <span class="comment">% case of IA or MC, return a matrix with rows corresponding to one</span>
+0476 <span class="comment">% GP and columns corresponding to all of the GP's.</span>
+0477   
+0478   <span class="keyword">if</span> isstruct(gp)
+0479       <span class="comment">% single gp</span>
+0480       lls=zeros(1,size(fs,2));
+0481       <span class="keyword">for</span> i1=1:size(fs,2)
+0482         lls(i1)=gp.lik.fh.ll(gp.lik,y,fs(:,i1),z);
+0483       <span class="keyword">end</span>
+0484       <span class="comment">%     else</span>
+0485       <span class="comment">%       % mc</span>
+0486       <span class="comment">%       lls=zeros(length(gp), length(fs));</span>
+0487       <span class="comment">%       for i=1:numel(fs)</span>
+0488       <span class="comment">%         for j=1:numel(gp.edata)</span>
+0489       <span class="comment">%           Gp = take_nth(gp, j);</span>
+0490       <span class="comment">%           lls(j,i) = Gp.lik.fh.ll(Gp.lik, y, fs(i), z);</span>
+0491       <span class="comment">%         end</span>
+0492       <span class="comment">%       end</span>
+0493   <span class="keyword">else</span>
+0494     <span class="comment">% ia &amp; mc</span>
+0495     lls=zeros(length(gp), length(fs));
+0496     <span class="keyword">for</span> i=1:numel(fs)
+0497       <span class="keyword">for</span> j=1:numel(gp)
+0498         lls(j,i) = gp{j}.lik.fh.ll(gp{j}.lik, y, fs(i), z);
+0499       <span class="keyword">end</span>  
+0500     <span class="keyword">end</span>
+0501   <span class="keyword">end</span>
+0502 <span class="keyword">end</span>
+0503 
+0504 <a name="_sub2" href="#_subfunctions" class="code">function mpdf = multi_npdf(f, mean, sigma2)</a>
+0505 <span class="comment">% for every element in f, compute means calculated with</span>
+0506 <span class="comment">% norm_pdf(f(i), mean, sqrt(sigma2)). If mean and sigma2</span>
+0507 <span class="comment">% are vectors, returns length(mean) x length(f) matrix.</span>
+0508   
+0509   mpdf = zeros(length(mean), length(f));
+0510   <span class="keyword">for</span> i=1:length(f)
+0511     mpdf(:,i) = norm_pdf(f(i), mean, sqrt(sigma2));
+0512   <span class="keyword">end</span>
+0513 <span class="keyword">end</span>
+0514 
+0515 <a name="_sub3" href="#_subfunctions" class="code">function [m_0, m_1, m_2, m_3, m_4] = moments(fun, a, b, rtol, atol, minsubs)</a>
+0516 <span class="comment">% QUAD_MOMENTS Calculate the 0th, 1st and 2nd moment of a given</span>
+0517 <span class="comment">%              (unnormalized) probability distribution</span>
+0518 <span class="comment">%</span>
+0519 <span class="comment">%   [m_0, m_1, m_2] = quad_moments(fun, a, b, varargin)</span>
+0520 <span class="comment">%   Inputs:</span>
+0521 <span class="comment">%      fun  = Function handle to the unnormalized probability distribution</span>
+0522 <span class="comment">%      a,b  = integration limits [a,b]</span>
+0523 <span class="comment">%      rtol = relative tolerance for the integration (optional, default 1e-6)</span>
+0524 <span class="comment">%      atol = absolute tolerance for the integration (optional, default 1e-10)</span>
+0525 <span class="comment">%</span>
+0526 <span class="comment">%   Returns the first three moments:</span>
+0527 <span class="comment">%      m0  = int_a^b fun(x) dx</span>
+0528 <span class="comment">%      m1  = int_a^b x*fun(x) dx / m0</span>
+0529 <span class="comment">%      m2  = int_a^b x^2*fun(x) dx / m0</span>
+0530 <span class="comment">%</span>
+0531 <span class="comment">%   The function uses an adaptive Gauss-Kronrod quadrature. The same set of</span>
+0532 <span class="comment">%   integration points and intervals are used for each moment. This speeds up</span>
+0533 <span class="comment">%   the evaluations by factor 3, since the function evaluations are done only</span>
+0534 <span class="comment">%   once.</span>
+0535 <span class="comment">%</span>
+0536 <span class="comment">%   The quadrature method is described by:</span>
+0537 <span class="comment">%   L.F. Shampine, &quot;Vectorized Adaptive Quadrature in Matlab&quot;,</span>
+0538 <span class="comment">%   Journal of Computational and Applied Mathematics, 211, 2008,</span>
+0539 <span class="comment">%   pp. 131-140.</span>
+0540 
+0541 <span class="comment">%   Copyright (c) 2010 Jarno Vanhatalo, Jouni Hartikainen</span>
+0542   
+0543 <span class="comment">% This software is distributed under the GNU General Public</span>
+0544 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0545 <span class="comment">% License.txt, included with the software, for details.</span>
+0546 
+0547   maxsubs = 650;
+0548   
+0549   <span class="keyword">if</span> nargin &lt; 4
+0550     rtol = 1.e-6;
+0551   <span class="keyword">end</span>
+0552   <span class="keyword">if</span> nargin &lt; 5
+0553     atol = 1.e-10;
+0554   <span class="keyword">end</span>
+0555   <span class="keyword">if</span> nargin &lt; 6
+0556     minsubs = 10;
+0557   <span class="keyword">end</span>
+0558   
+0559   rtol = max(rtol,100*eps);
+0560   atol = max(atol,0);
+0561   minsubs = max(minsubs,2); <span class="comment">% At least two subintervals are needed</span>
+0562   
+0563   <span class="comment">% points and weights</span>
+0564   points15 = [0.2077849550078985; 0.4058451513773972; 0.5860872354676911; <span class="keyword">...</span>
+0565               0.7415311855993944; 0.8648644233597691; 0.9491079123427585; <span class="keyword">...</span>
+0566               0.9914553711208126];
+0567   points = [-points15(end:-1:1); 0; points15];
+0568   
+0569   w15 = [0.2044329400752989, 0.1903505780647854, 0.1690047266392679, <span class="keyword">...</span>
+0570          0.1406532597155259, 0.1047900103222502, 0.06309209262997855, <span class="keyword">...</span>
+0571          0.02293532201052922];
+0572   w = [w15(end:-1:1), 0.2094821410847278, w15];
+0573   
+0574   w7 = [0,0.3818300505051189,0,0.2797053914892767,0,0.1294849661688697,0];
+0575   ew = w - [w7(end:-1:1), 0.4179591836734694, w7];
+0576   
+0577   samples = numel(w);
+0578   
+0579   <span class="comment">% split the interval.</span>
+0580   <span class="keyword">if</span> b-a &lt;= 0
+0581     c = a; a = b; b=c;
+0582     warning(<span class="string">'The start of the integration interval was less than the end of it.'</span>)
+0583   <span class="keyword">end</span>
+0584   apu = a + (1:(minsubs-1))./minsubs*(b-a);
+0585   apu = [a,apu,b];
+0586   subs = [apu(1:end-1);apu(2:end)];
+0587   
+0588   <span class="comment">% Initialize partial sums.</span>
+0589   Ifx_ok = 0;
+0590   Ifx1_ok = 0;
+0591   Ifx2_ok = 0;
+0592   Ifx3_ok = 0;
+0593   Ifx4_ok = 0;
+0594   <span class="comment">% The main loop</span>
+0595   <span class="keyword">while</span> true
+0596     <span class="comment">% subintervals and their midpoints</span>
+0597     midpoints = sum(subs)/2;   
+0598     halfh = diff(subs)/2;  
+0599     x = bsxfun(@plus,points*halfh,midpoints);
+0600     x = reshape(x,1,[]);
+0601     
+0602     fx = fun(x);
+0603     fx1 = fx.*x;
+0604     fx2 = fx.*x.^2;
+0605     fx3 = fx.*x.^3;
+0606     fx4 = fx.*x.^4;
+0607 
+0608     fx = reshape(fx,samples,[]);
+0609     fx1 = reshape(fx1,samples,[]);
+0610     fx2 = reshape(fx2,samples,[]);
+0611     fx3 = reshape(fx3,samples,[]);
+0612     fx4 = reshape(fx4,samples,[]);
+0613     
+0614     <span class="comment">% Subintegrals.</span>
+0615     Ifxsubs = (w*fx) .* halfh;
+0616     errsubs = (ew*fx) .* halfh;
+0617     Ifxsubs1 = (w*fx1) .* halfh;
+0618     Ifxsubs2 = (w*fx2) .* halfh;
+0619     Ifxsubs3 = (w*fx3) .* halfh;
+0620     Ifxsubs4 = (w*fx4) .* halfh;
+0621 
+0622     <span class="comment">% Ifx and tol.</span>
+0623     Ifx = sum(Ifxsubs) + Ifx_ok;
+0624     Ifx1 = sum(Ifxsubs1) + Ifx1_ok;
+0625     Ifx2 = sum(Ifxsubs2) + Ifx2_ok;
+0626     Ifx3 = sum(Ifxsubs3) + Ifx3_ok;
+0627     Ifx4 = sum(Ifxsubs4) + Ifx4_ok;
+0628     tol = max(atol,rtol*abs(Ifx));
+0629     
+0630     <span class="comment">% determine the indices ndx of Ifxsubs for which the</span>
+0631     <span class="comment">% errors are acceptable and remove those from subs</span>
+0632     ndx = find(abs(errsubs) &lt;= (2/(b-a)*halfh*tol));
+0633     subs(:,ndx) = [];
+0634     <span class="keyword">if</span> isempty(subs)
+0635       <span class="keyword">break</span>
+0636     <span class="keyword">end</span>
+0637     
+0638     <span class="comment">% Update the integral.</span>
+0639     Ifx_ok = Ifx_ok + sum(Ifxsubs(ndx));
+0640     Ifx1_ok = Ifx1_ok + sum(Ifxsubs1(ndx));
+0641     Ifx2_ok = Ifx2_ok + sum(Ifxsubs2(ndx));
+0642     Ifx3_ok = Ifx3_ok + sum(Ifxsubs3(ndx));
+0643     Ifx4_ok = Ifx4_ok + sum(Ifxsubs4(ndx));
+0644 
+0645     
+0646     <span class="comment">% Quit if too many subintervals.</span>
+0647     nsubs = 2*size(subs,2);
+0648     <span class="keyword">if</span> nsubs &gt; maxsubs
+0649       warning(<span class="string">'quad_moments: Reached the limit on the maximum number of intervals in use.'</span>);
+0650       <span class="keyword">break</span>
+0651     <span class="keyword">end</span>
+0652     midpoints(ndx) = []; 
+0653     subs = reshape([subs(1,:); midpoints; midpoints; subs(2,:)],2,[]); <span class="comment">% Divide the remaining subintervals in half</span>
+0654   <span class="keyword">end</span>
+0655   
+0656   <span class="comment">% Scale moments</span>
+0657   m_0 = Ifx;
+0658   m_1 = Ifx1./Ifx;
+0659   m_2 = Ifx2./Ifx;
+0660   m_3 = Ifx3./Ifx;
+0661   m_4 = Ifx4./Ifx;
+0662 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lgpdens_cum</title>
+  <meta name="keywords" content="lgpdens_cum">
+  <meta name="description" content="[CUM] = LGPDENS_CUM(BB)">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lgpdens_cum.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lgpdens_cum
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>[CUM] = LGPDENS_CUM(BB)</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [cum] = lgpdens_cum(bb,x1,x2) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> [CUM] = LGPDENS_CUM(BB)
+
+ Description
+   Given Bayesian Bootstrap estimated density, integrates it from point x1
+   to point x2
+
+ Copyright (c) 2012 Ernesto Ulloa
+ Copyright (c) 2012 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [cum] = lgpdens_cum(bb,x1,x2)</a>
+0002 <span class="comment">% [CUM] = LGPDENS_CUM(BB)</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">% Description</span>
+0005 <span class="comment">%   Given Bayesian Bootstrap estimated density, integrates it from point x1</span>
+0006 <span class="comment">%   to point x2</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">% Copyright (c) 2012 Ernesto Ulloa</span>
+0009 <span class="comment">% Copyright (c) 2012 Aki Vehtari</span>
+0010 
+0011 <span class="comment">% This software is distributed under the GNU General Public</span>
+0012 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0013 <span class="comment">% License.txt, included with the software, for details.</span>
+0014 
+0015 ip=inputParser;
+0016 ip.addRequired(<span class="string">'bb'</span>,@(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0017 ip.addRequired(<span class="string">'x1'</span>,@(x) ~isempty(x) &amp;&amp; isreal(x))
+0018 ip.addRequired(<span class="string">'x2'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x))
+0019 ip.parse(bb,x1,x2)
+0020 
+0021  [p,pq,xt]=<a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>(bb);
+0022  I1=min(find(xt&gt;x1));
+0023  I2=max(find(xt&lt;x2));
+0024  sd=xt(2)-xt(1);
+0025  cum=sd*trapz(p(I1:I2));
+0026  
+0027 <span class="keyword">end</span>
+0028</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

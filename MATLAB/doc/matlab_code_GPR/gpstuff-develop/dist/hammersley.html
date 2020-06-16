@@ -1,0 +1,104 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of hammersley</title>
+  <meta name="keywords" content="hammersley">
+  <meta name="description" content="HAMMERSLEY - Hammersley quasi-random sequence">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; hammersley.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>hammersley
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>HAMMERSLEY - Hammersley quasi-random sequence</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function S = hammersley(D,N) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> HAMMERSLEY - Hammersley quasi-random sequence
+ 
+   S = HAMMERSLEY(D,N) Generates N numbers from a D-dimensional
+   Hammersley quasirandom sequence using successive primes
+   as bases except for the last dimension which has the form
+   [1:N]'/N-1/2/N (where the last term modifies usual Hammersley
+   sequence to produce sequence in open interval (0,1)). The 
+   matrix S is of size DxN.
+
+ Copyright (c) 2008 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function S = hammersley(D,N)</a>
+0002 <span class="comment">% HAMMERSLEY - Hammersley quasi-random sequence</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   S = HAMMERSLEY(D,N) Generates N numbers from a D-dimensional</span>
+0005 <span class="comment">%   Hammersley quasirandom sequence using successive primes</span>
+0006 <span class="comment">%   as bases except for the last dimension which has the form</span>
+0007 <span class="comment">%   [1:N]'/N-1/2/N (where the last term modifies usual Hammersley</span>
+0008 <span class="comment">%   sequence to produce sequence in open interval (0,1)). The</span>
+0009 <span class="comment">%   matrix S is of size DxN.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">% Copyright (c) 2008 Aki Vehtari</span>
+0012 
+0013 <span class="comment">% This software is distributed under the GNU General Public</span>
+0014 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0015 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0016 
+0017 S=zeros(N,D);
+0018 <span class="comment">% Last column is easy</span>
+0019 S(:,D)=([1:N]'/N)-1/(2*N);
+0020 <span class="comment">% Matlab's PRIMES returns primes smaller than given value,</span>
+0021 <span class="comment">% but we need D-1 primes</span>
+0022 pn=2*D;
+0023 p=primes(pn);
+0024 <span class="keyword">while</span>(numel(p)&lt;D-1)
+0025   pn=2*pn;
+0026   p=primes(pn);
+0027 <span class="keyword">end</span>
+0028 P=p(1:D-1);
+0029 <span class="keyword">for</span> k=1:D-1 <span class="comment">% dimensions</span>
+0030   pk=P(k);
+0031   <span class="keyword">for</span> j=1:N     <span class="comment">% points in sequence</span>
+0032     bj=j;
+0033     n = max(1,round(log2(bj+1)/log2(pk)));
+0034     <span class="keyword">while</span> pk.^n &lt;= bj
+0035       n = n + 1;
+0036     <span class="keyword">end</span>
+0037     b=zeros(1,n);
+0038     b(n)=rem(bj,pk);
+0039     <span class="keyword">while</span> bj &amp;&amp; n&gt;1
+0040       n=n-1;
+0041       bj=floor(bj/pk);
+0042       b(n)=rem(bj,pk);
+0043     <span class="keyword">end</span>
+0044     S(j,k)=sum(fliplr(b)./pk.^[1:numel(b)]);
+0045   <span class="keyword">end</span>
+0046 <span class="keyword">end</span>
+0047 
+0048 S = S';</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

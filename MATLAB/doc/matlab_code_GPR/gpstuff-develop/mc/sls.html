@@ -1,0 +1,826 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of sls</title>
+  <meta name="keywords" content="sls">
+  <meta name="description" content="SLS  Markov Chain Monte Carlo sampling using Slice Sampling">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">mc</a> &gt; sls.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>sls
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SLS  Markov Chain Monte Carlo sampling using Slice Sampling</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [samples,energies,diagn] = sls(f, x, opt, gradf, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">SLS  Markov Chain Monte Carlo sampling using Slice Sampling
+
+  Description
+    SAMPLES = SLS(F, X, OPTIONS) uses slice sampling to sample
+      from the distribution P ~ EXP(-F), where F is the first
+      argument to SLS. Markov chain starts from point X and the
+      sampling from multivariate distribution is implemented by
+      sampling each variable at a time either using overrelaxation
+      or not. See SLS_OPT for details. A simple multivariate scheme
+      using hyperrectangles is utilized when method is defined 'multi'.
+
+    SAMPLES = SLS(F, X, OPTIONS, [], P1, P2, ...) allows additional
+      arguments to be passed to F(). The fourth argument is ignored,
+      but included for compatibility with HMC and the optimisers.
+
+    [SAMPLES, ENERGIES, DIAGN] = SLS(F, X, OPTIONS) Returns some additional
+      diagnostics for the values in SAMPLES and ENERGIES.
+
+  See SLS_OPT for the optional parameters in the OPTIONS structure.
+
+  See also
+    <a href="metrop2.html" class="code" title="function [samples, energies, diagn] = metrop2(f, x, opt, gradf, varargin)">METROP2</a>, <a href="hmc2.html" class="code" title="function [samples, energies, diagn] = hmc2(f, x, opt, gradf, varargin)">HMC2</a>, <a href="sls_opt.html" class="code" title="function opt = sls_opt(opt)">SLS_OPT</a></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="sls_opt.html" class="code" title="function opt = sls_opt(opt)">sls_opt</a>	SLS_OPT Default options for Slice Sampling</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [x_new, y_new, rej, rej_old] = bisection(f,y,x_0,L,R,w,a,rej,j,um,varargin);</a></li><li><a href="#_sub2" class="code">function [x_new, y_new] = shrinkage(f,y,x_0,w,L,R,method,j,maxiter,um,varargin);</a></li><li><a href="#_sub3" class="code">function [L,R] = stepping_out(f,y,x_0,L,R,w,m,j,mmin,mmax,di,um,varargin);</a></li><li><a href="#_sub4" class="code">function [L,R] = doubling(f,y,x_0,L,R,w,p,j,mmin,mmax,di,um,varargin);</a></li><li><a href="#_sub5" class="code">function out = accept(f,y,x_0,x_new,w,L,R,j,varargin)</a></li><li><a href="#_sub6" class="code">function p = P(J,v)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [samples,energies,diagn] = sls(f, x, opt, gradf, varargin)</a>
+0002 <span class="comment">%SLS  Markov Chain Monte Carlo sampling using Slice Sampling</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    SAMPLES = SLS(F, X, OPTIONS) uses slice sampling to sample</span>
+0006 <span class="comment">%      from the distribution P ~ EXP(-F), where F is the first</span>
+0007 <span class="comment">%      argument to SLS. Markov chain starts from point X and the</span>
+0008 <span class="comment">%      sampling from multivariate distribution is implemented by</span>
+0009 <span class="comment">%      sampling each variable at a time either using overrelaxation</span>
+0010 <span class="comment">%      or not. See SLS_OPT for details. A simple multivariate scheme</span>
+0011 <span class="comment">%      using hyperrectangles is utilized when method is defined 'multi'.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    SAMPLES = SLS(F, X, OPTIONS, [], P1, P2, ...) allows additional</span>
+0014 <span class="comment">%      arguments to be passed to F(). The fourth argument is ignored,</span>
+0015 <span class="comment">%      but included for compatibility with HMC and the optimisers.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    [SAMPLES, ENERGIES, DIAGN] = SLS(F, X, OPTIONS) Returns some additional</span>
+0018 <span class="comment">%      diagnostics for the values in SAMPLES and ENERGIES.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%  See SLS_OPT for the optional parameters in the OPTIONS structure.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%  See also</span>
+0023 <span class="comment">%    METROP2, HMC2, SLS_OPT</span>
+0024 
+0025 <span class="comment">%  Based on &quot;Slice Sampling&quot; by Radford M. Neal in &quot;The Annals of Statistics&quot;</span>
+0026 <span class="comment">%  2003, Vol. 31, No. 3, 705-767, (c) Institute of Mathematical Statistics, 2003</span>
+0027 <span class="comment">%  Thompson &amp; Neal (2010) Covariance-Adaptive Slice Sampling. Technical</span>
+0028 <span class="comment">%  Report No. 1002, Department of Statistic, University of Toronto</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%  Copyright (c) Toni Auranen, 2003-2006</span>
+0031 <span class="comment">%  Copyright (c) Ville Tolvanen, 2012</span>
+0032 
+0033 <span class="comment">% This software is distributed under the GNU General Public</span>
+0034 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0035 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0036 
+0037 <span class="comment">%  Version 1.01, 21/1/2004, TA</span>
+0038 <span class="comment">%  Version 1.02, 28/1/2004, TA</span>
+0039 <span class="comment">%   - fixed the limit-checks for stepping_out and doubling</span>
+0040 <span class="comment">%  Version 1.02b, 26/2/2004, TA</span>
+0041 <span class="comment">%   - changed some display-settings</span>
+0042 <span class="comment">%  Version 1.03, 9/3/2004, TA</span>
+0043 <span class="comment">%   - changed some display-settings</span>
+0044 <span class="comment">%   - changed the variable initialization</span>
+0045 <span class="comment">%   - optimized the number of fevals</span>
+0046 <span class="comment">%  Version 1.04, 24/3/2004, TA</span>
+0047 <span class="comment">%   - overrelaxation separately for each variable in multivariate case</span>
+0048 <span class="comment">%   - added maxiter parameter for shrinkage</span>
+0049 <span class="comment">%   - added some argument checks</span>
+0050 <span class="comment">%  Version 1.04b, 29/3/2004, TA</span>
+0051 <span class="comment">%   - minor fixes</span>
+0052 <span class="comment">%  Version 1.05, 7/4/2004, TA</span>
+0053 <span class="comment">%   - minor bug fixes</span>
+0054 <span class="comment">%   - added nomit-option</span>
+0055 <span class="comment">%  Version 1.06, 22/4/2004, TA</span>
+0056 <span class="comment">%   - added unimodality shortcut for stepping-out and doubling</span>
+0057 <span class="comment">%   - optimized the number of fevals in doubling</span>
+0058 <span class="comment">%  Version 1.06b, 27/4/2004, TA</span>
+0059 <span class="comment">%   - fixed some bugs</span>
+0060 <span class="comment">%  Version 1.7, 15/3/2005, TA</span>
+0061 <span class="comment">%   - added the hyperrectangle multivariate sampling</span>
+0062 
+0063 
+0064 <span class="comment">% Start timing and construct a function handle from the function name string</span>
+0065 <span class="comment">% (Timing is off, and function handles are left for the user)</span>
+0066 <span class="comment">%t = cputime;</span>
+0067 <span class="comment">%f = str2func(f);</span>
+0068 
+0069 <span class="comment">% Set empty options to default values</span>
+0070 opt = <a href="sls_opt.html" class="code" title="function opt = sls_opt(opt)">sls_opt</a>(opt);
+0071 <span class="comment">%if opt.display, disp(opt); end</span>
+0072 <span class="keyword">if</span> opt.display == 1
+0073   opt.display = 2; <span class="comment">% verbose</span>
+0074 <span class="keyword">elseif</span> opt.display == 2
+0075   opt.display = 1; <span class="comment">% all</span>
+0076 <span class="keyword">end</span>
+0077 
+0078 <span class="comment">% Forces x to be a row vector</span>
+0079 x = x(:)';
+0080 
+0081 <span class="comment">% Set up some variables</span>
+0082 nparams = length(x);
+0083 samples = zeros(opt.nsamples,nparams);
+0084 <span class="keyword">if</span> nargout &gt;= 2
+0085   save_energies = 1;
+0086   energies = zeros(opt.nsamples,1);
+0087 <span class="keyword">else</span>
+0088   save_energies = 0;
+0089 <span class="keyword">end</span>
+0090 <span class="keyword">if</span> nargout &gt;= 3
+0091   save_diagnostics = 1;
+0092 <span class="keyword">else</span>
+0093   save_diagnostics = 0;
+0094 <span class="keyword">end</span>
+0095 <span class="keyword">if</span> nparams == 1
+0096   multivariate = 0;
+0097   <span class="keyword">if</span> strcmp(opt.method,<span class="string">'multi'</span>)
+0098     opt.method = <span class="string">'stepping'</span>;
+0099   <span class="keyword">end</span>
+0100 <span class="keyword">end</span>
+0101 <span class="keyword">if</span> nparams &gt; 1
+0102   multivariate = 1;
+0103 <span class="keyword">end</span>
+0104 rej = 0;
+0105 rej_step = 0;
+0106 rej_old = 0;
+0107 x_0 = x;
+0108 
+0109 umodal = opt.unimodal;
+0110 nomit = opt.nomit;
+0111 nsamples = opt.nsamples;
+0112 display_info = opt.display;
+0113 method = opt.method;
+0114 overrelaxation = opt.overrelaxation;
+0115 overrelaxation_info = ~isempty(find(overrelaxation));
+0116 w = opt.wsize;
+0117 maxiter = opt.maxiter;
+0118 m = opt.mlimit;
+0119 p = opt.plimit;
+0120 a = opt.alimit;
+0121 mmin = opt.mmlimits(1,:);
+0122 mmax = opt.mmlimits(2,:);
+0123 
+0124 <span class="keyword">if</span> multivariate
+0125   <span class="keyword">if</span> length(w) == 1
+0126     w = w.*ones(1,nparams);
+0127   <span class="keyword">end</span>
+0128   <span class="keyword">if</span> length(m) == 1
+0129     m = m.*ones(1,nparams);
+0130   <span class="keyword">end</span>
+0131   <span class="keyword">if</span> length(p) == 1
+0132     p = p.*ones(1,nparams);
+0133   <span class="keyword">end</span>
+0134   <span class="keyword">if</span> length(overrelaxation) == 1
+0135     overrelaxation = overrelaxation.*ones(1,nparams);
+0136   <span class="keyword">end</span>
+0137   <span class="keyword">if</span> length(a) == 1
+0138     a = a.*ones(1,nparams);
+0139   <span class="keyword">end</span>
+0140   <span class="keyword">if</span> length(mmin) == 1
+0141     mmin = mmin.*ones(1,nparams);
+0142   <span class="keyword">end</span>
+0143   <span class="keyword">if</span> length(mmax) == 1
+0144     mmax = mmax.*ones(1,nparams);
+0145   <span class="keyword">end</span>  
+0146 <span class="keyword">end</span>
+0147 <span class="keyword">if</span> overrelaxation_info
+0148   nparams_or = length(find(overrelaxation));
+0149 <span class="keyword">end</span>
+0150 <span class="keyword">if</span> ~isempty(find(w&lt;=0))
+0151   error(<span class="string">'Parameter ''wsize'' must be positive.'</span>);
+0152 <span class="keyword">end</span>
+0153 <span class="keyword">if</span> (strcmp(method,<span class="string">'stepping'</span>) || strcmp(method,<span class="string">'doubling'</span>)) &amp;&amp; isempty(find(mmax-mmin&gt;2*w))
+0154   error(<span class="string">'Check parameter ''mmlimits''. The interval is too small in comparison to parameter ''wsize''.'</span>);
+0155 <span class="keyword">end</span>
+0156 <span class="keyword">if</span> strcmp(method,<span class="string">'stepping'</span>) &amp;&amp; ~isempty(find(m&lt;1))
+0157   error(<span class="string">'Parameter ''mlimit'' must be &gt;0.'</span>);
+0158 <span class="keyword">end</span>
+0159 <span class="keyword">if</span> overrelaxation_info &amp;&amp; ~isempty(find(a&lt;1))
+0160   error(<span class="string">'Parameter ''alimit'' must be &gt;0.'</span>);
+0161 <span class="keyword">end</span>
+0162 <span class="keyword">if</span> strcmp(method,<span class="string">'doubling'</span>) &amp;&amp; ~isempty(find(p&lt;1))
+0163   error(<span class="string">'Parameter ''plimit'' must be &gt;0.'</span>);
+0164 <span class="keyword">end</span>
+0165 
+0166 ind_umodal = 0;
+0167 j = 0;
+0168 y_new = -f(x_0,varargin{:});
+0169 
+0170 <span class="comment">% The main loop of slice sampling</span>
+0171 <span class="keyword">for</span> i = 1-nomit:1:nsamples
+0172   <span class="keyword">switch</span> method
+0173    <span class="comment">% Slice covariance matching from Thompson &amp; Neal (2010)</span>
+0174    <span class="keyword">case</span> <span class="string">'covmatch'</span> 
+0175     theta = 1;
+0176     np = length(x_0);
+0177     M = y_new;
+0178     ee = exprnd(1);
+0179     ytilde0 = M-ee;
+0180     x_0 = x_0';
+0181     sigma = opt.sigma;
+0182     R = 1./sigma*eye(np);
+0183     F = R;
+0184     cbarstar = 0;
+0185     
+0186     <span class="keyword">while</span> 1
+0187       z = mvnrnd(zeros(1,np), eye(np))';
+0188       c = x_0 + F\z;
+0189       cbarstar = cbarstar + F'*(F*c);
+0190       cbar = R\(R'\cbarstar);
+0191       z = mvnrnd(zeros(1,np), eye(np))';
+0192       x_prop = cbar + R\z;
+0193       y_new = -f(x_prop',varargin{:});
+0194       <span class="keyword">if</span> y_new &gt; ytilde0
+0195         <span class="comment">% Accept proposal</span>
+0196         <span class="keyword">break</span>;
+0197       <span class="keyword">end</span>
+0198       G = -gradf(x_prop', varargin{:})';
+0199       gr = G/norm(G);
+0200       delta = norm(x_prop - c);
+0201       u = x_prop + delta*gr;
+0202       lu = -f(u', varargin{:});
+0203       kappa = -2/delta^2*(lu-y_new-delta*norm(G));
+0204       lxu = 0.5*norm(G)^2/kappa + y_new;
+0205       M = max(M, lxu);
+0206       sigma2 = 2/3*(M-ytilde0)/kappa;
+0207       alpha = max(0, 1/sigma2 - (1+theta)*gr'*(R'*(R*gr)));
+0208       F = chol(theta*(R'*R) + alpha*(gr*gr'));
+0209       R = chol((1+theta)*(R'*R) + alpha*(gr*gr'));
+0210       
+0211     <span class="keyword">end</span>
+0212     <span class="comment">% Save sampling step and set up the new 'old' sample</span>
+0213     x_0 = x_prop;
+0214     <span class="keyword">if</span> i &gt; 0
+0215       samples(i,:) = x_prop;
+0216     <span class="keyword">end</span>
+0217     
+0218     <span class="comment">% Save energies</span>
+0219     <span class="keyword">if</span> save_energies &amp;&amp; i &gt; 0
+0220       energies(i) = -y_new;
+0221     <span class="keyword">end</span>
+0222     
+0223    <span class="comment">% Shrinking-Rank method from Thompson &amp; Neal (2010)</span>
+0224    <span class="keyword">case</span> <span class="string">'shrnk'</span>
+0225     ytr = -log(rand) - y_new;
+0226     k = 0;
+0227     sigma(1) = opt.sigma;
+0228     J = [];
+0229     np = length(x_0);
+0230     
+0231     <span class="keyword">while</span> 1
+0232       k = k+1;
+0233       c(k,:) = <a href="#_sub6" class="code" title="subfunction p = P(J,v)">P</a>(J, mvnrnd(x_0, sigma(k).^2*eye(np)));
+0234       sigma2 = 1./(sum(1./sigma.^2));
+0235       mu = sigma2*(sum(bsxfun(@times, 1./sigma'.^2, bsxfun(@minus, c,x_0)),1));
+0236       x_prop = x_0 + <a href="#_sub6" class="code" title="subfunction p = P(J,v)">P</a>(J, mvnrnd(mu, sqrt(sigma2)*eye(np)));
+0237       y_new = f(x_prop, varargin{:});
+0238       <span class="keyword">if</span> y_new &lt; ytr
+0239         <span class="comment">% Accept proposal</span>
+0240         <span class="keyword">break</span>;
+0241       <span class="keyword">end</span>
+0242       gradient = gradf(x_prop, varargin{:});
+0243       gstar = <a href="#_sub6" class="code" title="subfunction p = P(J,v)">P</a>(J, gradient);
+0244       <span class="keyword">if</span> size(J,2) &lt; size(x,2)-1 &amp;&amp; gstar*gradient'/(norm(gstar)*norm(gradient)) &gt; cos(pi/3)
+0245         J = [J gstar'/norm(gstar)];
+0246         sigma(k+1) = sigma(k);
+0247       <span class="keyword">else</span>
+0248         sigma(k+1) = 0.95*sigma(k);
+0249       <span class="keyword">end</span>
+0250       
+0251     <span class="keyword">end</span>
+0252     <span class="comment">% Save sampling step and set up the new 'old' sample</span>
+0253     x_0 = x_prop;
+0254     <span class="keyword">if</span> i &gt; 0
+0255       samples(i,:) = x_prop;
+0256     <span class="keyword">end</span>
+0257     
+0258     <span class="comment">% Save energies</span>
+0259     <span class="keyword">if</span> save_energies &amp;&amp; i &gt; 0
+0260       energies(i) = y_new;
+0261     <span class="keyword">end</span>
+0262     
+0263    <span class="comment">% Multivariate rectangle sampling step</span>
+0264    <span class="keyword">case</span> <span class="string">'multi'</span>
+0265     x_new = x_0;
+0266     y = y_new + log(rand(1));
+0267     <span class="keyword">if</span> isinf(y)
+0268       x_new = mmin + (mmax-mmin).*rand(1,length(x_new));
+0269       y_new = -f(x_new,varargin{:});
+0270     <span class="keyword">else</span>
+0271       L = max(x_0 - w.*rand(1,length(x_0)),mmin);
+0272       R = min(L + w,mmax);
+0273       x_new = L + rand(1,length(x_new)).*(R-L);
+0274       y_new = -f(x_new,varargin{:});  
+0275       <span class="keyword">while</span> y &gt;= y_new
+0276         L(x_new &lt; x_0) = x_new(x_new &lt; x_0);
+0277         R(x_new &gt;= x_0) = x_new(x_new &gt;= x_0);
+0278         x_new = L + rand(1,length(x_new)).*(R-L);
+0279         y_new = -f(x_new,varargin{:});        
+0280       <span class="keyword">end</span> <span class="comment">% while</span>
+0281     <span class="keyword">end</span> <span class="comment">% isinf(y)</span>
+0282     
+0283     <span class="comment">% Save sampling step and set up the new 'old' sample</span>
+0284     x_0 = x_new;
+0285     <span class="keyword">if</span> i &gt; 0
+0286       samples(i,:) = x_new;
+0287     <span class="keyword">end</span>
+0288     
+0289     <span class="comment">% Save energies</span>
+0290     <span class="keyword">if</span> save_energies &amp;&amp; i &gt; 0
+0291       energies(i) = -y_new;
+0292     <span class="keyword">end</span>
+0293     
+0294     <span class="comment">% Display energy information</span>
+0295     <span class="keyword">if</span> display_info == 1
+0296       fprintf(<span class="string">'Finished multi-step %4d  Energy: %g\n'</span>,i,-y_new);      
+0297     <span class="keyword">end</span>
+0298         
+0299    <span class="keyword">case</span> <span class="string">'multimm'</span>
+0300     x_new = x_0;
+0301     y = y_new + log(rand(1));
+0302     <span class="keyword">if</span> isinf(y)
+0303       x_new = mmin + (mmax-mmin).*rand(1,length(x_new));
+0304       y_new = -f(x_new,varargin{:});
+0305     <span class="keyword">else</span>
+0306       L = mmin;
+0307       R = mmax;
+0308       x_new = L + rand(1,length(x_new)).*(R-L);
+0309       y_new = -f(x_new,varargin{:});  
+0310       <span class="keyword">while</span> y &gt;= y_new
+0311         L(x_new &lt; x_0) = x_new(x_new &lt; x_0);
+0312         R(x_new &gt;= x_0) = x_new(x_new &gt;= x_0);
+0313         x_new = L + rand(1,length(x_new)).*(R-L);
+0314         y_new = -f(x_new,varargin{:});        
+0315       <span class="keyword">end</span> <span class="comment">% while</span>
+0316     <span class="keyword">end</span> <span class="comment">% isinf(y)</span>
+0317     
+0318     <span class="comment">% Save sampling step and set up the new 'old' sample</span>
+0319     x_0 = x_new;
+0320     <span class="keyword">if</span> i &gt; 0
+0321       samples(i,:) = x_new;
+0322     <span class="keyword">end</span>
+0323     
+0324     <span class="comment">% Save energies</span>
+0325     <span class="keyword">if</span> save_energies &amp;&amp; i &gt; 0
+0326       energies(i) = -y_new;
+0327     <span class="keyword">end</span>
+0328     
+0329     <span class="comment">% Display energy information</span>
+0330     <span class="keyword">if</span> display_info == 1
+0331       fprintf(<span class="string">'Finished multimm-step %4d  Energy: %g\n'</span>,i,-y_new);      
+0332     <span class="keyword">end</span>
+0333         
+0334    <span class="comment">% Other sampling steps</span>
+0335    <span class="keyword">otherwise</span>
+0336     ind_umodal = ind_umodal + 1;
+0337     x_new = x_0;
+0338     <span class="keyword">for</span> j = 1:nparams
+0339       y = y_new + log(rand(1));
+0340       <span class="keyword">if</span> isinf(y)
+0341         x_new(j) = mmin(j) + (mmax(j)-mmin(j)).*rand;
+0342         y_new = -f(x_new,varargin{:});
+0343       <span class="keyword">else</span>
+0344         L = x_new;
+0345         R = x_new;
+0346         <span class="keyword">switch</span> method
+0347          <span class="keyword">case</span> <span class="string">'stepping'</span>
+0348           [L, R] = <a href="#_sub3" class="code" title="subfunction [L,R] = stepping_out(f,y,x_0,L,R,w,m,j,mmin,mmax,di,um,varargin);">stepping_out</a>(f,y,x_new,L,R,w,m,j,mmin,mmax,display_info,umodal,varargin{:});
+0349          <span class="keyword">case</span> <span class="string">'doubling'</span>
+0350           [L, R] = <a href="#_sub4" class="code" title="subfunction [L,R] = doubling(f,y,x_0,L,R,w,p,j,mmin,mmax,di,um,varargin);">doubling</a>(f,y,x_new,L,R,w,p,j,mmin,mmax,display_info,umodal,varargin{:});
+0351          <span class="keyword">case</span> <span class="string">'minmax'</span>
+0352           L(j) = mmin(j);
+0353           R(j) = mmax(j);
+0354         <span class="keyword">end</span> <span class="comment">% switch</span>
+0355         <span class="keyword">if</span> overrelaxation(j)
+0356           [x_new, y_new, rej_step, rej_old] = <a href="#_sub1" class="code" title="subfunction [x_new, y_new, rej, rej_old] = bisection(f,y,x_0,L,R,w,a,rej,j,um,varargin);">bisection</a>(f,y,x_new,L,R,w,a,rej_step,j,umodal,varargin{:});        
+0357         <span class="keyword">else</span>
+0358           [x_new, y_new] = <a href="#_sub2" class="code" title="subfunction [x_new, y_new] = shrinkage(f,y,x_0,w,L,R,method,j,maxiter,um,varargin);">shrinkage</a>(f,y,x_new,w,L,R,method,j,maxiter,umodal,varargin{:});
+0359         <span class="keyword">end</span> <span class="comment">% if overrelaxation</span>
+0360         <span class="keyword">if</span> umodal <span class="comment">% adjust the slice if the distribution is known to be unimodal</span>
+0361           w(j) = (w(j)*ind_umodal + abs(x_0(j)-x_new(j)))/(ind_umodal+1);
+0362         <span class="keyword">end</span> <span class="comment">% if umodal</span>
+0363       <span class="keyword">end</span> <span class="comment">% if isinf(y)</span>
+0364     <span class="keyword">end</span> <span class="comment">% j:nparams</span>
+0365     <span class="keyword">if</span> overrelaxation_info &amp; multivariate
+0366       rej = rej + rej_step/nparams_or;
+0367     <span class="keyword">elseif</span> overrelaxation_info &amp; ~multivariate
+0368       rej = rej + rej_step;
+0369     <span class="keyword">end</span>
+0370     
+0371     <span class="comment">% Save sampling step and set up the new 'old' sample</span>
+0372     x_0 = x_new;
+0373     <span class="keyword">if</span> i &gt; 0
+0374       samples(i,:) = x_new;
+0375     <span class="keyword">end</span>
+0376     
+0377     <span class="comment">% Save energies</span>
+0378     <span class="keyword">if</span> save_energies &amp;&amp; i &gt; 0
+0379       energies(i) = -y_new;
+0380     <span class="keyword">end</span>
+0381     
+0382     <span class="comment">% Display information and keep track of rejections (overrelaxation)</span>
+0383     <span class="keyword">if</span> display_info == 1
+0384       <span class="keyword">if</span> ~multivariate &amp;&amp; overrelaxation_info &amp;&amp; rej_old
+0385         fprintf(<span class="string">'    Sample %4d rejected (overrelaxation).\n'</span>,i);
+0386         rej_old = 0;
+0387         rej_step = 0;
+0388       <span class="keyword">elseif</span> multivariate &amp;&amp; overrelaxation_info
+0389         fprintf(<span class="string">'Finished step %4d (RR: %1.1f, %d/%d)  Energy: %g\n'</span>,i,100*rej_step/nparams_or,nparams_or,nparams,-y_new);
+0390         rej_step = 0;
+0391         rej_old = 0;
+0392       <span class="keyword">else</span>
+0393         fprintf(<span class="string">'Finished step %4d  Energy: %g\n'</span>,i,-y_new);      
+0394       <span class="keyword">end</span>
+0395     <span class="keyword">else</span>
+0396       rej_old = 0;
+0397       rej_step = 0;
+0398     <span class="keyword">end</span>
+0399   
+0400   <span class="keyword">end</span> <span class="comment">% switch</span>
+0401 <span class="keyword">end</span> <span class="comment">% i:nsamples</span>
+0402 
+0403 <span class="comment">% Save diagnostics</span>
+0404 <span class="keyword">if</span> save_diagnostics
+0405   diagn.opt = opt;
+0406 <span class="keyword">end</span>
+0407 
+0408 <span class="comment">% Display rejection information after slice sampling is complete (overrelaxation)</span>
+0409 <span class="keyword">if</span> overrelaxation_info &amp;&amp; nparams == 1 &amp;&amp; display_info == 1
+0410   fprintf(<span class="string">'\nRejected samples due to overrelaxation (percentage): %1.1f\n'</span>,100*rej/nsamples);
+0411 <span class="keyword">elseif</span> overrelaxation_info &amp;&amp; nparams &gt; 1 &amp;&amp; display_info == 1
+0412   fprintf(<span class="string">'\nAverage rejections per step due to overrelaxation (percentage): %1.1f\n'</span>,100*rej/nsamples);
+0413 <span class="keyword">end</span>
+0414 
+0415 <span class="comment">% Display the elapsed time</span>
+0416 <span class="comment">%if display_info == 1</span>
+0417 <span class="comment">%  if (cputime-t)/60 &lt; 4</span>
+0418 <span class="comment">%    fprintf('\nElapsed cputime (seconds): %1.1f\n\n',cputime-t);</span>
+0419 <span class="comment">%  else</span>
+0420 <span class="comment">%    fprintf('\nElapsed cputime (minutes): %1.1f\n\n',(cputime-t)/60);</span>
+0421 <span class="comment">%  end</span>
+0422 <span class="comment">%end</span>
+0423 
+0424 <span class="comment">%disp(w);</span>
+0425 
+0426 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0427 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0428 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0429 
+0430 <a name="_sub1" href="#_subfunctions" class="code">function [x_new, y_new, rej, rej_old] = bisection(f,y,x_0,L,R,w,a,rej,j,um,varargin);</a>
+0431 <span class="comment">%function [x_new, y_new, rej, rej_old] = bisection(f,y,x_0,L,R,w,a,rej,j,um,varargin);</span>
+0432 <span class="comment">%</span>
+0433 <span class="comment">% Bisection for overrelaxation (stepping-out needs to be used)</span>
+0434 
+0435 x_new = x_0;
+0436 M = (L + R) / 2;
+0437 l = L;
+0438 r = R;
+0439 q = w(j);
+0440 s = a(j);
+0441 <span class="keyword">if</span> (R(j) - L(j)) &lt; 1.1*w(j)
+0442   <span class="keyword">while</span> 1
+0443     M(j) = (l(j) + r(j))/2;
+0444     <span class="keyword">if</span> s == 0 || y &lt; -f(M,varargin{:})
+0445       <span class="keyword">break</span>;
+0446     <span class="keyword">end</span>
+0447     <span class="keyword">if</span> x_0(j) &gt; M(j)
+0448       l(j) = M(j);
+0449     <span class="keyword">else</span>
+0450       r(j) = M(j);
+0451     <span class="keyword">end</span>
+0452     s = s - 1;
+0453     q = q / 2;
+0454   <span class="keyword">end</span> <span class="comment">% while</span>
+0455 <span class="keyword">end</span> <span class="comment">% if</span>
+0456 ll = l;
+0457 rr = r;
+0458 <span class="keyword">while</span> s &gt; 0
+0459   s = s - 1;
+0460   q = q / 2;
+0461   tmp_ll = ll;
+0462   tmp_ll(j) = tmp_ll(j) + q;
+0463   tmp_rr = rr;
+0464   tmp_rr(j) = tmp_rr(j) - q;
+0465   <span class="keyword">if</span> y &gt;= -f((tmp_ll),varargin{:})
+0466     ll(j) = ll(j) + q;
+0467   <span class="keyword">end</span>
+0468   <span class="keyword">if</span> y &gt;= -f((tmp_rr),varargin{:})
+0469     rr(j) = rr(j) - q;
+0470   <span class="keyword">end</span>
+0471 <span class="keyword">end</span> <span class="comment">% while</span>
+0472 x_new(j) = ll(j) + rr(j) - x_0(j);
+0473 y_new = -f(x_new,varargin{:});
+0474 <span class="keyword">if</span> x_new(j) &lt; l(j) || x_new(j) &gt; r(j) || y &gt;= y_new
+0475   x_new(j) = x_0(j);
+0476   rej = rej + 1;
+0477   rej_old = 1;
+0478   y_new = y;
+0479 <span class="keyword">else</span>
+0480   rej_old = 0;
+0481 <span class="keyword">end</span>
+0482 
+0483 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0484 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0485 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0486 
+0487 <a name="_sub2" href="#_subfunctions" class="code">function [x_new, y_new] = shrinkage(f,y,x_0,w,L,R,method,j,maxiter,um,varargin);</a>
+0488 <span class="comment">%function [x_new, y_new] = shrinkage(f,y,x_0,w,L,R,method,j,maxiter,um,varargin);</span>
+0489 <span class="comment">%</span>
+0490 <span class="comment">% Shrinkage with acceptance-check for doubling scheme</span>
+0491 <span class="comment">% - acceptance-check is skipped if the distribution is defined</span>
+0492 <span class="comment">%   to be unimodal by the user</span>
+0493 
+0494 iter = 0;
+0495 x_new = x_0;
+0496 l = L(j);
+0497 r = R(j);
+0498 <span class="keyword">while</span> 1
+0499   x_new(j) = l + (r-l).*rand;
+0500   <span class="keyword">if</span> strcmp(method,<span class="string">'doubling'</span>)
+0501     y_new = -f(x_new,varargin{:});
+0502     <span class="keyword">if</span> y &lt; y_new &amp;&amp; (um || <a href="#_sub5" class="code" title="subfunction out = accept(f,y,x_0,x_new,w,L,R,j,varargin)">accept</a>(f,y,x_0,x_new,w,L,R,j,varargin{:}))
+0503       <span class="keyword">break</span>;
+0504     <span class="keyword">end</span>
+0505   <span class="keyword">else</span>
+0506     y_new = -f(x_new,varargin{:});
+0507     <span class="keyword">if</span> y &lt; y_new
+0508       <span class="keyword">break</span>;
+0509       <span class="keyword">break</span>;
+0510     <span class="keyword">end</span>
+0511   <span class="keyword">end</span> <span class="comment">% if strcmp</span>
+0512   <span class="keyword">if</span> x_new(j) &lt; x_0(j)
+0513     l = x_new(j);
+0514   <span class="keyword">else</span>
+0515     r = x_new(j);
+0516   <span class="keyword">end</span> <span class="comment">% if</span>
+0517   iter = iter + 1;
+0518   <span class="keyword">if</span> iter &gt; maxiter
+0519     fprintf(<span class="string">'Maximum number (%d) of iterations reached for parameter %d during shrinkage.\n'</span>,maxiter,j);
+0520     <span class="keyword">if</span> strcmp(method,<span class="string">'minmax'</span>)
+0521       error(<span class="string">'Check function F, decrease the interval ''mmlimits'' or increase the value of ''maxiter''.'</span>);
+0522     <span class="keyword">else</span>
+0523       error(<span class="string">'Check function F or increase the value of ''maxiter''.'</span>);
+0524     <span class="keyword">end</span>
+0525   <span class="keyword">end</span>
+0526 <span class="keyword">end</span> <span class="comment">% while</span>
+0527 
+0528 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0529 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0530 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0531 
+0532 <a name="_sub3" href="#_subfunctions" class="code">function [L,R] = stepping_out(f,y,x_0,L,R,w,m,j,mmin,mmax,di,um,varargin);</a>
+0533 <span class="comment">%function [L,R] = stepping_out(f,y,x_0,L,R,w,m,j,mmin,mmax,di,um,varargin);</span>
+0534 <span class="comment">%</span>
+0535 <span class="comment">% Stepping-out procedure</span>
+0536 
+0537 <span class="keyword">if</span> um <span class="comment">% if the user defines the distribution to be unimodal</span>
+0538   L(j) = x_0(j) - w(j).*rand;
+0539   <span class="keyword">if</span> L(j) &lt; mmin(j)
+0540     L(j) = mmin(j);
+0541     <span class="keyword">if</span> di
+0542       fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0543     <span class="keyword">end</span>
+0544   <span class="keyword">end</span>
+0545   R(j) = L(j) + w(j);
+0546   <span class="keyword">if</span> R(j) &gt; mmax(j)
+0547     R(j) = mmax(j);
+0548     <span class="keyword">if</span> di
+0549       fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0550     <span class="keyword">end</span>
+0551   <span class="keyword">end</span>
+0552   <span class="keyword">while</span> y &lt; -f(L,varargin{:})
+0553     L(j) = L(j) - w(j);
+0554     <span class="keyword">if</span> L(j) &lt; mmin(j)
+0555       L(j) = mmin(j);
+0556       <span class="keyword">if</span> di
+0557         fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0558       <span class="keyword">end</span>
+0559       <span class="keyword">break</span>;
+0560     <span class="keyword">end</span>
+0561   <span class="keyword">end</span>
+0562   <span class="keyword">while</span> y &lt; -f(R,varargin{:})
+0563     R(j) = R(j) + w(j);
+0564     <span class="keyword">if</span> R(j) &gt; mmax(j)
+0565       R(j) = mmax(j);
+0566       <span class="keyword">if</span> di
+0567         fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0568       <span class="keyword">end</span>
+0569       <span class="keyword">break</span>;
+0570     <span class="keyword">end</span>
+0571   <span class="keyword">end</span>
+0572 <span class="keyword">else</span> <span class="comment">% if the distribution is not defined to be unimodal</span>
+0573   L(j) = x_0(j) - w(j).*rand;
+0574   J = floor(m(j).*rand);
+0575   <span class="keyword">if</span> L(j) &lt; mmin(j)
+0576     L(j) = mmin(j);
+0577     <span class="keyword">if</span> di
+0578       fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0579     <span class="keyword">end</span>
+0580     J = 0;
+0581   <span class="keyword">end</span>
+0582   R(j) = L(j) + w(j);
+0583   K = (m(j)-1) - J;
+0584   <span class="keyword">if</span> R(j) &gt; mmax(j)
+0585     R(j) = mmax(j);
+0586     <span class="keyword">if</span> di
+0587       fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0588     <span class="keyword">end</span>
+0589     K = 0;
+0590   <span class="keyword">end</span>
+0591   <span class="keyword">while</span> J &gt; 0 &amp;&amp; y &lt; -f(L,varargin{:})
+0592     L(j) = L(j) - w(j);
+0593     <span class="keyword">if</span> L(j) &lt; mmin(j)
+0594       L(j) = mmin(j);
+0595       <span class="keyword">if</span> di
+0596         fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0597       <span class="keyword">end</span>
+0598       <span class="keyword">break</span>;
+0599     <span class="keyword">end</span>
+0600     J = J - 1;
+0601   <span class="keyword">end</span>
+0602   <span class="keyword">while</span> K &gt; 0 &amp;&amp; y &lt; -f(R,varargin{:})
+0603     R(j) = R(j) + w(j);
+0604     <span class="keyword">if</span> R(j) &gt; mmax(j)
+0605       R(j) = mmax(j);
+0606       <span class="keyword">if</span> di
+0607         fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0608       <span class="keyword">end</span>
+0609       <span class="keyword">break</span>;
+0610     <span class="keyword">end</span>
+0611     K = K - 1;
+0612   <span class="keyword">end</span>
+0613 <span class="keyword">end</span>
+0614 
+0615 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0616 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0617 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0618 
+0619 <a name="_sub4" href="#_subfunctions" class="code">function [L,R] = doubling(f,y,x_0,L,R,w,p,j,mmin,mmax,di,um,varargin);</a>
+0620 <span class="comment">%function [L,R] = doubling(f,y,x_0,L,R,w,p,j,mmin,mmax,di,um,varargin);</span>
+0621 <span class="comment">%</span>
+0622 <span class="comment">% Doubling scheme for slice sampling</span>
+0623 
+0624 <span class="keyword">if</span> um <span class="comment">% if the user defines the distribution to be unimodal</span>
+0625   L(j) = x_0(j) - w(j).*rand;
+0626   <span class="keyword">if</span> L(j) &lt; mmin(j)
+0627     L(j) = mmin(j);
+0628     <span class="keyword">if</span> di
+0629       fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0630     <span class="keyword">end</span>
+0631     Ao = 1;
+0632   <span class="keyword">else</span>
+0633     Ao = 0;
+0634   <span class="keyword">end</span>
+0635   R(j) = L(j) + w(j);
+0636   <span class="keyword">if</span> R(j) &gt; mmax(j)
+0637     R(j) = mmax(j);
+0638     <span class="keyword">if</span> di
+0639       fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0640     <span class="keyword">end</span>
+0641     Bo = 1;
+0642   <span class="keyword">else</span>
+0643     Bo = 0;
+0644   <span class="keyword">end</span>
+0645   AL = -f(L,varargin{:});
+0646   AR = -f(R,varargin{:});
+0647   <span class="keyword">while</span> (Ao == 0 &amp;&amp; y &lt; AL) || (Bo == 0 &amp;&amp; y &lt; AR)
+0648     <span class="keyword">if</span> rand &lt; 1/2
+0649       L(j) = L(j) - (R(j)-L(j));
+0650       <span class="keyword">if</span> L(j) &lt; mmin(j)
+0651         L(j) = mmin(j);
+0652         <span class="keyword">if</span> di
+0653           fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0654         <span class="keyword">end</span>
+0655         Ao = 1;
+0656       <span class="keyword">else</span>
+0657         Ao = 0;
+0658       <span class="keyword">end</span>
+0659       AL = -f(L,varargin{:});
+0660     <span class="keyword">else</span>
+0661       R(j) = R(j) + (R(j)-L(j));
+0662       <span class="keyword">if</span> R(j) &gt; mmax(j)
+0663         R(j) = mmax(j);
+0664         <span class="keyword">if</span> di
+0665           fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0666         <span class="keyword">end</span>
+0667         Bo = 1;
+0668       <span class="keyword">else</span>
+0669         Bo = 0;
+0670       <span class="keyword">end</span>
+0671       AR = -f(R,varargin{:});
+0672     <span class="keyword">end</span>
+0673   <span class="keyword">end</span> <span class="comment">% while</span>
+0674 <span class="keyword">else</span> <span class="comment">% if the distribution is not defined to be unimodal</span>
+0675   L(j) = x_0(j) - w(j).*rand;
+0676   <span class="keyword">if</span> L(j) &lt; mmin(j)
+0677     L(j) = mmin(j);
+0678     <span class="keyword">if</span> di
+0679       fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0680     <span class="keyword">end</span>
+0681   <span class="keyword">end</span>
+0682   R(j) = L(j) + w(j);
+0683   <span class="keyword">if</span> R(j) &gt; mmax(j)
+0684     R(j) = mmax(j);
+0685     <span class="keyword">if</span> di
+0686       fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0687     <span class="keyword">end</span>
+0688   <span class="keyword">end</span>
+0689   K = p(j);
+0690   AL = -f(L,varargin{:});
+0691   AR = -f(R,varargin{:});
+0692   <span class="keyword">while</span> K &gt; 0 &amp;&amp; (y &lt; AL || y &lt; AR)
+0693     <span class="keyword">if</span> rand &lt; 1/2
+0694       L(j) = L(j) - (R(j)-L(j));
+0695       <span class="keyword">if</span> L(j) &lt; mmin(j)
+0696         L(j) = mmin(j);
+0697         <span class="keyword">if</span> di
+0698           fprintf(<span class="string">'Underflow! (L:%d)\n'</span>,j);
+0699         <span class="keyword">end</span>
+0700       <span class="keyword">end</span>
+0701       AL = -f(L,varargin{:});
+0702     <span class="keyword">else</span>
+0703       R(j) = R(j) + (R(j)-L(j));
+0704       <span class="keyword">if</span> R(j) &gt; mmax(j)
+0705         R(j) = mmax(j);
+0706         <span class="keyword">if</span> di
+0707           fprintf(<span class="string">'Overflow! (R:%d)\n'</span>,j);
+0708         <span class="keyword">end</span>
+0709       <span class="keyword">end</span>
+0710       AR = -f(R,varargin{:});
+0711     <span class="keyword">end</span>
+0712     K = K - 1;
+0713   <span class="keyword">end</span> <span class="comment">% while</span>
+0714 <span class="keyword">end</span>
+0715 
+0716 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0717 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0718 <span class="comment">%%%%%%%%%%%%%%%%</span>
+0719 
+0720 <a name="_sub5" href="#_subfunctions" class="code">function out = accept(f,y,x_0,x_new,w,L,R,j,varargin)</a>
+0721 <span class="comment">%function out = accept(f,y,x_0,x_new,w,L,R,j,varargin)</span>
+0722 <span class="comment">%</span>
+0723 <span class="comment">% Acceptance check for doubling scheme</span>
+0724 
+0725 out = [];
+0726 
+0727 l = L;
+0728 r = R;
+0729 d = 0;
+0730 <span class="keyword">while</span> r(j)-l(j) &gt; 1.1*w(j)
+0731   m = (l(j)+r(j))/2;
+0732   <span class="keyword">if</span> (x_0(j) &lt; m &amp;&amp; x_new(j) &gt;= m) || (x_0(j) &gt;= m &amp;&amp; x_new(j) &lt; m)
+0733     d = 1;
+0734   <span class="keyword">end</span>
+0735   <span class="keyword">if</span> x_new(j) &lt; m
+0736     r(j) = m;
+0737   <span class="keyword">else</span>
+0738     l(j) = m;
+0739   <span class="keyword">end</span>
+0740   <span class="keyword">if</span> d &amp;&amp; y &gt;= -f(l,varargin{:}) &amp;&amp; y &gt;= -f(r,varargin{:})
+0741     out = 0;
+0742     <span class="keyword">break</span>;
+0743   <span class="keyword">end</span>
+0744 <span class="keyword">end</span> <span class="comment">% while</span>
+0745 
+0746 <span class="keyword">if</span> isempty(out)
+0747   out = 1;
+0748 <span class="keyword">end</span>;
+0749 
+0750 <a name="_sub6" href="#_subfunctions" class="code">function p = P(J,v)</a>
+0751 <span class="keyword">if</span> size(J,2) ~= 0
+0752   p = v' - J*(J'*v');
+0753   p = p';
+0754 <span class="keyword">else</span>
+0755   p = v;
+0756 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of expectedimprovement_eg</title>
+  <meta name="keywords" content="expectedimprovement_eg">
+  <meta name="description" content="expectedImprovement_eg    Calculate the negative expected improvement and">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; expectedimprovement_eg.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>expectedimprovement_eg
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>expectedImprovement_eg    Calculate the negative expected improvement and</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [EI, EIg] = expectedimprovement_eg(x_new, gp, x, a, invC, fmin, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> expectedImprovement_eg    Calculate the negative expected improvement and
+                           its gradient for use in Bayesian optimization
+
+function [EI, EIg] = expectedImprovement_eg(x_new, gp, x, a, invC, fmin, const, const2,...)
+ Arguments to the function are:
+   x_new  - query point 
+   gp     - GP model for the objective function
+   x      - previous query points for which we have calculated objective
+            function value y 
+   a      - a = C\y;  
+   invC   - [~, C] = gp_trcov(gp,x); invC = inv(C);
+   fmin   - The minimum of the objective function thus far
+ Optional arguments are const, const2,... which are structures that
+ include information concerning constraints. E.g.: 
+   const.gpc    - cell array of GP models for constraint functions
+   const.invCc  - [~, C{i}] = gp_trcov(gpc{i},x); invCc{i} = inv(C{i});
+                  i=1,...,numberOfConstraints
+   const.ac     - ac{i} = C{i}\y[:,i];
+   const.const  - (numberOfConstraints x 2) Matrix of constraints so that
+                  first column is the minimum and second the maximum
+                  constraint. 
+
+ Known bugs: - inf or -inf are not allowed as maximum or minimum for
+               constraints. You need to use a large (small) value instead
+
+ Copyright (c) 2015 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_bayesoptimization1.html" class="code" title="">demo_bayesoptimization1</a>	DEMO_BAYESIANOPTIMIZATION1  A demonstration program for Bayesian</li><li><a href="demo_bayesoptimization2.html" class="code" title="">demo_bayesoptimization2</a>	DEMO_BAYESIANOPTIMIZATION 2 A demonstration program for Bayesian</li><li><a href="demo_bayesoptimization3.html" class="code" title="">demo_bayesoptimization3</a>	DEMO_BAYESIANOPTIMIZATION3  A demonstration program for Bayesian</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [EI, EIg] = expectedimprovement_eg(x_new, gp, x, a, invC, fmin, varargin)</a>
+0002 <span class="comment">% expectedImprovement_eg    Calculate the negative expected improvement and</span>
+0003 <span class="comment">%                           its gradient for use in Bayesian optimization</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%function [EI, EIg] = expectedImprovement_eg(x_new, gp, x, a, invC, fmin, const, const2,...)</span>
+0006 <span class="comment">% Arguments to the function are:</span>
+0007 <span class="comment">%   x_new  - query point</span>
+0008 <span class="comment">%   gp     - GP model for the objective function</span>
+0009 <span class="comment">%   x      - previous query points for which we have calculated objective</span>
+0010 <span class="comment">%            function value y</span>
+0011 <span class="comment">%   a      - a = C\y;</span>
+0012 <span class="comment">%   invC   - [~, C] = gp_trcov(gp,x); invC = inv(C);</span>
+0013 <span class="comment">%   fmin   - The minimum of the objective function thus far</span>
+0014 <span class="comment">% Optional arguments are const, const2,... which are structures that</span>
+0015 <span class="comment">% include information concerning constraints. E.g.:</span>
+0016 <span class="comment">%   const.gpc    - cell array of GP models for constraint functions</span>
+0017 <span class="comment">%   const.invCc  - [~, C{i}] = gp_trcov(gpc{i},x); invCc{i} = inv(C{i});</span>
+0018 <span class="comment">%                  i=1,...,numberOfConstraints</span>
+0019 <span class="comment">%   const.ac     - ac{i} = C{i}\y[:,i];</span>
+0020 <span class="comment">%   const.const  - (numberOfConstraints x 2) Matrix of constraints so that</span>
+0021 <span class="comment">%                  first column is the minimum and second the maximum</span>
+0022 <span class="comment">%                  constraint.</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">% Known bugs: - inf or -inf are not allowed as maximum or minimum for</span>
+0025 <span class="comment">%               constraints. You need to use a large (small) value instead</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">% Copyright (c) 2015 Jarno Vanhatalo</span>
+0028 
+0029 <span class="comment">% This software is distributed under the GNU General Public</span>
+0030 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0031 <span class="comment">% License.txt, included with the software, for details.</span>
+0032 
+0033 <span class="comment">% Calculate expected improvement if there are training points for it</span>
+0034 <span class="keyword">if</span> ~isempty(x)
+0035     Knx = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,x_new,x);
+0036     Kn = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,x_new);
+0037     Ef = Knx*a; Ef=Ef(1:size(x_new,1));
+0038     invCKnxt = invC*Knx';
+0039     Varf = Kn - sum(Knx.*invCKnxt',2); 
+0040     Varf=max(Varf(1:size(x_new,1)),0);
+0041     
+0042     <span class="comment">% expected improvement</span>
+0043     posvar=find(Varf&gt;0);
+0044     CDFpart = zeros(size(Varf));
+0045     PDFpart = zeros(size(Varf));
+0046     tmp = (fmin - Ef(posvar))./sqrt(Varf(posvar));
+0047     CDFpart(posvar) = normcdf(tmp);
+0048     CDFpart(~posvar) = (fmin - Ef(~posvar))&gt;0;
+0049     PDFpart(posvar) = normpdf(tmp);
+0050     EI =  (fmin - Ef).*CDFpart + sqrt(Varf).*PDFpart;
+0051 <span class="keyword">else</span>
+0052     EI = 1;
+0053 <span class="keyword">end</span>
+0054 EI = -EI;
+0055 
+0056 <span class="comment">% Constrain fullfilment probability</span>
+0057 <span class="keyword">if</span> nargin &gt; 6
+0058     constPr = [];
+0059     constPrderEf = [];
+0060     constPrderVarf = [];
+0061     counter = 1;
+0062     <span class="keyword">for</span> k1 = 1:length(varargin)
+0063         gpc = varargin{k1}.gpc;
+0064         invCc = varargin{k1}.invCc;
+0065         ac = varargin{k1}.ac;
+0066         xc = varargin{k1}.xc;
+0067         const = varargin{k1}.const;        
+0068         <span class="keyword">if</span> ~iscell(gpc)
+0069             gpc= {gpc};
+0070             invCc = {invCc};
+0071         <span class="keyword">end</span>
+0072         <span class="keyword">for</span> c1=1:length(gpc)
+0073             Knxc = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gpc{c1},x_new,xc);
+0074             Knc = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gpc{c1},x_new);
+0075             Efc = Knxc*ac(:,c1);
+0076             invCKnxtc{counter} = invCc{c1}*Knxc';
+0077             Varfc = Knc - sum(Knxc.*invCKnxtc{counter}',2);
+0078             
+0079             aa = (const(c1,2)-Efc)./sqrt(Varfc);
+0080             bb = (const(c1,1)-Efc)./sqrt(Varfc);
+0081             iapu = aa&gt;5 &amp; bb&gt;5; <span class="comment">% handle the cases where the numerical accuracy of normcdf is not enough</span>
+0082             constPr(iapu,counter) = (normcdf( -bb(iapu) ) -  normcdf( -aa(iapu) ) );
+0083             constPr(~iapu,counter) = (normcdf( aa(~iapu) ) -  normcdf( bb(~iapu) ) );
+0084 <span class="comment">%             if aa&gt;5 &amp; bb&gt;5</span>
+0085 <span class="comment">%                 constPr(:,counter) = (normcdf( -bb ) -  normcdf( -aa ) );</span>
+0086 <span class="comment">%             else</span>
+0087 <span class="comment">%                 constPr(:,counter) = (normcdf( aa ) -  normcdf( bb ) );</span>
+0088 <span class="comment">%             end</span>
+0089             <span class="keyword">if</span> nargout&gt;1
+0090                 constPrderEf(:,counter) = - ( normpdf( aa ) -  normpdf( bb ) )./sqrt(Varfc);
+0091                 constPrderVarf(:,counter) = - (normpdf( aa ).*(const(c1,2)-Efc) <span class="keyword">...</span>
+0092                     -  normpdf( bb ).*(const(c1,1)-Efc) )./(2*sqrt(Varfc).^3);
+0093             <span class="keyword">end</span>
+0094             counter = counter+1;
+0095         <span class="keyword">end</span>
+0096     <span class="keyword">end</span>
+0097     EI = EI.*prod(constPr,2);
+0098 <span class="keyword">end</span>
+0099 
+0100 <span class="comment">% gradients</span>
+0101 <span class="keyword">if</span> nargout&gt;1 
+0102     <span class="keyword">if</span> size(x_new,1)&gt;1
+0103         error(<span class="string">'expectedImprovement_eg: gradients are returned only for single query point.'</span>)
+0104     <span class="keyword">end</span>
+0105     
+0106     <span class="comment">% Calculate Derivative of the expected improvement if there are training points for it</span>
+0107     <span class="keyword">if</span> ~isempty(x)
+0108         <span class="keyword">if</span> ~isfield(gp,<span class="string">'deriv'</span>)
+0109             <span class="comment">% derivative of covariance matrix wrt. x</span>
+0110             <span class="comment">% !! The below for loops are needed since fh.ginput is</span>
+0111             <span class="comment">%    implemented for most of the cov fun but the other derivatives</span>
+0112             <span class="comment">%    of covariance matrix are not.</span>
+0113             Kderiv = zeros(length(x_new),1);
+0114             Knxderiv = zeros(length(x_new),size(x,1));
+0115             <span class="keyword">for</span> i1 = 1:length(gp.cf)
+0116                 gpcf = gp.cf{i1};
+0117                 DK = gpcf.fh.ginput(gpcf, x_new);
+0118                 DKnx = gpcf.fh.ginput(gpcf, x_new, x);
+0119                 <span class="keyword">for</span> j1=1:length(x_new)
+0120                     Kderiv(j1) = Kderiv(j1) + DK{j1};
+0121                     Knxderiv(j1,:) = Knxderiv(j1,:) + DKnx{j1};
+0122                 <span class="keyword">end</span>
+0123             <span class="keyword">end</span>
+0124         <span class="keyword">else</span>
+0125             x_newt = [repmat(x_new,size(x_new,2)-1,1)];
+0126             x_newt(:,end) = 1:size(x_newt,2)-1;
+0127             Knxderiv = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x_newt, x);
+0128             Kderiv = 2*<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x_newt, x_new);
+0129         <span class="keyword">end</span>
+0130         
+0131         <span class="comment">% derivative of EI wrt. Ef and Varf</span>
+0132         dEIdEf = - CDFpart;
+0133         dEIdVarf = PDFpart/(2*sqrt(Varf));
+0134         
+0135         <span class="comment">% Derivative of Ef and Varf wrt. x</span>
+0136         dEfdx = Knxderiv*a;
+0137         dVarfdx = Kderiv - (Knxderiv*invCKnxt + (invCKnxt'*Knxderiv')');
+0138         
+0139         <span class="comment">% Derivative of EI</span>
+0140         EIg = -( dEIdEf*dEfdx + dEIdVarf*dVarfdx )';
+0141     <span class="keyword">else</span>
+0142         EIg = 0;
+0143     <span class="keyword">end</span>
+0144     
+0145     <span class="comment">% Derivative of the constrained probability</span>
+0146     <span class="keyword">if</span> nargin &gt; 6
+0147         constg = 0;
+0148         counter = 1;
+0149         <span class="keyword">for</span> k1 = 1:length(varargin)
+0150             gpc = varargin{k1}.gpc;
+0151             invCc = varargin{k1}.invCc;
+0152             ac = varargin{k1}.ac;
+0153             const = varargin{k1}.const;
+0154             xc = varargin{k1}.xc;
+0155             <span class="keyword">if</span> ~iscell(gpc)
+0156                 gpc= {gpc};
+0157                 invCc = {invCc};
+0158             <span class="keyword">end</span>
+0159             <span class="keyword">for</span> c1=1:length(gpc)
+0160                 gpct = gpc{c1};
+0161                 Kderiv = zeros(length(x_new),1);
+0162                 Knxderiv = zeros(length(x_new),size(xc,1));
+0163                 <span class="keyword">for</span> i1 = 1:length(gpct.cf)
+0164                     gpcf = gpct.cf{i1};
+0165                     DK = gpcf.fh.ginput(gpcf, x_new);
+0166                     DKnx = gpcf.fh.ginput(gpcf, x_new, xc);
+0167                     <span class="keyword">for</span> j1=1:length(x_new)
+0168                         Kderiv(j1) = Kderiv(j1) + DK{j1};
+0169                         Knxderiv(j1,:) = Knxderiv(j1,:) + DKnx{j1};
+0170                     <span class="keyword">end</span>
+0171                 <span class="keyword">end</span>
+0172                 <span class="comment">% Derivative of Ef and Varf wrt. x</span>
+0173                 dEfdx = Knxderiv*ac(:,c1);
+0174                 dVarfdx = Kderiv - (Knxderiv*invCKnxtc{counter} + (invCKnxtc{counter}'*Knxderiv')');
+0175                 
+0176                 <span class="comment">%dVarfdx = 0;</span>
+0177                 
+0178                 constg = constg + ( constPrderEf(:,counter)*dEfdx + constPrderVarf(:,counter)*dVarfdx )'./constPr(counter);
+0179                 counter = counter+1;
+0180             <span class="keyword">end</span>
+0181         <span class="keyword">end</span>
+0182         
+0183         EIg = EIg*prod(constPr) + EI*constg;
+0184     <span class="keyword">end</span>
+0185 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,271 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of prior_t</title>
+  <meta name="keywords" content="prior_t">
+  <meta name="description" content="PRIOR_T  Student-t prior structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; prior_t.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>prior_t
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>PRIOR_T  Student-t prior structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p = prior_t(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">PRIOR_T  Student-t prior structure     
+       
+  Description
+    P = PRIOR_T('PARAM1', VALUE1, 'PARAM2', VALUE2, ...) 
+    creates Student's t-distribution prior structure in which the
+    named parameters have the specified values. Any unspecified
+    parameters are set to default values.
+
+    P = PRIOR_T(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)
+    modify a prior structure with the named parameters altered
+    with the specified values.
+
+    The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,
+    and Rubin (2013). Bayesian Data Analysis, third edition.
+    
+    Parameters for Student-t prior [default]
+      mu       - location [0]
+      s2       - scale [1]
+      nu       - degrees of freedom [4]
+      mu_prior - prior for mu [prior_fixed]
+      s2_prior - prior for s2 [prior_fixed]
+      nu_prior - prior for nu [prior_fixed]
+
+  See also
+    PRIOR_*
+
+ Copyright (c) 2000-2001,2010 Aki Vehtari
+ Copyright (c) 2009 Jarno Vanhatalo
+ Copyright (c) 2010 Jaakko Riihimäki</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = prior_t_pak(p)</a></li><li><a href="#_sub2" class="code">function [p, w] = prior_t_unpak(p, w)</a></li><li><a href="#_sub3" class="code">function lp = prior_t_lp(x, p)</a></li><li><a href="#_sub4" class="code">function lpg = prior_t_lpg(x, p)</a></li><li><a href="#_sub5" class="code">function rec = prior_t_recappend(rec, ri, p)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p = prior_t(varargin)</a>
+0002 <span class="comment">%PRIOR_T  Student-t prior structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    P = PRIOR_T('PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0006 <span class="comment">%    creates Student's t-distribution prior structure in which the</span>
+0007 <span class="comment">%    named parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    P = PRIOR_T(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0011 <span class="comment">%    modify a prior structure with the named parameters altered</span>
+0012 <span class="comment">%    with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,</span>
+0015 <span class="comment">%    and Rubin (2013). Bayesian Data Analysis, third edition.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    Parameters for Student-t prior [default]</span>
+0018 <span class="comment">%      mu       - location [0]</span>
+0019 <span class="comment">%      s2       - scale [1]</span>
+0020 <span class="comment">%      nu       - degrees of freedom [4]</span>
+0021 <span class="comment">%      mu_prior - prior for mu [prior_fixed]</span>
+0022 <span class="comment">%      s2_prior - prior for s2 [prior_fixed]</span>
+0023 <span class="comment">%      nu_prior - prior for nu [prior_fixed]</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%  See also</span>
+0026 <span class="comment">%    PRIOR_*</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">% Copyright (c) 2000-2001,2010 Aki Vehtari</span>
+0029 <span class="comment">% Copyright (c) 2009 Jarno Vanhatalo</span>
+0030 <span class="comment">% Copyright (c) 2010 Jaakko Riihimäki</span>
+0031 
+0032 <span class="comment">% This software is distributed under the GNU General Public</span>
+0033 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0034 <span class="comment">% License.txt, included with the software, for details.</span>
+0035 
+0036   ip=inputParser;
+0037   ip.FunctionName = <span class="string">'PRIOR_T'</span>;
+0038   ip.addOptional(<span class="string">'p'</span>, [], @isstruct);
+0039   ip.addParamValue(<span class="string">'mu'</span>,0, @(x) isscalar(x));
+0040   ip.addParamValue(<span class="string">'mu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0041   ip.addParamValue(<span class="string">'s2'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0042   ip.addParamValue(<span class="string">'s2_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0043   ip.addParamValue(<span class="string">'nu'</span>,4, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0044   ip.addParamValue(<span class="string">'nu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0045   ip.parse(varargin{:});
+0046   p=ip.Results.p;
+0047   
+0048   <span class="keyword">if</span> isempty(p)
+0049     init=true;
+0050     p.type = <span class="string">'t'</span>;
+0051   <span class="keyword">else</span>
+0052     <span class="keyword">if</span> ~isfield(p,<span class="string">'type'</span>) &amp;&amp; ~isequal(p.type,<span class="string">'t'</span>)
+0053       error(<span class="string">'First argument does not seem to be a valid prior structure'</span>)
+0054     <span class="keyword">end</span>
+0055     init=false;
+0056   <span class="keyword">end</span>
+0057 
+0058   <span class="comment">% Initialize parameters</span>
+0059   <span class="keyword">if</span> init || ~ismember(<span class="string">'mu'</span>,ip.UsingDefaults)
+0060     p.mu = ip.Results.mu;
+0061   <span class="keyword">end</span>
+0062   <span class="keyword">if</span> init || ~ismember(<span class="string">'s2'</span>,ip.UsingDefaults)
+0063     p.s2 = ip.Results.s2;
+0064   <span class="keyword">end</span>
+0065   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu'</span>,ip.UsingDefaults)
+0066     p.nu = ip.Results.nu;
+0067   <span class="keyword">end</span>
+0068   <span class="comment">% Initialize prior structure</span>
+0069   <span class="keyword">if</span> init
+0070     p.p=[];
+0071   <span class="keyword">end</span>
+0072   <span class="keyword">if</span> init || ~ismember(<span class="string">'mu_prior'</span>,ip.UsingDefaults)
+0073     p.p.mu=ip.Results.mu_prior;
+0074   <span class="keyword">end</span>
+0075   <span class="keyword">if</span> init || ~ismember(<span class="string">'s2_prior'</span>,ip.UsingDefaults)
+0076     p.p.s2=ip.Results.s2_prior;
+0077   <span class="keyword">end</span>
+0078   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu_prior'</span>,ip.UsingDefaults)
+0079     p.p.nu=ip.Results.nu_prior;
+0080   <span class="keyword">end</span>
+0081 
+0082   <span class="keyword">if</span> init
+0083     <span class="comment">% set functions</span>
+0084     p.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = prior_t_pak(p)">prior_t_pak</a>;
+0085     p.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [p, w] = prior_t_unpak(p, w)">prior_t_unpak</a>;
+0086     p.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = prior_t_lp(x, p)">prior_t_lp</a>;
+0087     p.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = prior_t_lpg(x, p)">prior_t_lpg</a>;
+0088     p.fh.recappend = @<a href="#_sub5" class="code" title="subfunction rec = prior_t_recappend(rec, ri, p)">prior_t_recappend</a>;
+0089   <span class="keyword">end</span>
+0090 
+0091 <span class="keyword">end</span>
+0092 
+0093 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = prior_t_pak(p)</a>
+0094 <span class="comment">% This is a mandatory subfunction used for example</span>
+0095 <span class="comment">% in energy and gradient computations.</span>
+0096 
+0097   
+0098   w=[];
+0099   s={};
+0100   h=[];
+0101   <span class="keyword">if</span> ~isempty(p.p.mu)
+0102     w = p.mu;
+0103     s=[s; <span class="string">'t.mu'</span>];
+0104     h = 1;
+0105   <span class="keyword">end</span>        
+0106   <span class="keyword">if</span> ~isempty(p.p.s2)
+0107     w = [w log(p.s2)];
+0108     s=[s; <span class="string">'log(t.s2)'</span>];
+0109     h = [h 1];
+0110   <span class="keyword">end</span>
+0111   <span class="keyword">if</span> ~isempty(p.p.nu)
+0112     w = [w log(p.nu)];
+0113     s=[s; <span class="string">'log(t.nu)'</span>];
+0114     h = [h 1];
+0115   <span class="keyword">end</span>
+0116 <span class="keyword">end</span>
+0117 
+0118 <a name="_sub2" href="#_subfunctions" class="code">function [p, w] = prior_t_unpak(p, w)</a>
+0119 <span class="comment">% This is a mandatory subfunction used for example</span>
+0120 <span class="comment">% in energy and gradient computations.</span>
+0121 
+0122   
+0123   <span class="keyword">if</span> ~isempty(p.p.mu)
+0124     i1=1;
+0125     p.mu = w(i1);
+0126     w = w(i1+1:end);
+0127   <span class="keyword">end</span>
+0128   <span class="keyword">if</span> ~isempty(p.p.s2)
+0129     i1=1;
+0130     p.s2 = exp(w(i1));
+0131     w = w(i1+1:end);
+0132   <span class="keyword">end</span>
+0133   <span class="keyword">if</span> ~isempty(p.p.nu)
+0134     i1=1;
+0135     p.nu = exp(w(i1));
+0136     w = w(i1+1:end);
+0137   <span class="keyword">end</span>
+0138 <span class="keyword">end</span>
+0139 
+0140 <a name="_sub3" href="#_subfunctions" class="code">function lp = prior_t_lp(x, p)</a>
+0141 <span class="comment">% This is a mandatory subfunction used for example</span>
+0142 <span class="comment">% in energy computations.</span>
+0143 
+0144   
+0145   lp=sum(gammaln((p.nu+1)./2) -gammaln(p.nu./2) -0.5*log(p.nu.*pi.*p.s2) -(p.nu+1)./2.*log(1+(x-p.mu).^2./p.nu./p.s2));
+0146   
+0147   <span class="keyword">if</span> ~isempty(p.p.mu)
+0148     lp = lp + p.p.mu.fh.lp(p.mu, p.p.mu);
+0149   <span class="keyword">end</span>
+0150   <span class="keyword">if</span> ~isempty(p.p.s2)
+0151     lp = lp + p.p.s2.fh.lp(p.s2, p.p.s2) +log(p.s2);
+0152   <span class="keyword">end</span>
+0153   <span class="keyword">if</span> ~isempty(p.p.nu)
+0154     lp = lp + p.p.nu.fh.lp(p.nu, p.p.nu) +log(p.nu);
+0155   <span class="keyword">end</span>
+0156 <span class="keyword">end</span>
+0157 
+0158 <a name="_sub4" href="#_subfunctions" class="code">function lpg = prior_t_lpg(x, p)</a>
+0159 <span class="comment">% This is a mandatory subfunction used for example</span>
+0160 <span class="comment">% in gradient computations.</span>
+0161 
+0162 
+0163  <span class="comment">%lpg=(p.nu+1)./p.nu .* (x-p.mu)./p.s2 ./ (1 + (x-p.mu).^2./p.nu./p.s2);</span>
+0164   lpg=-(p.nu+1).* (x-p.mu) ./ (p.nu.*p.s2 + (x-p.mu).^2);
+0165   
+0166   <span class="keyword">if</span> ~isempty(p.p.mu)
+0167     lpgmu = sum( (p.nu+1).* (x-p.mu) ./ (p.nu.*p.s2 + (x-p.mu).^2) ) + p.p.mu.fh.lpg(p.mu, p.p.mu);
+0168     lpg = [lpg lpgmu];
+0169   <span class="keyword">end</span>
+0170   <span class="keyword">if</span> ~isempty(p.p.s2)
+0171     lpgs2 = (sum( -1./(2.*p.s2) +((p.nu + 1).*(p.mu - x).^2)./(2.*p.s2.*((p.mu-x).^2 + p.nu.*p.s2))) + p.p.s2.fh.lpg(p.s2, p.p.s2)).*p.s2 + 1;
+0172     lpg = [lpg lpgs2];
+0173   <span class="keyword">end</span>
+0174   <span class="keyword">if</span> ~isempty(p.p.nu)
+0175     lpgnu = (0.5*sum( digamma1((p.nu+1)./2)-digamma1(p.nu./2)-1./p.nu-log(1+(x-p.mu).^2./p.nu./p.s2)+(p.nu+1)./(1+(x-p.mu).^2./p.nu./p.s2).*(x-p.mu).^2./p.s2./p.nu.^2) + p.p.nu.fh.lpg(p.nu, p.p.nu)).*p.nu + 1;
+0176     lpg = [lpg lpgnu];
+0177   <span class="keyword">end</span>
+0178 <span class="keyword">end</span>
+0179 
+0180 <a name="_sub5" href="#_subfunctions" class="code">function rec = prior_t_recappend(rec, ri, p)</a>
+0181 <span class="comment">% This subfunction is needed when using MCMC sampling (gp_mc).</span>
+0182 
+0183 <span class="comment">% The parameters are not sampled in any case.</span>
+0184   rec = rec;
+0185   <span class="keyword">if</span> ~isempty(p.p.mu)
+0186     rec.mu(ri,:) = p.mu;
+0187   <span class="keyword">end</span>        
+0188   <span class="keyword">if</span> ~isempty(p.p.s2)
+0189     rec.s2(ri,:) = p.s2;
+0190   <span class="keyword">end</span>
+0191   <span class="keyword">if</span> ~isempty(p.p.nu)
+0192     rec.nu(ri,:) = p.nu;
+0193   <span class="keyword">end</span>
+0194 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

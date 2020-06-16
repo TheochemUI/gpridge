@@ -1,0 +1,103 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of force_NEB2</title>
+  <meta name="keywords" content="force_NEB2">
+  <meta name="description" content="%%%% force_NEB2.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; force_NEB2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>force_NEB2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% force_NEB2.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function [F_R,maxG_R_perp,maxG_CI,i_CI] = force_NEB2(R,E_R,G_R,param_force,CI_on) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% force_NEB2.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 22.2.2019
+%%%%
+%%%% This function gives the NEB force for each image on the path according to
+%%%% the NEB method.
+%%%%
+%%%% Input:   R            coordinates of the 'N_im' images on the path
+%%%%          E_R          energy at the 'N_im' images on the path
+%%%%          G_R          gradient at the 'N_im' images on the path
+%%%%          param_force  parallel spring constant
+%%%%          CI_on        1 if the climbing image option is in use, 0 if not
+%%%%
+%%%% Output:  F_R          NEB force acting on the 'N_im'-2 intermediate images
+%%%%          maxG_R_perp  maximum component of the gradient perpendicular to the path tangent at the 'N_im'-2 intermediate images
+%%%%          maxG_CI      maximum component of the gradient at the climbing image (zero if CI is off)
+%%%%          i_CI         index of the climbing image (among the 'N_im'-2 intermediate images)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="tangent.html" class="code" title="function Z = tangent(R,E_R)">tangent</a>	%%%% tangent.m</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% force_NEB2.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 22.2.2019</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function gives the NEB force for each image on the path according to</span>
+0005 <span class="comment">%%%%% the NEB method.</span>
+0006 <span class="comment">%%%%%</span>
+0007 <span class="comment">%%%%% Input:   R            coordinates of the 'N_im' images on the path</span>
+0008 <span class="comment">%%%%%          E_R          energy at the 'N_im' images on the path</span>
+0009 <span class="comment">%%%%%          G_R          gradient at the 'N_im' images on the path</span>
+0010 <span class="comment">%%%%%          param_force  parallel spring constant</span>
+0011 <span class="comment">%%%%%          CI_on        1 if the climbing image option is in use, 0 if not</span>
+0012 <span class="comment">%%%%%</span>
+0013 <span class="comment">%%%%% Output:  F_R          NEB force acting on the 'N_im'-2 intermediate images</span>
+0014 <span class="comment">%%%%%          maxG_R_perp  maximum component of the gradient perpendicular to the path tangent at the 'N_im'-2 intermediate images</span>
+0015 <span class="comment">%%%%%          maxG_CI      maximum component of the gradient at the climbing image (zero if CI is off)</span>
+0016 <span class="comment">%%%%%          i_CI         index of the climbing image (among the 'N_im'-2 intermediate images)</span>
+0017 
+0018 <a name="_sub0" href="#_subfunctions" class="code">function [F_R,maxG_R_perp,maxG_CI,i_CI] = force_NEB2(R,E_R,G_R,param_force,CI_on)</a>
+0019     k_par = param_force;
+0020     N_im = size(R,1);
+0021     D = size(R,2);
+0022     Z_R = <a href="tangent.html" class="code" title="function Z = tangent(R,E_R)">tangent</a>(R,E_R);
+0023     G_R_perp = G_R(2:(N_im-1),:) - repmat(sum(G_R(2:(N_im-1),:).*Z_R,2),1,D).*Z_R;
+0024     maxG_R_perp = max(abs(G_R_perp),[],2);
+0025     int_R_next = R(3:N_im,:) - R(2:(N_im-1),:);
+0026     int_R_prev = R(2:(N_im-1),:) - R(1:(N_im-2),:);
+0027     d_R_next = sqrt(sum(int_R_next.^2,2));
+0028     d_R_prev = sqrt(sum(int_R_prev.^2,2));
+0029     <span class="keyword">if</span> CI_on &gt; 0
+0030         [~,i_CI] = max(E_R(2:(N_im-1),:));
+0031     <span class="keyword">else</span>
+0032         maxG_CI = 0;
+0033         i_CI = 0;
+0034     <span class="keyword">end</span>    
+0035     F_R_spring_par = repmat(k_par*(d_R_next-d_R_prev),1,D).*Z_R;
+0036     F_R = -G_R_perp + F_R_spring_par;
+0037     <span class="keyword">if</span> CI_on &gt; 0        
+0038         F_R(i_CI,:) = -G_R(1+i_CI,:) + 2*G_R(1+i_CI,:)*Z_R(i_CI,:)'*Z_R(i_CI,:);
+0039         maxG_CI = max(abs(G_R(1+i_CI,:)));
+0040     <span class="keyword">end</span>
+0041 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

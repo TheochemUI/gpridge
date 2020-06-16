@@ -1,0 +1,591 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_ziloggaussian</title>
+  <meta name="keywords" content="lik_ziloggaussian">
+  <meta name="description" content="LIK_ZILOGGAUSSIAN    Create a zero-inflated log-Gaussian likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_ziloggaussian.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_ziloggaussian
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_ZILOGGAUSSIAN    Create a zero-inflated log-Gaussian likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_ziloggaussian(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_ZILOGGAUSSIAN    Create a zero-inflated log-Gaussian likelihood structure 
+
+  Description
+    LIK = LIK_ZILOGGAUSSIAN('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates a zero-inflated log-Gaussian likelihood structure in
+    which the named parameters have the specified values. Any unspecified
+    parameters are set to default values.  
+  
+    LIK = LIK_ZILOGGAUSSIAN(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)
+    modify a likelihood structure with the named parameters
+    altered with the specified values.
+
+    Parameters for a zero-inflated log-Gaussian likelihood [default]
+      sigma2       - sigma2sion parameter r [10]
+      sigma2_prior - prior for sigma2 [prior_logunif]
+  
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc.
+
+    The likelihood is defined as follows:
+     
+                                      p ,    when y=0
+          (1-p)*log-Gaussian(y|f,sigma2),    when y&gt;0,
+
+      where the probability p is given by a binary classifier with Logit
+      likelihood and log-Gaussian is the log-Gaussian distribution
+      parametrized for the i'th observation as
+                  
+    The latent value vector f=[f1^T f2^T]^T has length 2*N, where N is the
+    number of observations. The latents f1 are associated with the
+    classification process and the latents f2 with log-Gaussian count
+    process.
+
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*, PRIOR_*
+
+ Copyright (c) 2007-2010, 2016 Jarno Vanhatalo
+ Copyright (c) 2007-2010 Jouni Hartikainen
+ Copyright (c) 2010 Aki Vehtari
+ Copyright (c) 2011 Jaakko Riihimäki</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_ziloggaussian.html" class="code" title="">demo_ziloggaussian</a>	DEMO_ZILOGGAUSSIAN  Regression problem demonstration for 2-input</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_ziloggaussian_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_ziloggaussian_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp = lik_ziloggaussian_lp(lik, varargin)</a></li><li><a href="#_sub4" class="code">function lpg = lik_ziloggaussian_lpg(lik)</a></li><li><a href="#_sub5" class="code">function ll = lik_ziloggaussian_ll(lik, y, ff, ~)</a></li><li><a href="#_sub6" class="code">function llg = lik_ziloggaussian_llg(lik, y, ff, param, ~)</a></li><li><a href="#_sub7" class="code">function llg2 = lik_ziloggaussian_llg2(lik, y, ff, param, ~)</a></li><li><a href="#_sub8" class="code">function llg3 = lik_ziloggaussian_llg3(lik, y, ff, param, ~)</a></li><li><a href="#_sub9" class="code">function [lpyt,Ey, Vary] = lik_ziloggaussian_predy(lik, Ef, Covf, yt, ~)</a></li><li><a href="#_sub10" class="code">function p = lik_ziloggaussian_invlink(lik, f, ~)</a></li><li><a href="#_sub11" class="code">function reclik = lik_ziloggaussian_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_ziloggaussian(varargin)</a>
+0002 <span class="comment">%LIK_ZILOGGAUSSIAN    Create a zero-inflated log-Gaussian likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_ZILOGGAUSSIAN('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates a zero-inflated log-Gaussian likelihood structure in</span>
+0007 <span class="comment">%    which the named parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    LIK = LIK_ZILOGGAUSSIAN(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a likelihood structure with the named parameters</span>
+0012 <span class="comment">%    altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for a zero-inflated log-Gaussian likelihood [default]</span>
+0015 <span class="comment">%      sigma2       - sigma2sion parameter r [10]</span>
+0016 <span class="comment">%      sigma2_prior - prior for sigma2 [prior_logunif]</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0019 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0020 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    The likelihood is defined as follows:</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%                                      p ,    when y=0</span>
+0025 <span class="comment">%          (1-p)*log-Gaussian(y|f,sigma2),    when y&gt;0,</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%      where the probability p is given by a binary classifier with Logit</span>
+0028 <span class="comment">%      likelihood and log-Gaussian is the log-Gaussian distribution</span>
+0029 <span class="comment">%      parametrized for the i'th observation as</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%    The latent value vector f=[f1^T f2^T]^T has length 2*N, where N is the</span>
+0032 <span class="comment">%    number of observations. The latents f1 are associated with the</span>
+0033 <span class="comment">%    classification process and the latents f2 with log-Gaussian count</span>
+0034 <span class="comment">%    process.</span>
+0035 <span class="comment">%</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%  See also</span>
+0038 <span class="comment">%    GP_SET, LIK_*, PRIOR_*</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">% Copyright (c) 2007-2010, 2016 Jarno Vanhatalo</span>
+0041 <span class="comment">% Copyright (c) 2007-2010 Jouni Hartikainen</span>
+0042 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0043 <span class="comment">% Copyright (c) 2011 Jaakko Riihimäki</span>
+0044 
+0045 <span class="comment">% This software is distributed under the GNU General Public</span>
+0046 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0047 <span class="comment">% License.txt, included with the software, for details.</span>
+0048 
+0049   ip=inputParser;
+0050   ip.FunctionName = <span class="string">'LIK_ZILOGGAUSSIAN'</span>;
+0051   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0052   ip.addParamValue(<span class="string">'sigma2'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0053   ip.addParamValue(<span class="string">'sigma2_prior'</span>,prior_logunif(), @(x) isstruct(x) || isempty(x));
+0054   ip.parse(varargin{:});
+0055   lik=ip.Results.lik;
+0056   
+0057   <span class="keyword">if</span> isempty(lik)
+0058     init=true;
+0059     lik.type = <span class="string">'Ziloggaussian'</span>;
+0060     lik.nondiagW=true;
+0061   <span class="keyword">else</span>
+0062     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Ziloggaussian'</span>)
+0063       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0064     <span class="keyword">end</span>
+0065     init=false;
+0066   <span class="keyword">end</span>
+0067 
+0068   <span class="comment">% Initialize parameters</span>
+0069   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2'</span>,ip.UsingDefaults)
+0070     lik.sigma2 = ip.Results.sigma2;
+0071   <span class="keyword">end</span>
+0072   <span class="comment">% Initialize prior structure</span>
+0073   <span class="keyword">if</span> init
+0074     lik.p=[];
+0075   <span class="keyword">end</span>
+0076   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2_prior'</span>,ip.UsingDefaults)
+0077     lik.p.sigma2=ip.Results.sigma2_prior;
+0078   <span class="keyword">end</span>
+0079   
+0080   <span class="keyword">if</span> init
+0081     <span class="comment">% Set the function handles to the nested functions</span>
+0082     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_ziloggaussian_pak(lik)">lik_ziloggaussian_pak</a>;
+0083     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_ziloggaussian_unpak(lik, w)">lik_ziloggaussian_unpak</a>;
+0084     lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_ziloggaussian_lp(lik, varargin)">lik_ziloggaussian_lp</a>;
+0085     lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_ziloggaussian_lpg(lik)">lik_ziloggaussian_lpg</a>;
+0086     lik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_ziloggaussian_ll(lik, y, ff, ~)">lik_ziloggaussian_ll</a>;
+0087     lik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_ziloggaussian_llg(lik, y, ff, param, ~)">lik_ziloggaussian_llg</a>;    
+0088     lik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_ziloggaussian_llg2(lik, y, ff, param, ~)">lik_ziloggaussian_llg2</a>;
+0089     lik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_ziloggaussian_llg3(lik, y, ff, param, ~)">lik_ziloggaussian_llg3</a>;
+0090     lik.fh.predy = @<a href="#_sub9" class="code" title="subfunction [lpyt,Ey, Vary] = lik_ziloggaussian_predy(lik, Ef, Covf, yt, ~)">lik_ziloggaussian_predy</a>;
+0091     lik.fh.invlink = @<a href="#_sub10" class="code" title="subfunction p = lik_ziloggaussian_invlink(lik, f, ~)">lik_ziloggaussian_invlink</a>;
+0092     lik.fh.recappend = @<a href="#_sub11" class="code" title="subfunction reclik = lik_ziloggaussian_recappend(reclik, ri, lik)">lik_ziloggaussian_recappend</a>;
+0093   <span class="keyword">end</span>
+0094 
+0095   <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_ziloggaussian_pak(lik)</a>
+0096   <span class="comment">%LIK_ZILOGGAUSSIAN_PAK  Combine likelihood parameters into one vector.</span>
+0097   <span class="comment">%</span>
+0098   <span class="comment">%  Description</span>
+0099   <span class="comment">%    W = LIK_ZILOGGAUSSIAN_PAK(LIK) takes a likelihood structure LIK and</span>
+0100   <span class="comment">%    combines the parameters into a single row vector W. This is a</span>
+0101   <span class="comment">%    mandatory subfunction used for example in energy and gradient</span>
+0102   <span class="comment">%    computations.</span>
+0103   <span class="comment">%</span>
+0104   <span class="comment">%       w = log(lik.sigma2)</span>
+0105   <span class="comment">%</span>
+0106   <span class="comment">%   See also</span>
+0107   <span class="comment">%   LIK_ZILOGGAUSSIAN_UNPAK, GP_PAK</span>
+0108     
+0109     w=[];s={};h=[];
+0110     <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0111       w = log(lik.sigma2);
+0112       s = [s; <span class="string">'log(ziloggaussian.sigma2)'</span>];
+0113       h = 0;
+0114       [wh, sh, hh] = feval(lik.p.sigma2.fh.pak, lik.p.sigma2);
+0115       w = [w wh];
+0116       s = [s; sh];
+0117       h = [h hh];
+0118     <span class="keyword">end</span>
+0119   <span class="keyword">end</span>
+0120 
+0121 
+0122   <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_ziloggaussian_unpak(lik, w)</a>
+0123   <span class="comment">%LIK_ZILOGGAUSSIAN_UNPAK  Extract likelihood parameters from the vector.</span>
+0124   <span class="comment">%</span>
+0125   <span class="comment">%  Description</span>
+0126   <span class="comment">%    [LIK, W] = LIK_ZILOGGAUSSIAN_UNPAK(W, LIK) takes a likelihood</span>
+0127   <span class="comment">%    structure LIK and extracts the parameters from the vector W</span>
+0128   <span class="comment">%    to the LIK structure. This is a mandatory subfunction used for</span>
+0129   <span class="comment">%    example in energy and gradient computations.</span>
+0130   <span class="comment">%</span>
+0131   <span class="comment">%   Assignment is inverse of</span>
+0132   <span class="comment">%       w = log(lik.sigma2)</span>
+0133   <span class="comment">%</span>
+0134   <span class="comment">%   See also</span>
+0135   <span class="comment">%   LIK_ZILOGGAUSSIAN_PAK, GP_UNPAK</span>
+0136 
+0137     <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0138       lik.sigma2 = exp(w(1));
+0139       w = w(2:end);
+0140       [p, w] = feval(lik.p.sigma2.fh.unpak, lik.p.sigma2, w);
+0141       lik.p.sigma2 = p;
+0142     <span class="keyword">end</span>
+0143   <span class="keyword">end</span>
+0144 
+0145 
+0146   <a name="_sub3" href="#_subfunctions" class="code">function lp = lik_ziloggaussian_lp(lik, varargin)</a>
+0147   <span class="comment">%LIK_ZILOGGAUSSIAN_LP  log(prior) of the likelihood parameters</span>
+0148   <span class="comment">%</span>
+0149   <span class="comment">%  Description</span>
+0150   <span class="comment">%    LP = LIK_ZILOGGAUSSIAN_LP(LIK) takes a likelihood structure LIK and</span>
+0151   <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0152   <span class="comment">%    subfunction is needed when there are likelihood parameters.</span>
+0153   <span class="comment">%</span>
+0154   <span class="comment">%  See also</span>
+0155   <span class="comment">%    LIK_ZILOGGAUSSIAN_LLG, LIK_ZILOGGAUSSIAN_LLG3, LIK_ZILOGGAUSSIAN_LLG2, GPLA_E</span>
+0156     
+0157 
+0158   <span class="comment">% If prior for sigma2sion parameter, add its contribution</span>
+0159     lp=0;
+0160     <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0161       lp = feval(lik.p.sigma2.fh.lp, lik.sigma2, lik.p.sigma2) +log(lik.sigma2);
+0162     <span class="keyword">end</span>
+0163     
+0164   <span class="keyword">end</span>
+0165 
+0166   
+0167   <a name="_sub4" href="#_subfunctions" class="code">function lpg = lik_ziloggaussian_lpg(lik)</a>
+0168   <span class="comment">%LIK_ZILOGGAUSSIAN_LPG  d log(prior)/dth of the likelihood</span>
+0169   <span class="comment">%                parameters th</span>
+0170   <span class="comment">%</span>
+0171   <span class="comment">%  Description</span>
+0172   <span class="comment">%    E = LIK_ZILOGGAUSSIAN_LPG(LIK) takes a likelihood structure LIK and</span>
+0173   <span class="comment">%    returns d log(p(th))/dth, where th collects the parameters. This</span>
+0174   <span class="comment">%    subfunction is needed when there are likelihood parameters.</span>
+0175   <span class="comment">%</span>
+0176   <span class="comment">%  See also</span>
+0177   <span class="comment">%    LIK_ZILOGGAUSSIAN_LLG, LIK_ZILOGGAUSSIAN_LLG3, LIK_ZILOGGAUSSIAN_LLG2, GPLA_G</span>
+0178     
+0179     lpg=[];
+0180     <span class="keyword">if</span> ~isempty(lik.p.sigma2)            
+0181       <span class="comment">% Evaluate the gprior with respect to sigma2</span>
+0182       ggs = feval(lik.p.sigma2.fh.lpg, lik.sigma2, lik.p.sigma2);
+0183       lpg = ggs(1).*lik.sigma2 + 1;
+0184       <span class="keyword">if</span> length(ggs) &gt; 1
+0185         lpg = [lpg ggs(2:end)];
+0186       <span class="keyword">end</span>
+0187     <span class="keyword">end</span>
+0188   <span class="keyword">end</span>  
+0189   
+0190   <a name="_sub5" href="#_subfunctions" class="code">function ll = lik_ziloggaussian_ll(lik, y, ff, ~)</a>
+0191   <span class="comment">%LIK_ZILOGGAUSSIAN_LL  Log likelihood</span>
+0192   <span class="comment">%</span>
+0193   <span class="comment">%  Description</span>
+0194   <span class="comment">%    LL = LIK_ZILOGGAUSSIAN_LL(LIK, Y, F, Z) takes a likelihood</span>
+0195   <span class="comment">%    structure LIK, outcomes Y and latent values F. Returns the log</span>
+0196   <span class="comment">%    likelihood, log p(y|f). This subfunction is needed when using</span>
+0197   <span class="comment">%    Laplace approximation or MCMC for inference with non-Gaussian</span>
+0198   <span class="comment">%    likelihoods. This subfunction is also used in information criteria</span>
+0199   <span class="comment">%    (DIC, WAIC) computations.</span>
+0200   <span class="comment">%</span>
+0201   <span class="comment">%  See also</span>
+0202   <span class="comment">%    LIK_ZILOGGAUSSIAN_LLG, LIK_ZILOGGAUSSIAN_LLG3, LIK_ZILOGGAUSSIAN_LLG2, GPLA_E</span>
+0203         
+0204     f=ff(:);
+0205     n=size(y,1);
+0206     f1=f(1:n);
+0207     f2=f((n+1):2*n);
+0208     y0ind=y==0;
+0209     yind=y&gt;0;
+0210     
+0211     s2 = lik.sigma2;
+0212     expf1=exp(f1);
+0213     
+0214     <span class="comment">% for y = 0</span>
+0215     lly0 = sum(  -log(1+expf1(y0ind)) + log( expf1(y0ind) ) );
+0216     <span class="comment">% for y &gt; 0</span>
+0217     lly = sum( -log(1+expf1(yind)) +  -1/2*log(2*pi*s2) - log(y(yind)) - 1./(2*s2).*(log(y(yind))-f2(yind)).^2 );
+0218     
+0219     ll=lly0+lly;
+0220   
+0221   <span class="keyword">end</span>
+0222 
+0223   <a name="_sub6" href="#_subfunctions" class="code">function llg = lik_ziloggaussian_llg(lik, y, ff, param, ~)</a>
+0224   <span class="comment">%LIK_ZILOGGAUSSIAN_LLG  Gradient of the log likelihood</span>
+0225   <span class="comment">%</span>
+0226   <span class="comment">%  Description</span>
+0227   <span class="comment">%    LLG = LIK_ZILOGGAUSSIAN_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0228   <span class="comment">%    structure LIK, outcomes Y and latent values F. Returns the gradient</span>
+0229   <span class="comment">%    of the log likelihood with respect to PARAM. At the moment PARAM can</span>
+0230   <span class="comment">%    be 'param' or 'latent'. This subfunction is needed when using</span>
+0231   <span class="comment">%    Laplace approximation or MCMC for inference with non-Gaussian</span>
+0232   <span class="comment">%    likelihoods.</span>
+0233   <span class="comment">%</span>
+0234   <span class="comment">%  See also</span>
+0235   <span class="comment">%    LIK_ZILOGGAUSSIAN_LL, LIK_ZILOGGAUSSIAN_LLG2, LIK_ZILOGGAUSSIAN_LLG3, GPLA_E</span>
+0236 
+0237   
+0238     f=ff(:);
+0239     n=size(y,1);
+0240     f1=f(1:n);
+0241     f2=f((n+1):2*n);
+0242     y0ind=y==0;
+0243     yind=y&gt;0;
+0244     
+0245     s2 = lik.sigma2;
+0246     expf1=exp(f1);
+0247     r = log(y(yind))-f2(yind);
+0248     
+0249     <span class="keyword">switch</span> param
+0250       <span class="keyword">case</span> <span class="string">'param'</span>
+0251           llg = sum(-1./(2.*s2) + r.^2./(2.*s2^2));
+0252           <span class="comment">% correction for the log transformation</span>
+0253           llg = llg.*s2;
+0254       <span class="keyword">case</span> <span class="string">'latent'</span>
+0255         llg1=zeros(n,1);
+0256         llg2=zeros(n,1);
+0257         
+0258         llg1(y0ind)= 1 - expf1(y0ind)./(1+expf1(y0ind));
+0259         llg2(y0ind)= 0;
+0260         
+0261         llg1(yind) = -expf1(yind)./(1+expf1(yind));
+0262         llg2(yind) = 1./s2.*r;
+0263         
+0264         llg=[llg1; llg2];
+0265                 
+0266     <span class="keyword">end</span>
+0267     
+0268   <span class="keyword">end</span>
+0269 
+0270   <a name="_sub7" href="#_subfunctions" class="code">function llg2 = lik_ziloggaussian_llg2(lik, y, ff, param, ~)</a>
+0271   <span class="comment">%LIK_ZILOGGAUSSIAN_LLG2  Second gradients of the log likelihood</span>
+0272   <span class="comment">%</span>
+0273   <span class="comment">%  Description</span>
+0274   <span class="comment">%    LLG2 = LIK_ZILOGGAUSSIAN_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0275   <span class="comment">%    structure LIK, outcomes Y and latent values F. Returns the Hessian</span>
+0276   <span class="comment">%    of the log likelihood with respect to PARAM. At the moment PARAM can</span>
+0277   <span class="comment">%    be only 'latent'. Second gradients form a matrix of size 2N x 2N as</span>
+0278   <span class="comment">%    [diag(LLG2_11) diag(LLG2_12); diag(LLG2_12) diag(LLG2_22)],</span>
+0279   <span class="comment">%    but the function returns only vectors of diagonal elements as</span>
+0280   <span class="comment">%    LLG2 = [LLG2_11 LLG2_12; LLG2_12 LLG2_22] (2Nx2 matrix) since off</span>
+0281   <span class="comment">%    diagonals of the blocks are zero. This subfunction is needed when</span>
+0282   <span class="comment">%    using Laplace approximation or EP for inference with non-Gaussian</span>
+0283   <span class="comment">%    likelihoods.</span>
+0284   <span class="comment">%</span>
+0285   <span class="comment">%  See also</span>
+0286   <span class="comment">%    LIK_ZILOGGAUSSIAN_LL, LIK_ZILOGGAUSSIAN_LLG, LIK_ZILOGGAUSSIAN_LLG3, GPLA_E</span>
+0287 
+0288   f=ff(:);
+0289   
+0290   n=size(y,1);
+0291   f1=f(1:n);
+0292   f2=f((n+1):2*n);
+0293   y0ind=y==0;
+0294   yind=y&gt;0;
+0295   
+0296   s2 = lik.sigma2;
+0297   expf1=exp(f1);
+0298   
+0299   <span class="keyword">switch</span> param
+0300       <span class="keyword">case</span> <span class="string">'param'</span>
+0301           
+0302       <span class="keyword">case</span> <span class="string">'latent'</span>
+0303           
+0304           llg2_11=zeros(n,1);
+0305           llg2_12=zeros(n,1);
+0306           llg2_22=zeros(n,1);
+0307           
+0308           llg2_11(y0ind) = -expf1(y0ind)./(1+expf1(y0ind)).^2;
+0309           llg2_11(yind) = -expf1(yind)./(1+expf1(yind)).^2;
+0310           llg2_22(yind) = repmat(-1./s2,sum(yind),1);
+0311           
+0312           llg2 = [llg2_11 llg2_12; llg2_12 llg2_22];
+0313                     
+0314       <span class="keyword">case</span> <span class="string">'latent+param'</span>
+0315           
+0316           
+0317           llg2_1=zeros(n,1);
+0318           llg2_2=zeros(n,1);
+0319           
+0320           r = log(y(yind))-f2(yind);
+0321           llg2_2(yind) = -1./s2^2.*r;
+0322          
+0323           llg2=[llg2_1; llg2_2];
+0324           
+0325           <span class="comment">% correction due to the log transformation</span>
+0326           llg2 = llg2.*lik.sigma2;
+0327   <span class="keyword">end</span>
+0328   <span class="keyword">end</span>
+0329 
+0330   <a name="_sub8" href="#_subfunctions" class="code">function llg3 = lik_ziloggaussian_llg3(lik, y, ff, param, ~)</a>
+0331   <span class="comment">%LIK_ZILOGGAUSSIAN_LLG3  Third gradients of the log likelihood</span>
+0332   <span class="comment">%</span>
+0333   <span class="comment">%  Description</span>
+0334   <span class="comment">%    LLG3 = LIK_ZILOGGAUSSIAN_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0335   <span class="comment">%    structure LIK, outcomes Y and latent values F and returns the third</span>
+0336   <span class="comment">%    gradients of the log likelihood with respect to PARAM. At the moment</span>
+0337   <span class="comment">%    PARAM can be only 'latent'. LLG3 is a 2-by-2-by-2-by-N array of with</span>
+0338   <span class="comment">%    third gradients, where LLG3(:,:,1,i) is the third derivative wrt f1</span>
+0339   <span class="comment">%    for the i'th observation and LLG3(:,:,2,i) is the third derivative</span>
+0340   <span class="comment">%    wrt f2 for the i'th observation. This subfunction is needed when</span>
+0341   <span class="comment">%    using Laplace approximation for inference with non-Gaussian</span>
+0342   <span class="comment">%    likelihoods.</span>
+0343   <span class="comment">%</span>
+0344   <span class="comment">%  See also</span>
+0345   <span class="comment">%    LIK_ZILOGGAUSSIAN_LL, LIK_ZILOGGAUSSIAN_LLG, LIK_ZILOGGAUSSIAN_LLG2, GPLA_E, GPLA_G</span>
+0346   
+0347   f=ff(:);
+0348   
+0349   n=size(y,1);
+0350   f1=f(1:n);
+0351   f2=f((n+1):2*n);
+0352   y0ind=y==0;
+0353   yind=y&gt;0;
+0354   
+0355   s2 = lik.sigma2;
+0356   expf1=exp(f1);
+0357   
+0358   <span class="keyword">switch</span> param
+0359       <span class="keyword">case</span> <span class="string">'param'</span>
+0360           
+0361       <span class="keyword">case</span> <span class="string">'latent'</span>
+0362           nl=2;
+0363           llg3=zeros(nl,nl,nl,n);
+0364           
+0365           expf1y0ind=expf1(y0ind);
+0366           expf1y0ind2=expf1y0ind.^2;
+0367           
+0368           <span class="comment">% y=0:</span>
+0369           <span class="comment">% thrid derivative derivative wrt f1 (11)</span>
+0370           llg3(1,1,1,y0ind) = (2.*expf1y0ind2)./(expf1y0ind + 1).^3 - expf1y0ind./(expf1y0ind + 1).^2 ;
+0371           
+0372           <span class="comment">% y&gt;0:</span>
+0373           llg3(1,1,1,yind) = -expf1(yind).*(1-expf1(yind))./(1+expf1(yind)).^3;
+0374           
+0375       <span class="keyword">case</span> <span class="string">'latent2+param'</span>
+0376           
+0377           llg3_11=zeros(n,1);
+0378           llg3_12=zeros(n,1);
+0379           llg3_22=zeros(n,1);
+0380           
+0381           llg3_22(yind) = repmat(1./s2^2,sum(yind),1);
+0382           
+0383           llg3 = [diag(llg3_11) diag(llg3_12); diag(llg3_12) diag(llg3_22)];
+0384           
+0385           <span class="comment">% correction due to the log transformation</span>
+0386           llg3 = llg3.*s2;
+0387   <span class="keyword">end</span>
+0388   
+0389   <span class="keyword">end</span>
+0390 
+0391   <a name="_sub9" href="#_subfunctions" class="code">function [lpyt,Ey, Vary] = lik_ziloggaussian_predy(lik, Ef, Covf, yt, ~)</a>
+0392   <span class="comment">%LIK_ZILOGGAUSSIAN_PREDY  Returns the predictive mean, variance and density of y</span>
+0393   <span class="comment">%</span>
+0394   <span class="comment">%  Description</span>
+0395   <span class="comment">%    [EY, VARY] = LIK_ZILOGGAUSSIAN_PREDY(LIK, EF, VARF) takes a</span>
+0396   <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0397   <span class="comment">%    covariance COVF of the latent variable and returns the</span>
+0398   <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0399   <span class="comment">%    observations related to the latent variables. This</span>
+0400   <span class="comment">%    subfunction is needed when computing posterior predictive</span>
+0401   <span class="comment">%    distributions for future observations.</span>
+0402   <span class="comment">%</span>
+0403   <span class="comment">%    [Ey, Vary, PY] = LIK_ZILOGGAUSSIAN_PREDY(LIK, EF, VARF YT, ZT)</span>
+0404   <span class="comment">%    Returns also the predictive density of YT, that is</span>
+0405   <span class="comment">%        p(yt | zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0406   <span class="comment">%    This requires also the test outcomes YT. This subfunction is needed</span>
+0407   <span class="comment">%    when computing posterior predictive distributions for future</span>
+0408   <span class="comment">%    observations.</span>
+0409   <span class="comment">%</span>
+0410   <span class="comment">%  See also</span>
+0411   <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED</span>
+0412 
+0413     ntest=size(Ef,1)/2;
+0414     
+0415     s2 = lik.sigma2;
+0416     Py = [];    
+0417     S=10000;
+0418     <span class="keyword">for</span> i1=1:ntest
+0419       Sigm_tmp=Covf(i1:ntest:(2*ntest),i1:ntest:(2*ntest));
+0420       Sigm_tmp=(Sigm_tmp+Sigm_tmp')./2;
+0421       f_star=mvnrnd(Ef(i1:ntest:(2*ntest)), Sigm_tmp, S);
+0422       
+0423       expf1=exp(f_star(:,1));
+0424       
+0425       <span class="keyword">if</span> yt(i1)==0
+0426         Py(i1)=mean(exp(-log(1+expf1) + log( expf1 )));
+0427       <span class="keyword">else</span>
+0428         Py(i1)=mean(exp( -log(1+expf1) +  -1/2*log(2*pi*s2) - log(yt(i1)) - 1./(2*s2).*(log(yt(i1))-f_star(:,2)).^2 ));
+0429       <span class="keyword">end</span>
+0430       Ey(i1) = mean(exp(f_star(:,2)+s2/2 - log(1+expf1)));
+0431       Vary(i1) = mean( exp(2*f_star(:,2)+s2 - log(1+expf1)).*(exp(s2)-1) );
+0432     <span class="keyword">end</span>
+0433     <span class="comment">%Ey = [];</span>
+0434     <span class="comment">%Vary = [];</span>
+0435     lpyt=log(Py);
+0436   <span class="keyword">end</span>
+0437 
+0438   <a name="_sub10" href="#_subfunctions" class="code">function p = lik_ziloggaussian_invlink(lik, f, ~)</a>
+0439   <span class="comment">%LIK_ZILOGGAUSSIAN_INVLINK  Returns values of inverse link function</span>
+0440   <span class="comment">%</span>
+0441   <span class="comment">%  Description</span>
+0442   <span class="comment">%    P = LIK_ZILOGGAUSSIAN_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0443   <span class="comment">%    latent values F and returns the values of inverse link function P.</span>
+0444   <span class="comment">%    This subfunction is needed when using function gp_predprctmu.</span>
+0445   <span class="comment">%</span>
+0446   <span class="comment">%     See also</span>
+0447   <span class="comment">%     LIK_ZILOGGAUSSIAN_LL, LIK_ZILOGGAUSSIAN_PREDY</span>
+0448   
+0449     p = 1./(1+exp(-f));
+0450   <span class="keyword">end</span>
+0451   
+0452   <a name="_sub11" href="#_subfunctions" class="code">function reclik = lik_ziloggaussian_recappend(reclik, ri, lik)</a>
+0453   <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0454   <span class="comment">%</span>
+0455   <span class="comment">%  Description</span>
+0456   <span class="comment">%    RECLIK = GPCF_ZILOGGAUSSIAN_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0457   <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0458   <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0459   <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0460   <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+0461   <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0462   <span class="comment">%</span>
+0463   <span class="comment">%  See also</span>
+0464   <span class="comment">%    GP_MC</span>
+0465 
+0466   <span class="comment">% Initialize record</span>
+0467     <span class="keyword">if</span> nargin == 2
+0468       reclik.type = <span class="string">'Ziloggaussian'</span>;
+0469       reclik.nondiagW=true;
+0470 
+0471       <span class="comment">% Initialize parameter</span>
+0472       reclik.sigma2 = [];
+0473 
+0474       <span class="comment">% Set the function handles</span>
+0475       reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_ziloggaussian_pak(lik)">lik_ziloggaussian_pak</a>;
+0476       reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_ziloggaussian_unpak(lik, w)">lik_ziloggaussian_unpak</a>;
+0477       reclik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_ziloggaussian_lp(lik, varargin)">lik_ziloggaussian_lp</a>;
+0478       reclik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_ziloggaussian_lpg(lik)">lik_ziloggaussian_lpg</a>;
+0479       reclik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_ziloggaussian_ll(lik, y, ff, ~)">lik_ziloggaussian_ll</a>;
+0480       reclik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_ziloggaussian_llg(lik, y, ff, param, ~)">lik_ziloggaussian_llg</a>;    
+0481       reclik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_ziloggaussian_llg2(lik, y, ff, param, ~)">lik_ziloggaussian_llg2</a>;
+0482       reclik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_ziloggaussian_llg3(lik, y, ff, param, ~)">lik_ziloggaussian_llg3</a>;
+0483       reclik.fh.predy = @<a href="#_sub9" class="code" title="subfunction [lpyt,Ey, Vary] = lik_ziloggaussian_predy(lik, Ef, Covf, yt, ~)">lik_ziloggaussian_predy</a>;
+0484       reclik.fh.invlink = @<a href="#_sub10" class="code" title="subfunction p = lik_ziloggaussian_invlink(lik, f, ~)">lik_ziloggaussian_invlink</a>;
+0485       reclik.fh.recappend = @<a href="#_sub11" class="code" title="subfunction reclik = lik_ziloggaussian_recappend(reclik, ri, lik)">lik_ziloggaussian_recappend</a>;
+0486       reclik.p=[];
+0487       reclik.p.sigma2=[];
+0488       <span class="keyword">if</span> ~isempty(ri.p.sigma2)
+0489         reclik.p.sigma2 = ri.p.sigma2;
+0490       <span class="keyword">end</span>
+0491       <span class="keyword">return</span>
+0492     <span class="keyword">end</span>
+0493     
+0494     reclik.sigma2(ri,:)=lik.sigma2;
+0495     <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0496         reclik.p.sigma2 = feval(lik.p.sigma2.fh.recappend, reclik.p.sigma2, ri, lik.p.sigma2);
+0497     <span class="keyword">end</span>
+0498   <span class="keyword">end</span>
+0499 <span class="keyword">end</span>
+0500 
+0501</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

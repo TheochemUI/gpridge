@@ -1,0 +1,223 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpsvi_pred</title>
+  <meta name="keywords" content="gpsvi_pred">
+  <meta name="description" content="GPSVI_PRED  Make predictions with SVI GP">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpsvi_pred.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpsvi_pred
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPSVI_PRED  Make predictions with SVI GP</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPSVI_PRED  Make predictions with SVI GP
+
+  Description
+    [EFT, VARFT] = GPSVI_PRED(GP, X, Y, XT, OPTIONS)
+    takes a GP structure together with matrix X of training inputs and
+    vector Y of training targets, and evaluates the predictive
+    distribution at test inputs XT. Returns a posterior mean EFT and
+    variance VARFT of latent variables. Each row of X corresponds to one
+    input vector and each row of Y corresponds to one output vector.
+
+    [EFT, VARFT, LPYT] = GPSVI_PRED(GP, X, Y, XT, 'yt', YT, OPTIONS)
+    returns also logarithm of the predictive density LPYT of the
+    observations YT at test input locations XT. This can be used
+    for example in the cross-validation. Here Y has to be a vector.
+ 
+    [EFT, VARFT, LPYT, EYT, VARYT] = GPSVI_PRED(GP, X, Y, XT, OPTIONS)
+    returns also the posterior predictive mean EYT and variance VARYT.
+
+    [EF, VARF, LPY, EY, VARY] = GPSVI_PRED(GP, X, Y, OPTIONS)
+    evaluates the predictive distribution at training inputs X
+    and logarithm of the predictive density LPY of the training
+    observations Y.
+
+    OPTIONS is optional parameter-value pair
+      predcf - an index vector telling which covariance functions are 
+               used for prediction. Default is all (1:gpcfn). 
+               See additional information below.
+      yt     - optional observed yt in test points (see below)
+      z      - optional observed quantity in triplet (x_i,y_i,z_i)
+               Some likelihoods may use this. For example, in case of 
+               Poisson likelihood we have z_i=E_i, that is, expected value 
+               for ith case. 
+      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)
+               Some likelihoods may use this. For example, in case of 
+               Poisson likelihood we have z_i=E_i, that is, the expected 
+               value for the ith case. 
+
+  See also
+    <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">GP_PRED</a>, <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="svigp.html" class="code" title="function [gp, diagnosis] = svigp(gp, x, y, varargin)">SVIGP</a>, DEMO_SVI*</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_svi_classific.html" class="code" title="">demo_svi_classific</a>	DEMO_SVI_CLASSIFIC  Classification problem demonstration for SVI GP</li><li><a href="demo_svi_regression.html" class="code" title="">demo_svi_regression</a>	DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP</li><li><a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>	GPSVI_E  Return log marginal likelihood energy for SVI model</li><li><a href="svigp.html" class="code" title="function [gp, diagnosis] = svigp(gp, x, y, varargin)">svigp</a>	SVIGP  Stochastic variational inference for GP</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)</a>
+0002 <span class="comment">%GPSVI_PRED  Make predictions with SVI GP</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [EFT, VARFT] = GPSVI_PRED(GP, X, Y, XT, OPTIONS)</span>
+0006 <span class="comment">%    takes a GP structure together with matrix X of training inputs and</span>
+0007 <span class="comment">%    vector Y of training targets, and evaluates the predictive</span>
+0008 <span class="comment">%    distribution at test inputs XT. Returns a posterior mean EFT and</span>
+0009 <span class="comment">%    variance VARFT of latent variables. Each row of X corresponds to one</span>
+0010 <span class="comment">%    input vector and each row of Y corresponds to one output vector.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    [EFT, VARFT, LPYT] = GPSVI_PRED(GP, X, Y, XT, 'yt', YT, OPTIONS)</span>
+0013 <span class="comment">%    returns also logarithm of the predictive density LPYT of the</span>
+0014 <span class="comment">%    observations YT at test input locations XT. This can be used</span>
+0015 <span class="comment">%    for example in the cross-validation. Here Y has to be a vector.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    [EFT, VARFT, LPYT, EYT, VARYT] = GPSVI_PRED(GP, X, Y, XT, OPTIONS)</span>
+0018 <span class="comment">%    returns also the posterior predictive mean EYT and variance VARYT.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%    [EF, VARF, LPY, EY, VARY] = GPSVI_PRED(GP, X, Y, OPTIONS)</span>
+0021 <span class="comment">%    evaluates the predictive distribution at training inputs X</span>
+0022 <span class="comment">%    and logarithm of the predictive density LPY of the training</span>
+0023 <span class="comment">%    observations Y.</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0026 <span class="comment">%      predcf - an index vector telling which covariance functions are</span>
+0027 <span class="comment">%               used for prediction. Default is all (1:gpcfn).</span>
+0028 <span class="comment">%               See additional information below.</span>
+0029 <span class="comment">%      yt     - optional observed yt in test points (see below)</span>
+0030 <span class="comment">%      z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0031 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0032 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, expected value</span>
+0033 <span class="comment">%               for ith case.</span>
+0034 <span class="comment">%      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)</span>
+0035 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0036 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, the expected</span>
+0037 <span class="comment">%               value for the ith case.</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%  See also</span>
+0040 <span class="comment">%    GP_PRED, GP_SET, SVIGP, DEMO_SVI*</span>
+0041 <span class="comment">%</span>
+0042 
+0043 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0044 
+0045 <span class="comment">% This software is distributed under the GNU General Public</span>
+0046 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0047 <span class="comment">% License.txt, included with the software, for details.</span>
+0048 
+0049 ip=inputParser;
+0050 ip.FunctionName = <span class="string">'GP_PRED'</span>;
+0051 ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0052 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0053 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0054 ip.addOptional(<span class="string">'xt'</span>, [], @(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))))
+0055 ip.addParamValue(<span class="string">'yt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0056 ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0057 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0058 ip.addParamValue(<span class="string">'predcf'</span>, [], @(x) isempty(x) || <span class="keyword">...</span>
+0059                  isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;=0))
+0060 <span class="keyword">if</span> numel(varargin)==0 || isnumeric(varargin{1})
+0061   <span class="comment">% inputParser should handle this, but it doesn't</span>
+0062   ip.parse(gp, x, y, varargin{:});
+0063 <span class="keyword">else</span>
+0064   ip.parse(gp, x, y, [], varargin{:});
+0065 <span class="keyword">end</span>
+0066 xt=ip.Results.xt;
+0067 yt=ip.Results.yt;
+0068 zt=ip.Results.zt;
+0069 z=ip.Results.z;
+0070 predcf=ip.Results.predcf;
+0071 <span class="keyword">if</span> isempty(xt)
+0072   xt=x;
+0073   <span class="keyword">if</span> isempty(yt)
+0074     yt=y;
+0075   <span class="keyword">end</span>
+0076   <span class="keyword">if</span> isempty(zt)
+0077     zt=z;
+0078   <span class="keyword">end</span>
+0079 <span class="keyword">end</span>
+0080 
+0081 tn = size(x,1);
+0082 <span class="keyword">if</span> nargout &gt; 2 &amp;&amp; isempty(yt)
+0083   lpyt=[];
+0084 <span class="keyword">end</span>
+0085 
+0086 <span class="comment">%     [tmp,tmp,tmp,param]=gpsvi_e(gp_pak(gp),gp,x,y);</span>
+0087 
+0088 <span class="comment">% Check if the variational parameters has been set</span>
+0089 <span class="keyword">if</span> ~isfield(gp, <span class="string">'m'</span>) || ~isfield(gp, <span class="string">'S'</span>)
+0090   error(<span class="string">'Variational parameters has not been set. Call SVIGP first.'</span>)
+0091 <span class="keyword">end</span>
+0092 
+0093 u = gp.X_u;
+0094 m=gp.m;
+0095 S=gp.S;
+0096 <span class="keyword">if</span> size(u,2) ~= size(x,2)
+0097   <span class="comment">% Turn the inducing vector on right direction</span>
+0098   u=u';
+0099 <span class="keyword">end</span>
+0100 <span class="comment">% Calculate some help matrices</span>
+0101 K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);     <span class="comment">% u x u, noiseles covariance K_uu</span>
+0102 K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,u);       <span class="comment">% n x u</span>
+0103 [Luu, notpositivedefinite] = chol(K_uu,<span class="string">'lower'</span>);
+0104 <span class="keyword">if</span> notpositivedefinite
+0105   Eft=NaN; Varft=NaN; lpyt=NaN; Eyt=NaN; Varyt=NaN;
+0106   <span class="keyword">return</span>
+0107 <span class="keyword">end</span>
+0108 
+0109 Eft = K_nu*(Luu'\(Luu\m));
+0110 
+0111 <span class="keyword">if</span> nargout &gt; 1
+0112   [Knn_v, Cnn_v] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);
+0113   B2=Luu\(K_nu');
+0114   B3=K_uu\(K_nu');
+0115 
+0116   Varft = Knn_v - sum(B2.*B2)' + sum(B3.*(S*B3))';
+0117 <span class="keyword">end</span>
+0118 <span class="keyword">if</span> ~isequal(gp.lik.type, <span class="string">'Gaussian'</span>) <span class="comment">% isequal(gp.lik.type,'Probit')</span>
+0119   Varft = Varft + gp.lik.sigma2;
+0120 <span class="keyword">end</span>
+0121 
+0122 
+0123 <span class="keyword">if</span> nargout &gt; 2
+0124   <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'Gaussian'</span>)
+0125     Eyt = Eft;
+0126     Varyt = Varft + Cnn_v - Knn_v;
+0127     <span class="keyword">if</span> ~isempty(yt)
+0128       lpyt = norm_lpdf(yt, Eyt, sqrt(Varyt));
+0129     <span class="keyword">end</span>
+0130   <span class="keyword">else</span>
+0131     <span class="keyword">if</span> nargout&gt;3
+0132       [lpyt, Eyt, Varyt] = gp.lik.fh.predy(gp.lik, Eft, Varft, yt, zt);
+0133     <span class="keyword">else</span>
+0134       lpyt = gp.lik.fh.predy(gp.lik, Eft, Varft, yt, zt);
+0135     <span class="keyword">end</span>
+0136   <span class="keyword">end</span>
+0137 <span class="keyword">end</span>
+0138</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

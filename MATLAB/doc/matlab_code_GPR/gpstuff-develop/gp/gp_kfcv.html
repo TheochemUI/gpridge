@@ -1,0 +1,1099 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_kfcv</title>
+  <meta name="keywords" content="gp_kfcv">
+  <meta name="description" content="GP_KFCV  K-fold cross validation for GP model">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_kfcv.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_kfcv
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_KFCV  K-fold cross validation for GP model</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_KFCV  K-fold cross validation for GP model
+
+  Description
+    [CRITERIA, CVPREDS, CVWS, TRPREDS, TRW] = GP_KFCV(GP, X, Y, OPTIONS)
+    Performs K-fold cross-validation for a GP model given input matrix X
+    and target vector Y.
+
+    OPTIONS is optional parameter-value pair
+      z          - optional observed quantity in triplet (x_i,y_i,z_i)
+                   Some likelihoods may use this. For example, in
+                   case of Poisson likelihood we have z_i=E_i,
+                   that is, expected value for ith case.
+      yt         - optional observed yt in test points. 
+                   Default option for yt is yt=y. Note: if given yt
+                   criteria will be empty.
+      pred       - optional return values for cvpreds (f,lp,y). 
+                   Default option for pred is 'f+lp+y'
+      inf_method - inference method. Possible methods are
+                    'MAP'      parameters optimized to MAP (default)
+                    'MCMC'     MCMC sampling using GP_MC
+                    'IA'       integration approximation using GP_IA
+                    'fixed'    parameters are fixed, it either use MAP 
+                               or integration approximation, depending if 
+                               GP is a single GP structure or a GP array
+                               (for example from GP_IA)
+      optimf     - function handle for an optimization function, which is
+                   assumed to have similar input and output arguments
+                   as usual fmin*-functions. Default is @fminscg.
+      opt        - options for the inference method. If 'MAP' is used
+                   use optimset to set options for optimization.
+                   Default options for optimization are 'GradObj'
+                   is 'on', 'LargeScale' is 'off', 'Display' is 'off'
+      k          - number of folds in CV, default k=10
+      rstream    - number of a random stream to be used for
+                   permuting the data befor division. This way
+                   same permutation can be obtained for different
+                   models. Default is 1. See doc RandStream for
+                   more information.
+      trindex    - k-fold CV training indices. A cell array with k
+                   fields each containing index vector for respective
+                   training set.
+      tstindex   - k-fold CV test indices. A cell array with k
+                   fields each containing index vector for
+                   respective test set.
+      display    - defines if messages are displayed. 
+                   - 'off' displays no output
+                   - 'on' (default) gives some output  
+                   - 'iter' displays output at each iteration
+      save_results
+                 - defines if detailed results are stored 'false'
+                   (default) or 'true'. If 'true' gp_kfcv stores the
+                   results in the current working directory into a
+                   cv_resultsX folder (or in 'folder', see next
+                   option), where X is a number. If there are
+                   cv_results* folders already, X is the smallest
+                   number not in use yet.
+       folder    - string defining the folder where to save the
+                   results. That is, the results will be stored in
+                   'current working directory'/folder. See previous
+                   option for default.
+       fcorr     - Method used for latent marginal posterior corrections. 
+                   Default is 'off'. Possible methods are 'fact' for EP
+                   and either 'fact' or 'cm2' for Laplace. If method is
+                   'on', 'fact' is used for EP and 'cm2' for Laplace.
+
+    The output arguments are the following
+       criteria  - structure including the following fields
+                     mlpd_cv     - mean log predictive density
+                     Var_lpd_cv  - variance estimate for mlpd
+                     rmse_cv     - root mean squared error
+                     Var_rmse_cv - variance estimate for mrmse
+                     mabs_cv     - mean absolute error
+                     Var_abs_cv  - variance estimate for mabs
+       cvpreds   - CV predictions structure including the same fields
+                   as trpreds
+       trpreds   - training predictions structure including
+                   the following fields:
+                     Eft
+                     Varft
+                     Eyt
+                     Varyt
+                     pyt
+       cvws      - parameter weight vectors for each CV fold
+       trw       - parameter weight vector for training data
+       cvtrpreds - training and test predictions structure for 
+                   every cv fold including the following fields:
+                     Eft
+                     Varft
+                     Eyt
+                     Varyt
+                     pyt
+
+     The K-fold cross validation is performed as follows: The data
+     are divided into k groups D_k. For each group, we evaluate
+     the test statistics
+
+            u(D_k | D_{k-1})
+
+     where u is the utility function and D_{k-1} is the data in
+     the k-1 groups other than k. The utility functions provided
+     by gp_kfcv are
+
+       log predictive density
+         lpd(D_k | D_{k-1})  = mean( log( p( y_k|D_{k-1} ) ) )
+       squared error
+         rmse(D_k | D_{k-1}) = mean( ( E[y_k|D_{k-1}] - y_k ).^2 )
+       absolute error
+         abs(D_k | D_{k-1})  = mean( abs( E[y_k|D_{k-1}] - y_k ) )
+
+     After the utility is evaluated for each group, we can
+     evaluate the output arguments, which are obtained as follows
+
+       mean log predictive density
+         mlpd_cv  = mean( lpd(D_k | D_{k-1}) )          ,k=1...K
+       root mean squared error
+         mrmse_cv = sqrt( mean( rmse(D_k | D_{k-1}) ) ) ,k=1...K
+       mean absolute error
+         mabs_cv  = mean( abs(D_k | D_{k-1}) )          ,k=1...K
+
+     The variance estimates for the above statistics are evaluated
+     across the groups K. For mean log predictive density and mean
+     absolute error this reduces to evaluate, for example,
+
+         Var_lpd_cv = var( lpd(D_k | D_{k-1}) ) / K,    k=1...K.
+
+     For root mean squared error, we need to take the square root
+     of each group statistics first to obtain
+
+         Var_rmse_cv = var( sqrt( rmse(D_k | D_{k-1}) ) ) / K,    k=1...K.
+
+     The above statistics are returned by the function. However,
+     if we use the save_results option we obtain some additional
+     test statistics, which are only saved in the result file.
+     These extra statistics include, for example, bias corrected
+     expected utilities (Vehtari and Lampinen, 2002) and the
+     training utility for the whole data and each cross-validation
+     training set. The detailed list of variables saved in the
+     result file is:
+
+     For more information see the file cv_results.mat,
+     which contains the following variables
+       lpd_cv      - log predictive density (nx1 vector)
+       rmse_cv     - squared error (nx1 vector)
+       abs_cv      - absolute error (nx1 vector)
+       mlpd_cv     - mean log predictive density (a scalar summary)
+       mrmse_cv    - root mean squared error (a scalar summary)
+       mabs_cv     - mean absolute error (a scalar summary)
+       Var_lpd_cv  - variance of mean log predictive density
+                     (a scalar summary)
+       Var_rmse_cv - variance of the root mean squared error
+                     (a scalar summary)
+       Var_abs_cv  - variance of the mean absolute error
+                     (a scalar summary)
+       trindex     - training indices
+       tstindex    - test indices
+       lpd_cvtr    - mean log predictive density for each of
+                     k-CV training sets (kx1 vector)
+       rmse_cvtr   - root mean squared error for each of
+                     k-CV training sets (kx1 vector)
+       abs_cvtr    - absolute error for each of
+                     k-CV training sets (kx1 vector)
+       lpd_tr      - log predictive density for the
+                     full training set
+       rmse_tr     - root mean squared error for the
+                     full training set
+       abs_tr      - absolute error for the full trainng set
+       mlpd_ccv    - log predictive density with corrected k-CV
+       rmse_ccv    - root mean squared error with corrected k-CV
+       abs_ccv     - absolute error with corrected k-CV
+       cpu_time    - the cpu time used for inferring the full
+                     data set
+
+  See also
+    <a href="demo_modelassesment1.html" class="code" title="">DEMO_MODELASSESMENT1</a>, <a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">GP_PEFF</a>, <a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">GP_DIC</a>
+
+  References:
+    Aki Vehtari and Jouko Lampinen. Bayesian model assessment and
+    comparison using cross-validation predictive densities. Neural
+    Computation, 14(10):2439-2468, 2002.
+
+    Andrew Gelman, Jessica Hwang and Aki Vehtari (2013).
+    Understanding predictive information criteria for Bayesian
+    models. Statistics and Computing, in press</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>	GP_IA Integration approximation with grid, Monte Carlo or CCD integration</li><li><a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>	GP_JPRED  Joint predictions with Gaussian process</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_loopred.html" class="code" title="">demo_loopred</a>	DEMO_LOOPRED  Leave-one-out prediction demonstration for 2 classes</li><li><a href="demo_modelassesment1.html" class="code" title="">demo_modelassesment1</a>	DEMO_MODELASSESMENT1 Demonstration for model assessment with WAIC,</li><li><a href="demo_modelassesment2.html" class="code" title="">demo_modelassesment2</a>	DEMO_MODELASSESMENT2  Demonstration for model assessment when the observation</li><li><a href="demo_survival_coxph.html" class="code" title="">demo_survival_coxph</a>	DEMO_SURVIVAL_COXPH  Survival model using Cox proportional hazard model</li><li><a href="gp_kfcve.html" class="code" title="function ekfcv = gp_kfcve(w, gp, x, y, varargin)">gp_kfcve</a>	GPEP_KFCVE Evaluate the mean negative log k-fold-cv predictive</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_KFCV  K-fold cross validation for GP model</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [CRITERIA, CVPREDS, CVWS, TRPREDS, TRW] = GP_KFCV(GP, X, Y, OPTIONS)</span>
+0006 <span class="comment">%    Performs K-fold cross-validation for a GP model given input matrix X</span>
+0007 <span class="comment">%    and target vector Y.</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0010 <span class="comment">%      z          - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0011 <span class="comment">%                   Some likelihoods may use this. For example, in</span>
+0012 <span class="comment">%                   case of Poisson likelihood we have z_i=E_i,</span>
+0013 <span class="comment">%                   that is, expected value for ith case.</span>
+0014 <span class="comment">%      yt         - optional observed yt in test points.</span>
+0015 <span class="comment">%                   Default option for yt is yt=y. Note: if given yt</span>
+0016 <span class="comment">%                   criteria will be empty.</span>
+0017 <span class="comment">%      pred       - optional return values for cvpreds (f,lp,y).</span>
+0018 <span class="comment">%                   Default option for pred is 'f+lp+y'</span>
+0019 <span class="comment">%      inf_method - inference method. Possible methods are</span>
+0020 <span class="comment">%                    'MAP'      parameters optimized to MAP (default)</span>
+0021 <span class="comment">%                    'MCMC'     MCMC sampling using GP_MC</span>
+0022 <span class="comment">%                    'IA'       integration approximation using GP_IA</span>
+0023 <span class="comment">%                    'fixed'    parameters are fixed, it either use MAP</span>
+0024 <span class="comment">%                               or integration approximation, depending if</span>
+0025 <span class="comment">%                               GP is a single GP structure or a GP array</span>
+0026 <span class="comment">%                               (for example from GP_IA)</span>
+0027 <span class="comment">%      optimf     - function handle for an optimization function, which is</span>
+0028 <span class="comment">%                   assumed to have similar input and output arguments</span>
+0029 <span class="comment">%                   as usual fmin*-functions. Default is @fminscg.</span>
+0030 <span class="comment">%      opt        - options for the inference method. If 'MAP' is used</span>
+0031 <span class="comment">%                   use optimset to set options for optimization.</span>
+0032 <span class="comment">%                   Default options for optimization are 'GradObj'</span>
+0033 <span class="comment">%                   is 'on', 'LargeScale' is 'off', 'Display' is 'off'</span>
+0034 <span class="comment">%      k          - number of folds in CV, default k=10</span>
+0035 <span class="comment">%      rstream    - number of a random stream to be used for</span>
+0036 <span class="comment">%                   permuting the data befor division. This way</span>
+0037 <span class="comment">%                   same permutation can be obtained for different</span>
+0038 <span class="comment">%                   models. Default is 1. See doc RandStream for</span>
+0039 <span class="comment">%                   more information.</span>
+0040 <span class="comment">%      trindex    - k-fold CV training indices. A cell array with k</span>
+0041 <span class="comment">%                   fields each containing index vector for respective</span>
+0042 <span class="comment">%                   training set.</span>
+0043 <span class="comment">%      tstindex   - k-fold CV test indices. A cell array with k</span>
+0044 <span class="comment">%                   fields each containing index vector for</span>
+0045 <span class="comment">%                   respective test set.</span>
+0046 <span class="comment">%      display    - defines if messages are displayed.</span>
+0047 <span class="comment">%                   - 'off' displays no output</span>
+0048 <span class="comment">%                   - 'on' (default) gives some output</span>
+0049 <span class="comment">%                   - 'iter' displays output at each iteration</span>
+0050 <span class="comment">%      save_results</span>
+0051 <span class="comment">%                 - defines if detailed results are stored 'false'</span>
+0052 <span class="comment">%                   (default) or 'true'. If 'true' gp_kfcv stores the</span>
+0053 <span class="comment">%                   results in the current working directory into a</span>
+0054 <span class="comment">%                   cv_resultsX folder (or in 'folder', see next</span>
+0055 <span class="comment">%                   option), where X is a number. If there are</span>
+0056 <span class="comment">%                   cv_results* folders already, X is the smallest</span>
+0057 <span class="comment">%                   number not in use yet.</span>
+0058 <span class="comment">%       folder    - string defining the folder where to save the</span>
+0059 <span class="comment">%                   results. That is, the results will be stored in</span>
+0060 <span class="comment">%                   'current working directory'/folder. See previous</span>
+0061 <span class="comment">%                   option for default.</span>
+0062 <span class="comment">%       fcorr     - Method used for latent marginal posterior corrections.</span>
+0063 <span class="comment">%                   Default is 'off'. Possible methods are 'fact' for EP</span>
+0064 <span class="comment">%                   and either 'fact' or 'cm2' for Laplace. If method is</span>
+0065 <span class="comment">%                   'on', 'fact' is used for EP and 'cm2' for Laplace.</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">%    The output arguments are the following</span>
+0068 <span class="comment">%       criteria  - structure including the following fields</span>
+0069 <span class="comment">%                     mlpd_cv     - mean log predictive density</span>
+0070 <span class="comment">%                     Var_lpd_cv  - variance estimate for mlpd</span>
+0071 <span class="comment">%                     rmse_cv     - root mean squared error</span>
+0072 <span class="comment">%                     Var_rmse_cv - variance estimate for mrmse</span>
+0073 <span class="comment">%                     mabs_cv     - mean absolute error</span>
+0074 <span class="comment">%                     Var_abs_cv  - variance estimate for mabs</span>
+0075 <span class="comment">%       cvpreds   - CV predictions structure including the same fields</span>
+0076 <span class="comment">%                   as trpreds</span>
+0077 <span class="comment">%       trpreds   - training predictions structure including</span>
+0078 <span class="comment">%                   the following fields:</span>
+0079 <span class="comment">%                     Eft</span>
+0080 <span class="comment">%                     Varft</span>
+0081 <span class="comment">%                     Eyt</span>
+0082 <span class="comment">%                     Varyt</span>
+0083 <span class="comment">%                     pyt</span>
+0084 <span class="comment">%       cvws      - parameter weight vectors for each CV fold</span>
+0085 <span class="comment">%       trw       - parameter weight vector for training data</span>
+0086 <span class="comment">%       cvtrpreds - training and test predictions structure for</span>
+0087 <span class="comment">%                   every cv fold including the following fields:</span>
+0088 <span class="comment">%                     Eft</span>
+0089 <span class="comment">%                     Varft</span>
+0090 <span class="comment">%                     Eyt</span>
+0091 <span class="comment">%                     Varyt</span>
+0092 <span class="comment">%                     pyt</span>
+0093 <span class="comment">%</span>
+0094 <span class="comment">%     The K-fold cross validation is performed as follows: The data</span>
+0095 <span class="comment">%     are divided into k groups D_k. For each group, we evaluate</span>
+0096 <span class="comment">%     the test statistics</span>
+0097 <span class="comment">%</span>
+0098 <span class="comment">%            u(D_k | D_{k-1})</span>
+0099 <span class="comment">%</span>
+0100 <span class="comment">%     where u is the utility function and D_{k-1} is the data in</span>
+0101 <span class="comment">%     the k-1 groups other than k. The utility functions provided</span>
+0102 <span class="comment">%     by gp_kfcv are</span>
+0103 <span class="comment">%</span>
+0104 <span class="comment">%       log predictive density</span>
+0105 <span class="comment">%         lpd(D_k | D_{k-1})  = mean( log( p( y_k|D_{k-1} ) ) )</span>
+0106 <span class="comment">%       squared error</span>
+0107 <span class="comment">%         rmse(D_k | D_{k-1}) = mean( ( E[y_k|D_{k-1}] - y_k ).^2 )</span>
+0108 <span class="comment">%       absolute error</span>
+0109 <span class="comment">%         abs(D_k | D_{k-1})  = mean( abs( E[y_k|D_{k-1}] - y_k ) )</span>
+0110 <span class="comment">%</span>
+0111 <span class="comment">%     After the utility is evaluated for each group, we can</span>
+0112 <span class="comment">%     evaluate the output arguments, which are obtained as follows</span>
+0113 <span class="comment">%</span>
+0114 <span class="comment">%       mean log predictive density</span>
+0115 <span class="comment">%         mlpd_cv  = mean( lpd(D_k | D_{k-1}) )          ,k=1...K</span>
+0116 <span class="comment">%       root mean squared error</span>
+0117 <span class="comment">%         mrmse_cv = sqrt( mean( rmse(D_k | D_{k-1}) ) ) ,k=1...K</span>
+0118 <span class="comment">%       mean absolute error</span>
+0119 <span class="comment">%         mabs_cv  = mean( abs(D_k | D_{k-1}) )          ,k=1...K</span>
+0120 <span class="comment">%</span>
+0121 <span class="comment">%     The variance estimates for the above statistics are evaluated</span>
+0122 <span class="comment">%     across the groups K. For mean log predictive density and mean</span>
+0123 <span class="comment">%     absolute error this reduces to evaluate, for example,</span>
+0124 <span class="comment">%</span>
+0125 <span class="comment">%         Var_lpd_cv = var( lpd(D_k | D_{k-1}) ) / K,    k=1...K.</span>
+0126 <span class="comment">%</span>
+0127 <span class="comment">%     For root mean squared error, we need to take the square root</span>
+0128 <span class="comment">%     of each group statistics first to obtain</span>
+0129 <span class="comment">%</span>
+0130 <span class="comment">%         Var_rmse_cv = var( sqrt( rmse(D_k | D_{k-1}) ) ) / K,    k=1...K.</span>
+0131 <span class="comment">%</span>
+0132 <span class="comment">%     The above statistics are returned by the function. However,</span>
+0133 <span class="comment">%     if we use the save_results option we obtain some additional</span>
+0134 <span class="comment">%     test statistics, which are only saved in the result file.</span>
+0135 <span class="comment">%     These extra statistics include, for example, bias corrected</span>
+0136 <span class="comment">%     expected utilities (Vehtari and Lampinen, 2002) and the</span>
+0137 <span class="comment">%     training utility for the whole data and each cross-validation</span>
+0138 <span class="comment">%     training set. The detailed list of variables saved in the</span>
+0139 <span class="comment">%     result file is:</span>
+0140 <span class="comment">%</span>
+0141 <span class="comment">%     For more information see the file cv_results.mat,</span>
+0142 <span class="comment">%     which contains the following variables</span>
+0143 <span class="comment">%       lpd_cv      - log predictive density (nx1 vector)</span>
+0144 <span class="comment">%       rmse_cv     - squared error (nx1 vector)</span>
+0145 <span class="comment">%       abs_cv      - absolute error (nx1 vector)</span>
+0146 <span class="comment">%       mlpd_cv     - mean log predictive density (a scalar summary)</span>
+0147 <span class="comment">%       mrmse_cv    - root mean squared error (a scalar summary)</span>
+0148 <span class="comment">%       mabs_cv     - mean absolute error (a scalar summary)</span>
+0149 <span class="comment">%       Var_lpd_cv  - variance of mean log predictive density</span>
+0150 <span class="comment">%                     (a scalar summary)</span>
+0151 <span class="comment">%       Var_rmse_cv - variance of the root mean squared error</span>
+0152 <span class="comment">%                     (a scalar summary)</span>
+0153 <span class="comment">%       Var_abs_cv  - variance of the mean absolute error</span>
+0154 <span class="comment">%                     (a scalar summary)</span>
+0155 <span class="comment">%       trindex     - training indices</span>
+0156 <span class="comment">%       tstindex    - test indices</span>
+0157 <span class="comment">%       lpd_cvtr    - mean log predictive density for each of</span>
+0158 <span class="comment">%                     k-CV training sets (kx1 vector)</span>
+0159 <span class="comment">%       rmse_cvtr   - root mean squared error for each of</span>
+0160 <span class="comment">%                     k-CV training sets (kx1 vector)</span>
+0161 <span class="comment">%       abs_cvtr    - absolute error for each of</span>
+0162 <span class="comment">%                     k-CV training sets (kx1 vector)</span>
+0163 <span class="comment">%       lpd_tr      - log predictive density for the</span>
+0164 <span class="comment">%                     full training set</span>
+0165 <span class="comment">%       rmse_tr     - root mean squared error for the</span>
+0166 <span class="comment">%                     full training set</span>
+0167 <span class="comment">%       abs_tr      - absolute error for the full trainng set</span>
+0168 <span class="comment">%       mlpd_ccv    - log predictive density with corrected k-CV</span>
+0169 <span class="comment">%       rmse_ccv    - root mean squared error with corrected k-CV</span>
+0170 <span class="comment">%       abs_ccv     - absolute error with corrected k-CV</span>
+0171 <span class="comment">%       cpu_time    - the cpu time used for inferring the full</span>
+0172 <span class="comment">%                     data set</span>
+0173 <span class="comment">%</span>
+0174 <span class="comment">%  See also</span>
+0175 <span class="comment">%    DEMO_MODELASSESMENT1, GP_PEFF, GP_DIC</span>
+0176 <span class="comment">%</span>
+0177 <span class="comment">%  References:</span>
+0178 <span class="comment">%    Aki Vehtari and Jouko Lampinen. Bayesian model assessment and</span>
+0179 <span class="comment">%    comparison using cross-validation predictive densities. Neural</span>
+0180 <span class="comment">%    Computation, 14(10):2439-2468, 2002.</span>
+0181 <span class="comment">%</span>
+0182 <span class="comment">%    Andrew Gelman, Jessica Hwang and Aki Vehtari (2013).</span>
+0183 <span class="comment">%    Understanding predictive information criteria for Bayesian</span>
+0184 <span class="comment">%    models. Statistics and Computing, in press</span>
+0185 <span class="comment">%</span>
+0186   
+0187 <span class="comment">%  Experimental features</span>
+0188 <span class="comment">%      inf_method - inference method. Possible methods are</span>
+0189 <span class="comment">%                    'LOO'      parameters optimized using leave-one-out</span>
+0190 <span class="comment">%                    'KFCV'     parameters optimized using k-fold-CV</span>
+0191 <span class="comment">%                    'WAIC'     parameters optimized using WAIC</span>
+0192 <span class="comment">%</span>
+0193 <span class="comment">% Copyright (c) 2009-2010 Jarno Vanhatalo</span>
+0194 <span class="comment">% Copyright (c) 2010-2011 Aki Vehtari</span>
+0195 <span class="comment">% Copyright (c) 2012 Ernesto Ulloa</span>
+0196 
+0197 <span class="comment">% This software is distributed under the GNU General Public</span>
+0198 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0199 <span class="comment">% License.txt, included with the software, for details.</span>
+0200 
+0201 <span class="comment">% This software is distributed under the GNU General Public</span>
+0202 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0203 <span class="comment">% License.txt, included with the software, for details.</span>
+0204 
+0205   ip=inputParser;
+0206   ip.FunctionName = <span class="string">'GP_KFCV'</span>;
+0207   ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0208   ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0209   ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0210   ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0211   ip.addParamValue(<span class="string">'yt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0212   ip.addParamValue(<span class="string">'inf_method'</span>, <span class="string">'MAP'</span>, @(x) <span class="keyword">...</span>
+0213                    ismember(x,{<span class="string">'MAP'</span> <span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span> <span class="string">'MCMC'</span> <span class="string">'IA'</span> <span class="string">'fixed'</span>}))
+0214   ip.addParamValue(<span class="string">'optimf'</span>, @fminscg, @(x) isa(x,<span class="string">'function_handle'</span>))
+0215   ip.addParamValue(<span class="string">'opt'</span>, struct(), @isstruct)
+0216   ip.addParamValue(<span class="string">'pred'</span>,<span class="string">'f+lp+y'</span>,@ischar)
+0217   ip.addParamValue(<span class="string">'k'</span>, 10, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0218   ip.addParamValue(<span class="string">'rstream'</span>, 1, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0219   ip.addParamValue(<span class="string">'trindex'</span>, [], @(x) isempty(x) || iscell(x))
+0220   ip.addParamValue(<span class="string">'tstindex'</span>, [], @(x) isempty(x) || iscell(x))
+0221   ip.addParamValue(<span class="string">'display'</span>, <span class="string">'on'</span>, @(x) islogical(x) || <span class="keyword">...</span>
+0222                    ismember(x,{<span class="string">'on'</span> <span class="string">'off'</span> <span class="string">'iter'</span> <span class="string">'fold'</span>}))
+0223   ip.addParamValue(<span class="string">'save_results'</span>, false, @(x) islogical(x))
+0224   ip.addParamValue(<span class="string">'folder'</span>, [], @(x) ischar(x) )
+0225   ip.addParamValue(<span class="string">'fcorr'</span>, <span class="string">'off'</span>, @(x) ismember(x, {<span class="string">'off'</span>, <span class="string">'fact'</span>, <span class="string">'cm2'</span>, <span class="string">'on'</span>, <span class="string">'lr'</span>}));
+0226   ip.addParamValue(<span class="string">'joint'</span>, <span class="string">'off'</span>, @(x) ismember(x, {<span class="string">'off'</span>, <span class="string">'on'</span>}));
+0227   ip.parse(gp, x, y, varargin{:});
+0228   z=ip.Results.z;
+0229   yt=ip.Results.yt;
+0230   inf_method=ip.Results.inf_method;
+0231   optimf=ip.Results.optimf;
+0232   opt=ip.Results.opt;
+0233   pred=ip.Results.pred;
+0234   k=ip.Results.k;
+0235   rstream=ip.Results.rstream;
+0236   trindex=ip.Results.trindex;
+0237   tstindex=ip.Results.tstindex;
+0238   display = ip.Results.display;
+0239   <span class="keyword">if</span> isequal(display,<span class="string">'fold'</span>);display=<span class="string">'iter'</span>;<span class="keyword">end</span>
+0240   save_results=ip.Results.save_results;
+0241   folder = ip.Results.folder;
+0242   fcorr = ip.Results.fcorr;
+0243   joint = ip.Results.joint;
+0244   <span class="keyword">if</span> isequal(joint, <span class="string">'off'</span>)
+0245       joint=false;
+0246   <span class="keyword">else</span>
+0247       joint=true;
+0248   <span class="keyword">end</span>
+0249   [n,nin] = size(x);
+0250   gp_orig = gp;
+0251 
+0252   <span class="keyword">if</span> ismember(inf_method,{<span class="string">'MAP'</span> <span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span>})
+0253     optdefault=struct(<span class="string">'Display'</span>,<span class="string">'off'</span>);
+0254     opt=optimset(optdefault,opt);
+0255   <span class="keyword">end</span>
+0256 
+0257   <span class="keyword">if</span> (isempty(trindex) &amp;&amp; ~isempty(tstindex)) || (~isempty(trindex) &amp;&amp; isempty(tstindex))
+0258     error(<span class="string">'gp_kfcv: If you give cross-validation indexes, you need to provide both trindex and tstindex.'</span>)
+0259   <span class="keyword">end</span>
+0260 
+0261   <span class="keyword">if</span> isempty(trindex) || isempty(tstindex)
+0262     [trindex, tstindex] = cvit(n, k, rstream);
+0263   <span class="keyword">else</span>
+0264     k=length(trindex);
+0265   <span class="keyword">end</span>
+0266   parent_folder = pwd;
+0267 
+0268   cvws=[];
+0269   trw=[];
+0270   <span class="comment">% loop over the crossvalidation sets</span>
+0271   <span class="keyword">if</span> ismember(display,{<span class="string">'iter'</span>})
+0272     fprintf(<span class="string">'Evaluating the CV utility. The inference method is %s.\n'</span>,inf_method)
+0273   <span class="keyword">end</span>
+0274   
+0275   <span class="comment">% *** note: yt must be a scalar or a vector of size y</span>
+0276   
+0277   <span class="keyword">if</span> ~isempty(yt)
+0278     <span class="keyword">if</span> size(yt,1)==size(y,1)
+0279       yt=yt;
+0280     <span class="keyword">elseif</span> size(yt,1)==1
+0281       yt=bsxfun(@times,ones(size(y)),yt);
+0282     <span class="keyword">else</span>
+0283       error(<span class="string">'size of yt does not match y nor is it a scalar'</span>);   
+0284     <span class="keyword">end</span>
+0285     ytflag=1;
+0286   <span class="keyword">else</span>
+0287     ytflag=0;
+0288     yt=y;
+0289   <span class="keyword">end</span>
+0290   
+0291   <span class="keyword">if</span> ~isempty(strfind(pred, <span class="string">'f'</span>))
+0292     predft=1;
+0293   <span class="keyword">else</span>
+0294     predft=0;
+0295   <span class="keyword">end</span>
+0296   
+0297   <span class="keyword">if</span> ~isempty(strfind(pred, <span class="string">'lp'</span>))
+0298     predlpyt=1;
+0299   <span class="keyword">else</span> 
+0300     predlpyt=0;
+0301   <span class="keyword">end</span>
+0302   
+0303   <span class="keyword">if</span> ~isempty(strfind(pred, <span class="string">'y'</span>))
+0304     predyt=1;
+0305   <span class="keyword">else</span>
+0306     predyt=0;
+0307   <span class="keyword">end</span>
+0308   
+0309   <span class="keyword">if</span> ~isequal(fcorr, <span class="string">'off'</span>) &amp;&amp; predyt
+0310     warning([<span class="string">'Can''t use marginal posterior corrections with y predictions'</span>;
+0311              <span class="string">'Disabling prediction for y                                 '</span>]);
+0312     predyt=0;
+0313   <span class="keyword">end</span>
+0314   
+0315   <span class="comment">% Initialize empty structures</span>
+0316   zz=zeros(n,1);
+0317   Eft=zz; Varft=zz; lpyt=zz; Eyt=zz; Varyt=zz;
+0318   cvpreds.Eft=[]; cvpreds.Varft=[]; cvpreds.lpyt=[];
+0319   cvpreds.Eyt=[]; cvpreds.Varyt=[];
+0320   cvtrpreds.Eft=[]; cvtrpreds.Varft=[]; cvtrpreds.lpyt=[];
+0321   cvtrpreds.Eyt=[]; cvtrpreds.Varyt=[];
+0322   lpd_cv =[]; lpd_cvtr = []; lpd_cvm = [];
+0323   rmse_cv = []; rmse_cvtr = []; abs_cv= []; abs_cvtr = [];  
+0324   rmse_cvm = []; abs_cvm = [];
+0325   mlpd_cv = []; Var_lpd_cv = []; mrmse_cv = [];
+0326   mabs_cv = []; Var_rmse_cv = []; Var_abs_cv = [];
+0327   criteria.mlpd_cv=[]; criteria.Var_lpd_cv=[];
+0328   criteria.mrmse_cv=[]; criteria.Var_rmse_cv=[];
+0329   criteria.mabs_cv=[]; criteria.Var_abs_cv=[];
+0330   
+0331   
+0332   <span class="keyword">for</span> i=1:k
+0333     <span class="keyword">if</span> isempty(tstindex{i})
+0334       <span class="keyword">continue</span>
+0335     <span class="keyword">end</span>
+0336 
+0337     <span class="keyword">if</span> isequal(display,<span class="string">'iter'</span>)
+0338       fprintf(<span class="string">' The CV-fold number: %d/%d \n'</span>, i, k)
+0339     <span class="keyword">end</span>
+0340 
+0341     <span class="comment">% Set the training and test sets for i'th cross-validation set</span>
+0342     xtr = x(trindex{i},:);
+0343     ytr = y(trindex{i},:);
+0344     yttr= yt(trindex{i},:);
+0345     xtst = x(tstindex{i},:);
+0346     ytst = y(tstindex{i},:);
+0347     yttst = yt(tstindex{i},:);
+0348 
+0349     <span class="keyword">if</span> ~isempty(z)
+0350       ztr = z(trindex{i},:);
+0351       zt = z;
+0352       <span class="comment">%* yt = y;</span>
+0353       <span class="comment">%       opt_tst.zt = z;</span>
+0354       <span class="comment">%       opt_tst.yt = y;</span>
+0355     <span class="keyword">else</span>
+0356       ztr = [];
+0357       <span class="comment">%*yt = y;</span>
+0358       zt = [];
+0359       <span class="comment">%       opt_tr = struct();</span>
+0360       <span class="comment">%       opt_tst.yt = y;</span>
+0361     <span class="keyword">end</span>
+0362 
+0363     gp = gp_orig;
+0364 
+0365     <span class="keyword">if</span> iscell(gp)
+0366       gptype=gp{1}.type;
+0367     <span class="keyword">else</span>
+0368       gptype=gp.type;
+0369     <span class="keyword">end</span>
+0370     tstind=[];
+0371     <span class="keyword">switch</span> gptype
+0372       <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0373         tstind = trindex{i};
+0374       <span class="keyword">case</span> <span class="string">'PIC'</span>
+0375         <span class="comment">% Set the block indices for the cv set of data points.</span>
+0376         ntr = size(xtr,1);
+0377         ntst = size(xtst,1);
+0378         trind = [];
+0379         <span class="keyword">for</span> i1=1:length(gp.tr_index)
+0380           tstind{i1} = [];
+0381           trind{i1} = [];
+0382           <span class="keyword">for</span> j1 = 1:length(gp.tr_index{i1})
+0383             indtmp = find(all(bsxfun(@minus,xtr,x(gp.tr_index{i1}(j1),:))==0,2));
+0384             <span class="comment">%find( sum((xtr - repmat(x(gp.tr_index{i1}(j1),:),ntr,1)).^2,2) == 0 );</span>
+0385             <span class="keyword">if</span> isempty( indtmp )
+0386               indtmp = find(all(bsxfun(@minus,xtst,x(gp.tr_index{i1}(j1),:))==0,2));
+0387               <span class="comment">%find( sum((xtst - repmat(x(gp.tr_index{i1}(j1),:),ntst,1)).^2,2) == 0 );</span>
+0388               tstind{i1} = [tstind{i1} indtmp];
+0389             <span class="keyword">else</span>
+0390               trind{i1} = [trind{i1} indtmp];
+0391             <span class="keyword">end</span>
+0392           <span class="keyword">end</span>
+0393         <span class="keyword">end</span>
+0394         <span class="keyword">if</span> iscell(gp)
+0395           <span class="keyword">for</span> j=1:numel(gp)
+0396             gp{j}.tr_index=trind;
+0397           <span class="keyword">end</span>
+0398         <span class="keyword">else</span>
+0399           gp.tr_index = trind;
+0400         <span class="keyword">end</span>
+0401         <span class="keyword">if</span> nargout&gt;=4
+0402           tstind=gp_orig.tr_index;
+0403         <span class="keyword">end</span>  
+0404     <span class="keyword">end</span>
+0405 
+0406     <span class="comment">% Conduct inference</span>
+0407     <span class="keyword">switch</span> inf_method
+0408       <span class="keyword">case</span> <span class="string">'MAP'</span>
+0409         gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr,<span class="string">'opt'</span>,opt, <span class="string">'optimf'</span>, optimf);
+0410         w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0411         cvws(i,:)=w;
+0412       <span class="keyword">case</span> {<span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span>}
+0413         <span class="keyword">if</span> ismember(<span class="string">'optimf'</span>,ip.UsingDefaults)
+0414           gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr,<span class="string">'opt'</span>,opt,<span class="string">'loss'</span>,inf_method);
+0415         <span class="keyword">else</span>
+0416           gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xtr,ytr,<span class="string">'z'</span>,ztr,<span class="string">'opt'</span>,opt,<span class="string">'loss'</span>,inf_method, <span class="string">'optimf'</span>, optimf);
+0417         <span class="keyword">end</span>
+0418         w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0419         cvws(i,:)=w;
+0420       <span class="keyword">case</span> <span class="string">'MCMC'</span>
+0421         <span class="keyword">if</span> numel(gp.jitterSigma2)&gt;1
+0422           gp=thin(gp,numel(gp.jitterSigma2)-1);
+0423         <span class="keyword">end</span>
+0424         <span class="comment">% Scaled mixture noise model is a special case</span>
+0425         <span class="comment">% where we need to modify the noiseSigmas2 vector</span>
+0426         <span class="comment">% to a right length</span>
+0427         <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'lik_smt'</span>)
+0428           gp.lik.noiseSigmas2 = gp_orig.lik.noiseSigmas2(trindex{i});
+0429           gp.lik.r = gp_orig.lik.r(trindex{i});
+0430           gp.lik.U = gp_orig.lik.U(trindex{i});
+0431           gp.lik.ndata = length(trindex{i});
+0432         <span class="keyword">end</span>
+0433         <span class="comment">% Pick latent values for the training set in this fold</span>
+0434         <span class="keyword">if</span> isfield(gp,<span class="string">'latentValues'</span>)
+0435           <span class="keyword">if</span> (~isfield(gp.lik, <span class="string">'nondiagW'</span>) || ismember(gp.lik.type, {<span class="string">'Softmax'</span>, <span class="string">'Multinom'</span>, <span class="keyword">...</span>
+0436               <span class="string">'LGP'</span>, <span class="string">'LGPC'</span>}))
+0437             latentValues=reshape(gp_orig.latentValues, size(y,1), size(y,2));
+0438             gp.latentValues=reshape(latentValues(trindex{i},:), size(y,2)*length(trindex{i}), 1);
+0439             <span class="comment">% gp.latentValues=gp_orig.latentValues(trindex{i});</span>
+0440           <span class="keyword">else</span>
+0441             <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'xtime'</span>)
+0442               nl=length(gp.comp_cf);
+0443               gp.latentValues=gp_orig.latentValues(trindex{i}+(0:nl-1)*n);
+0444             <span class="keyword">else</span>
+0445               ntime=size(gp.lik.xtime,1);
+0446               gp.latentValues=gp_orig.latentValues([1:ntime, (ntime+trindex{i})]);
+0447             <span class="keyword">end</span>
+0448           <span class="keyword">end</span>
+0449         <span class="keyword">end</span>
+0450         gp = <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, xtr, ytr, <span class="string">'z'</span>, ztr, opt);
+0451         nburnin = floor(length(gp.etr)/3);
+0452         gp = thin(gp,nburnin);
+0453       <span class="keyword">case</span> <span class="string">'IA'</span>
+0454         gp = <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gp, xtr, ytr, <span class="string">'z'</span>, ztr, opt);
+0455       <span class="keyword">case</span> <span class="string">'fixed'</span>
+0456         <span class="comment">% nothing to do here</span>
+0457     <span class="keyword">end</span>
+0458 
+0459     <span class="keyword">if</span> iscell(gp)
+0460       gplik=gp{1}.lik;
+0461       gptype=gp{1}.type;
+0462     <span class="keyword">else</span>
+0463       gplik=gp.lik;
+0464       gptype=gp.type;
+0465     <span class="keyword">end</span>
+0466     
+0467     <span class="keyword">if</span> nargout&gt;=4
+0468       inds=1:n;
+0469       tsind=tstind;
+0470     <span class="keyword">else</span>
+0471       inds=tstindex{i}(:);
+0472       <span class="keyword">if</span> isequal(gptype, <span class="string">'PIC'</span>)
+0473         tsind=tstind;
+0474       <span class="keyword">else</span>
+0475         tsind=[];
+0476       <span class="keyword">end</span>
+0477     <span class="keyword">end</span>
+0478     <span class="keyword">if</span> isempty(ztr)
+0479       ztt=[];
+0480     <span class="keyword">else</span>
+0481       ztt=zt(inds,:);
+0482     <span class="keyword">end</span>
+0483     
+0484     <span class="keyword">if</span> strcmp(gplik.type,<span class="string">'Coxph'</span>)
+0485       [tmp,tmp,lpyt(inds)]=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x(inds,:), <span class="string">'tstind'</span>, <span class="keyword">...</span>
+0486                         tsind, <span class="string">'z'</span>, ztr, <span class="string">'yt'</span>, yt(inds,:), <span class="string">'zt'</span>, ztt, <span class="string">'fcorr'</span>, fcorr);
+0487     <span class="keyword">elseif</span> predyt
+0488       [Eftt, Varftt, lpyt(inds), Eytt, Varytt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x(inds,:), <span class="string">'tstind'</span>, <span class="keyword">...</span>
+0489                                      tsind, <span class="string">'z'</span>, ztr, <span class="string">'yt'</span>, yt(inds,:), <span class="string">'zt'</span>, ztt, <span class="string">'fcorr'</span>, fcorr);
+0490       <span class="keyword">if</span> ~isempty(Eytt)
+0491         Eyt(inds)=Eytt; 
+0492         Varyt(inds)=Varytt;
+0493       <span class="keyword">end</span>
+0494     <span class="keyword">elseif</span> predlpyt
+0495       <span class="keyword">if</span> joint
+0496         [Eftt, Covft,lpyt(inds)] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(gp, xtr, ytr, x(inds,:), <span class="string">'tstind'</span>, <span class="keyword">...</span>
+0497                                                       tsind, <span class="string">'z'</span>, ztr, <span class="string">'yt'</span>, yt(inds,:), <span class="string">'zt'</span>, ztt, <span class="string">'fcorr'</span>, fcorr);
+0498         Varftt=diag(Covft);
+0499       <span class="keyword">else</span>
+0500         [Eftt, Varftt,lpyt(inds)] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x(inds,:), <span class="string">'tstind'</span>, <span class="keyword">...</span>
+0501                                                       tsind, <span class="string">'z'</span>, ztr, <span class="string">'yt'</span>, yt(inds,:), <span class="string">'zt'</span>, ztt, <span class="string">'fcorr'</span>, fcorr);
+0502       <span class="keyword">end</span>
+0503     <span class="keyword">elseif</span> predft
+0504       [Eftt,Varftt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, xtr, ytr, x(inds,:), <span class="string">'tstind'</span>, <span class="keyword">...</span>
+0505                     tsind, <span class="string">'z'</span>, ztr, <span class="string">'yt'</span>, yt(inds,:), <span class="string">'zt'</span>, ztt, <span class="string">'fcorr'</span>, fcorr);
+0506     <span class="keyword">end</span>
+0507     <span class="keyword">if</span> isfield(gplik, <span class="string">'nondiagW'</span>)
+0508         <span class="comment">% 17.12.2015: this needs to be rewritten so that we store Eft and</span>
+0509         <span class="comment">% Varft for nondiagW also. However, now this is a quick fix so</span>
+0510         <span class="comment">% that the gp_kfcv does not crash</span>
+0511         Eft= [];
+0512         Varft= [];
+0513     <span class="keyword">else</span>
+0514         Eft(inds) = Eftt;
+0515         Varft(inds) = Varftt;
+0516     <span class="keyword">end</span>
+0517       
+0518     <span class="keyword">if</span> ~predft
+0519       Eft=[]; Varft=[];
+0520     <span class="keyword">end</span>
+0521     <span class="keyword">if</span> ~predlpyt
+0522       lpyt=[];
+0523     <span class="keyword">end</span>
+0524 
+0525 
+0526     <span class="keyword">if</span> predyt &amp;&amp; (isempty(Eyt)||isempty(Varyt))
+0527       warning(<span class="string">'This likelihood does not return Eyt and/or Varyt. Empty values will be given'</span>);
+0528       emptyyt=1; 
+0529     <span class="keyword">elseif</span> isempty(Eyt)||isempty(Varyt)
+0530       emptyyt=1;
+0531     <span class="keyword">else</span>
+0532       emptyyt=0;
+0533     <span class="keyword">end</span> 
+0534 
+0535     <span class="keyword">if</span> predft &amp;&amp; (isempty(Eft)||isempty(Varft))
+0536       warning(<span class="string">'This likelihood does not return Eft and/or Varft. Empty values will be given'</span>);
+0537       emptyft=1;
+0538     <span class="keyword">elseif</span> isempty(Eft)||isempty(Varft)
+0539       emptyft=1;
+0540     <span class="keyword">else</span>
+0541       emptyft=0;
+0542     <span class="keyword">end</span>
+0543 
+0544     <span class="keyword">if</span> predlpyt &amp;&amp; isempty(lpyt)
+0545       warning(<span class="string">'This likelihood does not return lpyt. Empty values will be given'</span>);
+0546       emptylp=1;
+0547     <span class="keyword">elseif</span> isempty(lpyt)
+0548       emptylp=1;
+0549     <span class="keyword">else</span>
+0550       emptylp=0;
+0551     <span class="keyword">end</span>
+0552     
+0553     <span class="comment">% Save results to structures</span>
+0554     
+0555     <span class="keyword">if</span> nargout&gt;=6
+0556 
+0557       <span class="keyword">if</span> predft &amp;&amp; ~emptyft
+0558         cvtrpreds.Eft([trindex{i}(:) ; tstindex{i}(:)],i)=Eft([trindex{i}(:) ; tstindex{i}(:)],:);
+0559         cvtrpreds.Varft([trindex{i}(:) ; tstindex{i}(:)],i)=Varft([trindex{i}(:) ; tstindex{i}(:)],:);
+0560       <span class="keyword">end</span>
+0561 
+0562       <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0563         cvtrpreds.lpyt([trindex{i}(:) ; tstindex{i}(:)],i)=lpyt([trindex{i}(:) ; tstindex{i}(:)],:); 
+0564       <span class="keyword">end</span>
+0565 
+0566       <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt
+0567         cvtrpreds.Eyt([trindex{i}(:) ; tstindex{i}(:)],i)=Eyt([trindex{i}(:) ; tstindex{i}(:)],:);
+0568         cvtrpreds.Varyt([trindex{i}(:) ; tstindex{i}(:)],i)=Varyt([trindex{i}(:) ; tstindex{i}(:)],:);   
+0569       <span class="keyword">end</span>
+0570 
+0571     <span class="keyword">end</span>
+0572     
+0573     <span class="keyword">if</span> nargout&gt;=2
+0574 
+0575       <span class="keyword">if</span> predft  &amp;&amp; ~emptyft
+0576         cvpreds.Eft(tstindex{i},:)=Eft(tstindex{i},:);
+0577         cvpreds.Varft(tstindex{i},:)=Varft(tstindex{i},:);
+0578       <span class="keyword">end</span>
+0579 
+0580       <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0581         cvpreds.lpyt(tstindex{i},:)=lpyt(tstindex{i},:);               
+0582       <span class="keyword">end</span>
+0583 
+0584       <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt 
+0585         cvpreds.Eyt(tstindex{i},:)=Eyt(tstindex{i},:);
+0586         cvpreds.Varyt(tstindex{i},:)=Varyt(tstindex{i}(:),:);
+0587       <span class="keyword">end</span>
+0588 
+0589     <span class="keyword">end</span>
+0590 
+0591     <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0592       lpd_cv(tstindex{i}) = log(mean(exp(lpyt(tstindex{i},:)),2));
+0593       lpd_cvtr(i) = mean(log(mean(exp(lpyt(trindex{i})),2)));
+0594       lpd_cvm(i) = mean(log(mean(exp(lpyt(tstindex{i},:)),2)));
+0595     <span class="keyword">end</span>
+0596 
+0597     <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt 
+0598       rmse_cv(tstindex{i}) = (mean(Eyt(tstindex{i},:),2) - ytst).^2;
+0599       rmse_cvtr(i) = sqrt(mean((mean(Eyt(trindex{i},:),2) - ytr).^2));
+0600 
+0601       abs_cv(tstindex{i}) = abs(mean(Eyt(tstindex{i},:),2) - ytst);
+0602       abs_cvtr(i) = mean(abs(mean(Eyt(trindex{i},:),2) - ytr));
+0603 
+0604       rmse_cvm(i) = sqrt(mean((mean(Eyt(tstindex{i},:),2) - ytst).^2));
+0605       abs_cvm(i) = mean(abs(mean(Eyt(tstindex{i},:),2) - ytst)); 
+0606 
+0607     <span class="keyword">end</span>
+0608 
+0609   <span class="keyword">end</span>
+0610 
+0611   <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0612     mlpd_cv = mean(lpd_cv);
+0613     Var_lpd_cv = var(lpd_cvm)./k;
+0614   <span class="keyword">end</span>
+0615   
+0616   
+0617   <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt
+0618     mrmse_cv = sqrt(mean(rmse_cv));
+0619     mabs_cv = mean(abs_cv);
+0620     Var_rmse_cv = var(rmse_cvm)./k;
+0621     Var_abs_cv = var(abs_cvm)./k; 
+0622   <span class="keyword">end</span>
+0623   
+0624   <span class="comment">% *** note: if user sends yt then criteria should be empty</span>
+0625   <span class="keyword">if</span> ~ytflag
+0626     <span class="keyword">if</span> predlpyt
+0627       criteria.mlpd_cv=mlpd_cv;
+0628       criteria.Var_lpd_cv=Var_lpd_cv;
+0629     <span class="keyword">end</span>
+0630     <span class="keyword">if</span> ~emptyyt &amp;&amp; predyt
+0631       criteria.mrmse_cv=mrmse_cv;
+0632       criteria.Var_rmse_cv=Var_rmse_cv;
+0633       criteria.mabs_cv=mabs_cv;
+0634       criteria.Var_abs_cv=Var_abs_cv; 
+0635     <span class="keyword">end</span> 
+0636   <span class="keyword">end</span>
+0637   
+0638   <span class="keyword">if</span> save_results || nargout &gt;=4
+0639     <span class="comment">% compute full training result</span>
+0640 
+0641     gp = gp_orig;
+0642     <span class="keyword">if</span> iscell(gp)
+0643       gptype=gp{1}.type;
+0644     <span class="keyword">else</span>
+0645       gptype=gp.type;
+0646     <span class="keyword">end</span>
+0647     <span class="keyword">switch</span> gptype
+0648       <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0649         tstind = [];
+0650       <span class="keyword">case</span> <span class="string">'FIC'</span>
+0651         tstind = 1:n;
+0652       <span class="keyword">case</span> <span class="string">'PIC'</span>
+0653         <span class="keyword">if</span> iscell(gp)
+0654           tstind = gp{1}.tr_index;
+0655         <span class="keyword">else</span>
+0656           tstind = gp.tr_index;
+0657         <span class="keyword">end</span>
+0658     <span class="keyword">end</span>
+0659     
+0660     <span class="keyword">if</span> ~isempty(z)
+0661       opt_tr.z = z;
+0662       opt_tst.zt = z;
+0663       <span class="comment">%opt_tst.yt=y;</span>
+0664       opt_tst.yt = yt;
+0665     <span class="keyword">else</span>
+0666       opt_tr = struct();
+0667       <span class="comment">%opt_tst.yt=y;</span>
+0668       opt_tst.yt = yt;
+0669     <span class="keyword">end</span>
+0670     
+0671     <span class="comment">% Evaluate the training utility</span>
+0672     <span class="keyword">if</span> ismember(display,{<span class="string">'iter'</span>})
+0673       fprintf(<span class="string">'\n Evaluating the training utility \n'</span>)
+0674     <span class="keyword">end</span>
+0675     
+0676     <span class="comment">% Initialize empty structures</span>
+0677     
+0678 
+0679     <span class="comment">% Conduct inference</span>
+0680     cpu_time = cputime;
+0681     <span class="keyword">switch</span> inf_method
+0682       <span class="keyword">case</span> <span class="string">'MAP'</span>
+0683         gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'z'</span>,z,<span class="string">'opt'</span>,opt_tr, <span class="string">'optimf'</span>, optimf);
+0684         w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0685         trw=w;
+0686       <span class="keyword">case</span> {<span class="string">'LOO'</span> <span class="string">'KFCV'</span> <span class="string">'WAIC'</span> <span class="string">'WAICV'</span> <span class="string">'WAICG'</span>}
+0687         gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'z'</span>,z,<span class="string">'opt'</span>,opt_tr,<span class="string">'loss'</span>,inf_method, <span class="string">'optimf'</span>, optimf);
+0688         w=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0689         trw=w;
+0690       <span class="keyword">case</span> <span class="string">'MCMC'</span>
+0691         gp = <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>(gp, x, y, opt_tr, opt);
+0692         nburnin = floor(length(gp.etr)/3);
+0693         gp = thin(gp,nburnin);
+0694       <span class="keyword">case</span> <span class="string">'IA'</span>
+0695         gp = <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gp, x, y, opt_tr, opt);
+0696       <span class="keyword">case</span> <span class="string">'fixed'</span>
+0697         <span class="comment">% nothing to do here</span>
+0698     <span class="keyword">end</span>
+0699     cpu_time = cputime - cpu_time;
+0700 
+0701     <span class="comment">% Initialize empty structures</span>
+0702     lpd_tr=[]; rmse_tr=[]; abs_tr=[]; mlpd_ccv=[]; 
+0703     mrmse_ccv=[]; mabs_ccv=[];
+0704     criteria.mlpd_ccv=[]; criteria.rmse_cvv=[]; criteria.mabs_ccv=[];
+0705         
+0706     <span class="comment">% Make the predictions</span>
+0707     <span class="keyword">if</span> predyt
+0708       [Eft, Varft, lpyt, Eyt, Varyt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x, <span class="string">'tstind'</span>, tstind, opt_tr, opt_tst, <span class="string">'fcorr'</span>, fcorr); 
+0709     <span class="keyword">elseif</span> predlpyt
+0710       <span class="keyword">if</span> joint
+0711         [Eft, Varft,lpyt] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(gp, x, y, x, <span class="string">'tstind'</span>, tstind, opt_tr, opt_tst, <span class="string">'fcorr'</span>, fcorr);
+0712       <span class="keyword">else</span>
+0713         [Eft, Varft,lpyt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x, <span class="string">'tstind'</span>, tstind, opt_tr, opt_tst, <span class="string">'fcorr'</span>, fcorr);
+0714       <span class="keyword">end</span>
+0715     <span class="keyword">elseif</span> predft
+0716       [Eft,Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, x, <span class="string">'tstind'</span>, tstind, opt_tr, opt_tst, <span class="string">'fcorr'</span>, fcorr);
+0717     <span class="keyword">end</span>
+0718     <span class="keyword">if</span> ~predft
+0719       Eft=[]; Varft=[];
+0720     <span class="keyword">end</span>
+0721     <span class="keyword">if</span> ~predlpyt
+0722       lpyt=[];
+0723     <span class="keyword">end</span>
+0724     
+0725     <span class="keyword">if</span> predyt &amp;&amp; (isempty(Eyt)||isempty(Varyt))
+0726       warning(<span class="string">'This likelihood does not return Eyt and/or Varyt empty values will be given'</span>);
+0727       emptyyt=1; 
+0728     <span class="keyword">elseif</span> isempty(Eyt)||isempty(Varyt)
+0729       emptyyt=1;
+0730     <span class="keyword">else</span>
+0731       emptyyt=0;
+0732     <span class="keyword">end</span> 
+0733 
+0734     <span class="keyword">if</span> predft &amp;&amp; (isempty(Eft)||isempty(Varft))
+0735       warning(<span class="string">'This likelihood does not return Eft and/or Varft empty values will be given'</span>);
+0736       emptyft=1;
+0737     <span class="keyword">elseif</span> isempty(Eft)||isempty(Varft)
+0738       emptyft=1;
+0739     <span class="keyword">else</span>
+0740       emptyft=0;
+0741     <span class="keyword">end</span>
+0742 
+0743     <span class="keyword">if</span> predlpyt &amp;&amp; isempty(lpyt)
+0744       warning(<span class="string">'This likelihood does not return lpyt empty values will be given'</span>);
+0745       emptylp=1;
+0746     <span class="keyword">elseif</span> isempty(lpyt)
+0747       emptylp=1;
+0748     <span class="keyword">else</span>
+0749       emptylp=0;
+0750     <span class="keyword">end</span>
+0751     
+0752     <span class="comment">% Save predictions to structures</span>
+0753     <span class="keyword">if</span> nargout&gt;=4
+0754       <span class="keyword">if</span> predft &amp;&amp; ~emptyft  
+0755         trpreds.Eft=Eft;
+0756         trpreds.Varft=Varft;
+0757       <span class="keyword">end</span>
+0758       <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0759         trpreds.lpyt=lpyt;
+0760       <span class="keyword">end</span>
+0761       <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt
+0762         trpreds.Eyt=Eyt;
+0763         trpreds.Varyt=Varyt;
+0764       <span class="keyword">end</span>
+0765     <span class="keyword">end</span>
+0766 
+0767     <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0768       lpd_tr = mean(log(mean(exp(lpyt),2)));
+0769     <span class="keyword">end</span>
+0770     <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt
+0771       rmse_tr = sqrt(mean((mean(Eyt,2) - y).^2));
+0772       abs_tr = mean(abs(mean(Eyt,2) - y));
+0773     <span class="keyword">end</span>
+0774 
+0775     <span class="comment">% compute bias corrected results</span>
+0776     <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0777       mlpd_ccv =  mlpd_cv +  mean(lpd_tr) -  mean(lpd_cvtr);
+0778     <span class="keyword">end</span>
+0779     <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt
+0780       mrmse_ccv =  mrmse_cv +  mean(rmse_tr) -  mean(rmse_cvtr); 
+0781       mabs_ccv =  mabs_cv +  mean(abs_tr) -  mean(abs_cvtr);
+0782     <span class="keyword">end</span>
+0783     
+0784     <span class="comment">% *** note: if user sends yt then criteria should be empty</span>
+0785     <span class="keyword">if</span> ~ytflag
+0786       <span class="keyword">if</span> predlpyt &amp;&amp; ~emptylp
+0787         criteria.mlpd_ccv=mlpd_ccv;
+0788       <span class="keyword">end</span>
+0789 
+0790       <span class="keyword">if</span> predyt &amp;&amp; ~emptyyt
+0791         criteria.rmse_ccv=mrmse_ccv;
+0792         criteria.mabs_ccv=mabs_ccv;
+0793       <span class="keyword">end</span>
+0794     <span class="keyword">end</span>
+0795 
+0796   <span class="keyword">end</span>
+0797 
+0798   <span class="keyword">if</span> save_results
+0799     <span class="comment">% Save the results</span>
+0800     <span class="keyword">if</span> isempty(folder)
+0801       succes = 1;
+0802       result = 1;
+0803       <span class="keyword">while</span> succes == 1
+0804         folder = sprintf(<span class="string">'cv_results%d'</span>, result);
+0805         <span class="keyword">if</span> exist([<span class="string">'./'</span> folder])
+0806           result = result + 1;
+0807         <span class="keyword">else</span>
+0808           succes = 0;
+0809         <span class="keyword">end</span>
+0810       <span class="keyword">end</span>
+0811     <span class="keyword">else</span>
+0812       <span class="keyword">if</span> exist(folder)
+0813         folder_alk = folder;
+0814         succes = 1;
+0815         result = 1;
+0816         <span class="keyword">while</span> succes == 1
+0817           folder = sprintf([folder <span class="string">'%d'</span>], result);
+0818           <span class="keyword">if</span> exist([<span class="string">'./'</span> folder])
+0819             result = result + 1;
+0820           <span class="keyword">else</span>
+0821             succes = 0;
+0822           <span class="keyword">end</span>
+0823         <span class="keyword">end</span>
+0824         warning(<span class="string">'The given folder: %s exists already. gp_kfcv saves the results in: %s instead.'</span>, folder_alk, folder)
+0825       <span class="keyword">end</span>
+0826     <span class="keyword">end</span>
+0827     mkdir(folder);
+0828 
+0829     save([folder <span class="string">'/cv_results.mat'</span>], <span class="string">'lpd_cv'</span>, <span class="string">'rmse_cv'</span>, <span class="string">'abs_cv'</span>, <span class="string">'mlpd_cv'</span>, <span class="string">'mrmse_cv'</span>,<span class="keyword">...</span>
+0830          <span class="string">'mabs_cv'</span>,<span class="string">'Var_lpd_cv'</span>, <span class="string">'Var_rmse_cv'</span>, <span class="string">'Var_abs_cv'</span>, <span class="string">'trindex'</span>, <span class="string">'tstindex'</span>, <span class="string">'lpd_cvtr'</span>, <span class="string">'rmse_cvtr'</span>,<span class="keyword">...</span>
+0831          <span class="string">'abs_cvtr'</span>, <span class="string">'lpd_tr'</span>, <span class="string">'rmse_tr'</span>, <span class="string">'abs_tr'</span>, <span class="string">'mlpd_ccv'</span>, <span class="string">'mrmse_ccv'</span>, <span class="string">'mabs_ccv'</span>, <span class="string">'cpu_time'</span>, <span class="string">'cvpreds'</span>);
+0832 
+0833     <span class="keyword">if</span> ismember(display,{<span class="string">'on'</span>,<span class="string">'iter'</span>})
+0834       fprintf(<span class="string">'The results have been saved in the folder:\n %s/%s \n'</span>, parent_folder, folder);
+0835     <span class="keyword">end</span>
+0836 
+0837     f = fopen([folder <span class="string">'/description.txt'</span>],<span class="string">'w'</span>);
+0838     fprintf(f,<span class="string">'The cv results were the following: \n\n'</span>);
+0839     fprintf(f,<span class="string">'mlpd_cv = %.4f (+/- %.4f) \n'</span>, mlpd_cv, Var_lpd_cv);
+0840     fprintf(f,<span class="string">'mrmse_cv = %.4f (+/- %.4f)  \n'</span>, mrmse_cv, Var_rmse_cv);
+0841     fprintf(f,<span class="string">'mabs_cv = %.4f (+/- %.4f) \n'</span>, mabs_cv, Var_abs_cv);
+0842     fprintf(f,<span class="string">'cpu time = %.4f \n'</span>, cpu_time);
+0843     fprintf(f,<span class="string">'\n\n'</span>);
+0844     fprintf(f,<span class="string">'For more information see the file cv_results.mat, which contains '</span>);
+0845     fprintf(f,<span class="string">'the following variables\n\n'</span>);
+0846     fprintf(f,<span class="string">'lpd_cv      = log predictive density (nx1 vector) \n'</span>);
+0847     fprintf(f,<span class="string">'rmse_cv     = squared error (nx1 vector) \n'</span>);
+0848     fprintf(f,<span class="string">'abs_cv      = absolute error (nx1 vector) \n'</span>);
+0849     fprintf(f,<span class="string">'mlpd_cv     = mean log predictive density (a scalar summary) \n'</span>);
+0850     fprintf(f,<span class="string">'mrmse_cv    = root mean squared error (a scalar summary) \n'</span>);
+0851     fprintf(f,<span class="string">'mabs_cv     = mean absolute error (a scalar summary) \n'</span>);
+0852     fprintf(f,<span class="string">'Var_lpd_cv  = variance of mean log predictive density (a scalar summary) \n'</span>);
+0853     fprintf(f,<span class="string">'Var_rmse_cv = variance of the root mean squared error (a scalar summary) \n'</span>);
+0854     fprintf(f,<span class="string">'Var_abs_cv  = variance of the mean absolute error (a scalar summary) \n'</span>);
+0855     fprintf(f,<span class="string">'trindex     = training indices \n'</span>);
+0856     fprintf(f,<span class="string">'tstindex    = test indices \n'</span>);
+0857     fprintf(f,<span class="string">'lpd_cvtr    = mean log predictive density for each of k-CV trainng sets (kx1 vector) \n'</span>);
+0858     fprintf(f,<span class="string">'rmse_cvtr   = root mean squared error for each of k-CV trainng sets (kx1 vector) \n'</span>);
+0859     fprintf(f,<span class="string">'abs_cvtr    = absolute error for each of k-CV training sets (kx1 vector) \n'</span>);
+0860     fprintf(f,<span class="string">'lpd_tr      = log predictive density for the full training set  \n'</span>);
+0861     fprintf(f,<span class="string">'rmse_tr     = root mean squared error for the full training set  \n'</span>);
+0862     fprintf(f,<span class="string">'abs_tr      = absolute error for the full training set  \n'</span>);
+0863     fprintf(f,<span class="string">'lpd_ccv     = log predictive density with corrected cross validation   \n'</span>);
+0864     fprintf(f,<span class="string">'rmse_ccv    = root mean squared error with corrected cross validation \n'</span>);
+0865     fprintf(f,<span class="string">'abs_ccv     = absolute error with corrected cross validation \n'</span>);
+0866     fprintf(f,<span class="string">'cpu_time    = The cpu time used for inferring the full data set \n'</span>);
+0867     fprintf(f,<span class="string">'cvpreds     = CV predictions structure  \n'</span>);
+0868     fclose(f);
+0869   <span class="keyword">end</span>
+0870 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

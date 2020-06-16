@@ -1,0 +1,134 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of t_inv</title>
+  <meta name="keywords" content="t_inv">
+  <meta name="description" content="T_INV   Inverse of Student's T cumulative distribution function (cdf).">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; t_inv.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>t_inv
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>T_INV   Inverse of Student's T cumulative distribution function (cdf).</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function tinv = t_inv (x, v, mu, sigma) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> T_INV   Inverse of Student's T cumulative distribution function (cdf).
+    X=TINV(P,V,MU,SIGMA) returns the inverse of Student's T cdf with V degrees
+    of freedom, at the values in P, with mean MU and standard deviation
+    SIGMA.
+
+    The size of X is the common size of P and V. A scalar input
+    functions as a constant matrix of the same size as the other input.
+
+ Copyright (c) 1995-1997, 2005-2007 Kurt Hornik</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="beta_inv.html" class="code" title="function binv = beta_inv (x, a, b)">beta_inv</a>	BETA_INV Inverse of the beta cumulative distribution function (cdf).</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function tinv = t_inv (x, v, mu, sigma)</a>
+0002 <span class="comment">% T_INV   Inverse of Student's T cumulative distribution function (cdf).</span>
+0003 <span class="comment">%    X=TINV(P,V,MU,SIGMA) returns the inverse of Student's T cdf with V degrees</span>
+0004 <span class="comment">%    of freedom, at the values in P, with mean MU and standard deviation</span>
+0005 <span class="comment">%    SIGMA.</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">%    The size of X is the common size of P and V. A scalar input</span>
+0008 <span class="comment">%    functions as a constant matrix of the same size as the other input.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">% Copyright (c) 1995-1997, 2005-2007 Kurt Hornik</span>
+0011 
+0012 <span class="comment">% This software is distributed under the GNU General Public</span>
+0013 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0014 <span class="comment">% License.txt, included with the software, for details.</span>
+0015 <span class="keyword">if</span> nargin &lt; 4
+0016   sigma = 1;
+0017 <span class="keyword">end</span>
+0018 <span class="keyword">if</span> nargin &lt; 3
+0019   mu = 0;
+0020 <span class="keyword">end</span>
+0021 <span class="keyword">if</span> (~isscalar(mu) || ~isscalar(sigma))
+0022   <span class="keyword">if</span> ~((size(x,1) == size(mu,1)) &amp;&amp; (size(mu,1) == size(sigma,1)))
+0023     error (<span class="string">'norm_inv: x, mu and sigma must be of common size or scalars'</span>);
+0024   <span class="keyword">end</span>
+0025 <span class="keyword">end</span>
+0026 
+0027 
+0028 x = (x-mu)./sigma;
+0029 
+0030 <span class="keyword">if</span> (nargin &lt; 2)
+0031   error(<span class="string">'must give atleast 2 input arguments'</span>)
+0032 <span class="keyword">end</span>
+0033 
+0034 <span class="keyword">if</span> (~isscalar(v))
+0035   
+0036   <span class="keyword">if</span> (size(x,1) ~= size(v,1))
+0037     error (<span class="string">'tinv: x and v must be of common size or scalar'</span>);
+0038   <span class="keyword">end</span>
+0039 <span class="keyword">end</span>
+0040 
+0041 tinv = zeros(size(x));
+0042 
+0043 k = find( (x&lt;0) || (x &gt; 1) || isnan(x) || (v&lt;0));
+0044 <span class="keyword">if</span> (any(k))
+0045   tinv(k) = NaN;
+0046 <span class="keyword">end</span>
+0047 
+0048 k = find ((x == 0) &amp; (v &gt; 0));
+0049 <span class="keyword">if</span> (any (k))
+0050   tinv(k) = -Inf;
+0051 <span class="keyword">end</span>
+0052 
+0053 k = find ((x == 1) &amp; (v &gt; 0));
+0054 <span class="keyword">if</span> (any (k))
+0055   tinv(k) = Inf;
+0056 <span class="keyword">end</span>
+0057 
+0058 k = find ((x &gt; 0) &amp; (x &lt; 1) &amp; (v &gt; 0) &amp; (v &lt; 10000));
+0059 <span class="keyword">if</span> (any (k))
+0060   <span class="keyword">if</span> (isscalar (v))
+0061     tinv(k) = (sign (x(k) - 1/2) <span class="keyword">...</span>
+0062     .* sqrt (v .* (1 ./ <a href="beta_inv.html" class="code" title="function binv = beta_inv (x, a, b)">beta_inv</a> (2*min(x(k),1-x(k)), <span class="keyword">...</span>
+0063     v/2,1/2)-1)));
+0064   <span class="keyword">else</span>
+0065     tinv(k) = (sign(x(k)-1/2) <span class="keyword">...</span>
+0066     .* sqrt (v(k).*(1./<a href="beta_inv.html" class="code" title="function binv = beta_inv (x, a, b)">beta_inv</a>(2*min(x(k), 1-x(k)), <span class="keyword">...</span>
+0067     v(k)/2,1/2)-1)));
+0068   <span class="keyword">end</span>
+0069 <span class="keyword">end</span>
+0070 
+0071 <span class="comment">% For large v, use the quantiles of the standard normal</span>
+0072 k = find ((x &gt; 0) &amp; (x &lt; 1) &amp; (v &gt;= 10000));
+0073 <span class="keyword">if</span> (any (k))
+0074   tinv(k) = sqrt (2)*erfinv(2*x(k)-1);
+0075 <span class="keyword">end</span>
+0076 
+0077 <span class="keyword">end</span>
+0078 
+0079 <span class="comment">% inv = sqrt (2) * erfinv (2 * x - 1);</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

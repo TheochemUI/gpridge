@@ -1,0 +1,155 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_passgp</title>
+  <meta name="keywords" content="demo_passgp">
+  <meta name="description" content="DEMO_PASSGP Demonstration of PASS-GP method for GP classification">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_passgp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_passgp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_PASSGP Demonstration of PASS-GP method for GP classification</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_PASSGP Demonstration of PASS-GP method for GP classification
+
+  Description
+    Here we demonstrate PASS-GP method for Gaussian Processes
+    classification. Data used is 2-dimensional toy data with Gaussian
+    bumbs defining classes. We demonstrate with both fixed and not fixed
+    sizes of active set for PASS-GP.
+
+    PASS-GP uses a predictive active set selection method by Henao &amp;
+    Winther (2012) to select a subset of training data to be used for
+    inference in classification problems.
+
+  Reference:
+    Ricardo Henao &amp; Ole Winther (2012). Predictive active set selection
+    methods for Gaussian processes. Neurocomputing 80 (2012), 10-18.
+
+  See also <a href="passgp.html" class="code" title="function [gp, indA] = passgp(gp, x, y, varargin)">PASSGP</a>
+
+ Copyright (c) 2013 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>	LIK_PROBIT  Create a Probit likelihood structure</li><li><a href="passgp.html" class="code" title="function [gp, indA] = passgp(gp, x, y, varargin)">passgp</a>	PASSGP   Optimize active set and hyperparameters of PASS-GP</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_PASSGP Demonstration of PASS-GP method for GP classification</span>
+0002 <span class="comment">%</span>
+0003 <span class="comment">%  Description</span>
+0004 <span class="comment">%    Here we demonstrate PASS-GP method for Gaussian Processes</span>
+0005 <span class="comment">%    classification. Data used is 2-dimensional toy data with Gaussian</span>
+0006 <span class="comment">%    bumbs defining classes. We demonstrate with both fixed and not fixed</span>
+0007 <span class="comment">%    sizes of active set for PASS-GP.</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%    PASS-GP uses a predictive active set selection method by Henao &amp;</span>
+0010 <span class="comment">%    Winther (2012) to select a subset of training data to be used for</span>
+0011 <span class="comment">%    inference in classification problems.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%  Reference:</span>
+0014 <span class="comment">%    Ricardo Henao &amp; Ole Winther (2012). Predictive active set selection</span>
+0015 <span class="comment">%    methods for Gaussian processes. Neurocomputing 80 (2012), 10-18.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%  See also PASSGP</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">% Copyright (c) 2013 Ville Tolvanen</span>
+0020 
+0021 <span class="comment">% This software is distributed under the GNU General Public</span>
+0022 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0023 <span class="comment">% License.txt, included with the software, for details.</span>
+0024 
+0025 <span class="comment">% Generate toy data</span>
+0026 prevstream=setrandstream(0);
+0027 [x1,x2]=meshgrid(-5:0.1:5,-5:0.1:5);
+0028 x=[x1(:) x2(:)]; x=x(randperm(size(x,1),3000),:);
+0029 y=2.*mnorm_pdf(x, [0 0], [0.5 0;0 0.5]) + mnorm_pdf(x, [3 3], [0.5 0;0 0.5]) + mnorm_pdf(x, [-3 -3], [0.5 0;0 0.5]);
+0030 y=y+mnorm_pdf(x, [3 -3], [0.5 0;0 0.5])+mnorm_pdf(x, [-3 3], [0.5 0;0 0.5]);
+0031 y=y+0.03.*randn(size(y,1),1);
+0032 y(y&gt;0.15)=1; y(y&lt;=0.15)=-1;
+0033 
+0034 [xt1, xt2]=meshgrid(-5:0.23:5,-5:0.23:5);
+0035 xt=[xt1(:) xt2(:)];
+0036 yt=ones(size(xt,1),1);
+0037 
+0038 [n, nin] = size(x);
+0039 
+0040 <span class="comment">% Define covariance and likelihood functions and create the model</span>
+0041 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>();
+0042 lik=<a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>();
+0043 gp=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-6);
+0044 
+0045 opt=optimset(<span class="string">'TolX'</span>,1e-3,<span class="string">'TolFun'</span>,1e-3,<span class="string">'display'</span>,<span class="string">'on'</span>);
+0046 w0=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0047 
+0048 <span class="comment">% fPASS-GP with fixed size of 800 points in active set and data divided to</span>
+0049 <span class="comment">% 10 subsets with 4 sweeps over data</span>
+0050 start=tic;[gp, indA]=<a href="passgp.html" class="code" title="function [gp, indA] = passgp(gp, x, y, varargin)">passgp</a>(gp, x, y, <span class="string">'opt'</span>, opt, <span class="string">'npass'</span>, 4, <span class="string">'ninit'</span>, 800, <span class="string">'nsub'</span>, 10, <span class="string">'display'</span>, <span class="string">'on'</span>, <span class="string">'fixed'</span>, <span class="string">'on'</span>, <span class="string">'pexc'</span>, 0.1, <span class="string">'optimn'</span>, 2);time=toc(start);
+0051 tt=time;
+0052 [Eft, Varft, lpyt, Eyt, Varyt]=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x(indA,:), y(indA,:), xt, <span class="string">'yt'</span>, yt);
+0053 figure, [cc,hh]=contour(reshape(xt(:,1),size(xt1,1), size(xt1,1)), reshape(xt(:,2),size(xt1,1), size(xt1,1)), reshape(exp(lpyt),size(xt1,1), size(xt1,1)), [0.1 0.9]);
+0054 clabel(cc,hh); title(<span class="string">'Pr(y==1) (fpass-gp)'</span>)
+0055 param=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0056 
+0057 <span class="comment">% PASS-GP with inclusion threshold 0.65, deletion threshold 0.99, intial</span>
+0058 <span class="comment">% size of 400 points in active set and 3 sweeps over data.</span>
+0059 gp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,w0);
+0060 start=tic;[gp, indA2]=<a href="passgp.html" class="code" title="function [gp, indA] = passgp(gp, x, y, varargin)">passgp</a>(gp, x, y, <span class="string">'opt'</span>, opt, <span class="string">'pinc'</span>, 0.65, <span class="string">'pdel'</span>, 0.99, <span class="string">'npass'</span>, 3, <span class="string">'ninit'</span>, 400, <span class="string">'nsub'</span>, 10, <span class="string">'display'</span>, <span class="string">'on'</span>, <span class="string">'optimn'</span>, 2);time=toc(start);
+0061 tt2=time;
+0062 [Eft2, Varft2, lpyt2, Eyt2, Varyt2]=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x(indA2,:), y(indA2,:), xt, <span class="string">'yt'</span>, yt);
+0063 figure, [cc,hh]=contour(reshape(xt(:,1),size(xt1,1), size(xt1,1)), reshape(xt(:,2),size(xt1,1), size(xt1,1)), reshape(exp(lpyt2),size(xt1,1), size(xt1,1)), [0.1 0.9]);
+0064 clabel(cc,hh); title(<span class="string">'Pr(y==1) (pass-gp)'</span>)
+0065 param2=<a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0066 
+0067 <span class="comment">% Full Gaussian process for comparison</span>
+0068 gp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,w0);
+0069 opt.Display=<span class="string">'iter'</span>;
+0070 start=tic;gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);tt3=toc;
+0071 [Eft3, Varft3, lpyt3, Eyt3, Varyt3]=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt, <span class="string">'yt'</span>, yt);
+0072 figure, [cc,hh]=contour(reshape(xt(:,1),size(xt1,1), size(xt1,1)), reshape(xt(:,2),size(xt1,1), size(xt1,1)), reshape(exp(lpyt3),size(xt1,1), size(xt1,1)), [0.1 0.9]);
+0073 clabel(cc,hh); title(<span class="string">'Pr(y==1) (full gp)'</span>)
+0074 
+0075 <span class="comment">% Display some statistics</span>
+0076 mlpd_fpassgp=mean(mean(lpyt,2))
+0077 time_fpassgp=mean(tt)
+0078 mlpd_passgp=mean(mean(lpyt2,2))
+0079 time_passgp=mean(tt2)
+0080 mlpd_full=mean(lpyt3)
+0081 time_full=tt3
+0082 
+0083 <span class="comment">% Plot data and active sets for both methods</span>
+0084 figure(4), subplot(1,2,1),  plot(x(y==1,1),x(y==1,2),<span class="string">'or'</span>,x(y==-1,1),x(y==-1,2),<span class="string">'ob'</span>); 
+0085 hold all; plot(x(indA,1), x(indA,2), <span class="string">'.k'</span>); title(<span class="string">'Data and active set (fpass-gp)'</span>)
+0086 legend(<span class="string">'y=1'</span>, <span class="string">'y=-1'</span>, <span class="string">'Active set for fpass-gp'</span>);
+0087 subplot(1,2,2),  plot(x(y==1,1),x(y==1,2),<span class="string">'or'</span>,x(y==-1,1),x(y==-1,2),<span class="string">'ob'</span>); 
+0088 hold all; plot(x(indA2,1), x(indA2,2), <span class="string">'.k'</span>); title(<span class="string">'Data and active set (pass-gp)'</span>)
+0089 legend(<span class="string">'y=1'</span>, <span class="string">'y=-1'</span>, <span class="string">'Active set for pass-gp'</span>);
+0090 setrandstream(prevstream);</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

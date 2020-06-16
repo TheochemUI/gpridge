@@ -1,0 +1,1128 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of fminlbfgs</title>
+  <meta name="keywords" content="fminlbfgs">
+  <meta name="description" content="FMINLBFGS finds a local minimum of a function of several variables.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">optim</a> &gt; fminlbfgs.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/optim&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>fminlbfgs
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>FMINLBFGS finds a local minimum of a function of several variables.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [x,fval,exitflag,output,grad]=fminlbfgs(funfcn,x_init,optim) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">FMINLBFGS finds a local minimum of a function of several variables.
+          This optimizer is developed for image registration
+          methods with large amounts of unknown variables.
+
+  Description
+    Optimization methods supported:
+      - Quasi Newton Broyden-Fletcher-Goldfarb-Shanno (BFGS)
+      - Limited memory BFGS (L-BFGS)
+      - Steepest Gradient Descent optimization.
+
+    [X,FVAL,EXITFLAG,OUTPUT,GRAD] = FMINLBFGS(FUN,X0,OPTIONS)
+
+    Inputs,
+      FUN      Function handle or string which is minimized,
+               returning an error value and optional the error
+               gradient.
+      X0       Initial values of unknowns can be a scalar, vector
+               or matrix
+      OPTIONS  Structure with optimizer options, made by a struct or
+               optimset. (optimset does not support all input options)
+    Outputs,
+      X        The found location (values) which minimize the function.
+      FVAL     The minimum found
+      EXITFLAG Gives value, which explains why the minimizer stopped
+      OUTPUT   Structure with all important output values and parameters
+      GRAD     The gradient at this location
+
+  Extended description of inputs/outputs
+    OPTIONS,
+      GoalsExactAchieve - If set to 0, a line search method is
+                          used which uses a few function calls to
+                          do a good line search. When set to 1 a
+                          normal line search method with Wolfe
+                          conditions is used (default).
+      GradConstr        - Set this variable to 'on' if gradient
+                          calls are cpu-expensive. If 'off' more
+                          gradient calls are used and less
+                          function calls (default).
+      HessUpdate        - If set to 'bfgs', Broyden-Fletcher-Goldfarb-Shanno
+                          optimization is used (default), when the
+                          number of unknowns is larger then 3000
+                          the function will switch to Limited
+                          memory BFGS, or if you set it to
+                          'lbfgs'. When set to 'steepdesc',
+                          steepest decent optimization is used.
+      StoreN            - Number of iterations used to approximate
+                          the Hessian, in L-BFGS, 20 is default. A
+                          lower value may work better with non
+                          smooth functions, because than the
+                          Hessian is only valid for a specific
+                          position. A higher value is recommend
+                          with quadratic equations.
+      GradObj           - Set to 'on' if gradient available otherwise
+                          finite difference is used.
+      Display           - Level of display. 'off' displays no output;
+                          'plot' displays all linesearch results
+                          in figures. 'iter' displays output at
+                          each iteration; 'final' displays just
+                          the final output; 'notify' displays
+                          output only if the function does not
+                          converge;
+      TolX              - Termination tolerance on x, default 1e-6.
+      TolFun            - Termination tolerance on the function value,
+                          default 1e-6.
+      MaxIter           - Maximum number of iterations allowed, default 400.
+      MaxFunEvals       - Maximum number of function evaluations allowed,
+                          default 100 times the amount of unknowns.
+      DiffMaxChange     - Maximum stepsize used for finite difference
+                          gradients.
+      DiffMinChange     - Minimum stepsize used for finite difference
+                          gradients.
+      OutputFcn         - User-defined function that an optimization
+                          function calls at each iteration.
+      rho               - Wolfe condition on gradient (c1 on Wikipedia),
+                          default 0.01.
+      sigma             - Wolfe condition on gradient (c2 on Wikipedia),
+                          default 0.9.
+      tau1              - Bracket expansion if stepsize becomes larger,
+                          default 3.
+      tau2              - Left bracket reduction used in section phase,
+                          default 0.1.
+      tau3              - Right bracket reduction used in section phase,
+                          default 0.5.
+    FUN,
+      The speed of this optimizer can be improved by also
+      providing the gradient at X. Write the FUN function as
+      follows function [f,g]=FUN(X)
+       f , value calculation at X;
+       if ( nargout &gt; 1 )
+         g , gradient calculation at X;
+       end
+    EXITFLAG,
+      Possible values of EXITFLAG, and the corresponding exit
+      conditions are
+        1, 'Change in the objective function value was less than TolFun.';
+        2, 'Change in x was smaller than the specified tolerance TolX.';
+        3, 'Magnitude of gradient smaller than the specified tolerance';
+        4, 'Boundary fminimum reached.';
+        0, 'Number of iterations exceeded options.MaxIter or
+            number of function evaluations exceeded
+            options.FunEvals.';
+       -1, 'Algorithm was terminated by the output function.';
+       -2, 'Line search cannot find an acceptable point along the
+            current search direction';
+
+   Examples
+       options = optimset('GradObj','on');
+       X = fminlbfgs(@myfun,2,options)
+
+       % where myfun is a MATLAB function such as:
+       function [f,g] = myfun(x)
+       f = sin(x) + 3;
+       if ( nargout &gt; 1 ), g = cos(x); end
+
+  See also OPTIMSET, FMINSEARCH, FMINBND, FMINCON, FMINUNC, @, INLINE.
+
+  Function is written by D.Kroon University of Twente (Updated Nov. 2010)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function message=getexitmessage(exitflag)</a></li><li><a href="#_sub2" class="code">function stopt=call_output_function(data,optim,where)</a></li><li><a href="#_sub3" class="code">function data=linesearch_simple(funfcn, data, optim)</a></li><li><a href="#_sub4" class="code">function data = bracketingPhase_simple(funfcn, data,optim)</a></li><li><a href="#_sub5" class="code">function data = sectioningPhase_simple(funfcn, data, optim)</a></li><li><a href="#_sub6" class="code">function data=linesearch(funfcn, data, optim)</a></li><li><a href="#_sub7" class="code">function data = sectioningPhase(funfcn, data, optim)</a></li><li><a href="#_sub8" class="code">function data = bracketingPhase(funfcn, data, optim)</a></li><li><a href="#_sub9" class="code">function [alpha,f_alpha]= pickAlphaWithinInterval(brcktEndpntA,brcktEndpntB,alpha1,alpha2,f1,fPrime1,f2,fPrime2,optim)</a></li><li><a href="#_sub10" class="code">function [data,fval,grad]=gradient_function(x,funfcn, data, optim)</a></li><li><a href="#_sub11" class="code">function data = updateQuasiNewtonMatrix_LBFGS(data,optim)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [x,fval,exitflag,output,grad]=fminlbfgs(funfcn,x_init,optim)</a>
+0002 <span class="comment">%FMINLBFGS finds a local minimum of a function of several variables.</span>
+0003 <span class="comment">%          This optimizer is developed for image registration</span>
+0004 <span class="comment">%          methods with large amounts of unknown variables.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%  Description</span>
+0007 <span class="comment">%    Optimization methods supported:</span>
+0008 <span class="comment">%      - Quasi Newton Broyden-Fletcher-Goldfarb-Shanno (BFGS)</span>
+0009 <span class="comment">%      - Limited memory BFGS (L-BFGS)</span>
+0010 <span class="comment">%      - Steepest Gradient Descent optimization.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    [X,FVAL,EXITFLAG,OUTPUT,GRAD] = FMINLBFGS(FUN,X0,OPTIONS)</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Inputs,</span>
+0015 <span class="comment">%      FUN      Function handle or string which is minimized,</span>
+0016 <span class="comment">%               returning an error value and optional the error</span>
+0017 <span class="comment">%               gradient.</span>
+0018 <span class="comment">%      X0       Initial values of unknowns can be a scalar, vector</span>
+0019 <span class="comment">%               or matrix</span>
+0020 <span class="comment">%      OPTIONS  Structure with optimizer options, made by a struct or</span>
+0021 <span class="comment">%               optimset. (optimset does not support all input options)</span>
+0022 <span class="comment">%    Outputs,</span>
+0023 <span class="comment">%      X        The found location (values) which minimize the function.</span>
+0024 <span class="comment">%      FVAL     The minimum found</span>
+0025 <span class="comment">%      EXITFLAG Gives value, which explains why the minimizer stopped</span>
+0026 <span class="comment">%      OUTPUT   Structure with all important output values and parameters</span>
+0027 <span class="comment">%      GRAD     The gradient at this location</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%  Extended description of inputs/outputs</span>
+0030 <span class="comment">%    OPTIONS,</span>
+0031 <span class="comment">%      GoalsExactAchieve - If set to 0, a line search method is</span>
+0032 <span class="comment">%                          used which uses a few function calls to</span>
+0033 <span class="comment">%                          do a good line search. When set to 1 a</span>
+0034 <span class="comment">%                          normal line search method with Wolfe</span>
+0035 <span class="comment">%                          conditions is used (default).</span>
+0036 <span class="comment">%      GradConstr        - Set this variable to 'on' if gradient</span>
+0037 <span class="comment">%                          calls are cpu-expensive. If 'off' more</span>
+0038 <span class="comment">%                          gradient calls are used and less</span>
+0039 <span class="comment">%                          function calls (default).</span>
+0040 <span class="comment">%      HessUpdate        - If set to 'bfgs', Broyden-Fletcher-Goldfarb-Shanno</span>
+0041 <span class="comment">%                          optimization is used (default), when the</span>
+0042 <span class="comment">%                          number of unknowns is larger then 3000</span>
+0043 <span class="comment">%                          the function will switch to Limited</span>
+0044 <span class="comment">%                          memory BFGS, or if you set it to</span>
+0045 <span class="comment">%                          'lbfgs'. When set to 'steepdesc',</span>
+0046 <span class="comment">%                          steepest decent optimization is used.</span>
+0047 <span class="comment">%      StoreN            - Number of iterations used to approximate</span>
+0048 <span class="comment">%                          the Hessian, in L-BFGS, 20 is default. A</span>
+0049 <span class="comment">%                          lower value may work better with non</span>
+0050 <span class="comment">%                          smooth functions, because than the</span>
+0051 <span class="comment">%                          Hessian is only valid for a specific</span>
+0052 <span class="comment">%                          position. A higher value is recommend</span>
+0053 <span class="comment">%                          with quadratic equations.</span>
+0054 <span class="comment">%      GradObj           - Set to 'on' if gradient available otherwise</span>
+0055 <span class="comment">%                          finite difference is used.</span>
+0056 <span class="comment">%      Display           - Level of display. 'off' displays no output;</span>
+0057 <span class="comment">%                          'plot' displays all linesearch results</span>
+0058 <span class="comment">%                          in figures. 'iter' displays output at</span>
+0059 <span class="comment">%                          each iteration; 'final' displays just</span>
+0060 <span class="comment">%                          the final output; 'notify' displays</span>
+0061 <span class="comment">%                          output only if the function does not</span>
+0062 <span class="comment">%                          converge;</span>
+0063 <span class="comment">%      TolX              - Termination tolerance on x, default 1e-6.</span>
+0064 <span class="comment">%      TolFun            - Termination tolerance on the function value,</span>
+0065 <span class="comment">%                          default 1e-6.</span>
+0066 <span class="comment">%      MaxIter           - Maximum number of iterations allowed, default 400.</span>
+0067 <span class="comment">%      MaxFunEvals       - Maximum number of function evaluations allowed,</span>
+0068 <span class="comment">%                          default 100 times the amount of unknowns.</span>
+0069 <span class="comment">%      DiffMaxChange     - Maximum stepsize used for finite difference</span>
+0070 <span class="comment">%                          gradients.</span>
+0071 <span class="comment">%      DiffMinChange     - Minimum stepsize used for finite difference</span>
+0072 <span class="comment">%                          gradients.</span>
+0073 <span class="comment">%      OutputFcn         - User-defined function that an optimization</span>
+0074 <span class="comment">%                          function calls at each iteration.</span>
+0075 <span class="comment">%      rho               - Wolfe condition on gradient (c1 on Wikipedia),</span>
+0076 <span class="comment">%                          default 0.01.</span>
+0077 <span class="comment">%      sigma             - Wolfe condition on gradient (c2 on Wikipedia),</span>
+0078 <span class="comment">%                          default 0.9.</span>
+0079 <span class="comment">%      tau1              - Bracket expansion if stepsize becomes larger,</span>
+0080 <span class="comment">%                          default 3.</span>
+0081 <span class="comment">%      tau2              - Left bracket reduction used in section phase,</span>
+0082 <span class="comment">%                          default 0.1.</span>
+0083 <span class="comment">%      tau3              - Right bracket reduction used in section phase,</span>
+0084 <span class="comment">%                          default 0.5.</span>
+0085 <span class="comment">%    FUN,</span>
+0086 <span class="comment">%      The speed of this optimizer can be improved by also</span>
+0087 <span class="comment">%      providing the gradient at X. Write the FUN function as</span>
+0088 <span class="comment">%      follows function [f,g]=FUN(X)</span>
+0089 <span class="comment">%       f , value calculation at X;</span>
+0090 <span class="comment">%       if ( nargout &gt; 1 )</span>
+0091 <span class="comment">%         g , gradient calculation at X;</span>
+0092 <span class="comment">%       end</span>
+0093 <span class="comment">%    EXITFLAG,</span>
+0094 <span class="comment">%      Possible values of EXITFLAG, and the corresponding exit</span>
+0095 <span class="comment">%      conditions are</span>
+0096 <span class="comment">%        1, 'Change in the objective function value was less than TolFun.';</span>
+0097 <span class="comment">%        2, 'Change in x was smaller than the specified tolerance TolX.';</span>
+0098 <span class="comment">%        3, 'Magnitude of gradient smaller than the specified tolerance';</span>
+0099 <span class="comment">%        4, 'Boundary fminimum reached.';</span>
+0100 <span class="comment">%        0, 'Number of iterations exceeded options.MaxIter or</span>
+0101 <span class="comment">%            number of function evaluations exceeded</span>
+0102 <span class="comment">%            options.FunEvals.';</span>
+0103 <span class="comment">%       -1, 'Algorithm was terminated by the output function.';</span>
+0104 <span class="comment">%       -2, 'Line search cannot find an acceptable point along the</span>
+0105 <span class="comment">%            current search direction';</span>
+0106 <span class="comment">%</span>
+0107 <span class="comment">%   Examples</span>
+0108 <span class="comment">%       options = optimset('GradObj','on');</span>
+0109 <span class="comment">%       X = fminlbfgs(@myfun,2,options)</span>
+0110 <span class="comment">%</span>
+0111 <span class="comment">%       % where myfun is a MATLAB function such as:</span>
+0112 <span class="comment">%       function [f,g] = myfun(x)</span>
+0113 <span class="comment">%       f = sin(x) + 3;</span>
+0114 <span class="comment">%       if ( nargout &gt; 1 ), g = cos(x); end</span>
+0115 <span class="comment">%</span>
+0116 <span class="comment">%  See also OPTIMSET, FMINSEARCH, FMINBND, FMINCON, FMINUNC, @, INLINE.</span>
+0117 <span class="comment">%</span>
+0118 <span class="comment">%  Function is written by D.Kroon University of Twente (Updated Nov. 2010)</span>
+0119 
+0120 <span class="comment">% 2010-10-29 Aki Vehtari : GradConstr is 'off' by default.</span>
+0121 <span class="comment">% 2011-9-28 Ville Tolvanen : Reduce step size until function returns finite</span>
+0122 <span class="comment">%                            value</span>
+0123 <span class="comment">% 2012-10-10 Aki Vehtari : Improved robustness if function returns NaN or Inf</span>
+0124 <span class="comment">%                          Spell check and some beautification</span>
+0125 
+0126 <span class="comment">%Copyright (c) 2009, Dirk-Jan Kroon</span>
+0127 <span class="comment">%All rights reserved.</span>
+0128 <span class="comment">%</span>
+0129 <span class="comment">%Redistribution and use in source and binary forms, with or without</span>
+0130 <span class="comment">%modification, are permitted provided that the following conditions are</span>
+0131 <span class="comment">%met:</span>
+0132 <span class="comment">%</span>
+0133 <span class="comment">%    * Redistributions of source code must retain the above copyright</span>
+0134 <span class="comment">%      notice, this list of conditions and the following disclaimer.</span>
+0135 <span class="comment">%    * Redistributions in binary form must reproduce the above copyright</span>
+0136 <span class="comment">%      notice, this list of conditions and the following disclaimer in</span>
+0137 <span class="comment">%      the documentation and/or other materials provided with the distribution</span>
+0138 <span class="comment">%</span>
+0139 <span class="comment">%THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS &quot;AS IS&quot;</span>
+0140 <span class="comment">%AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE</span>
+0141 <span class="comment">%IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE</span>
+0142 <span class="comment">%ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE</span>
+0143 <span class="comment">%LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR</span>
+0144 <span class="comment">%CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF</span>
+0145 <span class="comment">%SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS</span>
+0146 <span class="comment">%INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN</span>
+0147 <span class="comment">%CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)</span>
+0148 <span class="comment">%ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE</span>
+0149 <span class="comment">%POSSIBILITY OF SUCH DAMAGE.</span>
+0150 
+0151 <span class="comment">% Read Optimization Parameters</span>
+0152 defaultopt = struct(<span class="string">'Display'</span>,<span class="string">'final'</span>,<span class="keyword">...</span>
+0153                     <span class="string">'HessUpdate'</span>,<span class="string">'bfgs'</span>,<span class="keyword">...</span>
+0154                     <span class="string">'GoalsExactAchieve'</span>,1,<span class="keyword">...</span>
+0155                     <span class="string">'GradConstr'</span>,<span class="string">'off'</span>,  <span class="keyword">...</span>
+0156                     <span class="string">'TolX'</span>,1e-6,<span class="keyword">...</span>
+0157                     <span class="string">'TolFun'</span>,1e-6,<span class="keyword">...</span>
+0158                     <span class="string">'GradObj'</span>,<span class="string">'off'</span>,<span class="keyword">...</span>
+0159                     <span class="string">'MaxIter'</span>,400,<span class="keyword">...</span>
+0160                     <span class="string">'MaxFunEvals'</span>,100*numel(x_init)-1,<span class="keyword">...</span>
+0161                     <span class="string">'DiffMaxChange'</span>,1e-1,<span class="keyword">...</span>
+0162                     <span class="string">'DiffMinChange'</span>,1e-8,<span class="keyword">...</span>
+0163                     <span class="string">'OutputFcn'</span>,[], <span class="keyword">...</span>
+0164                     <span class="string">'rho'</span>,0.0100,<span class="keyword">...</span>
+0165                     <span class="string">'sigma'</span>,0.900,<span class="keyword">...</span>
+0166                     <span class="string">'tau1'</span>,3,<span class="keyword">...</span>
+0167                     <span class="string">'tau2'</span>, 0.1,<span class="keyword">...</span>
+0168                     <span class="string">'tau3'</span>, 0.5,<span class="keyword">...</span>
+0169                     <span class="string">'StoreN'</span>,20);
+0170 
+0171 <span class="keyword">if</span> (~exist(<span class="string">'optim'</span>,<span class="string">'var'</span>))
+0172   optim=defaultopt;
+0173 <span class="keyword">else</span>
+0174   f = fieldnames(defaultopt);
+0175   <span class="keyword">for</span> i=1:length(f),
+0176     <span class="keyword">if</span> (~isfield(optim,f{i})||(isempty(optim.(f{i})))), optim.(f{i})=defaultopt.(f{i}); <span class="keyword">end</span>
+0177   <span class="keyword">end</span>
+0178 <span class="keyword">end</span>
+0179 
+0180 <span class="comment">% Initialize the data structure</span>
+0181 data.fval=0;
+0182 data.gradient=0;
+0183 data.fOld=[];
+0184 data.xsizes=size(x_init);
+0185 data.numberOfVariables = numel(x_init);
+0186 data.xInitial = x_init(:);
+0187 data.alpha=1;
+0188 data.xOld=data.xInitial;
+0189 data.iteration=0;
+0190 data.funcCount=0;
+0191 data.gradCount=0;
+0192 data.exitflag=[];
+0193 data.nStored=0;
+0194 data.timeTotal=tic;
+0195   data.timeExtern=0;
+0196   <span class="comment">% Switch to L-BFGS in case of more than 3000 unknown variables</span>
+0197   <span class="keyword">if</span>(optim.HessUpdate(1)==<span class="string">'b'</span>)
+0198     <span class="keyword">if</span>(data.numberOfVariables&lt;3000),
+0199       optim.HessUpdate=<span class="string">'bfgs'</span>;
+0200     <span class="keyword">else</span>
+0201       optim.HessUpdate=<span class="string">'lbfgs'</span>;
+0202     <span class="keyword">end</span>
+0203   <span class="keyword">end</span>
+0204 
+0205   <span class="keyword">if</span>(optim.HessUpdate(1)==<span class="string">'l'</span>)
+0206     succes=false;
+0207     <span class="keyword">while</span>(~succes)
+0208       <span class="keyword">try</span>
+0209         data.deltaX=zeros(data.numberOfVariables,optim.StoreN);
+0210         data.deltaG=zeros(data.numberOfVariables,optim.StoreN);
+0211         data.saveD=zeros(data.numberOfVariables,optim.StoreN);
+0212         succes=true;
+0213       <span class="keyword">catch</span> ME
+0214         warning(<span class="string">'fminlbfgs:memory'</span>,<span class="string">'Decreasing StoreN value because out of memory'</span>);
+0215         succes=false;
+0216         data.deltaX=[]; data.deltaG=[]; data.saveD=[];
+0217         optim.StoreN=optim.StoreN-1;
+0218         <span class="keyword">if</span>(optim.StoreN&lt;1)
+0219           rethrow(ME);
+0220         <span class="keyword">end</span>
+0221       <span class="keyword">end</span>
+0222     <span class="keyword">end</span>
+0223   <span class="keyword">end</span>
+0224 
+0225   exitflag=[];
+0226 
+0227   <span class="comment">% Display column headers</span>
+0228   <span class="keyword">if</span>(strcmp(optim.Display,<span class="string">'iter'</span>))
+0229     disp(<span class="string">' Iteration  Func-count   Grad-count         f(x)         Step-size'</span>);
+0230   <span class="keyword">end</span>
+0231 
+0232   <span class="comment">% Calculate the initial error and gradient</span>
+0233   data.initialStepLength=1;
+0234   [data,fval,grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial,funfcn, data, optim);
+0235   <span class="keyword">if</span> isnan(fval) || any(isnan(grad))
+0236     error(<span class="string">'fminlbfgs: Initial function value or gradient is NaN'</span>);
+0237   <span class="keyword">end</span>
+0238   data.gradient=grad;
+0239   data.dir = -data.gradient;
+0240   data.fInitial = fval;
+0241   data.fPrimeInitial= data.gradient'*data.dir(:);
+0242   data.fOld=data.fInitial;
+0243   data.xOld=data.xInitial;
+0244   data.gOld=data.gradient;
+0245 
+0246   gNorm = norm(data.gradient,Inf);  <span class="comment">% Norm of gradient</span>
+0247   data.initialStepLength = min(1/gNorm,5);
+0248 
+0249   <span class="comment">% Show the current iteration</span>
+0250   <span class="keyword">if</span>(strcmp(optim.Display,<span class="string">'iter'</span>))
+0251     s=sprintf(<span class="string">' %5.0f       %5.0f       %5.0f       %13.6g    '</span>,data.iteration,data.funcCount,data.gradCount,data.fInitial); disp(s);
+0252   <span class="keyword">end</span>
+0253 
+0254   <span class="comment">% Hessian intialization</span>
+0255   <span class="keyword">if</span>(optim.HessUpdate(1)==<span class="string">'b'</span>)
+0256     data.Hessian=eye(data.numberOfVariables);
+0257   <span class="keyword">end</span>
+0258 
+0259   <span class="comment">% Call output function</span>
+0260   <span class="keyword">if</span>(<a href="#_sub2" class="code" title="subfunction stopt=call_output_function(data,optim,where)">call_output_function</a>(data,optim,<span class="string">'init'</span>)), exitflag=-1; <span class="keyword">end</span>
+0261 
+0262   <span class="comment">% Start Minimizing</span>
+0263   <span class="keyword">while</span>(true)
+0264     <span class="comment">% Update number of iterations</span>
+0265     data.iteration=data.iteration+1;
+0266 
+0267     <span class="comment">% Set current lineSearch parameters</span>
+0268     data.TolFunLnS = eps(max(1,abs(data.fInitial )));
+0269     data.fminimum = data.fInitial - 1e16*(1+abs(data.fInitial));
+0270 
+0271     <span class="comment">% Make arrays to store linesearch results</span>
+0272     data.storefx=[]; data.storepx=[]; data.storex=[]; data.storegx=[];
+0273 
+0274     <span class="comment">% If option display plot, than start new figure</span>
+0275     <span class="keyword">if</span>(optim.Display(1)==<span class="string">'p'</span>), figure, hold on; <span class="keyword">end</span>
+0276 
+0277     <span class="comment">% Find a good step size in the direction of the gradient: Linesearch</span>
+0278     <span class="keyword">if</span>(optim.GoalsExactAchieve==1)
+0279       data=<a href="#_sub6" class="code" title="subfunction data=linesearch(funfcn, data, optim)">linesearch</a>(funfcn, data,optim);
+0280     <span class="keyword">else</span>
+0281       data=<a href="#_sub3" class="code" title="subfunction data=linesearch_simple(funfcn, data, optim)">linesearch_simple</a>(funfcn, data, optim);
+0282     <span class="keyword">end</span>
+0283 
+0284     <span class="comment">% Make linesearch plot</span>
+0285     <span class="keyword">if</span>(optim.Display(1)==<span class="string">'p'</span>);
+0286       plot(data.storex,data.storefx,<span class="string">'r*'</span>);
+0287       plot(data.storex,data.storefx,<span class="string">'b'</span>);
+0288 
+0289       alpha_test= linspace(min(data.storex(:))/3, max(data.storex(:))*1.3, 10);
+0290       falpha_test=zeros(1,length(alpha_test));
+0291       <span class="keyword">for</span> i=1:length(alpha_test)
+0292         [data,falpha_test(i)]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha_test(i)*data.dir(:),funfcn, data, optim);
+0293       <span class="keyword">end</span>
+0294       plot(alpha_test,falpha_test,<span class="string">'g'</span>);
+0295       plot(data.alpha,data.f_alpha,<span class="string">'go'</span>,<span class="string">'MarkerSize'</span>,8);
+0296     <span class="keyword">end</span>
+0297 
+0298     <span class="comment">% Check if exitflag is set</span>
+0299     <span class="keyword">if</span>(~isempty(data.exitflag)),
+0300       exitflag=data.exitflag;
+0301       data.xInitial=data.xOld;
+0302       data.fInitial=data.fOld;
+0303       data.gradient=data.gOld;
+0304       <span class="keyword">break</span>,
+0305     <span class="keyword">end</span>;
+0306 
+0307     <span class="comment">% Update x with the alpha step</span>
+0308     data.xInitial = data.xInitial + data.alpha*data.dir;
+0309 
+0310     <span class="comment">% Set the current error and gradient</span>
+0311     data.fInitial =  data.f_alpha;
+0312     data.gradient = data.grad;
+0313 
+0314     <span class="comment">% Set initial step-length to 1</span>
+0315     data.initialStepLength = 1;
+0316 
+0317 
+0318     gNorm = norm(data.gradient,Inf);  <span class="comment">% Norm of gradient</span>
+0319 
+0320     <span class="comment">% Set exit flags</span>
+0321     <span class="keyword">if</span>(gNorm &lt;optim.TolFun), exitflag=1; <span class="keyword">end</span>
+0322     <span class="keyword">if</span>(max(abs(data.xOld-data.xInitial)) &lt;optim.TolX), exitflag=2; <span class="keyword">end</span>
+0323     <span class="keyword">if</span>(data.iteration&gt;=optim.MaxIter), exitflag=0; <span class="keyword">end</span>
+0324 
+0325     <span class="comment">% Check if exitflag is set</span>
+0326     <span class="keyword">if</span>(~isempty(exitflag)), <span class="keyword">break</span>, <span class="keyword">end</span>;
+0327 
+0328     <span class="comment">% Update the inverse Hessian matrix</span>
+0329     <span class="keyword">if</span>(optim.HessUpdate(1)~=<span class="string">'s'</span>)
+0330       <span class="comment">% Do the Quasi-Newton Hessian update.</span>
+0331       data = <a href="#_sub11" class="code" title="subfunction data = updateQuasiNewtonMatrix_LBFGS(data,optim)">updateQuasiNewtonMatrix_LBFGS</a>(data,optim);
+0332     <span class="keyword">else</span>
+0333       data.dir = -data.gradient;
+0334     <span class="keyword">end</span>
+0335 
+0336     <span class="comment">% Derivative of direction</span>
+0337     data.fPrimeInitial= data.gradient'*data.dir(:);
+0338 
+0339     <span class="comment">% Call output function</span>
+0340     <span class="keyword">if</span>(<a href="#_sub2" class="code" title="subfunction stopt=call_output_function(data,optim,where)">call_output_function</a>(data,optim,<span class="string">'iter'</span>)), exitflag=-1; <span class="keyword">end</span>
+0341 
+0342     <span class="comment">% Show the current iteration</span>
+0343     <span class="keyword">if</span>(strcmp(optim.Display(1),<span class="string">'i'</span>)||strcmp(optim.Display(1),<span class="string">'p'</span>))
+0344       s=sprintf(<span class="string">' %5.0f       %5.0f       %5.0f       %13.6g   %13.6g'</span>,data.iteration,data.funcCount,data.gradCount,data.fInitial,data.alpha); disp(s);
+0345     <span class="keyword">end</span>
+0346 
+0347     <span class="comment">% Keep the variables for next iteration</span>
+0348     data.fOld=data.fInitial;
+0349     data.xOld=data.xInitial;
+0350     data.gOld=data.gradient;
+0351   <span class="keyword">end</span>
+0352   <span class="comment">% Set output parameters</span>
+0353   fval=data.fInitial;
+0354   grad=data.gradient;
+0355   x = data.xInitial;
+0356 
+0357   <span class="comment">% Reshape x to original shape</span>
+0358   x=reshape(x,data.xsizes);
+0359 
+0360   <span class="comment">% Call output function</span>
+0361   <span class="keyword">if</span>(<a href="#_sub2" class="code" title="subfunction stopt=call_output_function(data,optim,where)">call_output_function</a>(data,optim,<span class="string">'done'</span>)), exitflag=-1; <span class="keyword">end</span>
+0362 
+0363   <span class="comment">% Make exist output structure</span>
+0364   <span class="keyword">if</span>(optim.HessUpdate(1)==<span class="string">'b'</span>), output.algorithm=<span class="string">'Broyden-Fletcher-Goldfarb-Shanno (BFGS)'</span>;
+0365   <span class="keyword">elseif</span>(optim.HessUpdate(1)==<span class="string">'l'</span>), output.algorithm=<span class="string">'limited memory BFGS (L-BFGS)'</span>;
+0366   <span class="keyword">else</span> output.algorithm=<span class="string">'Steepest Gradient Descent'</span>;
+0367   <span class="keyword">end</span>
+0368   output.message=<a href="#_sub1" class="code" title="subfunction message=getexitmessage(exitflag)">getexitmessage</a>(exitflag);
+0369   output.iteration = data.iteration;
+0370   output.funccount = data.funcCount;
+0371   output.fval = data.fInitial;
+0372   output.stepsize = data.alpha;
+0373   output.directionalderivative = data.fPrimeInitial;
+0374   output.gradient = reshape(data.gradient, data.xsizes);
+0375   output.searchdirection = data.dir;
+0376   output.timeTotal=toc(data.timeTotal);
+0377   output.timeExtern=data.timeExtern;
+0378   output.timeIntern=output.timeTotal-output.timeExtern;
+0379   <span class="comment">% Display final results</span>
+0380   <span class="keyword">if</span>(~strcmp(optim.Display,<span class="string">'off'</span>))
+0381     disp(<span class="string">' Optimizer Results'</span>)
+0382     disp([<span class="string">'  Algorithm Used: '</span> output.algorithm]);
+0383     disp([<span class="string">'  Exit message : '</span> output.message]);
+0384     disp([<span class="string">'  Iterations : '</span>  int2str(data.iteration)]);
+0385     disp([<span class="string">'  Function Count : '</span> int2str(data.funcCount)]);
+0386     disp([<span class="string">'  Minimum found : '</span> num2str(fval)]);
+0387     disp([<span class="string">'  Intern Time : '</span> num2str(output.timeIntern) <span class="string">' seconds'</span>]);
+0388     disp([<span class="string">'  Total Time : '</span> num2str(output.timeTotal) <span class="string">' seconds'</span>]);
+0389   <span class="keyword">end</span>
+0390 
+0391 <a name="_sub1" href="#_subfunctions" class="code">function message=getexitmessage(exitflag)</a>
+0392 <span class="keyword">switch</span>(exitflag)
+0393   <span class="keyword">case</span> 1, message=<span class="string">'Change in the objective function value was less than TolFun.'</span>;
+0394   <span class="keyword">case</span> 2, message=<span class="string">'Change in x was smaller than the specified tolerance TolX.'</span>;
+0395   <span class="keyword">case</span> 3, message=<span class="string">'Magnitude of gradient smaller than the specified tolerance'</span>;
+0396   <span class="keyword">case</span> 4, message=<span class="string">'Boundary fminimum reached.'</span>;
+0397   <span class="keyword">case</span> 0, message=<span class="string">'Number of iterations exceeded options.MaxIter or number of function evaluations exceeded options.FunEvals.'</span>;
+0398   <span class="keyword">case</span> -1, message=<span class="string">'Algorithm was terminated by the output function.'</span>;
+0399   <span class="keyword">case</span> -2, message=<span class="string">'Line search cannot find an acceptable point along the current search direction'</span>;
+0400   <span class="keyword">otherwise</span>, message=<span class="string">'Undefined exit code'</span>;
+0401 <span class="keyword">end</span>
+0402 
+0403 
+0404 <a name="_sub2" href="#_subfunctions" class="code">function stopt=call_output_function(data,optim,where)</a>
+0405 stopt=false;
+0406 <span class="keyword">if</span>(~isempty(optim.OutputFcn))
+0407   output.iteration = data.iteration;
+0408   output.funccount = data.funcCount;
+0409   output.fval = data.fInitial;
+0410   output.stepsize = data.alpha;
+0411   output.directionalderivative = data.fPrimeInitial;
+0412   output.gradient = reshape(data.gradient, data.xsizes);
+0413   output.searchdirection = data.dir;
+0414   stopt=feval(optim.OutputFcn,reshape(data.xInitial,data.xsizes),output,where);
+0415 <span class="keyword">end</span>
+0416 
+0417 
+0418 <a name="_sub3" href="#_subfunctions" class="code">function data=linesearch_simple(funfcn, data, optim)</a>
+0419 <span class="comment">% Find a bracket of acceptable points</span>
+0420 data = <a href="#_sub4" class="code" title="subfunction data = bracketingPhase_simple(funfcn, data,optim)">bracketingPhase_simple</a>(funfcn, data, optim);
+0421 
+0422 <span class="keyword">if</span> (data.bracket_exitflag  == 2)
+0423   <span class="comment">% BracketingPhase found a bracket containing acceptable points;</span>
+0424   <span class="comment">% now find acceptable point within bracket</span>
+0425   data = <a href="#_sub5" class="code" title="subfunction data = sectioningPhase_simple(funfcn, data, optim)">sectioningPhase_simple</a>(funfcn, data, optim);
+0426   data.exitflag = data.section_exitflag;
+0427 <span class="keyword">else</span>
+0428   <span class="comment">% Already acceptable point found or MaxFunEvals reached</span>
+0429   data.exitflag = data.bracket_exitflag;
+0430 <span class="keyword">end</span>
+0431 
+0432 <a name="_sub4" href="#_subfunctions" class="code">function data = bracketingPhase_simple(funfcn, data,optim)</a>
+0433 <span class="comment">% Number of iterations</span>
+0434 itw=0;
+0435 
+0436 <span class="comment">% Point with smaller value, initial</span>
+0437 data.beta=0;
+0438 data.f_beta=data.fInitial;
+0439 data.fPrime_beta=data.fPrimeInitial;
+0440 
+0441 <span class="comment">% Initial step is equal to alpha of previous step.</span>
+0442 alpha = data.initialStepLength;
+0443 
+0444 <span class="comment">% Going uphill?</span>
+0445 hill=false;
+0446 
+0447 <span class="comment">% Search for brackets</span>
+0448 <span class="keyword">while</span>(true)
+0449   <span class="comment">% Calculate the error registration gradient</span>
+0450   <span class="keyword">if</span> isequal(optim.GradConstr,<span class="string">'on'</span>)
+0451     [data,f_alpha]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0452     <span class="keyword">while</span> isnan(f_alpha) || isinf(f_alpha)
+0453       <span class="comment">% Go to smaller stepsize</span>
+0454       alpha=alpha*optim.tau3;
+0455       <span class="comment">% Set hill variable</span>
+0456       hill=true;
+0457       [data,f_alpha]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data,optim);
+0458     <span class="keyword">end</span>
+0459     fPrime_alpha=nan;
+0460     grad=nan;
+0461   <span class="keyword">else</span>
+0462     [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data,optim);
+0463     <span class="keyword">while</span> isnan(f_alpha) || isinf(f_alpha) || any(isnan(grad)) || any(isinf(grad))
+0464       <span class="comment">% Go to smaller stepsize</span>
+0465       alpha=alpha*optim.tau3;
+0466       <span class="comment">% Set hill variable</span>
+0467       hill=true;
+0468       [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data,optim);
+0469     <span class="keyword">end</span>
+0470     fPrime_alpha = grad'*data.dir(:);
+0471   <span class="keyword">end</span>
+0472 
+0473   <span class="comment">% Store values linesearch</span>
+0474   data.storefx=[data.storefx f_alpha];
+0475   data.storepx=[data.storepx fPrime_alpha];
+0476   data.storex=[data.storex alpha];
+0477   data.storegx=[data.storegx grad(:)];
+0478 
+0479   <span class="comment">% Update step value</span>
+0480   <span class="keyword">if</span>(data.f_beta&lt;f_alpha),
+0481     <span class="comment">% Go to smaller stepsize</span>
+0482     alpha=alpha*optim.tau3;
+0483 
+0484     <span class="comment">% Set hill variable</span>
+0485     hill=true;
+0486   <span class="keyword">else</span>
+0487     <span class="comment">% Save current minimum point</span>
+0488     data.beta=alpha; data.f_beta=f_alpha; data.fPrime_beta=fPrime_alpha; data.grad=grad;
+0489     <span class="keyword">if</span>(~hill)
+0490       alpha=alpha*optim.tau1;
+0491     <span class="keyword">end</span>
+0492   <span class="keyword">end</span>
+0493 
+0494   <span class="comment">% Update number of loop iterations</span>
+0495   itw=itw+1;
+0496 
+0497   <span class="keyword">if</span>(itw&gt;(log(optim.TolFun)/log(optim.tau3))),
+0498     <span class="comment">% No new optimum found, linesearch failed.</span>
+0499     data.bracket_exitflag=-2; <span class="keyword">break</span>;
+0500   <span class="keyword">end</span>
+0501 
+0502   <span class="keyword">if</span>(data.beta&gt;0&amp;&amp;hill)
+0503     <span class="comment">% Get the brackets around minimum point</span>
+0504     <span class="comment">% Pick bracket A from stored trials</span>
+0505     [t,i]=sort(data.storex,<span class="string">'ascend'</span>);
+0506     storefx=data.storefx(i);storepx=data.storepx(i); storex=data.storex(i);
+0507     [t,i]=find(storex&gt;data.beta,1);
+0508     <span class="keyword">if</span>(isempty(i)), [t,i]=find(storex==data.beta,1); <span class="keyword">end</span>
+0509     alpha=storex(i); f_alpha=storefx(i); fPrime_alpha=storepx(i);
+0510 
+0511     <span class="comment">% Pick bracket B from stored trials</span>
+0512     [t,i]=sort(data.storex,<span class="string">'descend'</span>);
+0513     storefx=data.storefx(i);storepx=data.storepx(i); storex=data.storex(i);
+0514     [t,i]=find(storex&lt;data.beta,1);
+0515     <span class="keyword">if</span>(isempty(i)), [t,i]=find(storex==data.beta,1); <span class="keyword">end</span>
+0516     beta=storex(i); f_beta=storefx(i); fPrime_beta=storepx(i);
+0517 
+0518     <span class="comment">% Calculate derivatives if not already calculated</span>
+0519     <span class="keyword">if</span> isequal(optim.GradConstr,<span class="string">'on'</span>)
+0520       gstep=data.initialStepLength/1e6;
+0521       <span class="keyword">if</span>(gstep&gt;optim.DiffMaxChange), gstep=optim.DiffMaxChange; <span class="keyword">end</span>
+0522       <span class="keyword">if</span>(gstep&lt;optim.DiffMinChange), gstep=optim.DiffMinChange; <span class="keyword">end</span>
+0523       [data,f_alpha2]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+(alpha+gstep)*data.dir(:),funfcn, data, optim);
+0524       [data,f_beta2]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+(beta+gstep)*data.dir(:),funfcn, data, optim);
+0525       fPrime_alpha=(f_alpha2-f_alpha)/gstep;
+0526       fPrime_beta=(f_beta2-f_beta)/gstep;
+0527     <span class="keyword">end</span>
+0528 
+0529     <span class="comment">% Set the brackets A and B</span>
+0530     data.a=alpha; data.f_a=f_alpha; data.fPrime_a=fPrime_alpha;
+0531     data.b=beta; data.f_b=f_beta; data.fPrime_b=fPrime_beta;
+0532 
+0533     <span class="comment">% Finished bracketing phase</span>
+0534     data.bracket_exitflag  = 2; <span class="keyword">return</span>
+0535   <span class="keyword">end</span>
+0536 
+0537   <span class="comment">% Reached max function evaluations</span>
+0538   <span class="keyword">if</span>(data.funcCount&gt;=optim.MaxFunEvals), data.bracket_exitflag=0; <span class="keyword">return</span>; <span class="keyword">end</span>
+0539 <span class="keyword">end</span>
+0540 
+0541 
+0542 <a name="_sub5" href="#_subfunctions" class="code">function data = sectioningPhase_simple(funfcn, data, optim)</a>
+0543 <span class="comment">% Get the brackets</span>
+0544 brcktEndpntA=data.a; brcktEndpntB=data.b;
+0545 
+0546 <span class="comment">% Calculate minimum between brackets</span>
+0547 [alpha,f_alpha_estimated] = <a href="#_sub9" class="code" title="subfunction [alpha,f_alpha]= pickAlphaWithinInterval(brcktEndpntA,brcktEndpntB,alpha1,alpha2,f1,fPrime1,f2,fPrime2,optim)">pickAlphaWithinInterval</a>(brcktEndpntA,brcktEndpntB,data.a,data.b,data.f_a,data.fPrime_a,data.f_b,data.fPrime_b,optim);
+0548 <span class="keyword">if</span>(isfield(data,<span class="string">'beta'</span>)&amp;&amp;(data.f_beta&lt;f_alpha_estimated)), alpha=data.beta; <span class="keyword">end</span>
+0549 
+0550 
+0551 [t,i]=find(data.storex==alpha,1);
+0552 <span class="keyword">if</span>((~isempty(i))&amp;&amp;(~isnan(data.storegx(i))))
+0553   f_alpha=data.storefx(i); grad=data.storegx(:,i);
+0554 <span class="keyword">else</span>
+0555   <span class="comment">% Calculate the error and gradient for the next minimizer iteration</span>
+0556   [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data,optim);
+0557   <span class="keyword">if</span>(isfield(data,<span class="string">'beta'</span>)&amp;&amp;(data.f_beta&lt;f_alpha)),
+0558     alpha=data.beta;
+0559     <span class="keyword">if</span>((~isempty(i))&amp;&amp;(~isnan(data.storegx(i))))
+0560       f_alpha=data.storefx(i); grad=data.storegx(:,i);
+0561     <span class="keyword">else</span>
+0562       [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data,optim);
+0563     <span class="keyword">end</span>
+0564   <span class="keyword">end</span>
+0565 <span class="keyword">end</span>
+0566 
+0567 <span class="comment">% Store values linesearch</span>
+0568 data.storefx=[data.storefx f_alpha]; data.storex=[data.storex alpha];
+0569 
+0570 fPrime_alpha = grad'*data.dir(:);
+0571 data.alpha=alpha;
+0572 data.fPrime_alpha= fPrime_alpha;
+0573 data.f_alpha= f_alpha;
+0574 data.grad=grad;
+0575 
+0576 <span class="comment">% Set the exit flag to success</span>
+0577 data.section_exitflag=[];
+0578 
+0579 
+0580 <a name="_sub6" href="#_subfunctions" class="code">function data=linesearch(funfcn, data, optim)</a>
+0581 
+0582 <span class="comment">% Find a bracket of acceptable points</span>
+0583 data = <a href="#_sub8" class="code" title="subfunction data = bracketingPhase(funfcn, data, optim)">bracketingPhase</a>(funfcn, data,optim);
+0584 <span class="comment">%if abs(data.a-data.b)&lt;eps</span>
+0585 <span class="comment">%  data = bracketingPhase_simple(funfcn, data,optim);</span>
+0586 <span class="comment">%end</span>
+0587 
+0588 <span class="keyword">if</span> (data.bracket_exitflag  == 2)
+0589   <span class="comment">% BracketingPhase found a bracket containing acceptable points;</span>
+0590   <span class="comment">% now find acceptable point within bracket</span>
+0591   data = <a href="#_sub7" class="code" title="subfunction data = sectioningPhase(funfcn, data, optim)">sectioningPhase</a>(funfcn, data, optim);
+0592   data.exitflag = data.section_exitflag;
+0593 <span class="keyword">else</span>
+0594   <span class="comment">% Already acceptable point found or MaxFunEvals reached</span>
+0595   data.exitflag = data.bracket_exitflag;
+0596 <span class="keyword">end</span>
+0597 
+0598 <a name="_sub7" href="#_subfunctions" class="code">function data = sectioningPhase(funfcn, data, optim)</a>
+0599 <span class="comment">%</span>
+0600 <span class="comment">% sectioningPhase finds an acceptable point alpha within a given bracket [a,b]</span>
+0601 <span class="comment">% containing acceptable points. Notice that funcCount counts the total number of</span>
+0602 <span class="comment">% function evaluations including those of the bracketing phase.</span>
+0603 
+0604 alphaPrev = 0;
+0605 here_be_dragons=false;
+0606 
+0607 <span class="keyword">while</span>(true)
+0608   <span class="comment">%  fPrev = f_alpha;</span>
+0609 
+0610   <span class="comment">% Pick alpha in reduced bracket</span>
+0611   brcktEndpntA = data.a + min(optim.tau2,optim.sigma)*(data.b - data.a);
+0612   brcktEndpntB = data.b - optim.tau3*(data.b - data.a);
+0613 
+0614   <span class="comment">% Find global minimizer in bracket [brcktEndpntA,brcktEndpntB] of 3rd-degree</span>
+0615   <span class="comment">% polynomial that interpolates f() and f'() at &quot;a&quot; and at &quot;b&quot;.</span>
+0616   alpha = <a href="#_sub9" class="code" title="subfunction [alpha,f_alpha]= pickAlphaWithinInterval(brcktEndpntA,brcktEndpntB,alpha1,alpha2,f1,fPrime1,f2,fPrime2,optim)">pickAlphaWithinInterval</a>(brcktEndpntA,brcktEndpntB,data.a,data.b,data.f_a,data.fPrime_a,data.f_b,data.fPrime_b,optim);
+0617 
+0618   <span class="comment">% No acceptable point could be found</span>
+0619   <span class="keyword">if</span> (abs( (alpha - data.a)*data.fPrime_a ) &lt;= data.TolFunLnS), data.section_exitflag = -2; <span class="keyword">return</span>; <span class="keyword">end</span>
+0620 
+0621   <span class="comment">% Calculate value (and gradient if no extra time cost) of current alpha</span>
+0622   <span class="keyword">if</span> ~isequal(optim.GradConstr,<span class="string">'on'</span>)
+0623     [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0624     <span class="keyword">while</span> isnan(f_alpha) || isinf(f_alpha) || any(isnan(grad)) || any(isinf(grad))
+0625       <span class="comment">% NaN or Inf encountered, switch to safe mode</span>
+0626       here_be_dragons=true;
+0627       alpha = alphaPrev+0.25*(alpha-alphaPrev);
+0628       [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0629     <span class="keyword">end</span>
+0630     fPrime_alpha = grad'*data.dir(:);
+0631   <span class="keyword">else</span>
+0632     gstep=data.initialStepLength/1e6;
+0633     <span class="keyword">if</span>(gstep&gt;optim.DiffMaxChange), gstep=optim.DiffMaxChange; <span class="keyword">end</span>
+0634     <span class="keyword">if</span>(gstep&lt;optim.DiffMinChange), gstep=optim.DiffMinChange; <span class="keyword">end</span>
+0635     [data,f_alpha]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data,optim);
+0636     <span class="keyword">while</span> isnan(f_alpha) || isinf(f_alpha)
+0637       <span class="comment">% NaN or Inf encountered, switch to safe mode</span>
+0638       here_be_dragons=true;
+0639       alpha = alphaPrev+0.25*(alpha-alphaPrev);
+0640       [data,f_alpha]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0641     <span class="keyword">end</span>
+0642     [data,f_alpha2]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+(alpha+gstep)*data.dir(:),funfcn, data, optim);
+0643     fPrime_alpha=(f_alpha2-f_alpha)/gstep;
+0644   <span class="keyword">end</span>
+0645 
+0646   <span class="comment">% Store values linesearch</span>
+0647   data.storefx=[data.storefx f_alpha]; data.storex=[data.storex alpha];
+0648 
+0649   <span class="keyword">if</span> here_be_dragons
+0650     <span class="comment">% near NaN or Inf, safer to return</span>
+0651     <span class="comment">% Update bracket B to current alpha</span>
+0652     data.b = alpha; data.f_b = f_alpha; data.fPrime_b = fPrime_alpha;
+0653     data.section_exitflag = []; <span class="keyword">return</span>,
+0654   <span class="keyword">end</span>
+0655     
+0656   <span class="comment">% Store current bracket position of A</span>
+0657   aPrev = data.a;
+0658   f_aPrev = data.f_a;
+0659   fPrime_aPrev = data.fPrime_a;
+0660 
+0661   <span class="comment">% Update the current brackets</span>
+0662   <span class="keyword">if</span> ((f_alpha &gt; data.fInitial + alpha*optim.rho*data.fPrimeInitial) || (f_alpha &gt;= data.f_a))
+0663     <span class="comment">% Update bracket B to current alpha</span>
+0664     data.b = alpha; data.f_b = f_alpha; data.fPrime_b = fPrime_alpha;
+0665   <span class="keyword">else</span>
+0666     <span class="comment">% Wolfe conditions, if true then acceptable point found</span>
+0667     <span class="keyword">if</span> (abs(fPrime_alpha) &lt;= -optim.sigma*data.fPrimeInitial),
+0668       <span class="keyword">if</span> isequal(optim.GradConstr,<span class="string">'on'</span>)
+0669         <span class="comment">% Gradient was not yet calculated because of time costs</span>
+0670         [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0671         fPrime_alpha = grad'*data.dir(:);
+0672       <span class="keyword">end</span>
+0673       <span class="comment">% Store the found alpha values</span>
+0674       data.alpha=alpha; data.fPrime_alpha= fPrime_alpha; data.f_alpha= f_alpha;
+0675       data.grad=grad;
+0676       data.section_exitflag = []; <span class="keyword">return</span>,
+0677     <span class="keyword">end</span>
+0678 
+0679     <span class="comment">% Update bracket A</span>
+0680     data.a = alpha; data.f_a = f_alpha;  data.fPrime_a = fPrime_alpha;
+0681 
+0682     <span class="keyword">if</span> (data.b - data.a)*fPrime_alpha &gt;= 0
+0683       <span class="comment">% B becomes old bracket A;</span>
+0684       data.b = aPrev; data.f_b = f_aPrev;  data.fPrime_b = fPrime_aPrev;
+0685     <span class="keyword">end</span>
+0686   <span class="keyword">end</span>
+0687 
+0688   <span class="comment">% No acceptable point could be found</span>
+0689   <span class="keyword">if</span> (abs(data.b-data.a) &lt; eps)
+0690     <span class="keyword">if</span> f_alpha&lt;data.fInitial;
+0691       <span class="comment">% however, point with a smaller function value found</span>
+0692       data.alpha=alpha; data.fPrime_alpha= fPrime_alpha; data.f_alpha= f_alpha;
+0693       data.grad=grad;
+0694       data.section_exitflag = []; <span class="keyword">return</span>
+0695     <span class="keyword">else</span>
+0696       <span class="comment">% No acceptable point could be found</span>
+0697       data.section_exitflag = -2; <span class="keyword">return</span>
+0698     <span class="keyword">end</span>
+0699   <span class="keyword">end</span>
+0700 
+0701   <span class="comment">% maxFunEvals reached</span>
+0702   <span class="keyword">if</span>(data.funcCount &gt;optim.MaxFunEvals), data.section_exitflag = -1; <span class="keyword">return</span>, <span class="keyword">end</span>
+0703 <span class="keyword">end</span>
+0704 
+0705 <a name="_sub8" href="#_subfunctions" class="code">function data = bracketingPhase(funfcn, data, optim)</a>
+0706 <span class="comment">% bracketingPhase finds a bracket [a,b] that contains acceptable</span>
+0707 <span class="comment">% points; a bracket is the same as a closed interval, except that a</span>
+0708 <span class="comment">% &gt; b is allowed.</span>
+0709 <span class="comment">%</span>
+0710 <span class="comment">% The outputs f_a and fPrime_a are the values of the function and</span>
+0711 <span class="comment">% the derivative evaluated at the bracket endpoint 'a'. Similar</span>
+0712 <span class="comment">% notation applies to the endpoint 'b'.</span>
+0713 
+0714 <span class="comment">% Parameters of bracket A</span>
+0715 data.a = [];
+0716 data.f_a = [];
+0717 data.fPrime_a = [];
+0718 
+0719 <span class="comment">% Parameters of bracket B</span>
+0720 data.b = [];
+0721 data.f_b = [];
+0722 data.fPrime_b = [];
+0723 
+0724 <span class="comment">% First trial alpha is user-supplied</span>
+0725 <span class="comment">% f_alpha will contain f(alpha) for all trial points alpha</span>
+0726 <span class="comment">% fPrime_alpha will contain f'(alpha) for all trial points alpha</span>
+0727 alpha = data.initialStepLength;
+0728 f_alpha = data.fInitial;
+0729 fPrime_alpha = data.fPrimeInitial;
+0730 
+0731 <span class="comment">% Set maximum value of alpha (determined by fminimum)</span>
+0732 alphaMax = (data.fminimum - data.fInitial)/(optim.rho*data.fPrimeInitial);
+0733 alphaPrev = 0;
+0734 
+0735 here_be_dragons=false;
+0736 
+0737 <span class="keyword">while</span>(true)
+0738   <span class="comment">% Evaluate f(alpha) and f'(alpha)</span>
+0739   fPrev = f_alpha;
+0740   fPrimePrev = fPrime_alpha;
+0741 
+0742   <span class="comment">% Calculate value (and gradient if no extra time cost) of current alpha</span>
+0743   <span class="keyword">if</span> ~isequal(optim.GradConstr,<span class="string">'on'</span>)
+0744     [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0745     <span class="keyword">while</span> isnan(f_alpha) || isinf(f_alpha) || any(isnan(grad)) || any(isinf(grad))
+0746       <span class="comment">% NaN or Inf encountered, switch to safe mode</span>
+0747       here_be_dragons=true;
+0748       alphaMax=alpha;
+0749       alpha = alphaPrev+0.25*(alpha-alphaPrev);
+0750       [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0751     <span class="keyword">end</span>
+0752     fPrime_alpha = grad'*data.dir(:);
+0753   <span class="keyword">else</span>
+0754     gstep=data.initialStepLength/1e6;
+0755     <span class="keyword">if</span>(gstep&gt;optim.DiffMaxChange), gstep=optim.DiffMaxChange; <span class="keyword">end</span>
+0756     <span class="keyword">if</span>(gstep&lt;optim.DiffMinChange), gstep=optim.DiffMinChange; <span class="keyword">end</span>
+0757     [data,f_alpha]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0758     <span class="keyword">while</span> isnan(f_alpha) || isinf(f_alpha)
+0759       <span class="comment">% NaN or Inf encountered, switch to safe mode</span>
+0760       here_be_dragons=true;
+0761       alphaMax=alpha;
+0762       alpha = alphaPrev+0.25*(alpha-alphaPrev);
+0763       [data,f_alpha]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0764     <span class="keyword">end</span>
+0765     [data,f_alpha2]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+(alpha+gstep)*data.dir(:),funfcn, data, optim);
+0766     fPrime_alpha=(f_alpha2-f_alpha)/gstep;
+0767   <span class="keyword">end</span>
+0768 
+0769   <span class="comment">% Store values linesearch</span>
+0770   data.storefx=[data.storefx f_alpha]; data.storex=[data.storex alpha];
+0771 
+0772   <span class="comment">% Terminate if f &lt; fminimum</span>
+0773   <span class="keyword">if</span> (f_alpha &lt;= data.fminimum), data.bracket_exitflag = 4; <span class="keyword">return</span>; <span class="keyword">end</span>
+0774 
+0775   <span class="comment">% Bracket located - case 0 (near NaN or Inf switch to safe solution)</span>
+0776   <span class="keyword">if</span> here_be_dragons &amp;&amp; (f_alpha &gt;= fPrev)
+0777     <span class="comment">% a smaller function value was found on previous step</span>
+0778     data.a = 0; data.f_a = data.fInitial;  data.fPrime_a = data.fPrimeInitial;
+0779     data.b = alpha; data.f_b = f_alpha;  data.fPrime_b = fPrime_alpha;
+0780     data.f_alpha= f_alpha; data.grad=grad;
+0781     <span class="comment">% Finished bracketing phase</span>
+0782     data.bracket_exitflag  = 2; <span class="keyword">return</span>
+0783   <span class="keyword">end</span>
+0784 
+0785   <span class="comment">% Bracket located - case 1 (Wolfe conditions)</span>
+0786   <span class="keyword">if</span> (f_alpha &gt; (data.fInitial + alpha*optim.rho*data.fPrimeInitial)) || (f_alpha &gt;= fPrev)
+0787     <span class="comment">% Set the bracket values</span>
+0788     data.a = alphaPrev; data.f_a = fPrev;  data.fPrime_a = fPrimePrev;
+0789     data.b = alpha; data.f_b = f_alpha;  data.fPrime_b = fPrime_alpha;
+0790     <span class="comment">% Finished bracketing phase</span>
+0791     data.bracket_exitflag  = 2; <span class="keyword">return</span>
+0792   <span class="keyword">end</span>
+0793 
+0794   <span class="comment">% Acceptable step-length found</span>
+0795   <span class="keyword">if</span> (abs(fPrime_alpha) &lt;= -optim.sigma*data.fPrimeInitial),
+0796     <span class="keyword">if</span> isequal(optim.GradConstr,<span class="string">'on'</span>)
+0797       <span class="comment">% Gradient was not yet calculated because of time costs</span>
+0798       [data,f_alpha, grad]=<a href="#_sub10" class="code" title="subfunction [data,fval,grad]=gradient_function(x,funfcn, data, optim)">gradient_function</a>(data.xInitial(:)+alpha*data.dir(:),funfcn, data, optim);
+0799       fPrime_alpha = grad'*data.dir(:);
+0800     <span class="keyword">end</span>
+0801     <span class="comment">% Store the found alpha values</span>
+0802     data.alpha=alpha;
+0803     data.fPrime_alpha= fPrime_alpha; data.f_alpha= f_alpha; data.grad=grad;
+0804     <span class="comment">% Finished bracketing phase, and no need to call sectioning phase</span>
+0805     data.bracket_exitflag = [];  <span class="keyword">return</span>
+0806   <span class="keyword">end</span>
+0807 
+0808   <span class="comment">% Bracket located - case 2</span>
+0809   <span class="keyword">if</span> (fPrime_alpha &gt;= 0)
+0810     <span class="comment">% Set the bracket values</span>
+0811     data.a = alpha; data.f_a = f_alpha;  data.fPrime_a = fPrime_alpha;
+0812     data.b = alphaPrev; data.f_b = fPrev; data.fPrime_b = fPrimePrev;
+0813     <span class="comment">% Finished bracketing phase</span>
+0814     data.bracket_exitflag  = 2; <span class="keyword">return</span>
+0815   <span class="keyword">end</span>
+0816 
+0817   <span class="comment">% Update alpha</span>
+0818   <span class="keyword">if</span> (2*alpha - alphaPrev &lt; alphaMax )
+0819     brcktEndpntA = 2*alpha-alphaPrev;
+0820     brcktEndpntB = min(alphaMax,alpha+optim.tau1*(alpha-alphaPrev));
+0821     <span class="comment">% Find global minimizer in bracket [brcktEndpntA,brcktEndpntB] of 3rd-degree polynomial</span>
+0822     <span class="comment">% that interpolates f() and f'() at alphaPrev and at alpha</span>
+0823     alphaNew = <a href="#_sub9" class="code" title="subfunction [alpha,f_alpha]= pickAlphaWithinInterval(brcktEndpntA,brcktEndpntB,alpha1,alpha2,f1,fPrime1,f2,fPrime2,optim)">pickAlphaWithinInterval</a>(brcktEndpntA,brcktEndpntB,alphaPrev,alpha,fPrev, <span class="keyword">...</span>
+0824                                        fPrimePrev,f_alpha,fPrime_alpha,optim);
+0825     alphaPrev = alpha;
+0826     alpha = alphaNew;
+0827   <span class="keyword">else</span>
+0828     alpha = alphaMax;
+0829   <span class="keyword">end</span>
+0830 
+0831   <span class="comment">% maxFunEvals reached</span>
+0832   <span class="keyword">if</span>(data.funcCount &gt;optim.MaxFunEvals), data.bracket_exitflag = -1; <span class="keyword">return</span>, <span class="keyword">end</span>
+0833 <span class="keyword">end</span>
+0834 
+0835 <a name="_sub9" href="#_subfunctions" class="code">function [alpha,f_alpha]= pickAlphaWithinInterval(brcktEndpntA,brcktEndpntB,alpha1,alpha2,f1,fPrime1,f2,fPrime2,optim)</a>
+0836 <span class="comment">% finds a global minimizer alpha within the bracket [brcktEndpntA,brcktEndpntB] of the cubic polynomial</span>
+0837 <span class="comment">% that interpolates f() and f'() at alpha1 and alpha2. Here f(alpha1) = f1, f'(alpha1) = fPrime1,</span>
+0838 <span class="comment">% f(alpha2) = f2, f'(alpha2) = fPrime2.</span>
+0839 
+0840 <span class="comment">% determines the coefficients of the cubic polynomial with c(alpha1) = f1,</span>
+0841 <span class="comment">% c'(alpha1) = fPrime1, c(alpha2) = f2, c'(alpha2) = fPrime2.</span>
+0842 coeff = [(fPrime1+fPrime2)*(alpha2-alpha1)-2*(f2-f1) <span class="keyword">...</span>
+0843          3*(f2-f1)-(2*fPrime1+fPrime2)*(alpha2-alpha1) (alpha2-alpha1)*fPrime1 f1];
+0844 
+0845 <span class="comment">% Convert bounds to the z-space</span>
+0846 lowerBound = (brcktEndpntA - alpha1)/(alpha2 - alpha1);
+0847 upperBound = (brcktEndpntB - alpha1)/(alpha2 - alpha1);
+0848 
+0849 <span class="comment">% Swap if lower bound is higher than the upper bound</span>
+0850 <span class="keyword">if</span> (lowerBound  &gt; upperBound), t=upperBound; upperBound=lowerBound; lowerBound=t; <span class="keyword">end</span>
+0851 
+0852 <span class="comment">% Find minima and maxima from the roots of the derivative of the polynomial.</span>
+0853 sPoints = roots([3*coeff(1) 2*coeff(2) coeff(3)]);
+0854 
+0855 <span class="comment">% Remove imaginary and points outside range</span>
+0856 
+0857 sPoints(imag(sPoints)~=0)=[];
+0858 sPoints(sPoints&lt;lowerBound)=[]; sPoints(sPoints&gt;upperBound)=[];
+0859 
+0860 <span class="comment">% Make vector with all possible solutions</span>
+0861 sPoints=[lowerBound sPoints(:)' upperBound];
+0862 
+0863 <span class="comment">% Select the global minimum point</span>
+0864 [f_alpha,index]=min(polyval(coeff,sPoints)); z=sPoints(index);
+0865 
+0866 <span class="comment">% Add the offset and scale back from [0..1] to the alpha domain</span>
+0867 alpha = alpha1 + z*(alpha2 - alpha1);
+0868 
+0869 <span class="comment">% Show polynomial search</span>
+0870 <span class="keyword">if</span>(optim.Display(1)==<span class="string">'p'</span>);
+0871   vPoints=polyval(coeff,sPoints);
+0872   plot(sPoints*(alpha2 - alpha1)+alpha1,vPoints,<span class="string">'co'</span>);
+0873   plot([sPoints(1) sPoints(end)]*(alpha2 - alpha1)+alpha1,[vPoints(1) vPoints(end)],<span class="string">'c*'</span>);
+0874   xPoints=linspace(lowerBound/3, upperBound*1.3, 50);
+0875   vPoints=polyval(coeff,xPoints);
+0876   plot(xPoints*(alpha2 - alpha1)+alpha1,vPoints,<span class="string">'c'</span>);
+0877 <span class="keyword">end</span>
+0878 
+0879 
+0880 <a name="_sub10" href="#_subfunctions" class="code">function [data,fval,grad]=gradient_function(x,funfcn, data, optim)</a>
+0881 <span class="comment">% Call the error function for error (and gradient)</span>
+0882 <span class="keyword">if</span> ( nargout &lt;3 )
+0883   timem=tic;
+0884     fval=funfcn(reshape(x,data.xsizes));
+0885     data.timeExtern=data.timeExtern+toc(timem);
+0886     data.funcCount=data.funcCount+1;
+0887 <span class="keyword">else</span>
+0888   <span class="keyword">if</span>(strcmp(optim.GradObj,<span class="string">'on'</span>))
+0889     timem=tic;
+0890       [fval, grad]=feval(funfcn,reshape(x,data.xsizes));
+0891       data.timeExtern=data.timeExtern+toc(timem);
+0892       data.funcCount=data.funcCount+1;
+0893       data.gradCount=data.gradCount+1;
+0894   <span class="keyword">else</span>
+0895     <span class="comment">% Calculate gradient with forward difference if not provided by the function</span>
+0896     grad=zeros(length(x),1);
+0897     fval=funfcn(reshape(x,data.xsizes));
+0898     gstep=data.initialStepLength/1e6;
+0899     <span class="keyword">if</span>(gstep&gt;optim.DiffMaxChange), gstep=optim.DiffMaxChange; <span class="keyword">end</span>
+0900     <span class="keyword">if</span>(gstep&lt;optim.DiffMinChange), gstep=optim.DiffMinChange; <span class="keyword">end</span>
+0901     <span class="keyword">for</span> i=1:length(x),
+0902       x_temp=x; x_temp(i)=x_temp(i)+gstep;
+0903       timem=tic;
+0904         [fval_g]=feval(funfcn,reshape(x_temp,data.xsizes)); data.funcCount=data.funcCount+1;
+0905         data.timeExtern=data.timeExtern+toc(timem);
+0906         grad(i)=(fval_g-fval)/gstep;
+0907     <span class="keyword">end</span>
+0908   <span class="keyword">end</span>
+0909   grad=grad(:);
+0910 <span class="keyword">end</span>
+0911 
+0912 <a name="_sub11" href="#_subfunctions" class="code">function data = updateQuasiNewtonMatrix_LBFGS(data,optim)</a>
+0913 <span class="comment">% updates the quasi-Newton matrix that approximates the inverse to the Hessian.</span>
+0914 <span class="comment">% Two methods are support BFGS and L-BFGS, in L-BFGS the hessian is not</span>
+0915 <span class="comment">% constructed or stored.</span>
+0916 <span class="comment">% Calculate position, and gradient difference between the</span>
+0917 <span class="comment">% iterations</span>
+0918 deltaX=data.alpha* data.dir;
+0919 deltaG=data.gradient-data.gOld;
+0920 
+0921 <span class="keyword">if</span> ((deltaX'*deltaG) &gt;= sqrt(eps)*max( eps,norm(deltaX)*norm(deltaG) ))
+0922 
+0923   <span class="keyword">if</span>(optim.HessUpdate(1)==<span class="string">'b'</span>)
+0924     <span class="comment">% Default BFGS as described by Nocedal</span>
+0925     p_k = 1 / (deltaG'*deltaX);
+0926     Vk = eye(data.numberOfVariables) - p_k*deltaG*deltaX';
+0927     <span class="comment">% Set Hessian</span>
+0928     data.Hessian = Vk'*data.Hessian *Vk + p_k * deltaX*deltaX';
+0929     <span class="comment">% Set new Direction</span>
+0930     data.dir = -data.Hessian*data.gradient;
+0931   <span class="keyword">else</span>
+0932     <span class="comment">% L-BFGS with scaling as described by Nocedal</span>
+0933 
+0934     <span class="comment">% Update a list with the history of deltaX and deltaG</span>
+0935     data.deltaX(:,2:optim.StoreN)=data.deltaX(:,1:optim.StoreN-1); data.deltaX(:,1)=deltaX;
+0936     data.deltaG(:,2:optim.StoreN)=data.deltaG(:,1:optim.StoreN-1); data.deltaG(:,1)=deltaG;
+0937 
+0938     data.nStored=data.nStored+1; <span class="keyword">if</span>(data.nStored&gt;optim.StoreN), data.nStored=optim.StoreN; <span class="keyword">end</span>
+0939 
+0940     <span class="comment">% Initialize variables</span>
+0941     a=zeros(1,data.nStored);
+0942     p=zeros(1,data.nStored);
+0943 
+0944     q = data.gradient;
+0945     <span class="keyword">for</span> i=1:data.nStored
+0946       p(i)= 1 / (data.deltaG(:,i)'*data.deltaX(:,i));
+0947       a(i) = p(i)* data.deltaX(:,i)' * q;
+0948       q = q - a(i) * data.deltaG(:,i);
+0949     <span class="keyword">end</span>
+0950     <span class="comment">% Scaling of initial Hessian (identity matrix)</span>
+0951     p_k = data.deltaG(:,1)'*data.deltaX(:,1) / sum(data.deltaG(:,1).^2);
+0952 
+0953     <span class="comment">% Make r = - Hessian * gradient</span>
+0954     r = p_k * q;
+0955     <span class="keyword">for</span> i=data.nStored:-1:1,
+0956       b = p(i) * data.deltaG(:,i)' * r;
+0957       r = r + data.deltaX(:,i)*(a(i)-b);
+0958     <span class="keyword">end</span>
+0959 
+0960     <span class="comment">% Set new direction</span>
+0961     data.dir = -r;
+0962   <span class="keyword">end</span>
+0963 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,129 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of derivativecheck</title>
+  <meta name="keywords" content="derivativecheck">
+  <meta name="description" content="DERIVATIVECHECK Compare user-supplied derivatives to">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; derivativecheck.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>derivativecheck
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DERIVATIVECHECK Compare user-supplied derivatives to</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function delta  = derivativecheck(w, fun, epsilon) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DERIVATIVECHECK Compare user-supplied derivatives to
+                finite-differencing derivatives.
+
+  Description
+    This function is intended as a utility to check whether a
+    gradient calculation has been correctly implemented for a
+    given function. 
+
+    DERIVATIVECHECK(X, FUN) checks how accurate the user-supplied
+    derivatives of the function FUN are at X. FUN accepts input X
+    and returns a scalar function value F and its scalar or vector
+    gradient G evaluated at X A central difference formula with
+    step size 1.0e-6 is used, and the results for both gradient
+    function and finite difference approximation are printed.
+
+    DERIVATIVECHECK(X, FUN, EPSILON) computes the finite
+    difference gradients using user given step size EPSILON.
+
+    DELTA=DERIVATIVECHECK(X, FUN) returns the delta between the
+    user-supllied and finite difference derivatives.
+
+ Copyright (c) Christopher M Bishop, Ian T Nabney (1996, 1997)
+ Copyright (c) 2010-2011 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function delta  = derivativecheck(w, fun, epsilon)</a>
+0002 <span class="comment">%DERIVATIVECHECK Compare user-supplied derivatives to</span>
+0003 <span class="comment">%                finite-differencing derivatives.</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    This function is intended as a utility to check whether a</span>
+0007 <span class="comment">%    gradient calculation has been correctly implemented for a</span>
+0008 <span class="comment">%    given function.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    DERIVATIVECHECK(X, FUN) checks how accurate the user-supplied</span>
+0011 <span class="comment">%    derivatives of the function FUN are at X. FUN accepts input X</span>
+0012 <span class="comment">%    and returns a scalar function value F and its scalar or vector</span>
+0013 <span class="comment">%    gradient G evaluated at X A central difference formula with</span>
+0014 <span class="comment">%    step size 1.0e-6 is used, and the results for both gradient</span>
+0015 <span class="comment">%    function and finite difference approximation are printed.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    DERIVATIVECHECK(X, FUN, EPSILON) computes the finite</span>
+0018 <span class="comment">%    difference gradients using user given step size EPSILON.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%    DELTA=DERIVATIVECHECK(X, FUN) returns the delta between the</span>
+0021 <span class="comment">%    user-supllied and finite difference derivatives.</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">% Copyright (c) Christopher M Bishop, Ian T Nabney (1996, 1997)</span>
+0024 <span class="comment">% Copyright (c) 2010-2011 Aki Vehtari</span>
+0025 
+0026 <span class="comment">% This software is distributed under the GNU General Public</span>
+0027 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0028 <span class="comment">% License.txt, included with the software, for details.</span>
+0029 
+0030 <span class="comment">% Reasonable value for step size</span>
+0031 <span class="keyword">if</span> nargin&lt;3
+0032   epsilon = 1.0e-5;
+0033 <span class="keyword">end</span>
+0034 
+0035 <span class="comment">% Treat</span>
+0036 nparams = length(w);
+0037 <span class="comment">%deltaf = zeros(1, nparams);</span>
+0038 step0 = zeros(1, nparams);
+0039 
+0040 <span class="keyword">for</span> i = 1:nparams
+0041   <span class="comment">% Move a small way in the ith coordinate of w</span>
+0042   step = step0;
+0043   step(i) = 1;
+0044   fplus  = fun(w+epsilon.*step);
+0045   fminus = fun(w-epsilon.*step);
+0046   <span class="comment">% Use central difference formula for approximation</span>
+0047   <span class="keyword">if</span> nparams&gt;1 &amp;&amp; numel(fplus)==1
+0048     deltaf(1,i) = 0.5*(fplus - fminus)/epsilon;
+0049   <span class="keyword">elseif</span> nparams&gt;1 &amp;&amp; numel(fplus)&gt;1
+0050     deltaf(:,i) = 0.5*(fplus(i)' - fminus(i)')/epsilon;
+0051   <span class="keyword">else</span>
+0052     deltaf(i,:) = 0.5*(fplus(:)' - fminus(:)')/epsilon;
+0053   <span class="keyword">end</span>
+0054 <span class="keyword">end</span>
+0055 [tmp,gradient] = fun(w);
+0056 gradient=gradient(:)';
+0057 fprintf(1, <span class="string">'Checking gradient ...\n\n'</span>);
+0058 fprintf(1, <span class="string">'   analytic   diffs     delta\n\n'</span>);
+0059 disp([gradient', deltaf', gradient' - deltaf'])
+0060 delta = gradient' - deltaf';</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

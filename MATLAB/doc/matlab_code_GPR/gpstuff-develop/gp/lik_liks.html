@@ -1,0 +1,873 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_liks</title>
+  <meta name="keywords" content="lik_liks">
+  <meta name="description" content="LIKS creates a likelihood structure which is composed by many">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_liks.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_liks
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIKS creates a likelihood structure which is composed by many</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_liks(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">  LIKS creates a likelihood structure which is composed by many
+       different likelihoods.
+
+  Description:
+    LIK_LIK = LIK_LIKS(LIKELIHOODS, VALUE1, ...) creates a likelihood
+    structure that allows alternative likelihoods for latent variables.
+    The full likelihood is the product of independent likelihoods
+    (independent observations given the latent process), 
+
+               __k     __ 
+      p(y|f) = ||      ||   L_j(y_i|f_i, th_j)
+                 j=1   i \in I_j
+
+      f = (f1' f2' ... fk')'
+      y = (y1' y2' ... yk')'
+
+    Here j is the index for different likelihoods and I_j is the index
+    vector telling for which observations likelihood j is used.
+
+    When using the Liks likelihood you must give the vector/matrix z as 
+    an extra parameter to each function that requires also y. The matrix z
+    must include the covariates for independent likelihoods (see e.g.
+    LIK_POISSON) and a column telling the index of likelihood attached to
+    respective observation. For example: 
+      lik = lik_liks('likelihoods', {lik1 lik2}, 'classVariables', 2);
+      gp = gp_set('lik', lik, 'cf', k, 'latent_method', 'EP');
+      z = [1 1 1 2 2 2]'; 
+      gp_optim(gp, x, y, 'z', z)
+    Here z is a vector telling that the first 3 observations are related
+    to likelihood 1 and the last 3 to likelihood 2.
+
+    Parameters for Liks likelihood are [default]
+      likelihoods      - array of likelyhood structures [ {} ]
+      classVariables   - a scalar telling which column of matrix z defines 
+                         the likelihood indices
+
+    For the demonstration of the use of lik_liks see DEMO_MULTIVARIATEGP.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*, PRIOR_*
+
+ Copyright (c) 2011 Jaakko Riihimäki
+ Copyright (c) 2011 Aki Vehtari
+ Copyright (c) 2012 Ville Tolvanen
+ Copyright (c) 2015-2017 Jarno Vanhatalo
+ ------------- 2015-2017 Marcelo Hartmann
+ Copyright (c) 2017 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_derivatives.html" class="code" title="">demo_derivatives</a>	DEMO_DERIVATIVES   Demonstration on use of observations on derivatives,</li><li><a href="demo_multivariategp.html" class="code" title="">demo_multivariategp</a>	DEMO_MGP ─ A practical example of the multivariate Gaussian process model</li><li><a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>	GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = lik_liks_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_liks_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp = lik_liks_lp(lik, varargin)</a></li><li><a href="#_sub4" class="code">function lpg = lik_liks_lpg(lik)</a></li><li><a href="#_sub5" class="code">function ll = lik_liks_ll(lik, y, ff, z)</a></li><li><a href="#_sub6" class="code">function llg = lik_liks_llg(lik, y, ff, param, z)</a></li><li><a href="#_sub7" class="code">function llg2 = lik_liks_llg2(lik, y, ff, param, z)</a></li><li><a href="#_sub8" class="code">function llg3 = lik_liks_llg3(lik, y, ff, param, z)</a></li><li><a href="#_sub9" class="code">function [logM_0, m_1, sigm2hati1] = lik_liks_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub10" class="code">function [g_i] = lik_liks_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub11" class="code">function [lpy, Ey, Vary] = lik_liks_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub12" class="code">function mu = lik_liks_invlink(lik, f, z)</a></li><li><a href="#_sub13" class="code">function reclik = lik_liks_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_liks(varargin)</a>
+0002 <span class="comment">%  LIKS creates a likelihood structure which is composed by many</span>
+0003 <span class="comment">%       different likelihoods.</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description:</span>
+0006 <span class="comment">%    LIK_LIK = LIK_LIKS(LIKELIHOODS, VALUE1, ...) creates a likelihood</span>
+0007 <span class="comment">%    structure that allows alternative likelihoods for latent variables.</span>
+0008 <span class="comment">%    The full likelihood is the product of independent likelihoods</span>
+0009 <span class="comment">%    (independent observations given the latent process),</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%               __k     __</span>
+0012 <span class="comment">%      p(y|f) = ||      ||   L_j(y_i|f_i, th_j)</span>
+0013 <span class="comment">%                 j=1   i \in I_j</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%      f = (f1' f2' ... fk')'</span>
+0016 <span class="comment">%      y = (y1' y2' ... yk')'</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Here j is the index for different likelihoods and I_j is the index</span>
+0019 <span class="comment">%    vector telling for which observations likelihood j is used.</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    When using the Liks likelihood you must give the vector/matrix z as</span>
+0022 <span class="comment">%    an extra parameter to each function that requires also y. The matrix z</span>
+0023 <span class="comment">%    must include the covariates for independent likelihoods (see e.g.</span>
+0024 <span class="comment">%    LIK_POISSON) and a column telling the index of likelihood attached to</span>
+0025 <span class="comment">%    respective observation. For example:</span>
+0026 <span class="comment">%      lik = lik_liks('likelihoods', {lik1 lik2}, 'classVariables', 2);</span>
+0027 <span class="comment">%      gp = gp_set('lik', lik, 'cf', k, 'latent_method', 'EP');</span>
+0028 <span class="comment">%      z = [1 1 1 2 2 2]';</span>
+0029 <span class="comment">%      gp_optim(gp, x, y, 'z', z)</span>
+0030 <span class="comment">%    Here z is a vector telling that the first 3 observations are related</span>
+0031 <span class="comment">%    to likelihood 1 and the last 3 to likelihood 2.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%    Parameters for Liks likelihood are [default]</span>
+0034 <span class="comment">%      likelihoods      - array of likelyhood structures [ {} ]</span>
+0035 <span class="comment">%      classVariables   - a scalar telling which column of matrix z defines</span>
+0036 <span class="comment">%                         the likelihood indices</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%    For the demonstration of the use of lik_liks see DEMO_MULTIVARIATEGP.</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">%  See also</span>
+0041 <span class="comment">%    GP_SET, LIK_*, PRIOR_*</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">% Copyright (c) 2011 Jaakko Riihimäki</span>
+0044 <span class="comment">% Copyright (c) 2011 Aki Vehtari</span>
+0045 <span class="comment">% Copyright (c) 2012 Ville Tolvanen</span>
+0046 <span class="comment">% Copyright (c) 2015-2017 Jarno Vanhatalo</span>
+0047 <span class="comment">% ------------- 2015-2017 Marcelo Hartmann</span>
+0048 <span class="comment">% Copyright (c) 2017 Ville Tolvanen</span>
+0049 
+0050 <span class="comment">% This software is distributed under the GNU General Public</span>
+0051 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0052 <span class="comment">% License.txt, included with the software, for details.</span>
+0053 
+0054   ip = inputParser;
+0055   ip.FunctionName = <span class="string">'LIK_LIKS'</span>;
+0056   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0057   ip.addParamValue(<span class="string">'likelihoods'</span>, {}, @(x) ~isempty(x) &amp;&amp; iscell(x));
+0058   ip.addParamValue(<span class="string">'classVariables'</span>, [], @(x) ~isempty(x) &amp;&amp; isscalar(x));
+0059   ip.parse(varargin{:});
+0060   lik = ip.Results.lik;
+0061   
+0062   <span class="keyword">if</span> isempty(lik)
+0063       init = true;
+0064       lik.type = <span class="string">'Liks'</span>;
+0065   <span class="keyword">else</span>
+0066       <span class="keyword">if</span> ~isfield(lik, <span class="string">'type'</span>) || ~isequal(lik.type, <span class="string">'Liks'</span>)
+0067           error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0068       <span class="keyword">end</span>
+0069       init = false;
+0070   <span class="keyword">end</span>
+0071   
+0072   <span class="comment">% Initialize likelihoods</span>
+0073   <span class="keyword">if</span> init || ~ismember(<span class="string">'likelihoods'</span>, ip.UsingDefaults)
+0074       lik.liks = ip.Results.likelihoods;
+0075   <span class="keyword">end</span>
+0076   
+0077   <span class="comment">% number of likelihood functions</span>
+0078   lik.nliks = length(lik.liks);
+0079   <span class="keyword">if</span> lik.nliks &lt; 2
+0080       error(<span class="string">'use one likelihood structure'</span>)
+0081       
+0082   <span class="keyword">else</span> 
+0083       <span class="comment">% column of z where the classVariables can be found</span>
+0084       lik.classVariables = ip.Results.classVariables;
+0085   <span class="keyword">end</span>
+0086   
+0087   <span class="comment">% Initialize prior structure</span>
+0088   <span class="comment">% Even if there is no prior at all</span>
+0089   <span class="comment">% see line 2065 in the file gpla_e.m, and you may see the light !!!</span>
+0090   <span class="keyword">if</span> init
+0091       lik.p = [];
+0092   <span class="keyword">end</span>
+0093   
+0094   <span class="keyword">if</span> init
+0095       <span class="comment">% Set the function handles to the subfunctions</span>
+0096       lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = lik_liks_pak(lik)">lik_liks_pak</a>;
+0097       lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_liks_unpak(lik, w)">lik_liks_unpak</a>;
+0098       lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_liks_lp(lik, varargin)">lik_liks_lp</a>;
+0099       lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_liks_lpg(lik)">lik_liks_lpg</a>;
+0100       lik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_liks_ll(lik, y, ff, z)">lik_liks_ll</a>;
+0101       lik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_liks_llg(lik, y, ff, param, z)">lik_liks_llg</a>;    
+0102       lik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_liks_llg2(lik, y, ff, param, z)">lik_liks_llg2</a>;
+0103       lik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_liks_llg3(lik, y, ff, param, z)">lik_liks_llg3</a>;
+0104       lik.fh.tiltedMoments = @<a href="#_sub9" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_liks_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)">lik_liks_tiltedMoments</a>;
+0105       lik.fh.siteDeriv = @<a href="#_sub10" class="code" title="subfunction [g_i] = lik_liks_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_liks_siteDeriv</a>;
+0106       lik.fh.predy = @<a href="#_sub11" class="code" title="subfunction [lpy, Ey, Vary] = lik_liks_predy(lik, Ef, Varf, yt, zt)">lik_liks_predy</a>;
+0107       lik.fh.invlink = @<a href="#_sub12" class="code" title="subfunction mu = lik_liks_invlink(lik, f, z)">lik_liks_invlink</a>;
+0108       lik.fh.recappend = @<a href="#_sub13" class="code" title="subfunction reclik = lik_liks_recappend(reclik, ri, lik)">lik_liks_recappend</a>;
+0109   <span class="keyword">end</span>
+0110     
+0111 
+0112 <span class="keyword">end</span>
+0113 
+0114 
+0115 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = lik_liks_pak(lik)</a>
+0116 <span class="comment">% LIK_LIKS_PAK  Combines each likelihood parameters into one vector.</span>
+0117 <span class="comment">%</span>
+0118 <span class="comment">%  Description:</span>
+0119 <span class="comment">%    W = LIK_LIKS_PAK(LIK) takes a likelihood structure LIK and</span>
+0120 <span class="comment">%    combines the parameters into a single row vector W. This is a</span>
+0121 <span class="comment">%    mandatory subfunction used for example in energy and gradient</span>
+0122 <span class="comment">%    computations.</span>
+0123 <span class="comment">%</span>
+0124 <span class="comment">%   See also</span>
+0125 <span class="comment">%   LIK_LIKS_UNPAK, GP_PAK</span>
+0126 
+0127  w = []; s = {}; h = [];
+0128 
+0129  <span class="keyword">for</span> j = 1:lik.nliks
+0130      lik_j = lik.liks{j};
+0131      [wj, sj, hj] = lik_j.fh.pak(lik_j);
+0132      w = [w wj];
+0133      s = [s; sj];
+0134      h = [h hj];  
+0135      
+0136  <span class="keyword">end</span>
+0137  
+0138 <span class="keyword">end</span>
+0139 
+0140 
+0141 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_liks_unpak(lik, w)</a>
+0142 <span class="comment">% LIK_LIKS_UNPAK  Extracts each likelihood parameters from the vector.</span>
+0143 <span class="comment">%</span>
+0144 <span class="comment">%  Description:</span>
+0145 <span class="comment">%    [LIK, W] = LIK_LIKS_UNPAK(W, LIK) takes each likelihood</span>
+0146 <span class="comment">%    structure inside LIK and extracts the parameters from the vector W</span>
+0147 <span class="comment">%    to the whole LIK structure. This is a mandatory subfunction used</span>
+0148 <span class="comment">%    for example in energy and gradient computations.</span>
+0149 <span class="comment">%</span>
+0150 <span class="comment">%   See also:</span>
+0151 <span class="comment">%   LIK_LIKS_PAK, GP_UNPAK</span>
+0152 
+0153 <span class="comment">% Assignment is inverse parameter transformation</span>
+0154 
+0155  <span class="keyword">for</span> j = 1:lik.nliks
+0156      lik_j = lik.liks{j};
+0157      [lik_j, w] = lik_j.fh.unpak(lik_j, w);    
+0158      lik.liks{j} = lik_j;
+0159      
+0160  <span class="keyword">end</span>
+0161  
+0162 <span class="keyword">end</span>
+0163 
+0164 
+0165 <a name="_sub3" href="#_subfunctions" class="code">function lp = lik_liks_lp(lik, varargin)</a>
+0166 <span class="comment">% LIK_LIKS_LP  log(prior) of each the likelihood parameters</span>
+0167 <span class="comment">%</span>
+0168 <span class="comment">%  Description:</span>
+0169 <span class="comment">%    LP = LIK_LIKS_LP(LIK) takes the a likelihood structure LIK and</span>
+0170 <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0171 <span class="comment">%    subfunction is needed when there are likelihood parameters.</span>
+0172 <span class="comment">%</span>
+0173 <span class="comment">%  See also:</span>
+0174 <span class="comment">%    LIK_LIKS_LLG, LIK_LIKS_LLG2, LIK_LIKS_LLG3, GPLA_E</span>
+0175   
+0176  <span class="comment">% If there is prior for the likelihood parameters</span>
+0177  lp = 0;
+0178 
+0179  <span class="keyword">for</span> j = 1:lik.nliks
+0180      <span class="keyword">if</span> ~isempty(lik.liks{j}.fh.pak(lik.liks{j}))
+0181          lp = lp + lik.liks{j}.fh.lp(lik.liks{j});
+0182      <span class="keyword">end</span>
+0183  <span class="keyword">end</span>
+0184  
+0185 <span class="keyword">end</span>
+0186 
+0187 
+0188 <a name="_sub4" href="#_subfunctions" class="code">function lpg = lik_liks_lpg(lik)</a>
+0189 <span class="comment">% LIK_LIKS_LPG  dlog(prior)/dth of each the likelihood parameters th</span>
+0190 <span class="comment">%</span>
+0191 <span class="comment">%  Description:</span>
+0192 <span class="comment">%    E = LIK_LIKS_LPG(LIK) takes a likelihood structure LIK and</span>
+0193 <span class="comment">%    returns d log(p(th))/dth for each likelihood function,</span>
+0194 <span class="comment">%    where th collects the parameters.</span>
+0195 <span class="comment">%    This subfunction is needed when there are likelihood parameters.</span>
+0196 <span class="comment">%</span>
+0197 <span class="comment">%  See also:</span>
+0198 <span class="comment">%    LIK_LIKS_LLG, LIK_LIKS_LG3, LIK_LIKS_LLG2, GPLA_G</span>
+0199 
+0200  lpg = [];
+0201  
+0202  <span class="keyword">for</span> j = 1:lik.nliks 
+0203      <span class="keyword">if</span> ~isempty(lik.liks{j}.fh.pak(lik.liks{j}))
+0204          lpg = [lpg lik.liks{j}.fh.lpg(lik.liks{j})];
+0205      <span class="keyword">end</span>
+0206  <span class="keyword">end</span>
+0207  
+0208 <span class="keyword">end</span>
+0209 
+0210 
+0211 <a name="_sub5" href="#_subfunctions" class="code">function ll = lik_liks_ll(lik, y, ff, z)</a>
+0212 <span class="comment">% LIK_LIKS_LL log-likelihood</span>
+0213 <span class="comment">%</span>
+0214 <span class="comment">%  Description:</span>
+0215 <span class="comment">%    LL = LIK_LIKS_LL(LIK, Y, F) takes a likelihood structure LIK.</span>
+0216 <span class="comment">%    Returns the log-likelihood, sum_{i=1}^{k} (log p_i(y|f)).</span>
+0217 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0218 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0219 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0220 <span class="comment">%    computations.</span>
+0221 <span class="comment">%</span>
+0222 <span class="comment">%  See also:</span>
+0223 <span class="comment">%    LIK_LLG, LIK_LLG3, LIK_LLG2, GPLA_E</span>
+0224  
+0225  n  = size(y, 1);
+0226  indClass = 1:size(z,2)==lik.classVariables; 
+0227  zi = z(:, indClass);
+0228  z  = z(:, ~indClass);
+0229  
+0230  indj  = unique(zi); 
+0231  nind = numel(indj);
+0232  
+0233  <span class="keyword">if</span> n ~= numel(zi)
+0234      error(<span class="string">'row-length of y and z are different'</span>)
+0235  <span class="keyword">end</span>
+0236  
+0237  f = ff(:);
+0238  ll = 0; 
+0239  <span class="keyword">for</span> j = 1:nind
+0240      ind = zi==indj(j);
+0241      likj = lik.liks{indj(j)};
+0242      
+0243      yj = y(ind);
+0244      fj = f(ind);
+0245      <span class="keyword">if</span> isempty(z)
+0246          zj = z;
+0247      <span class="keyword">else</span>
+0248          zj = z(ind);
+0249      <span class="keyword">end</span>
+0250      ll = ll + likj.fh.ll(likj, yj, fj, zj);
+0251      
+0252  <span class="keyword">end</span>
+0253  
+0254 <span class="keyword">end</span>
+0255 
+0256 
+0257 <a name="_sub6" href="#_subfunctions" class="code">function llg = lik_liks_llg(lik, y, ff, param, z)</a>
+0258 <span class="comment">% LIK_LIKS_LLG  Gradient of the log-likelihood</span>
+0259 <span class="comment">%</span>
+0260 <span class="comment">%  Description:</span>
+0261 <span class="comment">%    LLG = LIK_LIKS_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0262 <span class="comment">%    structure LIK, Returns the gradient of the log likelihood</span>
+0263 <span class="comment">%    with respect to PARAM for each likelihood function. At the moment PARAM</span>
+0264 <span class="comment">%    can be 'param' or 'latent'. This subfunction is needed when using</span>
+0265 <span class="comment">%    Laplace approximation or MCMC for inference with non-Gaussian</span>
+0266 <span class="comment">%    likelihoods.</span>
+0267 <span class="comment">%</span>
+0268 <span class="comment">%  See also:</span>
+0269 <span class="comment">%    LIK_LIKS_LL, LIK_LIKS_LLG2, LIK_LIKS_LLG3, GPLA_E</span>
+0270   
+0271  n  = size(y, 1); 
+0272  indClass = 1:size(z,2)==lik.classVariables; 
+0273  zi = z(:, indClass);
+0274  z  = z(:, ~indClass);
+0275  
+0276  
+0277  indj  = unique(zi); 
+0278  nind = numel(indj);
+0279  
+0280  <span class="keyword">if</span> n ~= numel(zi)
+0281      error(<span class="string">'row-length of y and z are different'</span>)
+0282  <span class="keyword">end</span>
+0283  
+0284  f = ff(:);
+0285  
+0286  <span class="keyword">switch</span> param
+0287      <span class="keyword">case</span> <span class="string">'param'</span>
+0288          llg = [];
+0289      <span class="keyword">case</span> <span class="string">'latent'</span>
+0290          llg=zeros(size(f));
+0291  <span class="keyword">end</span>
+0292  <span class="keyword">for</span> j = 1:nind
+0293      ind = zi==indj(j);
+0294      likj = lik.liks{indj(j)};
+0295      
+0296      yj = y(ind); 
+0297      fj = f(ind); 
+0298      <span class="keyword">if</span> isempty(z)
+0299          zj = z;
+0300      <span class="keyword">else</span>
+0301          zj = z(ind);
+0302      <span class="keyword">end</span>
+0303      
+0304      <span class="keyword">switch</span> param
+0305          <span class="keyword">case</span> <span class="string">'param'</span>
+0306              <span class="keyword">if</span> ~isempty(lik.liks{j}.fh.pak(likj))
+0307                  llg = [llg likj.fh.llg(likj, yj, fj, param, zj)];
+0308              <span class="keyword">end</span>
+0309          <span class="keyword">case</span> <span class="string">'latent'</span>
+0310              llg(ind) = likj.fh.llg(likj, yj, fj, param, zj);
+0311      <span class="keyword">end</span>
+0312  <span class="keyword">end</span>
+0313 
+0314 <span class="keyword">end</span>
+0315 
+0316 
+0317 <a name="_sub7" href="#_subfunctions" class="code">function llg2 = lik_liks_llg2(lik, y, ff, param, z)</a>
+0318 <span class="comment">% LIK_LIKS_LLG2  Second gradients of the log-likelihood</span>
+0319 <span class="comment">%</span>
+0320 <span class="comment">%  Description</span>
+0321 <span class="comment">%    LLG2 = LIK_LIKS_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0322 <span class="comment">%    structure LIK, Returns the hessian of the log likelihood</span>
+0323 <span class="comment">%    with respect to PARAM. At the moment PARAM can be only</span>
+0324 <span class="comment">%    'latent'. LLG2 is a vector with diagonal elements of the</span>
+0325 <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0326 <span class="comment">%    is needed when using Laplace approximation or EP for</span>
+0327 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0328 <span class="comment">%</span>
+0329 <span class="comment">%  See also</span>
+0330 <span class="comment">%    LIK_LIKS_LL, LIK_LIKS_LLG, LIK_LIKS_LLG3, GPLA_E</span>
+0331 
+0332  n  = size(y, 1); 
+0333  indClass = 1:size(z,2)==lik.classVariables; 
+0334  zi = z(:, indClass);
+0335  z  = z(:, ~indClass);
+0336  
+0337  
+0338  indj = unique(zi); 
+0339  nind = numel(indj);
+0340  
+0341  <span class="keyword">if</span> n ~= numel(zi)
+0342      error(<span class="string">'row-length of y and z are different'</span>)
+0343  <span class="keyword">end</span>
+0344  
+0345  f = ff(:);
+0346 
+0347  nlikpar = length(lik.fh.pak(lik));
+0348  z0 = zeros(n, nlikpar);
+0349  aux(1) = 0;
+0350 
+0351  <span class="keyword">switch</span> param
+0352      <span class="keyword">case</span> <span class="string">'latent'</span>
+0353          llg2=zeros(size(f));
+0354      <span class="keyword">case</span> <span class="string">'latent+param'</span>
+0355          llg2 = [];
+0356  <span class="keyword">end</span>
+0357  <span class="keyword">for</span> j = 1:nind
+0358      ind = zi==indj(j);
+0359      likj = lik.liks{indj(j)};
+0360      
+0361      yj = y(ind);
+0362      fj = f(ind);
+0363      <span class="keyword">if</span> isempty(z)
+0364          zj = z;
+0365      <span class="keyword">else</span>
+0366          zj = z(ind);
+0367      <span class="keyword">end</span>
+0368      
+0369      <span class="keyword">switch</span> param
+0370          <span class="keyword">case</span> <span class="string">'param'</span>
+0371              
+0372          <span class="keyword">case</span> <span class="string">'latent'</span>
+0373              llg2(ind) = likj.fh.llg2(likj, yj, fj, param, zj);
+0374              
+0375          <span class="keyword">case</span> <span class="string">'latent+param'</span>
+0376              <span class="keyword">if</span> ~isempty(likj.fh.pak(likj))
+0377                  <span class="comment">% take the column vectors</span>
+0378                  llg2_tmp = likj.fh.llg2(likj, yj, fj, param, zj);
+0379                  
+0380                  <span class="comment">% auxiliar indexes</span>
+0381                  aux(end + 1) = aux(end) + size(likj.fh.pak(likj), 2);
+0382                  
+0383                  <span class="comment">% auxiliar matrices for derivatives w.r.t. parameters in</span>
+0384                  <span class="comment">% the specific likelihood j</span>
+0385                  z0(ind, (aux(end - 1) + 1) : aux(end)) = llg2_tmp;
+0386                  llg2 = [llg2 z0(:, aux(end - 1) + 1 : aux(end))];
+0387                  z0(ind, (aux(end - 1) + 1) : aux(end)) = 0;
+0388                  
+0389              <span class="keyword">end</span> 
+0390      <span class="keyword">end</span>
+0391      
+0392  <span class="keyword">end</span>
+0393  
+0394 <span class="keyword">end</span>    
+0395 
+0396 
+0397 <a name="_sub8" href="#_subfunctions" class="code">function llg3 = lik_liks_llg3(lik, y, ff, param, z)</a>
+0398 <span class="comment">% LIK_LIKS_LLG3  Third gradients of the log likelihood</span>
+0399 <span class="comment">%</span>
+0400 <span class="comment">%  Description:</span>
+0401 <span class="comment">%    LLG3 = LIK_LIKS_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0402 <span class="comment">%    structure LIK, returns the third gradients of the log</span>
+0403 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0404 <span class="comment">%    only 'latent'. LLG3 is a vector with third gradients. This</span>
+0405 <span class="comment">%    subfunction is needed when using Laplace approximation for</span>
+0406 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0407 <span class="comment">%</span>
+0408 <span class="comment">%  See also:</span>
+0409 <span class="comment">%    LIK_LIKS_LL, LIK_LIKS_LLG, LIK_LIKS_LLG2, GPLA_E, GPLA_G</span>
+0410 
+0411  n  = size(y, 1); 
+0412  indClass = 1:size(z,2)==lik.classVariables; 
+0413  zi = z(:, indClass);
+0414  z  = z(:, ~indClass);
+0415  
+0416  
+0417  indj  = unique(zi); 
+0418  nind = numel(indj);
+0419  
+0420  <span class="keyword">if</span> n ~= numel(zi)
+0421      error(<span class="string">'row-length of y and z are different'</span>)
+0422  <span class="keyword">end</span>
+0423  
+0424  f = ff(:);
+0425   
+0426  
+0427  <span class="keyword">switch</span> param
+0428      <span class="keyword">case</span> <span class="string">'latent'</span>
+0429          llg3=zeros(size(f));
+0430      <span class="keyword">case</span> <span class="string">'latent2+param'</span>
+0431          llg3 = [];
+0432  <span class="keyword">end</span>
+0433  <span class="comment">% auxiliar matrix for derivatives of parameters w.r.t. many likelihoods</span>
+0434  nlikpar = length(lik.fh.pak(lik));
+0435  z0 = zeros(n, nlikpar);
+0436  aux(1) = 0;
+0437       
+0438  <span class="keyword">for</span> j = 1:nind
+0439      <span class="keyword">switch</span> param
+0440          <span class="keyword">case</span> <span class="string">'param'</span>
+0441              
+0442          <span class="keyword">case</span> <span class="string">'latent'</span>
+0443              ind = zi==indj(j);
+0444              likj = lik.liks{indj(j)};
+0445              
+0446              yj = y(ind); 
+0447              fj = f(ind);
+0448              <span class="keyword">if</span> isempty(z)
+0449                  zj = z;
+0450              <span class="keyword">else</span>
+0451                  zj = z(ind);
+0452              <span class="keyword">end</span>
+0453              
+0454              llg3(ind) = likj.fh.llg3(likj, yj, fj, param, zj);
+0455              
+0456          <span class="keyword">case</span> <span class="string">'latent2+param'</span>
+0457              <span class="keyword">if</span> ~isempty(lik.liks{indj(j)}.fh.pak(lik.liks{indj(j)}))
+0458                  <span class="comment">% take indexes and respective observations for specific likelihood</span>
+0459                  ind = zi==indj(j);
+0460                  likj = lik.liks{indj(j)};
+0461                  
+0462                  yj = y(ind); 
+0463                  fj = f(ind);
+0464                  <span class="keyword">if</span> isempty(z)
+0465                      zj = z;
+0466                  <span class="keyword">else</span>
+0467                      zj = z(ind);
+0468                  <span class="keyword">end</span>
+0469                  
+0470                  <span class="comment">% take the column vectors</span>
+0471                  llg3_tmp = likj.fh.llg3(likj, yj, fj, param, zj);
+0472                  
+0473                  <span class="comment">% auxiliar indexes</span>
+0474                  aux(end + 1) = aux(end) + size(likj.fh.pak(likj), 2);
+0475                  
+0476                  <span class="comment">% auxiliar matrices for derivatives w.r.t parameters in</span>
+0477                  <span class="comment">% the specific likelihood j</span>
+0478                  z0(ind, (aux(end - 1) + 1) : aux(end)) = llg3_tmp;
+0479                  llg3 = [llg3 z0(:, aux(end - 1) + 1 : aux(end))];
+0480                  z0(ind, (aux(end - 1) + 1) : aux(end)) = 0;
+0481 
+0482              <span class="keyword">end</span>
+0483              
+0484      <span class="keyword">end</span>
+0485      
+0486  <span class="keyword">end</span>
+0487  
+0488 <span class="keyword">end</span>
+0489 
+0490 
+0491 <a name="_sub9" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_liks_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)</a>
+0492 <span class="comment">% LIK_LIKS_TILTEDMOMENTS  Returns the marginal moments for EP algorithm</span>
+0493 <span class="comment">%</span>
+0494 <span class="comment">%  Description</span>
+0495 <span class="comment">%    [M_0, M_1, M2] = LIK_LIKS_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0496 <span class="comment">%    MYY) takes a likelihood structure LIKS, the observation Y, index</span>
+0497 <span class="comment">%    I, cavity variance S2 and mean MYY. Returns the zeroth</span>
+0498 <span class="comment">%    moment M_0, mean M_1 and variance M_2 of the posterior</span>
+0499 <span class="comment">%    marginal (see Rasmussen and Williams (2006): Gaussian</span>
+0500 <span class="comment">%    processes for Machine Learning, page 55). This subfunction</span>
+0501 <span class="comment">%    is needed when using EP for inference with non-Gaussian</span>
+0502 <span class="comment">%    likelihoods.</span>
+0503 <span class="comment">%</span>
+0504 <span class="comment">%  See also</span>
+0505 <span class="comment">%    GPEP_E</span>
+0506 
+0507  n  = size(y, 1); 
+0508  indClass = 1:size(z,2)==lik.classVariables; 
+0509  zi = z(:, indClass);
+0510  z  = z(:, ~indClass);
+0511  
+0512  
+0513  indj = unique(zi); 
+0514  nind = numel(indj);
+0515  
+0516  <span class="keyword">if</span> n ~= numel(zi)
+0517      error(<span class="string">'row-length of y and z are different'</span>)
+0518  <span class="keyword">end</span>
+0519   
+0520  logM_0 = zeros(n, 1);
+0521  m_1 = zeros(n, 1);
+0522  sigm2hati1 = zeros(n, 1);
+0523  
+0524  <span class="keyword">for</span> j = 1:nind
+0525      likj = lik.liks{indj(j)};
+0526      ind = zi==indj(j);
+0527      <span class="keyword">if</span> numel(sigm2_i)&gt;1
+0528          yj = y(ind);
+0529          <span class="keyword">if</span> isempty(z)
+0530              zj = z;
+0531          <span class="keyword">else</span>
+0532              zj = z(ind);
+0533          <span class="keyword">end</span>
+0534          sigm2_ij = sigm2_i(ind);
+0535          myy_ij = myy_i(ind);
+0536          [logM_0(ind), m_1(ind), sigm2hati1(ind)] = <span class="keyword">...</span>
+0537              likj.fh.tiltedMoments(likj, yj, 1:length(yj), sigm2_ij, myy_ij, zj);
+0538      <span class="keyword">else</span>
+0539          <span class="keyword">if</span> any(find(ind)==i1)
+0540              [logM_0, m_1, sigm2hati1] = <span class="keyword">...</span>
+0541                  likj.fh.tiltedMoments(likj, y, i1, sigm2_i, myy_i, z);
+0542          <span class="keyword">end</span>
+0543      <span class="keyword">end</span>
+0544 
+0545  <span class="keyword">end</span>
+0546  
+0547 <span class="keyword">end</span>
+0548 
+0549 
+0550 <a name="_sub10" href="#_subfunctions" class="code">function [g_i] = lik_liks_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a>
+0551 <span class="comment">% LIK_LIKS_SITEDERIV  Evaluate the expectation of the gradient</span>
+0552 <span class="comment">%                 of the log likelihood term with respect</span>
+0553 <span class="comment">%                 to the multiple-likelihood parameters for EP</span>
+0554 <span class="comment">%</span>
+0555 <span class="comment">%  Description [M_0, M_1, M2] =</span>
+0556 <span class="comment">%    LIK_LIKS_SITEDERIV(LIK, Y, I, S2, MYY, Z) takes a</span>
+0557 <span class="comment">%    likelihood structure LIKS, incedence counts Y, expected</span>
+0558 <span class="comment">%    counts Z, index I and cavity variance S2 and mean MYY.</span>
+0559 <span class="comment">%    Returns E_f [d log p(y_i|f_i) /d a], where a is the</span>
+0560 <span class="comment">%    likelihood parameter and the expectation is over the</span>
+0561 <span class="comment">%    marginal posterior. This is done for all likelihoods.</span>
+0562 <span class="comment">%    This term is needed when evaluating the</span>
+0563 <span class="comment">%    gradients of the marginal likelihood estimate Z_EP with</span>
+0564 <span class="comment">%    respect to the likelihood parameters (see Seeger (2008):</span>
+0565 <span class="comment">%    Expectation propagation for exponential families). This</span>
+0566 <span class="comment">%    subfunction is needed when using EP for inference with</span>
+0567 <span class="comment">%    non-Gaussian likelihoods and there are likelihood parameters.</span>
+0568 <span class="comment">%</span>
+0569 <span class="comment">%  See also</span>
+0570 <span class="comment">%    GPEP_G</span>
+0571 
+0572  n  = size(y, 1); 
+0573  indClass = 1:size(z,2)==lik.classVariables; 
+0574  zi = z(:, indClass);
+0575  z  = z(:, ~indClass);
+0576   
+0577  indj = unique(zi); 
+0578  nind = numel(indj);
+0579  
+0580  <span class="keyword">if</span> n ~= numel(zi)
+0581      error(<span class="string">'row-length of y and z are different'</span>)
+0582  <span class="keyword">end</span>
+0583  
+0584  nlikpar = length(lik.fh.pak(lik));
+0585  g_i = zeros(1, nlikpar);
+0586  aux = 0;
+0587  
+0588  <span class="keyword">for</span> j = 1:nind
+0589      <span class="keyword">if</span> ~isempty(lik.liks{indj(j)}.fh.pak(lik.liks{indj(j)}))
+0590          <span class="comment">% auxiliar indexes for paramters</span>
+0591          aux = aux + 1;
+0592          
+0593          <span class="comment">% indexes for that specific likelihood</span>
+0594          ind = find(zi==indj(j));
+0595          likj = lik.liks{indj(j)};
+0596 
+0597          <span class="keyword">if</span> any(ind == i1)
+0598              <span class="comment">% !!!! if some specific likelihood has more than one parameter this will not work</span>
+0599              g_i(1, aux) = likj.fh.siteDeriv(likj, y, i1, sigm2_i, myy_i, z);
+0600          <span class="keyword">end</span>
+0601      <span class="keyword">end</span>
+0602          
+0603  <span class="keyword">end</span>
+0604  
+0605 <span class="keyword">end</span>
+0606 
+0607 
+0608 <a name="_sub11" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_liks_predy(lik, Ef, Varf, yt, zt)</a>
+0609 <span class="comment">% LIK_LIKS_PREDY  Returns the predictive mean, variance and density of y</span>
+0610 <span class="comment">%</span>
+0611 <span class="comment">%  Description:</span>
+0612 <span class="comment">%    LPY = LIK_LIKS_PREDY(LIK, EF, VARF YT, ZT)</span>
+0613 <span class="comment">%    Returns logarithm of the predictive density PY of YT, that is</span>
+0614 <span class="comment">%    p(yt | zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0615 <span class="comment">%    This requires the observations YT.</span>
+0616 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0617 <span class="comment">%    distributions for future observations.</span>
+0618 <span class="comment">%</span>
+0619 <span class="comment">%    [LPY, EY, VARY] = LIK_LIKS_PREDY(LIK, EF, VARF) takes a</span>
+0620 <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0621 <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0622 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0623 <span class="comment">%    observations related to the latent variables. This subfunction</span>
+0624 <span class="comment">%    is needed when computing posterior predictive distributions for</span>
+0625 <span class="comment">%    future observations.</span>
+0626 <span class="comment">%</span>
+0627 <span class="comment">%</span>
+0628 <span class="comment">%  See also:</span>
+0629 <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED1</span>
+0630 
+0631 <span class="comment">% number of values to predict;</span>
+0632 n = size(Ef, 1);
+0633 indClass = 1:size(zt,2)==lik.classVariables;
+0634 zi = zt(:, indClass);
+0635 zt  = zt(:, ~indClass);
+0636  
+0637 
+0638 <span class="comment">% check some conditions</span>
+0639 <span class="keyword">if</span> ~issorted(zi) 
+0640     error(<span class="string">'you need to give the class variable increasing downwards'</span>);
+0641 <span class="keyword">end</span>
+0642 
+0643 <span class="keyword">if</span> max(zi) &gt; lik.nliks
+0644     error(<span class="string">'more classes than the number of classes you are trying to model'</span>);
+0645 <span class="keyword">end</span>
+0646 
+0647 <span class="comment">% getting the information of the classes in the data</span>
+0648 indj = unique(zi); 
+0649 nind = numel(indj);
+0650 
+0651 
+0652 <span class="comment">% log-density</span>
+0653 lpy = zeros(n, 1);
+0654 <span class="keyword">if</span> nargout &gt; 1
+0655     Ey = zeros(n, 1);
+0656     Vary = zeros(n, 1);
+0657     
+0658     <span class="keyword">for</span> j = 1:nind
+0659         ind = zi==indj(j);
+0660         likj = lik.liks{indj(j)};
+0661         
+0662         <span class="keyword">if</span> numel(yt) ~= 0
+0663            [lpy(ind), Ey(ind), Vary(ind)] = <span class="keyword">...</span>
+0664            likj.fh.predy(likj, Ef(ind), Varf(ind), yt(ind), zt(ind));
+0665         <span class="keyword">else</span>
+0666            [~, Ey(ind), Vary(ind)] = likj.fh.predy(likj, Ef(ind), Varf(ind), yt, zt(ind));
+0667         <span class="keyword">end</span>
+0668     <span class="keyword">end</span>
+0669 <span class="keyword">else</span>
+0670     <span class="keyword">for</span> j = 1:nind
+0671         ind = zi==indj(j);
+0672         likj = lik.liks{indj(j)};
+0673         
+0674         <span class="keyword">if</span> isempty(zt)
+0675             lpy(ind) = likj.fh.predy(likj, Ef(ind), Varf(ind), yt(ind), []);
+0676         <span class="keyword">else</span>
+0677             lpy(ind) = likj.fh.predy(likj, Ef(ind), Varf(ind), yt(ind), zt(ind));
+0678         <span class="keyword">end</span>
+0679     <span class="keyword">end</span>
+0680 <span class="keyword">end</span>
+0681 
+0682 <span class="keyword">end</span>
+0683 
+0684 <a name="_sub12" href="#_subfunctions" class="code">function mu = lik_liks_invlink(lik, f, z)</a>
+0685 <span class="comment">%LIK_LIKS_INVLINK  Returns values of inverse link function</span>
+0686 <span class="comment">%</span>
+0687 <span class="comment">%  Description</span>
+0688 <span class="comment">%    P = LIK_LIKS_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0689 <span class="comment">%    latent values F and returns the values MU of inverse link function.</span>
+0690 <span class="comment">%    This subfunction is needed when using gp_predprctmu.</span>
+0691 <span class="comment">%</span>
+0692 <span class="comment">%     See also</span>
+0693 <span class="comment">%     LIK_POISSON_LL, LIK_POISSON_PREDY</span>
+0694   
+0695  n  = size(f, 1); 
+0696  indClass = 1:size(z,2)==lik.classVariables; 
+0697  zi = z(:, indClass);
+0698  z  = z(:, ~indClass);
+0699  
+0700  indj = unique(zi); 
+0701  nind = numel(indj);
+0702  
+0703  <span class="keyword">if</span> n ~= size(zi,1)
+0704      error(<span class="string">'row-length of f and z are different'</span>)
+0705  <span class="keyword">end</span>
+0706  
+0707  <span class="keyword">for</span> j = 1:nind
+0708      likj = lik.liks{indj(j)};
+0709      ind = zi==indj(j);
+0710      fj = f(ind,:);
+0711      <span class="keyword">if</span> isempty(z)
+0712          zj = z;
+0713      <span class="keyword">else</span>
+0714          zj = z(ind);
+0715      <span class="keyword">end</span>
+0716      
+0717      mu(ind,:) = likj.fh.invlink(likj, fj, zj);
+0718  <span class="keyword">end</span>
+0719 
+0720 
+0721 <span class="keyword">end</span>
+0722 
+0723 
+0724 <a name="_sub13" href="#_subfunctions" class="code">function reclik = lik_liks_recappend(reclik, ri, lik)</a>
+0725 <span class="comment">% RECAPPEND Append the parameters to the record</span>
+0726 <span class="comment">%</span>
+0727 <span class="comment">%  Description:</span>
+0728 <span class="comment">%    RECLIK = LIK_LIKS_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0729 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0730 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0731 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0732 <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+0733 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0734 <span class="comment">%</span>
+0735 <span class="comment">%  See also:</span>
+0736 <span class="comment">%    GP_MC</span>
+0737 
+0738  <span class="keyword">if</span> nargin == 2
+0739      <span class="comment">% Initialize the record</span>
+0740      reclik.type = <span class="string">'Liks'</span>;
+0741 
+0742      <span class="comment">% Initialize parameters</span>
+0743      nliks = length(ri.liks);
+0744      <span class="keyword">for</span> i = 1:nliks
+0745          lik_i = ri.liks{i};
+0746          reclik.liks{i} = lik_i.fh.recappend([], ri.liks{i});
+0747      <span class="keyword">end</span>
+0748      
+0749      <span class="comment">% Set the function handles</span>
+0750      reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = lik_liks_pak(lik)">lik_liks_pak</a>;
+0751      reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_liks_unpak(lik, w)">lik_liks_unpak</a>;
+0752      reclik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_liks_lp(lik, varargin)">lik_liks_lp</a>;  
+0753      reclik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_liks_lpg(lik)">lik_liks_lpg</a>;
+0754      reclik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_liks_ll(lik, y, ff, z)">lik_liks_ll</a>;
+0755      reclik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_liks_llg(lik, y, ff, param, z)">lik_liks_llg</a>;    
+0756      reclik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_liks_llg2(lik, y, ff, param, z)">lik_liks_llg2</a>;
+0757      reclik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_liks_llg3(lik, y, ff, param, z)">lik_liks_llg3</a>;
+0758      reclik.fh.tiltedMoments = @<a href="#_sub9" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_liks_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)">lik_liks_tiltedMoments</a>;
+0759      reclik.fh.siteDeriv = @<a href="#_sub10" class="code" title="subfunction [g_i] = lik_liks_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_liks_siteDeriv</a>;
+0760      reclik.fh.predy = @<a href="#_sub11" class="code" title="subfunction [lpy, Ey, Vary] = lik_liks_predy(lik, Ef, Varf, yt, zt)">lik_liks_predy</a>;
+0761      reclik.fh.recappend = @<a href="#_sub13" class="code" title="subfunction reclik = lik_liks_recappend(reclik, ri, lik)">lik_liks_recappend</a>;  
+0762      
+0763      <span class="keyword">if</span> isfield(ri, <span class="string">'classVariables'</span>) 
+0764          reclik.classVariables = ri.classVariables;
+0765          reclik.nliks = ri.nliks;
+0766      <span class="keyword">end</span>
+0767       
+0768  <span class="keyword">else</span>
+0769      <span class="comment">% Append to the record</span>
+0770      <span class="comment">% Loop over all of the likelihood functions</span>
+0771      nliks = length(lik.liks);
+0772      <span class="keyword">for</span> i = 1:nliks;
+0773          lik_i = lik.liks{i};
+0774          reclik.liks{i} = lik_i.fh.recappend(reclik.liks{i}, ri, lik_i);
+0775      <span class="keyword">end</span>
+0776      
+0777  <span class="keyword">end</span>
+0778 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>
