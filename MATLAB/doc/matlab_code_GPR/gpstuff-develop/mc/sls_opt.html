@@ -1,0 +1,235 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of sls_opt</title>
+  <meta name="keywords" content="sls_opt">
+  <meta name="description" content="SLS_OPT Default options for Slice Sampling">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">mc</a> &gt; sls_opt.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>sls_opt
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SLS_OPT Default options for Slice Sampling</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function opt = sls_opt(opt) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">SLS_OPT Default options for Slice Sampling
+
+  Default options for SLS
+
+    opt = sls_opt;
+      return default options
+    opt = sls_opt(slsopt);
+      fill empty options with default values
+
+  The options and defaults are (default value)
+    nsamples (1)
+      the number of samples retained from the Markov chain
+    nomit (0)
+      the number of samples omitted from the start of the chain
+    display (1)
+      (0) do not display any information while the chain advances
+      (1) verbose-mode (display only the overflows)
+      (2) display all information while the chain advances (energies,
+          rejections in case overrelaxation, overflows when
+          stepping-out or doubling etc.)
+    method ('stepping')
+      whether to use stepping-out ('stepping'), doubling ('doubling'),
+      ('minmax') to grow the slice or ('multi') and ('multimm') for
+      hyperrectangle multivariate sampling or ('shrnk') and ('covmatch')
+      for covariance-adaptive sampling
+    sigma (1)
+      initial crumb standard deviation for adaptive methods ('shrnk') and
+      ('covmatch')
+    overrelaxation (0)
+      whether to use (1) or not (0) overrelaxed slice sampling
+      (stepping-out with bisection is used)
+    alimit (4)
+      integer limiting the endpoint accuracy to w/(2^a) in bisection
+      (overrelaxation)
+    wsize (1)
+      estimate of the typical slice size w (stepping-out, doubling, shrinkage,
+      multi)
+    mlimit (4)
+      integer for limiting the size of a slice to w*m (stepping-out)
+    maxiter (50)
+      maximum number of iterations for the shrinkage procedure, in case
+      this is exceeded the other parameters might not be properly assigned
+    plimit (2)
+      integer limiting the size of a slice to w*2^p (doubling)
+    unimodal (0)
+      whether the distribution is known to be unimodal (1) or not (0)
+      Note! if the distribution is multimodal, the results are not
+            correct if set to (1)
+    mmlimits ([w-(w*m); w+(w*m)])
+      absolute limits for the slice (minmax, multi, multimm)
+
+  If any of the parameters (alimit, wsize, mlimit, plimit, mmlimits) is a scalar
+  and the parameter is vector format, the parameters are made as vectors. Each
+  of the value can also have its own value when the abovementioned parameters
+  must be given as a vector. Overrelaxation can also be a vector so that
+  overrelaxation is used separately for each variable of a multivariate case.
+
+  See also
+    <a href="sls.html" class="code" title="function [samples,energies,diagn] = sls(f, x, opt, gradf, varargin)">SLS</a>
+
+  Copyright (c) 2003 Toni Auranen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="sls.html" class="code" title="function [samples,energies,diagn] = sls(f, x, opt, gradf, varargin)">sls</a>	SLS  Markov Chain Monte Carlo sampling using Slice Sampling</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function opt = sls_opt(opt)</a>
+0002 <span class="comment">%SLS_OPT Default options for Slice Sampling</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Default options for SLS</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%    opt = sls_opt;</span>
+0007 <span class="comment">%      return default options</span>
+0008 <span class="comment">%    opt = sls_opt(slsopt);</span>
+0009 <span class="comment">%      fill empty options with default values</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%  The options and defaults are (default value)</span>
+0012 <span class="comment">%    nsamples (1)</span>
+0013 <span class="comment">%      the number of samples retained from the Markov chain</span>
+0014 <span class="comment">%    nomit (0)</span>
+0015 <span class="comment">%      the number of samples omitted from the start of the chain</span>
+0016 <span class="comment">%    display (1)</span>
+0017 <span class="comment">%      (0) do not display any information while the chain advances</span>
+0018 <span class="comment">%      (1) verbose-mode (display only the overflows)</span>
+0019 <span class="comment">%      (2) display all information while the chain advances (energies,</span>
+0020 <span class="comment">%          rejections in case overrelaxation, overflows when</span>
+0021 <span class="comment">%          stepping-out or doubling etc.)</span>
+0022 <span class="comment">%    method ('stepping')</span>
+0023 <span class="comment">%      whether to use stepping-out ('stepping'), doubling ('doubling'),</span>
+0024 <span class="comment">%      ('minmax') to grow the slice or ('multi') and ('multimm') for</span>
+0025 <span class="comment">%      hyperrectangle multivariate sampling or ('shrnk') and ('covmatch')</span>
+0026 <span class="comment">%      for covariance-adaptive sampling</span>
+0027 <span class="comment">%    sigma (1)</span>
+0028 <span class="comment">%      initial crumb standard deviation for adaptive methods ('shrnk') and</span>
+0029 <span class="comment">%      ('covmatch')</span>
+0030 <span class="comment">%    overrelaxation (0)</span>
+0031 <span class="comment">%      whether to use (1) or not (0) overrelaxed slice sampling</span>
+0032 <span class="comment">%      (stepping-out with bisection is used)</span>
+0033 <span class="comment">%    alimit (4)</span>
+0034 <span class="comment">%      integer limiting the endpoint accuracy to w/(2^a) in bisection</span>
+0035 <span class="comment">%      (overrelaxation)</span>
+0036 <span class="comment">%    wsize (1)</span>
+0037 <span class="comment">%      estimate of the typical slice size w (stepping-out, doubling, shrinkage,</span>
+0038 <span class="comment">%      multi)</span>
+0039 <span class="comment">%    mlimit (4)</span>
+0040 <span class="comment">%      integer for limiting the size of a slice to w*m (stepping-out)</span>
+0041 <span class="comment">%    maxiter (50)</span>
+0042 <span class="comment">%      maximum number of iterations for the shrinkage procedure, in case</span>
+0043 <span class="comment">%      this is exceeded the other parameters might not be properly assigned</span>
+0044 <span class="comment">%    plimit (2)</span>
+0045 <span class="comment">%      integer limiting the size of a slice to w*2^p (doubling)</span>
+0046 <span class="comment">%    unimodal (0)</span>
+0047 <span class="comment">%      whether the distribution is known to be unimodal (1) or not (0)</span>
+0048 <span class="comment">%      Note! if the distribution is multimodal, the results are not</span>
+0049 <span class="comment">%            correct if set to (1)</span>
+0050 <span class="comment">%    mmlimits ([w-(w*m); w+(w*m)])</span>
+0051 <span class="comment">%      absolute limits for the slice (minmax, multi, multimm)</span>
+0052 <span class="comment">%</span>
+0053 <span class="comment">%  If any of the parameters (alimit, wsize, mlimit, plimit, mmlimits) is a scalar</span>
+0054 <span class="comment">%  and the parameter is vector format, the parameters are made as vectors. Each</span>
+0055 <span class="comment">%  of the value can also have its own value when the abovementioned parameters</span>
+0056 <span class="comment">%  must be given as a vector. Overrelaxation can also be a vector so that</span>
+0057 <span class="comment">%  overrelaxation is used separately for each variable of a multivariate case.</span>
+0058 <span class="comment">%</span>
+0059 <span class="comment">%  See also</span>
+0060 <span class="comment">%    SLS</span>
+0061 <span class="comment">%</span>
+0062 <span class="comment">%  Copyright (c) 2003 Toni Auranen</span>
+0063 
+0064 <span class="comment">% This software is distributed under the GNU General Public</span>
+0065 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0066 <span class="comment">% License.txt, included with the software, for details.</span>
+0067 
+0068 <span class="comment">%  Version 1.0, 16/1/2004, TA</span>
+0069 <span class="comment">%  Version 1.03, 9/3/2004, TA</span>
+0070 <span class="comment">%   - changed some display-settings</span>
+0071 <span class="comment">%   - changed the variable initialization</span>
+0072 <span class="comment">%  Version 1.04, 24/3/2004, TA</span>
+0073 <span class="comment">%   - overrelaxation separately for each variable in multivariate case</span>
+0074 <span class="comment">%   - added max_iter parameter for shrinkage</span>
+0075 <span class="comment">%  Version 1.05, 7/4/2004, TA</span>
+0076 <span class="comment">%   - added nomit-option</span>
+0077 <span class="comment">%  Version 1.06, 22/4/2004, TA</span>
+0078 <span class="comment">%   - added unimodality shortcut for stepping-out and doubling</span>
+0079 <span class="comment">%  Version 1.06b, 27/4/2004, TA</span>
+0080 <span class="comment">%   - fixed some bugs</span>
+0081 <span class="comment">%  Version 1.7, 15/3/2005, TA</span>
+0082 <span class="comment">%   - added the hyperrectangle multivariate sampling</span>
+0083 
+0084 <span class="keyword">if</span> nargin &lt; 1
+0085   opt=[];
+0086 <span class="keyword">end</span>
+0087 
+0088 <span class="keyword">if</span> ~isfield(opt,<span class="string">'nsamples'</span>)
+0089   opt.nsamples = 1;
+0090 <span class="keyword">end</span>
+0091 <span class="keyword">if</span> ~isfield(opt,<span class="string">'nomit'</span>)
+0092   opt.nomit = 0;
+0093 <span class="keyword">end</span>
+0094 <span class="keyword">if</span> ~isfield(opt,<span class="string">'display'</span>)
+0095   opt.display = 1;
+0096 <span class="keyword">end</span>
+0097 <span class="keyword">if</span> ~isfield(opt,<span class="string">'method'</span>)
+0098   opt.method = <span class="string">'stepping'</span>;
+0099 <span class="keyword">end</span>
+0100 <span class="keyword">if</span> ~isfield(opt,<span class="string">'overrelaxation'</span>)
+0101   opt.overrelaxation = 0;
+0102 <span class="keyword">elseif</span> opt.overrelaxation == 1 &amp;&amp; (strcmp(opt.method,<span class="string">'doubling'</span>) || strcmp(opt.method,<span class="string">'minmax'</span>))
+0103   opt.method = <span class="string">'stepping'</span>;
+0104 <span class="keyword">end</span>
+0105 <span class="keyword">if</span> ~isfield(opt,<span class="string">'alimit'</span>)
+0106   opt.alimit = 4;
+0107 <span class="keyword">end</span>
+0108 <span class="keyword">if</span> ~isfield(opt,<span class="string">'wsize'</span>)
+0109   opt.wsize = 1;
+0110 <span class="keyword">end</span>
+0111 <span class="keyword">if</span> ~isfield(opt,<span class="string">'mlimit'</span>)
+0112   opt.mlimit = 4;
+0113 <span class="keyword">end</span>
+0114 <span class="keyword">if</span> ~isfield(opt,<span class="string">'maxiter'</span>)
+0115   opt.maxiter = 50;
+0116 <span class="keyword">end</span>
+0117 <span class="keyword">if</span> ~isfield(opt,<span class="string">'plimit'</span>)
+0118   opt.plimit = 2;
+0119 <span class="keyword">end</span>
+0120 <span class="keyword">if</span> ~isfield(opt,<span class="string">'unimodal'</span>)
+0121   opt.unimodal = 0;
+0122 <span class="keyword">end</span>
+0123 <span class="keyword">if</span> ~isfield(opt,<span class="string">'mmlimits'</span>)
+0124   opt.mmlimits = [opt.wsize-(opt.wsize*opt.mlimit); opt.wsize+(opt.wsize*opt.mlimit)];
+0125 <span class="keyword">end</span>
+0126 <span class="keyword">if</span> ~isfield(opt, <span class="string">'sigma'</span>) || isempty(opt.sigma)
+0127   opt.sigma = 1;
+0128 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

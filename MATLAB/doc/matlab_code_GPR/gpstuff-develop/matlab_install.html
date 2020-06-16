@@ -1,0 +1,201 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of matlab_install</title>
+  <meta name="keywords" content="matlab_install">
+  <meta name="description" content="Matlab function to compile all the c-files to mex in the GPstuff toolbox.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpstuff-develop</a> &gt; matlab_install.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>matlab_install
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>Matlab function to compile all the c-files to mex in the GPstuff toolbox.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function matlab_install(SuiteSparse_path) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">  Matlab function to compile all the c-files to mex in the GPstuff toolbox.
+
+  Some of the sparse GP functionalities in the toolbox require 
+  SuiteSparse toolbox by Tim Davis:
+    http://www.cise.ufl.edu/research/sparse/SuiteSparse/current/SuiteSparse/
+
+  This package includes the SuiteSparse version 4.4.2. 
+ 
+  * To install without SuiteSparse run matlab_install
+  * To install with SuiteSparse run matlab_install('SuiteSparseOn')
+
+   The function matlab_install compiles the mex-files and prints on
+   the screen, which directories should be added to Matlab paths.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function path = path_spaces(path)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function matlab_install(SuiteSparse_path)</a>
+0002 <span class="comment">%  Matlab function to compile all the c-files to mex in the GPstuff toolbox.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Some of the sparse GP functionalities in the toolbox require</span>
+0005 <span class="comment">%  SuiteSparse toolbox by Tim Davis:</span>
+0006 <span class="comment">%    http://www.cise.ufl.edu/research/sparse/SuiteSparse/current/SuiteSparse/</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%  This package includes the SuiteSparse version 4.4.2.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%  * To install without SuiteSparse run matlab_install</span>
+0011 <span class="comment">%  * To install with SuiteSparse run matlab_install('SuiteSparseOn')</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%   The function matlab_install compiles the mex-files and prints on</span>
+0014 <span class="comment">%   the screen, which directories should be added to Matlab paths.</span>
+0015     
+0016 <span class="comment">% Copyright (c) 2008-2012, 2016 Jarno Vanhatalo</span>
+0017 <span class="comment">% Copyright (c) 2016            Eero Siivola</span>
+0018     
+0019 <span class="comment">% This software is distributed under the GNU General Public</span>
+0020 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0021 <span class="comment">% License.txt, included with the software, for details.</span>
+0022 
+0023 
+0024     
+0025     <span class="keyword">if</span> nargin &lt; 1
+0026         SuiteSparse_path = [];
+0027         fprintf(<span class="string">'\n The path to the SuiteSparse package is not provided. \n'</span>)
+0028         fprintf(<span class="string">'\n Installing GPstuff without compactly supported covariance functions. \n'</span>)
+0029         fprintf(<span class="string">' You are not able to use the following covariance functions:  \n'</span>)
+0030         fprintf(<span class="string">' gpcf_ppcs0  \n gpcf_ppcs1 \n gpcf_ppcs2 \n gpcf_ppcs3 \n\n\n'</span>)
+0031     <span class="keyword">elseif</span> strcmp(SuiteSparse_path, <span class="string">'SuiteSparseOn'</span>)
+0032         cdir = pwd;        
+0033         cd SuiteSparse <span class="comment">% Change this to correspond your own settings!</span>
+0034         SuiteSparse_path = <a href="#_sub1" class="code" title="subfunction path = path_spaces(path)">path_spaces</a>([pwd <span class="string">'/'</span>]);
+0035         
+0036         
+0037         <span class="comment">% Compile SuiteSparse</span>
+0038         fprintf(<span class="string">'Compiling SuiteSparse. This may take a while \n \n'</span>)
+0039         SuiteSparse_install(false);
+0040         
+0041         paths{1} = SuiteSparse_path;
+0042         paths{2} = [SuiteSparse_path <span class="string">'UMFPACK/MATLAB'</span>];
+0043         paths{3} = [SuiteSparse_path <span class="string">'CHOLMOD/MATLAB'</span>];
+0044         paths{4} = [SuiteSparse_path <span class="string">'AMD/MATLAB'</span>];
+0045         paths{5} = [SuiteSparse_path <span class="string">'COLAMD/MATLAB'</span>];
+0046         paths{6} = [SuiteSparse_path <span class="string">'CCOLAMD/MATLAB'</span>];
+0047         paths{7} = [SuiteSparse_path <span class="string">'CAMD/MATLAB'</span>];
+0048         paths{8} = [SuiteSparse_path <span class="string">'CXSparse/MATLAB/Demo'</span>];
+0049         paths{9} = [SuiteSparse_path <span class="string">'CXSparse/MATLAB/CSparse'</span>];
+0050         paths{10} = [SuiteSparse_path <span class="string">'LDL/MATLAB'</span>];
+0051         paths{11} = [SuiteSparse_path <span class="string">'BTF/MATLAB'</span>];
+0052         paths{12} = [SuiteSparse_path <span class="string">'KLU/MATLAB'</span>];
+0053         paths{13} = [SuiteSparse_path <span class="string">'SPQR/MATLAB'</span>];
+0054         paths{14} = [SuiteSparse_path <span class="string">'RBio/RBio'</span>];
+0055         paths{15} = [SuiteSparse_path <span class="string">'MATLAB_Tools'</span>];
+0056         paths{16} = [SuiteSparse_path <span class="string">'MATLAB_Tools/Factorize'</span>];
+0057         paths{17} = [SuiteSparse_path <span class="string">'MATLAB_Tools/MESHND'</span>];
+0058         paths{18} = [SuiteSparse_path <span class="string">'MATLAB_Tools/LINFACTOR'</span>];
+0059         paths{19} = [SuiteSparse_path <span class="string">'MATLAB_Tools/find_components'</span>];
+0060         paths{20} = [SuiteSparse_path <span class="string">'MATLAB_Tools/GEE'</span>];
+0061         paths{21} = [SuiteSparse_path <span class="string">'MATLAB_Tools/shellgui'</span>];
+0062         paths{22} = [SuiteSparse_path <span class="string">'MATLAB_Tools/waitmex'</span>];
+0063         paths{23} = [SuiteSparse_path <span class="string">'MATLAB_Tools/spqr_rank'</span>];
+0064         paths{24} = [SuiteSparse_path <span class="string">'MATLAB_Tools/spqr_rank/SJget'</span>];
+0065         paths{25} = [SuiteSparse_path <span class="string">'MATLAB_Tools/UFcollection'</span>];
+0066         paths{26} = [SuiteSparse_path <span class="string">'MATLAB_Tools/SSMULT'</span>];
+0067         paths{27} = [SuiteSparse_path <span class="string">'MATLAB_Tools/dimacs10'</span>];
+0068         paths{28} = [SuiteSparse_path <span class="string">'MATLAB_Tools/spok'</span>];
+0069         paths{29} = [SuiteSparse_path <span class="string">'MATLAB_Tools/sparseinv'</span>];
+0070         
+0071         cd(cdir)
+0072         fprintf(<span class="string">'Compiling GPstuff. This may take a while \n \n'</span>)
+0073     <span class="keyword">else</span> 
+0074         error(<span class="string">'Unknown input argument. See help matlab_install for usage.'</span>)
+0075     <span class="keyword">end</span>
+0076             
+0077     <span class="comment">% Go to diag/ and compile the mex-functions</span>
+0078     fprintf(<span class="string">'\n Compiling files in diag.\n \n'</span>)
+0079     cd(<span class="string">'diag'</span>)
+0080     diag_install
+0081     cd(<span class="string">'..'</span>)
+0082         
+0083     <span class="comment">% Go to dist/ and compile the mex-functions</span>
+0084     fprintf(<span class="string">'\n Compiling files in dist.\n \n'</span>)
+0085     cd(<span class="string">'dist'</span>)
+0086     dist_install    
+0087     cd(<span class="string">'..'</span>)
+0088     
+0089     <span class="comment">% Go to gp/ and compile the mex-functions</span>
+0090     fprintf(<span class="string">'\n Compiling files in gp.\n \n'</span>)
+0091     cd(<span class="string">'gp'</span>)
+0092     gp_install(SuiteSparse_path)    
+0093     cd(<span class="string">'..'</span>)       
+0094         
+0095     <span class="comment">% Go to mc/ and compile the mex-functions</span>
+0096     fprintf(<span class="string">'\n Compiling files in mc. \n \n'</span>)
+0097     cd(<span class="string">'mc'</span>)
+0098     mc_install    
+0099     cd(<span class="string">'..'</span>)       
+0100     
+0101     PP = pwd;
+0102     S{1} = [PP <span class="string">'/diag'</span>]; 
+0103     S{2} = [PP <span class="string">'/dist'</span>]; 
+0104     S{3} = [PP <span class="string">'/gp'</span>]; 
+0105     S{4} = [PP <span class="string">'/mc'</span>]; 
+0106     S{5} = [PP <span class="string">'/misc'</span>]; 
+0107     S{6} = [PP <span class="string">'/optim'</span>]; 
+0108     S{7} = [PP <span class="string">'/tests'</span>]; 
+0109     
+0110     fprintf (<span class="string">'\n The following paths have been added.  You may wish to add them\n'</span>) ;
+0111     fprintf (<span class="string">'permanently, using the MATLAB pathtool command or copying the below\n'</span>) ;
+0112     fprintf (<span class="string">'lines to your startup.m file. \n\n'</span>);
+0113     <span class="keyword">for</span> i = 1:length(S)
+0114        addpath(S{i}); 
+0115        fprintf (<span class="string">'addpath %s\n'</span>, S{i}) ;
+0116     <span class="keyword">end</span>
+0117 
+0118     <span class="keyword">if</span> nargin==1
+0119         fprintf (<span class="string">'\n'</span>)
+0120         <span class="keyword">for</span> k = 1:length (paths)
+0121             fprintf (<span class="string">'addpath %s\n'</span>, paths {k}) ;
+0122         <span class="keyword">end</span>
+0123     <span class="keyword">end</span>
+0124 <span class="keyword">end</span>
+0125 
+0126 <a name="_sub1" href="#_subfunctions" class="code">function path = path_spaces(path)</a>
+0127 <span class="comment">% Build correct path if path includes spaces</span>
+0128 
+0129 space_ind=strfind(path, <span class="string">' '</span>);
+0130 path=strrep(path, <span class="string">' '</span>, <span class="string">''' '</span>);
+0131 space_ind=space_ind+length(space_ind);
+0132 <span class="keyword">for</span> i=1:length(space_ind)
+0133   
+0134   indd=strfind(path(space_ind(i):end), <span class="string">'/'</span>);
+0135   path=[path(1:space_ind(i)+indd(1)-2) <span class="string">'''/'</span> path(space_ind(i)+indd(1):end)];
+0136   space_ind=space_ind+1;
+0137   
+0138 <span class="keyword">end</span>
+0139 
+0140 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

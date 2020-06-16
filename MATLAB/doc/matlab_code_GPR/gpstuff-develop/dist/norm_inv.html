@@ -1,0 +1,116 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of norm_inv</title>
+  <meta name="keywords" content="norm_inv">
+  <meta name="description" content="NORM_INV Inverse of the normal cumulative distribution function (cdf).">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; norm_inv.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>norm_inv
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>NORM_INV Inverse of the normal cumulative distribution function (cdf).</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function ninv = norm_inv(x,mu,sigma) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">NORM_INV Inverse of the normal cumulative distribution function (cdf).
+   Y = NORM_INV(X,MU,SIGMA) Returns inverse of the normal cdf with
+   mean, MU, and standard deviation, SIGMA, at the values in X.
+
+   The size of X is the common size of the input arguments. A scalar input
+   functions as a constant matrix of the same size as the other inputs.
+
+   Default values for MU and SIGMA are 0 and 1 respectively.
+
+ Copyright (c) 1995-1997, 2005-2007 Kurt Hornik</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function ninv = norm_inv(x,mu,sigma)</a>
+0002 <span class="comment">%NORM_INV Inverse of the normal cumulative distribution function (cdf).</span>
+0003 <span class="comment">%   Y = NORM_INV(X,MU,SIGMA) Returns inverse of the normal cdf with</span>
+0004 <span class="comment">%   mean, MU, and standard deviation, SIGMA, at the values in X.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%   The size of X is the common size of the input arguments. A scalar input</span>
+0007 <span class="comment">%   functions as a constant matrix of the same size as the other inputs.</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%   Default values for MU and SIGMA are 0 and 1 respectively.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">% Copyright (c) 1995-1997, 2005-2007 Kurt Hornik</span>
+0012 
+0013 <span class="comment">% This software is distributed under the GNU General Public</span>
+0014 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0015 <span class="comment">% License.txt, included with the software, for details.</span>
+0016 
+0017 
+0018 <span class="keyword">if</span> nargin &lt; 3
+0019   sigma = 1;
+0020 <span class="keyword">end</span>
+0021 <span class="keyword">if</span> nargin &lt; 2
+0022   mu = 0;
+0023 <span class="keyword">end</span>
+0024 
+0025 <span class="keyword">if</span> (~isscalar(mu) || ~isscalar(sigma))
+0026   <span class="keyword">if</span> ~((size(x,1) == size(mu,1)) &amp;&amp; (size(mu,1) == size(sigma,1)))
+0027     error (<span class="string">'norm_inv: x, mu and sigma must be of common size or scalars'</span>);
+0028   <span class="keyword">end</span>
+0029 <span class="keyword">end</span>
+0030 
+0031 [n,nin] = size (x);
+0032 ninv = zeros (n,nin);
+0033 
+0034 <span class="keyword">if</span> (isscalar (mu) &amp;&amp; isscalar (sigma))
+0035   <span class="keyword">if</span> (find (isinf (mu) || isnan (mu) || (sigma &lt; 0) || isinf(sigma)))
+0036     ninv = NaN*ones(n,nin);
+0037   <span class="keyword">else</span>
+0038     ninv =  mu+sigma.*sqrt(2)*erfinv(2*x-1);
+0039   <span class="keyword">end</span>
+0040 <span class="keyword">else</span>
+0041   k = find(isinf(mu) || isnan(mu) || (sigma &lt; 0) || isinf(sigma));
+0042   <span class="keyword">if</span> (any(k))
+0043     ninv(k) = NaN;
+0044   <span class="keyword">end</span>
+0045   
+0046   k = find(~isinf(mu) &amp;&amp; ~isnan(mu) &amp;&amp; (sigma &gt; 0) &amp;&amp; (sigma &lt; Inf));
+0047   <span class="keyword">if</span> (any (k))
+0048     ninv(k) = mu(k)+sigma(k).*sqrt(2)*erfinv(2*x(k)-1);
+0049   <span class="keyword">end</span>
+0050 <span class="keyword">end</span>
+0051 
+0052 k = find ((sigma == 0) &amp;&amp; (x &gt; 0) &amp;&amp; (x &lt; 1));
+0053 <span class="keyword">if</span> (any(k))
+0054   ninv(k) = mu(k);
+0055 <span class="keyword">end</span>
+0056 
+0057 ninv((sigma == 0) &amp; (x == 0)) = -Inf;
+0058 ninv((sigma == 0) &amp; (x == 1)) = Inf;
+0059 
+0060 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

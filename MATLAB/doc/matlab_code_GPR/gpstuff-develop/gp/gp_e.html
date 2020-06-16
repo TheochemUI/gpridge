@@ -1,0 +1,741 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_e</title>
+  <meta name="keywords" content="gp_e">
+  <meta name="description" content="GP_E  Evaluate the energy function (un-normalized negative">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_e.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_e
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_E  Evaluate the energy function (un-normalized negative</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [e, edata, eprior] = gp_e(w, gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_E  Evaluate the energy function (un-normalized negative 
+      log marginal posterior)
+
+  Description
+    E = GP_E(W, GP, X, Y, OPTIONS) takes a Gaussian process
+    structure GP together with a matrix X of input vectors and a
+    matrix Y of targets, and evaluates the energy function E. Each
+    row of X corresponds to one input vector and each row of Y
+    corresponds to one target vector.
+
+    [E, EDATA, EPRIOR] = GP_E(W, GP, X, Y, OPTIONS) also returns
+    the data and prior components of the total energy. EDATA is
+    the negative marginal likelihood of the model.
+
+    The energy is minus log posterior cost function:
+        E = EDATA + EPRIOR 
+          = - log p(Y|X, th) - log p(th),
+    where th represents the parameters (lengthScale,
+    magnSigma2...), X is inputs and Y is observations (regression)
+    or latent values (non-Gaussian likelihood).
+
+    OPTIONS is optional parameter-value pair
+      z - optional observed quantity in triplet (x_i,y_i,z_i)
+          Some likelihoods may use this. For example, in case of
+          Poisson likelihood we have z_i=E_i, that is, expected
+          value for ith case.
+
+  See also
+    <a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">GP_G</a>, GPCF_*, <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">GP_PAK</a>, <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">GP_UNPAK</a>
+
+ Copyright (c) 2006-2010 Jarno Vanhatalo
+ Copyright (c) 2010-2011 Aki Vehtari
+ Copyright (c) 2010 Heikki Peura
+ Copyright (c) 2014 Arno Solin and Jukka Koskenranta</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>	EXPM   Matrix exponential.</li><li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li><li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_multiclass.html" class="code" title="">demo_multiclass</a>	DEMO_MULTICLASS  Classification problem demonstration for 3 classes</li><li><a href="demo_regression_robust.html" class="code" title="">demo_regression_robust</a>	DEMO_REGRESSION_ROBUST A regression demo with Student-t</li><li><a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>	GP_DIC The DIC and the effective number of parameters in a GP model</li><li><a href="gp_eg.html" class="code" title="function [e, g] = gp_eg(w, gp, x, y, varargin)">gp_eg</a>	GP_EG  Evaluate the energy function (un-normalized negative marginal</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [edata, eprior, e] = set_output_for_notpositivedefinite()</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [e, edata, eprior] = gp_e(w, gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_E  Evaluate the energy function (un-normalized negative</span>
+0003 <span class="comment">%      log marginal posterior)</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    E = GP_E(W, GP, X, Y, OPTIONS) takes a Gaussian process</span>
+0007 <span class="comment">%    structure GP together with a matrix X of input vectors and a</span>
+0008 <span class="comment">%    matrix Y of targets, and evaluates the energy function E. Each</span>
+0009 <span class="comment">%    row of X corresponds to one input vector and each row of Y</span>
+0010 <span class="comment">%    corresponds to one target vector.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    [E, EDATA, EPRIOR] = GP_E(W, GP, X, Y, OPTIONS) also returns</span>
+0013 <span class="comment">%    the data and prior components of the total energy. EDATA is</span>
+0014 <span class="comment">%    the negative marginal likelihood of the model.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    The energy is minus log posterior cost function:</span>
+0017 <span class="comment">%        E = EDATA + EPRIOR</span>
+0018 <span class="comment">%          = - log p(Y|X, th) - log p(th),</span>
+0019 <span class="comment">%    where th represents the parameters (lengthScale,</span>
+0020 <span class="comment">%    magnSigma2...), X is inputs and Y is observations (regression)</span>
+0021 <span class="comment">%    or latent values (non-Gaussian likelihood).</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0024 <span class="comment">%      z - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0025 <span class="comment">%          Some likelihoods may use this. For example, in case of</span>
+0026 <span class="comment">%          Poisson likelihood we have z_i=E_i, that is, expected</span>
+0027 <span class="comment">%          value for ith case.</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%  See also</span>
+0030 <span class="comment">%    GP_G, GPCF_*, GP_SET, GP_PAK, GP_UNPAK</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">% Copyright (c) 2006-2010 Jarno Vanhatalo</span>
+0033 <span class="comment">% Copyright (c) 2010-2011 Aki Vehtari</span>
+0034 <span class="comment">% Copyright (c) 2010 Heikki Peura</span>
+0035 <span class="comment">% Copyright (c) 2014 Arno Solin and Jukka Koskenranta</span>
+0036 
+0037 <span class="comment">% This software is distributed under the GNU General Public</span>
+0038 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0039 <span class="comment">% License.txt, included with the software, for details.</span>
+0040 
+0041 <span class="keyword">if</span> ~all(isfinite(w(:)));
+0042   <span class="comment">% instead of stopping to error, return NaN</span>
+0043   e=NaN;
+0044   edata = NaN;
+0045   eprior = NaN;
+0046   <span class="keyword">return</span>;
+0047 <span class="keyword">end</span>
+0048 
+0049 <span class="keyword">if</span> isfield(gp,<span class="string">'latent_method'</span>) &amp;&amp; ~strcmp(gp.latent_method,<span class="string">'MCMC'</span>)
+0050   <span class="comment">% use an inference specific method</span>
+0051   fh_e = gp.fh.e;
+0052   <span class="keyword">switch</span> nargout 
+0053     <span class="keyword">case</span> {0 1}
+0054       [e] = fh_e(w, gp, x, y, varargin{:});
+0055     <span class="keyword">case</span> 2
+0056       [e, edata] = fh_e(w, gp, x, y, varargin{:});
+0057     <span class="keyword">case</span> 3
+0058       [e, edata, eprior] = fh_e(w, gp, x, y, varargin{:});
+0059   <span class="keyword">end</span>
+0060   <span class="keyword">if</span> ~isreal(e)
+0061     warning(<span class="string">'Energy is not real'</span>)
+0062     e=NaN;
+0063   <span class="keyword">end</span>
+0064   <span class="keyword">return</span>
+0065 <span class="keyword">end</span>
+0066 
+0067 ip=inputParser;
+0068 ip.FunctionName = <span class="string">'GP_E'</span>;
+0069 ip.addRequired(<span class="string">'w'</span>, @(x) isempty(x) || isvector(x) &amp;&amp; isreal(x));
+0070 ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0071 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0072 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0073 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0074 ip.parse(w, gp, x, y, varargin{:});
+0075 z=ip.Results.z;
+0076 
+0077 gp=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp, w);
+0078 ncf = length(gp.cf);
+0079 n=size(x,1);
+0080 multicf=false;
+0081 
+0082 <span class="keyword">if</span> isfield(gp, <span class="string">'monotonic'</span>) &amp;&amp; gp.monotonic
+0083     [gp,x,y,z] = gp.fh.setUpDataForMonotonic(gp,x,y,z);
+0084 <span class="keyword">end</span>
+0085 
+0086 <span class="keyword">if</span> isfield(gp.lik, <span class="string">'nondiagW'</span>) 
+0087   <span class="comment">% Help parameters for likelihoods with non-diagonal Hessian</span>
+0088   <span class="keyword">switch</span> gp.lik.type
+0089     <span class="keyword">case</span> {<span class="string">'LGP'</span>, <span class="string">'LGPC'</span>}
+0090       <span class="comment">% Do nothing</span>
+0091     <span class="keyword">case</span> {<span class="string">'Softmax'</span>, <span class="string">'Multinom'</span>}
+0092       <span class="keyword">if</span> size(y,1)~=size(x,1)
+0093         y=reshape(y,size(x,1),size(y,1)/size(x,1));
+0094       <span class="keyword">end</span>
+0095       [n,nout]=size(y);
+0096       nl=[0 repmat(n,1,nout)];
+0097       nl=cumsum(nl);
+0098     <span class="keyword">otherwise</span>
+0099       <span class="keyword">if</span> ~isfield(gp.lik,<span class="string">'xtime'</span>) &amp;&amp; size(y,1)~=size(x,1)
+0100         y=reshape(y,size(x,1),size(y,1)/size(x,1));
+0101       <span class="keyword">end</span>
+0102       n=size(y,1);
+0103       nout=length(gp.comp_cf);
+0104       
+0105       <span class="comment">% Indices for looping over latent processes</span>
+0106       <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'xtime'</span>)
+0107         nl=[0 repmat(n,1,nout)];
+0108         nl=cumsum(nl);
+0109       <span class="keyword">else</span>
+0110         xtime=gp.lik.xtime;
+0111         ntime = size(xtime,1);
+0112         n=n-ntime;
+0113         nl=[0 ntime n];
+0114         nl=cumsum(nl);
+0115       <span class="keyword">end</span>
+0116   <span class="keyword">end</span>
+0117   <span class="keyword">if</span> isfield(gp, <span class="string">'comp_cf'</span>)  <span class="comment">% own covariance for each ouput component</span>
+0118     multicf = true;
+0119     <span class="keyword">if</span> length(gp.comp_cf) ~= nout
+0120       error(<span class="string">'GP2_E: the number of component vectors in gp.comp_cf must be the same as number of outputs.'</span>)
+0121     <span class="keyword">end</span>
+0122   <span class="keyword">end</span>
+0123 <span class="keyword">end</span>
+0124 
+0125 <span class="comment">% First Evaluate the data contribution to the error</span>
+0126 <span class="keyword">switch</span> gp.type
+0127   <span class="comment">% ============================================================</span>
+0128   <span class="comment">% FULL GP (and compact support GP)</span>
+0129   <span class="comment">% ============================================================</span>
+0130   <span class="keyword">case</span> <span class="string">'FULL'</span>   <span class="comment">% A full GP</span>
+0131    [K, C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x);
+0132     
+0133     <span class="comment">% Are there specified mean functions</span>
+0134     <span class="keyword">if</span>  ~isfield(gp,<span class="string">'meanf'</span>)       <span class="comment">% a zero mean function</span>
+0135       <span class="keyword">if</span> issparse(C)            <span class="comment">% compact support covariances are in use</span>
+0136         [LD,notpositivedefinite] = ldlchol(C);
+0137         <span class="keyword">if</span> notpositivedefinite
+0138           [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0139           <span class="keyword">return</span>
+0140         <span class="keyword">end</span>
+0141         edata = 0.5*(n.*log(2*pi) + sum(log(diag(LD))) + y'*ldlsolve(LD,y));
+0142       <span class="keyword">else</span>
+0143         <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'nondiagW'</span>) || ismember(gp.lik.type, {<span class="string">'LGP'</span> <span class="string">'LGPC'</span>})
+0144           [L,notpositivedefinite] = chol(C,<span class="string">'lower'</span>);
+0145           <span class="keyword">if</span> notpositivedefinite
+0146             [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0147             <span class="keyword">return</span>
+0148           <span class="keyword">end</span>
+0149           ws=warning(<span class="string">'off'</span>,<span class="string">'MATLAB:singularMatrix'</span>);
+0150           b=L\y;
+0151           warning(ws);
+0152           zc=sum(log(diag(L)));
+0153         <span class="keyword">else</span>
+0154           b=zeros(nl(end),1);
+0155           zc=0;
+0156           y=y(:);
+0157           <span class="keyword">if</span> multicf
+0158             <span class="keyword">for</span> i1=1:nout
+0159               <span class="keyword">if</span> i1==1 &amp;&amp; isfield(gp.lik, <span class="string">'xtime'</span>)
+0160                 [tmp, C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xtime, gp.comp_cf{i1});
+0161               <span class="keyword">else</span>
+0162                 [tmp, C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, gp.comp_cf{i1});
+0163               <span class="keyword">end</span>
+0164               [L,notpositivedefinite]=chol(C,<span class="string">'lower'</span>);
+0165               <span class="keyword">if</span> notpositivedefinite
+0166                 [e, edata, eprior] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>();
+0167                 <span class="keyword">return</span>
+0168               <span class="keyword">end</span>
+0169               <span class="comment">%         b(:,i1) = L\y(:,i1);</span>
+0170               b(nl(i1)+1:nl(i1+1)) = L\y(nl(i1)+1:nl(i1+1));
+0171               zc = zc + sum(log(diag(L)));
+0172             <span class="keyword">end</span>
+0173           <span class="keyword">else</span>
+0174             [tmp, C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x);
+0175             [L,notpositivedefinite]=chol(C,<span class="string">'lower'</span>);
+0176             <span class="keyword">if</span> notpositivedefinite
+0177               [e, edata, eprior] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>();
+0178               <span class="keyword">return</span>
+0179             <span class="keyword">end</span>
+0180             <span class="keyword">for</span> i1=1:nout
+0181               b(nl(i1)+1:nl(i1+1)) = L\y(nl(i1)+1:nl(i1+1));
+0182               zc = zc + sum(log(diag(L)));
+0183             <span class="keyword">end</span>
+0184           <span class="keyword">end</span>
+0185         <span class="keyword">end</span>
+0186         edata = 0.5*n.*log(2*pi) + zc + 0.5*b'*b;
+0187       <span class="keyword">end</span>
+0188     <span class="keyword">else</span>
+0189       [H,b,B]=mean_prep(gp,x,[]);
+0190       <span class="keyword">if</span> isempty(C)
+0191         L=1;
+0192         C=0;
+0193         logK=0;
+0194         KH=H';
+0195       <span class="keyword">elseif</span> issparse(C)  
+0196         [L,notpositivedefinite] = ldlchol(C);
+0197         <span class="keyword">if</span> notpositivedefinite
+0198           [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0199           <span class="keyword">return</span>
+0200         <span class="keyword">end</span>
+0201         logK = 0.5*sum(log(diag(L)));
+0202         KH = ldlsolve(L,H');
+0203       <span class="keyword">else</span>          
+0204         [L,notpositivedefinite] = chol(C,<span class="string">'lower'</span>);
+0205         <span class="keyword">if</span> notpositivedefinite
+0206           [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0207           <span class="keyword">return</span>
+0208         <span class="keyword">end</span>
+0209         logK = sum(log(diag(L)));
+0210         KH = L'\(L\H');
+0211       <span class="keyword">end</span>
+0212       
+0213       A = B\eye(size(B)) + H*KH;
+0214       [LA, notpositivedefinite] = chol(A,<span class="string">'lower'</span>);
+0215       <span class="keyword">if</span> notpositivedefinite
+0216         [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0217         <span class="keyword">return</span>
+0218       <span class="keyword">end</span>
+0219       M = H'*b-y;
+0220       <span class="comment">% When using CS-covariance function use matrix inversion lemma to</span>
+0221       <span class="comment">% calculate the inverse -&gt; faster computation</span>
+0222       <span class="keyword">if</span> issparse(C)
+0223           MNM = LA\(KH'*M);
+0224           MNM = M'*ldlsolve(L,M) - MNM'*MNM;
+0225       <span class="keyword">else</span>
+0226           [LN, notpositivedefinite] = chol(C + H'*B*H,<span class="string">'lower'</span>);
+0227           <span class="keyword">if</span> notpositivedefinite
+0228               [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0229               <span class="keyword">return</span>
+0230           <span class="keyword">end</span>
+0231           MNM = LN\M;
+0232           MNM = MNM'*MNM;
+0233       <span class="keyword">end</span>
+0234       
+0235       edata = 0.5*MNM + logK + sum(log(diag(chol(B)))) + sum(log(diag(LA))) + 0.5*n*log(2*pi);
+0236       
+0237 <span class="comment">%       A = B\eye(size(B)) + H*KH;</span>
+0238 <span class="comment">%       M = H'*b-y;</span>
+0239 <span class="comment">%       [LN, notpositivedefinite] = chol(C + H'*B*H,'lower');</span>
+0240 <span class="comment">%       if notpositivedefinite</span>
+0241 <span class="comment">%         [edata, eprior, e] = set_output_for_notpositivedefinite;</span>
+0242 <span class="comment">%         return</span>
+0243 <span class="comment">%       end</span>
+0244 <span class="comment">%       MNM = LN\M;</span>
+0245 <span class="comment">%       MNM = MNM'*MNM;</span>
+0246 <span class="comment">%</span>
+0247 <span class="comment">%       edata = 0.5*MNM + logK + 0.5*log(det(B)) + 0.5*log(det(A)) + 0.5*n*log(2*pi);</span>
+0248       
+0249     <span class="keyword">end</span>
+0250     
+0251     <span class="comment">% ============================================================</span>
+0252     <span class="comment">% FIC</span>
+0253     <span class="comment">% ============================================================</span>
+0254   <span class="keyword">case</span> <span class="string">'FIC'</span>
+0255     <span class="comment">% The equations in FIC are implemented as by Lawrence (2007)</span>
+0256     <span class="comment">% See also Snelson and Ghahramani (2006) and Vanhatalo and Vehtari (2007)</span>
+0257 
+0258     <span class="comment">% First evaluate needed covariance matrices</span>
+0259     <span class="comment">% v defines that parameter is a vector</span>
+0260     u = gp.X_u;
+0261     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% n x 1  vector</span>
+0262     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% n x m</span>
+0263     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);          <span class="comment">% m x m, noiseles covariance K_uu</span>
+0264     K_uu = (K_uu+K_uu')./2;          <span class="comment">% ensure the symmetry of K_uu</span>
+0265     [Luu, notpositivedefinite] = chol(K_uu,<span class="string">'lower'</span>);
+0266     <span class="keyword">if</span> notpositivedefinite
+0267       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0268       <span class="keyword">return</span>
+0269     <span class="keyword">end</span>
+0270     <span class="comment">% Evaluate the Lambda (La)</span>
+0271     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0272     <span class="comment">% Here we need only the diag(Q_ff), which is evaluated below</span>
+0273     B=Luu\(K_fu');       <span class="comment">% m x n</span>
+0274     Qv_ff=sum(B.^2)';
+0275     Lav = Cv_ff-Qv_ff;   <span class="comment">% n x 1, Vector of diagonal elements</span>
+0276                          <span class="comment">% iLaKfu = diag(iLav)*K_fu = inv(La)*K_fu</span>
+0277     iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u,</span>
+0278     <span class="keyword">for</span> i=1:n
+0279       iLaKfu(i,:) = K_fu(i,:)./Lav(i);  <span class="comment">% f x u</span>
+0280     <span class="keyword">end</span>
+0281     <span class="comment">% The data contribution to the error is</span>
+0282     <span class="comment">% E = n/2*log(2*pi) + 0.5*log(det(Q_ff+La)) + 0.5*y'inv(Q_ff+La)*y</span>
+0283     <span class="comment">%   = + 0.5*log(det(La)) + 0.5*trace(iLa*y*y') - 0.5*log(det(K_uu))</span>
+0284     <span class="comment">%     + 0.5*log(det(A)) - 0.5*trace(inv(A)*iLaKfu'*y*y'*iLaKfu)</span>
+0285 
+0286     <span class="comment">% First some help matrices...</span>
+0287     <span class="comment">% A = chol(K_uu+K_uf*inv(La)*K_fu))</span>
+0288     A = K_uu+K_fu'*iLaKfu;
+0289     A = (A+A')./2;     <span class="comment">% Ensure symmetry</span>
+0290     [A, notpositivedefinite] = chol(A,<span class="string">'upper'</span>);
+0291     <span class="keyword">if</span> notpositivedefinite
+0292       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0293       <span class="keyword">return</span>
+0294     <span class="keyword">end</span>
+0295     <span class="comment">% The actual error evaluation</span>
+0296     <span class="comment">% 0.5*log(det(K)) = sum(log(diag(L))), where L = chol(K). NOTE! chol(K) is upper triangular</span>
+0297     b = (y'*iLaKfu)/A;
+0298     edata = sum(log(Lav)) + y'./Lav'*y - 2*sum(log(diag(Luu))) + 2*sum(log(diag(A))) - b*b';
+0299     edata = .5*(edata + n*log(2*pi));
+0300     <span class="comment">% ============================================================</span>
+0301     <span class="comment">% PIC</span>
+0302     <span class="comment">% ============================================================</span>
+0303   <span class="keyword">case</span> {<span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span>}
+0304     <span class="comment">% First evaluate needed covariance matrices</span>
+0305     <span class="comment">% v defines that parameter is a vector</span>
+0306     u = gp.X_u;
+0307     ind = gp.tr_index;
+0308     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% n x m</span>
+0309     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);    <span class="comment">% m x m, noiseles covariance K_uu</span>
+0310     K_uu = (K_uu+K_uu')./2;     <span class="comment">% ensure the symmetry of K_uu</span>
+0311     [Luu, notpositivedefinite] = chol(K_uu,<span class="string">'lower'</span>);
+0312     <span class="keyword">if</span> notpositivedefinite
+0313       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0314       <span class="keyword">return</span>
+0315     <span class="keyword">end</span>
+0316 
+0317     <span class="comment">% Evaluate the Lambda (La)</span>
+0318     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0319     <span class="comment">% Here we need only the blockdiag(Q_ff), which is evaluated below</span>
+0320     B=Luu\(K_fu');       <span class="comment">% u x f  and B'*B = K_fu*K_uu*K_uf</span>
+0321     iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u</span>
+0322     edata = 0;
+0323     <span class="keyword">for</span> i=1:length(ind)        
+0324       Qbl_ff = B(:,ind{i})'*B(:,ind{i});
+0325       [Kbl_ff, Cbl_ff] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x(ind{i},:));
+0326       Labl{i} = Cbl_ff - Qbl_ff;
+0327       iLaKfu(ind{i},:) = Labl{i}\K_fu(ind{i},:);
+0328       [Ltmp, notpositivedefinite]=chol(Labl{i},<span class="string">'upper'</span>);
+0329       <span class="keyword">if</span> notpositivedefinite
+0330         [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0331         <span class="keyword">return</span>
+0332       <span class="keyword">end</span>
+0333       edata = edata + 2*sum(log(diag(Ltmp))) + y(ind{i},:)'*(Labl{i}\y(ind{i},:));
+0334     <span class="keyword">end</span>
+0335     <span class="comment">% The data contribution to the error is</span>
+0336     <span class="comment">% E = n/2*log(2*pi) + 0.5*log(det(Q_ff+La)) + 0.5*y'inv(Q_ff+La)y</span>
+0337 
+0338     <span class="comment">% First some help matrices...</span>
+0339     <span class="comment">% A = chol(K_uu+K_uf*inv(La)*K_fu))</span>
+0340     A = K_uu+K_fu'*iLaKfu;
+0341     A = (A+A')./2;     <span class="comment">% Ensure symmetry</span>
+0342     [A, notpositivedefinite] = chol(A,<span class="string">'lower'</span>);
+0343     <span class="keyword">if</span> notpositivedefinite
+0344       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0345       <span class="keyword">return</span>
+0346     <span class="keyword">end</span>
+0347     <span class="comment">% The actual error evaluation</span>
+0348     <span class="comment">% 0.5*log(det(K)) = sum(log(diag(L))), where L = chol(K). NOTE! chol(K) is upper triangular</span>
+0349     b = (y'*iLaKfu)*inv(A)';
+0350     edata = edata - 2*sum(log(diag(Luu))) + 2*sum(log(diag(A))) - b*b';
+0351     edata = .5*(edata + n*log(2*pi));
+0352     <span class="comment">% ============================================================</span>
+0353     <span class="comment">% CS+FIC</span>
+0354     <span class="comment">% ============================================================</span>
+0355   <span class="keyword">case</span> <span class="string">'CS+FIC'</span>
+0356     u = gp.X_u;
+0357 
+0358     <span class="comment">% Separate the FIC and CS covariance functions</span>
+0359     cf_orig = gp.cf;
+0360 
+0361     cf1 = {};
+0362     cf2 = {};
+0363     j = 1;
+0364     k = 1;
+0365     <span class="keyword">for</span> i = 1:ncf
+0366       <span class="keyword">if</span> ~isfield(gp.cf{i},<span class="string">'cs'</span>)
+0367         cf1{j} = gp.cf{i};
+0368         j = j + 1;
+0369       <span class="keyword">else</span>
+0370         cf2{k} = gp.cf{i};
+0371         k = k + 1;
+0372       <span class="keyword">end</span>
+0373     <span class="keyword">end</span>
+0374     gp.cf = cf1;
+0375 
+0376     <span class="comment">% Evaluate the covariance matrices needed for FIC part</span>
+0377     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% n x 1  vector</span>
+0378     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% n x m</span>
+0379     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);    <span class="comment">% m x m, noiseles covariance K_uu</span>
+0380     K_uu = (K_uu+K_uu')./2;     <span class="comment">% ensure the symmetry of K_uu</span>
+0381     [Luu, notpositivedefinite] = chol(K_uu,<span class="string">'lower'</span>);
+0382     <span class="keyword">if</span> notpositivedefinite
+0383       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0384       <span class="keyword">return</span>
+0385     <span class="keyword">end</span>
+0386 
+0387     <span class="comment">% Evaluate the Lambda (La)</span>
+0388     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0389     B=Luu\(K_fu');       <span class="comment">% m x n</span>
+0390     Qv_ff=sum(B.^2)';
+0391     Lav = Cv_ff-Qv_ff;   <span class="comment">% n x 1, Vector of diagonal elements</span>
+0392 
+0393     <span class="comment">% Evaluate the CS covariance matrix</span>
+0394     gp.cf = cf2;
+0395     K_cs = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0396     La = sparse(1:n,1:n,Lav,n,n) + K_cs;
+0397     gp.cf = cf_orig;     <span class="comment">% Set the original covariance functions in the GP structure</span>
+0398 
+0399     [LD, notpositivedefinite] = ldlchol(La);
+0400     <span class="keyword">if</span> notpositivedefinite
+0401       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0402       <span class="keyword">return</span>
+0403     <span class="keyword">end</span>
+0404     
+0405     <span class="comment">%        iLaKfu = La\K_fu;</span>
+0406     iLaKfu = ldlsolve(LD,K_fu);
+0407     edata = sum(log(diag(LD))) + y'*ldlsolve(LD,y);
+0408     <span class="comment">% The data contribution to the error is</span>
+0409     <span class="comment">% E = n/2*log(2*pi) + 0.5*log(det(Q_ff+La)) + 0.5*y'inv(Q_ff+La)y</span>
+0410 
+0411     <span class="comment">% First some help matrices...</span>
+0412     <span class="comment">% A = chol(K_uu+K_uf*inv(La)*K_fu))</span>
+0413     A = K_uu+K_fu'*iLaKfu;
+0414     A = (A+A')./2;     <span class="comment">% Ensure symmetry</span>
+0415     [A, notpositivedefinite] = chol(A,<span class="string">'upper'</span>);
+0416     <span class="keyword">if</span> notpositivedefinite
+0417       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0418       <span class="keyword">return</span>
+0419     <span class="keyword">end</span>
+0420     <span class="comment">% The actual error evaluation</span>
+0421     <span class="comment">% 0.5*log(det(K)) = sum(log(diag(L))), where L = chol(K). NOTE! chol(K) is upper triangular</span>
+0422     <span class="comment">%b = (y'*iLaKfu)*inv(A)';</span>
+0423     b = (y'*iLaKfu)/A;
+0424     edata = edata - 2*sum(log(diag(Luu))) + 2*sum(log(diag(A))) - b*b';
+0425     edata = .5*(edata + n*log(2*pi));
+0426     <span class="comment">% ============================================================</span>
+0427     <span class="comment">% DTC/VAR</span>
+0428     <span class="comment">% ============================================================</span>
+0429   <span class="keyword">case</span> {<span class="string">'DTC'</span> <span class="string">'VAR'</span> <span class="string">'SOR'</span>}
+0430     <span class="comment">% Implementation of DTC varies only slightly from FIC: essentially, only</span>
+0431     <span class="comment">% Lav is defined differently. For equations, see e.g. Quinonero-Candela</span>
+0432     <span class="comment">% and Rasmussen. For VAR, a trace term is added to the DTC model, see</span>
+0433     <span class="comment">% Titsias (2009).</span>
+0434     
+0435     <span class="comment">% First evaluate needed covariance matrices</span>
+0436     <span class="comment">% v defines that parameter is a vector</span>
+0437     u = gp.X_u;
+0438     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% n x 1  vector</span>
+0439     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% n x m</span>
+0440     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);          <span class="comment">% m x m, noiseles covariance K_uu</span>
+0441     K_uu = (K_uu+K_uu')./2;          <span class="comment">% ensure the symmetry of K_uu</span>
+0442     [Luu, notpositivedefinite] = chol(K_uu, <span class="string">'lower'</span>);
+0443     <span class="keyword">if</span> notpositivedefinite
+0444       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0445       <span class="keyword">return</span>
+0446     <span class="keyword">end</span>
+0447     <span class="comment">% Evaluate the Lambda (La)</span>
+0448     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu';</span>
+0449     <span class="comment">% Here we need only the diag(Q_ff), which is evaluated below</span>
+0450     B=Luu\(K_fu');       <span class="comment">% m x n</span>
+0451     Qv_ff=sum(B.^2)';
+0452     Lav = Cv_ff-Kv_ff;   <span class="comment">% n x 1, Vector of diagonal elements</span>
+0453                          <span class="comment">% iLaKfu = diag(iLav)*K_fu = inv(La)*K_fu</span>
+0454     iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u,</span>
+0455     <span class="keyword">for</span> i=1:n
+0456       iLaKfu(i,:) = K_fu(i,:)./Lav(i);  <span class="comment">% f x u</span>
+0457     <span class="keyword">end</span>
+0458     <span class="comment">% The data contribution to the error is</span>
+0459     <span class="comment">% E = n/2*log(2*pi) + 0.5*log(det(Q_ff+La)) + 0.5*t'inv(Q_ff+La)*t</span>
+0460     <span class="comment">%   = + 0.5*log(det(La)) + 0.5*trace(iLa*t*t') - 0.5*log(det(K_uu))</span>
+0461     <span class="comment">%     + 0.5*log(det(A)) - 0.5*trace(inv(A)*iLaKfu'*t*t'*iLaKfu)</span>
+0462 
+0463     <span class="comment">% First some help matrices...</span>
+0464     <span class="comment">% A = chol(K_uu+K_uf*inv(La)*K_fu))</span>
+0465     A = K_uu+K_fu'*iLaKfu;
+0466     A = (A+A')./2;     <span class="comment">% Ensure symmetry</span>
+0467     [A, notpositivedefinite] = chol(A);
+0468     <span class="keyword">if</span> notpositivedefinite
+0469       [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0470       <span class="keyword">return</span>
+0471     <span class="keyword">end</span>
+0472     <span class="comment">% The actual error evaluation</span>
+0473     <span class="comment">% 0.5*log(det(K)) = sum(log(diag(L))), where L = chol(K). NOTE! chol(K) is upper triangular</span>
+0474     b = (y'*iLaKfu)/A;
+0475     edata = sum(log(Lav)) + y'./Lav'*y - 2*sum(log(diag(Luu))) + 2*sum(log(diag(A))) - b*b';
+0476     edata = 0.5*(edata + n*log(2*pi));
+0477     <span class="keyword">if</span> strcmp(gp.type, <span class="string">'VAR'</span>)
+0478       edata = edata + 0.5*sum((Kv_ff-Qv_ff)./Lav);
+0479     <span class="keyword">end</span>
+0480     <span class="comment">%edata = edata - 0.5*sum((Kv_ff-Qv_ff)./Lav);% - sum(diag(B'*B),1)); %sum(B.^2,1)'</span>
+0481     <span class="comment">%sum(Qv_ff)</span>
+0482     <span class="comment">%K_ff=gp_trcov(gp,x);</span>
+0483     <span class="comment">%0.5*trace(K_ff-K_fu*inv(K_uu)*K_fu')</span>
+0484     <span class="comment">%0.5*trace(K_ff-B'*B)</span>
+0485     
+0486   <span class="keyword">case</span> {<span class="string">'KALMAN'</span>}  
+0487     <span class="comment">% ============================================================</span>
+0488     <span class="comment">% Kalman filtering and smoothing</span>
+0489     <span class="comment">% ============================================================</span>
+0490     <span class="comment">%</span>
+0491     <span class="comment">% The implementation below is primarily based on the methods</span>
+0492     <span class="comment">% presented in the following publication. If you find this</span>
+0493     <span class="comment">% useful as a part of your own research, please cite the papers.</span>
+0494     <span class="comment">%</span>
+0495     <span class="comment">%  [1] Simo Sarkka, Arno Solin, Jouni Hartikainen (2013).</span>
+0496     <span class="comment">%      Spatiotemporal learning via infinite-dimensional Bayesian</span>
+0497     <span class="comment">%      filtering and smoothing. IEEE Signal Processing Magazine,</span>
+0498     <span class="comment">%      30(4):51-61.</span>
+0499     <span class="comment">%</span>
+0500     <span class="comment">%  [2] Simo Sarkka (2013). Bayesian filtering and smoothing.</span>
+0501     <span class="comment">%      Cambridge University Press.</span>
+0502     <span class="comment">%</span>
+0503     <span class="comment">%  [3] Simo Sarkka (2006). Recursive Bayesian inference on stochastic</span>
+0504     <span class="comment">%      differential equations. Doctoral dissertation, Helsinki</span>
+0505     <span class="comment">%      University of Technology, Filand.</span>
+0506     <span class="comment">%</span>
+0507     
+0508     <span class="comment">% Ensure that this is a purely temporal problem</span>
+0509     <span class="keyword">if</span> size(x,2) &gt; 1,
+0510       error(<span class="string">'The ''KALMAN'' option only supports one-dimensional data.'</span>)  
+0511     <span class="keyword">end</span>
+0512     
+0513     <span class="comment">% Extract the noise magnitude from the GP likelihood model</span>
+0514     R = gp.lik.sigma2;
+0515     
+0516     <span class="comment">% Initialize model matrices</span>
+0517     F        = [];
+0518     L        = [];
+0519     Qc       = [];
+0520     H        = [];
+0521     Pinf     = [];
+0522     isstable = true;
+0523     
+0524     <span class="comment">% For each covariance function</span>
+0525     <span class="keyword">for</span> j=1:length(gp.cf)
+0526  
+0527       <span class="comment">% Form state-space model from the gp.cf{j}</span>
+0528       <span class="keyword">try</span>
+0529         [jF,jL,jQc,jH,jPinf,jdF,jdQc,jdPinf,p] = gp.cf{j}.fh.cf2ss(gp.cf{j},x);
+0530       <span class="keyword">catch</span>
+0531         [edata, eprior, e] = <a href="#_sub1" class="code" title="subfunction [edata, eprior, e] = set_output_for_notpositivedefinite()">set_output_for_notpositivedefinite</a>;
+0532         <span class="keyword">return</span> 
+0533       <span class="keyword">end</span>
+0534         
+0535       <span class="comment">% Stack model</span>
+0536       F    = blkdiag(F,jF);
+0537       L    = blkdiag(L,jL);
+0538       Qc   = blkdiag(Qc,jQc);
+0539       H    = [H jH];    
+0540       Pinf = blkdiag(Pinf,jPinf);
+0541 
+0542       <span class="comment">% Set options</span>
+0543       isstable = isfield(p,<span class="string">'stationary'</span>) &amp;&amp; (isstable &amp;&amp; p.stationary);
+0544       
+0545     <span class="keyword">end</span>
+0546     
+0547     <span class="comment">% Sort values</span>
+0548     [x,ind] = sort(x);
+0549     y = y(ind);
+0550     
+0551     <span class="comment">% Set initial state</span>
+0552     m = zeros(size(F,1),1);
+0553     P = Pinf;
+0554 
+0555     <span class="comment">% Initialize likelihood</span>
+0556     edata = 0;
+0557     
+0558     <span class="comment">% Run filter for evaluating the marginal likelihood</span>
+0559     <span class="keyword">for</span> k=1:size(y,1)
+0560         
+0561       <span class="comment">% Solve A using the method by Davison</span>
+0562       <span class="keyword">if</span> (k&gt;1)
+0563 
+0564         <span class="comment">% Time-step</span>
+0565         dt = x(k)-x(k-1);
+0566 
+0567         <span class="comment">% Discrete-time solution</span>
+0568         <span class="keyword">if</span> isstable
+0569           <span class="comment">% Only for stable systems</span>
+0570           A = <a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>(F*dt);
+0571           Q = Pinf - A*Pinf*A';
+0572         <span class="keyword">else</span>
+0573           <span class="comment">% Closed-form integration of covariance</span>
+0574           <span class="comment">% by matrix fraction decomposition</span>
+0575           A   = <a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>(F*dt);
+0576           Phi = [F L*Qc*L'; zeros(size(F,1)) -F'];
+0577           AB  = <a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>(Phi*dt)*[zeros(size(F,1));eye(size(F,1))];
+0578           Q   = AB(1:size(F,1),:)/AB((size(F,1)+1):(2*size(F,1)),:);
+0579         <span class="keyword">end</span>
+0580         
+0581         <span class="comment">% Prediction step</span>
+0582         m = A * m;
+0583         P = A * P * A' + Q;
+0584         
+0585       <span class="keyword">end</span>
+0586       
+0587       <span class="comment">% Update step</span>
+0588       S = H*P*H'+R;
+0589       K = P*H'/S;
+0590       v = y(k)-H*m;
+0591       m = m + K*v;
+0592       P = P - K*H*P;
+0593       
+0594       <span class="comment">% Update log likelihood</span>
+0595       edata = edata + 1/2*log(det(2*pi*S)) + 1/2*v'/S*v;
+0596       
+0597     <span class="keyword">end</span>
+0598     
+0599   <span class="keyword">otherwise</span>
+0600     error(<span class="string">'Unknown type of Gaussian process!'</span>)
+0601 <span class="keyword">end</span>
+0602 
+0603 <span class="comment">% ============================================================</span>
+0604 <span class="comment">% Evaluate the prior contribution to the error from covariance functions</span>
+0605 <span class="comment">% ============================================================</span>
+0606 eprior = 0;
+0607 <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'covariance'</span>))
+0608   <span class="keyword">for</span> i=1:ncf
+0609     gpcf = gp.cf{i};
+0610     eprior = eprior - gpcf.fh.lp(gpcf);
+0611   <span class="keyword">end</span>
+0612 <span class="keyword">end</span>
+0613 
+0614 <span class="comment">% ============================================================</span>
+0615 <span class="comment">% Evaluate the prior contribution to the error from Gaussian likelihood</span>
+0616 <span class="comment">% ============================================================</span>
+0617 <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'likelihood'</span>)) &amp;&amp; isfield(gp.lik.fh,<span class="string">'trcov'</span>) &amp;&amp; isfield(gp.lik, <span class="string">'p'</span>)
+0618   <span class="comment">% a Gaussian likelihood</span>
+0619   lik = gp.lik;
+0620   eprior = eprior - lik.fh.lp(lik);
+0621 <span class="keyword">end</span>
+0622 
+0623 <span class="comment">% ============================================================</span>
+0624 <span class="comment">% Evaluate the prior contribution to the error from the inducing inputs</span>
+0625 <span class="comment">% ============================================================</span>
+0626 <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'inducing'</span>))
+0627   <span class="keyword">if</span> isfield(gp, <span class="string">'p'</span>) &amp;&amp; isfield(gp.p, <span class="string">'X_u'</span>) &amp;&amp; ~isempty(gp.p.X_u)
+0628     <span class="keyword">if</span> iscell(gp.p.X_u) <span class="comment">% Own prior for each inducing input</span>
+0629       <span class="keyword">for</span> i = 1:size(gp.X_u,1)        
+0630         pr = gp.p.X_u{i};
+0631         eprior = eprior - pr.fh.lp(gp.X_u(i,:), pr);        
+0632       <span class="keyword">end</span>
+0633     <span class="keyword">else</span>
+0634       eprior = eprior - gp.p.X_u.fh.lp(gp.X_u(:), gp.p.X_u);
+0635     <span class="keyword">end</span>
+0636   <span class="keyword">end</span>
+0637 <span class="keyword">end</span>
+0638 
+0639 <span class="comment">% ============================================================</span>
+0640 <span class="comment">% Evaluate the prior contribution to the error from mean functions</span>
+0641 <span class="comment">% ============================================================</span>
+0642 <span class="keyword">if</span> ~isempty(strfind(gp.infer_params, <span class="string">'mean'</span>))
+0643   <span class="keyword">for</span> i=1:length(gp.meanf)
+0644     gpmf = gp.meanf{i};
+0645     eprior = eprior - gpmf.fh.lp(gpmf);
+0646   <span class="keyword">end</span>
+0647 <span class="keyword">end</span>
+0648 
+0649 e = edata + eprior;
+0650 
+0651 <a name="_sub1" href="#_subfunctions" class="code">function [edata, eprior, e] = set_output_for_notpositivedefinite()</a>
+0652   <span class="comment">%instead of stopping to chol error, return NaN</span>
+0653   edata = NaN;
+0654   eprior= NaN;
+0655   e = NaN;
+0656 <span class="keyword">end</span>
+0657 
+0658 <span class="keyword">end</span>
+0659</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

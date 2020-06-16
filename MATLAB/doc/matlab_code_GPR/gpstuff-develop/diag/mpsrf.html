@@ -1,0 +1,173 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of mpsrf</title>
+  <meta name="keywords" content="mpsrf">
+  <meta name="description" content="MPSRF Multivariate Potential Scale Reduction Factor">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; mpsrf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>mpsrf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>MPSRF Multivariate Potential Scale Reduction Factor</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [R,neff,V,W,B] = mpsrf(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">MPSRF Multivariate Potential Scale Reduction Factor
+
+   [R,neff,V,W,B] = MPSRF(X) or
+   [R,neff,V,W,B] = MPSRF(x1,x2,...,xs)
+   returns &quot;Multivariate Potential Scale Reduction Factor&quot;
+   (MPSRF) for collection of MCMC-simulations. X is a NxMxS
+   matrix which contains S MCMC simulations of length M with
+   dimension M. MCMC-simulations can be given as separate
+   arguments x1,x2,... which should have the same length.
+
+   Returns 
+     R     PSRF (R=sqrt(V/W)) in row vector of length D
+     neff  estimated effective number of samples mean(diag(M*N*V./B))
+     V     estimated mixture-of-sequences cvariance
+     W     estimated within sequence covariance
+     B     estimated between sequence covariance
+
+   If only one simulation is given, the factor is calculated
+   between first and last third of the chain. Note that use of
+   only one chain will produce over-optimistic result.
+
+   Method is from:
+   Method is from:
+      Brooks, S.P. and Gelman, A. (1998) General methods for
+      monitoring convergence of iterative simulations. Journal of
+      Computational and Graphical Statistics. 7, 434-455. Note that
+      this function returns square-root definiton of R (see Gelman
+      et al (2003), Bayesian Data Analsyis p. 297).
+
+   See also
+     <a href="cmpsrf.html" class="code" title="function [R,neff] = cmpsrf(varargin)">CMPSRF</a>, <a href="psrf.html" class="code" title="function [R,neff,Vh,W,B,tau,thin] = psrf(varargin)">PSRF</a>, <a href="cpsrf.html" class="code" title="function [R,neff,V,W,B] = cpsrf(varargin)">CPSRF</a>
+
+ Copyright (C) 1999 Simo S�kk�
+ This software is distributed under the GNU General Public
+ Licence (version 3 or later); please refer to the file
+ Licence.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="cmpsrf.html" class="code" title="function [R,neff] = cmpsrf(varargin)">cmpsrf</a>	CMPSRF Cumulative Multivariate Potential Scale Reduction Factor</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [R,neff,V,W,B] = mpsrf(varargin)</a>
+0002 <span class="comment">%MPSRF Multivariate Potential Scale Reduction Factor</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   [R,neff,V,W,B] = MPSRF(X) or</span>
+0005 <span class="comment">%   [R,neff,V,W,B] = MPSRF(x1,x2,...,xs)</span>
+0006 <span class="comment">%   returns &quot;Multivariate Potential Scale Reduction Factor&quot;</span>
+0007 <span class="comment">%   (MPSRF) for collection of MCMC-simulations. X is a NxMxS</span>
+0008 <span class="comment">%   matrix which contains S MCMC simulations of length M with</span>
+0009 <span class="comment">%   dimension M. MCMC-simulations can be given as separate</span>
+0010 <span class="comment">%   arguments x1,x2,... which should have the same length.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%   Returns</span>
+0013 <span class="comment">%     R     PSRF (R=sqrt(V/W)) in row vector of length D</span>
+0014 <span class="comment">%     neff  estimated effective number of samples mean(diag(M*N*V./B))</span>
+0015 <span class="comment">%     V     estimated mixture-of-sequences cvariance</span>
+0016 <span class="comment">%     W     estimated within sequence covariance</span>
+0017 <span class="comment">%     B     estimated between sequence covariance</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%   If only one simulation is given, the factor is calculated</span>
+0020 <span class="comment">%   between first and last third of the chain. Note that use of</span>
+0021 <span class="comment">%   only one chain will produce over-optimistic result.</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%   Method is from:</span>
+0024 <span class="comment">%   Method is from:</span>
+0025 <span class="comment">%      Brooks, S.P. and Gelman, A. (1998) General methods for</span>
+0026 <span class="comment">%      monitoring convergence of iterative simulations. Journal of</span>
+0027 <span class="comment">%      Computational and Graphical Statistics. 7, 434-455. Note that</span>
+0028 <span class="comment">%      this function returns square-root definiton of R (see Gelman</span>
+0029 <span class="comment">%      et al (2003), Bayesian Data Analsyis p. 297).</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%   See also</span>
+0032 <span class="comment">%     CMPSRF, PSRF, CPSRF</span>
+0033 <span class="comment">%</span>
+0034 <span class="comment">% Copyright (C) 1999 Simo S�kk�</span>
+0035 <span class="comment">% This software is distributed under the GNU General Public</span>
+0036 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0037 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0038 
+0039 <span class="comment">% 2004-01-22 Aki.Vehtari@hut.fi Added neff, R^2-&gt;R, and cleaning</span>
+0040 
+0041 
+0042 <span class="comment">% In case of one argument split to two halves</span>
+0043 onechain=0;
+0044 <span class="keyword">if</span> nargin==1
+0045   X = varargin{1};
+0046   <span class="keyword">if</span> size(X,3)==1
+0047     n = floor(size(X,1)/3);
+0048     x = zeros([n size(X,2) 2]);
+0049     x(:,:,1) = X(1:n,:);
+0050     x(:,:,2) = X((end-n+1):<span class="keyword">end</span>,:);
+0051     X = x;
+0052     onechain=1;
+0053   <span class="keyword">end</span>
+0054 <span class="keyword">elseif</span> nargin==0
+0055   error(<span class="string">'Cannot calculate PSRF of scalar'</span>);
+0056 <span class="keyword">else</span>
+0057   X = zeros([size(varargin{1}) nargin]);
+0058   <span class="keyword">for</span> i=1:nargin
+0059     X(:,:,i) = varargin{i};
+0060   <span class="keyword">end</span>
+0061 <span class="keyword">end</span>
+0062 
+0063 [N,D,M]=size(X);
+0064 
+0065 <span class="comment">% Calculate mean W of the covariances</span>
+0066 W = zeros(D);
+0067 <span class="keyword">for</span> n=1:M
+0068   x = X(:,:,n) - repmat(mean(X(:,:,n)),N,1);
+0069   W = W + x'*x;
+0070 <span class="keyword">end</span>
+0071 W = W / ((N-1) * M);
+0072 
+0073 <span class="comment">% Calculate covariance B (in fact B/n) of the means.</span>
+0074 Bpn = zeros(D);
+0075 m = mean(reshape(mean(X),D,M)');
+0076 <span class="keyword">for</span> n=1:M
+0077   x = mean(X(:,:,n)) - m;
+0078   Bpn = Bpn + x'*x;
+0079 <span class="keyword">end</span>
+0080 Bpn = Bpn / (M-1);
+0081 
+0082 <span class="comment">% Calculate reduction factor R</span>
+0083 E = sort(abs(eig(W \ Bpn)));
+0084 R = (N-1)/N + E(end) * (M+1)/M;
+0085 V = (N-1) / N * W + (1 + 1/M) * Bpn;
+0086 R = sqrt(R);  
+0087 B = Bpn*N;
+0088 neff = mean(min(diag(M*N*V./B),M*N));
+0089 <span class="keyword">if</span> onechain &amp; (nargout&gt;1)
+0090   neff=neff*3/2;
+0091 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

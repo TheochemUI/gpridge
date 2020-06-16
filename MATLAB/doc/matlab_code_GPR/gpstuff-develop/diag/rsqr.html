@@ -1,0 +1,226 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of rsqr</title>
+  <meta name="keywords" content="rsqr">
+  <meta name="description" content="RSQR R^2 statistic given probabilities at time point T">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; rsqr.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>rsqr
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>RSQR R^2 statistic given probabilities at time point T</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [r2, bb] = rsqr(p, y, z, t, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">RSQR R^2 statistic given probabilities at time point T
+
+  Description
+    [R2, BB] = RSQR(P,Y,Z,T,OPTIONS) Returns R^2 statistic given
+    vector P of estimated probabilities of presenting event before
+    time T and its density estimate using Bayesian bootstrap. Y are
+    observed event or censoring times and Z are the corresponding
+    censoring indicators (0=event, 1=censored). With these inputs,
+    the implemented estimator is R^2 estimator attributed to Pencina
+    et al. in the reference, with restriction to time T.
+
+    [R2, BB] = RSQR(P,OPTIONS) Returns R^2 statistic given vector P
+    of estimated probabilities of presenting event before time T and
+    its density estimate using Bayesian bootstrap. Here, the
+    model-based estimator is used (the &quot;new estimator&quot; in the
+    reference).
+
+    OPTIONS is optional parameter-value pair
+      rsubstream - number of a random stream to be used for
+                   simulating dirrand variables. This way same
+                   simulation can be obtained for different models. 
+                   See doc RandStream for more information.
+
+  Reference
+    L. E. Chambless, C. P. Cummiskey, and G. Cui (2011). Several
+    methods to assess improvement in risk prediction models:
+    Extension to survival analysis. Statistics in Medicine
+    30(1):22-38.
+
+ Copyright (C) 2012 Tomi Peltola, Ernesto Ulloa, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="idis.html" class="code" title="function [idi, rt, rn, bb] = idis(pt, pn, y, z, t, varargin)">idis</a>	IDIS Integrated Discrimination Improvement between two models</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [r2, bb] = rsqr(p, y, z, t, varargin)</a>
+0002 <span class="comment">%RSQR R^2 statistic given probabilities at time point T</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [R2, BB] = RSQR(P,Y,Z,T,OPTIONS) Returns R^2 statistic given</span>
+0006 <span class="comment">%    vector P of estimated probabilities of presenting event before</span>
+0007 <span class="comment">%    time T and its density estimate using Bayesian bootstrap. Y are</span>
+0008 <span class="comment">%    observed event or censoring times and Z are the corresponding</span>
+0009 <span class="comment">%    censoring indicators (0=event, 1=censored). With these inputs,</span>
+0010 <span class="comment">%    the implemented estimator is R^2 estimator attributed to Pencina</span>
+0011 <span class="comment">%    et al. in the reference, with restriction to time T.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    [R2, BB] = RSQR(P,OPTIONS) Returns R^2 statistic given vector P</span>
+0014 <span class="comment">%    of estimated probabilities of presenting event before time T and</span>
+0015 <span class="comment">%    its density estimate using Bayesian bootstrap. Here, the</span>
+0016 <span class="comment">%    model-based estimator is used (the &quot;new estimator&quot; in the</span>
+0017 <span class="comment">%    reference).</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0020 <span class="comment">%      rsubstream - number of a random stream to be used for</span>
+0021 <span class="comment">%                   simulating dirrand variables. This way same</span>
+0022 <span class="comment">%                   simulation can be obtained for different models.</span>
+0023 <span class="comment">%                   See doc RandStream for more information.</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">%  Reference</span>
+0026 <span class="comment">%    L. E. Chambless, C. P. Cummiskey, and G. Cui (2011). Several</span>
+0027 <span class="comment">%    methods to assess improvement in risk prediction models:</span>
+0028 <span class="comment">%    Extension to survival analysis. Statistics in Medicine</span>
+0029 <span class="comment">%    30(1):22-38.</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">% Copyright (C) 2012 Tomi Peltola, Ernesto Ulloa, Aki Vehtari</span>
+0032 
+0033 <span class="comment">% This software is distributed under the GNU General Public</span>
+0034 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0035 <span class="comment">% License.txt, included with the software, for details.</span>
+0036 
+0037 ip=inputParser;
+0038 <span class="keyword">if</span> nargin &lt; 2 || ischar(y)
+0039     <span class="comment">% model-based estimator</span>
+0040     model_based_estimator = true;
+0041     
+0042     ip.addRequired(<span class="string">'p'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0043     ip.addParamValue(<span class="string">'rsubstream'</span>, 0, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0044     <span class="keyword">if</span> nargin &gt; 1
+0045         <span class="comment">% if more than 1 input arguments, there must be 3 as only a</span>
+0046         <span class="comment">% single optional parameter is implemented</span>
+0047         <span class="keyword">if</span> nargin == 3
+0048             ip.parse(p, y, z);
+0049         <span class="keyword">else</span>
+0050             error(<span class="string">'Invalid number of arguments.'</span>);
+0051         <span class="keyword">end</span>
+0052     <span class="keyword">else</span>
+0053         ip.parse(p);
+0054     <span class="keyword">end</span>
+0055 <span class="keyword">else</span>
+0056     <span class="comment">% Pencina et al. estimator</span>
+0057     model_based_estimator = false;
+0058     
+0059     ip.addRequired(<span class="string">'p'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0060     ip.addRequired(<span class="string">'y'</span>, @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0061     ip.addRequired(<span class="string">'z'</span>, @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0062     ip.addRequired(<span class="string">'t'</span>, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; ~isnan(x))
+0063     ip.addParamValue(<span class="string">'rsubstream'</span>, 0, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0064     ip.parse(p, y, z, t, varargin{:})
+0065 <span class="keyword">end</span>
+0066 rsubstream=ip.Results.rsubstream;
+0067 
+0068 <span class="keyword">if</span> model_based_estimator
+0069     <span class="comment">% model-based estimator</span>
+0070     s=1-p;
+0071     Es=mean(s);
+0072     Vs=mean(s.^2)-Es^2;
+0073     r2=Vs/(Es*(1-Es));
+0074     
+0075     <span class="keyword">if</span> nargout &gt; 1
+0076         <span class="comment">% do also bootstrap</span>
+0077         n_replicates = 1000;
+0078         n = length(p);
+0079         
+0080         <span class="comment">% get substream</span>
+0081         <span class="keyword">if</span> rsubstream &gt; 0
+0082             prevstream=setrandstream(0,<span class="string">'mrg32k3a'</span>);
+0083             stream.Substream = rsubstream;
+0084         <span class="keyword">end</span>
+0085         
+0086         qr=dirrand(n, n_replicates);
+0087         bb = zeros(n_replicates, 1);
+0088         
+0089         <span class="keyword">for</span> i=1:n_replicates
+0090             Esr=wmean(s,qr(:,i));
+0091             Vsr=wmean(s.^2,qr(:,i))-Esr^2;
+0092             bb(i,1)=Vsr/(Esr*(1-Esr));
+0093         <span class="keyword">end</span>
+0094         
+0095         <span class="comment">% set RandStream back to previous</span>
+0096         <span class="keyword">if</span> rsubstream &gt; 0
+0097             setrandstream(prevstream);
+0098         <span class="keyword">end</span>
+0099     <span class="keyword">end</span>
+0100 <span class="keyword">else</span>
+0101     <span class="comment">% non-model-based estimator</span>
+0102     event_inds = (y &lt;= t) &amp; (z == 0);
+0103     nonevent_inds = y &gt; t;
+0104     <span class="comment">% those censored before or at t (y &lt;= t &amp; z == 1) do not contribute to</span>
+0105     <span class="comment">% the statistic as their status is unknown</span>
+0106     
+0107     n_events = sum(event_inds);
+0108     n_nonevents = sum(nonevent_inds);
+0109     <span class="keyword">if</span> n_events &lt; 1
+0110         error(<span class="string">'No events.'</span>);
+0111     <span class="keyword">end</span>
+0112     <span class="keyword">if</span> n_nonevents &lt; 1
+0113         error(<span class="string">'No non-events.'</span>);
+0114     <span class="keyword">end</span>
+0115     
+0116     <span class="keyword">if</span> nargout &lt; 2
+0117         <span class="comment">% no bootstrap</span>
+0118         is = mean(p(event_inds));
+0119         ip = mean(p(nonevent_inds));
+0120         r2 = is - ip;
+0121     <span class="keyword">else</span>
+0122         <span class="comment">% with bootstrapping</span>
+0123         n_replicates = 1000;
+0124         n = length(p);
+0125         
+0126         <span class="comment">% get substream</span>
+0127         <span class="keyword">if</span> rsubstream &gt; 0
+0128             prevstream=setrandstream(0,<span class="string">'mrg32k3a'</span>);
+0129             stream.Substream = rsubstream;
+0130         <span class="keyword">end</span>
+0131         
+0132         <span class="comment">% bootstrap weights (first column is unit weights)</span>
+0133         w = [ones(n, 1)/n dirrand(n, n_replicates)];
+0134         
+0135         <span class="comment">% set RandStream back to previous</span>
+0136         <span class="keyword">if</span> rsubstream &gt; 0
+0137             setrandstream(prevstream);
+0138         <span class="keyword">end</span>
+0139         
+0140         <span class="comment">% weights over n sum to one, but we need means over n_events and n_nonevents</span>
+0141         is = (n / n_events) * sum(bsxfun(@times, w(event_inds, :), p(event_inds)));
+0142         ip = (n / n_nonevents) * sum(bsxfun(@times, w(nonevent_inds, :), p(nonevent_inds)));
+0143         bb = is - ip;
+0144         
+0145         r2 = bb(1);
+0146         bb(1) = [];
+0147     <span class="keyword">end</span>
+0148 <span class="keyword">end</span>
+0149 
+0150 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

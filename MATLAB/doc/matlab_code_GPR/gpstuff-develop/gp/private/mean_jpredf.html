@@ -1,0 +1,176 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of mean_jpredf</title>
+  <meta name="keywords" content="mean_jpredf">
+  <meta name="description" content="MEAN_PREDF  Calculates help terms needed in prediction with mean function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../../index.html">gpstuff-develop</a> &gt; <a href="../index.html">gp</a> &gt; <a href="index.html">private</a> &gt; mean_jpredf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../../index.html"><img alt="<" border="0" src="../../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp/private&nbsp;<img alt=">" border="0" src="../../../../right.png"></a></td></tr></table>-->
+
+<h1>mean_jpredf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>MEAN_PREDF  Calculates help terms needed in prediction with mean function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>function [RB RAR] = mean_jpredf(gp,x,xt,K_nf,L,Ksy,latent_method,S) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">MEAN_PREDF  Calculates help terms needed in prediction with mean function
+
+  Description
+    [RB, RAR] = MEAN_PREDF(gp,x,xt,K_nf,L,Ksy,latent_method,S)
+
+    Gaussian likelihood:
+      gp              - a GP structure
+      x               - training inputs
+      xt              - test inputs
+      K_nf            - covariance matrix K(x,xt)
+      L               - chol (K(x,x) + sigmaI)
+      Ksy             - L'\(L\y) 
+      S               - [] (empty)
+      latent_method   - gaussian
+
+    EP:
+      gp              - a GP structure
+      x               - training inputs
+      xt              - test inputs
+      K_nf            - covariance matrix K(x,xt)
+      L               - inv(K(x,x) + S^-1)*S^-1
+      Ksy             - inv(K + S^-1)*S^-1*nutilde  
+      S               - diag(tautilde)
+      latent_method   - EP
+
+    Laplace:
+      NOT IMPLEMENTED YET
+
+    Returns the help term RB for the posterior predicative mean
+    and help term RAR for posterior predicative variance.
+
+      RB  = R'*Beta = R'*(inv(B1)*B2) 
+      RAR = R'*inv(B1)*R</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+<li><a href="mean_prep.html" class="code" title="function [H,b,B,Hs] = mean_prep(gp,x,xs)">mean_prep</a>	MEAN_PREP  Calculates help terms needed in inference with mean function</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [RB RAR] = mean_jpredf(gp,x,xt,K_nf,L,Ksy,latent_method,S)</a>
+0002 <span class="comment">%MEAN_PREDF  Calculates help terms needed in prediction with mean function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [RB, RAR] = MEAN_PREDF(gp,x,xt,K_nf,L,Ksy,latent_method,S)</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">%    Gaussian likelihood:</span>
+0008 <span class="comment">%      gp              - a GP structure</span>
+0009 <span class="comment">%      x               - training inputs</span>
+0010 <span class="comment">%      xt              - test inputs</span>
+0011 <span class="comment">%      K_nf            - covariance matrix K(x,xt)</span>
+0012 <span class="comment">%      L               - chol (K(x,x) + sigmaI)</span>
+0013 <span class="comment">%      Ksy             - L'\(L\y)</span>
+0014 <span class="comment">%      S               - [] (empty)</span>
+0015 <span class="comment">%      latent_method   - gaussian</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    EP:</span>
+0018 <span class="comment">%      gp              - a GP structure</span>
+0019 <span class="comment">%      x               - training inputs</span>
+0020 <span class="comment">%      xt              - test inputs</span>
+0021 <span class="comment">%      K_nf            - covariance matrix K(x,xt)</span>
+0022 <span class="comment">%      L               - inv(K(x,x) + S^-1)*S^-1</span>
+0023 <span class="comment">%      Ksy             - inv(K + S^-1)*S^-1*nutilde</span>
+0024 <span class="comment">%      S               - diag(tautilde)</span>
+0025 <span class="comment">%      latent_method   - EP</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%    Laplace:</span>
+0028 <span class="comment">%      NOT IMPLEMENTED YET</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%    Returns the help term RB for the posterior predicative mean</span>
+0031 <span class="comment">%    and help term RAR for posterior predicative variance.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%      RB  = R'*Beta = R'*(inv(B1)*B2)</span>
+0034 <span class="comment">%      RAR = R'*inv(B1)*R</span>
+0035 
+0036 <span class="comment">%    The vague prior functionalities commented. Uncommenting vague</span>
+0037 <span class="comment">%    prior rows here doesn't make vague prior compatibible with</span>
+0038 <span class="comment">%    other functions.</span>
+0039 
+0040 <span class="comment">%        See GPstuff doc and (Rasmussen and Williams 2006) page 28 for further</span>
+0041 <span class="comment">%        explaining.</span>
+0042 
+0043 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0044 <span class="comment">% Copyright (c) 2011 Jarno Vanhatalo</span>
+0045 
+0046 <span class="comment">% This software is distributed under the GNU General Public</span>
+0047 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0048 <span class="comment">% License.txt, included with the software, for details.</span>
+0049   
+0050     <span class="comment">% prior assumption for weights, w ~ N(b,B)</span>
+0051     <span class="comment">% b_m = prior mean for weights, B_m prior covariance matrix for weights</span>
+0052     [H,b,B,Hs]=<a href="mean_prep.html" class="code" title="function [H,b,B,Hs] = mean_prep(gp,x,xs)">mean_prep</a>(gp,x,xt);
+0053     
+0054     <span class="keyword">if</span> isequal(latent_method,<span class="string">'gaussian'</span>)
+0055         <span class="keyword">if</span> ~isempty(L)
+0056             <span class="keyword">if</span> issparse(L)
+0057                 KsK = ldlsolve(L,K_nf);                  <span class="comment">% inv(C)*K(x,xt)</span>
+0058                 KsH = ldlsolve(L,H');                    <span class="comment">% inv(C)*H'</span>
+0059             <span class="keyword">else</span>
+0060                 KsK = L'\(L\K_nf);                       <span class="comment">% inv(C)*K(x,xt)</span>
+0061                 KsH = L'\(L\H');                         <span class="comment">% inv(C)*H'</span>
+0062             <span class="keyword">end</span>
+0063         <span class="keyword">else</span>
+0064             [nh mh]=size(H);
+0065             KsK=zeros(length(x),length(xt));
+0066             KsH=zeros(length(x),nh);
+0067         <span class="keyword">end</span>
+0068     <span class="keyword">elseif</span> isequal(latent_method,<span class="string">'EP'</span>)
+0069         KsK = L*(S*K_nf);                        <span class="comment">% inv(K + S^-1)*S^-1*(S*K(x,xt))</span>
+0070         KsH = L*(S*H');                          <span class="comment">% inv(K + S^-1)*S^-1*(S*H')</span>
+0071     <span class="keyword">elseif</span> isequal(latent_method,<span class="string">'laplace'</span>) 
+0072         error(<span class="string">'latent method = laplace not implemented yet'</span>)
+0073     <span class="keyword">else</span>
+0074         error(<span class="string">'no correct latent method specified'</span>)
+0075     <span class="keyword">end</span>
+0076         
+0077     R = Hs - H*KsK;
+0078 
+0079 <span class="comment">%     if gp.mf{1}.p.vague==0        % non-vague prior</span>
+0080         invB = B\eye(size(B));
+0081         B1 = invB + H*KsH;
+0082         B2 = H*Ksy + invB*b;
+0083 <span class="comment">%     else                          % vague prior</span>
+0084 <span class="comment">%         B1 = H*KsH;</span>
+0085 <span class="comment">%         B2 = H*Ksy;</span>
+0086 <span class="comment">%     end</span>
+0087     
+0088     Beta = B1\B2;
+0089     invAR=B1\R;
+0090     RARapu=R'*invAR;          <span class="comment">% Calculate only the necessary.</span>
+0091     
+0092     
+0093     RB  = R'*Beta;                <span class="comment">% For predictive mean</span>
+0094     <span class="comment">%RAR = sum(RARapu,2);          % For predictive variance</span>
+0095     RAR = RARapu;          <span class="comment">% For predictive covariance</span>
+0096     
+0097 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,661 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_regression_sparse1</title>
+  <meta name="keywords" content="demo_regression_sparse1">
+  <meta name="description" content="DEMO_REGRESSION_SPARSE1  Regression problem demonstration for 2-input">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_regression_sparse1.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_regression_sparse1
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_REGRESSION_SPARSE1  Regression problem demonstration for 2-input</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_REGRESSION_SPARSE1  Regression problem demonstration for 2-input 
+                         function with sparse Gaussian processes
+
+  Description
+    The problem is the same as in demo_regression1 but now we use
+    sparse Gaussian processes. 
+ 
+    The regression problem consist of a data with two input variables
+    and output variable contaminated with Gaussian noise. The model
+    constructed is following:
+
+    The observations y are assumed to satisfy
+
+         y = f + e,    where e ~ N(0, s^2)
+
+    where f is an underlying function, which we are interested in. We
+    place a zero mean Gaussian process prior for f, which implies
+    that at the observed input locations latent values have prior
+
+         f ~ N(0, K),
+
+    where K is the covariance matrix, whose elements are given as
+    K_ij = k(x_i, x_j | th). The function k(x_i, x_j | th) is
+    covariance function and th its parameters.
+
+    Since both likelihood and prior are Gaussian, we obtain a
+    Gaussian marginal likelihood
+
+        p(y|th) = N(0, K + I*s^2).
+    
+   By placing a prior for parameters, p(th), we can find the
+   maximum a posterior (MAP) estimate for them by maximizing
+
+       argmax   log p(y|th) + log p(th).
+         th
+   
+   After finding MAP estimate, we can make predictions for f_new:
+
+       p(f_new | y, th) = N(m, S),
+
+          m = K_nt*(K + I*s^2)^(-1)*y
+          S = K_new - K_nt*(K + I*s^2)^(-1)*K_tn
+   
+      where K_new is the covariance matrix of new f, and K_nt between
+      new f and training f.
+
+   Since we use sparse GPs the full covariance matrix K is replaced
+   either by
+     K_sp                   (a sparse covariance matrix from a compact
+                              suppport covariance function)
+     K_fu*(K_uu)\K_uf + La  (sparse approximation for K, where 
+                             size(K_fu)=[n,m] and La is either 
+                             diagonal, FIC, or block diagonal, PIC, 
+                             or left out, VAR and DTC)
+   
+
+   See (Snelson and Ghahramani, 2006) and (Quinonera-Candela and
+   Rasmussen, 2005) for FIC, PIC and DTC, (Titsias, 2009) for VAR and
+   (Vanhatalo and Vehtari, 2008) for compact suppport (CS) covariance
+   functions.
+
+   The demo is organised in five parts:
+    1) data analysis with CS covariance function
+    2) data analysis with FIC sparse approximation
+    3) data analysis with PIC sparse approximation
+    4) data analysis with VAR sparse approximation
+    5) data analysis with DTC sparse approximation
+
+    (We could integrate also over the parameters with, for
+    example, grid integration or MCMC. This is not demonstrated
+    here but it is done exactly the similar way as in
+    demo_regression1.)
+
+  References
+
+    Quiñonero-Candela, J. and Rasmussen, C. E. (2005). A unifying
+    view of sparse approximate Gaussian process regression. 
+    Journal of Machine Learning Research, 6(3):1939-1959.
+
+    Snelson, E. and Ghahramani, Z. (2006). Sparse Gaussian process
+    using pseudo-inputs. Advances in Neural Information
+    Processing Systems 18.
+
+    Titsias, M. K. (2009). Variational Model Selection for Sparse
+    Gaussian Process Regression. Technical Report, University of
+    Manchester.
+
+    Vanhatalo, J. and Vehtari, A. (2008). Modelling local and
+    global phenomena with sparse Gaussian processes. Proceedings
+    of the 24th Conference on Uncertainty in Artificial
+    Intelligence, pp. 571-578, AUAI Press.
+
+    Vanhatalo, J., Pietiläinen, V. and Vehtari, A. (2010). 
+    Approximate inference for disease mapping with sparse Gaussian
+    processes. Statistics in Medicine, 29(15):1580-1607.
+
+  See also
+    <a href="demo_regression1.html" class="code" title="">DEMO_REGRESSION1</a>, DEMO_REGRESSION2, <a href="demo_regression_sparse2.html" class="code" title="">DEMO_REGRESSION_SPARSE2</a>
+
+ Copyright (c) 2008-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>	GPCF_PPCS2    Create a piece wise polynomial (q=2) covariance function</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_REGRESSION_SPARSE1  Regression problem demonstration for 2-input</span>
+0002 <span class="comment">%                         function with sparse Gaussian processes</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    The problem is the same as in demo_regression1 but now we use</span>
+0006 <span class="comment">%    sparse Gaussian processes.</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%    The regression problem consist of a data with two input variables</span>
+0009 <span class="comment">%    and output variable contaminated with Gaussian noise. The model</span>
+0010 <span class="comment">%    constructed is following:</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    The observations y are assumed to satisfy</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%         y = f + e,    where e ~ N(0, s^2)</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    where f is an underlying function, which we are interested in. We</span>
+0017 <span class="comment">%    place a zero mean Gaussian process prior for f, which implies</span>
+0018 <span class="comment">%    that at the observed input locations latent values have prior</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%         f ~ N(0, K),</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    where K is the covariance matrix, whose elements are given as</span>
+0023 <span class="comment">%    K_ij = k(x_i, x_j | th). The function k(x_i, x_j | th) is</span>
+0024 <span class="comment">%    covariance function and th its parameters.</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%    Since both likelihood and prior are Gaussian, we obtain a</span>
+0027 <span class="comment">%    Gaussian marginal likelihood</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%        p(y|th) = N(0, K + I*s^2).</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%   By placing a prior for parameters, p(th), we can find the</span>
+0032 <span class="comment">%   maximum a posterior (MAP) estimate for them by maximizing</span>
+0033 <span class="comment">%</span>
+0034 <span class="comment">%       argmax   log p(y|th) + log p(th).</span>
+0035 <span class="comment">%         th</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%   After finding MAP estimate, we can make predictions for f_new:</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%       p(f_new | y, th) = N(m, S),</span>
+0040 <span class="comment">%</span>
+0041 <span class="comment">%          m = K_nt*(K + I*s^2)^(-1)*y</span>
+0042 <span class="comment">%          S = K_new - K_nt*(K + I*s^2)^(-1)*K_tn</span>
+0043 <span class="comment">%</span>
+0044 <span class="comment">%      where K_new is the covariance matrix of new f, and K_nt between</span>
+0045 <span class="comment">%      new f and training f.</span>
+0046 <span class="comment">%</span>
+0047 <span class="comment">%   Since we use sparse GPs the full covariance matrix K is replaced</span>
+0048 <span class="comment">%   either by</span>
+0049 <span class="comment">%     K_sp                   (a sparse covariance matrix from a compact</span>
+0050 <span class="comment">%                              suppport covariance function)</span>
+0051 <span class="comment">%     K_fu*(K_uu)\K_uf + La  (sparse approximation for K, where</span>
+0052 <span class="comment">%                             size(K_fu)=[n,m] and La is either</span>
+0053 <span class="comment">%                             diagonal, FIC, or block diagonal, PIC,</span>
+0054 <span class="comment">%                             or left out, VAR and DTC)</span>
+0055 <span class="comment">%</span>
+0056 <span class="comment">%</span>
+0057 <span class="comment">%   See (Snelson and Ghahramani, 2006) and (Quinonera-Candela and</span>
+0058 <span class="comment">%   Rasmussen, 2005) for FIC, PIC and DTC, (Titsias, 2009) for VAR and</span>
+0059 <span class="comment">%   (Vanhatalo and Vehtari, 2008) for compact suppport (CS) covariance</span>
+0060 <span class="comment">%   functions.</span>
+0061 <span class="comment">%</span>
+0062 <span class="comment">%   The demo is organised in five parts:</span>
+0063 <span class="comment">%    1) data analysis with CS covariance function</span>
+0064 <span class="comment">%    2) data analysis with FIC sparse approximation</span>
+0065 <span class="comment">%    3) data analysis with PIC sparse approximation</span>
+0066 <span class="comment">%    4) data analysis with VAR sparse approximation</span>
+0067 <span class="comment">%    5) data analysis with DTC sparse approximation</span>
+0068 <span class="comment">%</span>
+0069 <span class="comment">%    (We could integrate also over the parameters with, for</span>
+0070 <span class="comment">%    example, grid integration or MCMC. This is not demonstrated</span>
+0071 <span class="comment">%    here but it is done exactly the similar way as in</span>
+0072 <span class="comment">%    demo_regression1.)</span>
+0073 <span class="comment">%</span>
+0074 <span class="comment">%  References</span>
+0075 <span class="comment">%</span>
+0076 <span class="comment">%    Quiñonero-Candela, J. and Rasmussen, C. E. (2005). A unifying</span>
+0077 <span class="comment">%    view of sparse approximate Gaussian process regression.</span>
+0078 <span class="comment">%    Journal of Machine Learning Research, 6(3):1939-1959.</span>
+0079 <span class="comment">%</span>
+0080 <span class="comment">%    Snelson, E. and Ghahramani, Z. (2006). Sparse Gaussian process</span>
+0081 <span class="comment">%    using pseudo-inputs. Advances in Neural Information</span>
+0082 <span class="comment">%    Processing Systems 18.</span>
+0083 <span class="comment">%</span>
+0084 <span class="comment">%    Titsias, M. K. (2009). Variational Model Selection for Sparse</span>
+0085 <span class="comment">%    Gaussian Process Regression. Technical Report, University of</span>
+0086 <span class="comment">%    Manchester.</span>
+0087 <span class="comment">%</span>
+0088 <span class="comment">%    Vanhatalo, J. and Vehtari, A. (2008). Modelling local and</span>
+0089 <span class="comment">%    global phenomena with sparse Gaussian processes. Proceedings</span>
+0090 <span class="comment">%    of the 24th Conference on Uncertainty in Artificial</span>
+0091 <span class="comment">%    Intelligence, pp. 571-578, AUAI Press.</span>
+0092 <span class="comment">%</span>
+0093 <span class="comment">%    Vanhatalo, J., Pietiläinen, V. and Vehtari, A. (2010).</span>
+0094 <span class="comment">%    Approximate inference for disease mapping with sparse Gaussian</span>
+0095 <span class="comment">%    processes. Statistics in Medicine, 29(15):1580-1607.</span>
+0096 <span class="comment">%</span>
+0097 <span class="comment">%  See also</span>
+0098 <span class="comment">%    DEMO_REGRESSION1, DEMO_REGRESSION2, DEMO_REGRESSION_SPARSE2</span>
+0099 <span class="comment">%</span>
+0100 <span class="comment">% Copyright (c) 2008-2010 Jarno Vanhatalo</span>
+0101 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0102 
+0103 <span class="comment">% This software is distributed under the GNU General Public</span>
+0104 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0105 <span class="comment">% License.txt, included with the software, for details.</span>
+0106 
+0107 <span class="comment">%========================================================</span>
+0108 <span class="comment">% PART 1 data analysis with CS covariance function gpcf_ppcs2</span>
+0109 <span class="comment">%========================================================</span>
+0110 
+0111 <span class="comment">% Load the data</span>
+0112 S = which(<span class="string">'demo_regression_sparse1'</span>);
+0113 L = strrep(S,<span class="string">'demo_regression_sparse1.m'</span>,<span class="string">'demodata/dat.1'</span>);
+0114 data=load(L);
+0115 x = [data(:,1) data(:,2)];
+0116 y = data(:,3);
+0117 [n, nin] = size(x);
+0118 
+0119 <span class="comment">% Now 'x' consist of the inputs and 'y' of the output.</span>
+0120 <span class="comment">% 'n' and 'nin' are the number of data points and the</span>
+0121 <span class="comment">% dimensionality of 'x' (the number of inputs).</span>
+0122 
+0123 <span class="comment">% ---------------------------</span>
+0124 <span class="comment">% --- Construct the model ---</span>
+0125 <span class="comment">%</span>
+0126 <span class="comment">% First create a piece wise polynomial covariance function with ARD and</span>
+0127 <span class="comment">% Gaussian noise structures...</span>
+0128 pn = prior_sinvchi2(<span class="string">'s2'</span>,0.2^2,<span class="string">'nu'</span>,1);
+0129 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0130 
+0131 pl = prior_t(<span class="string">'s2'</span>, 1);               <span class="comment">% a prior structure</span>
+0132 pm = prior_sqrtt(<span class="string">'s2'</span>, 1);           <span class="comment">% a prior structure</span>
+0133 <span class="keyword">if</span> ~exist(<span class="string">'ldlchol'</span>)
+0134   warning(<span class="string">'GPstuff:SuiteSparseMissing'</span>,<span class="keyword">...</span>
+0135   [<span class="string">'SuiteSparse is not properly installed. \n'</span> <span class="keyword">...</span>
+0136    <span class="string">'Using gpcf_sexp (non-compact support) instead of gpcf_ppcs2 (compact support)'</span>]);
+0137  gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0138                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0139 <span class="keyword">else</span>
+0140   gpcf = <a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>(<span class="string">'nin'</span>, nin, <span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0141                     <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0142 <span class="keyword">end</span>
+0143 
+0144 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-8)
+0145 
+0146 <span class="comment">% We have now constructed a GP model with gpcf_ppcs2 covariance</span>
+0147 <span class="comment">% function. This is a compact support function which produces</span>
+0148 <span class="comment">% sparse covariance matrices if its length-scale is short enough.</span>
+0149 <span class="comment">% The inference with CS functions is conducted exactly the same way</span>
+0150 <span class="comment">% as with full support functions.</span>
+0151 
+0152 <span class="comment">% For a demo where compact suppor is actually speeding up the</span>
+0153 <span class="comment">% inference see demo_ppcsCov</span>
+0154 
+0155 <span class="comment">% -----------------------------</span>
+0156 <span class="comment">% --- Conduct the inference ---</span>
+0157 
+0158 <span class="comment">% MAP estimate for the parameters using scaled conjugate</span>
+0159 <span class="comment">% gradient algorithm</span>
+0160 <span class="comment">% Set the options for the quasi-Newton optimization</span>
+0161 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3);
+0162 <span class="comment">% Optimize with the quasi-Newton method</span>
+0163 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0164 
+0165 <span class="comment">% for the last make prections of the underlying function on a dense</span>
+0166 <span class="comment">% grid and plot it. Below Ef_full is the predictive mean and</span>
+0167 <span class="comment">% Varf_full the predictive variance.</span>
+0168 [xt1,xt2]=meshgrid(-1.8:0.1:1.8,-1.8:0.1:1.8);
+0169 xt=[xt1(:) xt2(:)];
+0170 Eft_cs = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0171 
+0172 <span class="comment">% Plot the prediction and data</span>
+0173 figure
+0174 mesh(xt1, xt2, reshape(Eft_cs,37,37));
+0175 hold on
+0176 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0177 axis on;
+0178 title(<span class="string">'The predicted underlying function and the data points (MAP solution)'</span>);
+0179 
+0180 <span class="comment">%========================================================</span>
+0181 <span class="comment">% PART 2 data analysis with FIC sparse approximation</span>
+0182 <span class="comment">%========================================================</span>
+0183 
+0184 <span class="comment">% Here we conduct the same analysis as in part 1, but this time we</span>
+0185 <span class="comment">% use FIC sparse approximation. The sparse approximations are</span>
+0186 <span class="comment">% constructed very similarly to full GP. The only difference is</span>
+0187 <span class="comment">% that we have to define the type of the GP structure differently</span>
+0188 <span class="comment">% and set the inducing inputs in it.</span>
+0189 
+0190 <span class="comment">% First we create the GP structure. Notice here that if we do</span>
+0191 <span class="comment">% not explicitly set the priors for the covariance function</span>
+0192 <span class="comment">% parameters they are given a uniform prior.</span>
+0193 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0194 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0195                  <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0196 
+0197 <span class="comment">% Next we initialize the inducing inputs and set them in GP</span>
+0198 <span class="comment">% structure. We have to give a prior for the inducing inputs also,</span>
+0199 <span class="comment">% if we want to optimize them</span>
+0200 [u1,u2]=meshgrid(linspace(-1.8,1.8,6),linspace(-1.8,1.8,6));
+0201 X_u = [u1(:) u2(:)];
+0202 gp_fic = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'type'</span>, <span class="string">'FIC'</span>, <span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="keyword">...</span>
+0203                 <span class="string">'X_u'</span>, X_u, <span class="string">'jitterSigma2'</span>, 1e-4)
+0204 
+0205 <span class="comment">% -----------------------------</span>
+0206 <span class="comment">% --- Conduct the inference ---</span>
+0207 
+0208 <span class="comment">% Then we can conduct the inference. We can now optimize i) only</span>
+0209 <span class="comment">% the parameters, ii) both the parameters and the inducing inputs,</span>
+0210 <span class="comment">% or iii) only the inducing inputs. Which option is used is defined</span>
+0211 <span class="comment">% by a string that is given to the gp_pak, gp_unpak, gp_e and gp_g</span>
+0212 <span class="comment">% functions. The strings for the different options are:</span>
+0213 <span class="comment">% 'covariance+likelihood' (i), 'covariance+likelihood+inducing' (ii),</span>
+0214 <span class="comment">% 'inducing' (iii).</span>
+0215 
+0216 <span class="comment">% Now you can choose, if you want to optimize only parameters</span>
+0217 <span class="comment">% or optimize simultaneously parameters and inducing inputs.</span>
+0218 <span class="comment">% Note that the inducing inputs are not transformed through</span>
+0219 <span class="comment">% logarithm when packed</span>
+0220 
+0221 <span class="comment">% optimize parameters and inducing inputs</span>
+0222 <span class="comment">%gp_fic = gp_set(gp_fic, 'infer_params', 'covariance+likelihood+inducing');</span>
+0223 <span class="comment">% optimize only parameters</span>
+0224 gp_fic = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp_fic, <span class="string">'infer_params'</span>, <span class="string">'covariance+likelihood'</span>);           
+0225 
+0226 <span class="comment">% Set the options for the optimization</span>
+0227 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-4);
+0228 <span class="comment">% Optimize with the quasi-Newton method</span>
+0229 gp_fic=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_fic,x,y,<span class="string">'opt'</span>,opt);
+0230 
+0231 <span class="comment">% To optimize the parameters and inducing inputs sequentially</span>
+0232 <span class="comment">% uncomment the below lines $$$ iter = 1 $$$ e = gp_e(w,gp_fic,x,y)</span>
+0233 <span class="comment">% $$$ e_old = inf; $$$ while iter &lt; 100 &amp; abs(e_old-e) &gt; 1e-3 $$$</span>
+0234 <span class="comment">% e_old = e; $$$ $$$ gp_fic = gp_set(gp_fic, 'infer_params',</span>
+0235 <span class="comment">% 'covariance+likelihood'); % optimize parameters and inducing</span>
+0236 <span class="comment">% inputs $$$</span>
+0237 <span class="comment">% gp_fic=gp_optim(gp_fic,x,y,'opt',opt); $$$ $$$</span>
+0238 <span class="comment">% gp_fic = gp_set(gp_fic, 'infer_params', 'inducing'); % optimize</span>
+0239 <span class="comment">% parameters and inducing inputs $$$</span>
+0240 <span class="comment">% gp_fic=gp_optim(gp_fic,x,y,'opt',opt); $$$ e =</span>
+0241 <span class="comment">% gp_e(w,gp_fic,x,y); $$$ iter = iter +1; $$$ [iter e] $$$ end</span>
+0242 
+0243 <span class="comment">% Make the prediction</span>
+0244 [xt1,xt2]=meshgrid(-1.8:0.1:1.8,-1.8:0.1:1.8);
+0245 xt=[xt1(:) xt2(:)];
+0246 Eft_fic = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_fic, x, y, xt);
+0247 
+0248 <span class="comment">% Plot the solution of CS GP and FIC</span>
+0249 figure
+0250 mesh(xt1, xt2, reshape(Eft_fic,37,37));
+0251 hold on
+0252 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0253 plot3(gp_fic.X_u(:,1), gp_fic.X_u(:,2), -3*ones(length(u1(:))), <span class="string">'rx'</span>)
+0254 axis on;
+0255 title([<span class="string">'The predicted underlying function,   '</span>;
+0256        <span class="string">'data points and inducing inputs (FIC)'</span>]);
+0257 xlim([-2 2]), ylim([-2 2])
+0258 
+0259 <span class="comment">%========================================================</span>
+0260 <span class="comment">% PART 3 data analysis with PIC approximation</span>
+0261 <span class="comment">%========================================================</span>
+0262 
+0263 <span class="comment">% Now we will use the PIC sparse approximation. The model is constructed</span>
+0264 <span class="comment">% in similar way as FIC but now we have to set also the block indeces in</span>
+0265 <span class="comment">% the GP structure</span>
+0266  
+0267 <span class="comment">% Initialize the inducing inputs in a regular grid over the input space</span>
+0268 [u1,u2]=meshgrid(linspace(-1.8,1.8,6),linspace(-1.8,1.8,6));
+0269 X_u = [u1(:) u2(:)];
+0270 
+0271 <span class="comment">% Initialize test points</span>
+0272 [xt1,xt2]=meshgrid(-1.8:0.1:1.8,-1.8:0.1:1.8);
+0273 xt=[xt1(:) xt2(:)];
+0274 
+0275 <span class="comment">% set the data points into clusters. Here we construct two cell arrays.</span>
+0276 <span class="comment">%  trindex  contains the block index vectors for training data. That is</span>
+0277 <span class="comment">%           x(trindex{i},:) and y(trindex{i},:) belong to the i'th block.</span>
+0278 <span class="comment">%  tstindex contains the block index vectors for test data. That is test</span>
+0279 <span class="comment">%           inputs p(tstindex{i},:) belong to the i'th block.</span>
+0280 <span class="comment">%</span>
+0281 b1 = [-1.7 -0.8 0.1 1 1.9];
+0282 mask = zeros(size(x,1),size(x,1));
+0283 trindex={}; tstindex={}; 
+0284 <span class="keyword">for</span> i1=1:4
+0285     <span class="keyword">for</span> i2=1:4
+0286         ind = 1:size(x,1);
+0287         ind = ind(: , b1(i1)&lt;=x(ind',1) &amp; x(ind',1) &lt; b1(i1+1));
+0288         ind = ind(: , b1(i2)&lt;=x(ind',2) &amp; x(ind',2) &lt; b1(i2+1));
+0289         trindex{4*(i1-1)+i2} = ind';
+0290         ind2 = 1:size(xt,1);
+0291         ind2 = ind2(: , b1(i1)&lt;=xt(ind2',1) &amp; xt(ind2',1) &lt; b1(i1+1));
+0292         ind2 = ind2(: , b1(i2)&lt;=xt(ind2',2) &amp; xt(ind2',2) &lt; b1(i2+1));
+0293         tstindex{4*(i1-1)+i2} = ind2';
+0294     <span class="keyword">end</span>
+0295 <span class="keyword">end</span>
+0296 
+0297 <span class="comment">% Create the PIC GP structure and set the inducing inputs and block indeces</span>
+0298 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0299 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0300                  <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0301 
+0302 gp_pic = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'type'</span>, <span class="string">'PIC'</span>, <span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="keyword">...</span>
+0303                 <span class="string">'X_u'</span>, X_u, <span class="string">'tr_index'</span>, trindex, <span class="string">'jitterSigma2'</span>, 1e-4)
+0304 
+0305 <span class="comment">% -----------------------------</span>
+0306 <span class="comment">% --- Conduct the inference ---</span>
+0307 
+0308 <span class="comment">% MAP estimate for the parameters and inducing inputs using scaled</span>
+0309 <span class="comment">% conjugate gradient algorithm</span>
+0310 
+0311 <span class="comment">% Now you can choose, if you want to optimize only parameters or</span>
+0312 <span class="comment">% optimize simultaneously parameters and inducing inputs. Note that</span>
+0313 <span class="comment">% the inducing inputs are not transformed through logarithm when</span>
+0314 <span class="comment">% packed</span>
+0315 
+0316 <span class="comment">% optimize parameters and inducing inputs</span>
+0317 <span class="comment">%gp_pic = gp_set(gp_pic, 'infer_params', 'covariance+likelihood+inducing');</span>
+0318 <span class="comment">% optimize only parameters</span>
+0319 gp_pic = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp_pic, <span class="string">'infer_params'</span>, <span class="string">'covariance+likelihood'</span>);           
+0320 
+0321 <span class="comment">% Set the options for the optimization</span>
+0322 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-4);
+0323 <span class="comment">% Optimize with the quasi-Newton method</span>
+0324 gp_pic=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_pic,x,y,<span class="string">'opt'</span>,opt);
+0325 
+0326 <span class="comment">% Make the prediction.</span>
+0327 <span class="comment">% Here it should be noticed that since we are using PIC we have to</span>
+0328 <span class="comment">% give the block indeces of test cases (tstindex) for gp_pred.</span>
+0329 Eft_pic = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_pic, x, y, xt, <span class="string">'tstind'</span>, tstindex);
+0330 
+0331 <span class="comment">% Plot the solution of CS GP, FIC, and PIC</span>
+0332 figure
+0333 mesh(xt1, xt2, reshape(Eft_pic,37,37));
+0334 hold on
+0335 <span class="comment">% plot the data points in each block with different colors and marks</span>
+0336 col = {<span class="string">'b*'</span>,<span class="string">'g*'</span>,<span class="string">'r*'</span>,<span class="string">'c*'</span>,<span class="string">'m*'</span>,<span class="string">'y*'</span>,<span class="string">'k*'</span>,<span class="string">'b*'</span>,<span class="string">'b.'</span>,<span class="string">'g.'</span>,<span class="string">'r.'</span>,<span class="string">'c.'</span>,<span class="string">'m.'</span>,<span class="string">'y.'</span>,<span class="string">'k.'</span>,<span class="string">'b.'</span>};
+0337 hold on
+0338 <span class="keyword">for</span> i=1:16
+0339     plot3(x(trindex{i},1),x(trindex{i},2), y(trindex{i}),col{i})
+0340 <span class="keyword">end</span>
+0341 <span class="keyword">for</span> i=1:16
+0342     plot3(xt(tstindex{i}(1:2:end),1),xt(tstindex{i}(1:2:end),2),-3.5*ones(length(tstindex{i}(1:2:end))),col{i})
+0343 <span class="keyword">end</span>
+0344 plot3(gp_pic.X_u(:,1), gp_pic.X_u(:,2), -3*ones(length(u1(:))), <span class="string">'rx'</span>)
+0345 axis on;
+0346 title([<span class="string">'The predicted underlying function, data points (colors '</span>;
+0347        <span class="string">'distinguish the blocks) and inducing inputs (PIC)      '</span>]);
+0348 xlim([-2 2]), ylim([-2 2])
+0349 
+0350 
+0351 <span class="comment">%========================================================</span>
+0352 <span class="comment">% PART 4 data analysis with VAR sparse approximation</span>
+0353 <span class="comment">%========================================================</span>
+0354 
+0355 <span class="comment">% Now we will use the variational sparse approximation.</span>
+0356 
+0357 <span class="comment">% First we create the GP structure. Notice here that if we do</span>
+0358 <span class="comment">% not explicitly set the priors for the covariance function</span>
+0359 <span class="comment">% parameters they are given a uniform prior.</span>
+0360 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0361 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0362                  <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0363 
+0364 <span class="comment">% Next we initialize the inducing inputs and set them in GP</span>
+0365 <span class="comment">% structure. We have to give a prior for the inducing inputs also,</span>
+0366 <span class="comment">% if we want to optimize them</span>
+0367 [u1,u2]=meshgrid(linspace(-1.8,1.8,6),linspace(-1.8,1.8,6));
+0368 X_u = [u1(:) u2(:)];
+0369 gp_var = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'type'</span>, <span class="string">'VAR'</span>, <span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="keyword">...</span>
+0370                 <span class="string">'X_u'</span>, X_u, <span class="string">'jitterSigma2'</span>, 1e-4);
+0371 
+0372 <span class="comment">% -----------------------------</span>
+0373 <span class="comment">% --- Conduct the inference ---</span>
+0374 
+0375 <span class="comment">% Then we can conduct the inference. We can now optimize i) only</span>
+0376 <span class="comment">% the parameters, ii) both the parameters and the inducing inputs,</span>
+0377 <span class="comment">% or iii) only the inducing inputs. Which option is used is defined</span>
+0378 <span class="comment">% by a string that is given to the gp_pak, gp_unpak, gp_e and gp_g</span>
+0379 <span class="comment">% functions. The strings for the different options are:</span>
+0380 <span class="comment">% 'covariance+likelihood' (i), 'covariance+likelihood+inducing' (ii),</span>
+0381 <span class="comment">% 'inducing' (iii).</span>
+0382 <span class="comment">%</span>
+0383 
+0384 <span class="comment">% Now you can choose, if you want to optimize only parameters or</span>
+0385 <span class="comment">% optimize simultaneously parameters and inducing inputs. Note that</span>
+0386 <span class="comment">% the inducing inputs are not transformed through logarithm when</span>
+0387 <span class="comment">% packed</span>
+0388 
+0389 <span class="comment">% optimize parameters and inducing inputs</span>
+0390 gp_var = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp_var, <span class="string">'infer_params'</span>, <span class="string">'covariance+likelihood+inducing'</span>)
+0391 <span class="comment">% optimize only parameters</span>
+0392 <span class="comment">%gp_var = gp_set(gp_var, 'infer_params', 'covariance+likelihood');</span>
+0393 
+0394 <span class="comment">% Set the options for the optimization</span>
+0395 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-4);
+0396 <span class="comment">% Optimize with the quasi-Newton method</span>
+0397 gp_var=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_var,x,y,<span class="string">'opt'</span>,opt);
+0398 
+0399 <span class="comment">% To optimize the parameters and inducing inputs sequentially uncomment the below lines</span>
+0400 <span class="comment">% $$$ iter = 1</span>
+0401 <span class="comment">% $$$ e = gp_e(w,gp_var,x,y)</span>
+0402 <span class="comment">% $$$ e_old = inf;</span>
+0403 <span class="comment">% $$$ while iter &lt; 100 &amp; abs(e_old-e) &gt; 1e-3</span>
+0404 <span class="comment">% $$$     e_old = e;</span>
+0405 <span class="comment">% $$$</span>
+0406 <span class="comment">% $$$     gp_var = gp_set(gp_var, 'infer_params', 'covariance+likelihood');  % optimize parameters and inducing inputs</span>
+0407 <span class="comment">% $$$     gp_var=gp_optim(gp_var,x,y,'opt',opt);</span>
+0408 <span class="comment">% $$$     gp_var = gp_set(gp_var, 'infer_params', 'inducing');  % optimize parameters and inducing inputs</span>
+0409 <span class="comment">% $$$     gp_var=gp_optim(gp_var,x,y,'opt',opt);</span>
+0410 <span class="comment">% $$$     e = gp_e(w,gp_var,x,y);</span>
+0411 <span class="comment">% $$$     iter = iter +1;</span>
+0412 <span class="comment">% $$$     [iter e]</span>
+0413 <span class="comment">% $$$ end</span>
+0414 
+0415 
+0416 <span class="comment">% Make the prediction</span>
+0417 [xt1,xt2]=meshgrid(-1.8:0.1:1.8,-1.8:0.1:1.8);
+0418 xt=[xt1(:) xt2(:)];
+0419 Eft_var = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_var, x, y, xt);
+0420 
+0421 <span class="comment">% Plot the solution of CS GP and VAR</span>
+0422 figure
+0423 mesh(xt1, xt2, reshape(Eft_var,37,37));
+0424 hold on
+0425 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0426 plot3(gp_var.X_u(:,1), gp_var.X_u(:,2), -3*ones(length(u1(:))), <span class="string">'rx'</span>)
+0427 axis on;
+0428 title([<span class="string">'The predicted underlying function,   '</span>;
+0429        <span class="string">'data points and inducing inputs (VAR)'</span>]);
+0430 xlim([-2 2]), ylim([-2 2])
+0431 
+0432 
+0433 
+0434 <span class="comment">%========================================================</span>
+0435 <span class="comment">% PART 5 data analysis with DTC sparse approximation</span>
+0436 <span class="comment">%========================================================</span>
+0437 
+0438 <span class="comment">% Now we will use the DTC sparse approximation.</span>
+0439 
+0440 <span class="comment">% First we create the GP structure. Notice here that if we do</span>
+0441 <span class="comment">% not explicitly set the priors for the covariance function</span>
+0442 <span class="comment">% parameters they are given a uniform prior.</span>
+0443 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.2^2, <span class="string">'sigma2_prior'</span>, pn);
+0444 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 0.2^2, <span class="keyword">...</span>
+0445                  <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0446 
+0447 
+0448 <span class="comment">% Next we initialize the inducing inputs and set them in GP</span>
+0449 <span class="comment">% structure. We have to give a prior for the inducing inputs also,</span>
+0450 <span class="comment">% if we want to optimize them</span>
+0451 [u1,u2]=meshgrid(linspace(-1.8,1.8,6),linspace(-1.8,1.8,6));
+0452 X_u = [u1(:) u2(:)];
+0453 gp_dtc = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'type'</span>, <span class="string">'DTC'</span>, <span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="keyword">...</span>
+0454                 <span class="string">'X_u'</span>, X_u, <span class="string">'jitterSigma2'</span>, 1e-4)
+0455 
+0456 <span class="comment">% -----------------------------</span>
+0457 <span class="comment">% --- Conduct the inference ---</span>
+0458 
+0459 <span class="comment">% Then we can conduct the inference. We can now optimize i) only</span>
+0460 <span class="comment">% the parameters, ii) both the parameters and the inducing inputs,</span>
+0461 <span class="comment">% or iii) only the inducing inputs. Which option is used is defined</span>
+0462 <span class="comment">% by a string that is given to the gp_pak, gp_unpak, gp_e and gp_g</span>
+0463 <span class="comment">% functions. The strings for the different options are:</span>
+0464 <span class="comment">% 'covariance+likelihood' (i), 'covariance+likelihood+inducing' (ii),</span>
+0465 <span class="comment">% 'inducing' (iii).</span>
+0466 <span class="comment">%</span>
+0467 
+0468 <span class="comment">% Now you can choose, if you want to optimize only parameters or</span>
+0469 <span class="comment">% optimize simultaneously parameters and inducing inputs. Note that</span>
+0470 <span class="comment">% the inducing inputs are not transformed through logarithm when</span>
+0471 <span class="comment">% packed</span>
+0472 
+0473 <span class="comment">% optimize parameters and inducing inputs</span>
+0474 <span class="comment">%gp_dtc = gp_set(gp_dtc, 'infer_params', 'covariance+likelihood+inducing');</span>
+0475 <span class="comment">% optimize only parameters</span>
+0476 gp_dtc = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp_dtc, <span class="string">'infer_params'</span>, <span class="string">'covariance+likelihood'</span>);           
+0477 
+0478 <span class="comment">% Set the options for the optimization</span>
+0479 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-4);
+0480 <span class="comment">% Optimize with the quasi-Newton method</span>
+0481 gp_dtc=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp_dtc,x,y,<span class="string">'opt'</span>,opt);
+0482 
+0483 <span class="comment">% To optimize the parameters and inducing inputs sequentially uncomment the below lines</span>
+0484 <span class="comment">% $$$ iter = 1</span>
+0485 <span class="comment">% $$$ e = gp_e(w,gp_dtc,x,y)</span>
+0486 <span class="comment">% $$$ e_old = inf;</span>
+0487 <span class="comment">% $$$ while iter &lt; 100 &amp; abs(e_old-e) &gt; 1e-3</span>
+0488 <span class="comment">% $$$     e_old = e;</span>
+0489 <span class="comment">% $$$</span>
+0490 <span class="comment">% $$$     gp_dtc = gp_set(gp_dtc, 'infer_params', 'covariance+likelihood');  % optimize parameters and inducing inputs</span>
+0491 <span class="comment">% $$$     gp_dtc=gp_optim(gp_dtc,x,y,'opt',opt);</span>
+0492 <span class="comment">% $$$     gp_dtc = gp_set(gp_dtc, 'infer_params', 'inducing');  % optimize parameters and inducing inputs</span>
+0493 <span class="comment">% $$$     gp_dtc=gp_optim(gp_dtc,x,y,'opt',opt);</span>
+0494 <span class="comment">% $$$     e = gp_e(w,gp_dtc,x,y);</span>
+0495 <span class="comment">% $$$     iter = iter +1;</span>
+0496 <span class="comment">% $$$     [iter e]</span>
+0497 <span class="comment">% $$$ end</span>
+0498 
+0499 
+0500 <span class="comment">% Make the prediction</span>
+0501 [xt1,xt2]=meshgrid(-1.8:0.1:1.8,-1.8:0.1:1.8);
+0502 xt=[xt1(:) xt2(:)];
+0503 Eft_dtc = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp_dtc, x, y, xt);
+0504 
+0505 <span class="comment">% Plot the solution of CS GP and DTC</span>
+0506 figure
+0507 mesh(xt1, xt2, reshape(Eft_dtc,37,37));
+0508 hold on
+0509 plot3(x(:,1), x(:,2), y, <span class="string">'*'</span>)
+0510 plot3(gp_dtc.X_u(:,1), gp_dtc.X_u(:,2), -3*ones(length(u1(:))), <span class="string">'rx'</span>)
+0511 axis on;
+0512 title([<span class="string">'The predicted underlying function,   '</span>;
+0513        <span class="string">'data points and inducing inputs (DTC)'</span>]);
+0514 xlim([-2 2]), ylim([-2 2])</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

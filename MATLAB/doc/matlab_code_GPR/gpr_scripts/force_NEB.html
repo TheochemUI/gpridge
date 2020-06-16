@@ -1,0 +1,99 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of force_NEB</title>
+  <meta name="keywords" content="force_NEB">
+  <meta name="description" content="%%%% force_NEB.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; force_NEB.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>force_NEB
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% force_NEB.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% force_NEB.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 30.7.2018
+%%%%
+%%%% This function gives the NEB force for each image on the path according to
+%%%% the NEB method.
+%%%%
+%%%% Input:   R         coordinates of the 'N_im' images on the path
+%%%%          E_R       energy at the 'N_im' images on the path
+%%%%          G_R       gradient at the 'N_im' images on the path
+%%%%          k_par     spring constant for the parallel spring force
+%%%%          CI_on     1 if the climbing image option is in use, 0 if not
+%%%%
+%%%% Output:  F_R       NEB force acting on the 'N_im'-2 intermediate images
+%%%%          normFCI   norm of the NEB force acting on the climbing image (zero if CI is off)
+%%%%          i_CI      index of the climbing image (among the 'N_im'-2 intermediate images)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="tangent.html" class="code" title="function Z = tangent(R,E_R)">tangent</a>	%%%% tangent.m</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =GP_NEB_AIE(pot_general,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess,gp,opt,optimf)">GP_NEB_AIE</a>	%%%% GP_NEB_AIE.m</li><li><a href="GP_NEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =GP_NEB_OIE(pot_general,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess,gp,opt,optimf)">GP_NEB_OIE</a>	%%%% GP_NEB_OIE.m</li><li><a href="NEB.html" class="code" title="function [R,E_R,G_R,i_CI,E_R_acc,normF_R_acc,normFCI_acc] = NEB(pot_general,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon,num_iter)">NEB</a>	%%%% NEB.m</li><li><a href="atomic_GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_NEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_AIE</a>	%%%% atomic_GP_NEB_AIE.m</li><li><a href="atomic_GP_NEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_NEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_OIE</a>	%%%% atomic_GP_NEB_OIE.m</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% force_NEB.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 30.7.2018</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function gives the NEB force for each image on the path according to</span>
+0005 <span class="comment">%%%%% the NEB method.</span>
+0006 <span class="comment">%%%%%</span>
+0007 <span class="comment">%%%%% Input:   R         coordinates of the 'N_im' images on the path</span>
+0008 <span class="comment">%%%%%          E_R       energy at the 'N_im' images on the path</span>
+0009 <span class="comment">%%%%%          G_R       gradient at the 'N_im' images on the path</span>
+0010 <span class="comment">%%%%%          k_par     spring constant for the parallel spring force</span>
+0011 <span class="comment">%%%%%          CI_on     1 if the climbing image option is in use, 0 if not</span>
+0012 <span class="comment">%%%%%</span>
+0013 <span class="comment">%%%%% Output:  F_R       NEB force acting on the 'N_im'-2 intermediate images</span>
+0014 <span class="comment">%%%%%          normFCI   norm of the NEB force acting on the climbing image (zero if CI is off)</span>
+0015 <span class="comment">%%%%%          i_CI      index of the climbing image (among the 'N_im'-2 intermediate images)</span>
+0016 
+0017 <a name="_sub0" href="#_subfunctions" class="code">function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)</a>
+0018     N_im = size(R,1);
+0019     D = size(R,2);
+0020     Z_R = <a href="tangent.html" class="code" title="function Z = tangent(R,E_R)">tangent</a>(R,E_R);
+0021     G_R_perp = G_R(2:(N_im-1),:) - repmat(sum(G_R(2:(N_im-1),:).*Z_R,2),1,D).*Z_R;
+0022     int_R_next = R(3:N_im,:) - R(2:(N_im-1),:);
+0023     int_R_prev = R(2:(N_im-1),:) - R(1:(N_im-2),:);
+0024     d_R_next = sqrt(sum(int_R_next.^2,2));
+0025     d_R_prev = sqrt(sum(int_R_prev.^2,2));
+0026     <span class="keyword">if</span> CI_on &gt; 0
+0027         [~,i_CI] = max(E_R(2:(N_im-1),:));
+0028     <span class="keyword">else</span>
+0029         normFCI = 0;
+0030         i_CI = 0;
+0031     <span class="keyword">end</span>    
+0032     F_R_spring_par = repmat(k_par*(d_R_next-d_R_prev),1,D).*Z_R;
+0033     F_R = -G_R_perp + F_R_spring_par;
+0034     <span class="keyword">if</span> CI_on &gt; 0        
+0035         F_R(i_CI,:) = -G_R(1+i_CI,:) + 2*G_R(1+i_CI,:)*Z_R(i_CI,:)'*Z_R(i_CI,:);
+0036         normFCI = sqrt(sum(F_R(i_CI,:).^2,2));
+0037     <span class="keyword">end</span>
+0038 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_derivativeobs</title>
+  <meta name="keywords" content="demo_derivativeobs">
+  <meta name="description" content="DEMO_DERIVATIVEOBS  Regression problem demonstration with derivative">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_derivativeobs.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_derivativeobs
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_DERIVATIVEOBS  Regression problem demonstration with derivative</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_DERIVATIVEOBS  Regression problem demonstration with derivative 
+                    observations
+
+  Description
+    The regression problem consist of a data with one input variable,
+    two output variables with Gaussian noise; observations and 
+    derivative observations. The constructed model is full GP with
+    Gaussian likelihood.
+
+   The demo is organised in two parts:
+     1) data analysis without derivative observations
+     2) data analysis with derivative observations
+
+  See also  <a href="demo_regression1.html" class="code" title="">DEMO_REGRESSION1</a></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_DERIVATIVEOBS  Regression problem demonstration with derivative</span>
+0002 <span class="comment">%                    observations</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    The regression problem consist of a data with one input variable,</span>
+0006 <span class="comment">%    two output variables with Gaussian noise; observations and</span>
+0007 <span class="comment">%    derivative observations. The constructed model is full GP with</span>
+0008 <span class="comment">%    Gaussian likelihood.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%   The demo is organised in two parts:</span>
+0011 <span class="comment">%     1) data analysis without derivative observations</span>
+0012 <span class="comment">%     2) data analysis with derivative observations</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%  See also  DEMO_REGRESSION1</span>
+0015 <span class="comment">%</span>
+0016 
+0017 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0018 <span class="comment">% Copyright (c) 2017 Jarno Vanhatalo</span>
+0019 
+0020 <span class="comment">% This software is distributed under the GNU General Public</span>
+0021 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0022 <span class="comment">% License.txt, included with the software, for details.</span>
+0023 
+0024 <span class="comment">% Create the data</span>
+0025 tp=5;                                  <span class="comment">%number of training points -1</span>
+0026 x=[-2:4/tp:2]';
+0027 y=sin(x).*cos(x).^2;                   <span class="comment">% The underlying process</span>
+0028 dy=cos(x).^3 - 2*sin(x).^2.*cos(x);    <span class="comment">% Derivative of the process</span>
+0029 ns=0.06;                               <span class="comment">% noise standard deviation</span>
+0030 
+0031 <span class="comment">% Add noise</span>
+0032 y=y + ns*randn(size(y));
+0033 <span class="comment">% derivative observations are also noisy</span>
+0034 dy=dy + ns*randn(size(dy));           
+0035 <span class="comment">% observation vector with derivative observations</span>
+0036 y2=[y;dy];
+0037 x2 = [x zeros(size(x)) ; x ones(size(x)) ];
+0038 
+0039 <span class="comment">% test points</span>
+0040 xt=[-3:0.05:3]';
+0041 xt2=[ xt zeros(size(xt))];
+0042 nt=length(xt);
+0043 
+0044 <span class="comment">%========================================================</span>
+0045 <span class="comment">% PART 1 GP model without derivative obs</span>
+0046 <span class="comment">%========================================================</span>
+0047 disp(<span class="string">'GP model without derivative obs'</span>)
+0048 
+0049 <span class="comment">% Covariance function</span>
+0050 pl = prior_t();
+0051 pm = prior_sqrtt();
+0052 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, 0.5, <span class="string">'magnSigma2'</span>, .5,<span class="keyword">...</span>
+0053                  <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0054 <span class="comment">% Use default Gaussian likelihood</span>
+0055 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.06.^2, <span class="string">'sigma2_prior'</span>, prior_fixed);
+0056 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'cf'</span>, gpcf, <span class="string">'lik'</span>, lik);
+0057 
+0058 <span class="comment">% Set the options for the optimization</span>
+0059 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3,<span class="string">'DerivativeCheck'</span>,<span class="string">'on'</span>);
+0060 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0061 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0062 <span class="comment">% Do the prediction</span>
+0063 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0064 
+0065 <span class="comment">% PLOT THE DATA</span>
+0066 
+0067 figure
+0068 <span class="comment">%m=shadedErrorBar(p,Eft(1:size(xt)),2*sqrt(Varft(1:size(xt))),{'k','lineWidth',2});</span>
+0069 subplot(2,1,1)
+0070 m=plot(xt,Eft,<span class="string">'k'</span>,<span class="string">'lineWidth'</span>,2);
+0071 hold on
+0072 plot(xt,Eft+2*sqrt(Varft),<span class="string">'k--'</span>)
+0073 hold on
+0074 m95=plot(xt,Eft-2*sqrt(Varft),<span class="string">'k--'</span>);
+0075 hold on
+0076 hav=plot(x, y(1:length(x)), <span class="string">'ro'</span>,<span class="string">'markerSize'</span>,7,<span class="string">'MarkerFaceColor'</span>,<span class="string">'r'</span>);
+0077 hold on
+0078 h=plot(xt,sin(xt).*cos(xt).^2,<span class="string">'b--'</span>,<span class="string">'lineWidth'</span>,2);
+0079 <span class="comment">%legend([m.mainLine m.patch h hav],'prediction','95%','f(x)','observations');</span>
+0080 legend([m m95 h hav],<span class="string">'prediction'</span>,<span class="string">'95%'</span>,<span class="string">'f(x)'</span>,<span class="string">'observations'</span>);
+0081 title(<span class="string">'GP without derivative observations'</span>)
+0082 xlabel(<span class="string">'input x'</span>)
+0083 ylabel(<span class="string">'output y'</span>)
+0084 
+0085 <span class="comment">%========================================================</span>
+0086 <span class="comment">% PART 2 GP model with derivative obs</span>
+0087 <span class="comment">%========================================================</span>
+0088 disp(<span class="string">'GP model with derivative obs'</span>)
+0089 
+0090 <span class="comment">% Option derivobs set so that the derivatives are in use</span>
+0091 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'cf'</span>, gpcf, <span class="string">'deriv'</span>, 2);
+0092 
+0093 <span class="comment">% Set the options for the optimization</span>
+0094 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3,<span class="string">'DerivativeCheck'</span>,<span class="string">'on'</span>);
+0095 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0096 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x2,y2,<span class="string">'opt'</span>,opt);
+0097 <span class="comment">% Do the prediction</span>
+0098 [Eft2, Varft2] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x2, y2, xt2);
+0099 <span class="comment">% Use predictions for function values only</span>
+0100 Eft2=Eft2(1:nt);Varft2=Varft2(1:nt);
+0101 
+0102 <span class="comment">% PLOT THE DATA</span>
+0103 <span class="comment">% plot lines indicating the derivative</span>
+0104 
+0105 subplot(2,1,2)
+0106 m=plot(xt,Eft2,<span class="string">'k'</span>,<span class="string">'lineWidth'</span>,2);
+0107 hold on
+0108 plot(xt,Eft2+2*sqrt(Varft2),<span class="string">'k--'</span>)
+0109 hold on
+0110 m95=plot(xt,Eft2-2*sqrt(Varft2),<span class="string">'k--'</span>);
+0111 hold on
+0112 hav=plot(x, y(1:length(x)), <span class="string">'ro'</span>,<span class="string">'markerSize'</span>,7,<span class="string">'MarkerFaceColor'</span>,<span class="string">'r'</span>);
+0113 hold on
+0114 h=plot(xt,sin(xt).*cos(xt).^2,<span class="string">'b--'</span>,<span class="string">'lineWidth'</span>,2);
+0115 
+0116 xlabel(<span class="string">'input x'</span>)
+0117 ylabel(<span class="string">'output y'</span>)
+0118 title(<span class="string">'GP with derivative observations'</span>)
+0119 
+0120 i1=0;
+0121 a=0.1;
+0122 ddx=zeros(2*length(x),1);
+0123 ddy=zeros(2*length(x),1);
+0124 <span class="keyword">for</span> i=1:length(x)
+0125   i1=i1+1;
+0126   ddx(i1)=x(i)-a;
+0127   ddy(i1)=y(i)-a*dy(i);
+0128   i1=i1+1;
+0129   ddx(i1)=x(i)+a;
+0130   ddy(i1)=y(i)+a*dy(i);
+0131 <span class="keyword">end</span>
+0132 
+0133 <span class="keyword">for</span> i=1:2:length(ddx)
+0134   hold on
+0135   dhav=plot(ddx(i:i+1), ddy(i:i+1),<span class="string">'r'</span>,<span class="string">'lineWidth'</span>,2);
+0136 <span class="keyword">end</span>
+0137 legend([m m95 h hav dhav],<span class="string">'prediction'</span>,<span class="string">'95%'</span>,<span class="string">'f(x)'</span>,<span class="string">'observations'</span>,<span class="string">'der. obs.'</span>);
+0138</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

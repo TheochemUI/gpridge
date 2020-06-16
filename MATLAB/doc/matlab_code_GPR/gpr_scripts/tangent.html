@@ -1,0 +1,86 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of tangent</title>
+  <meta name="keywords" content="tangent">
+  <meta name="description" content="%%%% tangent.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; tangent.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>tangent
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% tangent.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function Z = tangent(R,E_R) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% tangent.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 13.7.2017
+%%%%
+%%%% This function calculates the tangent of the path at the intermediate images.
+%%%% 
+%%%% Input:   R    coordinates of the images
+%%%%          E_R  energy at the images 
+%%%% Output:  Z    normalized tangent vectors of the path at the intermediate images</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="force_NEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_NEB(R,E_R,G_R,k_par,CI_on)">force_NEB</a>	%%%% force_NEB.m</li><li><a href="force_NEB2.html" class="code" title="function [F_R,maxG_R_perp,maxG_CI,i_CI] = force_NEB2(R,E_R,G_R,param_force,CI_on)">force_NEB2</a>	%%%% force_NEB2.m</li><li><a href="force_sNEB.html" class="code" title="function [F_R,normFCI,i_CI] = force_sNEB(R,E_R,G_R,k_par,k_perp,CI_on)">force_sNEB</a>	%%%% force_sNEB.m</li><li><a href="force_sNEB2.html" class="code" title="function [F_R,maxG_R_perp,maxG_CI,i_CI] = force_sNEB2(R,E_R,G_R,param_force,CI_on)">force_sNEB2</a>	%%%% force_sNEB2.m</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% tangent.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 13.7.2017</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function calculates the tangent of the path at the intermediate images.</span>
+0005 <span class="comment">%%%%%</span>
+0006 <span class="comment">%%%%% Input:   R    coordinates of the images</span>
+0007 <span class="comment">%%%%%          E_R  energy at the images</span>
+0008 <span class="comment">%%%%% Output:  Z    normalized tangent vectors of the path at the intermediate images</span>
+0009 
+0010 <a name="_sub0" href="#_subfunctions" class="code">function Z = tangent(R,E_R)</a>
+0011     N_im = size(R,1);
+0012     D = size(R,2);
+0013     Z = zeros(N_im-2,D);
+0014     <span class="keyword">for</span> i = 2:(N_im-1)
+0015         <span class="keyword">if</span> E_R(i-1,1) &lt; E_R(i,1) &amp; E_R(i,1) &lt; E_R(i+1,1)
+0016             z = R(i+1,:)-R(i,:);
+0017         <span class="keyword">elseif</span> E_R(i-1,1) &gt; E_R(i,1) &amp; E_R(i,1) &gt; E_R(i+1,1)
+0018             z = R(i,:)-R(i-1,:);
+0019         <span class="keyword">else</span>
+0020             zplus = R(i+1,:)-R(i,:);
+0021             zminus = R(i,:)-R(i-1,:);
+0022             dEmax = max(abs(E_R(i-1,1)-E_R(i,1)),abs(E_R(i+1,1)-E_R(i,1)));
+0023             dEmin = min(abs(E_R(i-1,1)-E_R(i,1)),abs(E_R(i+1,1)-E_R(i,1)));
+0024             <span class="keyword">if</span> E_R(i-1,1) &lt; E_R(i+1,1)
+0025                 z = dEmax*zplus + dEmin*zminus;
+0026             <span class="keyword">else</span>
+0027                 z = dEmin*zplus + dEmax*zminus;
+0028             <span class="keyword">end</span>
+0029         <span class="keyword">end</span>
+0030         Z(i-1,:) = z/sqrt(sum(z.^2));
+0031     <span class="keyword">end</span>
+0032 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

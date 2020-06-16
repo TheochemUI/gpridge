@@ -1,0 +1,588 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of svigp</title>
+  <meta name="keywords" content="svigp">
+  <meta name="description" content="SVIGP  Stochastic variational inference for GP">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; svigp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>svigp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SVIGP  Stochastic variational inference for GP</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [gp, diagnosis] = svigp(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">SVIGP  Stochastic variational inference for GP
+
+  Description
+    GP = SVIGP(GP, X, Y, OPTIONS) optimises the variational, likelihood
+    and covariance function parameters of a sparse SVI GP model
+    given matrix X of training inputs and vector Y of training targets.
+    The model follows the description in Hensman, Fusi and Lawrence
+    (2013). Supported likelihood functions are gaussian (for regression)
+    and probit (for classification).
+
+    [GP, DIAGNOSIS] = SVIGP(GP, X, Y, OPTIONS) also returns values
+    monitored during the iteration. The structure DIAGNOSIS contains
+    the energy in the field e, the likelihood and covariance function
+    parameters in the field w, and the mean log predictive density (if xt
+    and yt is provided) in the field mlpd. The first dimension corresponds
+    to the main iteration in all these arrays. The second dimension
+    corresponds to the minibatch iteration in e and w. The third dimension
+    corresponds to the different parameters in w.
+
+    OPTIONS is optional parameter-value pair
+      xt               - test inputs. Used for monitoring the mean log
+                         predictive density, N.B. the monitoring needs
+                         both xt and yt.
+      yt               - observed yt in test points. Used for monitoring
+                         the mean log predictive density, N.B. the
+                         monitoring needs both xt and yt.
+      z                - optional observed quantity in triplet
+                         (x_i,y_i,z_i) Some likelihoods may use this. For
+                         example, in case of Poisson likelihood we have
+                         z_i=E_i, that is, expected value for ith case.
+      zt               - optional observed quantity in triplet
+                         (xt_i,yt_i,zt_i) Some likelihoods may use this.
+                         For example, in case of Poisson likelihood we
+                         have z_i=E_i, that is, the expected value for the
+                         ith case. N.B. used only in the monitoring of the
+                         mean log predictive density.
+      X_u              - inducing inputs. If omitted, kmeans clustering is
+                         applied and the resulting cluster centroids are
+                         selected. The number of inducing variables is
+                         then controlled by the parameter nu (see below).
+      nu               - the number of inducing variables if X_u is
+                         omitted. Can be given as an absolute value or
+                         relative to the input size. The default is
+                         min(floor(0.1*n),1500), where n is the number
+                         of training inputs.
+      m                - initial mean of the inducing variables. The
+                         default is zero vector.
+      S                - initial covariance of the inducing variables. The
+                         default is 0.1 times identity matrix.
+      n_minibatch      - absolute or relative size of the minibatches
+                         (relative to the number of the training inputs).
+                         Does not have to be divisible with the number of
+                         training inputs. The default is 0.1 (relative).
+      maxiter          - the maximum number of iterations (default 5000).
+                         Providing 0 initialises the gp structure
+                         parameters without optimisation.
+      momentum         - momentum term for the covariance function
+                         parameters (default 0.9)
+      mu1              - initial step size of the variational parameters
+                         (default 0.01).
+      mu2              - initial step size of the likelihood and
+                         covariance function parameters (default 1e-5)
+      tol              - tolerance of energy for the convergence
+                         (default 1e-6).
+      step_size        - function handle for the step size as a function
+                         of the iteration. The default function is f(i) =
+                         1/(1+i/n_minibatch), where n_minibatch is the
+                         size of the minibatches.
+      lik_sigma2       - likelihood variance in the case of non-gaussian
+                         likelihood (default 0.1).
+      lik_sigma2_prior - prior for the likelihood variance in the case of
+                         non-gaussian likelihood. The default is 
+                         prior_loggaussian('mu',-2, 's2', 0.5).
+      display          - Control the amount of diagnostic verbosity.
+                         'off' displays nothing, 'final' display the
+                         final output, and 'iter' displays output at
+                         each iteration. Alternatively by providing a
+                         scalar value, fewer iterations can be displayed,
+                         e.g. value 10 displays only every tenth
+                         value (default behaviour).
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">GPSVI_PRED</a>, <a href="gpsvi_predgrad.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_predgrad(gp,x,y,varargin)">GPSVI_PREDGRAD</a>, <a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">GPSVI_E</a>, <a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">GPSVI_G</a>, DEMO_SVI*
+
+  References:
+    Hensman, J., Fusi, N. and Lawrence, N. D. (2013). Gaussian processes
+    for big data. arXiv preprint arXiv:1309.6835.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li><li><a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>	GPSVI_E  Return log marginal likelihood energy for SVI model</li><li><a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>	GPSVI_G  Evaluate approximate natural gradient for SVIGP</li><li><a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>	GPSVI_PRED  Make predictions with SVI GP</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_svi_classific.html" class="code" title="">demo_svi_classific</a>	DEMO_SVI_CLASSIFIC  Classification problem demonstration for SVI GP</li><li><a href="demo_svi_regression.html" class="code" title="">demo_svi_regression</a>	DEMO_SVI_REGRESSION  A toy data regression example for sparse SVI GP</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function lp = lik_lp(lik, varargin)</a></li><li><a href="#_sub2" class="code">function lpg = lik_lpg(lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [gp, diagnosis] = svigp(gp, x, y, varargin)</a>
+0002 <span class="comment">%SVIGP  Stochastic variational inference for GP</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GP = SVIGP(GP, X, Y, OPTIONS) optimises the variational, likelihood</span>
+0006 <span class="comment">%    and covariance function parameters of a sparse SVI GP model</span>
+0007 <span class="comment">%    given matrix X of training inputs and vector Y of training targets.</span>
+0008 <span class="comment">%    The model follows the description in Hensman, Fusi and Lawrence</span>
+0009 <span class="comment">%    (2013). Supported likelihood functions are gaussian (for regression)</span>
+0010 <span class="comment">%    and probit (for classification).</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    [GP, DIAGNOSIS] = SVIGP(GP, X, Y, OPTIONS) also returns values</span>
+0013 <span class="comment">%    monitored during the iteration. The structure DIAGNOSIS contains</span>
+0014 <span class="comment">%    the energy in the field e, the likelihood and covariance function</span>
+0015 <span class="comment">%    parameters in the field w, and the mean log predictive density (if xt</span>
+0016 <span class="comment">%    and yt is provided) in the field mlpd. The first dimension corresponds</span>
+0017 <span class="comment">%    to the main iteration in all these arrays. The second dimension</span>
+0018 <span class="comment">%    corresponds to the minibatch iteration in e and w. The third dimension</span>
+0019 <span class="comment">%    corresponds to the different parameters in w.</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0022 <span class="comment">%      xt               - test inputs. Used for monitoring the mean log</span>
+0023 <span class="comment">%                         predictive density, N.B. the monitoring needs</span>
+0024 <span class="comment">%                         both xt and yt.</span>
+0025 <span class="comment">%      yt               - observed yt in test points. Used for monitoring</span>
+0026 <span class="comment">%                         the mean log predictive density, N.B. the</span>
+0027 <span class="comment">%                         monitoring needs both xt and yt.</span>
+0028 <span class="comment">%      z                - optional observed quantity in triplet</span>
+0029 <span class="comment">%                         (x_i,y_i,z_i) Some likelihoods may use this. For</span>
+0030 <span class="comment">%                         example, in case of Poisson likelihood we have</span>
+0031 <span class="comment">%                         z_i=E_i, that is, expected value for ith case.</span>
+0032 <span class="comment">%      zt               - optional observed quantity in triplet</span>
+0033 <span class="comment">%                         (xt_i,yt_i,zt_i) Some likelihoods may use this.</span>
+0034 <span class="comment">%                         For example, in case of Poisson likelihood we</span>
+0035 <span class="comment">%                         have z_i=E_i, that is, the expected value for the</span>
+0036 <span class="comment">%                         ith case. N.B. used only in the monitoring of the</span>
+0037 <span class="comment">%                         mean log predictive density.</span>
+0038 <span class="comment">%      X_u              - inducing inputs. If omitted, kmeans clustering is</span>
+0039 <span class="comment">%                         applied and the resulting cluster centroids are</span>
+0040 <span class="comment">%                         selected. The number of inducing variables is</span>
+0041 <span class="comment">%                         then controlled by the parameter nu (see below).</span>
+0042 <span class="comment">%      nu               - the number of inducing variables if X_u is</span>
+0043 <span class="comment">%                         omitted. Can be given as an absolute value or</span>
+0044 <span class="comment">%                         relative to the input size. The default is</span>
+0045 <span class="comment">%                         min(floor(0.1*n),1500), where n is the number</span>
+0046 <span class="comment">%                         of training inputs.</span>
+0047 <span class="comment">%      m                - initial mean of the inducing variables. The</span>
+0048 <span class="comment">%                         default is zero vector.</span>
+0049 <span class="comment">%      S                - initial covariance of the inducing variables. The</span>
+0050 <span class="comment">%                         default is 0.1 times identity matrix.</span>
+0051 <span class="comment">%      n_minibatch      - absolute or relative size of the minibatches</span>
+0052 <span class="comment">%                         (relative to the number of the training inputs).</span>
+0053 <span class="comment">%                         Does not have to be divisible with the number of</span>
+0054 <span class="comment">%                         training inputs. The default is 0.1 (relative).</span>
+0055 <span class="comment">%      maxiter          - the maximum number of iterations (default 5000).</span>
+0056 <span class="comment">%                         Providing 0 initialises the gp structure</span>
+0057 <span class="comment">%                         parameters without optimisation.</span>
+0058 <span class="comment">%      momentum         - momentum term for the covariance function</span>
+0059 <span class="comment">%                         parameters (default 0.9)</span>
+0060 <span class="comment">%      mu1              - initial step size of the variational parameters</span>
+0061 <span class="comment">%                         (default 0.01).</span>
+0062 <span class="comment">%      mu2              - initial step size of the likelihood and</span>
+0063 <span class="comment">%                         covariance function parameters (default 1e-5)</span>
+0064 <span class="comment">%      tol              - tolerance of energy for the convergence</span>
+0065 <span class="comment">%                         (default 1e-6).</span>
+0066 <span class="comment">%      step_size        - function handle for the step size as a function</span>
+0067 <span class="comment">%                         of the iteration. The default function is f(i) =</span>
+0068 <span class="comment">%                         1/(1+i/n_minibatch), where n_minibatch is the</span>
+0069 <span class="comment">%                         size of the minibatches.</span>
+0070 <span class="comment">%      lik_sigma2       - likelihood variance in the case of non-gaussian</span>
+0071 <span class="comment">%                         likelihood (default 0.1).</span>
+0072 <span class="comment">%      lik_sigma2_prior - prior for the likelihood variance in the case of</span>
+0073 <span class="comment">%                         non-gaussian likelihood. The default is</span>
+0074 <span class="comment">%                         prior_loggaussian('mu',-2, 's2', 0.5).</span>
+0075 <span class="comment">%      display          - Control the amount of diagnostic verbosity.</span>
+0076 <span class="comment">%                         'off' displays nothing, 'final' display the</span>
+0077 <span class="comment">%                         final output, and 'iter' displays output at</span>
+0078 <span class="comment">%                         each iteration. Alternatively by providing a</span>
+0079 <span class="comment">%                         scalar value, fewer iterations can be displayed,</span>
+0080 <span class="comment">%                         e.g. value 10 displays only every tenth</span>
+0081 <span class="comment">%                         value (default behaviour).</span>
+0082 <span class="comment">%</span>
+0083 <span class="comment">%  See also</span>
+0084 <span class="comment">%    GP_SET, GPSVI_PRED, GPSVI_PREDGRAD, GPSVI_E, GPSVI_G, DEMO_SVI*</span>
+0085 <span class="comment">%</span>
+0086 <span class="comment">%  References:</span>
+0087 <span class="comment">%    Hensman, J., Fusi, N. and Lawrence, N. D. (2013). Gaussian processes</span>
+0088 <span class="comment">%    for big data. arXiv preprint arXiv:1309.6835.</span>
+0089 
+0090 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0091 <span class="comment">% Copyright (c) 2014 Tuomas Sivula</span>
+0092 
+0093 <span class="comment">% This software is distributed under the GNU General Public</span>
+0094 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0095 <span class="comment">% License.txt, included with the software, for details.</span>
+0096 
+0097 
+0098 ip=inputParser;
+0099 ip.FunctionName = <span class="string">'SVIGP'</span>;
+0100 ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0101 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0102 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0103 ip.addParamValue(<span class="string">'xt'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0104 ip.addParamValue(<span class="string">'yt'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0105 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0106 ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0107 ip.addParamValue(<span class="string">'X_u'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0108 ip.addParamValue(<span class="string">'nu'</span>, [], @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt; 0)
+0109 ip.addParamValue(<span class="string">'m'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0110 ip.addParamValue(<span class="string">'S'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0111 ip.addParamValue(<span class="string">'n_minibatch'</span>, 0.1, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt; 0)
+0112 ip.addParamValue(<span class="string">'maxiter'</span>, 2000, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt;= 0)
+0113 ip.addParamValue(<span class="string">'momentum'</span>, 0.9, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt; 0)
+0114 ip.addParamValue(<span class="string">'mu1'</span>, 0.01, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt; 0)
+0115 ip.addParamValue(<span class="string">'mu2'</span>, 1e-5, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt; 0)
+0116 ip.addParamValue(<span class="string">'tol'</span>, 1e-6, @(x) isreal(x) &amp;&amp; isscalar(x))
+0117 ip.addParamValue(<span class="string">'step_size'</span>, [], @(x) isa(x,<span class="string">'function_handle'</span>))
+0118 ip.addParamValue(<span class="string">'lik_sigma2'</span>,0.1, @(x) isscalar(x) &amp;&amp; x&gt;=0);
+0119 ip.addParamValue(<span class="string">'lik_sigma2_prior'</span>,prior_loggaussian(<span class="string">'mu'</span>,-2, <span class="string">'s2'</span>, 0.5), <span class="keyword">...</span>
+0120   @(x) isstruct(x) || isempty(x));
+0121 ip.addParamValue(<span class="string">'display'</span>, 10, @(x) ismember(x,{<span class="string">'final'</span>,<span class="string">'iter'</span>,<span class="string">'off'</span>}) <span class="keyword">...</span>
+0122   || (isreal(x) &amp;&amp; isscalar(x) &amp;&amp; x &gt; 1) )
+0123 
+0124 ip.parse(gp, x,y,varargin{:});
+0125 x=ip.Results.x;
+0126 y=ip.Results.y;
+0127 z=ip.Results.z;
+0128 xt=ip.Results.xt;
+0129 yt=ip.Results.yt;
+0130 zt=ip.Results.zt;
+0131 X_u=ip.Results.X_u;
+0132 nu=ip.Results.nu;
+0133 m=ip.Results.m;
+0134 S=ip.Results.S;
+0135 n_minibatch=ip.Results.n_minibatch;
+0136 momentum=ip.Results.momentum;
+0137 mu1=ip.Results.mu1;
+0138 mu2=ip.Results.mu2;
+0139 step_size=ip.Results.step_size;
+0140 maxiter=ip.Results.maxiter;
+0141 tol=ip.Results.tol;
+0142 lik_sigma2 = ip.Results.lik_sigma2;
+0143 lik_sigma2_prior = ip.Results.lik_sigma2_prior;
+0144 display = ip.Results.display;
+0145 
+0146 <span class="comment">% Initialise the diagnosis output structure</span>
+0147 diagnosis = struct();
+0148 
+0149 <span class="comment">% Check if latent method SVI has been set</span>
+0150 <span class="keyword">if</span> ~isfield(gp, <span class="string">'latent_method'</span>) || ~isequal(gp.latent_method, <span class="string">'SVI'</span>)
+0151   gp=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'SVI'</span>);
+0152 <span class="keyword">end</span>
+0153 
+0154 <span class="comment">% Check if latent method is not gaussian or probit</span>
+0155 <span class="keyword">if</span> ~strcmp(gp.lik.type, <span class="string">'Gaussian'</span>) &amp;&amp; ~strcmp(gp.lik.type, <span class="string">'Probit'</span>)
+0156   error(<span class="string">'Supported likelihoods for SVIGP are gaussian and probit.'</span>)
+0157 <span class="keyword">end</span>
+0158 
+0159 <span class="comment">% Process parameters</span>
+0160 <span class="keyword">if</span> xor(isempty(xt), isempty(yt))
+0161   warning(<span class="string">'Need both xt and yt for monitoring mean log predictive density.'</span>);
+0162 <span class="keyword">end</span>
+0163 n=size(x,1);
+0164 
+0165 <span class="keyword">if</span> n_minibatch &lt; 1
+0166   n_minibatch = max(floor(n_minibatch*n),1);
+0167 <span class="keyword">end</span>
+0168 <span class="keyword">if</span> n_minibatch &gt; n
+0169   n_minibatch = max(floor(0.1*n),1);
+0170   warning(<span class="string">'Too many minibatches, using floor(0.1*n) = %d instead.'</span>, <span class="keyword">...</span>
+0171     n_minibatch)
+0172 <span class="keyword">end</span>
+0173 
+0174 <span class="keyword">if</span> isempty(step_size)
+0175   step_size=@(iter) 1/(1+iter./n_minibatch);
+0176 <span class="keyword">end</span>
+0177 
+0178 <span class="comment">% Handle the inducing inputs</span>
+0179 <span class="keyword">if</span> ~ismember(<span class="string">'X_u'</span>,ip.UsingDefaults)
+0180   gp.X_u = X_u;
+0181 <span class="keyword">end</span>
+0182 <span class="keyword">if</span> isempty(gp.X_u)
+0183   <span class="comment">% Assign X_u by clustering</span>
+0184   <span class="keyword">if</span> isempty(nu)
+0185     nu = min(max(floor(0.1.*n),1),1500);
+0186   <span class="keyword">elseif</span> nu &lt; 1
+0187     nu = max(floor(nu.*n),1);
+0188   <span class="keyword">end</span>
+0189   fprintf(<span class="string">'Assign inducing inputs by clustering\n'</span>)
+0190   Sw=warning(<span class="string">'off'</span>,<span class="string">'stats:kmeans:EmptyCluster'</span>);
+0191   [~,X_u] = kmeans(x, nu,<span class="string">'Start'</span>,<span class="string">'uniform'</span>,<span class="keyword">...</span>
+0192     <span class="string">'EmptyAction'</span>,<span class="string">'singleton'</span>);
+0193   warning(Sw);
+0194   gp.X_u = X_u;
+0195 <span class="keyword">end</span>
+0196 gp.nind = size(gp.X_u,1);
+0197 
+0198 <span class="comment">% Handle the rest of the parameters</span>
+0199 <span class="keyword">if</span> ~ismember(<span class="string">'m'</span>,ip.UsingDefaults)
+0200   <span class="keyword">if</span> length(m) == gp.nind
+0201     gp.m = m;
+0202   <span class="keyword">else</span>
+0203     error(<span class="string">'The size of m does not match with X_u'</span>)
+0204   <span class="keyword">end</span>
+0205 <span class="keyword">elseif</span> ~isfield(gp, <span class="string">'m'</span>) || length(gp.m) ~= gp.nind
+0206   gp.m = zeros(gp.nind,1);
+0207 <span class="keyword">end</span>
+0208 
+0209 <span class="keyword">if</span> ~ismember(<span class="string">'S'</span>,ip.UsingDefaults)
+0210   <span class="keyword">if</span> ismatrix(S) &amp;&amp; all(size(S) == gp.nind)
+0211     gp.S = S;
+0212   <span class="keyword">else</span>
+0213     error(<span class="string">'The size of S does not match with X_u'</span>)
+0214   <span class="keyword">end</span>
+0215 <span class="keyword">elseif</span> ~isfield(gp, <span class="string">'S'</span>) || any(size(gp.S) ~= gp.nind)
+0216   gp.S = 0.1*eye(gp.nind);
+0217   <span class="comment">% gp.S = gp_trcov(gp,gp.X_u);</span>
+0218 <span class="keyword">end</span>
+0219 gp.t1=gp.S\gp.m;
+0220 gp.t2=-0.5.*inv(gp.S);
+0221 
+0222 <span class="comment">% Handle the likelihood variance</span>
+0223 <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'sigma2'</span>)
+0224   gp.lik.sigma2 = lik_sigma2;
+0225   gp.lik.p.sigma2 = lik_sigma2_prior;
+0226   gp.lik.fh.lp = @<a href="#_sub1" class="code" title="subfunction lp = lik_lp(lik, varargin)">lik_lp</a>;
+0227   gp.lik.fh.lpg = @<a href="#_sub2" class="code" title="subfunction lpg = lik_lpg(lik)">lik_lpg</a>;
+0228 <span class="keyword">end</span>
+0229 
+0230 <span class="comment">% Return prematurely if only initialising</span>
+0231 <span class="keyword">if</span> maxiter == 0
+0232   <span class="keyword">return</span>
+0233 <span class="keyword">end</span>
+0234 
+0235 <span class="comment">% Parameters</span>
+0236 w = <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0237 w0 =w;
+0238 nh1 = numel(gp.t1) + numel(gp.t2);
+0239 nh2 = length(w)-nh1;
+0240 
+0241 <span class="comment">% Initial step-size vector</span>
+0242 mu0 = mu1.*ones(size(w));
+0243 mu0(end-nh2+1:end)=mu2;
+0244 
+0245 <span class="comment">% Size of minibatches</span>
+0246 nb=n_minibatch;
+0247 <span class="comment">% Number of minibatches</span>
+0248 nbb=ceil(n/nb);
+0249 
+0250 <span class="comment">% Monitored values</span>
+0251 <span class="keyword">if</span> nargout &gt; 1
+0252   e_all = zeros(maxiter,nbb);
+0253   w_all = zeros(maxiter,nbb,nh2);
+0254   <span class="keyword">if</span> ~isempty(xt) &amp;&amp; ~isempty(yt)
+0255     mlpd_all = zeros(maxiter,1);
+0256     rmse_all = zeros(maxiter,1);
+0257   <span class="keyword">end</span>
+0258 <span class="keyword">end</span>
+0259 g_old=zeros(size(w));
+0260 momentum=momentum.*ones(size(w));
+0261 etot_old=Inf;
+0262 
+0263 <span class="comment">% Preprocess conditions for iteration</span>
+0264 disp_iter = strcmp(display, <span class="string">'iter'</span>);
+0265 disp_i = 0;
+0266 disp_count = display;
+0267 
+0268 <span class="comment">% Iterate until convergence or maxiter</span>
+0269 converged = 0;
+0270 try_fix_mu2 = 0;
+0271 <span class="keyword">for</span> iter = 1:maxiter
+0272   
+0273   <span class="comment">% Divide the data into minibatches</span>
+0274   inds = cell(nbb,1);
+0275   ind = randperm(n);
+0276   <span class="keyword">for</span> i=1:nbb-1
+0277     inds{i} = ind((i-1)*nb+1:i*nb);
+0278   <span class="keyword">end</span>
+0279   inds{nbb} = ind((nbb-1)*nb+1:end);
+0280   
+0281   <span class="comment">% Compute the step-size</span>
+0282   mu = mu0.*step_size(iter);
+0283   
+0284   <span class="comment">% Iterate all the minibatches</span>
+0285   etot = 0;
+0286   broken = 0;
+0287   <span class="keyword">for</span> i=1:nbb
+0288     <span class="keyword">if</span> isempty(z)
+0289       zi = [];
+0290     <span class="keyword">else</span>
+0291       zi = z(inds{i},:);
+0292     <span class="keyword">end</span>
+0293     gp.data_prop=length(inds{i})./n;
+0294     [e,~,~,param] = <a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>(w,gp,x(inds{i},:),y(inds{i},:), <span class="string">'z'</span>, zi);
+0295     etot = etot+e;
+0296     g = <a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>(w,gp,x(inds{i},:),y(inds{i},:), <span class="string">'z'</span>, zi, <span class="keyword">...</span>
+0297       <span class="string">'gpsvi_e_param'</span>, param);
+0298     g = mu.*g + momentum.*g_old;
+0299     g_old = g;
+0300     w = w+g;
+0301     <span class="keyword">if</span> nargout &gt; 1
+0302       e_all(iter,i) = e;
+0303       w_all(iter,i,:) = w(end-nh2+1:end);
+0304     <span class="keyword">end</span>
+0305     <span class="keyword">if</span> ~isnan(etot) <span class="keyword">...</span>
+0306         &amp;&amp; all(~isinf(exp(w(end-nh2+1:end)))) <span class="keyword">...</span>
+0307         &amp;&amp; all(exp(w(end-nh2+1:end))~=0) <span class="keyword">...</span>
+0308         &amp;&amp; ~any(isnan(g)) <span class="keyword">...</span>
+0309         &amp;&amp; ~isnan(<a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>(w+g,gp,x(inds{i},:),y(inds{i},:), <span class="string">'z'</span>, zi))
+0310       gp = <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp,w);
+0311     <span class="keyword">elseif</span> ~try_fix_mu2
+0312       fprintf(<span class="string">'Bad parameter values, decreasing mu2.\n'</span>);
+0313       try_fix_mu2 = 1;
+0314       mu2 = 0.1*mu2;
+0315       mu0(end-nh2+1:end)=mu2;
+0316       w = w0;
+0317       g_old = zeros(1,nh1+nh2);
+0318       broken = 1;
+0319       <span class="keyword">break</span>
+0320     <span class="keyword">else</span>
+0321       fprintf(<span class="string">'Bad parameter values, decreasing step-size and momentum.\n'</span>);
+0322       mu0 = 0.1.*mu0;
+0323       momentum = 0.5*momentum;
+0324       w = w0;
+0325       g_old = zeros(1,nh1+nh2);
+0326       broken = 1;
+0327       <span class="keyword">break</span>
+0328     <span class="keyword">end</span>
+0329     <a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>(<span class="string">'clearcache'</span>,gp);
+0330   <span class="keyword">end</span>
+0331   <span class="keyword">if</span> broken
+0332     <span class="keyword">continue</span>
+0333   <span class="keyword">end</span>
+0334   etot=etot/nbb;
+0335   
+0336   <span class="comment">% Analyse and print</span>
+0337   <span class="keyword">if</span> isscalar(display)
+0338     <span class="keyword">if</span> disp_count == display
+0339       disp_i = 1;
+0340       disp_count = 1;
+0341     <span class="keyword">else</span>
+0342       disp_i = 0;
+0343       disp_count = disp_count +1;
+0344     <span class="keyword">end</span>
+0345   <span class="keyword">end</span>
+0346   <span class="keyword">if</span> ~isempty(xt) &amp;&amp; ~isempty(yt) <span class="keyword">...</span>
+0347       &amp;&amp; ( disp_iter || nargout &gt; 1 || disp_i)
+0348     [Eft,~,lpyt] = <a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>(gp,x,y,xt,<span class="string">'yt'</span>,yt, <span class="string">'z'</span>, zi, <span class="string">'zt'</span>, zt);
+0349     lpyt = mean(lpyt);
+0350     <span class="keyword">if</span> nargout &gt; 1
+0351       mlpd_all(iter) = lpyt;
+0352       rmse = sqrt(mean((yt-Eft).^2));
+0353       rmse_all(iter) = rmse;
+0354     <span class="keyword">end</span>
+0355     <span class="keyword">if</span> disp_iter || disp_i
+0356       fprintf(<span class="string">'iter=%d/%d, e=%.3f, mlpd=%.4g, rmse=%.4g, de=%.5g\n'</span>, <span class="keyword">...</span>
+0357         iter, maxiter, etot, lpyt, rmse, abs(etot-etot_old));
+0358     <span class="keyword">end</span>
+0359   <span class="keyword">elseif</span> disp_iter || disp_i
+0360     fprintf(<span class="string">'iter=%d/%d, e=%.3f, de=%.5g\n'</span>, <span class="keyword">...</span>
+0361       iter, maxiter, etot, abs(etot-etot_old));
+0362   <span class="keyword">end</span>
+0363   
+0364   <span class="comment">% Check for convergence</span>
+0365   <span class="keyword">if</span> abs(etot-etot_old)&lt;tol
+0366     converged = 1;
+0367     <span class="keyword">if</span> strcmp(display, <span class="string">'iter'</span>)
+0368       fprintf(<span class="string">'Energy converged\n'</span>)
+0369     <span class="keyword">end</span>
+0370     <span class="keyword">break</span>
+0371   <span class="keyword">end</span>
+0372   etot_old=etot;
+0373   
+0374 <span class="keyword">end</span>
+0375 
+0376 <span class="comment">% Display results</span>
+0377 <span class="keyword">if</span> ~converged
+0378   fprintf(<span class="string">'Iteration limit %d reached while optimising the parameters\n'</span>, <span class="keyword">...</span>
+0379     maxiter)
+0380 <span class="keyword">elseif</span> ~strcmp(display, <span class="string">'off'</span>)
+0381   fprintf(<span class="string">'Tolerance reached in %d iterations\n'</span>, iter)
+0382 <span class="keyword">end</span>
+0383 <span class="keyword">if</span> strcmp(display, <span class="string">'final'</span>) || isscalar(display)
+0384   <span class="keyword">if</span> ~isempty(xt) &amp;&amp; ~isempty(yt) &amp;&amp; ( nargout &gt; 1 || disp_i)
+0385     fprintf([<span class="string">'Final values:\n'</span> <span class="keyword">...</span>
+0386       <span class="string">'e=%.3f, mlpd=%.4g, rmse=%.4g\n'</span>], etot, lpyt, rmse);
+0387   <span class="keyword">elseif</span> ~isempty(xt) &amp;&amp; ~isempty(yt)
+0388     [Eft,~,lpyt] = <a href="gpsvi_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpsvi_pred(gp, x, y, varargin)">gpsvi_pred</a>(gp,x,y,xt,<span class="string">'yt'</span>,yt, <span class="string">'z'</span>, z, <span class="string">'zt'</span>, zt);
+0389     fprintf([<span class="string">'Final values:\n'</span> <span class="keyword">...</span>
+0390       <span class="string">'e=%.3f, mlpd=%.4g, rmse=%.4g\n'</span>], <span class="keyword">...</span>
+0391       etot, mean(lpyt)), sqrt(mean((yt-Eft).^2));
+0392   <span class="keyword">else</span>
+0393     fprintf(<span class="string">'Final energy: %.3f\n'</span>, etot);
+0394   <span class="keyword">end</span>
+0395 <span class="keyword">end</span>
+0396 
+0397 <span class="comment">% Save the monitored values</span>
+0398 <span class="keyword">if</span> nargout &gt; 1
+0399   diagnosis.e = e_all(1:iter,:);
+0400   diagnosis.w = w_all(1:iter,:,:);
+0401   <span class="keyword">if</span> ~isempty(xt) &amp;&amp; ~isempty(yt)
+0402     diagnosis.mlpd = mlpd_all(1:iter);
+0403     diagnosis.rmse = rmse_all(1:iter);
+0404   <span class="keyword">end</span>
+0405 <span class="keyword">end</span>
+0406 
+0407 <span class="keyword">end</span>
+0408 
+0409 
+0410 <a name="_sub1" href="#_subfunctions" class="code">function lp = lik_lp(lik, varargin)</a>
+0411 <span class="comment">%LIK_LP  log(prior) of the likelihood parameters</span>
+0412 <span class="comment">%</span>
+0413 <span class="comment">%  Description</span>
+0414 <span class="comment">%    LP = LIK_LP(LIK) takes a likelihood structure LIK and</span>
+0415 <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0416 <span class="comment">%    subfunction is needed if there are likelihood parameters.</span>
+0417 <span class="comment">%    Added for non-gaussian likelihoods in SVIGP.</span>
+0418 <span class="comment">%</span>
+0419 <span class="comment">%  See also</span>
+0420 <span class="comment">%    LIK_*, SVIGP</span>
+0421 
+0422 
+0423 <span class="comment">% If prior for sigma2sion parameter, add its contribution</span>
+0424 lp=0;
+0425 <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0426   lp = lik.p.sigma2.fh.lp(lik.sigma2, lik.p.sigma2) +log(lik.sigma2);
+0427 <span class="keyword">end</span>
+0428 <span class="keyword">end</span>
+0429 
+0430 
+0431 <a name="_sub2" href="#_subfunctions" class="code">function lpg = lik_lpg(lik)</a>
+0432 <span class="comment">%LIK_LPG  d log(prior)/dth of the likelihood parameters</span>
+0433 <span class="comment">%</span>
+0434 <span class="comment">%  Description</span>
+0435 <span class="comment">%    E = LIK_NEGBIN_LPG(LIK) takes a likelihood structure LIK and</span>
+0436 <span class="comment">%    returns d log(p(th))/dth, where th collects the parameters.</span>
+0437 <span class="comment">%    This subfunction is needed if there are likelihood parameters.</span>
+0438 <span class="comment">%    Added for non-gaussian likelihoods in SVIGP.</span>
+0439 <span class="comment">%</span>
+0440 <span class="comment">%  See also</span>
+0441 <span class="comment">%    LIK_*, SVIGP</span>
+0442 
+0443 lpg=[];
+0444 <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0445   <span class="comment">% Evaluate the gprior with respect to sigma2</span>
+0446   ggs = lik.p.sigma2.fh.lpg(lik.sigma2, lik.p.sigma2);
+0447   lpg = ggs(1).*lik.sigma2 + 1;
+0448   <span class="keyword">if</span> length(ggs) &gt; 1
+0449     lpg = [lpg ggs(2:end)];
+0450   <span class="keyword">end</span>
+0451 <span class="keyword">end</span>
+0452 <span class="keyword">end</span>
+0453</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

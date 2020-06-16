@@ -1,0 +1,74 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of visualize_path_true</title>
+  <meta name="keywords" content="visualize_path_true">
+  <meta name="description" content="%%%% visualize_path_true.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; visualize_path_true.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>visualize_path_true
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% visualize_path_true.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% visualize_path_true.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 13.7.2017
+%%%%
+%%%% This script visualizes the true energy along a cubic spline
+%%%% interpolation of the path.
+%%%% 
+%%%% Input: R            coordinates of the images
+%%%%        pot_general  function giving the energy and gradient</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =GP_NEB_AIE(pot_general,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess,gp,opt,optimf)">GP_NEB_AIE</a>	%%%% GP_NEB_AIE.m</li><li><a href="GP_NEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =GP_NEB_OIE(pot_general,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess,gp,opt,optimf)">GP_NEB_OIE</a>	%%%% GP_NEB_OIE.m</li><li><a href="GP_sNEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =GP_sNEB_AIE(pot_general,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess,gp,opt,optimf)">GP_sNEB_AIE</a>	%%%% GP_sNEB_AIE.m</li><li><a href="GP_sNEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =GP_sNEB_OIE(pot_general,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess,gp,opt,optimf)">GP_sNEB_OIE</a>	%%%% GP_sNEB_OIE.m</li><li><a href="atomic_GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_NEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_AIE</a>	%%%% atomic_GP_NEB_AIE.m</li><li><a href="atomic_GP_sNEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_sNEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_AIE</a>	%%%% atomic_GP_sNEB_AIE.m</li><li><a href="atomic_GP_sNEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_sNEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_OIE</a>	%%%% atomic_GP_sNEB_OIE.m</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% visualize_path_true.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 13.7.2017</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This script visualizes the true energy along a cubic spline</span>
+0005 <span class="comment">%%%%% interpolation of the path.</span>
+0006 <span class="comment">%%%%%</span>
+0007 <span class="comment">%%%%% Input: R            coordinates of the images</span>
+0008 <span class="comment">%%%%%        pot_general  function giving the energy and gradient</span>
+0009 
+0010 N_im = size(R,1);
+0011 R_spline = spline((0:N_im-1)/(N_im-1),R',(0:0.1:N_im-1)/(N_im-1))';
+0012 [E_spline,G_spline] = pot_general(R_spline);
+0013 E_spline = E_spline - Elevel;
+0014 [E_images,G_images] = pot_general(R);
+0015 E_images = E_images - Elevel;
+0016 
+0017 plot(1:0.1:N_im,E_spline,<span class="string">'r'</span>);
+0018 plot(1:N_im,E_images,<span class="string">'o'</span>,<span class="string">'MarkerEdgeColor'</span>,<span class="string">'r'</span>,<span class="string">'MarkerFaceColor'</span>,<span class="string">'r'</span>)
+0019 title(<span class="string">'True energy along cubic spline interpolation of the path'</span>)
+0020 xlabel(<span class="string">'image number'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

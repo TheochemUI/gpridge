@@ -1,0 +1,296 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_binomial_apc</title>
+  <meta name="keywords" content="demo_binomial_apc">
+  <meta name="description" content="DEMO_BINOMIAL_APC  Demonstration for modeling age-period-cohort data">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_binomial_apc.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_binomial_apc
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_BINOMIAL_APC  Demonstration for modeling age-period-cohort data</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_BINOMIAL_APC  Demonstration for modeling age-period-cohort data
+                   by a binomial model combined with GP prior.
+
+  Description
+    Demonstration of estimating the unknown the population
+    proportion in binomial model from a sequence of
+    success/failure trials. Data consists of observations Y
+    describing the number of successes in a sequence of N iid
+    (Bernoulli) trials, and of explanatory variables X. The
+    binomial model is
+
+      Y_i ~ Binomial(Y_i | N_i, p_i),
+
+    where the parameter p_i represents the proportion of
+    successes. The total number of trials N_i is fixed in the
+    model. A Gaussian process prior is assumed for latent
+    variables f
+
+      f = N(0, K),
+
+    which are linked to the p_i parameter using the logistic
+    transformation:
+       
+      p_i = logit^-1(f_i) = 1/(1+exp(-f_i)).
+
+    The elements of the covariance matrix K are given as K_ij =
+    k(x_i, x_j | th). The function k(x_i, x_j | th) is covariance
+    function and th its parameters. We place a prior for
+    parameters, p(th). The inference is done with Laplace
+    approximation.
+   
+    In this demonstration X is three dimensional, containing
+    inputs for age group, time period and cohort group (birth
+    year) for each data point. Y represents the number of disease
+    cases among N susceptibles. The data is simulated such that
+    each input have additionally there is a interaction effect
+    between age group and time period.
+
+    NOTE! In the prediction, the total number of trials Nt at the
+    test points Xt must be set additionally in the likelihood
+    structure when E(Yt), Var(Yt) or predictive densities p(Yt)
+    are computed.
+
+ Copyright (c) 2010 Jaakko Riihimäki, Jouni Hartikainen, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_binomial.html" class="code" title="function lik = lik_binomial(varargin)">lik_binomial</a>	LIK_BINOMIAL  Create a Binomial likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_BINOMIAL_APC  Demonstration for modeling age-period-cohort data</span>
+0002 <span class="comment">%                   by a binomial model combined with GP prior.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    Demonstration of estimating the unknown the population</span>
+0006 <span class="comment">%    proportion in binomial model from a sequence of</span>
+0007 <span class="comment">%    success/failure trials. Data consists of observations Y</span>
+0008 <span class="comment">%    describing the number of successes in a sequence of N iid</span>
+0009 <span class="comment">%    (Bernoulli) trials, and of explanatory variables X. The</span>
+0010 <span class="comment">%    binomial model is</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%      Y_i ~ Binomial(Y_i | N_i, p_i),</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    where the parameter p_i represents the proportion of</span>
+0015 <span class="comment">%    successes. The total number of trials N_i is fixed in the</span>
+0016 <span class="comment">%    model. A Gaussian process prior is assumed for latent</span>
+0017 <span class="comment">%    variables f</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%      f = N(0, K),</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    which are linked to the p_i parameter using the logistic</span>
+0022 <span class="comment">%    transformation:</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%      p_i = logit^-1(f_i) = 1/(1+exp(-f_i)).</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%    The elements of the covariance matrix K are given as K_ij =</span>
+0027 <span class="comment">%    k(x_i, x_j | th). The function k(x_i, x_j | th) is covariance</span>
+0028 <span class="comment">%    function and th its parameters. We place a prior for</span>
+0029 <span class="comment">%    parameters, p(th). The inference is done with Laplace</span>
+0030 <span class="comment">%    approximation.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%    In this demonstration X is three dimensional, containing</span>
+0033 <span class="comment">%    inputs for age group, time period and cohort group (birth</span>
+0034 <span class="comment">%    year) for each data point. Y represents the number of disease</span>
+0035 <span class="comment">%    cases among N susceptibles. The data is simulated such that</span>
+0036 <span class="comment">%    each input have additionally there is a interaction effect</span>
+0037 <span class="comment">%    between age group and time period.</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%    NOTE! In the prediction, the total number of trials Nt at the</span>
+0040 <span class="comment">%    test points Xt must be set additionally in the likelihood</span>
+0041 <span class="comment">%    structure when E(Yt), Var(Yt) or predictive densities p(Yt)</span>
+0042 <span class="comment">%    are computed.</span>
+0043 <span class="comment">%</span>
+0044 <span class="comment">% Copyright (c) 2010 Jaakko Riihimäki, Jouni Hartikainen, Aki Vehtari</span>
+0045 
+0046 <span class="comment">% This software is distributed under the GNU General Public</span>
+0047 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0048 <span class="comment">% License.txt, included with the software, for details.</span>
+0049 
+0050 
+0051 <span class="comment">%========================================================</span>
+0052 <span class="comment">% data analysis with full GP model</span>
+0053 <span class="comment">%========================================================</span>
+0054 
+0055 <span class="comment">% Demonstration for modeling age-period-cohort data</span>
+0056 <span class="comment">% by a binomial model combined with GP prior.</span>
+0057 
+0058 <span class="comment">% First load data</span>
+0059 S = which(<span class="string">'demo_binomial_apc'</span>);
+0060 L = strrep(S,<span class="string">'demo_binomial_apc.m'</span>,<span class="string">'demodata/binodata.txt'</span>);
+0061 binodata=load(L);
+0062 
+0063 f = binodata(:,1);
+0064 f1 = binodata(:,2);
+0065 f2 = binodata(:,3);
+0066 f3 = binodata(:,4);
+0067 f4 = binodata(:,5);
+0068 nn = binodata(:,6);
+0069 xx = binodata(:,7:9);
+0070 yy = binodata(:,10);
+0071 
+0072 <span class="comment">% xx contains the three dimensional inputs for 1377 data points:</span>
+0073 <span class="comment">%   xx(:,1) - age group</span>
+0074 <span class="comment">%   xx(:,2) - time period</span>
+0075 <span class="comment">%   xx(:,3) - cohort (birth year)</span>
+0076 
+0077 <span class="comment">% Use only a (random) proportion of original data points in training</span>
+0078 inds = randperm(size(xx,1));
+0079 ntr = 300;
+0080 itr = sort(inds(1:ntr));
+0081 itst = sort(inds(ntr+1:end));
+0082 
+0083 <span class="comment">% Original points</span>
+0084 xxo = xx; yyo = yy;
+0085 nno = nn; fo  = f;
+0086 f1o = f1; f2o = f2;
+0087 f3o = f3; f4o = f4;
+0088 
+0089 <span class="comment">% Test points</span>
+0090 xt = xx(itst,:); yt = yy(itst,:);
+0091 nt = nn(itst,:); ft = f(itst,:);
+0092 f1t = f1(itst,:); f2t = f2(itst,:);
+0093 f3t = f3(itst,:); f4t = f4(itst,:);
+0094 
+0095 <span class="comment">% Training points</span>
+0096 xx = xx(itr,:); yy = yy(itr,:);
+0097 nn = nn(itr,:); f  = f(itr,:);
+0098 f1 = f1(itr,:); f2 = f2(itr,:);
+0099 f3 = f3(itr,:); f4 = f4(itr,:);
+0100 
+0101 
+0102 <span class="comment">% Initialization of covariance functions. We shall assume here</span>
+0103 <span class="comment">% that inputs have additive effect to disease risk (covariance</span>
+0104 <span class="comment">% functions gpcf1, gpcf2 and gpcf3) as well as interaction effect</span>
+0105 <span class="comment">% between age group and time period (gpcf4).</span>
+0106 
+0107 <span class="comment">% First define priors for length scales and magnitudes</span>
+0108 pl = prior_t(<span class="string">'s2'</span>,10);
+0109 pm = prior_sqrtt();
+0110 <span class="comment">% covariance functions</span>
+0111 gpcf1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, 1,<span class="string">'lengthScale'</span>,[10], <span class="keyword">...</span>
+0112                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0113                   <span class="string">'magnSigma2_prior'</span>, pm);
+0114 gpcf2 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, 2,<span class="string">'lengthScale'</span>,[10], <span class="keyword">...</span>
+0115                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0116                   <span class="string">'magnSigma2_prior'</span>, pm);
+0117 gpcf3 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, 3,<span class="string">'lengthScale'</span>,[4], <span class="keyword">...</span>
+0118                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0119                   <span class="string">'magnSigma2_prior'</span>, pm);
+0120 gpcf4 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, [1 2],<span class="string">'lengthScale'</span>,[10 2], <span class="keyword">...</span>
+0121                   <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2'</span>, 1, <span class="keyword">...</span>
+0122                   <span class="string">'magnSigma2_prior'</span>, pm);
+0123 
+0124 <span class="comment">% Initialize the likelihood structure</span>
+0125 lik = <a href="lik_binomial.html" class="code" title="function lik = lik_binomial(varargin)">lik_binomial</a>;
+0126     
+0127 <span class="comment">% Initialize GP structure</span>
+0128 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {gpcf1,gpcf2,gpcf3,gpcf4}, <span class="string">'jitterSigma2'</span>, 1e-6);
+0129     
+0130 <span class="comment">% Set the approximate inference method</span>
+0131 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'latent_method'</span>, <span class="string">'Laplace'</span>);
+0132 
+0133 <span class="comment">% Set the options for the optimization</span>
+0134 opt=optimset(<span class="string">'TolFun'</span>,1e-2,<span class="string">'TolX'</span>,1e-3,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0135 <span class="comment">% Optimize with the BFGS quasi-Newton method</span>
+0136 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,xx,yy,<span class="string">'z'</span>,nn,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0137 
+0138 <span class="comment">% Making predictions</span>
+0139 
+0140 <span class="comment">% First with all components</span>
+0141 [Eft,Varft,lpyt,Eyt,Varyt] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,xx,yy,xt,<span class="string">'z'</span>,nn,<span class="string">'zt'</span>,nt,<span class="string">'yt'</span>,yt);
+0142 <span class="comment">% Age group effect</span>
+0143 [Eft_1,Varft_1] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,xx,yy,xxo,<span class="string">'predcf'</span>,[1],<span class="string">'z'</span>,nn,<span class="string">'zt'</span>,nno);
+0144 <span class="comment">% Time period effect</span>
+0145 [Eft_2,Varft_2] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,xx,yy,xxo,<span class="string">'predcf'</span>,[2],<span class="string">'z'</span>,nn,<span class="string">'zt'</span>,nno);
+0146 <span class="comment">% Cohort effect</span>
+0147 [Eft_3,Varft_3] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,xx,yy,xxo,<span class="string">'predcf'</span>,[3],<span class="string">'z'</span>,nn,<span class="string">'zt'</span>,nno);
+0148 <span class="comment">% Interaction effect between age group and time period</span>
+0149 [Eft_4,Varft_4] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,xx,yy,xxo,<span class="string">'predcf'</span>,[4],<span class="string">'z'</span>,nn,<span class="string">'zt'</span>,nno);
+0150 
+0151 <span class="comment">% Plotting predictions</span>
+0152 
+0153 <span class="comment">% First some indexes needed for plotting</span>
+0154 <span class="comment">% the additive effect</span>
+0155 [xx1 ind1] = unique(xxo(:,1));
+0156 [xx2 ind2] = unique(xxo(:,2));
+0157 [xx3 ind3] = unique(xxo(:,3));
+0158 
+0159 <span class="comment">% Age group effect</span>
+0160 figure; subplot(3,1,1)
+0161 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>), hold on
+0162 color1=ones(1,3)*0.8; color2=ones(1,3)*0.5;
+0163 <span class="comment">% Estimate</span>
+0164 h1=fill([xx1' fliplr(xx1')], [(Eft_1(ind1)+1.96*sqrt(Varft_1(ind1)))' <span class="keyword">...</span>
+0165     fliplr((Eft_1(ind1)-1.96*sqrt(Varft_1(ind1)))')], color1, <span class="string">'edgecolor'</span>, color1);
+0166 h2=plot(xx1, Eft_1(ind1), <span class="string">'color'</span>, color2, <span class="string">'linewidth'</span>, 3);
+0167 <span class="comment">% True function</span>
+0168 h4=plot(xx1, f1o(ind1), <span class="string">'color'</span>, <span class="string">'r'</span>, <span class="string">'linewidth'</span>, 2); hold off
+0169 title(<span class="string">'Age group effect'</span>)
+0170 xlabel(<span class="string">'Age group'</span>); ylabel(<span class="string">'logit(p)'</span>)
+0171 legend([h4 h2],<span class="string">'True'</span>,<span class="string">'Estimated'</span>)
+0172 
+0173 <span class="comment">% Time period effect</span>
+0174 subplot(3,1,2)
+0175 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>), hold on
+0176 h1=fill([xx2' fliplr(xx2')], [(Eft_2(ind2)+1.96*sqrt(Varft_2(ind2)))' <span class="keyword">...</span>
+0177     fliplr((Eft_2(ind2)-1.96*sqrt(Varft_2(ind2)))')], color1, <span class="string">'edgecolor'</span>, color1);
+0178 h2=plot(xx2, Eft_2(ind2), <span class="string">'color'</span>, color2, <span class="string">'linewidth'</span>, 3);
+0179 <span class="comment">% true function</span>
+0180 h4=plot(xx2, f2o(ind2), <span class="string">'color'</span>, <span class="string">'r'</span>, <span class="string">'linewidth'</span>, 2);
+0181 title(<span class="string">'Time period effect'</span>)
+0182 xlabel(<span class="string">'Time'</span>); ylabel(<span class="string">'logit(p)'</span>)
+0183 legend([h4 h2],<span class="string">'True'</span>,<span class="string">'Estimated'</span>)
+0184 
+0185 <span class="comment">% Cohort effect</span>
+0186 subplot(3,1,3)
+0187 set(gcf, <span class="string">'color'</span>, <span class="string">'w'</span>), hold on
+0188 h1=fill([xx3' fliplr(xx3')], [(Eft_3(ind3)+1.96*sqrt(Varft_3(ind3)))' <span class="keyword">...</span>
+0189     fliplr((Eft_3(ind3)-1.96*sqrt(Varft_3(ind3)))')], color1, <span class="string">'edgecolor'</span>, color1);
+0190 h2=plot(xx3, Eft_3(ind3), <span class="string">'color'</span>, color2, <span class="string">'linewidth'</span>, 3);
+0191 <span class="comment">% true function</span>
+0192 h4=plot(xx3, f3o(ind3), <span class="string">'color'</span>, <span class="string">'r'</span>, <span class="string">'linewidth'</span>, 2);
+0193 title(<span class="string">'Cohort effect'</span>)
+0194 xlabel(<span class="string">'Cohort'</span>); ylabel(<span class="string">'logit(p)'</span>)
+0195 legend([h4 h2],<span class="string">'True'</span>,<span class="string">'Estimated'</span>)
+0196 
+0197 <span class="comment">% Plotting of interaction effect</span>
+0198 figure; subplot(1,2,1)
+0199 imagesc(reshape(Eft_4,81,17)); colorbar;
+0200 title(<span class="string">'Estimated interaction effect'</span>)
+0201 xlabel(<span class="string">'Time period'</span>); ylabel(<span class="string">'Age group'</span>)
+0202 subplot(1,2,2);
+0203 imagesc(reshape(f4o,81,17)); colorbar;
+0204 title(<span class="string">'True interaction'</span>)
+0205 xlabel(<span class="string">'Time period'</span>); ylabel(<span class="string">'Age group'</span>)
+0206</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

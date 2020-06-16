@@ -1,0 +1,601 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_inputdependentweibull</title>
+  <meta name="keywords" content="lik_inputdependentweibull">
+  <meta name="description" content="LIK_INPUTDEPENDENTWEIBULL  Create a (right censored) input dependent Weibull likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_inputdependentweibull.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_inputdependentweibull
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_INPUTDEPENDENTWEIBULL  Create a (right censored) input dependent Weibull likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_inputdependentweibull(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_INPUTDEPENDENTWEIBULL  Create a (right censored) input dependent Weibull likelihood structure 
+
+  Description
+    LIK = LIK_INPUTDEPENDENTWEIBULL('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates a likelihood structure for a right censored input dependent
+    Weibull survival model in which the named parameters have the
+    specified values. Any unspecified parameters are set to default 
+    values.
+  
+    LIK = LIK_INPUTDEPENDENTWEIBULL(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)
+    modify a likelihood structure with the named parameters
+    altered with the specified values.
+
+    Parameters for Weibull likelihood [default]
+      shape       - shape parameter r [1]
+      shape_prior - prior for shape [prior_logunif]
+  
+    Note! If the prior is 'prior_fixed' then the parameter in
+    question is considered fixed and it is not handled in
+    optimization, grid integration, MCMC etc.
+
+    The likelihood is defined as follows:
+                       __ n
+      p(y|f1, f2, z) = || i=1 [ r_i^(1-z_i) exp( (1-z_i)*(-f1_i)
+                           +(1-z_i)*(r_i-1)*log(y_i)
+                           -exp(-f1_i)*y_i^r_i) ]
+
+    where r_i=r*exp(f2_i) is the shape parameter of Weibull distribution.
+    z is a vector of censoring indicators with z = 0 for uncensored event
+    and z = 1 for right censored event. Here the second latent variable f2
+    implies the input dependance to the shape parameter in the original
+    Weibull likelihood.
+
+    When using the Weibull likelihood you can give the
+    vector z as an extra parameter to each function that requires
+    also y. For example, you can call gp_optim as follows:
+      gp_optim(gp, x, y, 'z', z)
+    If z is not given or it is empty, then usual likelihood for
+    uncensored data is used
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*, PRIOR_*
+
+ Copyright (c) 2011 Jaakko Riihimäki
+ Copyright (c) 2011 Aki Vehtari
+ Copyright (c) 2012 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_inputdependentweibull.html" class="code" title="">demo_inputdependentweibull</a>	</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_inputdependentweibull_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_inputdependentweibull_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp = lik_inputdependentweibull_lp(lik, varargin)</a></li><li><a href="#_sub4" class="code">function lpg = lik_inputdependentweibull_lpg(lik)</a></li><li><a href="#_sub5" class="code">function ll = lik_inputdependentweibull_ll(lik, y, ff, z)</a></li><li><a href="#_sub6" class="code">function llg = lik_inputdependentweibull_llg(lik, y, ff, param, z)</a></li><li><a href="#_sub7" class="code">function llg2 = lik_inputdependentweibull_llg2(lik, y, ff, param, z)</a></li><li><a href="#_sub8" class="code">function llg3 = lik_inputdependentweibull_llg3(lik, y, ff, param, z)</a></li><li><a href="#_sub9" class="code">function [lpy, Ey, Vary] = lik_inputdependentweibull_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub10" class="code">function p = lik_inputdependentweibull_invlink(lik, f, z)</a></li><li><a href="#_sub11" class="code">function reclik = lik_inputdependentweibull_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_inputdependentweibull(varargin)</a>
+0002 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL  Create a (right censored) input dependent Weibull likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_INPUTDEPENDENTWEIBULL('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates a likelihood structure for a right censored input dependent</span>
+0007 <span class="comment">%    Weibull survival model in which the named parameters have the</span>
+0008 <span class="comment">%    specified values. Any unspecified parameters are set to default</span>
+0009 <span class="comment">%    values.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    LIK = LIK_INPUTDEPENDENTWEIBULL(LIK,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0012 <span class="comment">%    modify a likelihood structure with the named parameters</span>
+0013 <span class="comment">%    altered with the specified values.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    Parameters for Weibull likelihood [default]</span>
+0016 <span class="comment">%      shape       - shape parameter r [1]</span>
+0017 <span class="comment">%      shape_prior - prior for shape [prior_logunif]</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0020 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0021 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%    The likelihood is defined as follows:</span>
+0024 <span class="comment">%                       __ n</span>
+0025 <span class="comment">%      p(y|f1, f2, z) = || i=1 [ r_i^(1-z_i) exp( (1-z_i)*(-f1_i)</span>
+0026 <span class="comment">%                           +(1-z_i)*(r_i-1)*log(y_i)</span>
+0027 <span class="comment">%                           -exp(-f1_i)*y_i^r_i) ]</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%    where r_i=r*exp(f2_i) is the shape parameter of Weibull distribution.</span>
+0030 <span class="comment">%    z is a vector of censoring indicators with z = 0 for uncensored event</span>
+0031 <span class="comment">%    and z = 1 for right censored event. Here the second latent variable f2</span>
+0032 <span class="comment">%    implies the input dependance to the shape parameter in the original</span>
+0033 <span class="comment">%    Weibull likelihood.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%    When using the Weibull likelihood you can give the</span>
+0036 <span class="comment">%    vector z as an extra parameter to each function that requires</span>
+0037 <span class="comment">%    also y. For example, you can call gp_optim as follows:</span>
+0038 <span class="comment">%      gp_optim(gp, x, y, 'z', z)</span>
+0039 <span class="comment">%    If z is not given or it is empty, then usual likelihood for</span>
+0040 <span class="comment">%    uncensored data is used</span>
+0041 <span class="comment">%</span>
+0042 <span class="comment">%  See also</span>
+0043 <span class="comment">%    GP_SET, LIK_*, PRIOR_*</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">% Copyright (c) 2011 Jaakko Riihimäki</span>
+0046 <span class="comment">% Copyright (c) 2011 Aki Vehtari</span>
+0047 <span class="comment">% Copyright (c) 2012 Ville Tolvanen</span>
+0048 
+0049 <span class="comment">% This software is distributed under the GNU General Public</span>
+0050 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0051 <span class="comment">% License.txt, included with the software, for details.</span>
+0052 
+0053   ip=inputParser;
+0054   ip.FunctionName = <span class="string">'LIK_INPUTDEPENDENTWEIBULL'</span>;
+0055   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0056   ip.addParamValue(<span class="string">'shape'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0057   ip.addParamValue(<span class="string">'shape_prior'</span>,prior_logunif(), @(x) isstruct(x) || isempty(x));
+0058   ip.parse(varargin{:});
+0059   lik=ip.Results.lik;
+0060   
+0061   <span class="keyword">if</span> isempty(lik)
+0062     init=true;
+0063     lik.nondiagW=true;
+0064     lik.type = <span class="string">'Inputdependent-Weibull'</span>;
+0065   <span class="keyword">else</span>
+0066     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Weibull'</span>)
+0067       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0068     <span class="keyword">end</span>
+0069     init=false;
+0070   <span class="keyword">end</span>
+0071 
+0072   <span class="comment">% Initialize parameters</span>
+0073   <span class="keyword">if</span> init || ~ismember(<span class="string">'shape'</span>,ip.UsingDefaults)
+0074     lik.shape = ip.Results.shape;
+0075   <span class="keyword">end</span>
+0076   <span class="comment">% Initialize prior structure</span>
+0077   <span class="keyword">if</span> init
+0078     lik.p=[];
+0079   <span class="keyword">end</span>
+0080   <span class="keyword">if</span> init || ~ismember(<span class="string">'shape_prior'</span>,ip.UsingDefaults)
+0081     lik.p.shape=ip.Results.shape_prior;
+0082   <span class="keyword">end</span>
+0083   
+0084   <span class="keyword">if</span> init
+0085     <span class="comment">% Set the function handles to the subfunctions</span>
+0086     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_inputdependentweibull_pak(lik)">lik_inputdependentweibull_pak</a>;
+0087     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_inputdependentweibull_unpak(lik, w)">lik_inputdependentweibull_unpak</a>;
+0088     lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_inputdependentweibull_lp(lik, varargin)">lik_inputdependentweibull_lp</a>;
+0089     lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_inputdependentweibull_lpg(lik)">lik_inputdependentweibull_lpg</a>;
+0090     lik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_inputdependentweibull_ll(lik, y, ff, z)">lik_inputdependentweibull_ll</a>;
+0091     lik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_inputdependentweibull_llg(lik, y, ff, param, z)">lik_inputdependentweibull_llg</a>;    
+0092     lik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_inputdependentweibull_llg2(lik, y, ff, param, z)">lik_inputdependentweibull_llg2</a>;
+0093     lik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_inputdependentweibull_llg3(lik, y, ff, param, z)">lik_inputdependentweibull_llg3</a>;
+0094     lik.fh.invlink = @<a href="#_sub10" class="code" title="subfunction p = lik_inputdependentweibull_invlink(lik, f, z)">lik_inputdependentweibull_invlink</a>;
+0095     lik.fh.predy = @<a href="#_sub9" class="code" title="subfunction [lpy, Ey, Vary] = lik_inputdependentweibull_predy(lik, Ef, Varf, yt, zt)">lik_inputdependentweibull_predy</a>;
+0096     lik.fh.recappend = @<a href="#_sub11" class="code" title="subfunction reclik = lik_inputdependentweibull_recappend(reclik, ri, lik)">lik_inputdependentweibull_recappend</a>;
+0097   <span class="keyword">end</span>
+0098 
+0099 <span class="keyword">end</span>
+0100 
+0101 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_inputdependentweibull_pak(lik)</a>
+0102 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_PAK  Combine likelihood parameters into one vector.</span>
+0103 <span class="comment">%</span>
+0104 <span class="comment">%  Description</span>
+0105 <span class="comment">%    W = LIK_INPUTDEPENDENTWEIBULL_PAK(LIK) takes a likelihood structure LIK and</span>
+0106 <span class="comment">%    combines the parameters into a single row vector W. This is a</span>
+0107 <span class="comment">%    mandatory subfunction used for example in energy and gradient</span>
+0108 <span class="comment">%    computations.</span>
+0109 <span class="comment">%</span>
+0110 <span class="comment">%       w = log(lik.shape)</span>
+0111 <span class="comment">%</span>
+0112 <span class="comment">%   See also</span>
+0113 <span class="comment">%   LIK_INPUTDEPENDENTWEIBULL_UNPAK, GP_PAK</span>
+0114   
+0115   w=[];s={};h=[];
+0116   <span class="keyword">if</span> ~isempty(lik.p.shape)
+0117     w = log(lik.shape);
+0118     s = [s; <span class="string">'log(weibull.shape)'</span>];
+0119     h = [h 0];
+0120     [wh, sh, hh] = lik.p.shape.fh.pak(lik.p.shape);
+0121     w = [w wh];
+0122     s = [s; sh];
+0123     h = [h hh];
+0124   <span class="keyword">end</span>
+0125 <span class="keyword">end</span>
+0126 
+0127 
+0128 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_inputdependentweibull_unpak(lik, w)</a>
+0129 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_UNPAK  Extract likelihood parameters from the vector.</span>
+0130 <span class="comment">%</span>
+0131 <span class="comment">%  Description</span>
+0132 <span class="comment">%    [LIK, W] = LIK_INPUTDEPENDENTWEIBULL_UNPAK(W, LIK) takes a likelihood</span>
+0133 <span class="comment">%    structure LIK and extracts the parameters from the vector W</span>
+0134 <span class="comment">%    to the LIK structure. This is a mandatory subfunction used</span>
+0135 <span class="comment">%    for example in energy and gradient computations.</span>
+0136 <span class="comment">%</span>
+0137 <span class="comment">%   Assignment is inverse of</span>
+0138 <span class="comment">%       w = log(lik.shape)</span>
+0139 <span class="comment">%</span>
+0140 <span class="comment">%   See also</span>
+0141 <span class="comment">%   LIK_INPUTDEPENDENTWEIBULL_PAK, GP_UNPAK</span>
+0142 
+0143   <span class="keyword">if</span> ~isempty(lik.p.shape)
+0144     lik.shape = exp(w(1));
+0145     w = w(2:end);
+0146     [p, w] = lik.p.shape.fh.unpak(lik.p.shape, w);
+0147     lik.p.shape = p;
+0148   <span class="keyword">end</span>
+0149 <span class="keyword">end</span>
+0150 
+0151 
+0152 <a name="_sub3" href="#_subfunctions" class="code">function lp = lik_inputdependentweibull_lp(lik, varargin)</a>
+0153 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_LP  log(prior) of the likelihood parameters</span>
+0154 <span class="comment">%</span>
+0155 <span class="comment">%  Description</span>
+0156 <span class="comment">%    LP = LIK_INPUTDEPENDENTWEIBULL_LP(LIK) takes a likelihood structure LIK and</span>
+0157 <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0158 <span class="comment">%    subfunction is needed when there are likelihood parameters.</span>
+0159 <span class="comment">%</span>
+0160 <span class="comment">%  See also</span>
+0161 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LLG, LIK_INPUTDEPENDENTWEIBULL_LLG3, LIK_INPUTDEPENDENTWEIBULL_LLG2, GPLA_E</span>
+0162   
+0163 
+0164 <span class="comment">% If prior for shape parameter, add its contribution</span>
+0165   lp=0;
+0166   <span class="keyword">if</span> ~isempty(lik.p.shape)
+0167     lp = lik.p.shape.fh.lp(lik.shape, lik.p.shape) +log(lik.shape);
+0168   <span class="keyword">end</span>
+0169   
+0170 <span class="keyword">end</span>
+0171 
+0172 
+0173 <a name="_sub4" href="#_subfunctions" class="code">function lpg = lik_inputdependentweibull_lpg(lik)</a>
+0174 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_LPG  d log(prior)/dth of the likelihood</span>
+0175 <span class="comment">%                parameters th</span>
+0176 <span class="comment">%</span>
+0177 <span class="comment">%  Description</span>
+0178 <span class="comment">%    E = LIK_INPUTDEPENDENTWEIBULL_LPG(LIK) takes a likelihood structure LIK and</span>
+0179 <span class="comment">%    returns d log(p(th))/dth, where th collects the parameters.</span>
+0180 <span class="comment">%    This subfunction is needed when there are likelihood parameters.</span>
+0181 <span class="comment">%</span>
+0182 <span class="comment">%  See also</span>
+0183 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LLG, LIK_INPUTDEPENDENTWEIBULL_LLG3, LIK_INPUTDEPENDENTWEIBULL_LLG2, GPLA_G</span>
+0184   
+0185   lpg=[];
+0186   <span class="keyword">if</span> ~isempty(lik.p.shape)            
+0187     <span class="comment">% Evaluate the gprior with respect to shape</span>
+0188     ggs = lik.p.shape.fh.lpg(lik.shape, lik.p.shape);
+0189     lpg = ggs(1).*lik.shape + 1;
+0190     <span class="keyword">if</span> length(ggs) &gt; 1
+0191       lpg = [lpg ggs(2:end)];
+0192     <span class="keyword">end</span>
+0193   <span class="keyword">end</span>
+0194 <span class="keyword">end</span>  
+0195 
+0196 <a name="_sub5" href="#_subfunctions" class="code">function ll = lik_inputdependentweibull_ll(lik, y, ff, z)</a>
+0197 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_LL  Log likelihood</span>
+0198 <span class="comment">%</span>
+0199 <span class="comment">%  Description</span>
+0200 <span class="comment">%    LL = LIK_INPUTDEPENDENTWEIBULL_LL(LIK, Y, F, Z) takes a likelihood</span>
+0201 <span class="comment">%    structure LIK, survival times Y, censoring indicators Z, and</span>
+0202 <span class="comment">%    latent values F. Returns the log likelihood, log p(y|f,z).</span>
+0203 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0204 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0205 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0206 <span class="comment">%    computations.</span>
+0207 <span class="comment">%</span>
+0208 <span class="comment">%  See also</span>
+0209 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LLG, LIK_INPUTDEPENDENTWEIBULL_LLG3, LIK_INPUTDEPENDENTWEIBULL_LLG2, GPLA_E</span>
+0210   
+0211   <span class="keyword">if</span> numel(z)==0
+0212     <span class="comment">% no censoring by default</span>
+0213     z=0;
+0214   <span class="keyword">end</span>
+0215 
+0216   f=ff(:);
+0217   n=size(y,1);
+0218   f1=f(1:n);
+0219   f2=f((n+1):2*n);
+0220   expf2=exp(f2);
+0221   expf2(isinf(expf2))=realmax;
+0222   a = lik.shape;
+0223   ll = sum((1-z).*(log(a*expf2) + (a*expf2-1).*log(y)-f1) - exp(-f1).*y.^(a*expf2));
+0224 
+0225 <span class="keyword">end</span>
+0226 
+0227 <a name="_sub6" href="#_subfunctions" class="code">function llg = lik_inputdependentweibull_llg(lik, y, ff, param, z)</a>
+0228 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_LLG  Gradient of the log likelihood</span>
+0229 <span class="comment">%</span>
+0230 <span class="comment">%  Description</span>
+0231 <span class="comment">%    LLG = LIK_INPUTDEPENDENTWEIBULL_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0232 <span class="comment">%    structure LIK, survival times Y, censoring indicators Z and</span>
+0233 <span class="comment">%    latent values F. Returns the gradient of the log likelihood</span>
+0234 <span class="comment">%    with respect to PARAM. At the moment PARAM can be 'param' or</span>
+0235 <span class="comment">%    'latent'. This subfunction is needed when using Laplace</span>
+0236 <span class="comment">%    approximation or MCMC for inference with non-Gaussian likelihoods.</span>
+0237 <span class="comment">%</span>
+0238 <span class="comment">%  See also</span>
+0239 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LL, LIK_INPUTDEPENDENTWEIBULL_LLG2, LIK_INPUTDEPENDENTWEIBULL_LLG3, GPLA_E</span>
+0240 
+0241   <span class="keyword">if</span> numel(z)==0
+0242     <span class="comment">% no censoring by default</span>
+0243     z=0;
+0244   <span class="keyword">end</span>
+0245 
+0246   f=ff(:);
+0247   n=size(y,1);
+0248   f1=f(1:n);
+0249   f2=f((n+1):2*n);
+0250   expf2=exp(f2);
+0251   expf2(isinf(expf2))=realmax;
+0252   a = lik.shape;
+0253   <span class="keyword">switch</span> param
+0254     <span class="keyword">case</span> <span class="string">'param'</span>      
+0255       llg = sum((1-z).*(1./a + expf2.*log(y)) - exp(-f1).*y.^(a.*expf2).*log(y).*expf2);
+0256       <span class="comment">% correction for the log transformation</span>
+0257       llg = llg.*lik.shape;
+0258     <span class="keyword">case</span> <span class="string">'latent'</span>
+0259       llg1 = -(1-z) + exp(-f1).*y.^(a.*expf2);
+0260       llg2 = (1-z).*(1 + a.*expf2.*log(y)) - exp(-f1).*y.^(a.*expf2).*log(y).*a.*expf2;
+0261       llg = [llg1; llg2];
+0262   <span class="keyword">end</span>
+0263 <span class="keyword">end</span>
+0264 
+0265 <a name="_sub7" href="#_subfunctions" class="code">function llg2 = lik_inputdependentweibull_llg2(lik, y, ff, param, z)</a>
+0266 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_LLG2  Second gradients of the log likelihood</span>
+0267 <span class="comment">%</span>
+0268 <span class="comment">%  Description</span>
+0269 <span class="comment">%    LLG2 = LIK_INPUTDEPENDENTWEIBULL_LLG2(LIK, Y, F, PARAM) takes a</span>
+0270 <span class="comment">%    likelihood structure LIK, survival times Y, censoring indicators Z,</span>
+0271 <span class="comment">%    and latent values F. Returns the hessian of the log likelihood with</span>
+0272 <span class="comment">%    respect to PARAM. LLG2 is a (2*length(y)) x 2 matrix containing the</span>
+0273 <span class="comment">%    non-zero elements of the Hessian matrix. This subfunction is needed</span>
+0274 <span class="comment">%    when using Laplace approximation or EP for  inference with</span>
+0275 <span class="comment">%    non-Gaussian likelihoods.</span>
+0276 <span class="comment">%</span>
+0277 <span class="comment">%  See also</span>
+0278 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LL, LIK_INPUTDEPENDENTWEIBULL_LLG,</span>
+0279 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LLG3, GPLA_E</span>
+0280 
+0281   <span class="keyword">if</span> numel(z)==0
+0282     <span class="comment">% no censoring by default</span>
+0283     z=0;
+0284   <span class="keyword">end</span>
+0285 
+0286   a = lik.shape;
+0287   f=ff(:);
+0288   n=size(y,1);
+0289   f1=f(1:n);
+0290   f2=f((n+1):2*n);
+0291   expf2=exp(f2);
+0292   expf2(isinf(expf2))=realmax;
+0293   <span class="keyword">switch</span> param
+0294     <span class="keyword">case</span> <span class="string">'param'</span>
+0295       
+0296     <span class="keyword">case</span> <span class="string">'latent'</span>
+0297       t1=exp(-f1).*y.^(a.*expf2);
+0298       t2=log(y).*a.*expf2;
+0299       t3=t1.*t2;
+0300       
+0301       llg2_11 = -t1;
+0302       llg2_12 = t3;
+0303       llg2_22 = (1-z).*t2 - (t2 + 1).*t3;
+0304       
+0305       llg2 = [llg2_11 llg2_12; llg2_12 llg2_22];
+0306 
+0307     <span class="keyword">case</span> <span class="string">'latent+param'</span>      
+0308       t1=expf2.*log(y);
+0309       t2=exp(-f1).*y.^(a.*expf2);
+0310       t3=t1.*t2;
+0311       llg2_1 = t3;
+0312       llg2_2 = (1-z).*t1 - (t1.*a + 1).*t3;
+0313       llg2 = [llg2_1; llg2_2];
+0314       <span class="comment">% correction due to the log transformation</span>
+0315       llg2 = llg2.*lik.shape;
+0316   <span class="keyword">end</span>
+0317 <span class="keyword">end</span>    
+0318 
+0319 <a name="_sub8" href="#_subfunctions" class="code">function llg3 = lik_inputdependentweibull_llg3(lik, y, ff, param, z)</a>
+0320 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_LLG3  Third gradients of the log likelihood</span>
+0321 <span class="comment">%</span>
+0322 <span class="comment">%  Description</span>
+0323 <span class="comment">%    LLG3 = LIK_INPUTDEPENDENTWEIBULL_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0324 <span class="comment">%    structure LIK, survival times Y, censoring indicators Z and</span>
+0325 <span class="comment">%    latent values F and returns the third gradients of the log</span>
+0326 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0327 <span class="comment">%    only 'latent'. LLG3 is a vector with third gradients. This</span>
+0328 <span class="comment">%    subfunction is needed when using Laplace approximation for</span>
+0329 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0330 <span class="comment">%</span>
+0331 <span class="comment">%  See also</span>
+0332 <span class="comment">%    LIK_INPUTDEPENDENTWEIBULL_LL, LIK_INPUTDEPENDENTWEIBULL_LLG, LIK_INPUTDEPENDENTWEIBULL_LLG2, GPLA_E, GPLA_G</span>
+0333 
+0334   <span class="keyword">if</span> numel(z)==0
+0335     <span class="comment">% no censoring by default</span>
+0336     z=0;
+0337   <span class="keyword">end</span>
+0338 
+0339   a = lik.shape;
+0340   f=ff(:);
+0341   n=size(y,1);
+0342   f1=f(1:n);
+0343   f2=f((n+1):2*n);
+0344   expf2=exp(f2);
+0345   expf2(isinf(expf2))=realmax;
+0346   <span class="keyword">switch</span> param
+0347     <span class="keyword">case</span> <span class="string">'param'</span>
+0348       
+0349     <span class="keyword">case</span> <span class="string">'latent'</span>
+0350       t1=a.*expf2.*log(y);
+0351       t2=exp(-f1).*y.^(a.*expf2);
+0352       t3=t2.*t1;
+0353       t4=t3.*t1;
+0354       
+0355       nl=2;
+0356       llg3=zeros(nl,nl,nl,n);
+0357 
+0358       llg3(1,1,1,:) = t2;
+0359       
+0360       llg3(2,2,1,:) = t4 + t3;
+0361       llg3(2,1,2,:) = llg3(2,2,1,:);
+0362       llg3(1,2,2,:) = llg3(2,2,1,:);
+0363       
+0364       llg3(2,1,1,:) = -t3;
+0365       llg3(1,2,1,:) = llg3(2,1,1,:);
+0366       llg3(1,1,2,:) = llg3(2,1,1,:);
+0367       
+0368       llg3(2,2,2,:) = (1-z).*t1 - t4.*t1 - 3.*t4 - t3;
+0369       
+0370     <span class="keyword">case</span> <span class="string">'latent2+param'</span>
+0371       t1 = log(y).*expf2;
+0372       t2 = exp(-f1).*y.^(a*expf2);
+0373       t3 = t2.*t1;
+0374       t4 = t3.*t1;
+0375       llg3_11 = -t3;
+0376       llg3_12 = a.*t4 + t3;
+0377       llg3_22 = (1-z).*t1 - a.^2.*t4.*t1 - 3.*a.*t4 - t3;
+0378       
+0379       llg3 = [diag(llg3_11) diag(llg3_12); diag(llg3_12) diag(llg3_22)];
+0380       <span class="comment">% correction due to the log transformation</span>
+0381       llg3 = llg3.*lik.shape;
+0382   <span class="keyword">end</span>
+0383 <span class="keyword">end</span>
+0384 
+0385 
+0386 <a name="_sub9" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_inputdependentweibull_predy(lik, Ef, Varf, yt, zt)</a>
+0387 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL_PREDY  Returns the predictive mean, variance and density of y</span>
+0388 <span class="comment">%</span>
+0389 <span class="comment">%  Description</span>
+0390 <span class="comment">%    LPY = LIK_INPUTDEPENDENTWEIBULL_PREDY(LIK, EF, VARF YT, ZT)</span>
+0391 <span class="comment">%    Returns logarithm of the predictive density PY of YT, that is</span>
+0392 <span class="comment">%        p(yt | zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0393 <span class="comment">%    This requires also the survival times YT, censoring indicators ZT.</span>
+0394 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0395 <span class="comment">%    distributions for future observations.</span>
+0396 <span class="comment">%</span>
+0397 <span class="comment">%    [LPY, EY, VARY] = LIK_INPUTDEPENDENTWEIBULL_PREDY(LIK, EF, VARF) takes a</span>
+0398 <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0399 <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0400 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0401 <span class="comment">%    observations related to the latent variables. This subfunction</span>
+0402 <span class="comment">%    is needed when computing posterior predictive distributions for</span>
+0403 <span class="comment">%    future observations.</span>
+0404 <span class="comment">%</span>
+0405 <span class="comment">%</span>
+0406 <span class="comment">%  See also</span>
+0407 <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED</span>
+0408 
+0409   <span class="keyword">if</span> numel(zt)==0
+0410     <span class="comment">% no censoring</span>
+0411     zt=zeros(size(yt));
+0412   <span class="keyword">end</span>
+0413 
+0414   yc = 1-zt;
+0415   r = lik.shape;
+0416   
+0417   Ef = Ef(:);
+0418   ntest = 0.5*size(Ef,1);
+0419   Ef1=Ef(1:ntest); Ef2=Ef(ntest+1:end);
+0420   <span class="comment">%     Varf1=squeeze(Varf(1,1,:)); Varf2=squeeze(Varf(2,2,:));</span>
+0421   <span class="keyword">if</span> size(Varf,2) == size(Varf,1)
+0422     Varf1=diag(Varf(1:ntest,1:ntest));Varf2=diag(Varf(ntest+1:<span class="keyword">end</span>,ntest+1:end));
+0423   <span class="keyword">else</span>
+0424     Varf1=Varf(:,1); Varf2=Varf(:,2);
+0425   <span class="keyword">end</span>
+0426   
+0427   Ey=[];
+0428   Vary=[];
+0429 
+0430   <span class="comment">% Evaluate the posterior predictive densities of the given observations</span>
+0431   lpy = zeros(length(yt),1);
+0432     
+0433   <span class="keyword">for</span> i2=1:ntest
+0434     m1=Ef1(i2); m2=Ef2(i2);
+0435     s1=sqrt(Varf1(i2)); s2=sqrt(Varf2(i2));
+0436     <span class="comment">% Function handle for Weibull * Gaussian_f1 * Gaussian_f2</span>
+0437     pd=@(f1,f2) exp(yc(i2).*((log(r) + f2) + (r.*exp(f2)-1).*log(yt(i2))-f1) - exp(-f1).*yt(i2).^(r*exp(f2))) <span class="keyword">...</span>
+0438       .*norm_pdf(f1,Ef1(i2),sqrt(Varf1(i2))).*norm_pdf(f2,Ef2(i2),sqrt(Varf2(i2)));
+0439     <span class="comment">% Integrate over latent variables</span>
+0440     lpy(i2) = log(dblquad(pd, m1-6.*s1, m1+6.*s1, m2-6.*s2, m2+6.*s2));
+0441   <span class="keyword">end</span>
+0442 
+0443 <span class="keyword">end</span>
+0444 
+0445 
+0446 <a name="_sub10" href="#_subfunctions" class="code">function p = lik_inputdependentweibull_invlink(lik, f, z)</a>
+0447 <span class="comment">%LIK_INPUTDEPENDENTWEIBULL Returns values of inverse link function</span>
+0448 <span class="comment">%</span>
+0449 <span class="comment">%  Description</span>
+0450 <span class="comment">%    P = LIK_INPUTDEPENDENTWEIBULL_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0451 <span class="comment">%    latent values F and returns the values of inverse link function P.</span>
+0452 <span class="comment">%    This subfunction is needed when using function gp_predprctmu.</span>
+0453 <span class="comment">%</span>
+0454 <span class="comment">%     See also</span>
+0455 <span class="comment">%     LIK_INPUTDEPENDENTWEIBULL_LL, LIK_INPUTDEPENDENTWEIBULL_PREDY</span>
+0456 
+0457 p = exp(f);
+0458 <span class="keyword">end</span>
+0459 
+0460 <a name="_sub11" href="#_subfunctions" class="code">function reclik = lik_inputdependentweibull_recappend(reclik, ri, lik)</a>
+0461 <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0462 <span class="comment">%</span>
+0463 <span class="comment">%  Description</span>
+0464 <span class="comment">%    RECLIK = LIK_INPUTDEPENDENTWEIBULL__RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0465 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0466 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0467 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0468 <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+0469 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0470 <span class="comment">%</span>
+0471 <span class="comment">%  See also</span>
+0472 <span class="comment">%    GP_MC</span>
+0473 
+0474   <span class="keyword">if</span> nargin == 2
+0475     <span class="comment">% Initialize the record</span>
+0476     reclik.type = <span class="string">'Inputdependent-Weibull'</span>;
+0477     reclik.nondiagW=true;
+0478 
+0479     <span class="comment">% Initialize parameter</span>
+0480 <span class="comment">%     reclik.shape = [];</span>
+0481 
+0482     <span class="comment">% Set the function handles</span>
+0483     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_inputdependentweibull_pak(lik)">lik_inputdependentweibull_pak</a>;
+0484     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_inputdependentweibull_unpak(lik, w)">lik_inputdependentweibull_unpak</a>;
+0485     reclik.fh.lp = @lik_t_lp;
+0486     reclik.fh.lpg = @lik_t_lpg;
+0487     reclik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_inputdependentweibull_ll(lik, y, ff, z)">lik_inputdependentweibull_ll</a>;
+0488     reclik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_inputdependentweibull_llg(lik, y, ff, param, z)">lik_inputdependentweibull_llg</a>;    
+0489     reclik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_inputdependentweibull_llg2(lik, y, ff, param, z)">lik_inputdependentweibull_llg2</a>;
+0490     reclik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_inputdependentweibull_llg3(lik, y, ff, param, z)">lik_inputdependentweibull_llg3</a>;
+0491     reclik.fh.invlink = @<a href="#_sub10" class="code" title="subfunction p = lik_inputdependentweibull_invlink(lik, f, z)">lik_inputdependentweibull_invlink</a>;
+0492     reclik.fh.predy = @<a href="#_sub9" class="code" title="subfunction [lpy, Ey, Vary] = lik_inputdependentweibull_predy(lik, Ef, Varf, yt, zt)">lik_inputdependentweibull_predy</a>;
+0493     reclik.fh.recappend = @<a href="#_sub11" class="code" title="subfunction reclik = lik_inputdependentweibull_recappend(reclik, ri, lik)">lik_inputdependentweibull_recappend</a>;
+0494     reclik.p=[];
+0495     reclik.p.shape=[];
+0496     <span class="keyword">if</span> ~isempty(ri.p.shape)
+0497       reclik.p.shape = ri.p.shape;
+0498     <span class="keyword">end</span>
+0499   <span class="keyword">else</span>
+0500     <span class="comment">% Append to the record</span>
+0501     reclik.shape(ri,:)=lik.shape;
+0502     <span class="keyword">if</span> ~isempty(lik.p.shape)
+0503       reclik.p.shape = lik.p.shape.fh.recappend(reclik.p.shape, ri, lik.p.shape);
+0504     <span class="keyword">end</span>
+0505   <span class="keyword">end</span>
+0506 <span class="keyword">end</span>
+0507</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

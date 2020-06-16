@@ -1,0 +1,270 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of esls</title>
+  <meta name="keywords" content="esls">
+  <meta name="description" content="ESLS  Markov chain update for a distribution with a Gaussian &quot;prior&quot;">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; esls.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>esls
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>ESLS  Markov chain update for a distribution with a Gaussian &quot;prior&quot;</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [f, energ, diagn] = esls(f, opt, gp, x, y, z, angle_range) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">ESLS  Markov chain update for a distribution with a Gaussian &quot;prior&quot; 
+      factored out
+
+  Description
+    [F, ENERG, DIAG] = ESLS(F, OPT, GP, X, Y) takes the current
+    latent values F, options structure OPT, Gaussian process
+    structure GP, inputs X and outputs Y. Samples new latent
+    values and returns also energies ENERG and diagnostics DIAG.
+
+    A Markov chain update is applied to the D-element array f leaving a
+    &quot;posterior&quot; distribution
+    P(f) \propto N(f;0,Sigma) L(f)
+    invariant. Where N(0,Sigma) is a zero-mean Gaussian
+    distribution with covariance Sigma. Often L is a likelihood
+    function in an inference problem.
+
+  Reference:
+    Elliptical slice sampling
+    Iain Murray, Ryan Prescott Adams and David J.C. MacKay.
+    The Proceedings of the 13th International Conference on Artificial
+    Intelligence and Statistics (AISTATS), JMLR W&amp;CP 9:541-548, 2010.
+
+  See also
+    <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">GP_MC</a>
+
+ Copyright (c) Iain Murray, September 2009
+ Tweak to interface and documentation, September 2010
+ Ville Tolvanen, October 2011 - Changed inputs and outputs for the function to
+ fit in with other GPstuf samplers. Documentation standardized with other
+ GPstuff documentation and modified according to input/output changes.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_dtrcov.html" class="code" title="function [K, C] = gp_dtrcov(gp, x1, x2,predcf)">gp_dtrcov</a>	GP_DTRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_mcmc.html" class="code" title="">demo_mcmc</a>	DEMO_MCMC  Demonstration of Markov Chain Monte Carlo sampling methods in</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="surrogate_sls.html" class="code" title="function [samples,samplesf,diagn] = surrogate_sls(f, x, opt, gp, xx, yy, z, varargin)">surrogate_sls</a>	SURROGATE_SLS  Markov Chain Monte Carlo sampling using Surrogate data Slice Sampling</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function opt = elliptical_sls_opt(opt)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [f, energ, diagn] = esls(f, opt, gp, x, y, z, angle_range)</a>
+0002 <span class="comment">%ESLS  Markov chain update for a distribution with a Gaussian &quot;prior&quot;</span>
+0003 <span class="comment">%      factored out</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    [F, ENERG, DIAG] = ESLS(F, OPT, GP, X, Y) takes the current</span>
+0007 <span class="comment">%    latent values F, options structure OPT, Gaussian process</span>
+0008 <span class="comment">%    structure GP, inputs X and outputs Y. Samples new latent</span>
+0009 <span class="comment">%    values and returns also energies ENERG and diagnostics DIAG.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    A Markov chain update is applied to the D-element array f leaving a</span>
+0012 <span class="comment">%    &quot;posterior&quot; distribution</span>
+0013 <span class="comment">%    P(f) \propto N(f;0,Sigma) L(f)</span>
+0014 <span class="comment">%    invariant. Where N(0,Sigma) is a zero-mean Gaussian</span>
+0015 <span class="comment">%    distribution with covariance Sigma. Often L is a likelihood</span>
+0016 <span class="comment">%    function in an inference problem.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%  Reference:</span>
+0019 <span class="comment">%    Elliptical slice sampling</span>
+0020 <span class="comment">%    Iain Murray, Ryan Prescott Adams and David J.C. MacKay.</span>
+0021 <span class="comment">%    The Proceedings of the 13th International Conference on Artificial</span>
+0022 <span class="comment">%    Intelligence and Statistics (AISTATS), JMLR W&amp;CP 9:541-548, 2010.</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%  See also</span>
+0025 <span class="comment">%    GP_MC</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">% Copyright (c) Iain Murray, September 2009</span>
+0028 <span class="comment">% Tweak to interface and documentation, September 2010</span>
+0029 <span class="comment">% Ville Tolvanen, October 2011 - Changed inputs and outputs for the function to</span>
+0030 <span class="comment">% fit in with other GPstuf samplers. Documentation standardized with other</span>
+0031 <span class="comment">% GPstuff documentation and modified according to input/output changes.</span>
+0032 
+0033 <span class="comment">% This software is distributed under the GNU General Public</span>
+0034 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0035 <span class="comment">% License.txt, included with the software, for details.</span>
+0036 
+0037 <span class="keyword">if</span> nargin&lt;=1
+0038   <span class="comment">% Return only default options</span>
+0039   <span class="keyword">if</span> nargin==0
+0040     f=<a href="#_sub1" class="code" title="subfunction opt = elliptical_sls_opt(opt)">elliptical_sls_opt</a>();
+0041   <span class="keyword">else</span>
+0042     f=<a href="#_sub1" class="code" title="subfunction opt = elliptical_sls_opt(opt)">elliptical_sls_opt</a>(f);
+0043   <span class="keyword">end</span>
+0044   <span class="keyword">return</span>
+0045 <span class="keyword">end</span>
+0046 
+0047 D = numel(f);
+0048 <span class="keyword">if</span> (nargin &lt; 7) || isempty(angle_range)
+0049   angle_range = 0;
+0050 <span class="keyword">end</span>
+0051 
+0052 <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'nondiagW'</span>) || ismember(gp.lik.type, {<span class="string">'LGP'</span> <span class="string">'LGPC'</span>});
+0053   <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>)
+0054     xv=gp.xv;
+0055     yv=round(gp.nvd./abs(gp.nvd));
+0056     yv=bsxfun(@times,yv,ones(size(xv,1),length(gp.nvd)));
+0057     [K,C] = <a href="gp_dtrcov.html" class="code" title="function [K, C] = gp_dtrcov(gp, x1, x2,predcf)">gp_dtrcov</a>(gp, x, gp.xv);
+0058     <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'Gaussian'</span>)
+0059       cc=C(size(x,1)+1:<span class="keyword">end</span>,size(x,1)+1:end);
+0060       cy=C(size(x,1)+1:<span class="keyword">end</span>,1:size(x,1));
+0061       cyy=C(1:size(x,1),1:size(x,1));
+0062       C=cc - cy*(cyy\cy');
+0063       <span class="comment">%C=0.5.*(C+C')+1e-10.*eye(size(C));</span>
+0064       meany=cy*(cyy\y);
+0065     <span class="keyword">else</span>
+0066       meany=zeros(size(f));
+0067     <span class="keyword">end</span>
+0068   <span class="keyword">else</span>
+0069     [K, C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x);
+0070   <span class="keyword">end</span>
+0071 <span class="keyword">else</span>
+0072   <span class="keyword">if</span> ~isfield(gp.lik,<span class="string">'xtime'</span>)
+0073     nl=[0 repmat(size(y,1), 1, length(gp.comp_cf))];
+0074   <span class="keyword">else</span>
+0075     xtime=gp.lik.xtime;
+0076     nl=[0 size(gp.lik.xtime,1) size(y,1)];
+0077   <span class="keyword">end</span>
+0078   nl=cumsum(nl);
+0079   nlp=length(nl)-1;
+0080   
+0081   C = zeros(nl(end));
+0082   <span class="keyword">for</span> i1=1:nlp
+0083     <span class="keyword">if</span> i1==1 &amp;&amp; isfield(gp.lik, <span class="string">'xtime'</span>)
+0084       C((1+nl(i1)):nl(i1+1),(1+nl(i1)):nl(i1+1)) = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xtime, gp.comp_cf{i1});
+0085     <span class="keyword">else</span>
+0086       C((1+nl(i1)):nl(i1+1),(1+nl(i1)):nl(i1+1)) = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, gp.comp_cf{i1});
+0087     <span class="keyword">end</span>
+0088   <span class="keyword">end</span>
+0089 <span class="keyword">end</span>
+0090 
+0091 <span class="keyword">if</span> isfield(gp,<span class="string">'meanf'</span>)
+0092   [H_m,b_m,B_m]=mean_prep(gp,x,[]);
+0093   C = C + H_m'*B_m*H_m;
+0094 <span class="keyword">end</span>
+0095 L=chol(C, <span class="string">'lower'</span>);
+0096 
+0097 <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>)
+0098   <span class="comment">% Monotonic GP</span>
+0099   <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'Gaussian'</span>)
+0100     cur_log_like = gp.lik_mono.fh.ll(gp.lik_mono, yv(:), f+meany, z);
+0101   <span class="keyword">else</span>
+0102     cur_log_like = gp.lik.fh.ll(gp.lik, y, f(1:size(y,1)), z);
+0103     cur_log_like = cur_log_like <span class="keyword">...</span>
+0104       + gp.lik_mono.fh.ll(gp.lik, yv(:), f(size(y,1)+1:end), z);
+0105   <span class="keyword">end</span>
+0106 <span class="keyword">else</span>
+0107   cur_log_like = gp.lik.fh.ll(gp.lik, y, f, z);
+0108 <span class="keyword">end</span>
+0109 <span class="keyword">for</span> i1=1:opt.repeat  
+0110 
+0111   <span class="comment">% Set up the ellipse and the slice threshold</span>
+0112   nu = reshape(L*randn(D, 1), size(f));
+0113   hh = log(rand) + cur_log_like;
+0114   <span class="comment">% Set up a bracket of angles and pick a first proposal.</span>
+0115   <span class="comment">% &quot;phi = (theta'-theta)&quot; is a change in angle.</span>
+0116   <span class="keyword">if</span> angle_range &lt;= 0
+0117     <span class="comment">% Bracket whole ellipse with both edges at first proposed point</span>
+0118     phi = rand*2*pi;
+0119     phi_min = phi - 2*pi;
+0120     phi_max = phi;
+0121   <span class="keyword">else</span>
+0122     <span class="comment">% Randomly center bracket on current point</span>
+0123     phi_min = -angle_range*rand;
+0124     phi_max = phi_min + angle_range;
+0125     phi = rand*(phi_max - phi_min) + phi_min;
+0126   <span class="keyword">end</span>
+0127   
+0128   <span class="comment">% Slice sampling loop</span>
+0129   slrej = 0;
+0130   <span class="keyword">while</span> true
+0131     <span class="comment">% Compute f for proposed angle difference and check if it's on the slice</span>
+0132     f_prop = f*cos(phi) + nu*sin(phi);
+0133     <span class="keyword">if</span> isfield(gp, <span class="string">'lik_mono'</span>)
+0134       <span class="comment">% Monotonic GP</span>
+0135       <span class="keyword">if</span> isequal(gp.lik.type, <span class="string">'Gaussian'</span>)
+0136         cur_log_like = gp.lik_mono.fh.ll(gp.lik_mono, yv(:), f_prop+meany, z);
+0137       <span class="keyword">else</span>
+0138         cur_log_like = gp.lik.fh.ll(gp.lik, y, f_prop(1:size(y,1)), z);
+0139         cur_log_like = cur_log_like <span class="keyword">...</span>
+0140           + gp.lik_mono.fh.ll(gp.lik_mono, yv(:), f_prop(size(y,1)+1:end), z);
+0141       <span class="keyword">end</span>
+0142     <span class="keyword">else</span>
+0143       cur_log_like = gp.lik.fh.ll(gp.lik, y, f_prop, z);
+0144     <span class="keyword">end</span>
+0145 <span class="comment">%     cur_log_like = gp.lik.fh.ll(gp.lik, y, f_prop, z);</span>
+0146     <span class="keyword">if</span> (cur_log_like &gt; hh) &amp;&amp; ~isinf(cur_log_like)
+0147       <span class="comment">% New point is on slice, ** EXIT LOOP **</span>
+0148       <span class="keyword">break</span>;
+0149     <span class="keyword">end</span>
+0150     <span class="comment">% Shrink slice to rejected point</span>
+0151     <span class="keyword">if</span> phi &gt; 0
+0152       phi_max = phi;
+0153     <span class="keyword">elseif</span> phi &lt; 0
+0154       phi_min = phi;
+0155     <span class="keyword">else</span>
+0156       error(<span class="string">'BUG DETECTED: Shrunk to current position and still not acceptable.'</span>);
+0157     <span class="keyword">end</span>
+0158     <span class="comment">% Propose new angle difference</span>
+0159     phi = rand*(phi_max - phi_min) + phi_min;
+0160     slrej = slrej + 1;
+0161   <span class="keyword">end</span>
+0162   f = f_prop;
+0163 <span class="keyword">end</span>
+0164 <span class="keyword">if</span> isfield(gp,<span class="string">'lik_mono'</span>) &amp;&amp; isequal(gp.lik.type, <span class="string">'Gaussian'</span>)
+0165   f=f+meany;
+0166 <span class="keyword">end</span>
+0167 energ = [];
+0168 diagn.rej = slrej;
+0169 diagn.opt = opt;
+0170 <span class="keyword">end</span>
+0171 
+0172 <a name="_sub1" href="#_subfunctions" class="code">function opt = elliptical_sls_opt(opt)</a>
+0173 <span class="comment">%ELLIPTICAL_SLS_OPT  Default options for elliptical slice sampling</span>
+0174 <span class="comment">%</span>
+0175 <span class="comment">%  Description</span>
+0176 <span class="comment">%    OPT = ELLIPTICAL_SLS_OPT</span>
+0177 <span class="comment">%      return default options</span>
+0178 <span class="comment">%    OPT = ELLIPTICAL_SLS_OPT(OPT)</span>
+0179 <span class="comment">%      fill empty options with default values</span>
+0180 <span class="comment">%</span>
+0181 <span class="comment">%  The options and defaults are</span>
+0182 <span class="comment">%      repeat              - nth accepted value</span>
+0183 
+0184 <span class="keyword">if</span> nargin &lt; 1
+0185   opt=[];
+0186 <span class="keyword">end</span>
+0187 
+0188 <span class="keyword">if</span> ~isfield(opt,<span class="string">'repeat'</span>)
+0189   opt.repeat=40;
+0190 <span class="keyword">end</span>
+0191 
+0192 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

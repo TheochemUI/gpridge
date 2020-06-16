@@ -1,0 +1,1238 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpcf_prod</title>
+  <meta name="keywords" content="gpcf_prod">
+  <meta name="description" content="GPCF_PROD  Create a product form covariance function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpcf_prod.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpcf_prod
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPCF_PROD  Create a product form covariance function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gpcf = gpcf_prod(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPCF_PROD  Create a product form covariance function
+
+  Description
+    GPCF = GPCF_PROD('cf', {GPCF_1, GPCF_2, ...}) 
+    creates a product form covariance function
+          GPCF = GPCF_1 .* GPCF_2 .* ... .* GPCF_N
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*
+
+ Copyright (c) 2009-2010, 2018 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari
+ Copyright (c) 2014 Arno Solin and Jukka Koskenranta</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="cf_prod_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_prod_to_ss(cf2ss)">cf_prod_to_ss</a>	% CF_PROD_TO_SS - Product of several state space models</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_regression_hier.html" class="code" title="">demo_regression_hier</a>	DEMO_REGRESSION_HIER  Hierarchical regression demonstration using</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = gpcf_prod_pak(gpcf)</a></li><li><a href="#_sub2" class="code">function [gpcf, w] = gpcf_prod_unpak(gpcf, w)</a></li><li><a href="#_sub3" class="code">function lp = gpcf_prod_lp(gpcf)</a></li><li><a href="#_sub4" class="code">function lpg = gpcf_prod_lpg(gpcf)</a></li><li><a href="#_sub5" class="code">function DKff = gpcf_prod_cfg(gpcf, x, x2, mask, i1)</a></li><li><a href="#_sub6" class="code">function DKff = gpcf_prod_cfdg(gpcf, x, x2, dims)</a></li><li><a href="#_sub7" class="code">function DKff = gpcf_prod_cfdg2(gpcf, x, x2, dims1, dims2)</a></li><li><a href="#_sub8" class="code">function DKff = gpcf_prod_ginput(gpcf, x, x2, i1)</a></li><li><a href="#_sub9" class="code">function [DKff, DKff1, DKff2]  = gpcf_prod_ginput2(gpcf, x, x2, dims, takeOnlyDiag)</a></li><li><a href="#_sub10" class="code">function DKff = gpcf_prod_ginput3(gpcf, x, x2, dims1, dims2)</a></li><li><a href="#_sub11" class="code">function DKff = gpcf_prod_ginput4(gpcf, x, x2, dims)</a></li><li><a href="#_sub12" class="code">function C = gpcf_prod_cov(gpcf, x1, x2)</a></li><li><a href="#_sub13" class="code">function C = gpcf_prod_trcov(gpcf, x)</a></li><li><a href="#_sub14" class="code">function C = gpcf_prod_trvar(gpcf, x)</a></li><li><a href="#_sub15" class="code">function reccf = gpcf_prod_recappend(reccf, ri, gpcf)</a></li><li><a href="#_sub16" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_prod_cf2ss(gpcf,x)</a></li><li><a href="#_sub17" class="code">function [F,L,Pinf1,H,Pinf,dF,dPinf,dPinf1,params] = cf2ss_periodicprod(fh)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gpcf = gpcf_prod(varargin)</a>
+0002 <span class="comment">%GPCF_PROD  Create a product form covariance function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GPCF = GPCF_PROD('cf', {GPCF_1, GPCF_2, ...})</span>
+0006 <span class="comment">%    creates a product form covariance function</span>
+0007 <span class="comment">%          GPCF = GPCF_1 .* GPCF_2 .* ... .* GPCF_N</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%  See also</span>
+0010 <span class="comment">%    GP_SET, GPCF_*</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">% Copyright (c) 2009-2010, 2018 Jarno Vanhatalo</span>
+0013 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0014 <span class="comment">% Copyright (c) 2014 Arno Solin and Jukka Koskenranta</span>
+0015 
+0016 <span class="comment">% This software is distributed under the GNU General Public</span>
+0017 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0018 <span class="comment">% License.txt, included with the software, for details.</span>
+0019 
+0020   ip=inputParser;
+0021   ip.FunctionName = <span class="string">'GPCF_PROD'</span>;
+0022   ip.addOptional(<span class="string">'gpcf'</span>, [], @isstruct);
+0023   ip.addParamValue(<span class="string">'cf'</span>,[], @iscell);
+0024   ip.parse(varargin{:});
+0025   gpcf=ip.Results.gpcf;
+0026 
+0027   <span class="keyword">if</span> isempty(gpcf)
+0028     init=true;
+0029     gpcf.type = <span class="string">'gpcf_prod'</span>;
+0030   <span class="keyword">else</span>
+0031     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'type'</span>) &amp;&amp; ~isequal(gpcf.type,<span class="string">'gpcf_prod'</span>)
+0032       error(<span class="string">'First argument does not seem to be a valid covariance function structure'</span>)
+0033     <span class="keyword">end</span>
+0034     init=false;
+0035   <span class="keyword">end</span>
+0036   
+0037   <span class="keyword">if</span> init || ~ismember(<span class="string">'cf'</span>,ip.UsingDefaults)
+0038     <span class="comment">% Initialize parameters</span>
+0039     gpcf.cf = {};
+0040     cfs=ip.Results.cf;
+0041     <span class="keyword">if</span> ~isempty(cfs)
+0042       <span class="keyword">for</span> i = 1:length(cfs)
+0043         gpcf.cf{i} = cfs{i};
+0044       <span class="keyword">end</span>
+0045     <span class="keyword">else</span>
+0046       error(<span class="string">'At least one covariance function has to be given in cf'</span>);
+0047     <span class="keyword">end</span>
+0048   <span class="keyword">end</span>
+0049   
+0050   <span class="keyword">if</span> init
+0051     <span class="comment">% Set the function handles to the subfunctions</span>
+0052     gpcf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = gpcf_prod_pak(gpcf)">gpcf_prod_pak</a>;
+0053     gpcf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_prod_unpak(gpcf, w)">gpcf_prod_unpak</a>;
+0054     gpcf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_prod_lp(gpcf)">gpcf_prod_lp</a>;
+0055     gpcf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_prod_lpg(gpcf)">gpcf_prod_lpg</a>;
+0056     gpcf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_prod_cfg(gpcf, x, x2, mask, i1)">gpcf_prod_cfg</a>;
+0057     gpcf.fh.cfdg = @<a href="#_sub6" class="code" title="subfunction DKff = gpcf_prod_cfdg(gpcf, x, x2, dims)">gpcf_prod_cfdg</a>;
+0058     gpcf.fh.cfdg2 = @<a href="#_sub7" class="code" title="subfunction DKff = gpcf_prod_cfdg2(gpcf, x, x2, dims1, dims2)">gpcf_prod_cfdg2</a>;
+0059     gpcf.fh.ginput = @<a href="#_sub8" class="code" title="subfunction DKff = gpcf_prod_ginput(gpcf, x, x2, i1)">gpcf_prod_ginput</a>;
+0060     gpcf.fh.ginput2 = @<a href="#_sub9" class="code" title="subfunction [DKff, DKff1, DKff2]  = gpcf_prod_ginput2(gpcf, x, x2, dims, takeOnlyDiag)">gpcf_prod_ginput2</a>;
+0061     gpcf.fh.ginput3 = @<a href="#_sub10" class="code" title="subfunction DKff = gpcf_prod_ginput3(gpcf, x, x2, dims1, dims2)">gpcf_prod_ginput3</a>;
+0062     gpcf.fh.ginput4 = @<a href="#_sub11" class="code" title="subfunction DKff = gpcf_prod_ginput4(gpcf, x, x2, dims)">gpcf_prod_ginput4</a>;
+0063     gpcf.fh.cov = @<a href="#_sub12" class="code" title="subfunction C = gpcf_prod_cov(gpcf, x1, x2)">gpcf_prod_cov</a>;
+0064     gpcf.fh.trcov  = @<a href="#_sub13" class="code" title="subfunction C = gpcf_prod_trcov(gpcf, x)">gpcf_prod_trcov</a>;
+0065     gpcf.fh.trvar  = @<a href="#_sub14" class="code" title="subfunction C = gpcf_prod_trvar(gpcf, x)">gpcf_prod_trvar</a>;
+0066     gpcf.fh.recappend = @<a href="#_sub15" class="code" title="subfunction reccf = gpcf_prod_recappend(reccf, ri, gpcf)">gpcf_prod_recappend</a>;
+0067     gpcf.fh.cf2ss = @<a href="#_sub16" class="code" title="subfunction [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_prod_cf2ss(gpcf,x)">gpcf_prod_cf2ss</a>;
+0068   <span class="keyword">end</span>
+0069 
+0070 <span class="keyword">end</span>
+0071 
+0072 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = gpcf_prod_pak(gpcf)</a>
+0073 <span class="comment">%GPCF_PROD_PAK  Combine GP covariance function parameters into one vector</span>
+0074 <span class="comment">%</span>
+0075 <span class="comment">%  Description</span>
+0076 <span class="comment">%    W = GPCF_PROD_PAK(GPCF, W) loops through all the covariance</span>
+0077 <span class="comment">%    functions and packs their parameters into one vector as</span>
+0078 <span class="comment">%    described in the respective functions. This is a mandatory</span>
+0079 <span class="comment">%    subfunction used for example in energy and gradient computations.</span>
+0080 <span class="comment">%</span>
+0081 <span class="comment">%  See also</span>
+0082 <span class="comment">%    GPCF_PROD_UNPAK</span>
+0083   
+0084   ncf = length(gpcf.cf);
+0085   w = []; s = {}; h=[];
+0086   
+0087   <span class="keyword">for</span> i=1:ncf
+0088     cf = gpcf.cf{i};
+0089     [wi, si, hi] = cf.fh.pak(cf);
+0090     w = [w wi];
+0091     s = [s; si];
+0092     h = [h hi];
+0093   <span class="keyword">end</span>
+0094 <span class="keyword">end</span>
+0095 
+0096 <a name="_sub2" href="#_subfunctions" class="code">function [gpcf, w] = gpcf_prod_unpak(gpcf, w)</a>
+0097 <span class="comment">%GPCF_PROD_UNPAK  Sets the covariance function parameters into</span>
+0098 <span class="comment">%                 the structures</span>
+0099 <span class="comment">%</span>
+0100 <span class="comment">%  Description</span>
+0101 <span class="comment">%    [GPCF, W] = GPCF_PROD_UNPAK(GPCF, W) loops through all the</span>
+0102 <span class="comment">%    covariance functions and unpacks their parameters from W to</span>
+0103 <span class="comment">%    each covariance function structure. This is a mandatory</span>
+0104 <span class="comment">%    subfunction used for example in energy and gradient computations.</span>
+0105 <span class="comment">%</span>
+0106 <span class="comment">%  See also</span>
+0107 <span class="comment">%    GPCF_PROD_PAK</span>
+0108 <span class="comment">%</span>
+0109   ncf = length(gpcf.cf);
+0110   
+0111   <span class="keyword">for</span> i=1:ncf
+0112     cf = gpcf.cf{i};
+0113     [cf, w] = cf.fh.unpak(cf, w);
+0114     gpcf.cf{i} = cf;
+0115   <span class="keyword">end</span>
+0116 
+0117 <span class="keyword">end</span>
+0118 
+0119 <a name="_sub3" href="#_subfunctions" class="code">function lp = gpcf_prod_lp(gpcf)</a>
+0120 <span class="comment">%GPCF_PROD_LP  Evaluate the log prior of covariance function parameters</span>
+0121 <span class="comment">%</span>
+0122 <span class="comment">%  Description</span>
+0123 <span class="comment">%    LP = GPCF_PROD_LP(GPCF, X, T) takes a covariance function</span>
+0124 <span class="comment">%    structure GPCF and returns log(p(th)), where th collects the</span>
+0125 <span class="comment">%    parameters. This is a mandatory subfunction used for example</span>
+0126 <span class="comment">%    in energy computations.</span>
+0127 <span class="comment">%</span>
+0128 <span class="comment">%  See also</span>
+0129 <span class="comment">%    GPCF_PROD_PAK, GPCF_PROD_UNPAK, GPCF_PROD_LPG, GP_E</span>
+0130   
+0131   lp = 0;
+0132   ncf = length(gpcf.cf);
+0133   <span class="keyword">for</span> i=1:ncf
+0134     cf = gpcf.cf{i};
+0135     lp = lp + cf.fh.lp(cf);
+0136   <span class="keyword">end</span>
+0137   
+0138 <span class="keyword">end</span>
+0139 
+0140 <a name="_sub4" href="#_subfunctions" class="code">function lpg = gpcf_prod_lpg(gpcf)</a>
+0141 <span class="comment">%GPCF_PROD_LPG  Evaluate gradient of the log prior with respect</span>
+0142 <span class="comment">%               to the parameters.</span>
+0143 <span class="comment">%</span>
+0144 <span class="comment">%  Description</span>
+0145 <span class="comment">%    LPG = GPCF_PROD_LPG(GPCF) takes a covariance function</span>
+0146 <span class="comment">%    structure GPCF and returns LPG = d log (p(th))/dth, where th</span>
+0147 <span class="comment">%    is the vector of parameters. This is a mandatory subfunction</span>
+0148 <span class="comment">%    used for example in gradient computations.</span>
+0149 <span class="comment">%</span>
+0150 <span class="comment">%  See also</span>
+0151 <span class="comment">%    GPCF_PROD_PAK, GPCF_PROD_UNPAK, GPCF_PROD_LP, GP_G</span>
+0152   lpg = [];
+0153   ncf = length(gpcf.cf);
+0154   
+0155   <span class="comment">% Evaluate the gradients</span>
+0156   <span class="keyword">for</span> i=1:ncf
+0157     cf = gpcf.cf{i};
+0158     lpg=[lpg cf.fh.lpg(cf)];
+0159   <span class="keyword">end</span>
+0160 
+0161 <span class="keyword">end</span>
+0162 
+0163 <a name="_sub5" href="#_subfunctions" class="code">function DKff = gpcf_prod_cfg(gpcf, x, x2, mask, i1)</a>
+0164 <span class="comment">%GPCF_PROD_CFG  Evaluate gradient of covariance function</span>
+0165 <span class="comment">%               with respect to the parameters.</span>
+0166 <span class="comment">%</span>
+0167 <span class="comment">%  Description</span>
+0168 <span class="comment">%    DKff = GPCF_PROD_CFG(GPCF, X) takes a covariance function</span>
+0169 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0170 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+0171 <span class="comment">%    respect to th (cell array with matrix elements). This is a</span>
+0172 <span class="comment">%    mandatory subfunction used in gradient computations.</span>
+0173 <span class="comment">%</span>
+0174 <span class="comment">%    DKff = GPCF_PROD_CFG(GPCF, X, X2) takes a covariance</span>
+0175 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0176 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0177 <span class="comment">%    k(X,X2) with respect to th (cell array with matrix</span>
+0178 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0179 <span class="comment">%    approximations (e.g. FIC).</span>
+0180 <span class="comment">%</span>
+0181 <span class="comment">%    DKff = GPCF_PROD_CFG(GPCF, X, [], MASK) takes a covariance</span>
+0182 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0183 <span class="comment">%    returns DKff, the diagonal of gradients of covariance matrix</span>
+0184 <span class="comment">%    Kff = k(X,X2) with respect to th (cell array with matrix</span>
+0185 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0186 <span class="comment">%    approximations (e.g. FIC).</span>
+0187 <span class="comment">%</span>
+0188 <span class="comment">%    DKff = GPCF_PROD_CFG(GPCF, X, X2, [], i) takes a covariance</span>
+0189 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0190 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0191 <span class="comment">%    k(X,X2), or k(X,X) if X2 is empty, with respect to ith</span>
+0192 <span class="comment">%    hyperparameter. This subfunction is needed when using</span>
+0193 <span class="comment">%    memory save option in gp_set.</span>
+0194 <span class="comment">%</span>
+0195 <span class="comment">%  See also</span>
+0196 <span class="comment">%    GPCF_PROD_PAK, GPCF_PROD_UNPAK, GPCF_PROD_LP, GP_G</span>
+0197 
+0198   [n, m] =size(x);
+0199   ncf = length(gpcf.cf);
+0200 
+0201   DKff = {};
+0202 
+0203   <span class="keyword">if</span> nargin==5
+0204     <span class="comment">% Use memory save option</span>
+0205     savememory=1;
+0206     i3=0;
+0207     <span class="keyword">for</span> k=1:ncf
+0208       <span class="comment">% Number of hyperparameters for each covariance function</span>
+0209       cf=gpcf.cf{k};
+0210       i3(k)=cf.fh.cfg(cf,[],[],[],0);
+0211     <span class="keyword">end</span>
+0212     <span class="keyword">if</span> i1==0
+0213       <span class="comment">% Return number of hyperparameters</span>
+0214       DKff=sum(i3);
+0215       <span class="keyword">return</span>
+0216     <span class="keyword">end</span>
+0217     <span class="comment">% Help indices</span>
+0218     i3=cumsum(i3);
+0219     ind=find(cumsum(i3 &gt;= i1)==1);
+0220     <span class="keyword">if</span> ind&gt;1
+0221       i1=[ind i1-i3(ind-1)];
+0222     <span class="keyword">else</span>
+0223       i1=[ind i1];
+0224     <span class="keyword">end</span>
+0225   <span class="keyword">else</span>
+0226     savememory=0;
+0227   <span class="keyword">end</span>
+0228 
+0229   <span class="comment">% Evaluate: DKff{1} = d Kff / d magnSigma2</span>
+0230   <span class="comment">%           DKff{2} = d Kff / d lengthScale</span>
+0231   <span class="comment">% NOTE! Here we have already taken into account that the parameters are transformed</span>
+0232   <span class="comment">% through log() and thus dK/dlog(p) = p * dK/dp</span>
+0233 
+0234   <span class="comment">% evaluate the gradient for training covariance</span>
+0235   <span class="keyword">if</span> nargin == 2 || (isempty(x2) &amp;&amp; isempty(mask))
+0236         
+0237     <span class="comment">% evaluate the individual covariance functions</span>
+0238     <span class="keyword">for</span> i=1:ncf
+0239       cf = gpcf.cf{i};
+0240       C{i} = cf.fh.trcov(cf, x);
+0241     <span class="keyword">end</span>
+0242     
+0243     <span class="comment">% Evaluate the gradients</span>
+0244     ind = 1:ncf;
+0245     DKff = {};
+0246     <span class="keyword">if</span> ~savememory
+0247       i3=1:ncf;
+0248     <span class="keyword">else</span>
+0249       i3=i1(1);
+0250     <span class="keyword">end</span>
+0251     <span class="keyword">for</span> i=i3
+0252       cf = gpcf.cf{i};
+0253       <span class="keyword">if</span> ~savememory
+0254         DK = cf.fh.cfg(cf, x);
+0255       <span class="keyword">else</span>
+0256         DK = {cf.fh.cfg(cf,x,[],[],i1(2))};
+0257       <span class="keyword">end</span>
+0258       
+0259       CC = 1;
+0260       <span class="keyword">for</span> kk = ind(ind~=i)
+0261         CC = CC.*C{kk};
+0262       <span class="keyword">end</span>
+0263       <span class="keyword">for</span> j = 1:length(DK)
+0264         DKff{end+1} = DK{j}.*CC;
+0265       <span class="keyword">end</span>
+0266     <span class="keyword">end</span>
+0267     
+0268     <span class="comment">% Evaluate the gradient of non-symmetric covariance (e.g. K_fu)</span>
+0269   <span class="keyword">elseif</span> nargin == 3 || isempty(mask)
+0270     <span class="keyword">if</span> size(x,2) ~= size(x2,2)
+0271       error(<span class="string">'gpcf_prod -&gt; _ghyper: The number of columns in x and x2 has to be the same. '</span>)
+0272     <span class="keyword">end</span>
+0273         
+0274     <span class="comment">% evaluate the individual covariance functions</span>
+0275     <span class="keyword">for</span> i=1:ncf
+0276       cf = gpcf.cf{i};
+0277       C{i} = cf.fh.cov(cf, x, x2);
+0278     <span class="keyword">end</span>
+0279     
+0280     <span class="comment">% Evaluate the gradients</span>
+0281     ind = 1:ncf;
+0282     DKff = {};
+0283     <span class="keyword">if</span> ~savememory
+0284       i3=1:ncf;
+0285     <span class="keyword">else</span>
+0286       i3=i1(1);
+0287     <span class="keyword">end</span>
+0288     <span class="keyword">for</span> i=i3
+0289       cf = gpcf.cf{i};
+0290       <span class="keyword">if</span> ~savememory
+0291         DK = cf.fh.cfg(cf, x,x2);
+0292       <span class="keyword">else</span>
+0293         DK = {cf.fh.cfg(cf,x,x2,[],i1(2))};
+0294       <span class="keyword">end</span>
+0295       
+0296       CC = 1;
+0297       <span class="keyword">for</span> kk = ind(ind~=i)
+0298         CC = CC.*C{kk};
+0299       <span class="keyword">end</span>
+0300       
+0301       <span class="keyword">for</span> j = 1:length(DK)
+0302         DKff{end+1} = DK{j}.*CC;
+0303       <span class="keyword">end</span>
+0304     <span class="keyword">end</span>
+0305 
+0306     
+0307     
+0308     <span class="comment">% Evaluate: DKff{1}    = d mask(Kff,I) / d magnSigma2</span>
+0309     <span class="comment">%           DKff{2...} = d mask(Kff,I) / d lengthScale</span>
+0310   <span class="keyword">elseif</span> nargin == 4 || nargin == 5
+0311     
+0312     <span class="comment">% evaluate the individual covariance functions</span>
+0313     <span class="keyword">for</span> i=1:ncf
+0314       cf = gpcf.cf{i};
+0315       C{i} = cf.fh.trvar(cf, x);
+0316     <span class="keyword">end</span>
+0317     
+0318     <span class="comment">% Evaluate the gradients</span>
+0319     ind = 1:ncf;
+0320     DKff = {};
+0321     <span class="keyword">if</span> ~savememory
+0322       i3=1:ncf;
+0323     <span class="keyword">else</span>
+0324       i3=i1(1);
+0325     <span class="keyword">end</span>
+0326     <span class="keyword">for</span> i=i3
+0327       cf = gpcf.cf{i};
+0328       <span class="keyword">if</span> ~savememory
+0329         DK = cf.fh.cfg(cf, x, [], 1);
+0330       <span class="keyword">else</span>
+0331         DK = {cf.fh.cfg(cf, x, [], 1, i1(2))};
+0332       <span class="keyword">end</span>
+0333       
+0334       CC = 1;
+0335       <span class="keyword">for</span> kk = ind(ind~=i)
+0336         CC = CC.*C{kk};
+0337       <span class="keyword">end</span>
+0338       
+0339       <span class="keyword">for</span> j = 1:length(DK)
+0340         DKff{end+1} = DK{j}.*CC;
+0341       <span class="keyword">end</span>
+0342     <span class="keyword">end</span>
+0343   <span class="keyword">end</span>
+0344   <span class="keyword">if</span> savememory
+0345     DKff=DKff{1};
+0346   <span class="keyword">end</span>
+0347 <span class="keyword">end</span>
+0348 
+0349 <a name="_sub6" href="#_subfunctions" class="code">function DKff = gpcf_prod_cfdg(gpcf, x, x2, dims)</a>
+0350 <span class="comment">%GPCF_SEXP_CFDG  Evaluate gradient of covariance function, of</span>
+0351 <span class="comment">%                which has been taken partial derivative with</span>
+0352 <span class="comment">%                respect to x, with respect to parameters.</span>
+0353 <span class="comment">%</span>
+0354 <span class="comment">%  Description</span>
+0355 <span class="comment">%    DKff = GPCF_SEXP_CFDG(GPCF, X) takes a covariance function</span>
+0356 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0357 <span class="comment">%    DKff, the gradients of derivatived covariance matrix</span>
+0358 <span class="comment">%    dK(df,f)/dhyp = d(d k(X,X)/dx)/dhyp, with respect to the</span>
+0359 <span class="comment">%    parameters</span>
+0360 <span class="comment">%</span>
+0361 <span class="comment">%    Evaluate: DKff{1:m} = d Kff / d magnSigma2</span>
+0362 <span class="comment">%              DKff{m+1:2m} = d Kff / d lengthScale_m</span>
+0363 <span class="comment">%    m is the dimension of inputs. If ARD is used, then multiple</span>
+0364 <span class="comment">%    lengthScales. This subfunction is needed when using derivative</span>
+0365 <span class="comment">%    observations.</span>
+0366 <span class="comment">%</span>
+0367 <span class="comment">%         dims - is a vector of input dimensions with respect to which the</span>
+0368 <span class="comment">%                derivatives of the covariance function have been calculated</span>
+0369 <span class="comment">%                [by default dims=1:size(x,2)]</span>
+0370 <span class="comment">%</span>
+0371 <span class="comment">%</span>
+0372 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0373 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0374 <span class="comment">%    matrices</span>
+0375 <span class="comment">%</span>
+0376 <span class="comment">%  See also</span>
+0377 <span class="comment">%    GPCF_SEXP_GINPUT</span>
+0378 
+0379 
+0380 
+0381 ncf = length(gpcf.cf);
+0382 
+0383 [~, m] =size(x);
+0384 <span class="keyword">if</span> nargin &lt;3 || isempty(x2)
+0385     x2=x;
+0386 <span class="keyword">end</span>
+0387 <span class="keyword">if</span> nargin &lt; 4 || isempty(dims)
+0388     <span class="comment">%dims1 = 1:m;</span>
+0389     error(<span class="string">'dims1 needs to be given'</span>)
+0390 <span class="keyword">end</span>
+0391 
+0392 
+0393 <span class="comment">% check whether there are any covariance functions that depend on dims</span>
+0394 <span class="comment">% covariate</span>
+0395 ind = [];
+0396 DKff = {};
+0397 <span class="keyword">for</span> i1 = 1:ncf
+0398     <span class="keyword">if</span> (~isfield(gpcf.cf{i1}, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.cf{i1}.selectedVariables,dims)))
+0399         ind(end+1) = i1;
+0400     <span class="keyword">end</span>
+0401 <span class="keyword">end</span>
+0402 <span class="keyword">if</span> ~isempty(ind)
+0403     <span class="comment">% Calculate derivative</span>
+0404     <span class="comment">% calculate the individual covariance functions</span>
+0405     Ci = {};
+0406     C = 1;
+0407     <span class="keyword">for</span> i1=1:ncf
+0408         Ci{i1} = gpcf.cf{i1}.fh.cov(gpcf.cf{i1}, x, x2);
+0409         C = C.*Ci{i1};
+0410     <span class="keyword">end</span>
+0411       
+0412     <span class="keyword">if</span> ncf==2
+0413         <span class="keyword">if</span> any(ind==1)
+0414             DKdx1 = gpcf.cf{1}.fh.cfdg(gpcf.cf{1}, x, x2, dims);
+0415             DKx1 = gpcf.cf{1}.fh.ginput4(gpcf.cf{1}, x, x2, dims);
+0416         <span class="keyword">else</span>
+0417             DKdx1{1} = 0;
+0418             DKx1{1} = 0;
+0419         <span class="keyword">end</span>
+0420         DK1 = gpcf.cf{1}.fh.cfg(gpcf.cf{1}, x, x2);
+0421         <span class="keyword">if</span> any(ind==2)
+0422             DKdx2 = gpcf.cf{2}.fh.cfdg(gpcf.cf{2}, x, x2, dims);
+0423             DKx2 = gpcf.cf{2}.fh.ginput4(gpcf.cf{2}, x, x2, dims);
+0424         <span class="keyword">else</span>
+0425             DKdx2{1} = 0;
+0426             DKx2{1} = 0;
+0427         <span class="keyword">end</span>
+0428         DK2 = gpcf.cf{2}.fh.cfg(gpcf.cf{2}, x, x2);
+0429         
+0430         <span class="keyword">for</span> i2 = 1:length(DK1)
+0431             DKff{end+1} = DKdx1{i2}.*C./Ci{1} + DK1{i2}.*DKx2{1};
+0432         <span class="keyword">end</span>
+0433         <span class="keyword">for</span> i2 = 1:length(DK2)
+0434             DKff{end+1} = DKdx2{i2}.*C./Ci{2} + DK2{i2}.*DKx1{1};
+0435         <span class="keyword">end</span>
+0436         
+0437     <span class="keyword">else</span>
+0438         error(<span class="string">'not implemented yet'</span>)
+0439         <span class="keyword">for</span> i1=1:ncf
+0440             
+0441             DKdx = gpcf.cf{i1}.fh.cfdg(gpcf.cf{i1}, x, x2, dims);
+0442             DK = gpcf.cf{i1}.fh.cfg(gpcf.cf{i1}, x, x2);
+0443             
+0444             gpcftmp = gpcf;
+0445             gpcftmp.cf = {gpcftmp.cf(1:ncf~=i1)};
+0446             <span class="comment">% continue from here</span>
+0447             <span class="comment">%DKx2 =</span>
+0448         <span class="keyword">end</span>
+0449     <span class="keyword">end</span>
+0450 <span class="keyword">else</span>
+0451     DK = gpcf.fh.lpg(gpcf);
+0452     <span class="keyword">for</span> i2 = 1:length(DK)
+0453         DKff{end+1} = 0;
+0454     <span class="keyword">end</span>
+0455 <span class="keyword">end</span>
+0456 
+0457 
+0458 <span class="keyword">end</span>
+0459 
+0460 
+0461 <a name="_sub7" href="#_subfunctions" class="code">function DKff = gpcf_prod_cfdg2(gpcf, x, x2, dims1, dims2)</a>
+0462 <span class="comment">%GPCF_SEXP_CFDG  Evaluate gradient of covariance function, of</span>
+0463 <span class="comment">%                which has been taken partial derivative with</span>
+0464 <span class="comment">%                respect to x, with respect to parameters.</span>
+0465 <span class="comment">%</span>
+0466 <span class="comment">%  Description</span>
+0467 <span class="comment">%    DKff = GPCF_SEXP_CFDG(GPCF, X) takes a covariance function</span>
+0468 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0469 <span class="comment">%    DKff, the gradients of derivatived covariance matrix</span>
+0470 <span class="comment">%    dK(df,f)/dhyp = d(d k(X,X)/dx)/dhyp, with respect to the</span>
+0471 <span class="comment">%    parameters</span>
+0472 <span class="comment">%</span>
+0473 <span class="comment">%    Evaluate: DKff{1:m} = d Kff / d magnSigma2</span>
+0474 <span class="comment">%              DKff{m+1:2m} = d Kff / d lengthScale_m</span>
+0475 <span class="comment">%    m is the dimension of inputs. If ARD is used, then multiple</span>
+0476 <span class="comment">%    lengthScales. This subfunction is needed when using derivative</span>
+0477 <span class="comment">%    observations.</span>
+0478 <span class="comment">%</span>
+0479 <span class="comment">%         dims - is a vector of input dimensions with respect to which the</span>
+0480 <span class="comment">%                derivatives of the covariance function have been calculated</span>
+0481 <span class="comment">%                [by default dims=1:size(x,2)]</span>
+0482 <span class="comment">%</span>
+0483 <span class="comment">%</span>
+0484 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0485 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0486 <span class="comment">%    matrices</span>
+0487 <span class="comment">%</span>
+0488 <span class="comment">%  See also</span>
+0489 <span class="comment">%    GPCF_SEXP_GINPUT</span>
+0490 
+0491 ncf = length(gpcf.cf);
+0492 
+0493 [~, m] =size(x);
+0494 <span class="keyword">if</span> nargin &lt;3 || isempty(x2)
+0495     x2=x;
+0496 <span class="keyword">end</span>
+0497 <span class="keyword">if</span> nargin &lt; 4 || isempty(dims1)
+0498     <span class="comment">%dims1 = 1:m;</span>
+0499     error(<span class="string">'dims1 needs to be given'</span>)
+0500 <span class="keyword">end</span>
+0501 <span class="keyword">if</span> nargin &lt; 5 || isempty(dims2)
+0502     <span class="comment">%dims2 = 1:m;</span>
+0503     error(<span class="string">'dims2 needs to be given'</span>)
+0504 <span class="keyword">end</span>
+0505 
+0506 <span class="comment">% NOTICE. AS OF NOW we assume that dims1 and dims2 are scalars</span>
+0507 
+0508 <span class="comment">% check whether there are any covariance functions that depend on dims</span>
+0509 <span class="comment">% covariate</span>
+0510 ind = [];
+0511 DKff = {};
+0512 <span class="keyword">for</span> i1 = 1:ncf
+0513     <span class="keyword">if</span> (~isfield(gpcf.cf{i1}, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.cf{i1}.selectedVariables,dims1)) || any(ismember(gpcf.cf{i1}.selectedVariables,dims2)))
+0514         ind(end+1) = i1;
+0515     <span class="keyword">end</span>
+0516 <span class="keyword">end</span>
+0517 <span class="keyword">if</span> ~isempty(ind)
+0518     <span class="comment">% Calculate derivative</span>
+0519     <span class="comment">% calculate the individual covariance functions</span>
+0520     Ci = {};
+0521     C = 1;
+0522     <span class="keyword">for</span> i1=1:ncf
+0523         Ci{i1} = gpcf.cf{i1}.fh.cov(gpcf.cf{i1}, x, x2);
+0524         <span class="comment">%C = C.*Ci{i1};</span>
+0525     <span class="keyword">end</span>
+0526       
+0527     <span class="keyword">if</span> ncf==2
+0528         <span class="keyword">if</span> any(ind==1)
+0529             DKdx11 = gpcf.cf{1}.fh.cfdg(gpcf.cf{1}, x, x2, dims1);
+0530             DKdx12 = gpcf.cf{1}.fh.cfdg(gpcf.cf{1}, x2, x, dims2);
+0531             DKdx1_2 = gpcf.cf{1}.fh.cfdg2(gpcf.cf{1}, x, x2, dims1, dims2);
+0532             DKx11 = gpcf.cf{1}.fh.ginput4(gpcf.cf{1}, x, x2, dims1);
+0533             DKx12 = gpcf.cf{1}.fh.ginput4(gpcf.cf{1}, x2, x, dims2);
+0534         <span class="keyword">else</span>
+0535             DKdx11{1} = 0;
+0536             DKdx12{1} = 0;
+0537             DKdx1_2{1} = 0;
+0538             DKx11{1} = 0;
+0539             DKx12{1} = 0;
+0540         <span class="keyword">end</span>
+0541         <span class="keyword">if</span> any(ind==2)
+0542             DKdx21 = gpcf.cf{2}.fh.cfdg(gpcf.cf{2}, x, x2, dims1);
+0543             DKdx22 = gpcf.cf{2}.fh.cfdg(gpcf.cf{2}, x2, x, dims2);
+0544             DKdx2_2 = gpcf.cf{2}.fh.cfdg2(gpcf.cf{2}, x, x2, dims1, dims2);
+0545             DKx21 = gpcf.cf{2}.fh.ginput4(gpcf.cf{2}, x, x2, dims1);
+0546             DKx22 = gpcf.cf{2}.fh.ginput4(gpcf.cf{2}, x2, x, dims2);
+0547         <span class="keyword">else</span>
+0548             DKdx21{1} = 0;
+0549             DKdx22{1} = 0;
+0550             DKdx2_2{1} = 0;
+0551             DKx21{1} = 0;
+0552             DKx22{1} = 0;
+0553         <span class="keyword">end</span>
+0554         
+0555         <span class="keyword">if</span> dims1==dims2
+0556             <span class="keyword">if</span> any(ind==1)
+0557                 D2Kx1 = gpcf.cf{1}.fh.ginput2(gpcf.cf{1}, x, x2, dims1, dims2);
+0558             <span class="keyword">else</span>
+0559                 D2Kx1{1} = 0;
+0560             <span class="keyword">end</span>
+0561             <span class="keyword">if</span> any(ind==2)
+0562                 D2Kx2 = gpcf.cf{2}.fh.ginput2(gpcf.cf{2}, x, x2, dims1, dims2);
+0563             <span class="keyword">else</span>
+0564                 D2Kx2{1} = 0;
+0565             <span class="keyword">end</span>
+0566         <span class="keyword">else</span>
+0567 <span class="comment">%             D2Kx1 = gpcf.cf{1}.fh.ginput3(gpcf.cf{1}, x, x2, dims1, dims2);</span>
+0568 <span class="comment">%             D2Kx2 = gpcf.cf{2}.fh.ginput3(gpcf.cf{2}, x, x2, dims1, dims2);</span>
+0569             <span class="keyword">if</span> any(ind==1)
+0570                 D2Kx1 = gpcf.cf{1}.fh.ginput3(gpcf.cf{1}, x, x2, dims1, dims2);
+0571             <span class="keyword">else</span>
+0572                 D2Kx1{1} = 0;
+0573             <span class="keyword">end</span>
+0574             <span class="keyword">if</span> any(ind==2)
+0575                 D2Kx2 = gpcf.cf{2}.fh.ginput3(gpcf.cf{2}, x, x2, dims1, dims2);
+0576             <span class="keyword">else</span>
+0577                 D2Kx2{1} = 0;
+0578             <span class="keyword">end</span>
+0579         <span class="keyword">end</span>
+0580         
+0581         DK1 = gpcf.cf{1}.fh.cfg(gpcf.cf{1}, x, x2);
+0582         DK2 = gpcf.cf{2}.fh.cfg(gpcf.cf{2}, x, x2);
+0583         
+0584         <span class="keyword">for</span> i2 = 1:length(DK1)
+0585             DKff{end+1} = DKdx1_2{i2}.*Ci{2} + DKdx11{i2}.*DKx22{1}' + DKdx12{i2}'.*DKx21{1} + DK1{i2}.*D2Kx2{1};
+0586         <span class="keyword">end</span>
+0587         <span class="keyword">for</span> i2 = 1:length(DK2)
+0588             DKff{end+1} = DKdx2_2{i2}.*Ci{1} + DKdx21{i2}.*DKx12{1}' + DKdx22{i2}'.*DKx11{1} + DK2{i2}.*D2Kx1{1};
+0589         <span class="keyword">end</span>
+0590         
+0591     <span class="keyword">else</span>
+0592         error(<span class="string">'not implemented yet'</span>)
+0593         <span class="keyword">for</span> i1=1:ncf
+0594             
+0595             DKdx = gpcf.cf{i1}.fh.cfdg(gpcf.cf{i1}, x, x2, dims);
+0596             DK = gpcf.cf{i1}.fh.cfg(gpcf.cf{i1}, x, x2);
+0597             
+0598             gpcftmp = gpcf;
+0599             gpcftmp.cf = {gpcftmp.cf(1:ncf~=i1)};
+0600             <span class="comment">% continue from here</span>
+0601             <span class="comment">%DKx2 =</span>
+0602         <span class="keyword">end</span>
+0603     <span class="keyword">end</span>
+0604 <span class="keyword">else</span>
+0605     DK = gpcf.fh.lpg(gpcf);
+0606     <span class="keyword">for</span> i2 = 1:length(DK)
+0607         DKff{end+1} = 0;
+0608     <span class="keyword">end</span>
+0609 <span class="keyword">end</span>
+0610 
+0611 <span class="comment">% [n, m] =size(x);</span>
+0612 <span class="comment">% ncf = length(gpcf.cf);</span>
+0613 <span class="comment">%</span>
+0614 <span class="comment">% if nargin &lt;3 || isempty(x2)</span>
+0615 <span class="comment">%     x2=x;</span>
+0616 <span class="comment">% end</span>
+0617 <span class="comment">% if nargin &lt; 4 || isempty(dims1)</span>
+0618 <span class="comment">%     %dims1 = 1:m;</span>
+0619 <span class="comment">%     error('dims1 needs to be given')</span>
+0620 <span class="comment">% end</span>
+0621 <span class="comment">% if nargin &lt; 5 || isempty(dims2)</span>
+0622 <span class="comment">%     %dims2 = 1:m;</span>
+0623 <span class="comment">%     error('dims2 needs to be given')</span>
+0624 <span class="comment">% end</span>
+0625 <span class="comment">%</span>
+0626 <span class="comment">%</span>
+0627 <span class="comment">% % check whether there are any covariance functions that depend on dims</span>
+0628 <span class="comment">% % covariate</span>
+0629 <span class="comment">% ind = [];</span>
+0630 <span class="comment">% DKff = {};</span>
+0631 <span class="comment">% for i1 = 1:ncf</span>
+0632 <span class="comment">%     if (~isfield(gpcf.cf{i1}, 'selectedVariables') || any(ismember(gpcf.cf{i1}.selectedVariables,dims1)) || any(ismember(gpcf.cf{i1}.selectedVariables,dims2)))</span>
+0633 <span class="comment">%         ind(end+1) = i1;</span>
+0634 <span class="comment">%     end</span>
+0635 <span class="comment">% end</span>
+0636 <span class="comment">% if ~isempty(ind)</span>
+0637 <span class="comment">%     % Calculate derivative</span>
+0638 <span class="comment">%</span>
+0639 <span class="comment">%     % calculate the individual covariance functions</span>
+0640 <span class="comment">%     Ci = {};</span>
+0641 <span class="comment">%     C = 1;</span>
+0642 <span class="comment">%     for i1=1:ncf</span>
+0643 <span class="comment">%         Ci{i1} = gpcf.cf{i1}.fh.cov(gpcf.cf{i1}, x, x2);</span>
+0644 <span class="comment">%         C = C.*Ci{i1};</span>
+0645 <span class="comment">%     end</span>
+0646 <span class="comment">%</span>
+0647 <span class="comment">%     for i1=1:ncf</span>
+0648 <span class="comment">%         if any(i1 == ind)</span>
+0649 <span class="comment">%             DK = gpcf.cf{i1}.fh.cfdg2(gpcf.cf{i1}, x, x2, dims1, dims2);</span>
+0650 <span class="comment">%             for i2 = 1:length(DK)</span>
+0651 <span class="comment">%                 DKff{end+1} = DK{i2}.*C./Ci{i1};</span>
+0652 <span class="comment">%             end</span>
+0653 <span class="comment">%         else</span>
+0654 <span class="comment">%             DK = gpcf.cf{i1}.fh.lpg(gpcf.cf{i1});</span>
+0655 <span class="comment">%             for i2 = 1:length(DK)</span>
+0656 <span class="comment">%                 DKff{end+1} = 0;</span>
+0657 <span class="comment">%             end</span>
+0658 <span class="comment">%         end</span>
+0659 <span class="comment">%     end</span>
+0660 <span class="comment">% else</span>
+0661 <span class="comment">%     DK = gpcf.fh.lpg(gpcf);</span>
+0662 <span class="comment">%     for i2 = 1:length(DK)</span>
+0663 <span class="comment">%         DKff{end+1} = 0;</span>
+0664 <span class="comment">%     end</span>
+0665 <span class="comment">% end</span>
+0666 
+0667 <span class="keyword">end</span>
+0668 
+0669 
+0670 
+0671 <a name="_sub8" href="#_subfunctions" class="code">function DKff = gpcf_prod_ginput(gpcf, x, x2, i1)</a>
+0672 <span class="comment">%GPCF_PROD_GINPUT  Evaluate gradient of covariance function with</span>
+0673 <span class="comment">%                  respect to x</span>
+0674 <span class="comment">%</span>
+0675 <span class="comment">%  Description</span>
+0676 <span class="comment">%    DKff = GPCF_PROD_GINPUT(GPCF, X) takes a covariance function</span>
+0677 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0678 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+0679 <span class="comment">%    respect to X (cell array with matrix elements). This subfunction</span>
+0680 <span class="comment">%    is needed when computing gradients with respect to inducing</span>
+0681 <span class="comment">%    inputs in sparse approximations.</span>
+0682 <span class="comment">%</span>
+0683 <span class="comment">%    DKff = GPCF_PROD_GINPUT(GPCF, X, X2) takes a covariance</span>
+0684 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0685 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0686 <span class="comment">%    k(X,X2) with respect to X (cell array with matrix elements).</span>
+0687 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+0688 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+0689 <span class="comment">%</span>
+0690 <span class="comment">%    DKff = GPCF_PROD_GINPUT(GPCF, X, X2, i) takes a covariance</span>
+0691 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0692 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+0693 <span class="comment">%    k(X,X2), or k(X,X) if X2 is empty, with respect to ith</span>
+0694 <span class="comment">%    covariate in X (cell array with matrix elements). This</span>
+0695 <span class="comment">%    subfunction is needed when using memory save option in</span>
+0696 <span class="comment">%    gp_set.</span>
+0697 <span class="comment">%</span>
+0698 <span class="comment">%  See also</span>
+0699 <span class="comment">%    GPCF_PROD_PAK, GPCF_PROD_UNPAK, GPCF_PROD_LP, GP_G</span>
+0700   
+0701   [n, m] =size(x);
+0702 
+0703   <span class="keyword">if</span> nargin==4
+0704     <span class="comment">% Use memory save option</span>
+0705     savememory=1;
+0706     <span class="keyword">if</span> i1==0
+0707       <span class="comment">% Return number of covariates</span>
+0708       <span class="keyword">if</span> isfield(gpcf,<span class="string">'selectedVariables'</span>)
+0709         DKff=length(gpcf.selectedVariables);
+0710       <span class="keyword">else</span>
+0711         DKff=m;
+0712       <span class="keyword">end</span>
+0713       <span class="keyword">return</span>
+0714     <span class="keyword">end</span>
+0715   <span class="keyword">else</span>
+0716     savememory=0;
+0717   <span class="keyword">end</span>
+0718   <span class="comment">% evaluate the gradient for training covariance</span>
+0719   <span class="keyword">if</span> nargin == 2 || isempty(x2)
+0720     
+0721     ncf = length(gpcf.cf);
+0722     
+0723     <span class="comment">% evaluate the individual covariance functions</span>
+0724     <span class="keyword">for</span> i=1:ncf
+0725       cf = gpcf.cf{i};
+0726       C{i} = cf.fh.trcov(cf, x);
+0727     <span class="keyword">end</span>
+0728     
+0729     <span class="comment">% Evaluate the gradients</span>
+0730     ind = 1:ncf;
+0731     <span class="keyword">if</span> ~savememory
+0732       DKff=cellfun(@(a) zeros(n,n), cell(1,numel(x)), <span class="string">'UniformOutput'</span>, 0);
+0733     <span class="keyword">else</span>
+0734       DKff=cellfun(@(a) zeros(n,n), cell(1,n), <span class="string">'UniformOutput'</span>, 0);
+0735     <span class="keyword">end</span>
+0736     <span class="keyword">for</span> i=1:ncf
+0737       cf = gpcf.cf{i};
+0738       <span class="keyword">if</span> ~savememory
+0739         DK = cf.fh.ginput(cf, x);
+0740       <span class="keyword">else</span>
+0741         DK = cf.fh.ginput(cf, x, [], i1);
+0742       <span class="keyword">end</span>
+0743 
+0744       CC = 1;
+0745       <span class="keyword">for</span> kk = ind(ind~=i)
+0746         CC = CC.*C{kk};
+0747       <span class="keyword">end</span>
+0748       
+0749       <span class="keyword">for</span> j = 1:length(DK)
+0750         DKff{j} = DKff{j} + DK{j}.*CC;
+0751       <span class="keyword">end</span>
+0752     <span class="keyword">end</span>
+0753 
+0754     <span class="comment">% Evaluate the gradient of non-symmetric covariance (e.g. K_fu)</span>
+0755   <span class="keyword">elseif</span> nargin == 3 ||  nargin == 4
+0756     <span class="keyword">if</span> size(x,2) ~= size(x2,2)
+0757       error(<span class="string">'gpcf_prod -&gt; _ghyper: The number of columns in x and x2 has to be the same. '</span>)
+0758     <span class="keyword">end</span>
+0759     
+0760     ncf = length(gpcf.cf);
+0761     
+0762     <span class="comment">% evaluate the individual covariance functions</span>
+0763     <span class="keyword">for</span> i=1:ncf
+0764       cf = gpcf.cf{i};
+0765       C{i} = cf.fh.cov(cf, x, x2);
+0766     <span class="keyword">end</span>
+0767     
+0768     <span class="comment">% Evaluate the gradients</span>
+0769     ind = 1:ncf;
+0770     <span class="keyword">if</span> ~savememory
+0771       DKff=cellfun(@(a) zeros(n,n), cell(1,numel(x)), <span class="string">'UniformOutput'</span>, 0);
+0772     <span class="keyword">else</span>
+0773       DKff=cellfun(@(a) zeros(n,n), cell(1,n), <span class="string">'UniformOutput'</span>, 0);
+0774     <span class="keyword">end</span>
+0775     <span class="keyword">for</span> i=1:ncf
+0776       cf = gpcf.cf{i};
+0777       <span class="keyword">if</span> ~savememory
+0778         DK = cf.fh.ginput(cf, x, x2);
+0779       <span class="keyword">else</span>
+0780         DK = cf.fh.ginput(cf, x, x2, i1);
+0781       <span class="keyword">end</span>
+0782       
+0783       CC = 1;
+0784       <span class="keyword">for</span> kk = ind(ind~=i)
+0785         CC = CC.*C{kk};
+0786       <span class="keyword">end</span>
+0787       
+0788       <span class="keyword">for</span> j = 1:length(DK)
+0789         DKff{j} = DKff{j} + DK{j}.*CC;
+0790       <span class="keyword">end</span>
+0791     <span class="keyword">end</span>
+0792   <span class="keyword">end</span>
+0793   
+0794 <span class="keyword">end</span>
+0795 
+0796 
+0797 <a name="_sub9" href="#_subfunctions" class="code">function [DKff, DKff1, DKff2]  = gpcf_prod_ginput2(gpcf, x, x2, dims, takeOnlyDiag)</a>
+0798 <span class="comment">%GPCF_PROD_GINPUT2  Evaluate gradient of covariance function with</span>
+0799 <span class="comment">%                   respect to both input variables x and x2 (in</span>
+0800 <span class="comment">%                   same dimension).</span>
+0801 <span class="comment">%</span>
+0802 <span class="comment">%  Description</span>
+0803 <span class="comment">%    DKff = GPCF_PROD_GINPUT2(GPCF, X, X2) takes a covariance</span>
+0804 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0805 <span class="comment">%    returns DKff, the gradients of twice derivatived covariance</span>
+0806 <span class="comment">%    matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix</span>
+0807 <span class="comment">%    elements). Input variable's dimensions are expected to be</span>
+0808 <span class="comment">%    same. The function returns also DKff1 and DKff2 which are</span>
+0809 <span class="comment">%    parts of DKff and needed with CFDG2. DKff = DKff1 -</span>
+0810 <span class="comment">%    DKff2. This subfunction is needed when using derivative</span>
+0811 <span class="comment">%    observations.</span>
+0812 <span class="comment">%</span>
+0813 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0814 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0815 <span class="comment">%    matrices</span>
+0816 <span class="comment">%</span>
+0817 <span class="comment">%  See also</span>
+0818 <span class="comment">%    GPCF_PROD_GINPUT, GPCF_PROD_GINPUT2, GPCF_PROD_CFDG2</span>
+0819 <span class="keyword">if</span> nargin &lt; 5
+0820     takeOnlyDiag=[];
+0821 <span class="keyword">end</span>
+0822 
+0823 ncf = length(gpcf.cf);
+0824 
+0825 <span class="comment">% check whether there are any covariance functions that depend on dims</span>
+0826 <span class="comment">% covariate</span>
+0827 ind = [];
+0828 <span class="keyword">for</span> i1 = 1:ncf
+0829     <span class="keyword">if</span> (~isfield(gpcf.cf{i1}, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.cf{i1}.selectedVariables,dims)))
+0830         ind(end+1) = i1;
+0831     <span class="keyword">end</span>
+0832 <span class="keyword">end</span>
+0833 <span class="comment">% Calculate derivative</span>
+0834 <span class="keyword">if</span> ~isempty(ind)
+0835     <span class="comment">% evaluate the individual covariance functions</span>
+0836     C = 1;
+0837     K = 0;
+0838     <span class="keyword">for</span> i1=1:ncf
+0839         <span class="keyword">if</span> ~isempty(takeOnlyDiag) &amp;&amp; strcmp(takeOnlyDiag, <span class="string">'takeOnlyDiag'</span>)
+0840             Ci = gpcf.cf{i1}.fh.trvar(gpcf.cf{i1}, x);
+0841         <span class="keyword">else</span>
+0842             Ci = gpcf.cf{i1}.fh.cov(gpcf.cf{i1}, x, x2);
+0843         <span class="keyword">end</span>
+0844         C = C.*Ci;
+0845         <span class="keyword">if</span> any(i1 == ind)
+0846             Dt = gpcf.cf{i1}.fh.ginput2(gpcf.cf{i1}, x, x2, dims, takeOnlyDiag);
+0847             <span class="keyword">if</span> length(Dt)&gt;1
+0848                 error(<span class="string">'gpcf_prod-&gt;ginput2: something is wrong'</span>)
+0849             <span class="keyword">end</span>
+0850             K = K+Dt{1}./Ci;
+0851         <span class="keyword">end</span>
+0852     <span class="keyword">end</span>
+0853     DKff = {C.*K};
+0854 <span class="keyword">else</span>
+0855     DKff = {0};
+0856 <span class="keyword">end</span>
+0857 
+0858 <span class="keyword">end</span>
+0859 
+0860 
+0861 <a name="_sub10" href="#_subfunctions" class="code">function DKff = gpcf_prod_ginput3(gpcf, x, x2, dims1, dims2)</a>
+0862 <span class="comment">%GPCF_PROD_GINPUT3  Evaluate gradient of covariance function with</span>
+0863 <span class="comment">%                   respect to both input variables x and x2 (in</span>
+0864 <span class="comment">%                   different dimensions).</span>
+0865 <span class="comment">%</span>
+0866 <span class="comment">%  Description</span>
+0867 <span class="comment">%    DKff = GPCF_PROD_GINPUT3(GPCF, X, X2) takes a covariance</span>
+0868 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0869 <span class="comment">%    returns DKff, the gradients of twice derivatived covariance</span>
+0870 <span class="comment">%    matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix</span>
+0871 <span class="comment">%    elements). The derivative is calculated in multidimensional</span>
+0872 <span class="comment">%    problem between input's observation dimensions which are not</span>
+0873 <span class="comment">%    same. This subfunction is needed when using derivative</span>
+0874 <span class="comment">%    observations.</span>
+0875 <span class="comment">%</span>
+0876 <span class="comment">%    ---- !!note this help text needs to be corrected !! ---</span>
+0877 <span class="comment">%    DKff is a cell array with the following elements:</span>
+0878 <span class="comment">%      DKff{1} = dk(X1,X2)/dX1_1dX2_2</span>
+0879 <span class="comment">%      DKff{2} = dk(X1,X2)/dX1_1dX2_3</span>
+0880 <span class="comment">%       ...</span>
+0881 <span class="comment">%      DKff{m-1} = dk(X1,X2)/dX1_1dX2_m</span>
+0882 <span class="comment">%      DKff{m} = dk(X1,X2)/dX1_2dX2_3</span>
+0883 <span class="comment">%       ...</span>
+0884 <span class="comment">%      DKff{m} = dk(X1,X2)/dX1_(m-1)dX2_m</span>
+0885 <span class="comment">%    where _m denotes the input dimension with respect to which the</span>
+0886 <span class="comment">%    gradient is calculated.</span>
+0887 <span class="comment">%     ---- clip ---</span>
+0888 <span class="comment">%</span>
+0889 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0890 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0891 <span class="comment">%    matrices</span>
+0892 <span class="comment">%</span>
+0893 <span class="comment">%  See also</span>
+0894 <span class="comment">%    GPCF_PROD_GINPUT, GPCF_PROD_GINPUT2, GPCF_PROD_CFDG2</span>
+0895 
+0896 ncf = length(gpcf.cf);
+0897 
+0898 <span class="comment">% check whether there are any covariance functions that depend on dims</span>
+0899 <span class="comment">% covariate</span>
+0900 ind = [];
+0901 <span class="keyword">for</span> i1 = 1:ncf
+0902     <span class="keyword">if</span> (~isfield(gpcf.cf{i1}, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.cf{i1}.selectedVariables,dims1)) || any(ismember(gpcf.cf{i1}.selectedVariables,dims2)) )
+0903         ind(end+1) = i1;
+0904     <span class="keyword">end</span>
+0905 <span class="keyword">end</span>
+0906 <span class="comment">% Calculate derivative</span>
+0907 <span class="keyword">if</span> ~isempty(ind)
+0908     <span class="comment">% evaluate the individual covariance functions</span>
+0909     C = 1;
+0910     K = 0;
+0911     <span class="keyword">for</span> i1=1:ncf
+0912         Ci{i1} = gpcf.cf{i1}.fh.cov(gpcf.cf{i1}, x, x2);
+0913         C = C.*Ci{i1};
+0914     <span class="keyword">end</span>
+0915     <span class="keyword">for</span> i1=1:ncf
+0916         <span class="keyword">if</span> any(i1 == ind)
+0917             <span class="comment">% double derivative of i'th covariance function</span>
+0918             Dt = gpcf.cf{i1}.fh.ginput3(gpcf.cf{i1}, x, x2, dims1, dims2);
+0919             <span class="keyword">if</span> length(Dt)&gt;1
+0920                 error(<span class="string">'gpcf_prod-&gt;ginput3: something is wrong'</span>)
+0921             <span class="keyword">end</span>
+0922             K = K+Dt{1}./Ci{i1};
+0923             <span class="comment">% pairwise derivatives of i'th and j'th covariance functions</span>
+0924             Dti1 = gpcf.cf{i1}.fh.ginput4(gpcf.cf{i1}, x, x2, dims1);
+0925             Dti2 = gpcf.cf{i1}.fh.ginput4(gpcf.cf{i1}, x2, x, dims2);
+0926             <span class="keyword">for</span> j1=i1+1:ncf
+0927                 <span class="keyword">if</span> any(j1 == ind)
+0928                     Dtj1 = gpcf.cf{j1}.fh.ginput4(gpcf.cf{j1}, x, x2, dims1);
+0929                     Dtj2 = gpcf.cf{j1}.fh.ginput4(gpcf.cf{j1}, x2, x, dims2);
+0930                     
+0931                     K = K + (Dti1{1}.*Dtj2{1}' + Dtj1{1}.*Dti2{1}')./Ci{i1}./Ci{j1};
+0932                 <span class="keyword">end</span>
+0933             <span class="keyword">end</span>
+0934         <span class="keyword">end</span>
+0935     <span class="keyword">end</span>
+0936     DKff = {C.*K};
+0937 <span class="keyword">else</span>
+0938     DKff = {0};
+0939 <span class="keyword">end</span>
+0940 
+0941 
+0942 <span class="keyword">end</span>
+0943 
+0944 <a name="_sub11" href="#_subfunctions" class="code">function DKff = gpcf_prod_ginput4(gpcf, x, x2, dims)</a>
+0945 <span class="comment">%GPCF_PROD_GINPUT4  Evaluate gradient of covariance function with</span>
+0946 <span class="comment">%                  respect to x. Simplified and faster version of</span>
+0947 <span class="comment">%                  sexp_ginput, returns full matrices.</span>
+0948 <span class="comment">%</span>
+0949 <span class="comment">%  Description</span>
+0950 <span class="comment">%    DKff = GPCF_PROD_GINPUT4takes a covariance function</span>
+0951 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0952 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+0953 <span class="comment">%    respect to X (whole matrix). This subfunction is needed when</span>
+0954 <span class="comment">%    using derivative observations.</span>
+0955 <span class="comment">%</span>
+0956 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0957 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0958 <span class="comment">%    matrices</span>
+0959 <span class="comment">%</span>
+0960 <span class="comment">%  See also</span>
+0961 <span class="comment">%    GPCF_PROD_GINPUT, GPCF_PROD_GINPUT2, GPCF_PROD_CFDG2</span>
+0962 
+0963 ncf = length(gpcf.cf);
+0964 
+0965 <span class="comment">% check whether there are any covariance functions that depend on dims</span>
+0966 <span class="comment">% covariate</span>
+0967 ind = [];
+0968 <span class="keyword">for</span> i1 = 1:ncf
+0969     <span class="keyword">if</span> (~isfield(gpcf.cf{i1}, <span class="string">'selectedVariables'</span>) || any(ismember(gpcf.cf{i1}.selectedVariables,dims)))
+0970         ind(end+1) = i1;
+0971     <span class="keyword">end</span>
+0972 <span class="keyword">end</span>
+0973 <span class="comment">% Calculate derivative</span>
+0974 <span class="keyword">if</span> ~isempty(ind)
+0975     <span class="comment">% evaluate the individual covariance functions</span>
+0976     C = 1;
+0977     K = 0;
+0978     <span class="keyword">for</span> i1=1:ncf
+0979         Ci = gpcf.cf{i1}.fh.cov(gpcf.cf{i1}, x, x2);
+0980         C = C.*Ci;
+0981         <span class="keyword">if</span> any(i1 == ind)            
+0982             Dt = gpcf.cf{i1}.fh.ginput4(gpcf.cf{i1}, x, x2, dims);
+0983             <span class="keyword">if</span> length(Dt)&gt;1
+0984                 error(<span class="string">'gpcf_prod-&gt;ginput4: something is wrong'</span>)
+0985             <span class="keyword">end</span>
+0986             K = K+Dt{1}./Ci;
+0987         <span class="keyword">end</span>
+0988     <span class="keyword">end</span>
+0989     DKff = {C.*K};
+0990 <span class="keyword">else</span>
+0991     DKff = {0};
+0992 <span class="keyword">end</span>
+0993 
+0994 
+0995 <span class="keyword">end</span>
+0996 
+0997 
+0998 
+0999 <a name="_sub12" href="#_subfunctions" class="code">function C = gpcf_prod_cov(gpcf, x1, x2)</a>
+1000 <span class="comment">%GP_PROD_COV  Evaluate covariance matrix between two input vectors</span>
+1001 <span class="comment">%</span>
+1002 <span class="comment">%  Description</span>
+1003 <span class="comment">%    C = GP_PROD_COV(GP, TX, X) takes in covariance function of a</span>
+1004 <span class="comment">%    Gaussian process GP and two matrixes TX and X that contain</span>
+1005 <span class="comment">%    input vectors to GP. Returns covariance matrix C. Every</span>
+1006 <span class="comment">%    element ij of C contains covariance between inputs i in TX</span>
+1007 <span class="comment">%    and j in X. This is a mandatory subfunction used for example in</span>
+1008 <span class="comment">%    prediction and energy computations.</span>
+1009 <span class="comment">%</span>
+1010 <span class="comment">%</span>
+1011 <span class="comment">%  See also</span>
+1012 <span class="comment">%    GPCF_PROD_TRCOV, GPCF_PROD_TRVAR, GP_COV, GP_TRCOV</span>
+1013   
+1014   <span class="keyword">if</span> isempty(x2)
+1015     x2=x1;
+1016   <span class="keyword">end</span>
+1017   [n1,m1]=size(x1);
+1018   [n2,m2]=size(x2);
+1019 
+1020   <span class="keyword">if</span> m1~=m2
+1021     error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+1022   <span class="keyword">end</span>
+1023 
+1024   ncf = length(gpcf.cf);
+1025   
+1026   <span class="comment">% evaluate the individual covariance functions</span>
+1027   C = 1;
+1028   <span class="keyword">for</span> i=1:ncf
+1029     cf = gpcf.cf{i};
+1030     C = C.*cf.fh.cov(cf, x1, x2);
+1031   <span class="keyword">end</span>        
+1032 <span class="keyword">end</span>
+1033 
+1034 <a name="_sub13" href="#_subfunctions" class="code">function C = gpcf_prod_trcov(gpcf, x)</a>
+1035 <span class="comment">%GP_PROD_TRCOV     Evaluate training covariance matrix of inputs</span>
+1036 <span class="comment">%</span>
+1037 <span class="comment">%  Description</span>
+1038 <span class="comment">%    C = GP_PROD_TRCOV(GP, TX) takes in covariance function of a</span>
+1039 <span class="comment">%    Gaussian process GP and matrix TX that contains training</span>
+1040 <span class="comment">%    input vectors. Returns covariance matrix C. Every element ij</span>
+1041 <span class="comment">%    of C contains covariance between inputs i and j in TX. This</span>
+1042 <span class="comment">%    is a mandatory subfunction used for example in prediction and</span>
+1043 <span class="comment">%    energy computations.</span>
+1044 <span class="comment">%</span>
+1045 <span class="comment">%  See also</span>
+1046 <span class="comment">%    GPCF_PROD_COV, GPCF_PROD_TRVAR, GP_COV, GP_TRCOV</span>
+1047   ncf = length(gpcf.cf);
+1048   
+1049   <span class="comment">% evaluate the individual covariance functions</span>
+1050   C = 1;
+1051   <span class="keyword">for</span> i=1:ncf
+1052     cf = gpcf.cf{i};
+1053     C = C.*cf.fh.trcov(cf, x);
+1054   <span class="keyword">end</span>
+1055 <span class="keyword">end</span>
+1056 
+1057 <a name="_sub14" href="#_subfunctions" class="code">function C = gpcf_prod_trvar(gpcf, x)</a>
+1058 <span class="comment">% GP_PROD_TRVAR     Evaluate training variance vector</span>
+1059 <span class="comment">%</span>
+1060 <span class="comment">%  Description</span>
+1061 <span class="comment">%    C = GP_PROD_TRVAR(GPCF, TX) takes in covariance function of</span>
+1062 <span class="comment">%    a Gaussian process GPCF and matrix TX that contains training</span>
+1063 <span class="comment">%    inputs. Returns variance vector C. Every element i of C</span>
+1064 <span class="comment">%    contains variance of input i in TX. This is a mandatory</span>
+1065 <span class="comment">%    subfunction used for example in prediction and energy computations.</span>
+1066 <span class="comment">%</span>
+1067 <span class="comment">%  See also</span>
+1068 <span class="comment">%    GPCF_PROD_COV, GP_COV, GP_TRCOV</span>
+1069 
+1070 
+1071   ncf = length(gpcf.cf);
+1072   
+1073   <span class="comment">% evaluate the individual covariance functions</span>
+1074   C = 1;
+1075   <span class="keyword">for</span> i=1:ncf
+1076     cf = gpcf.cf{i};
+1077     C = C.*cf.fh.trvar(cf, x);
+1078   <span class="keyword">end</span>
+1079 <span class="keyword">end</span>
+1080 
+1081 <a name="_sub15" href="#_subfunctions" class="code">function reccf = gpcf_prod_recappend(reccf, ri, gpcf)</a>
+1082 <span class="comment">%RECAPPEND  Record append</span>
+1083 <span class="comment">%</span>
+1084 <span class="comment">%  Description</span>
+1085 <span class="comment">%    RECCF = GPCF_PROD_RECAPPEND(RECCF, RI, GPCF) takes a</span>
+1086 <span class="comment">%    covariance function record structure RECCF, record index RI</span>
+1087 <span class="comment">%    and covariance function structure GPCF with the current MCMC</span>
+1088 <span class="comment">%    samples of the parameters. Returns RECCF which contains all</span>
+1089 <span class="comment">%    the old samples and the current samples from GPCF. This</span>
+1090 <span class="comment">%    subfunction is needed when using MCMC sampling (gp_mc).</span>
+1091 <span class="comment">%</span>
+1092 <span class="comment">%  See also</span>
+1093 <span class="comment">%    GP_MC, GP_MC-&gt;RECAPPEND</span>
+1094   
+1095   <span class="keyword">if</span> nargin == 2
+1096     <span class="comment">% Initialize the record</span>
+1097     reccf.type = <span class="string">'gpcf_prod'</span>;
+1098 
+1099     <span class="comment">% Initialize parameters</span>
+1100     ncf = length(ri.cf);
+1101     <span class="keyword">for</span> i=1:ncf
+1102       cf = ri.cf{i};
+1103       reccf.cf{i} = cf.fh.recappend([], ri.cf{i});
+1104     <span class="keyword">end</span>
+1105     
+1106     <span class="comment">% Set the function handles</span>
+1107     reccf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = gpcf_prod_pak(gpcf)">gpcf_prod_pak</a>;
+1108     reccf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_prod_unpak(gpcf, w)">gpcf_prod_unpak</a>;
+1109     reccf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_prod_lp(gpcf)">gpcf_prod_lp</a>;
+1110     reccf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_prod_lpg(gpcf)">gpcf_prod_lpg</a>;
+1111     reccf.fh.cfg = @<a href="#_sub5" class="code" title="subfunction DKff = gpcf_prod_cfg(gpcf, x, x2, mask, i1)">gpcf_prod_cfg</a>;
+1112     reccf.fh.cov = @<a href="#_sub12" class="code" title="subfunction C = gpcf_prod_cov(gpcf, x1, x2)">gpcf_prod_cov</a>;
+1113     reccf.fh.trcov  = @<a href="#_sub13" class="code" title="subfunction C = gpcf_prod_trcov(gpcf, x)">gpcf_prod_trcov</a>;
+1114     reccf.fh.trvar  = @<a href="#_sub14" class="code" title="subfunction C = gpcf_prod_trvar(gpcf, x)">gpcf_prod_trvar</a>;
+1115     reccf.fh.recappend = @<a href="#_sub15" class="code" title="subfunction reccf = gpcf_prod_recappend(reccf, ri, gpcf)">gpcf_prod_recappend</a>;
+1116   <span class="keyword">else</span>
+1117     <span class="comment">% Append to the record</span>
+1118     
+1119     <span class="comment">% Loop over all of the covariance functions</span>
+1120     ncf = length(gpcf.cf);
+1121     <span class="keyword">for</span> i=1:ncf
+1122       cf = gpcf.cf{i};
+1123       reccf.cf{i} = cf.fh.recappend(reccf.cf{i}, ri, cf);
+1124     <span class="keyword">end</span>
+1125   <span class="keyword">end</span>
+1126 <span class="keyword">end</span>
+1127 
+1128 <a name="_sub16" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_prod_cf2ss(gpcf,x)</a>
+1129 <span class="comment">%GPCF_PROD_CF2SS Convert the covariance function to state space form</span>
+1130 <span class="comment">%</span>
+1131 <span class="comment">%  Description</span>
+1132 <span class="comment">%    Convert the sum of two covariance functions to the corresponding</span>
+1133 <span class="comment">%    sum of two state space models. Details on how this is done can</span>
+1134 <span class="comment">%    be found in the reference:</span>
+1135 <span class="comment">%</span>
+1136 <span class="comment">%  References</span>
+1137 <span class="comment">%    Arno Solin and Simo Sarkka (2014). Explicit link between periodic</span>
+1138 <span class="comment">%    covariance functions and state space models. Accepted for</span>
+1139 <span class="comment">%    publication in Proceedings of the Seventeenth International</span>
+1140 <span class="comment">%    Conference on Artifcial Intelligence and Statistics (AISTATS 2014).</span>
+1141 <span class="comment">%</span>
+1142 
+1143   <span class="comment">% Check arguments</span>
+1144   <span class="keyword">if</span> nargin &lt; 2, x = []; <span class="keyword">end</span>
+1145 
+1146   <span class="comment">% Vector of function handles of conversion functions</span>
+1147   <span class="comment">% from covariance functions to state space</span>
+1148   cf2ssvect = cell(length(gpcf.cf),1);
+1149   <span class="keyword">for</span> k = 1:length(gpcf.cf)
+1150      
+1151       <span class="comment">% Initial function handle</span>
+1152       fh = @(y) gpcf.cf{k}.fh.cf2ss(gpcf.cf{k},x);
+1153       
+1154       <span class="comment">% Deal with the periodic (deterministic) covariance function</span>
+1155       <span class="comment">% as a special case</span>
+1156       <span class="keyword">if</span> isequal(gpcf.cf{k}.type,<span class="string">'gpcf_periodic'</span>) &amp;&amp; gpcf.cf{k}.decay == 0
+1157         cf2ssvect{k} = @(y) <a href="#_sub17" class="code" title="subfunction [F,L,Pinf1,H,Pinf,dF,dPinf,dPinf1,params] = cf2ss_periodicprod(fh)">cf2ss_periodicprod</a>(fh);
+1158       <span class="keyword">else</span>
+1159         cf2ssvect{k} = fh;
+1160       <span class="keyword">end</span>
+1161       
+1162   <span class="keyword">end</span>
+1163   
+1164   <span class="comment">% Return model matrices, derivatives and parameter information</span>
+1165   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = <span class="keyword">...</span>
+1166       <a href="cf_prod_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_prod_to_ss(cf2ss)">cf_prod_to_ss</a>(cf2ssvect);
+1167   
+1168 <span class="keyword">end</span>
+1169 
+1170 <a name="_sub17" href="#_subfunctions" class="code">function [F,L,Pinf1,H,Pinf,dF,dPinf,dPinf1,params] = cf2ss_periodicprod(fh)</a>
+1171 <span class="comment">% CF2SS_PERIODICPROD - Computes Qc values for periodic covariance production</span>
+1172 
+1173  [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = fh();
+1174  Pinf1 = Pinf; dPinf1 = dPinf;
+1175 <span class="keyword">end</span>
+1176 
+1177</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

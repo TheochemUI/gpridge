@@ -1,0 +1,620 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_poisson</title>
+  <meta name="keywords" content="lik_poisson">
+  <meta name="description" content="LIK_POISSON   Create a Poisson likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_poisson.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_poisson
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_POISSON   Create a Poisson likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_poisson(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_POISSON   Create a Poisson likelihood structure 
+
+  Description
+    LIK = LIK_POISSON creates Poisson likelihood structure
+
+    The likelihood is defined as follows:
+                  __ n
+      p(y|f, z) = || i=1 Poisson(y_i|z_i*exp(f_i))
+
+      where z is a vector of expected mean and f the latent value
+      vector whose components are transformed to relative risk
+      exp(f_i). 
+  
+    When using the Poisson likelihood you can give the
+    vector z as an extra parameter to each function that requires
+    also y. For example, you can call gp_optim as follows:
+      gp_optim(gp, x, y, 'z', z)
+    If z is not given or it is empty, then z_i=1 is used.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*
+
+ Copyright (c) 2006-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_derivatives.html" class="code" title="">demo_derivatives</a>	DEMO_DERIVATIVES   Demonstration on use of observations on derivatives,</li><li><a href="demo_mcmc.html" class="code" title="">demo_mcmc</a>	DEMO_MCMC  Demonstration of Markov Chain Monte Carlo sampling methods in</li><li><a href="demo_monotonic2.html" class="code" title="">demo_monotonic2</a>	DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression</li><li><a href="demo_periodic.html" class="code" title="">demo_periodic</a>	DEMO_PERIODIC  Regression problem demonstration for periodic data</li><li><a href="lgcp.html" class="code" title="function [l,lq,xt,gp] = lgcp(x,varargin)">lgcp</a>	LGCP - Log Gaussian Cox Process intensity estimate for 1D and 2D data</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_poisson_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_poisson_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function logLik = lik_poisson_ll(lik, y, f, z)</a></li><li><a href="#_sub4" class="code">function deriv = lik_poisson_llg(lik, y, f, param, z)</a></li><li><a href="#_sub5" class="code">function g2 = lik_poisson_llg2(lik, y, f, param, z)</a></li><li><a href="#_sub6" class="code">function third_grad = lik_poisson_llg3(lik, y, f, param, z)</a></li><li><a href="#_sub7" class="code">function [logM_0, m_1, sigm2hati1] = lik_poisson_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)</a></li><li><a href="#_sub8" class="code">function [lpy, Ey, Vary] = lik_poisson_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub9" class="code">function prctys = lik_poisson_predprcty(lik, Ef, Varf, zt, prcty)</a></li><li><a href="#_sub10" class="code">function [df,minf,maxf] = init_poisson_norm(yy,myy_i,sigm2_i,avgE)</a></li><li><a href="#_sub11" class="code">function integrand = poisson_norm(f)</a></li><li><a href="#_sub12" class="code">function log_int = log_poisson_norm(f)</a></li><li><a href="#_sub13" class="code">function g = log_poisson_norm_g(f)</a></li><li><a href="#_sub14" class="code">function g2 = log_poisson_norm_g2(f)</a></li><li><a href="#_sub15" class="code">function mu = lik_poisson_invlink(lik, f, z)</a></li><li><a href="#_sub16" class="code">function reclik = lik_poisson_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_poisson(varargin)</a>
+0002 <span class="comment">%LIK_POISSON   Create a Poisson likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_POISSON creates Poisson likelihood structure</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">%    The likelihood is defined as follows:</span>
+0008 <span class="comment">%                  __ n</span>
+0009 <span class="comment">%      p(y|f, z) = || i=1 Poisson(y_i|z_i*exp(f_i))</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%      where z is a vector of expected mean and f the latent value</span>
+0012 <span class="comment">%      vector whose components are transformed to relative risk</span>
+0013 <span class="comment">%      exp(f_i).</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    When using the Poisson likelihood you can give the</span>
+0016 <span class="comment">%    vector z as an extra parameter to each function that requires</span>
+0017 <span class="comment">%    also y. For example, you can call gp_optim as follows:</span>
+0018 <span class="comment">%      gp_optim(gp, x, y, 'z', z)</span>
+0019 <span class="comment">%    If z is not given or it is empty, then z_i=1 is used.</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%  See also</span>
+0022 <span class="comment">%    GP_SET, LIK_*</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">% Copyright (c) 2006-2010 Jarno Vanhatalo</span>
+0025 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0026 
+0027 <span class="comment">% This software is distributed under the GNU General Public</span>
+0028 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0029 <span class="comment">% License.txt, included with the software, for details.</span>
+0030 
+0031   ip=inputParser;
+0032   ip.FunctionName = <span class="string">'LIK_POISSON'</span>;
+0033   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0034   ip.parse(varargin{:});
+0035   lik=ip.Results.lik;
+0036 
+0037   <span class="keyword">if</span> isempty(lik)
+0038     init=true;
+0039     lik.type = <span class="string">'Poisson'</span>;
+0040   <span class="keyword">else</span>
+0041     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'Poisson'</span>)
+0042       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0043     <span class="keyword">end</span>
+0044     init=false;
+0045   <span class="keyword">end</span>
+0046 
+0047   <span class="keyword">if</span> init
+0048     <span class="comment">% Set the function handles to the subfunctions</span>
+0049     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_poisson_pak(lik)">lik_poisson_pak</a>;
+0050     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_poisson_unpak(lik, w)">lik_poisson_unpak</a>;
+0051     lik.fh.ll = @<a href="#_sub3" class="code" title="subfunction logLik = lik_poisson_ll(lik, y, f, z)">lik_poisson_ll</a>;
+0052     lik.fh.llg = @<a href="#_sub4" class="code" title="subfunction deriv = lik_poisson_llg(lik, y, f, param, z)">lik_poisson_llg</a>;    
+0053     lik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction g2 = lik_poisson_llg2(lik, y, f, param, z)">lik_poisson_llg2</a>;
+0054     lik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction third_grad = lik_poisson_llg3(lik, y, f, param, z)">lik_poisson_llg3</a>;
+0055     lik.fh.tiltedMoments = @<a href="#_sub7" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_poisson_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)">lik_poisson_tiltedMoments</a>;
+0056     lik.fh.predy = @<a href="#_sub8" class="code" title="subfunction [lpy, Ey, Vary] = lik_poisson_predy(lik, Ef, Varf, yt, zt)">lik_poisson_predy</a>;
+0057     lik.fh.invlink = @<a href="#_sub15" class="code" title="subfunction mu = lik_poisson_invlink(lik, f, z)">lik_poisson_invlink</a>;
+0058     lik.fh.predprcty = @<a href="#_sub9" class="code" title="subfunction prctys = lik_poisson_predprcty(lik, Ef, Varf, zt, prcty)">lik_poisson_predprcty</a>;
+0059     lik.fh.recappend = @<a href="#_sub16" class="code" title="subfunction reclik = lik_poisson_recappend(reclik, ri, lik)">lik_poisson_recappend</a>;
+0060   <span class="keyword">end</span>
+0061 
+0062 <span class="keyword">end</span>
+0063 
+0064 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_poisson_pak(lik)</a>
+0065 <span class="comment">%LIK_POISSON_PAK  Combine likelihood parameters into one vector.</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">%  Description</span>
+0068 <span class="comment">%    W = LIK_POISSON_PAK(LIK) takes a likelihood structure LIK</span>
+0069 <span class="comment">%    and returns an empty verctor W. If Poisson likelihood had</span>
+0070 <span class="comment">%    parameters this would combine them into a single row vector</span>
+0071 <span class="comment">%    W (see e.g. lik_negbin). This is a mandatory subfunction used</span>
+0072 <span class="comment">%    for example in energy and gradient computations.</span>
+0073 <span class="comment">%</span>
+0074 <span class="comment">%  See also</span>
+0075 <span class="comment">%    LIK_NEGBIN_UNPAK, GP_PAK</span>
+0076 
+0077   w = []; s = {}; h=[];
+0078 <span class="keyword">end</span>
+0079 
+0080 
+0081 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_poisson_unpak(lik, w)</a>
+0082 <span class="comment">%LIK_POISSON_UNPAK  Extract likelihood parameters from the vector.</span>
+0083 <span class="comment">%</span>
+0084 <span class="comment">%  Description</span>
+0085 <span class="comment">%    W = LIK_POISSON_UNPAK(W, LIK) Doesn't do anything.</span>
+0086 <span class="comment">%</span>
+0087 <span class="comment">%    If Poisson likelihood had parameters this would extract them</span>
+0088 <span class="comment">%    parameters from the vector W to the LIK structure. This is a</span>
+0089 <span class="comment">%    mandatory subfunction used for example in energy and gradient</span>
+0090 <span class="comment">%    computations.</span>
+0091 <span class="comment">%</span>
+0092 <span class="comment">%</span>
+0093 <span class="comment">%  See also</span>
+0094 <span class="comment">%    LIK_POISSON_PAK, GP_UNPAK</span>
+0095 
+0096   lik=lik;
+0097   w=w;
+0098   
+0099 <span class="keyword">end</span>
+0100 
+0101 
+0102 <a name="_sub3" href="#_subfunctions" class="code">function logLik = lik_poisson_ll(lik, y, f, z)</a>
+0103 <span class="comment">%LIK_POISSON_LL    Log likelihood</span>
+0104 <span class="comment">%</span>
+0105 <span class="comment">%  Description</span>
+0106 <span class="comment">%    E = LIK_POISSON_LL(LIK, Y, F, Z) takes a likelihood data</span>
+0107 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z, and</span>
+0108 <span class="comment">%    latent values F. Returns the log likelihood, log p(y|f,z).</span>
+0109 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0110 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0111 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0112 <span class="comment">%    computations.</span>
+0113 <span class="comment">%</span>
+0114 <span class="comment">%  See also</span>
+0115 <span class="comment">%    LIK_POISSON_LLG, LIK_POISSON_LLG3, LIK_POISSON_LLG2, GPLA_E</span>
+0116 
+0117   <span class="keyword">if</span> numel(z)==0
+0118     z=1;
+0119   <span class="keyword">end</span>
+0120   
+0121   lambda = z.*exp(f);
+0122   gamlny = gammaln(y+1);
+0123   logLik =  sum(-lambda + y.*log(lambda) - gamlny);
+0124 <span class="keyword">end</span>
+0125 
+0126 
+0127 <a name="_sub4" href="#_subfunctions" class="code">function deriv = lik_poisson_llg(lik, y, f, param, z)</a>
+0128 <span class="comment">%LIK_POISSON_LLG    Gradient of the log likelihood</span>
+0129 <span class="comment">%</span>
+0130 <span class="comment">%  Description</span>
+0131 <span class="comment">%    G = LIK_POISSON_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0132 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z</span>
+0133 <span class="comment">%    and latent values F. Returns the gradient of the log</span>
+0134 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0135 <span class="comment">%    'param' or 'latent'. This subfunction is needed when using</span>
+0136 <span class="comment">%    Laplace approximation or MCMC for inference with non-Gaussian</span>
+0137 <span class="comment">%    likelihoods.</span>
+0138 <span class="comment">%</span>
+0139 <span class="comment">%  See also</span>
+0140 <span class="comment">%    LIK_POISSON_LL, LIK_POISSON_LLG2, LIK_POISSON_LLG3, GPLA_E</span>
+0141   
+0142   <span class="keyword">if</span> numel(z)==0
+0143     z=1;
+0144   <span class="keyword">end</span>
+0145   
+0146   <span class="keyword">switch</span> param
+0147     <span class="keyword">case</span> <span class="string">'latent'</span>
+0148       deriv = y - z.*exp(f);
+0149   <span class="keyword">end</span>
+0150 <span class="keyword">end</span>
+0151 
+0152 
+0153 <a name="_sub5" href="#_subfunctions" class="code">function g2 = lik_poisson_llg2(lik, y, f, param, z)</a>
+0154 <span class="comment">%LIK_POISSON_LLG2  Second gradients of the log likelihood</span>
+0155 <span class="comment">%</span>
+0156 <span class="comment">%  Description</span>
+0157 <span class="comment">%    G2 = LIK_POISSON_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0158 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z,</span>
+0159 <span class="comment">%    and latent values F. Returns the Hessian of the log</span>
+0160 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0161 <span class="comment">%    only 'latent'. G2 is a vector with diagonal elements of the</span>
+0162 <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0163 <span class="comment">%    is needed when using Laplace approximation or EP for inference</span>
+0164 <span class="comment">%    with non-Gaussian likelihoods.</span>
+0165 
+0166 <span class="comment">%</span>
+0167 <span class="comment">%  See also</span>
+0168 <span class="comment">%    LIK_POISSON_LL, LIK_POISSON_LLG, LIK_POISSON_LLG3, GPLA_E</span>
+0169 
+0170   <span class="keyword">if</span> numel(z)==0
+0171     z=1;
+0172   <span class="keyword">end</span>
+0173   
+0174   <span class="keyword">switch</span> param
+0175     <span class="keyword">case</span> <span class="string">'latent'</span>
+0176       g2 = -z.*exp(f);
+0177   <span class="keyword">end</span>
+0178 <span class="keyword">end</span>    
+0179 
+0180 <a name="_sub6" href="#_subfunctions" class="code">function third_grad = lik_poisson_llg3(lik, y, f, param, z)</a>
+0181 <span class="comment">%LIK_POISSON_LLG3  Third gradients of the log likelihood</span>
+0182 <span class="comment">%</span>
+0183 <span class="comment">%  Description</span>
+0184 <span class="comment">%    G3 = LIK_POISSON_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0185 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z</span>
+0186 <span class="comment">%    and latent values F and returns the third gradients of the</span>
+0187 <span class="comment">%    log likelihood with respect to PARAM. At the moment PARAM</span>
+0188 <span class="comment">%    can be only 'latent'. G3 is a vector with third gradients.</span>
+0189 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0190 <span class="comment">%    for inference with non-Gaussian likelihoods.</span>
+0191 <span class="comment">%</span>
+0192 <span class="comment">%  See also</span>
+0193 <span class="comment">%    LIK_POISSON_LL, LIK_POISSON_LLG, LIK_POISSON_LLG2, GPLA_E, GPLA_G</span>
+0194   
+0195   <span class="keyword">if</span> numel(z)==0
+0196     z=1;
+0197   <span class="keyword">end</span>
+0198   
+0199   <span class="keyword">switch</span> param
+0200     <span class="keyword">case</span> <span class="string">'latent'</span>
+0201       third_grad = - z.*exp(f);
+0202   <span class="keyword">end</span>
+0203 <span class="keyword">end</span>
+0204 
+0205 <a name="_sub7" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_poisson_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)</a>
+0206 <span class="comment">%LIK_POISSON_TILTEDMOMENTS  Returns the marginal moments for EP algorithm</span>
+0207 <span class="comment">%</span>
+0208 <span class="comment">%  Description</span>
+0209 <span class="comment">%    [M_0, M_1, M2] = LIK_POISSON_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0210 <span class="comment">%    MYY, Z) takes a likelihood structure LIK, incedence counts</span>
+0211 <span class="comment">%    Y, expected counts Z, index I and cavity variance S2 and</span>
+0212 <span class="comment">%    mean MYY. Returns the zeroth moment M_0, mean M_1 and</span>
+0213 <span class="comment">%    variance M_2 of the posterior marginal (see Rasmussen and</span>
+0214 <span class="comment">%    Williams (2006): Gaussian processes for Machine Learning,</span>
+0215 <span class="comment">%    page 55). This subfunction is needed when using EP for</span>
+0216 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0217 <span class="comment">%</span>
+0218 <span class="comment">%  See also</span>
+0219 <span class="comment">%    GPEP_E</span>
+0220 
+0221   <span class="keyword">if</span> numel(z)==0
+0222     avgE = ones(size(i1));
+0223   <span class="keyword">else</span>
+0224     avgE = z(i1);
+0225   <span class="keyword">end</span>
+0226   
+0227   yy = y(i1);
+0228   logM_0=zeros(size(yy));
+0229   m_1=zeros(size(yy));
+0230   sigm2hati1=zeros(size(yy));
+0231   
+0232   <span class="keyword">for</span> i=1:length(i1)
+0233     <span class="keyword">if</span> isscalar(sigma2_i)
+0234       sigma2ii = sigma2_i;
+0235     <span class="keyword">else</span>
+0236       sigma2ii = sigma2_i(i);
+0237     <span class="keyword">end</span>
+0238     
+0239     <span class="comment">% get a function handle of an unnormalized tilted distribution</span>
+0240     <span class="comment">% (likelihood * cavity = Negative-binomial * Gaussian)</span>
+0241     <span class="comment">% and useful integration limits</span>
+0242     [tf,minf,maxf]=<a href="#_sub10" class="code" title="subfunction [df,minf,maxf] = init_poisson_norm(yy,myy_i,sigm2_i,avgE)">init_poisson_norm</a>(yy(i),myy_i(i),sigma2ii,avgE(i));
+0243     
+0244     <span class="comment">% Integrate with quadrature</span>
+0245     RTOL = 1.e-6;
+0246     ATOL = 1.e-10;
+0247     [m_0, m_1(i), m_2] = quad_moments(tf, minf, maxf, RTOL, ATOL);
+0248     <span class="keyword">if</span> isnan(m_0)||m_0&lt;realmin
+0249       logM_0=NaN;
+0250       <span class="keyword">return</span>
+0251     <span class="keyword">end</span>
+0252     sigm2hati1(i) = m_2 - m_1(i).^2;
+0253     
+0254     <span class="comment">% If the second central moment is less than cavity variance</span>
+0255     <span class="comment">% integrate more precisely. Theoretically for log-concave</span>
+0256     <span class="comment">% likelihood should be sigm2hati1 &lt; sigm2_i.</span>
+0257     <span class="keyword">if</span> sigm2hati1(i) &gt;= sigma2ii
+0258       ATOL = ATOL.^2;
+0259       RTOL = RTOL.^2;
+0260       [m_0, m_1(i), m_2] = quad_moments(tf, minf, maxf, RTOL, ATOL);
+0261       sigm2hati1(i) = m_2 - m_1(i).^2;
+0262       <span class="keyword">if</span> sigm2hati1(i) &gt;= sigma2ii
+0263         error(<span class="string">'lik_poisson_tilted_moments: sigm2hati1 &gt;= sigm2_i'</span>);
+0264       <span class="keyword">end</span>
+0265     <span class="keyword">end</span>
+0266     logM_0(i) = log(m_0);
+0267   <span class="keyword">end</span>
+0268 <span class="keyword">end</span>
+0269 
+0270 
+0271 <a name="_sub8" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_poisson_predy(lik, Ef, Varf, yt, zt)</a>
+0272 <span class="comment">%LIK_POISSON_PREDY    Returns the predictive mean, variance and density of y</span>
+0273 <span class="comment">%</span>
+0274 <span class="comment">%  Description</span>
+0275 <span class="comment">%    LPY = LIK_POISSON_PREDY(LIK, EF, VARF YT, ZT)</span>
+0276 <span class="comment">%    Returns also the predictive density of YT, that is</span>
+0277 <span class="comment">%        p(yt | y,zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0278 <span class="comment">%    This requires also the incedence counts YT, expected counts ZT.</span>
+0279 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0280 <span class="comment">%    distributions for future observations.</span>
+0281 <span class="comment">%</span>
+0282 <span class="comment">%    [LPY, EY, VARY] = LIK_POISSON_PREDY(LIK, EF, VARF, YT, ZT)</span>
+0283 <span class="comment">%    takes a likelihood structure LIK, posterior mean EF and</span>
+0284 <span class="comment">%    posterior variance VARF of the latent variable and returns the</span>
+0285 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0286 <span class="comment">%    observations related to the latent variables. This subfunction</span>
+0287 <span class="comment">%    is needed when computing posterior predictive distributions for</span>
+0288 <span class="comment">%    future observations.</span>
+0289 <span class="comment">%</span>
+0290 <span class="comment">%</span>
+0291 <span class="comment">%  See also</span>
+0292 <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED</span>
+0293 
+0294   <span class="keyword">if</span> numel(zt)==0
+0295     zt=ones(size(Ef));
+0296   <span class="keyword">end</span>
+0297   
+0298   avgE = zt;
+0299   lpy = zeros(size(Ef));
+0300   Ey = zeros(size(Ef));
+0301   EVary = zeros(size(Ef));
+0302   VarEy = zeros(size(Ef)); 
+0303   
+0304   <span class="keyword">if</span> nargout &gt; 1
+0305       <span class="comment">% Evaluate Ey and Vary</span>
+0306       <span class="keyword">for</span> i1=1:length(Ef)
+0307         <span class="comment">%%% With quadrature</span>
+0308         myy_i = Ef(i1);
+0309         sigm_i = sqrt(Varf(i1));
+0310         minf=myy_i-6*sigm_i;
+0311         maxf=myy_i+6*sigm_i;
+0312 
+0313         F = @(f) exp(log(avgE(i1))+f+norm_lpdf(f,myy_i,sigm_i));
+0314         Ey(i1) = quadgk(F,minf,maxf);
+0315 
+0316         EVary(i1) = Ey(i1);
+0317 
+0318         F3 = @(f) exp(2*log(avgE(i1))+2*f+norm_lpdf(f,myy_i,sigm_i));
+0319         VarEy(i1) = quadgk(F3,minf,maxf) - Ey(i1).^2;
+0320       <span class="keyword">end</span>
+0321       Vary = EVary + VarEy;
+0322   <span class="keyword">end</span>
+0323 
+0324   <span class="comment">% Evaluate the posterior predictive densities of the given observations</span>
+0325   lpy = zeros(length(yt),1);
+0326   <span class="keyword">if</span> (size(Ef,2) &gt; 1) &amp;&amp; (size(Ef,2) &gt; 1) &amp;&amp; size(yt,2) == 1
+0327     <span class="comment">% Approximate integral with sum of grid points when using corrected</span>
+0328     <span class="comment">% marginal posterior</span>
+0329     <span class="keyword">for</span> i1=1:length(yt)
+0330       py = arrayfun(@(f) exp(lik.fh.ll(lik, yt(i1), f, zt(i1))), Ef(i1,:));
+0331       pf = Varf(i1,:)./sum(Varf(i1,:));
+0332       lpy(i1) = log(sum(py.*pf));
+0333     <span class="keyword">end</span>
+0334   <span class="keyword">else</span>
+0335     <span class="keyword">for</span> i1=1:length(yt)
+0336       <span class="comment">% get a function handle of the likelihood times posterior</span>
+0337       <span class="comment">% (likelihood * posterior = Poisson * Gaussian)</span>
+0338       <span class="comment">% and useful integration limits</span>
+0339       [pdf,minf,maxf]=<a href="#_sub10" class="code" title="subfunction [df,minf,maxf] = init_poisson_norm(yy,myy_i,sigm2_i,avgE)">init_poisson_norm</a>(<span class="keyword">...</span>
+0340         yt(i1),Ef(i1),Varf(i1),avgE(i1));
+0341       <span class="comment">% integrate over the f to get posterior predictive distribution</span>
+0342       lpy(i1) = log(quadgk(pdf, minf, maxf));
+0343     <span class="keyword">end</span>
+0344   <span class="keyword">end</span>
+0345 <span class="keyword">end</span>
+0346 
+0347 <a name="_sub9" href="#_subfunctions" class="code">function prctys = lik_poisson_predprcty(lik, Ef, Varf, zt, prcty)</a>
+0348 <span class="comment">%LIK_POISSON_PREDPRCTY  Returns the percentiles of predictive density of y</span>
+0349 <span class="comment">%</span>
+0350 <span class="comment">%  Description</span>
+0351 <span class="comment">%    PRCTY = LIK_POISSON_PREDPRCTY(LIK, EF, VARF YT, ZT)</span>
+0352 <span class="comment">%    Returns percentiles of the predictive density PY of YT, that is</span>
+0353 <span class="comment">%    This requires also the succes counts YT, numbers of trials ZT. This</span>
+0354 <span class="comment">%    subfunctions is needed when using function gp_predprcty.</span>
+0355 <span class="comment">%</span>
+0356 <span class="comment">%  See also</span>
+0357 <span class="comment">%    GP_PREDPCTY</span>
+0358 
+0359   <span class="keyword">if</span> numel(zt)==0
+0360     zt=ones(size(Ef));
+0361   <span class="keyword">end</span>
+0362   
+0363   opt=optimset(<span class="string">'TolX'</span>,.5,<span class="string">'Display'</span>,<span class="string">'off'</span>);
+0364   nt=size(Ef,1);
+0365   prctys = zeros(nt,numel(prcty));
+0366   prcty=prcty/100;
+0367   <span class="keyword">for</span> i1=1:nt
+0368     ci = sqrt(Varf(i1));
+0369     <span class="keyword">for</span> i2=1:numel(prcty)
+0370       a=floor(fminbnd(@(a) (quadgk(@(f) poisscdf(a,zt(i1).*exp(f).*norm_pdf(f,Ef(i1),ci)),Ef(i1)-6*ci,Ef(i1)+6*ci,<span class="string">'AbsTol'</span>,1e-4)-prcty(i2)).^2,poissinv(prcty(i2),zt(i1).*exp(Ef(i1)-1.96*ci)),poissinv(prcty(i2),zt(i1).*exp(Ef(i1)+1.96*ci)),opt));
+0371       <span class="keyword">if</span> quadgk(@(f) poisscdf(a,zt(i1).*exp(f)).*norm_pdf(f,Ef(i1),ci),Ef(i1)-6*ci,Ef(i1)+6*ci,<span class="string">'AbsTol'</span>,1e-4)&lt;prcty(i2)
+0372         a=a+1;
+0373       <span class="keyword">end</span>
+0374       prctys(i1,i2)=a;
+0375     <span class="keyword">end</span>
+0376   <span class="keyword">end</span>
+0377 <span class="keyword">end</span>
+0378 
+0379 <a name="_sub10" href="#_subfunctions" class="code">function [df,minf,maxf] = init_poisson_norm(yy,myy_i,sigm2_i,avgE)</a>
+0380 <span class="comment">%INIT_POISSON_NORM</span>
+0381 <span class="comment">%</span>
+0382 <span class="comment">%  Description</span>
+0383 <span class="comment">%    Return function handle to a function evaluating Poisson *</span>
+0384 <span class="comment">%    Gaussian which is used for evaluating (likelihood * cavity)</span>
+0385 <span class="comment">%    or (likelihood * posterior) Return also useful limits for</span>
+0386 <span class="comment">%    integration. This is private function for lik_poisson. This</span>
+0387 <span class="comment">%    subfunction is needed by subfunctions tiltedMoments and predy.</span>
+0388 <span class="comment">%</span>
+0389 <span class="comment">%  See also</span>
+0390 <span class="comment">%    LIK_POISSON_TILTEDMOMENTS, LIK_POISSON_PREDY</span>
+0391   
+0392 <span class="comment">% avoid repetitive evaluation of constant part</span>
+0393   ldconst = -gammaln(yy+1) - log(sigm2_i)/2 - log(2*pi)/2;
+0394   
+0395   <span class="comment">% Create function handle for the function to be integrated</span>
+0396   df = @<a href="#_sub11" class="code" title="subfunction integrand = poisson_norm(f)">poisson_norm</a>;
+0397   <span class="comment">% use log to avoid underflow, and derivates for faster search</span>
+0398   ld = @<a href="#_sub12" class="code" title="subfunction log_int = log_poisson_norm(f)">log_poisson_norm</a>;
+0399   ldg = @<a href="#_sub13" class="code" title="subfunction g = log_poisson_norm_g(f)">log_poisson_norm_g</a>;
+0400   ldg2 = @<a href="#_sub14" class="code" title="subfunction g2 = log_poisson_norm_g2(f)">log_poisson_norm_g2</a>;
+0401 
+0402   <span class="comment">% Set the limits for integration</span>
+0403   <span class="comment">% Poisson likelihood is log-concave so the poisson_norm</span>
+0404   <span class="comment">% function is unimodal, which makes things easier</span>
+0405   <span class="keyword">if</span> yy==0
+0406     <span class="comment">% with yy==0, the mode of the likelihood is not defined</span>
+0407     <span class="comment">% use the mode of the Gaussian (cavity or posterior) as a first guess</span>
+0408     modef = myy_i;
+0409   <span class="keyword">else</span>
+0410     <span class="comment">% use precision weighted mean of the Gaussian approximation</span>
+0411     <span class="comment">% of the Poisson likelihood and Gaussian</span>
+0412     mu=log(yy/avgE);
+0413     s2=1./(yy+1./sigm2_i);
+0414     modef = (myy_i/sigm2_i + mu/s2)/(1/sigm2_i + 1/s2);
+0415   <span class="keyword">end</span>
+0416   <span class="comment">% find the mode of the integrand using Newton iterations</span>
+0417   <span class="comment">% few iterations is enough, since the first guess in the right direction</span>
+0418   niter=3;       <span class="comment">% number of Newton iterations</span>
+0419   mindelta=1e-6; <span class="comment">% tolerance in stopping Newton iterations</span>
+0420   <span class="keyword">for</span> ni=1:niter
+0421     g=ldg(modef);
+0422     h=ldg2(modef);
+0423     delta=-g/h;
+0424     modef=modef+delta;
+0425     <span class="keyword">if</span> abs(delta)&lt;mindelta
+0426       <span class="keyword">break</span>
+0427     <span class="keyword">end</span>
+0428   <span class="keyword">end</span>
+0429   <span class="comment">% integrand limits based on Gaussian approximation at mode</span>
+0430   modes=sqrt(-1/h);
+0431   minf=modef-8*modes;
+0432   maxf=modef+8*modes;
+0433   modeld=ld(modef);
+0434   iter=0;
+0435   <span class="comment">% check that density at end points is low enough</span>
+0436   lddiff=20; <span class="comment">% min difference in log-density between mode and end-points</span>
+0437   minld=ld(minf);
+0438   step=1;
+0439   <span class="keyword">while</span> minld&gt;(modeld-lddiff)
+0440     minf=minf-step*modes;
+0441     minld=ld(minf);
+0442     iter=iter+1;
+0443     step=step*2;
+0444     <span class="keyword">if</span> iter&gt;100
+0445       error([<span class="string">'lik_negbin -&gt; init_negbin_norm: '</span> <span class="keyword">...</span>
+0446              <span class="string">'integration interval minimun not found '</span> <span class="keyword">...</span>
+0447              <span class="string">'even after looking hard!'</span>])
+0448     <span class="keyword">end</span>
+0449   <span class="keyword">end</span>
+0450   maxld=ld(maxf);
+0451   iter=0;
+0452   step=1;
+0453   <span class="keyword">while</span> maxld&gt;(modeld-lddiff)
+0454     maxf=maxf+step*modes;
+0455     maxld=ld(maxf);
+0456     iter=iter+1;
+0457     step=step*2;
+0458     <span class="keyword">if</span> iter&gt;100
+0459       error([<span class="string">'lik_negbin -&gt; init_negbin_norm: '</span> <span class="keyword">...</span>
+0460              <span class="string">'integration interval maximun not found '</span> <span class="keyword">...</span>
+0461              <span class="string">'even after looking hard!'</span>])
+0462     <span class="keyword">end</span>
+0463   <span class="keyword">end</span>
+0464 
+0465   <a name="_sub11" href="#_subfunctions" class="code">function integrand = poisson_norm(f)</a>
+0466   <span class="comment">% Poisson * Gaussian</span>
+0467     mu = avgE.*exp(f);
+0468     integrand = exp(ldconst <span class="keyword">...</span>
+0469                     -mu+yy.*log(mu) <span class="keyword">...</span>
+0470                     -0.5*(f-myy_i).^2./sigm2_i);
+0471   <span class="keyword">end</span>
+0472 
+0473   <a name="_sub12" href="#_subfunctions" class="code">function log_int = log_poisson_norm(f)</a>
+0474   <span class="comment">% log(Poisson * Gaussian)</span>
+0475   <span class="comment">% log_poisson_norm is used to avoid underflow when searching</span>
+0476   <span class="comment">% integration interval</span>
+0477     mu = avgE.*exp(f);
+0478     log_int = ldconst <span class="keyword">...</span>
+0479               -mu+yy.*log(mu) <span class="keyword">...</span>
+0480               -0.5*(f-myy_i).^2./sigm2_i;
+0481   <span class="keyword">end</span>
+0482 
+0483   <a name="_sub13" href="#_subfunctions" class="code">function g = log_poisson_norm_g(f)</a>
+0484   <span class="comment">% d/df log(Poisson * Gaussian)</span>
+0485   <span class="comment">% derivative of log_poisson_norm</span>
+0486     mu = avgE.*exp(f);
+0487     g = -mu+yy<span class="keyword">...</span>
+0488         + (myy_i - f)./sigm2_i;
+0489   <span class="keyword">end</span>
+0490 
+0491   <a name="_sub14" href="#_subfunctions" class="code">function g2 = log_poisson_norm_g2(f)</a>
+0492   <span class="comment">% d^2/df^2 log(Poisson * Gaussian)</span>
+0493   <span class="comment">% second derivate of log_poisson_norm</span>
+0494     mu = avgE.*exp(f);
+0495     g2 = -mu<span class="keyword">...</span>
+0496          -1/sigm2_i;
+0497   <span class="keyword">end</span>
+0498 
+0499 <span class="keyword">end</span>
+0500 
+0501 <a name="_sub15" href="#_subfunctions" class="code">function mu = lik_poisson_invlink(lik, f, z)</a>
+0502 <span class="comment">%LIK_POISSON_INVLINK  Returns values of inverse link function</span>
+0503 <span class="comment">%</span>
+0504 <span class="comment">%  Description</span>
+0505 <span class="comment">%    P = LIK_POISSON_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0506 <span class="comment">%    latent values F and returns the values MU of inverse link function.</span>
+0507 <span class="comment">%    This subfunction is needed when using gp_predprctmu.</span>
+0508 <span class="comment">%</span>
+0509 <span class="comment">%     See also</span>
+0510 <span class="comment">%     LIK_POISSON_LL, LIK_POISSON_PREDY</span>
+0511   
+0512   <span class="keyword">if</span> numel(z)==0
+0513     z=1;
+0514   <span class="keyword">end</span>
+0515   mu = bsxfun(@times,z,exp(f));
+0516 <span class="keyword">end</span>
+0517 
+0518 <a name="_sub16" href="#_subfunctions" class="code">function reclik = lik_poisson_recappend(reclik, ri, lik)</a>
+0519 <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0520 <span class="comment">%</span>
+0521 <span class="comment">%  Description</span>
+0522 <span class="comment">%    RECLIK = LIK_POISSON_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0523 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0524 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0525 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0526 <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+0527 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0528 <span class="comment">%</span>
+0529 <span class="comment">%  See also</span>
+0530 <span class="comment">%    GP_MC</span>
+0531 
+0532   <span class="keyword">if</span> nargin == 2
+0533     reclik.type = <span class="string">'Poisson'</span>;
+0534 
+0535     <span class="comment">% Set the function handles</span>
+0536     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_poisson_pak(lik)">lik_poisson_pak</a>;
+0537     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_poisson_unpak(lik, w)">lik_poisson_unpak</a>;
+0538     reclik.fh.ll = @<a href="#_sub3" class="code" title="subfunction logLik = lik_poisson_ll(lik, y, f, z)">lik_poisson_ll</a>;
+0539     reclik.fh.llg = @<a href="#_sub4" class="code" title="subfunction deriv = lik_poisson_llg(lik, y, f, param, z)">lik_poisson_llg</a>;    
+0540     reclik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction g2 = lik_poisson_llg2(lik, y, f, param, z)">lik_poisson_llg2</a>;
+0541     reclik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction third_grad = lik_poisson_llg3(lik, y, f, param, z)">lik_poisson_llg3</a>;
+0542     reclik.fh.tiltedMoments = @<a href="#_sub7" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_poisson_tiltedMoments(lik, y, i1, sigma2_i, myy_i, z)">lik_poisson_tiltedMoments</a>;
+0543     reclik.fh.predy = @<a href="#_sub8" class="code" title="subfunction [lpy, Ey, Vary] = lik_poisson_predy(lik, Ef, Varf, yt, zt)">lik_poisson_predy</a>;
+0544     reclik.fh.invlink = @<a href="#_sub15" class="code" title="subfunction mu = lik_poisson_invlink(lik, f, z)">lik_poisson_invlink</a>;
+0545     reclik.fh.predprcty = @<a href="#_sub9" class="code" title="subfunction prctys = lik_poisson_predprcty(lik, Ef, Varf, zt, prcty)">lik_poisson_predprcty</a>;
+0546     reclik.fh.recappend = @<a href="#_sub16" class="code" title="subfunction reclik = lik_poisson_recappend(reclik, ri, lik)">lik_poisson_recappend</a>;
+0547   <span class="keyword">end</span>
+0548 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

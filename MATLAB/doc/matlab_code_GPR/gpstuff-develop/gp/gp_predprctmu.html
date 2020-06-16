@@ -1,0 +1,226 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_predprctmu</title>
+  <meta name="keywords" content="gp_predprctmu">
+  <meta name="description" content="GP_PREPRCTMU  Percentiles of the distribution of the location parameter">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_predprctmu.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_predprctmu
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_PREPRCTMU  Percentiles of the distribution of the location parameter</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function prctmus = gp_predprctmu(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_PREPRCTMU  Percentiles of the distribution of the location parameter
+
+  Description
+    PRCTMU = GP_PREDPRCTMU(GP, X, Y, XT, OPTIONS)
+    takes a GP structure together with matrix X of training inputs
+    and vector Y of training targets, and evaluates the
+    percentiles of the distribution of the location parameter at
+    test inputs XT.
+
+    PRCTMU = GP_PREDPRCTMU(GP, X, Y, OPTIONS)
+    evaluates the percentiles of the distribution of the location
+    parameter at training inputs X.
+
+    OPTIONS is optional parameter-value pair
+      prct   - percentiles to be computed (default = [5 50 95])
+      nsamp  - determines the number of samples used by GP_RND in case of 
+               MCMC or IA (default = 5000).
+      predcf - index vector telling which covariance functions are 
+               used for prediction. Default is all (1:gpcfn)
+      tstind - a vector defining, which rows of X belong to which 
+               training block in *IC type sparse models. Default is [].
+               See also <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">GP_PRED</a>.
+      z      - optional observed quantity in triplet (x_i,y_i,z_i)
+               Some likelihoods may use this. For example, in case of
+               Poisson likelihood we have z_i=E_i, that is, expected value
+               for ith case.
+      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)
+               Some likelihoods may use this. For example, in case of
+               Poisson likelihood we have z_i=E_i, that is, the expected
+               value for the ith case.
+
+  See also
+    <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">GP_PRED</a>, <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">GP_PAK</a>, <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">GP_UNPAK</a>
+
+ Copyright (c) 2011 Ville Tolvanen
+ Copyright (c) 2011-2012 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_epinf.html" class="code" title="">demo_epinf</a>	DEMO_EPINF Demonstration of input dependent noise and magnitude model</li><li><a href="demo_inputdependentnoise.html" class="code" title="">demo_inputdependentnoise</a>	DEMO_INPUTDEPENDENTNOISE Demonstration of input dependent-noise</li><li><a href="gp_cpred.html" class="code" title="function [Ef, Varf, xtnn, xt1, xt2] = gp_cpred(gp,x,y,xt,ind,varargin)">gp_cpred</a>	GP_CPRED Conditional predictions using specific covariates</li><li><a href="gp_plot.html" class="code" title="function h = gp_plot(gp, x, y, varargin)">gp_plot</a>	GP_PLOT  Make a plot with Gaussian process</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function prctmus = gp_predprctmu(gp, x, y, varargin) </a>
+0002 <span class="comment">%GP_PREPRCTMU  Percentiles of the distribution of the location parameter</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    PRCTMU = GP_PREDPRCTMU(GP, X, Y, XT, OPTIONS)</span>
+0006 <span class="comment">%    takes a GP structure together with matrix X of training inputs</span>
+0007 <span class="comment">%    and vector Y of training targets, and evaluates the</span>
+0008 <span class="comment">%    percentiles of the distribution of the location parameter at</span>
+0009 <span class="comment">%    test inputs XT.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    PRCTMU = GP_PREDPRCTMU(GP, X, Y, OPTIONS)</span>
+0012 <span class="comment">%    evaluates the percentiles of the distribution of the location</span>
+0013 <span class="comment">%    parameter at training inputs X.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0016 <span class="comment">%      prct   - percentiles to be computed (default = [5 50 95])</span>
+0017 <span class="comment">%      nsamp  - determines the number of samples used by GP_RND in case of</span>
+0018 <span class="comment">%               MCMC or IA (default = 5000).</span>
+0019 <span class="comment">%      predcf - index vector telling which covariance functions are</span>
+0020 <span class="comment">%               used for prediction. Default is all (1:gpcfn)</span>
+0021 <span class="comment">%      tstind - a vector defining, which rows of X belong to which</span>
+0022 <span class="comment">%               training block in *IC type sparse models. Default is [].</span>
+0023 <span class="comment">%               See also GP_PRED.</span>
+0024 <span class="comment">%      z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0025 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0026 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, expected value</span>
+0027 <span class="comment">%               for ith case.</span>
+0028 <span class="comment">%      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)</span>
+0029 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0030 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, the expected</span>
+0031 <span class="comment">%               value for the ith case.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%  See also</span>
+0034 <span class="comment">%    GP_PRED, GP_PAK, GP_UNPAK</span>
+0035 <span class="comment">%</span>
+0036 <span class="comment">% Copyright (c) 2011 Ville Tolvanen</span>
+0037 <span class="comment">% Copyright (c) 2011-2012 Aki Vehtari</span>
+0038 
+0039 <span class="comment">% This software is distributed under the GNU General Public</span>
+0040 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0041 <span class="comment">% License.txt, included with the software, for details.</span>
+0042 
+0043   ip=inputParser;
+0044   ip.FunctionName = <span class="string">'GP_PREDPRCTMU'</span>;
+0045   ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0046   ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0047   ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0048   ip.addOptional(<span class="string">'xt'</span>, [], @(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))))
+0049   ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0050   ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0051   ip.addParamValue(<span class="string">'prct'</span>, [5 50 95], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0052   ip.addParamValue(<span class="string">'nsamp'</span>, 5000, @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0053   ip.addParamValue(<span class="string">'predcf'</span>, [], @(x) isempty(x) || <span class="keyword">...</span>
+0054                    isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0))
+0055   ip.addParamValue(<span class="string">'tstind'</span>, [], @(x) isempty(x) || iscell(x) ||<span class="keyword">...</span>
+0056                    (isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0)))
+0057   <span class="keyword">if</span> numel(varargin)==0 || isnumeric(varargin{1})
+0058     <span class="comment">% inputParser should handle this, but it doesn't</span>
+0059     ip.parse(gp, x, y, varargin{:});
+0060   <span class="keyword">else</span>
+0061     ip.parse(gp, x, y, [], varargin{:});
+0062   <span class="keyword">end</span>
+0063   xt=ip.Results.xt;
+0064   z = ip.Results.z;
+0065   zt = ip.Results.zt;
+0066   prct = ip.Results.prct;
+0067   nsamp = ip.Results.nsamp;
+0068   predcf=ip.Results.predcf;
+0069   tstind=ip.Results.tstind;
+0070   <span class="keyword">if</span> isempty(xt)
+0071     xt=x;
+0072     <span class="keyword">if</span> isempty(tstind)
+0073       <span class="keyword">if</span> iscell(gp)
+0074         gptype=gp{1}.type;
+0075       <span class="keyword">else</span>
+0076         gptype=gp.type;
+0077       <span class="keyword">end</span>
+0078       <span class="keyword">switch</span> gptype
+0079         <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0080           tstind = [];
+0081         <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0082           tstind = 1:size(x,1);
+0083         <span class="keyword">case</span> <span class="string">'PIC'</span>
+0084           <span class="keyword">if</span> iscell(gp)
+0085             tstind = gp{1}.tr_index;
+0086           <span class="keyword">else</span>
+0087             tstind = gp.tr_index;
+0088           <span class="keyword">end</span>
+0089       <span class="keyword">end</span>
+0090     <span class="keyword">end</span>
+0091     <span class="keyword">if</span> isempty(zt)
+0092       zt=z;
+0093     <span class="keyword">end</span>
+0094   <span class="keyword">end</span>
+0095   
+0096   <span class="comment">% pass these forward</span>
+0097   options=struct();
+0098   <span class="keyword">if</span> ~isempty(z);options.z=z;<span class="keyword">end</span>
+0099   <span class="keyword">if</span> ~isempty(zt);options.zt=zt;<span class="keyword">end</span>
+0100   <span class="keyword">if</span> ~isempty(predcf);options.predcf=predcf;<span class="keyword">end</span>
+0101   <span class="keyword">if</span> ~isempty(tstind);options.tstind=tstind;<span class="keyword">end</span>
+0102   
+0103   [tn, nin] = size(x);
+0104   
+0105   <span class="keyword">if</span> iscell(gp) || numel(gp.jitterSigma2)&gt;1
+0106     <span class="comment">% gp_array or MCMC samples</span>
+0107     <span class="comment">% the combined latent posterior is not Gaussian</span>
+0108     sampft = <a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>(gp, x, y, xt, <span class="string">'nsamp'</span>, nsamp, options);
+0109     <span class="keyword">if</span> iscell(gp)
+0110       <span class="comment">% in the next step we need just one gp from the array</span>
+0111       gp=gp{1};
+0112     <span class="keyword">end</span>
+0113     <span class="keyword">if</span> isfield(gp, <span class="string">'monotonic'</span>) &amp;&amp; gp.monotonic
+0114         [gp,x,y,z,xt,zt] = gp.fh.setUpDataForMonotonic(gp,x,y,z,xt,zt);
+0115     <span class="keyword">end</span>
+0116     <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0117       <span class="comment">% Gaussian likelihood</span>
+0118       prctmus = prctile(sampft', prct)';
+0119     <span class="keyword">else</span>
+0120       prctmus = prctile(gp.lik.fh.invlink(gp.lik, sampft, zt)', prct)';
+0121     <span class="keyword">end</span>
+0122   <span class="keyword">else</span>
+0123     <span class="comment">% single GP</span>
+0124     <span class="keyword">if</span> isfield(gp, <span class="string">'monotonic'</span>) &amp;&amp; gp.monotonic
+0125         [gp,x,y,z,xt,zt] = gp.fh.setUpDataForMonotonic(gp,x,y,z,xt,zt);
+0126     <span class="keyword">end</span>
+0127     <span class="comment">% the latent posterior is Gaussian</span>
+0128     [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt, <span class="string">'tstind'</span>, tstind, options);
+0129     prct = prct./100;
+0130     prct = norminv(prct, 0, 1);
+0131     <span class="keyword">if</span> isfield(gp.lik.fh,<span class="string">'trcov'</span>)
+0132       <span class="comment">% Gaussian likelihood</span>
+0133       prctmus = bsxfun(@plus, Eft, bsxfun(@times, sqrt(Varft), prct));
+0134     <span class="keyword">else</span>
+0135       <span class="comment">% Non-Gaussian likelihood</span>
+0136       np = length(prct);
+0137       prctmus = zeros(size(Eft,1),np);
+0138       <span class="keyword">for</span> i=1:np
+0139         prctmus(:,i) = gp.lik.fh.invlink(gp.lik, Eft+prct(i).*sqrt(Varft), zt);
+0140       <span class="keyword">end</span>
+0141     <span class="keyword">end</span>
+0142   <span class="keyword">end</span>
+0143 
+0144 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

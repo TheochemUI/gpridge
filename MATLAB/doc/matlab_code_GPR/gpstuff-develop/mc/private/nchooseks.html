@@ -1,0 +1,102 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of nchooseks</title>
+  <meta name="keywords" content="nchooseks">
+  <meta name="description" content="NCHOOSEKS    Multinomial coefficient">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../../index.html">gpstuff-develop</a> &gt; <a href="../index.html">mc</a> &gt; <a href="index.html">private</a> &gt; nchooseks.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../../index.html"><img alt="<" border="0" src="../../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc/private&nbsp;<img alt=">" border="0" src="../../../../right.png"></a></td></tr></table>-->
+
+<h1>nchooseks
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>NCHOOSEKS    Multinomial coefficient</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>function c = nchooseks(N,K) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">NCHOOSEKS    Multinomial coefficient
+
+   C = NCHOOSEKS(N,K) where N is a non-negative integer and K is a vector
+   of k non-negative integers returns N!/(K(1)!...K(k))!)
+   This is the number of combinations of N things grouped in k groups with
+   sizes in vector K. SUM(K) must be be N.
+   When a coefficient is greater than 10^15, a warning will be produced
+   indicating possible inexact results. In such cases, the result is good 
+   to 15 digits.
+
+   See also NCHOOSEK</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function c = nchooseks(N,K)</a>
+0002 <span class="comment">%NCHOOSEKS    Multinomial coefficient</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   C = NCHOOSEKS(N,K) where N is a non-negative integer and K is a vector</span>
+0005 <span class="comment">%   of k non-negative integers returns N!/(K(1)!...K(k))!)</span>
+0006 <span class="comment">%   This is the number of combinations of N things grouped in k groups with</span>
+0007 <span class="comment">%   sizes in vector K. SUM(K) must be be N.</span>
+0008 <span class="comment">%   When a coefficient is greater than 10^15, a warning will be produced</span>
+0009 <span class="comment">%   indicating possible inexact results. In such cases, the result is good</span>
+0010 <span class="comment">%   to 15 digits.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%   See also NCHOOSEK</span>
+0013 
+0014 <span class="comment">% Copyright (c) 2004 Aki Vehtari</span>
+0015 
+0016 <span class="comment">% This software is distributed under the GNU General Public</span>
+0017 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0018 <span class="comment">% License.txt, included with the software, for details.</span>
+0019 
+0020 <span class="keyword">if</span> any(K &lt; 0) || any(K ~= round(K)) || min(size(K)) ~=1
+0021   error(<span class="string">'The second input has to be a vector of non-negative integers'</span>); 
+0022 <span class="keyword">end</span>
+0023 
+0024 [m, n] = size(N);
+0025 <span class="keyword">if</span> m ~= 1 &amp;&amp; n ~= 1
+0026    error(<span class="string">'The first argument has to be a non-negative integer'</span>);
+0027 <span class="keyword">end</span>
+0028 
+0029 <span class="keyword">if</span> sum(K) ~= N, error(<span class="string">'SUM(K) must be equal to N'</span>); <span class="keyword">end</span> 
+0030 
+0031 nums=1:N;
+0032 ii=1;
+0033 <span class="keyword">for</span> i=1:numel(K)
+0034   <span class="keyword">for</span> j=1:K(i)
+0035     nums(ii)=ii/j;
+0036     ii=ii+1;
+0037   <span class="keyword">end</span>
+0038 <span class="keyword">end</span>
+0039 c=round(prod(nums));  
+0040 
+0041 <span class="keyword">if</span> c &gt; 1e+015
+0042   warning(<span class="string">'MATLAB:nchoosek:LargeCoefficient'</span>,[<span class="string">'Result may not be '</span> <span class="keyword">...</span>
+0043                       <span class="string">'exact. Coefficient is greater than 10^15,\n         and '</span> <span class="keyword">...</span>
+0044                       <span class="string">'is only good to 15 digits.'</span>]);
+0045 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

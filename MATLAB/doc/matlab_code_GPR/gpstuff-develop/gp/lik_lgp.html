@@ -1,0 +1,390 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_lgp</title>
+  <meta name="keywords" content="lik_lgp">
+  <meta name="description" content="LIK_LGP  Create a logistic Gaussian process likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_lgp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_lgp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_LGP  Create a logistic Gaussian process likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_lgp(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_LGP  Create a logistic Gaussian process likelihood structure 
+
+  Description
+    LIK = LIK_LGP creates a logistic Gaussian process likelihood structure
+
+    The likelihood is defined as follows:
+               __ n
+      p(y|f) = || i=1 exp(f_i) / Sum_{j=1}^n exp(f_j),
+
+      where f contains latent values.
+
+  Reference
+
+    Jaakko Riihimäki and Aki Vehtari (2014). Laplace approximation
+    for logistic Gaussian process density estimation and
+    regression. Bayesian analysis, in press.
+
+  See also
+    <a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">LGPDENS</a>, <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*
+
+ Copyright (c) 2011 Jaakko Riihimäki and Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = lik_lgp_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_lgp_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function logLik = lik_lgp_ll(lik, y, f, z)</a></li><li><a href="#_sub4" class="code">function deriv = lik_lgp_llg(lik, y, f, param, z)</a></li><li><a href="#_sub5" class="code">function g2 = lik_lgp_llg2(lik, y, f, param, z)</a></li><li><a href="#_sub6" class="code">function g3 = lik_lgp_llg3(lik, y, f, param, z)</a></li><li><a href="#_sub7" class="code">function [logM_0, m_1, sigm2hati1] = lik_lgp_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub8" class="code">function [lpy, Ey, Vary] = lik_lgp_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub9" class="code">function [df,minf,maxf] = init_lgp_norm(yy,myy_i,sigm2_i,myy)</a></li><li><a href="#_sub10" class="code">function mu = lik_lgp_invlink(lik, f, z)</a></li><li><a href="#_sub11" class="code">function reclik = lik_lgp_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_lgp(varargin)</a>
+0002 <span class="comment">%LIK_LGP  Create a logistic Gaussian process likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_LGP creates a logistic Gaussian process likelihood structure</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">%    The likelihood is defined as follows:</span>
+0008 <span class="comment">%               __ n</span>
+0009 <span class="comment">%      p(y|f) = || i=1 exp(f_i) / Sum_{j=1}^n exp(f_j),</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%      where f contains latent values.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%  Reference</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    Jaakko Riihimäki and Aki Vehtari (2014). Laplace approximation</span>
+0016 <span class="comment">%    for logistic Gaussian process density estimation and</span>
+0017 <span class="comment">%    regression. Bayesian analysis, in press.</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%  See also</span>
+0020 <span class="comment">%    LGPDENS, GP_SET, LIK_*</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">% Copyright (c) 2011 Jaakko Riihimäki and Aki Vehtari</span>
+0023 
+0024 <span class="comment">% This software is distributed under the GNU General Public</span>
+0025 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0026 <span class="comment">% License.txt, included with the software, for details.</span>
+0027 
+0028   ip=inputParser;
+0029   ip.FunctionName = <span class="string">'LIK_LGP'</span>;
+0030   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0031   ip.parse(varargin{:});
+0032   lik=ip.Results.lik;
+0033 
+0034   <span class="keyword">if</span> isempty(lik)
+0035     init=true;
+0036     lik.type = <span class="string">'LGP'</span>;
+0037     lik.nondiagW = true;
+0038   <span class="keyword">else</span>
+0039     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'LGP'</span>)
+0040       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0041     <span class="keyword">end</span>
+0042     init=false;
+0043   <span class="keyword">end</span>
+0044 
+0045   <span class="keyword">if</span> init
+0046     <span class="comment">% Set the function handles to the subfunctions</span>
+0047     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_lgp_pak(lik)">lik_lgp_pak</a>;
+0048     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_lgp_unpak(lik, w)">lik_lgp_unpak</a>;
+0049     lik.fh.ll = @<a href="#_sub3" class="code" title="subfunction logLik = lik_lgp_ll(lik, y, f, z)">lik_lgp_ll</a>;
+0050     lik.fh.llg = @<a href="#_sub4" class="code" title="subfunction deriv = lik_lgp_llg(lik, y, f, param, z)">lik_lgp_llg</a>;    
+0051     lik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction g2 = lik_lgp_llg2(lik, y, f, param, z)">lik_lgp_llg2</a>;
+0052     lik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction g3 = lik_lgp_llg3(lik, y, f, param, z)">lik_lgp_llg3</a>;
+0053     lik.fh.tiltedMoments = @<a href="#_sub7" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_lgp_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)">lik_lgp_tiltedMoments</a>;
+0054     lik.fh.predy = @<a href="#_sub8" class="code" title="subfunction [lpy, Ey, Vary] = lik_lgp_predy(lik, Ef, Varf, yt, zt)">lik_lgp_predy</a>;
+0055     lik.fh.invlink = @<a href="#_sub10" class="code" title="subfunction mu = lik_lgp_invlink(lik, f, z)">lik_lgp_invlink</a>;
+0056     lik.fh.recappend = @<a href="#_sub11" class="code" title="subfunction reclik = lik_lgp_recappend(reclik, ri, lik)">lik_lgp_recappend</a>;
+0057   <span class="keyword">end</span>
+0058 
+0059 <span class="keyword">end</span>
+0060 
+0061 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = lik_lgp_pak(lik)</a>
+0062 <span class="comment">%LIK_LGP_PAK  Combine likelihood parameters into one vector.</span>
+0063 <span class="comment">%</span>
+0064 <span class="comment">%  Description</span>
+0065 <span class="comment">%    W = LIK_LGP_PAK(LIK) takes a likelihood structure LIK</span>
+0066 <span class="comment">%    and returns an empty verctor W. If LGP likelihood had</span>
+0067 <span class="comment">%    parameters this would combine them into a single row vector</span>
+0068 <span class="comment">%    W (see e.g. lik_negbin). This is a mandatory subfunction</span>
+0069 <span class="comment">%    used for example in energy and gradient computations.</span>
+0070 <span class="comment">%</span>
+0071 <span class="comment">%  See also</span>
+0072 <span class="comment">%    LIK_LGP_UNPAK, GP_PAK</span>
+0073 
+0074   w = []; s = {}; h=[];
+0075 <span class="keyword">end</span>
+0076 
+0077 
+0078 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_lgp_unpak(lik, w)</a>
+0079 <span class="comment">%LIK_LGP_UNPAK  Extract likelihood parameters from the vector.</span>
+0080 <span class="comment">%</span>
+0081 <span class="comment">%  Description</span>
+0082 <span class="comment">%    W = LIK_LGP_UNPAK(W, LIK) Doesn't do anything.</span>
+0083 <span class="comment">%</span>
+0084 <span class="comment">%    If LGP likelihood had parameters this would extract them</span>
+0085 <span class="comment">%    parameters from the vector W to the LIK structure. This</span>
+0086 <span class="comment">%    is a mandatory subfunction used for example in energy</span>
+0087 <span class="comment">%    and gradient computations.</span>
+0088 <span class="comment">%</span>
+0089 <span class="comment">%</span>
+0090 <span class="comment">%  See also</span>
+0091 <span class="comment">%    LIK_LGP_PAK, GP_UNPAK</span>
+0092 
+0093   lik=lik;
+0094   w=w;
+0095   
+0096 <span class="keyword">end</span>
+0097 
+0098 
+0099 <a name="_sub3" href="#_subfunctions" class="code">function logLik = lik_lgp_ll(lik, y, f, z)</a>
+0100 <span class="comment">%LIK_LGP_LL    Log likelihood</span>
+0101 <span class="comment">%</span>
+0102 <span class="comment">%  Description</span>
+0103 <span class="comment">%    E = LIK_LGP_LL(LIK, Y, F, Z) takes a likelihood data</span>
+0104 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z, and</span>
+0105 <span class="comment">%    latent values F. Returns the log likelihood, log p(y|f,z).</span>
+0106 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0107 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0108 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0109 <span class="comment">%    computations.</span>
+0110 <span class="comment">%</span>
+0111 <span class="comment">%  See also</span>
+0112 <span class="comment">%    LIK_LGP_LLG, LIK_LGP_LLG3, LIK_LGP_LLG2, GPLA_E</span>
+0113 
+0114   n=sum(y);
+0115   qj=exp(f);
+0116   logLik = sum(f.*y)-n*log(sum(qj));
+0117 <span class="keyword">end</span>
+0118 
+0119 
+0120 <a name="_sub4" href="#_subfunctions" class="code">function deriv = lik_lgp_llg(lik, y, f, param, z)</a>
+0121 <span class="comment">%LIK_LGP_LLG    Gradient of the log likelihood</span>
+0122 <span class="comment">%</span>
+0123 <span class="comment">%  Description</span>
+0124 <span class="comment">%    G = LIK_LGP_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0125 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z</span>
+0126 <span class="comment">%    and latent values F. Returns the gradient of the log</span>
+0127 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0128 <span class="comment">%    'param' or 'latent'. This subfunction is needed when using Laplace</span>
+0129 <span class="comment">%    approximation or MCMC for inference with non-Gaussian likelihoods.</span>
+0130 <span class="comment">%</span>
+0131 <span class="comment">%  See also</span>
+0132 <span class="comment">%    LIK_LGP_LL, LIK_LGP_LLG2, LIK_LGP_LLG3, GPLA_E</span>
+0133   
+0134   <span class="keyword">switch</span> param
+0135     <span class="keyword">case</span> <span class="string">'latent'</span>
+0136       n=sum(y);
+0137       qj=exp(f);
+0138       pj=qj./sum(qj);
+0139       deriv=y-n*pj;
+0140   <span class="keyword">end</span>
+0141 <span class="keyword">end</span>
+0142 
+0143 
+0144 <a name="_sub5" href="#_subfunctions" class="code">function g2 = lik_lgp_llg2(lik, y, f, param, z)</a>
+0145 <span class="comment">%function g2 = lik_lgp_llg2(lik, y, f, param, z)</span>
+0146 <span class="comment">%LIK_LGP_LLG2  Second gradients of the log likelihood</span>
+0147 <span class="comment">%</span>
+0148 <span class="comment">%  Description</span>
+0149 <span class="comment">%    G2 = LIK_LGP_LLG2(LIK, Y, F, PARAM) takes a likelihood</span>
+0150 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z,</span>
+0151 <span class="comment">%    and latent values F. Returns the Hessian of the log</span>
+0152 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0153 <span class="comment">%    only 'latent'. G2 is a vector with diagonal elements of the</span>
+0154 <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0155 <span class="comment">%    is needed when using Laplace approximation or EP for</span>
+0156 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0157 <span class="comment">%</span>
+0158 <span class="comment">%  See also</span>
+0159 <span class="comment">%    LIK_LGP_LL, LIK_LGP_LLG, LIK_LGP_LLG3, GPLA_E</span>
+0160 
+0161   <span class="keyword">switch</span> param
+0162     <span class="keyword">case</span> <span class="string">'latent'</span>
+0163       qj=exp(f);
+0164       
+0165       <span class="comment">% g2 is not the second gradient of the log likelihood but only a</span>
+0166       <span class="comment">% vector to form the exact gradient term in gpla_nd_e, gpla_nd_g and</span>
+0167       <span class="comment">% gpla_nd_pred functions</span>
+0168       g2=qj./sum(qj);
+0169   <span class="keyword">end</span>
+0170 <span class="keyword">end</span>    
+0171 
+0172 <a name="_sub6" href="#_subfunctions" class="code">function g3 = lik_lgp_llg3(lik, y, f, param, z)</a>
+0173 <span class="comment">%LIK_LGP_LLG3  Third gradients of the log likelihood</span>
+0174 <span class="comment">%</span>
+0175 <span class="comment">%  Description</span>
+0176 <span class="comment">%    G3 = LIK_LGP_LLG3(LIK, Y, F, PARAM) takes a likelihood</span>
+0177 <span class="comment">%    structure LIK, incedence counts Y, expected counts Z</span>
+0178 <span class="comment">%    and latent values F and returns the third gradients of the</span>
+0179 <span class="comment">%    log likelihood with respect to PARAM. At the moment PARAM</span>
+0180 <span class="comment">%    can be only 'latent'. G3 is a vector with third gradients.</span>
+0181 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0182 <span class="comment">%    for inference with non-Gaussian likelihoods.</span>
+0183 <span class="comment">%</span>
+0184 <span class="comment">%  See also</span>
+0185 <span class="comment">%    LIK_LGP_LL, LIK_LGP_LLG, LIK_LGP_LLG2, GPLA_E, GPLA_G</span>
+0186   
+0187   <span class="keyword">switch</span> param
+0188     <span class="keyword">case</span> <span class="string">'latent'</span>
+0189       qj=exp(f);
+0190       
+0191       <span class="comment">% g3 is not the third gradient of the log likelihood but only a</span>
+0192       <span class="comment">% vector to form the exact gradient term in gpla_nd_e, gpla_nd_g and</span>
+0193       <span class="comment">% gpla_nd_pred functions</span>
+0194       g3=qj./sum(qj);
+0195       
+0196       <span class="comment">%n=sum(y);</span>
+0197       <span class="comment">%nf=size(f,1);</span>
+0198       <span class="comment">%g3d=zeros(nf,nf);</span>
+0199       <span class="comment">%for i1=1:nf</span>
+0200       <span class="comment">%  g3dtmp=-g3*g3(i1);</span>
+0201       <span class="comment">%  g3dtmp(i1)=g3dtmp(i1)+g3(i1);</span>
+0202       <span class="comment">%  g3d(:,i1)=g3dtmp;</span>
+0203       <span class="comment">%  %g3i1= n*(-diag(g3d(:,i1)) + bsxfun(@times,g3,g3d(:,i1)') + bsxfun(@times,g3d(:,i1),g3'));</span>
+0204       <span class="comment">%end</span>
+0205   <span class="keyword">end</span>
+0206 <span class="keyword">end</span>
+0207 
+0208 <a name="_sub7" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_lgp_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)</a>
+0209 <span class="comment">%LIK_LGP_TILTEDMOMENTS  Returns the marginal moments for EP algorithm</span>
+0210 <span class="comment">%</span>
+0211 <span class="comment">%  Description</span>
+0212 <span class="comment">%    [M_0, M_1, M2] = LIK_LGP_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0213 <span class="comment">%    MYY, Z) takes a likelihood structure LIK, incedence counts</span>
+0214 <span class="comment">%    Y, expected counts Z, index I and cavity variance S2 and</span>
+0215 <span class="comment">%    mean MYY. Returns the zeroth moment M_0, mean M_1 and</span>
+0216 <span class="comment">%    variance M_2 of the posterior marginal (see Rasmussen and</span>
+0217 <span class="comment">%    Williams (2006): Gaussian processes for Machine Learning,</span>
+0218 <span class="comment">%    page 55). This subfunction is needed when using EP for</span>
+0219 <span class="comment">%    inference with non-Gaussian likelihoods.</span>
+0220 <span class="comment">%</span>
+0221 <span class="comment">%  See also</span>
+0222 <span class="comment">%    GPEP_E</span>
+0223 
+0224   error(<span class="string">'Not implemented'</span>)
+0225   
+0226 <span class="keyword">end</span>
+0227 
+0228 
+0229 <a name="_sub8" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_lgp_predy(lik, Ef, Varf, yt, zt)</a>
+0230 <span class="comment">%LIK_LGP_PREDY    Returns the predictive mean, variance and density of y</span>
+0231 <span class="comment">%</span>
+0232 <span class="comment">%  Description</span>
+0233 <span class="comment">%    LPY = LIK_LGP_PREDY(LIK, EF, VARF YT, ZT)</span>
+0234 <span class="comment">%    Returns also the predictive density of YT, that is</span>
+0235 <span class="comment">%        p(yt | y,zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0236 <span class="comment">%    This requires also the incedence counts YT, expected counts ZT.</span>
+0237 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0238 <span class="comment">%    distributions for future observations.</span>
+0239 <span class="comment">%</span>
+0240 <span class="comment">%    [LPY, EY, VARY] = LIK_LGP_PREDY(LIK, EF, VARF) takes a</span>
+0241 <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0242 <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0243 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0244 <span class="comment">%    observations related to the latent variables. This</span>
+0245 <span class="comment">%    subfunction is needed when computing posterior predictive</span>
+0246 <span class="comment">%    distributions for future observations.</span>
+0247 <span class="comment">%</span>
+0248 
+0249 <span class="comment">%</span>
+0250 <span class="comment">%  See also</span>
+0251 <span class="comment">%    GPLA_PRED, GPEP_PRED, GPMC_PRED</span>
+0252 
+0253   error(<span class="string">'Not implemented'</span>)
+0254   
+0255 <span class="keyword">end</span>
+0256 
+0257 <a name="_sub9" href="#_subfunctions" class="code">function [df,minf,maxf] = init_lgp_norm(yy,myy_i,sigm2_i,myy)</a>
+0258 <span class="comment">%INIT_LGP_NORM</span>
+0259 <span class="comment">%</span>
+0260 <span class="comment">%  Description</span>
+0261 <span class="comment">%    Return function handle to a function evaluating LGP *</span>
+0262 <span class="comment">%    Gaussian which is used for evaluating (likelihood * cavity)</span>
+0263 <span class="comment">%    or (likelihood * posterior) Return also useful limits for</span>
+0264 <span class="comment">%    integration. This is private function for lik_lgp. This</span>
+0265 <span class="comment">%    subfunction is needed by sufunctions tiltedMoments, siteDeriv</span>
+0266 <span class="comment">%    and predy.</span>
+0267 <span class="comment">%</span>
+0268 <span class="comment">%  See also</span>
+0269 <span class="comment">%    LIK_LGP_TILTEDMOMENTS, LIK_LGP_PREDY</span>
+0270   
+0271 <span class="comment">% Not applicable</span>
+0272 
+0273 <span class="keyword">end</span>
+0274 
+0275 <a name="_sub10" href="#_subfunctions" class="code">function mu = lik_lgp_invlink(lik, f, z)</a>
+0276 <span class="comment">%LIK_LGP_INVLINK  Returns values of inverse link function</span>
+0277 <span class="comment">%</span>
+0278 <span class="comment">%  Description</span>
+0279 <span class="comment">%    P = LIK_LGP_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+0280 <span class="comment">%    latent values F and returns the values MU of inverse link function.</span>
+0281 <span class="comment">%    This subfunction is needed when using function gp_predprctmu.</span>
+0282 <span class="comment">%</span>
+0283 <span class="comment">%     See also</span>
+0284 <span class="comment">%     LIK_LGP_LL, LIK_LGP_PREDY</span>
+0285   
+0286   mu = exp(f);
+0287   mu = mu./sum(mu);
+0288   
+0289 <span class="keyword">end</span>
+0290 
+0291 <a name="_sub11" href="#_subfunctions" class="code">function reclik = lik_lgp_recappend(reclik, ri, lik)</a>
+0292 <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+0293 <span class="comment">%</span>
+0294 <span class="comment">%  Description</span>
+0295 <span class="comment">%    RECLIK = LIK_LGP_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+0296 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+0297 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+0298 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+0299 <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+0300 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+0301 <span class="comment">%</span>
+0302 <span class="comment">%  See also</span>
+0303 <span class="comment">%    GP_MC</span>
+0304 
+0305   <span class="keyword">if</span> nargin == 2
+0306     reclik.type = <span class="string">'LGP'</span>;
+0307 
+0308     <span class="comment">% Set the function handles</span>
+0309     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = lik_lgp_pak(lik)">lik_lgp_pak</a>;
+0310     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_lgp_unpak(lik, w)">lik_lgp_unpak</a>;
+0311     reclik.fh.ll = @<a href="#_sub3" class="code" title="subfunction logLik = lik_lgp_ll(lik, y, f, z)">lik_lgp_ll</a>;
+0312     reclik.fh.llg = @<a href="#_sub4" class="code" title="subfunction deriv = lik_lgp_llg(lik, y, f, param, z)">lik_lgp_llg</a>;    
+0313     reclik.fh.llg2 = @<a href="#_sub5" class="code" title="subfunction g2 = lik_lgp_llg2(lik, y, f, param, z)">lik_lgp_llg2</a>;
+0314     reclik.fh.llg3 = @<a href="#_sub6" class="code" title="subfunction g3 = lik_lgp_llg3(lik, y, f, param, z)">lik_lgp_llg3</a>;
+0315     reclik.fh.tiltedMoments = @<a href="#_sub7" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_lgp_tiltedMoments(lik, y, i1, sigm2_i, myy_i, z)">lik_lgp_tiltedMoments</a>;
+0316     reclik.fh.predy = @<a href="#_sub8" class="code" title="subfunction [lpy, Ey, Vary] = lik_lgp_predy(lik, Ef, Varf, yt, zt)">lik_lgp_predy</a>;
+0317     reclik.fh.invlink = @<a href="#_sub10" class="code" title="subfunction mu = lik_lgp_invlink(lik, f, z)">lik_lgp_invlink</a>;
+0318     reclik.fh.recappend = @<a href="#_sub11" class="code" title="subfunction reclik = lik_lgp_recappend(reclik, ri, lik)">lik_lgp_recappend</a>;
+0319     <span class="keyword">return</span>
+0320   <span class="keyword">end</span>
+0321 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

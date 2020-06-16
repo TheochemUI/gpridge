@@ -1,0 +1,159 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_regression_meanf</title>
+  <meta name="keywords" content="demo_regression_meanf">
+  <meta name="description" content="DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_regression_meanf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_regression_meanf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a
+                       mean function
+
+  Description
+    The regression problem consist of a data with one input
+    variable and one output variable with Gaussian noise. The
+    problem is modelled with Full GP model with gaussian
+    likelihood and a specified mean function. The mean function m
+    is a weighted sum of some basis functions h, where
+
+                   m=h'*Beta
+
+    and we have set a gaussian prior for the weights Beta
+
+                   Beta ~ N(b,B)
+
+    Inference is done according to Rasmussen and Williams (2006)
+    p. 27-29.
+
+    In this demonstration the data is from a function:
+
+         y = 2 + x + x^2 + 4*cos(x)*sin(x) + epsilon
+
+    and we define the base functions to be:
+
+       h1(x)=x^2, h2(x)=x, h3(x)=2           
+
+    References:
+    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+    Processes for Machine Learning. The MIT Press.
+
+ Copyright (c) 2010 Tuomas Nikoskinen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="gpmf_constant.html" class="code" title="function gpmf = gpmf_constant(varargin)">gpmf_constant</a>	GPMF_CONSTANT  Create a constant mean function</li><li><a href="gpmf_linear.html" class="code" title="function gpmf = gpmf_linear(varargin)">gpmf_linear</a>	GPMF_LINEAR  Create a linear mean function</li><li><a href="gpmf_squared.html" class="code" title="function  gpmf = gpmf_squared(varargin)">gpmf_squared</a>	GPMF_SQUARED  Create a squared mean function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a</span>
+0002 <span class="comment">%                       mean function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    The regression problem consist of a data with one input</span>
+0006 <span class="comment">%    variable and one output variable with Gaussian noise. The</span>
+0007 <span class="comment">%    problem is modelled with Full GP model with gaussian</span>
+0008 <span class="comment">%    likelihood and a specified mean function. The mean function m</span>
+0009 <span class="comment">%    is a weighted sum of some basis functions h, where</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%                   m=h'*Beta</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    and we have set a gaussian prior for the weights Beta</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%                   Beta ~ N(b,B)</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    Inference is done according to Rasmussen and Williams (2006)</span>
+0018 <span class="comment">%    p. 27-29.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%    In this demonstration the data is from a function:</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%         y = 2 + x + x^2 + 4*cos(x)*sin(x) + epsilon</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%    and we define the base functions to be:</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%       h1(x)=x^2, h2(x)=x, h3(x)=2</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%    References:</span>
+0029 <span class="comment">%    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian</span>
+0030 <span class="comment">%    Processes for Machine Learning. The MIT Press.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0033 
+0034 <span class="comment">% This software is distributed under the GNU General Public</span>
+0035 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0036 <span class="comment">% License.txt, included with the software, for details.</span>
+0037 
+0038 <span class="comment">% Create the data</span>
+0039  x=[-2:0.6:2]';
+0040  res=4*cos(x).*sin(x)+0.4*randn(size(sin(x)));
+0041  y= 2 + x + x.^2 + res;
+0042 <span class="comment">%---------------</span>
+0043  
+0044 gpcf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>, [0.5], <span class="string">'magnSigma2'</span>, .5);
+0045 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 0.4^2);
+0046 
+0047 <span class="comment">% Initialize base functions for GP's mean function.</span>
+0048 gpmf1 = <a href="gpmf_constant.html" class="code" title="function gpmf = gpmf_constant(varargin)">gpmf_constant</a>(<span class="string">'prior_mean'</span>,.3,<span class="string">'prior_cov'</span>,1);
+0049 gpmf2 = <a href="gpmf_linear.html" class="code" title="function gpmf = gpmf_linear(varargin)">gpmf_linear</a>(<span class="string">'prior_mean'</span>,.3,<span class="string">'prior_cov'</span>,1);
+0050 gpmf3 = <a href="gpmf_squared.html" class="code" title="function  gpmf = gpmf_squared(varargin)">gpmf_squared</a>(<span class="string">'prior_mean'</span>,.3,<span class="string">'prior_cov'</span>,1);
+0051 
+0052 <span class="comment">% Initialize gp structure</span>
+0053 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'meanf'</span>, {gpmf1,gpmf2,gpmf3});
+0054 
+0055 <span class="comment">% Set the options for the optimization</span>
+0056 opt=optimset(<span class="string">'TolFun'</span>,1e-3,<span class="string">'TolX'</span>,1e-3,<span class="string">'DerivativeCheck'</span>,<span class="string">'on'</span>);
+0057 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0058 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0059 
+0060 <span class="comment">% Predictions</span>
+0061 xt=[-3:0.1:3]';
+0062 [Eft, Varft] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt);
+0063 
+0064 <span class="comment">% PLOT THE DATA</span>
+0065 
+0066 figure
+0067 m=plot(xt,Eft,<span class="string">'k'</span>,<span class="string">'lineWidth'</span>,2);
+0068 hold on
+0069 plot(xt,Eft+2*sqrt(Varft),<span class="string">'k--'</span>)
+0070 hold on
+0071 m95=plot(xt,Eft-2*sqrt(Varft),<span class="string">'k--'</span>);
+0072 hold on
+0073 hav=plot(x,y, <span class="string">'ro'</span>,<span class="string">'markerSize'</span>,6,<span class="string">'MarkerFaceColor'</span>,<span class="string">'r'</span>);
+0074 hold on
+0075 h=plot(xt,2+xt+xt.^2+4*cos(xt).*sin(xt),<span class="string">'b--'</span>,<span class="string">'lineWidth'</span>,2);
+0076 hold on
+0077 mmmean=plot(xt,2+xt+xt.^2,<span class="string">'r--'</span>,<span class="string">'lineWidth'</span>,1);
+0078 legend([m m95 h mmmean hav],<span class="string">'prediction'</span>,<span class="string">'95%'</span>,<span class="string">'f(x)'</span>,<span class="string">'mean function'</span>,<span class="string">'observations'</span>);
+0079 xlabel(<span class="string">'input x'</span>)
+0080 ylabel(<span class="string">'output y'</span>)
+0081 title(<span class="string">'GP regression with a mean function'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

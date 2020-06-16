@@ -1,0 +1,291 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of cf_exp_to_ss</title>
+  <meta name="keywords" content="cf_exp_to_ss">
+  <meta name="description" content="CF_EXP_TO_SS - Exponential covariance functions to state space">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; cf_exp_to_ss.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>cf_exp_to_ss
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>CF_EXP_TO_SS - Exponential covariance functions to state space</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_exp_to_ss(magnSigma2, lengthScale) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> CF_EXP_TO_SS - Exponential covariance functions to state space
+
+ Syntax:
+   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_exp_to_ss(magnSigma2, lengthScale)
+
+ In:
+   magnSigma2  - Magnitude scale parameter (default: 1)
+   lengthScale - Length scale parameter (default: 1)
+
+ Out:
+   F           - Feedback matrix
+   L           - Noise effect matrix
+   Qc          - Spectral density of white noise process w(t)
+   H           - Observation model matrix
+   Pinf        - Covariance of the stationary process
+   dF          - Derivatives of F w.r.t. parameters
+   dQc         - Derivatives of Qc w.r.t. parameters
+   dPinf       - Derivatives of Pinf w.r.t. parameters
+   params      - Input and output parameter information
+
+ Description:
+   This function converts the exponential (Ornstein-Uhlenbeck) covariance 
+   function to state space models. The covariance function 
+   parametrization is as follows
+
+     k(tau) = magnSigma2 exp(-|tau|/lengthScale),
+
+   where magnSigma2 is the magnitude scale parameter, lengthScale the  
+   distance scale parameter, and tau the time difference between states, 
+   tau = t-t'.
+     This function takes the covariance function parameters as inputs and
+   outputs the corresponding state space model matrices. The state space
+   model is given as follows in terms of a stochastic differential
+   equation
+
+      df(t)/dt = F f(t) + L w(t),
+
+   where w(t) is a white noise process with spectral denisty Qc. The
+   observation model for discrete observation y_k of f(t_k) at step k, 
+   is as follows 
+
+      y_k = H f(t_k) + r_k, r_k ~ N(0, R),
+
+   where r_k is the Gaussian measurement noise with covariance R.
+     Pinf is the stationary covariance, where the value of Pinf(i,j), 
+   is defined as follows
+   
+      Pinf(i,j) = E[(f_i(t)-E[f_i(t)])(f_j(t)-E[f_j(t)])],
+
+   where f_i(t) is component i of state vector f(t).
+     Derivatives: All have same form. For example, dF has the following
+   form:
+
+       dF(:,:,1) = dF/d(magnSigma2 = input parameter_1),
+       dF(:,:,i) = dF/d(input parameter_i).
+
+ References:
+
+   [1] Simo Sarkka, Arno Solin, Jouni Hartikainen (2013).
+       Spatiotemporal learning via infinite-dimensional Bayesian
+       filtering and smoothing. IEEE Signal Processing Magazine,
+       30(4):51-61.
+
+   [2] Jouni Hartikainen and Simo Sarkka (2010). Kalman filtering and 
+       smoothing solutions to temporal Gaussian process regression 
+       models. Proceedings of IEEE International Workshop on Machine 
+       Learning for Signal Processing (MLSP).
+
+ See also:
+   COV_EXP, SPEC_EXP
+
+ Copyright:
+   2012-2014   Arno Solin
+   2013-2014   Jukka Koskenranta
+
+  This software is distributed under the GNU General Public
+  License (version 3 or later); please refer to the file
+  License.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gpcf_exp.html" class="code" title="function gpcf = gpcf_exp(varargin)">gpcf_exp</a>	GPCF_EXP  Create an exponential covariance function</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_exp_to_ss(magnSigma2, lengthScale)</a>
+0002 <span class="comment">% CF_EXP_TO_SS - Exponential covariance functions to state space</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">% Syntax:</span>
+0005 <span class="comment">%   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_exp_to_ss(magnSigma2, lengthScale)</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">% In:</span>
+0008 <span class="comment">%   magnSigma2  - Magnitude scale parameter (default: 1)</span>
+0009 <span class="comment">%   lengthScale - Length scale parameter (default: 1)</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">% Out:</span>
+0012 <span class="comment">%   F           - Feedback matrix</span>
+0013 <span class="comment">%   L           - Noise effect matrix</span>
+0014 <span class="comment">%   Qc          - Spectral density of white noise process w(t)</span>
+0015 <span class="comment">%   H           - Observation model matrix</span>
+0016 <span class="comment">%   Pinf        - Covariance of the stationary process</span>
+0017 <span class="comment">%   dF          - Derivatives of F w.r.t. parameters</span>
+0018 <span class="comment">%   dQc         - Derivatives of Qc w.r.t. parameters</span>
+0019 <span class="comment">%   dPinf       - Derivatives of Pinf w.r.t. parameters</span>
+0020 <span class="comment">%   params      - Input and output parameter information</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">% Description:</span>
+0023 <span class="comment">%   This function converts the exponential (Ornstein-Uhlenbeck) covariance</span>
+0024 <span class="comment">%   function to state space models. The covariance function</span>
+0025 <span class="comment">%   parametrization is as follows</span>
+0026 <span class="comment">%</span>
+0027 <span class="comment">%     k(tau) = magnSigma2 exp(-|tau|/lengthScale),</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%   where magnSigma2 is the magnitude scale parameter, lengthScale the</span>
+0030 <span class="comment">%   distance scale parameter, and tau the time difference between states,</span>
+0031 <span class="comment">%   tau = t-t'.</span>
+0032 <span class="comment">%     This function takes the covariance function parameters as inputs and</span>
+0033 <span class="comment">%   outputs the corresponding state space model matrices. The state space</span>
+0034 <span class="comment">%   model is given as follows in terms of a stochastic differential</span>
+0035 <span class="comment">%   equation</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%      df(t)/dt = F f(t) + L w(t),</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%   where w(t) is a white noise process with spectral denisty Qc. The</span>
+0040 <span class="comment">%   observation model for discrete observation y_k of f(t_k) at step k,</span>
+0041 <span class="comment">%   is as follows</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%      y_k = H f(t_k) + r_k, r_k ~ N(0, R),</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">%   where r_k is the Gaussian measurement noise with covariance R.</span>
+0046 <span class="comment">%     Pinf is the stationary covariance, where the value of Pinf(i,j),</span>
+0047 <span class="comment">%   is defined as follows</span>
+0048 <span class="comment">%</span>
+0049 <span class="comment">%      Pinf(i,j) = E[(f_i(t)-E[f_i(t)])(f_j(t)-E[f_j(t)])],</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%   where f_i(t) is component i of state vector f(t).</span>
+0052 <span class="comment">%     Derivatives: All have same form. For example, dF has the following</span>
+0053 <span class="comment">%   form:</span>
+0054 <span class="comment">%</span>
+0055 <span class="comment">%       dF(:,:,1) = dF/d(magnSigma2 = input parameter_1),</span>
+0056 <span class="comment">%       dF(:,:,i) = dF/d(input parameter_i).</span>
+0057 <span class="comment">%</span>
+0058 <span class="comment">% References:</span>
+0059 <span class="comment">%</span>
+0060 <span class="comment">%   [1] Simo Sarkka, Arno Solin, Jouni Hartikainen (2013).</span>
+0061 <span class="comment">%       Spatiotemporal learning via infinite-dimensional Bayesian</span>
+0062 <span class="comment">%       filtering and smoothing. IEEE Signal Processing Magazine,</span>
+0063 <span class="comment">%       30(4):51-61.</span>
+0064 <span class="comment">%</span>
+0065 <span class="comment">%   [2] Jouni Hartikainen and Simo Sarkka (2010). Kalman filtering and</span>
+0066 <span class="comment">%       smoothing solutions to temporal Gaussian process regression</span>
+0067 <span class="comment">%       models. Proceedings of IEEE International Workshop on Machine</span>
+0068 <span class="comment">%       Learning for Signal Processing (MLSP).</span>
+0069 <span class="comment">%</span>
+0070 <span class="comment">% See also:</span>
+0071 <span class="comment">%   COV_EXP, SPEC_EXP</span>
+0072 <span class="comment">%</span>
+0073 <span class="comment">% Copyright:</span>
+0074 <span class="comment">%   2012-2014   Arno Solin</span>
+0075 <span class="comment">%   2013-2014   Jukka Koskenranta</span>
+0076 <span class="comment">%</span>
+0077 <span class="comment">%  This software is distributed under the GNU General Public</span>
+0078 <span class="comment">%  License (version 3 or later); please refer to the file</span>
+0079 <span class="comment">%  License.txt, included with the software, for details.</span>
+0080 
+0081 <span class="comment">%% Apply defaults</span>
+0082 
+0083   <span class="comment">% Check if magnSigm2 is given</span>
+0084   <span class="keyword">if</span> nargin &lt; 1 || isempty(magnSigma2), magnSigma2 = 1; <span class="keyword">end</span>
+0085 
+0086   <span class="comment">% Check if lengthScale is given</span>
+0087   <span class="keyword">if</span> nargin &lt; 2 || isempty(lengthScale), lengthScale = 1; <span class="keyword">end</span>
+0088   
+0089   
+0090 <span class="comment">%% Form state space model</span>
+0091 
+0092   <span class="comment">% Feedback matrix</span>
+0093   F  = -1/lengthScale;
+0094 
+0095   <span class="comment">% Noise effect matrix</span>
+0096   L  = 1;
+0097 
+0098   <span class="comment">% Spectral density</span>
+0099   Qc = 2*magnSigma2/lengthScale;
+0100 
+0101   <span class="comment">% Observation model</span>
+0102   H  = 1;
+0103 
+0104   
+0105 <span class="comment">%% Stationary covariance</span>
+0106   
+0107   <span class="comment">% Calculate Pinf only if requsted</span>
+0108   <span class="keyword">if</span> nargout &gt; 4,
+0109     Pinf = magnSigma2;
+0110   <span class="keyword">end</span>
+0111 
+0112   
+0113 <span class="comment">%% Calculate derivatives</span>
+0114 
+0115   <span class="comment">% Calculate derivatives only if requested</span>
+0116   <span class="keyword">if</span> nargout &gt; 5
+0117 
+0118     <span class="comment">% Derivative of F w.r.t. parameter magnSigma2</span>
+0119     dFmagnSigma2 = 0;
+0120     
+0121     <span class="comment">% Derivative of F w.r.t parameter lengthScale</span>
+0122     dFlengthScale = 1/lengthScale^2;
+0123     
+0124     <span class="comment">% Derivative of Qc w.r.t. parameter magnSigma2</span>
+0125     dQcmagnSigma2 = 2/lengthScale;
+0126     
+0127     <span class="comment">% Derivative of Qc w.r.t. parameter lengthScale</span>
+0128     dQclengthScale = -2*magnSigma2/lengthScale^2;
+0129     
+0130     <span class="comment">% Derivative of Pinf w.r.t. parameter magnSigma2</span>
+0131     dPinfmagnSigma2 = 1;
+0132     
+0133     <span class="comment">% Derivative of Pinf w.r.t. parameter lengthScale</span>
+0134     dPinflengthScale = 0;
+0135     
+0136     <span class="comment">% Stack all derivatives</span>
+0137     dF = zeros(1,1,2);  
+0138     dQc = zeros(1,1,2); 
+0139     dPinf = zeros(1,1,2);
+0140     
+0141     dF(:,:,1) = dFmagnSigma2;
+0142     dF(:,:,2) = dFlengthScale;
+0143     dQc(:,:,1) = dQcmagnSigma2;
+0144     dQc(:,:,2) = dQclengthScale;
+0145     dPinf(:,:,1) = dPinfmagnSigma2;
+0146     dPinf(:,:,2) = dPinflengthScale;
+0147     
+0148   <span class="keyword">end</span>
+0149   
+0150   
+0151 <span class="comment">%% Return parameter names</span>
+0152 
+0153   <span class="comment">% Only return if requested</span>
+0154   <span class="keyword">if</span> nargout &gt; 8
+0155         
+0156     <span class="comment">% Stationarity</span>
+0157     p.stationary = true;
+0158     
+0159     <span class="comment">% Input parameter information</span>
+0160     p.in{1}.name = <span class="string">'magnSigma2'</span>;  p.in{1}.default = 1; p.in{1}.opt = true;
+0161     p.in{2}.name = <span class="string">'lengthScale'</span>; p.in{2}.default = 1; p.in{2}.opt = true;
+0162     
+0163     <span class="comment">% Return parameter setup</span>
+0164     params = p;
+0165     
+0166   <span class="keyword">end</span>
+0167</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

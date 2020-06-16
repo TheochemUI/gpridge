@@ -1,0 +1,244 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gbiter</title>
+  <meta name="keywords" content="gbiter">
+  <meta name="description" content="GBITER Estimate number of additional Gibbs iterations">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; gbiter.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gbiter
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GBITER Estimate number of additional Gibbs iterations</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [M,N,k] = gbiter(X,q,r,s) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GBITER Estimate number of additional Gibbs iterations
+
+   [M,N,k] = gbiter(X,[q,r,s]) or returns number of
+   additional iterations required for accurate result
+   and of what portion of the samples should be used.
+   The returned values are as follows:
+
+   M defines how many of the first iterations should be
+   thrown away. N is the number of iterations should be done
+   (after the first M). Only every k'th sample should be used
+
+   X has the initial &gt;Nmin iterations which are
+   used for estimation. Parameters q, r and s
+   are defined as follows:
+
+   &quot;Suppose that U is function of theta, which is the
+    parameter to be estimated. We want to estimate
+    P[U &lt;= u | y] to within +-r with probability s.
+    We will find the approximate number of iterations
+    needed to do this when the correct answer is q.&quot;
+
+   Use q=0.025, r=0.005, s=0.95 (defaults) if you are unsure.
+   Thus, it could be reasonable to try different q-values
+   instead of selecting the default 0.025. See Brooks and
+   Roberts (1999) for more detailed discussion.
+
+  References
+    Brooks, S.P. and Roberts, G.O. (1999) On Quantile Estimation
+    and MCMC Convergence. Biometrika.
+
+  See also
+    <a href="gbinit.html" class="code" title="function nmin = gbinit(q,r,s)">GBINIT</a>
+
+ Copyright (C) 1999 Simo S�kk�
+ This software is distributed under the GNU General Public
+ Licence (version 3 or later); please refer to the file
+ Licence.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [M,N,k] = gbiter(X,q,r,s)</a>
+0002 <span class="comment">%GBITER Estimate number of additional Gibbs iterations</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   [M,N,k] = gbiter(X,[q,r,s]) or returns number of</span>
+0005 <span class="comment">%   additional iterations required for accurate result</span>
+0006 <span class="comment">%   and of what portion of the samples should be used.</span>
+0007 <span class="comment">%   The returned values are as follows:</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%   M defines how many of the first iterations should be</span>
+0010 <span class="comment">%   thrown away. N is the number of iterations should be done</span>
+0011 <span class="comment">%   (after the first M). Only every k'th sample should be used</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%   X has the initial &gt;Nmin iterations which are</span>
+0014 <span class="comment">%   used for estimation. Parameters q, r and s</span>
+0015 <span class="comment">%   are defined as follows:</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%   &quot;Suppose that U is function of theta, which is the</span>
+0018 <span class="comment">%    parameter to be estimated. We want to estimate</span>
+0019 <span class="comment">%    P[U &lt;= u | y] to within +-r with probability s.</span>
+0020 <span class="comment">%    We will find the approximate number of iterations</span>
+0021 <span class="comment">%    needed to do this when the correct answer is q.&quot;</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%   Use q=0.025, r=0.005, s=0.95 (defaults) if you are unsure.</span>
+0024 <span class="comment">%   Thus, it could be reasonable to try different q-values</span>
+0025 <span class="comment">%   instead of selecting the default 0.025. See Brooks and</span>
+0026 <span class="comment">%   Roberts (1999) for more detailed discussion.</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%  References</span>
+0029 <span class="comment">%    Brooks, S.P. and Roberts, G.O. (1999) On Quantile Estimation</span>
+0030 <span class="comment">%    and MCMC Convergence. Biometrika.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%  See also</span>
+0033 <span class="comment">%    GBINIT</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">% Copyright (C) 1999 Simo S�kk�</span>
+0036 <span class="comment">% This software is distributed under the GNU General Public</span>
+0037 <span class="comment">% Licence (version 3 or later); please refer to the file</span>
+0038 <span class="comment">% Licence.txt, included with the software, for details.</span>
+0039 
+0040 
+0041 <span class="keyword">if</span> nargin &lt; 4
+0042   s = 0.95;
+0043 <span class="keyword">end</span>
+0044 <span class="keyword">if</span> nargin &lt; 3
+0045   r = 0.005;
+0046 <span class="keyword">end</span>
+0047 <span class="keyword">if</span> nargin &lt; 2
+0048   q = 0.025;
+0049 <span class="keyword">end</span>
+0050 
+0051 <span class="comment">% Estimate q-quontiles u(:) for each variable and</span>
+0052 <span class="comment">% create binary sequences Z(:,n).</span>
+0053 <span class="comment">% (Method is from &quot;gibbsit&quot;-program.)</span>
+0054 e = 0.001;
+0055 Z = zeros(size(X,1),size(X,2));
+0056 <span class="keyword">for</span> n=1:size(X,2)
+0057   x = sort(X(:,n));
+0058   order = q * (size(X,1)-1) + 1;
+0059   fract = mod(order,1.0);
+0060   low  = max(floor(order),1);
+0061   high = min(low+1, size(X,1));
+0062   u = (1 - fract) * x(low) + fract * x(high);
+0063   Z(:,n) = (X(:,n) &lt;= u);
+0064 <span class="keyword">end</span>
+0065 
+0066 k1 = zeros(1,size(Z,2));
+0067 alpha = zeros(1,size(Z,2));
+0068 beta  = zeros(1,size(Z,2));
+0069 k2 = zeros(1,size(Z,2));
+0070 
+0071 <span class="keyword">for</span> m=1:size(Z,2)
+0072 
+0073   <span class="comment">% Find out when sequence turns from second</span>
+0074   <span class="comment">% order Markov to first order</span>
+0075   bic = 1;
+0076   kthin = 0;
+0077   <span class="keyword">while</span> bic &gt;= 0
+0078     kthin = kthin + 1;
+0079     z = Z(1:kthin:<span class="keyword">end</span>,m);
+0080 
+0081     <span class="comment">% Estimate second order Markov chain</span>
+0082     M = zeros(2,2,2);
+0083     <span class="keyword">for</span> n=3:size(z,1)
+0084       M(z(n-2)+1, z(n-1)+1, z(n)+1) = <span class="keyword">...</span>
+0085           M(z(n-2)+1, z(n-1)+1, z(n)+1) + 1;
+0086     <span class="keyword">end</span>
+0087 
+0088     <span class="comment">% Do g2 test</span>
+0089     count = size(z,1)-2;
+0090     g2 = 0;
+0091     <span class="keyword">for</span> i=1:2
+0092       <span class="keyword">for</span> j=1:2
+0093         <span class="keyword">for</span> k=1:2
+0094           <span class="keyword">if</span> M(i,j,k) ~= 0
+0095             fitted = sum(M(i,j,:)) * sum(M(:,j,k));
+0096             fitted = fitted / sum(sum(M(:,j,:)));
+0097             g2 = g2 + log( M(i,j,k) / fitted) * M(i,j,k);
+0098           <span class="keyword">end</span>
+0099         <span class="keyword">end</span>
+0100       <span class="keyword">end</span>
+0101     <span class="keyword">end</span>
+0102     g2 = 2*g2;  
+0103     bic = g2 - 2*log(count);
+0104   <span class="keyword">end</span>
+0105   k2(m) = kthin;
+0106 
+0107   <span class="comment">% Estimate first order Markov chain</span>
+0108   M = zeros(2,2);
+0109   <span class="keyword">for</span> n=2:size(z,1)
+0110     M(z(n-1)+1, z(n)+1) = <span class="keyword">...</span>
+0111         M(z(n-1)+1, z(n)+1) + 1;
+0112   <span class="keyword">end</span>
+0113   alpha(m) = M(1,2) / (M(1,1) + M(1,2));
+0114   beta(m) = M(2,1) / (M(2,1) + M(2,2));
+0115 
+0116   <span class="comment">% Find out when sequence turns from first</span>
+0117   <span class="comment">% order Markov to independent sequence</span>
+0118   bic = 1;
+0119   kthin = kthin-1;
+0120 
+0121   <span class="keyword">while</span> bic &gt;= 0
+0122     kthin = kthin + 1;
+0123     z = Z(1:kthin:<span class="keyword">end</span>,m);
+0124 
+0125     <span class="comment">% Estimate first order Markov chain</span>
+0126     M = zeros(2,2);
+0127     <span class="keyword">for</span> n=2:size(z,1)
+0128       M(z(n-1)+1, z(n)+1) = <span class="keyword">...</span>
+0129           M(z(n-1)+1, z(n)+1) + 1;
+0130     <span class="keyword">end</span>
+0131 
+0132     <span class="comment">% Do g2 test</span>
+0133     count = size(z,1)-1;
+0134     g2 = 0;
+0135     <span class="keyword">for</span> i=1:2
+0136       <span class="keyword">for</span> j=1:2
+0137         <span class="keyword">if</span> M(i,j) ~= 0
+0138           fitted = sum(M(i,:)) * sum(M(:,j)) / count;
+0139           g2 = g2 + log( M(i,j) / fitted) * M(i,j);
+0140         <span class="keyword">end</span>
+0141       <span class="keyword">end</span>
+0142     <span class="keyword">end</span>
+0143     g2 = 2*g2;
+0144     bic = g2 - log(count);
+0145   <span class="keyword">end</span>
+0146 
+0147   k1(m) = kthin;
+0148 <span class="keyword">end</span>
+0149 
+0150 <span class="comment">% Calculate k, N and nburn</span>
+0151 tmp = log((alpha + beta) * e ./ <span class="keyword">...</span>
+0152           max(alpha,beta)) ./ log(abs(1 - alpha - beta));
+0153 nburn = round(tmp) .* k2;
+0154 
+0155 phi = norminv((s+1)/2);
+0156 tmp = (2-alpha-beta) .* alpha .* beta ./ (alpha+beta).^3;
+0157 tmp = tmp * (phi/r)^2;
+0158 N = max(round(max(1,tmp)) .* k2);
+0159 k = max(k2);
+0160 M = max(nburn);
+0161</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,76 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of hash_sha512</title>
+  <meta name="keywords" content="hash_sha512">
+  <meta name="description" content="HASH_SHA512  Compute SHA-512 hash">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../../index.html">gpstuff-develop</a> &gt; <a href="../index.html">gp</a> &gt; <a href="index.html">private</a> &gt; hash_sha512.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../../index.html"><img alt="<" border="0" src="../../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp/private&nbsp;<img alt=">" border="0" src="../../../../right.png"></a></td></tr></table>-->
+
+<h1>hash_sha512
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>HASH_SHA512  Compute SHA-512 hash</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>function h = hash_sha512(x) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">HASH_SHA512  Compute SHA-512 hash
+
+  Description
+    H = HASH_SHA512(X) computes SHA-512 hash for argument X
+    using java.security.MessageDigest class.
+
+  Reference  
+    http://download.oracle.com/javase/1.4.2/docs/api/java/security/MessageDigest.html</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function h = hash_sha512(x)</a>
+0002 <span class="comment">%HASH_SHA512  Compute SHA-512 hash</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    H = HASH_SHA512(X) computes SHA-512 hash for argument X</span>
+0006 <span class="comment">%    using java.security.MessageDigest class.</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%  Reference</span>
+0009 <span class="comment">%    http://download.oracle.com/javase/1.4.2/docs/api/java/security/MessageDigest.html</span>
+0010 <span class="comment">%</span>
+0011 
+0012 <span class="comment">% This software is distributed under the GNU General Public</span>
+0013 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0014 <span class="comment">% License.txt, included with the software, for details.</span>
+0015   
+0016   <span class="keyword">if</span> isempty(x)
+0017     h=[];
+0018   <span class="keyword">else</span>
+0019     md=java.security.MessageDigest.getInstance(<span class="string">'SHA-512'</span>);
+0020     md.update(typecast(x(:),<span class="string">'uint8'</span>));
+0021     h=md.digest;
+0022   <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

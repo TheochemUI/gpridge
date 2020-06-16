@@ -1,0 +1,567 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of metric_euclidean</title>
+  <meta name="keywords" content="metric_euclidean">
+  <meta name="description" content="METRIC_EUCLIDEAN An euclidean metric function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; metric_euclidean.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>metric_euclidean
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>METRIC_EUCLIDEAN An euclidean metric function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function metric = metric_euclidean(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">METRIC_EUCLIDEAN An euclidean metric function
+
+  Description
+    METRIC = METRIC_EUCLIDEAN('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates a an euclidean metric function structure in which the
+    named parameters have the specified values. Either
+    'components' or 'deltadist' has to be specified. Any
+    unspecified parameters are set to default values.
+   
+    METRIC = METRIC_EUCLIDEAN(METRIC,'PARAM1',VALUE1,'PARAM2,VALUE2,...)
+    modify a metric function structure with the named parameters
+    altered with the specified values.
+
+    Parameters for Euclidean metric function [default]
+       components        - cell array of vectors specifying which 
+                           inputs are grouped together with a same
+                           scaling parameter. For example, the
+                           component specification {[1 2] [3]}
+                           means that distance between 3
+                           dimensional vectors computed as 
+                           r = (r_1^2 + r_2^2 )/l_1 + r_3^2/l_2,
+                           where r_i are distance along component
+                           i, and l_1 and l_2 are lengthscales for
+                           corresponding component sets. If
+                           'components' is not specified, but
+                           'deltadist' is specified, then default
+                           is {1 ... length(deltadist)}
+       deltadist         - indicator vector telling which component sets
+                           are handled using the delta distance 
+                           (0 if x=x', and 1 otherwise). Default is
+                           false for all component sets.
+       lengthScale       - lengthscales for each input component set
+                           Default is 1 for each set
+       lengthScale_prior - prior for lengthScales [prior_unif]
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">GPCF_SEXP</a>
+
+ Copyright (c) 2008 Jouni Hartikainen
+ Copyright (c) 2008 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_regression_hier.html" class="code" title="">demo_regression_hier</a>	DEMO_REGRESSION_HIER  Hierarchical regression demonstration using</li><li><a href="gpcf_exp.html" class="code" title="function gpcf = gpcf_exp(varargin)">gpcf_exp</a>	GPCF_EXP  Create an exponential covariance function</li><li><a href="gpcf_matern32.html" class="code" title="function gpcf = gpcf_matern32(varargin)">gpcf_matern32</a>	GPCF_MATERN32  Create a Matern nu=3/2 covariance function</li><li><a href="gpcf_matern52.html" class="code" title="function gpcf = gpcf_matern52(varargin)">gpcf_matern52</a>	GPCF_MATERN52	Create a  Matern nu=5/2 covariance function</li><li><a href="gpcf_ppcs0.html" class="code" title="function gpcf = gpcf_ppcs0(varargin)">gpcf_ppcs0</a>	GPCF_PPCS0  Create a piece wise polynomial (q=0) covariance function</li><li><a href="gpcf_ppcs1.html" class="code" title="function gpcf = gpcf_ppcs1(varargin)">gpcf_ppcs1</a>	GPCF_PPCS1   Create a piece wise polynomial (q=1) covariance function</li><li><a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>	GPCF_PPCS2    Create a piece wise polynomial (q=2) covariance function</li><li><a href="gpcf_ppcs3.html" class="code" title="function gpcf = gpcf_ppcs3(varargin)">gpcf_ppcs3</a>	GPCF_PPCS3  Create a piece wise polynomial (q=3) covariance function</li><li><a href="gpcf_rq.html" class="code" title="function gpcf = gpcf_rq(varargin)">gpcf_rq</a>	GPCF_RQ  Create a rational quadratic covariance function</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w s] = metric_euclidean_pak(metric)</a></li><li><a href="#_sub2" class="code">function [metric, w] = metric_euclidean_unpak(metric, w)</a></li><li><a href="#_sub3" class="code">function lp = metric_euclidean_lp(metric)</a></li><li><a href="#_sub4" class="code">function lpg = metric_euclidean_lpg(metric)</a></li><li><a href="#_sub5" class="code">function gdist  = metric_euclidean_distg(metric, x, x2, mask)</a></li><li><a href="#_sub6" class="code">function dist = metric_euclidean_dist(metric, x1, x2)</a></li><li><a href="#_sub7" class="code">function [ginput, gprior_input]  = metric_euclidean_ginput(metric, x1, x2)</a></li><li><a href="#_sub8" class="code">function recmetric = metric_euclidean_recappend(recmetric, ri, metric)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function metric = metric_euclidean(varargin)</a>
+0002 <span class="comment">%METRIC_EUCLIDEAN An euclidean metric function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    METRIC = METRIC_EUCLIDEAN('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates a an euclidean metric function structure in which the</span>
+0007 <span class="comment">%    named parameters have the specified values. Either</span>
+0008 <span class="comment">%    'components' or 'deltadist' has to be specified. Any</span>
+0009 <span class="comment">%    unspecified parameters are set to default values.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    METRIC = METRIC_EUCLIDEAN(METRIC,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0012 <span class="comment">%    modify a metric function structure with the named parameters</span>
+0013 <span class="comment">%    altered with the specified values.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    Parameters for Euclidean metric function [default]</span>
+0016 <span class="comment">%       components        - cell array of vectors specifying which</span>
+0017 <span class="comment">%                           inputs are grouped together with a same</span>
+0018 <span class="comment">%                           scaling parameter. For example, the</span>
+0019 <span class="comment">%                           component specification {[1 2] [3]}</span>
+0020 <span class="comment">%                           means that distance between 3</span>
+0021 <span class="comment">%                           dimensional vectors computed as</span>
+0022 <span class="comment">%                           r = (r_1^2 + r_2^2 )/l_1 + r_3^2/l_2,</span>
+0023 <span class="comment">%                           where r_i are distance along component</span>
+0024 <span class="comment">%                           i, and l_1 and l_2 are lengthscales for</span>
+0025 <span class="comment">%                           corresponding component sets. If</span>
+0026 <span class="comment">%                           'components' is not specified, but</span>
+0027 <span class="comment">%                           'deltadist' is specified, then default</span>
+0028 <span class="comment">%                           is {1 ... length(deltadist)}</span>
+0029 <span class="comment">%       deltadist         - indicator vector telling which component sets</span>
+0030 <span class="comment">%                           are handled using the delta distance</span>
+0031 <span class="comment">%                           (0 if x=x', and 1 otherwise). Default is</span>
+0032 <span class="comment">%                           false for all component sets.</span>
+0033 <span class="comment">%       lengthScale       - lengthscales for each input component set</span>
+0034 <span class="comment">%                           Default is 1 for each set</span>
+0035 <span class="comment">%       lengthScale_prior - prior for lengthScales [prior_unif]</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%  See also</span>
+0038 <span class="comment">%    GP_SET, GPCF_SEXP</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">% Copyright (c) 2008 Jouni Hartikainen</span>
+0041 <span class="comment">% Copyright (c) 2008 Jarno Vanhatalo</span>
+0042 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0043 
+0044 <span class="comment">% This software is distributed under the GNU General Public</span>
+0045 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0046 <span class="comment">% License.txt, included with the software, for details.</span>
+0047 
+0048   ip=inputParser;
+0049   ip.FunctionName = <span class="string">'METRIC_EUCLIDEAN'</span>;
+0050   ip.addOptional(<span class="string">'metric'</span>, [], @isstruct);
+0051   ip.addParamValue(<span class="string">'components'</span>,[], @(x) isempty(x) || iscell(x));
+0052   ip.addParamValue(<span class="string">'deltadist'</span>,[], @(x) isvector(x) || isempty(x));
+0053   ip.addParamValue(<span class="string">'lengthScale'</span>,[], @(x) isvector(x) &amp;&amp; all(x&gt;0));
+0054   ip.addParamValue(<span class="string">'lengthScale_prior'</span>,prior_unif, <span class="keyword">...</span>
+0055                    @(x) isstruct(x) || isempty(x));
+0056   ip.parse(varargin{:});
+0057   metric=ip.Results.metric;
+0058 
+0059   <span class="keyword">if</span> isempty(metric)
+0060     <span class="comment">% Initialize a Gaussian process</span>
+0061     init=true;
+0062   <span class="keyword">else</span>
+0063     <span class="comment">% Modify a Gaussian process</span>
+0064     <span class="keyword">if</span> ~isfield(metric,<span class="string">'type'</span>) &amp;&amp; isequal(metric.type,<span class="string">'metric_euclidean'</span>)
+0065       error(<span class="string">'First argument does not seem to be a metric structure'</span>)
+0066     <span class="keyword">end</span>
+0067     init=false;
+0068   <span class="keyword">end</span>
+0069 
+0070   <span class="keyword">if</span> init
+0071     <span class="comment">% Type</span>
+0072     metric.type = <span class="string">'metric_euclidean'</span>;
+0073   <span class="keyword">end</span>
+0074   
+0075   <span class="comment">% Components</span>
+0076   <span class="keyword">if</span> init || ~ismember(<span class="string">'components'</span>,ip.UsingDefaults)
+0077     metric.components = ip.Results.components;
+0078   <span class="keyword">end</span>
+0079   <span class="comment">% Deltadist</span>
+0080   <span class="keyword">if</span> init || ~ismember(<span class="string">'deltadist'</span>,ip.UsingDefaults)
+0081     metric.deltadist = ip.Results.deltadist;
+0082   <span class="keyword">end</span>
+0083   <span class="comment">% Components+Deltadist check and defaults</span>
+0084   <span class="keyword">if</span> isempty(metric.components) &amp;&amp; isempty(metric.deltadist)
+0085     error(<span class="string">'Either ''components'' or ''deltadist'' has to be specified'</span>)
+0086   <span class="keyword">elseif</span> isempty(metric.components)
+0087     metric.components=num2cell(1:length(metric.components));
+0088   <span class="keyword">elseif</span> isempty(metric.deltadist)
+0089     metric.deltadist = false(1,length(metric.components));
+0090   <span class="keyword">end</span>
+0091   <span class="comment">% Lengthscale</span>
+0092   <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScale'</span>,ip.UsingDefaults)
+0093     metric.lengthScale = ip.Results.lengthScale;
+0094     <span class="keyword">if</span> isempty(metric.lengthScale)
+0095       metric.lengthScale = repmat(1,1,length(metric.components));
+0096     <span class="keyword">end</span>
+0097   <span class="keyword">end</span>
+0098   <span class="comment">% Prior for lengthscale</span>
+0099   <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScale_prior'</span>,ip.UsingDefaults)
+0100     metric.p=[];
+0101     metric.p.lengthScale = ip.Results.lengthScale_prior;
+0102   <span class="keyword">end</span>
+0103   
+0104   <span class="keyword">if</span> init
+0105     <span class="comment">% Set the function handles to the subfunctions</span>
+0106     metric.fh.pak       = @<a href="#_sub1" class="code" title="subfunction [w s] = metric_euclidean_pak(metric)">metric_euclidean_pak</a>;
+0107     metric.fh.unpak     = @<a href="#_sub2" class="code" title="subfunction [metric, w] = metric_euclidean_unpak(metric, w)">metric_euclidean_unpak</a>;
+0108     metric.fh.lp        = @<a href="#_sub3" class="code" title="subfunction lp = metric_euclidean_lp(metric)">metric_euclidean_lp</a>;
+0109     metric.fh.lpg       = @<a href="#_sub4" class="code" title="subfunction lpg = metric_euclidean_lpg(metric)">metric_euclidean_lpg</a>;
+0110     metric.fh.dist      = @<a href="#_sub6" class="code" title="subfunction dist = metric_euclidean_dist(metric, x1, x2)">metric_euclidean_dist</a>;
+0111     metric.fh.distg     = @<a href="#_sub5" class="code" title="subfunction gdist  = metric_euclidean_distg(metric, x, x2, mask)">metric_euclidean_distg</a>;
+0112     metric.fh.ginput    = @<a href="#_sub7" class="code" title="subfunction [ginput, gprior_input]  = metric_euclidean_ginput(metric, x1, x2)">metric_euclidean_ginput</a>;
+0113     metric.fh.recappend = @<a href="#_sub8" class="code" title="subfunction recmetric = metric_euclidean_recappend(recmetric, ri, metric)">metric_euclidean_recappend</a>;
+0114   <span class="keyword">end</span>
+0115 
+0116 <span class="keyword">end</span>
+0117 
+0118 <a name="_sub1" href="#_subfunctions" class="code">function [w s] = metric_euclidean_pak(metric)</a>
+0119 <span class="comment">%METRIC_EUCLIDEAN_PAK  Combine GP covariance function</span>
+0120 <span class="comment">%                      parameters into one vector.</span>
+0121 <span class="comment">%</span>
+0122 <span class="comment">%  Description</span>
+0123 <span class="comment">%    W = METRIC_EUCLIDEAN_PAK(GPCF) takes a covariance function</span>
+0124 <span class="comment">%    structure GPCF and combines the covariance function</span>
+0125 <span class="comment">%    parameters and their hyperparameters into a single row</span>
+0126 <span class="comment">%    vector W and takes a logarithm of the covariance function</span>
+0127 <span class="comment">%    parameters.</span>
+0128 <span class="comment">%</span>
+0129 <span class="comment">%       w = [ log(metric.lengthScale(:))</span>
+0130 <span class="comment">%             (hyperparameters of metric.lengthScale)]'</span>
+0131 <span class="comment">%</span>
+0132 <span class="comment">%  See also</span>
+0133 <span class="comment">%    METRIC_EUCLIDEAN_UNPAK</span>
+0134   
+0135   w = []; s = {};
+0136   <span class="keyword">if</span> ~isempty(metric.p.lengthScale)
+0137     w = log(metric.lengthScale);
+0138     <span class="keyword">if</span> numel(metric.lengthScale)&gt;1
+0139       s = [s; sprintf(<span class="string">'log(metric.lengthScale x %d)'</span>,numel(metric.lengthScale))];
+0140     <span class="keyword">else</span>
+0141       s = [s; <span class="string">'log(metric.lengthScale)'</span>];
+0142     <span class="keyword">end</span>
+0143     <span class="comment">% Hyperparameters of lengthScale</span>
+0144     [wh sh] = metric.p.lengthScale.fh.pak(metric.p.lengthScale);
+0145     w = [w wh];
+0146     s = [s; sh];
+0147   <span class="keyword">end</span>
+0148   
+0149 <span class="keyword">end</span>
+0150 
+0151 <a name="_sub2" href="#_subfunctions" class="code">function [metric, w] = metric_euclidean_unpak(metric, w)</a>
+0152 <span class="comment">%METRIC_EUCLIDEAN_UNPAK  Separate metric parameter vector into components</span>
+0153 <span class="comment">%</span>
+0154 <span class="comment">%  Description</span>
+0155 <span class="comment">%    METRIC, W] = METRIC_EUCLIDEAN_UNPAK(METRIC, W) takes a</span>
+0156 <span class="comment">%    metric structure GPCF and a parameter vector W, and returns</span>
+0157 <span class="comment">%    a covariance function structure identical to the input,</span>
+0158 <span class="comment">%    except that the covariance parameters have been set to the</span>
+0159 <span class="comment">%    values in W. Deletes the values set to GPCF from W and</span>
+0160 <span class="comment">%    returns the modified W.</span>
+0161 <span class="comment">%</span>
+0162 <span class="comment">%    The covariance function parameters are transformed via exp</span>
+0163 <span class="comment">%    before setting them into the structure.</span>
+0164 <span class="comment">%</span>
+0165 <span class="comment">%  See also</span>
+0166 <span class="comment">%    METRIC_EUCLIDEAN_PAK</span>
+0167 <span class="comment">%</span>
+0168   
+0169   <span class="keyword">if</span> ~isempty(metric.p.lengthScale)
+0170     i2=length(metric.lengthScale);
+0171     i1=1;
+0172     metric.lengthScale = exp(w(i1:i2));
+0173     w = w(i2+1:end);
+0174     
+0175     <span class="comment">% Hyperparameters of lengthScale</span>
+0176     [p, w] = metric.p.lengthScale.fh.unpak(metric.p.lengthScale, w);
+0177     metric.p.lengthScale = p;
+0178   <span class="keyword">end</span>
+0179 <span class="keyword">end</span>
+0180 
+0181 <a name="_sub3" href="#_subfunctions" class="code">function lp = metric_euclidean_lp(metric)</a>
+0182 <span class="comment">%METRIC_EUCLIDEAN_LP  Evaluate the log prior of metric parameters</span>
+0183 <span class="comment">%</span>
+0184 <span class="comment">%  Description</span>
+0185 <span class="comment">%    LP = METRIC_EUCLIDEAN_LP(METRIC) takes a metric structure</span>
+0186 <span class="comment">%    METRIC and returns log(p(th)), where th collects the</span>
+0187 <span class="comment">%    parameters.</span>
+0188 <span class="comment">%</span>
+0189 <span class="comment">%  See also</span>
+0190 <span class="comment">%    METRIC_EUCLIDEAN_PAK, METRIC_EUCLIDEAN_UNPAK, METRIC_EUCLIDEAN_G, GP_E</span>
+0191 <span class="comment">%</span>
+0192   
+0193 <span class="comment">% Evaluate the prior contribution to the error. The parameters that</span>
+0194 <span class="comment">% are sampled are from space W = log(w) where w is all the &quot;real&quot; samples.</span>
+0195 <span class="comment">% On the other hand errors are evaluated in the W-space so we need take</span>
+0196 <span class="comment">% into account also the  Jakobian of transformation W -&gt; w = exp(W).</span>
+0197 <span class="comment">% See Gelman et al. (2013), Bayesian Data Analysis, third edition, p. 21.</span>
+0198   <span class="keyword">if</span> ~isempty(metric.p.lengthScale)
+0199     lp = metric.p.lengthScale.fh.lp(metric.lengthScale, metric.p.lengthScale) + sum(log(metric.lengthScale));
+0200   <span class="keyword">else</span>
+0201     lp=0;
+0202   <span class="keyword">end</span>
+0203   
+0204 <span class="keyword">end</span>
+0205 
+0206 <a name="_sub4" href="#_subfunctions" class="code">function lpg = metric_euclidean_lpg(metric) </a>
+0207 <span class="comment">%METRIC_EUCLIDEAN_LPG  d log(prior)/dth of the metric parameters th</span>
+0208 <span class="comment">%</span>
+0209 <span class="comment">%  Description</span>
+0210 <span class="comment">%    LPG = METRIC_EUCLIDEAN_LPG(METRIC) takes a likelihood</span>
+0211 <span class="comment">%    structure METRIC and returns d log(p(th))/dth, where th</span>
+0212 <span class="comment">%    collects the parameters.</span>
+0213 <span class="comment">%</span>
+0214 <span class="comment">%  See also</span>
+0215 <span class="comment">%    METRIC_EUCLIDEAN_PAK, METRIC_EUCLIDEAN_UNPAK, METRIC_EUCLIDEAN, GP_E</span>
+0216 <span class="comment">%</span>
+0217 
+0218 <span class="comment">% Evaluate the prior contribution of gradient with respect to lengthScale</span>
+0219   <span class="keyword">if</span> ~isempty(metric.p.lengthScale)
+0220     i1=1; 
+0221     lll = length(metric.lengthScale);
+0222     lpgs = metric.p.lengthScale.fh.lpg(metric.lengthScale, metric.p.lengthScale);
+0223     lpg(i1:i1-1+lll) = lpgs(1:lll).*metric.lengthScale + 1;
+0224     lpg = [lpg lpgs(lll+1:end)];
+0225   <span class="keyword">end</span>
+0226 <span class="keyword">end</span>
+0227 
+0228 <a name="_sub5" href="#_subfunctions" class="code">function gdist  = metric_euclidean_distg(metric, x, x2, mask) </a>
+0229 <span class="comment">%METRIC_EUCLIDEAN_DISTG  Evaluate the gradient of the metric function</span>
+0230 <span class="comment">%</span>
+0231 <span class="comment">%  Description</span>
+0232 <span class="comment">%    DISTG = METRIC_EUCLIDEAN_DISTG(METRIC, X) takes a metric</span>
+0233 <span class="comment">%    structure METRIC together with a matrix X of input</span>
+0234 <span class="comment">%    vectors and return the gradient matrices GDIST and</span>
+0235 <span class="comment">%    GPRIOR_DIST for each parameter.</span>
+0236 <span class="comment">%</span>
+0237 <span class="comment">%    DISTG = METRIC_EUCLIDEAN_DISTG(METRIC, X, X2) forms the</span>
+0238 <span class="comment">%    gradient matrices between two input vectors X and X2.</span>
+0239 <span class="comment">%</span>
+0240 <span class="comment">%    DISTG = METRIC_EUCLIDEAN_DISTG(METRIC, X, X2, MASK) forms</span>
+0241 <span class="comment">%    the gradients for masked covariances matrices used in sparse</span>
+0242 <span class="comment">%    approximations.</span>
+0243 <span class="comment">%</span>
+0244 <span class="comment">%  See also</span>
+0245 <span class="comment">%    METRIC_EUCLIDEAN_PAK, METRIC_EUCLIDEAN_UNPAK, METRIC_EUCLIDEAN, GP_E</span>
+0246 <span class="comment">%</span>
+0247 
+0248   gdist=[];
+0249   components = metric.components;
+0250   
+0251   n = size(x,1);
+0252   m = length(components);
+0253   i1=0;i2=1;
+0254 
+0255   <span class="comment">% NOTE! Here we have already taken into account that the parameters</span>
+0256   <span class="comment">% are transformed through log() and thus dK/dlog(p) = p * dK/dp</span>
+0257   
+0258   <span class="keyword">if</span> ~isempty(metric.p.lengthScale)
+0259     <span class="keyword">if</span> nargin &lt;= 3
+0260       <span class="keyword">if</span> nargin == 2
+0261         x2 = x;
+0262       <span class="keyword">end</span>
+0263       ii1=0;            
+0264 
+0265       dist  =  0;
+0266       distc = cell(1,m);
+0267       <span class="comment">% Compute the distances for each component set</span>
+0268       <span class="keyword">for</span> i=1:m
+0269         <span class="keyword">if</span> length(metric.lengthScale)==1
+0270           s=1./metric.lengthScale.^2;
+0271         <span class="keyword">else</span>
+0272           s=1./metric.lengthScale(i).^2;
+0273         <span class="keyword">end</span>
+0274         distc{i} = 0;
+0275         <span class="keyword">for</span> j = 1:length(components{i})
+0276           <span class="keyword">if</span> metric.deltadist(i)
+0277             distc{i} = distc{i} + double(bsxfun(@ne,x(:,components{i}(j)),x2(:,components{i}(j))'));
+0278           <span class="keyword">else</span>
+0279             distc{i} = distc{i} + bsxfun(@minus,x(:,components{i}(j)),x2(:,components{i}(j))').^2;
+0280           <span class="keyword">end</span>
+0281         <span class="keyword">end</span>
+0282         distc{i} = distc{i}.*s;
+0283         <span class="comment">% Accumulate to the total distance</span>
+0284         dist = dist + distc{i};
+0285       <span class="keyword">end</span>
+0286       dist = sqrt(dist);
+0287       <span class="comment">% Loop through component sets</span>
+0288       <span class="keyword">if</span> length(metric.lengthScale)==1
+0289         D = -distc{1};
+0290         D(dist~=0) = D(dist~=0)./dist(dist~=0);
+0291         ii1 = ii1+1;
+0292         gdist{ii1} = D;
+0293       <span class="keyword">else</span>
+0294         <span class="keyword">for</span> i=1:m
+0295           D = -distc{i};
+0296           ind = dist~=0;
+0297           D(ind) = D(ind)./dist(ind);
+0298           ii1 = ii1+1;
+0299           gdist{ii1} = D;
+0300         <span class="keyword">end</span>
+0301       <span class="keyword">end</span>
+0302 <span class="comment">% $$$         elseif nargin == 3</span>
+0303 <span class="comment">% $$$             if size(x,2) ~= size(x2,2)</span>
+0304 <span class="comment">% $$$                 error('metric_euclidean -&gt; _ghyper: The number of columns in x and x2 has to be the same. ')</span>
+0305 <span class="comment">% $$$             end</span>
+0306     <span class="keyword">elseif</span> nargin == 4
+0307       gdist = cell(1,length(metric.lengthScale));
+0308     <span class="keyword">end</span>
+0309 
+0310     <span class="comment">% Evaluate the prior contribution of gradient with respect to lengthScale</span>
+0311     <span class="keyword">if</span> ~isempty(metric.p.lengthScale)
+0312       i1=1; 
+0313       lll = length(metric.lengthScale);
+0314       gg = -metric.p.lengthScale.fh.lpg(metric.lengthScale, metric.p.lengthScale);
+0315       gprior(i1:i1-1+lll) = gg(1:lll).*metric.lengthScale - 1;
+0316       gprior = [gprior gg(lll+1:end)];
+0317     <span class="keyword">end</span>
+0318   <span class="keyword">end</span>
+0319 <span class="keyword">end</span>
+0320 
+0321 <a name="_sub6" href="#_subfunctions" class="code">function dist = metric_euclidean_dist(metric, x1, x2)         </a>
+0322 <span class="comment">%METRIC_EUCLIDEAN_DIST  Compute the euclidean distence between</span>
+0323 <span class="comment">%                       one or two matrices.</span>
+0324 <span class="comment">%</span>
+0325 <span class="comment">%  Description</span>
+0326 <span class="comment">%    DIST = METRIC_EUCLIDEAN_DIST(METRIC, X) takes a metric</span>
+0327 <span class="comment">%    structure METRIC together with a matrix X of input</span>
+0328 <span class="comment">%    vectors and calculates the euclidean distance matrix DIST.</span>
+0329 <span class="comment">%</span>
+0330 <span class="comment">%    DIST = METRIC_EUCLIDEAN_DIST(METRIC, X1, X2) takes a</span>
+0331 <span class="comment">%    metric structure METRIC together with a matrices X1 and</span>
+0332 <span class="comment">%    X2 of input vectors and calculates the euclidean distance</span>
+0333 <span class="comment">%    matrix DIST.</span>
+0334 <span class="comment">%</span>
+0335 <span class="comment">%  See also</span>
+0336 <span class="comment">%    METRIC_EUCLIDEAN_PAK, METRIC_EUCLIDEAN_UNPAK, METRIC_EUCLIDEAN, GP_E</span>
+0337 <span class="comment">%</span>
+0338   <span class="keyword">if</span> (nargin == 2 || isempty(x2))
+0339     <span class="comment">% use fast c-code for self-distance</span>
+0340     x2=x1;
+0341     <span class="comment">% force deltadist to be logical for simplified c-code</span>
+0342     metric.deltadist=logical(metric.deltadist);
+0343     dist = dist_euclidean(metric,x1);
+0344     <span class="keyword">if</span> ~any(isnan(dist))
+0345       <span class="comment">% if c-code was available, result is not NaN</span>
+0346       <span class="keyword">return</span>
+0347     <span class="keyword">end</span>        
+0348   <span class="keyword">end</span>
+0349     
+0350   [n1,m1]=size(x1);
+0351   [n2,m2]=size(x2);
+0352   
+0353   <span class="keyword">if</span> m1~=m2
+0354     error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+0355   <span class="keyword">end</span>
+0356   
+0357   components = metric.components;
+0358   m = length(components);
+0359   dist  =  0;        
+0360   
+0361   s=1./metric.lengthScale.^2;
+0362   <span class="keyword">if</span> m&gt;numel(s)
+0363     s=repmat(s,1,m);
+0364   <span class="keyword">end</span>
+0365   <span class="keyword">for</span> i=1:m
+0366     <span class="keyword">for</span> j = 1:length(components{i})
+0367       <span class="keyword">if</span> metric.deltadist(i)
+0368         dist = dist + s(i).*double(bsxfun(@ne,x1(:,components{i}(j)),x2(:,components{i}(j))'));
+0369       <span class="keyword">else</span>
+0370         dist = dist + s(i).*bsxfun(@minus,x1(:,components{i}(j)),x2(:,components{i}(j))').^2;
+0371       <span class="keyword">end</span>
+0372     <span class="keyword">end</span>
+0373   <span class="keyword">end</span>
+0374   dist=sqrt(dist); <span class="comment">% euclidean distance</span>
+0375   
+0376 <span class="keyword">end</span>
+0377 
+0378 <a name="_sub7" href="#_subfunctions" class="code">function [ginput, gprior_input]  = metric_euclidean_ginput(metric, x1, x2)</a>
+0379 <span class="comment">%METRIC_EUCLIDEAN_GINPUT  Compute the gradient of the</span>
+0380 <span class="comment">%                         euclidean distance function with</span>
+0381 <span class="comment">%                         respect to input. [n, m]=size(x);</span>
+0382   ii1 = 0;
+0383   components = metric.components;
+0384   
+0385   <span class="keyword">if</span> nargin == 2 || isempty(x2)
+0386     x2=x1;
+0387   <span class="keyword">end</span>
+0388   
+0389   [n1,m1]=size(x1);
+0390   [n2,m2]=size(x2);
+0391   
+0392   <span class="keyword">if</span> m1~=m2
+0393     error(<span class="string">'the number of columns of X1 and X2 has to be same'</span>)
+0394   <span class="keyword">end</span>
+0395   
+0396   s = 1./metric.lengthScale.^2;
+0397   dist = 0;
+0398   <span class="keyword">for</span> i=1:length(components)
+0399     <span class="keyword">for</span> j = 1:length(components{i})
+0400       <span class="keyword">if</span> metric.deltadist(i)
+0401         dist = dist + s(i).*double(bsxfun(@ne,x1(:,components{i}(j)),x2(:,components{i}(j))'));
+0402       <span class="keyword">else</span>
+0403         dist = dist + s(i).*bsxfun(@minus,x1(:,components{i}(j)),x2(:,components{i}(j))').^2;
+0404       <span class="keyword">end</span>
+0405     <span class="keyword">end</span>
+0406   <span class="keyword">end</span>
+0407   dist = sqrt(dist);
+0408   
+0409   <span class="keyword">for</span> i=1:m1
+0410     <span class="keyword">for</span> j = 1:n1
+0411       DK = zeros(n1,n2);                
+0412       <span class="keyword">for</span> k = 1:length(components)
+0413         <span class="keyword">if</span> ismember(i,components{k})
+0414           <span class="keyword">if</span> metric.deltadist(i)
+0415             DK(j,:) = DK(j,:)+s(k).*double(bsxfun(@ne,x1(j,i),x2(:,i)'));
+0416           <span class="keyword">else</span>
+0417             DK(j,:) = DK(j,:)+s(k).*bsxfun(@minus,x1(j,i),x2(:,i)');
+0418           <span class="keyword">end</span>
+0419         <span class="keyword">end</span>
+0420       <span class="keyword">end</span>
+0421       <span class="keyword">if</span> nargin == 2
+0422         DK = DK + DK';
+0423       <span class="keyword">end</span>
+0424       DK(dist~=0) = DK(dist~=0)./dist(dist~=0);
+0425       
+0426       ii1 = ii1 + 1;
+0427       ginput{ii1} = DK;
+0428       gprior_input(ii1) = 0; 
+0429     <span class="keyword">end</span>
+0430   <span class="keyword">end</span>
+0431   <span class="comment">%size(ginput)</span>
+0432   <span class="comment">%ginput</span>
+0433   
+0434 <span class="keyword">end</span>
+0435 
+0436 
+0437 <a name="_sub8" href="#_subfunctions" class="code">function recmetric = metric_euclidean_recappend(recmetric, ri, metric)</a>
+0438 <span class="comment">%RECAPPEND  Record append</span>
+0439 <span class="comment">%</span>
+0440 <span class="comment">%  Description</span>
+0441 <span class="comment">%    RECMETRIC = METRIC_EUCLIDEAN_RECAPPEND(RECMETRIC, RI,</span>
+0442 <span class="comment">%    METRIC) takes old metric function record RECMETRIC, record</span>
+0443 <span class="comment">%    index RI and metric function structure. Appends the</span>
+0444 <span class="comment">%    parameters of METRIC to the RECMETRIC in the ri'th place.</span>
+0445 <span class="comment">%</span>
+0446 <span class="comment">%  See also</span>
+0447 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+0448 
+0449 <span class="comment">% Initialize record</span>
+0450   <span class="keyword">if</span> nargin == 2
+0451     recmetric.type = <span class="string">'metric_euclidean'</span>;
+0452     metric.components = recmetric.components;
+0453     
+0454     <span class="comment">% Initialize parameters</span>
+0455     recmetric.lengthScale = [];
+0456 
+0457     <span class="comment">% Set the function handles</span>
+0458     recmetric.fh.pak       = @<a href="#_sub1" class="code" title="subfunction [w s] = metric_euclidean_pak(metric)">metric_euclidean_pak</a>;
+0459     recmetric.fh.unpak     = @<a href="#_sub2" class="code" title="subfunction [metric, w] = metric_euclidean_unpak(metric, w)">metric_euclidean_unpak</a>;
+0460     recmetric.fh.lp        = @<a href="#_sub3" class="code" title="subfunction lp = metric_euclidean_lp(metric)">metric_euclidean_lp</a>;
+0461     recmetric.fh.lpg       = @<a href="#_sub4" class="code" title="subfunction lpg = metric_euclidean_lpg(metric)">metric_euclidean_lpg</a>;
+0462     recmetric.fh.dist      = @<a href="#_sub6" class="code" title="subfunction dist = metric_euclidean_dist(metric, x1, x2)">metric_euclidean_dist</a>;
+0463     recmetric.fh.distg     = @<a href="#_sub5" class="code" title="subfunction gdist  = metric_euclidean_distg(metric, x, x2, mask)">metric_euclidean_distg</a>;
+0464     recmetric.fh.ginput    = @<a href="#_sub7" class="code" title="subfunction [ginput, gprior_input]  = metric_euclidean_ginput(metric, x1, x2)">metric_euclidean_ginput</a>;            
+0465     recmetric.fh.recappend = @<a href="#_sub8" class="code" title="subfunction recmetric = metric_euclidean_recappend(recmetric, ri, metric)">metric_euclidean_recappend</a>;
+0466     <span class="keyword">return</span>
+0467   <span class="keyword">end</span>
+0468   mp = metric.p;
+0469 
+0470   <span class="comment">% record parameters</span>
+0471   <span class="keyword">if</span> ~isempty(metric.lengthScale)
+0472     recmetric.lengthScale(ri,:)=metric.lengthScale;
+0473     recmetric.p.lengthScale = metric.p.lengthScale.fh.recappend(recmetric.p.lengthScale, ri, metric.p.lengthScale);
+0474   <span class="keyword">elseif</span> ri==1
+0475     recmetric.lengthScale=[];
+0476   <span class="keyword">end</span>
+0477 
+0478 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

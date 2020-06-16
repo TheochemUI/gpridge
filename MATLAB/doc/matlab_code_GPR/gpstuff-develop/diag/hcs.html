@@ -1,0 +1,170 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of hcs</title>
+  <meta name="keywords" content="hcs">
+  <meta name="description" content="HCS Compute Harrell's C for survival model at given time">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">diag</a> &gt; hcs.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/diag&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>hcs
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>HCS Compute Harrell's C for survival model at given time</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [c,bb] = hcs(riskscore,y,z,t,varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">HCS Compute Harrell's C for survival model at given time
+
+  Description
+    [C, BB] = HCS(RISKSCORE,Y,Z,T,OPTIONS) Given a risk score vector
+    RISKSCORE, an observed time vector Y, a censoring indicator
+    column vector Z (0=event, 1=censored) and time T, returns
+    Harrell's C at time T and its estimated density using Bayesian
+    Bootstrap method. Large value of RISKSCORE should predict early
+    event.
+
+    The implemented estimator is called ExtAUC(t)_Count in the reference.
+
+    OPTIONS is optional parameter-value pair
+      rsubstream - number of a random stream to be used for
+                   simulating dirrand variables. This way same
+                   simulation can be obtained for different models. 
+                   See doc RandStream for more information.
+
+  Reference
+    L. E. Chambless, C. P. Cummiskey, and G. Cui (2011). Several
+    methods to assess improvement in risk prediction models:
+    Extension to survival analysis. Statistics in Medicine
+    30(1):22-38.
+
+ Copyright (C) 2012 Tomi Peltola, Ernesto Ulloa, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [c,bb] = hcs(riskscore,y,z,t,varargin)</a>
+0002 <span class="comment">%HCS Compute Harrell's C for survival model at given time</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [C, BB] = HCS(RISKSCORE,Y,Z,T,OPTIONS) Given a risk score vector</span>
+0006 <span class="comment">%    RISKSCORE, an observed time vector Y, a censoring indicator</span>
+0007 <span class="comment">%    column vector Z (0=event, 1=censored) and time T, returns</span>
+0008 <span class="comment">%    Harrell's C at time T and its estimated density using Bayesian</span>
+0009 <span class="comment">%    Bootstrap method. Large value of RISKSCORE should predict early</span>
+0010 <span class="comment">%    event.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    The implemented estimator is called ExtAUC(t)_Count in the reference.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0015 <span class="comment">%      rsubstream - number of a random stream to be used for</span>
+0016 <span class="comment">%                   simulating dirrand variables. This way same</span>
+0017 <span class="comment">%                   simulation can be obtained for different models.</span>
+0018 <span class="comment">%                   See doc RandStream for more information.</span>
+0019 <span class="comment">%</span>
+0020 <span class="comment">%  Reference</span>
+0021 <span class="comment">%    L. E. Chambless, C. P. Cummiskey, and G. Cui (2011). Several</span>
+0022 <span class="comment">%    methods to assess improvement in risk prediction models:</span>
+0023 <span class="comment">%    Extension to survival analysis. Statistics in Medicine</span>
+0024 <span class="comment">%    30(1):22-38.</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">% Copyright (C) 2012 Tomi Peltola, Ernesto Ulloa, Aki Vehtari</span>
+0027 
+0028 <span class="comment">% This software is distributed under the GNU General Public</span>
+0029 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0030 <span class="comment">% License.txt, included with the software, for details.</span>
+0031 
+0032 ip=inputParser;
+0033 ip.addRequired(<span class="string">'riskscore'</span>,@(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0034 ip.addRequired(<span class="string">'y'</span>, @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0035 ip.addRequired(<span class="string">'z'</span>, @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0036 ip.addRequired(<span class="string">'t'</span>, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; ~isnan(x))
+0037 ip.addParamValue(<span class="string">'rsubstream'</span>,0,@(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; isfinite(x) &amp;&amp; x&gt;0)
+0038 ip.parse(riskscore,y,z,t,varargin{:})
+0039 rsubstream=ip.Results.rsubstream;
+0040 
+0041 
+0042 n=size(riskscore,1);
+0043 
+0044 <span class="keyword">if</span> nargout &lt; 2
+0045     <span class="comment">% no bootstrapping</span>
+0046     numer = 0;
+0047     denom = 0;
+0048     <span class="keyword">for</span> i = 1:n
+0049         <span class="comment">% i should have had event before or at t</span>
+0050         <span class="keyword">if</span> z(i) == 1 || y(i) &gt; t
+0051             <span class="keyword">continue</span>;
+0052         <span class="keyword">end</span>
+0053         <span class="keyword">for</span> j = 1:n
+0054             <span class="comment">% require y(i) &lt; y(j) and check if the pair is concordant</span>
+0055             <span class="keyword">if</span> y(i) &gt;= y(j), <span class="keyword">continue</span>, <span class="keyword">end</span>;
+0056             numer = numer + (riskscore(i) &gt; riskscore(j));
+0057             denom = denom + 1;
+0058         <span class="keyword">end</span>
+0059     <span class="keyword">end</span>
+0060     c = numer / denom;
+0061 <span class="keyword">else</span>
+0062     <span class="comment">% with bootstrapping</span>
+0063     n_replicates = 1000;
+0064     
+0065     <span class="comment">% get substream</span>
+0066     <span class="keyword">if</span> rsubstream &gt; 0
+0067         prevstream=setrandstream(0,<span class="string">'mrg32k3a'</span>);
+0068         stream.Substream = rsubstream;
+0069     <span class="keyword">end</span>
+0070     
+0071     <span class="comment">% bootstrap weights (first column is unit weights)</span>
+0072     w = [ones(n, 1) dirrand(n, n_replicates)];
+0073     
+0074     <span class="comment">% set RandStream back to previous</span>
+0075     <span class="keyword">if</span> rsubstream &gt; 0
+0076         setrandstream(prevstream);
+0077     <span class="keyword">end</span>
+0078     
+0079     <span class="comment">% same algorithm as above, now with weights</span>
+0080     numer = zeros(1, size(w, 2));
+0081     denom = zeros(1, size(w, 2));
+0082     <span class="keyword">for</span> i = 1:n
+0083         <span class="keyword">if</span> z(i) == 1 || y(i) &gt; t
+0084             <span class="keyword">continue</span>;
+0085         <span class="keyword">end</span>
+0086         <span class="keyword">for</span> j = 1:n
+0087             <span class="keyword">if</span> y(i) &gt;= y(j), <span class="keyword">continue</span>, <span class="keyword">end</span>;
+0088             w_ = w(i, :) .* w(j, :);
+0089             numer = numer + w_ * (riskscore(i) &gt; riskscore(j));
+0090             denom = denom + w_;
+0091         <span class="keyword">end</span>
+0092     <span class="keyword">end</span>
+0093     bb = numer ./ denom;
+0094     c = bb(1);  <span class="comment">% first replicate is with unit weights</span>
+0095     bb(1) = []; <span class="comment">% others are the bootstrap replicates</span>
+0096 <span class="keyword">end</span>
+0097 
+0098 <span class="keyword">end</span>
+0099</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of nbin_pdf</title>
+  <meta name="keywords" content="nbin_pdf">
+  <meta name="description" content="NBIN_PDF    Negative binomial probability density function (pdf).">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; nbin_pdf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>nbin_pdf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>NBIN_PDF    Negative binomial probability density function (pdf).</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function pdf = nbin_pdf (x, r, p) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">NBIN_PDF    Negative binomial probability density function (pdf).
+
+   Y = NBIN_PDF(X,R,P) Returns the Negative binomial pdf with
+   parameters R and P, at the values in X.
+
+   The size of Y is the common size of the input arguments. A
+   scalar input functions as a constant matrix of the same size as
+   the other inputs.
+
+ Copyright (c) 1995-1997,2007 Kurt Hornik</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="nbin_cdf.html" class="code" title="function cdf = nbin_cdf (x, r, p)">nbin_cdf</a>	NBIN_CDF     Negative binomial cumulative distribution function (cdf).</li><li><a href="nbin_inv.html" class="code" title="function inv = nbin_inv (x, r, p)">nbin_inv</a>	NBIN_INV     Inverse of Negative binomial cumulative distribution function (inv).</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function pdf = nbin_pdf (x, r, p)</a>
+0002 <span class="comment">%NBIN_PDF    Negative binomial probability density function (pdf).</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%   Y = NBIN_PDF(X,R,P) Returns the Negative binomial pdf with</span>
+0005 <span class="comment">%   parameters R and P, at the values in X.</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">%   The size of Y is the common size of the input arguments. A</span>
+0008 <span class="comment">%   scalar input functions as a constant matrix of the same size as</span>
+0009 <span class="comment">%   the other inputs.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">% Copyright (c) 1995-1997,2007 Kurt Hornik</span>
+0012 
+0013 <span class="comment">% This software is distributed under the GNU General Public</span>
+0014 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0015 <span class="comment">% License.txt, included with the software, for details.</span>
+0016 <span class="comment">% p=1-p</span>
+0017 <span class="keyword">if</span> (nargin ~= 3)
+0018   error(<span class="string">'3 parameters must be provided'</span>);
+0019 <span class="keyword">end</span>
+0020 
+0021 <span class="keyword">if</span> (~isscalar(r) || ~isscalar(p))
+0022   <span class="keyword">if</span> ((size(x,1) ~= size(r,1)) || (size(r,1) ~= size(p,1)))
+0023     error (<span class="string">'nbinpdf: x, r and p must be of common size or scalar'</span>);
+0024   <span class="keyword">end</span>
+0025 <span class="keyword">end</span>
+0026 
+0027 pdf = zeros (size (x));
+0028 
+0029 k = find (isnan (x) | (r &lt; 1) | isinf(r) | (p &lt; 0) | (p &gt; 1));
+0030 <span class="keyword">if</span> (any (k))
+0031   pdf(k) = NaN;
+0032 <span class="keyword">end</span>
+0033 
+0034 <span class="comment">% Just for the fun of it ...</span>
+0035 k = find (isinf(x) &amp; (r &gt; 0) &amp; (r &lt; Inf) &amp; (p == 0));
+0036 <span class="keyword">if</span> (any (k))
+0037   pdf(k) = 1;
+0038 <span class="keyword">end</span>
+0039 
+0040 k = find ((x &gt;= 0) &amp; (x &lt; Inf) &amp; (x == round (x)) &amp; (r &gt; 0) &amp; (r &lt; Inf) &amp; (p &gt; 0) &amp; (p &lt;= 1));
+0041 <span class="keyword">if</span> (any (k))
+0042   <span class="keyword">if</span> (isscalar (r) &amp;&amp; isscalar (p))
+0043     pdf(k) = p^r.*gamma(r+x(k))./(gamma(r).*gamma(x(k)+1)) .* (1-p).^x(k);
+0044 <span class="comment">%     pdf(k) = bincoeff (-n, x(k)) .* (p ^ n) .* ((p - 1) .^ x(k));</span>
+0045   <span class="keyword">else</span>
+0046     pdf(k) = p(k).^r(k).*gamma(r(k)+x(k))./(gamma(r(k)).*gamma(x(k)+1)) .* (1-p(k)).^x(k);
+0047 <span class="comment">%     pdf(k) = bincoeff (-n(k), x(k)) .* (p(k) .^ n(k)) .* ((p(k) - 1) .^ x(k));</span>
+0048   <span class="keyword">end</span>
+0049 <span class="keyword">end</span>
+0050 
+0051 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

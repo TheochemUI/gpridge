@@ -1,0 +1,86 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of potential_gp</title>
+  <meta name="keywords" content="potential_gp">
+  <meta name="description" content="%%%% potential_gp.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; potential_gp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>potential_gp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% potential_gp.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function [E_R,G_R] = potential_gp(R,gp,R_all2,a) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% potential_gp.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 8.1.2019
+%%%%
+%%%% This auxiliary function calculates energy and gradient for given images 'R'
+%%%% according to a GP model specified by the remaining input variables.
+%%%%
+%%%% Input:
+%%%%   R       coordinates of the images (N_im x D)
+%%%%   gp      GPstuff structure
+%%%%   R_all2  coordinates of training data points ((D+1)*N_im x (D+1))
+%%%%             (includes an additional index to specify derivative observations)
+%%%%   a       precalculated auxiliary variable
+%%%%
+%%%% Output:
+%%%%   E_R     energy for the images (N_im x 1)
+%%%%   G_R     gradient for the images (N_im x D)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="GP_dimer.html" class="code" title="function [R,orient,E_R,G_R,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,maxF_R_acc,maxF_R_gp,param_gp_initrot,param_gp,obs_initrot,obs_total,num_esmax,num_es1,num_es2] =GP_dimer(pot_general,R_all_init,E_all_init,G_all_init,R_init,E_init,G_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,eval_image1,T_dimer,initrot_nogp,T_anglerot_init,num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp,disp_max,num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file)">GP_dimer</a>	%%%% GP_dimer.m</li><li><a href="atomic_GP_dimer.html" class="code" title="function [R,orient,E_R,G_R,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,maxF_R_acc,maxF_R_gp,param_gp_initrot,param_gp,obs_initrot,obs_total,num_esmax,num_es1,num_es2] =atomic_GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_all_init,E_all_init,G_all_init,R_init,E_init,G_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,eval_image1,T_dimer,initrot_nogp,T_anglerot_init,num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp,disp_max,ratio_at_limit,num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file)">atomic_GP_dimer</a>	%%%% atomic_GP_dimer.m</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% potential_gp.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 8.1.2019</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This auxiliary function calculates energy and gradient for given images 'R'</span>
+0005 <span class="comment">%%%%% according to a GP model specified by the remaining input variables.</span>
+0006 <span class="comment">%%%%%</span>
+0007 <span class="comment">%%%%% Input:</span>
+0008 <span class="comment">%%%%%   R       coordinates of the images (N_im x D)</span>
+0009 <span class="comment">%%%%%   gp      GPstuff structure</span>
+0010 <span class="comment">%%%%%   R_all2  coordinates of training data points ((D+1)*N_im x (D+1))</span>
+0011 <span class="comment">%%%%%             (includes an additional index to specify derivative observations)</span>
+0012 <span class="comment">%%%%%   a       precalculated auxiliary variable</span>
+0013 <span class="comment">%%%%%</span>
+0014 <span class="comment">%%%%% Output:</span>
+0015 <span class="comment">%%%%%   E_R     energy for the images (N_im x 1)</span>
+0016 <span class="comment">%%%%%   G_R     gradient for the images (N_im x D)</span>
+0017 
+0018 <a name="_sub0" href="#_subfunctions" class="code">function [E_R,G_R] = potential_gp(R,gp,R_all2,a)</a>
+0019     [N_im,D] = size(R);
+0020     KK = gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
+0021     EG_R = KK'*a;
+0022     E_R = EG_R(1:N_im,1);
+0023     G_R = reshape(EG_R((N_im+1):<span class="keyword">end</span>,1),N_im,D);
+0024 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

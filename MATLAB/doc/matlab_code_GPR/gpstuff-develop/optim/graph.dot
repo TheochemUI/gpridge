@@ -1,0 +1,19 @@
+/* Created by mdot for Matlab */
+digraph m2html {
+  bsearch -> bsearch_opt;
+  fsearch -> fsearch_opt;
+  scg2 -> scges_opt;
+  scges -> scges_opt;
+
+  Contents [URL="Contents.html"];
+  bsearch [URL="bsearch.html"];
+  bsearch_opt [URL="bsearch_opt.html"];
+  fminlbfgs [URL="fminlbfgs.html"];
+  fminscg [URL="fminscg.html"];
+  fsearch [URL="fsearch.html"];
+  fsearch_opt [URL="fsearch_opt.html"];
+  scg2 [URL="scg2.html"];
+  scg2_opt [URL="scg2_opt.html"];
+  scges [URL="scges.html"];
+  scges_opt [URL="scges_opt.html"];
+}

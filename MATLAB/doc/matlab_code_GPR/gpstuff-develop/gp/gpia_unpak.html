@@ -1,0 +1,84 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpia_unpak</title>
+  <meta name="keywords" content="gpia_unpak">
+  <meta name="description" content="GP_PRED Set parameters of GP-IA cell array">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpia_unpak.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpia_unpak
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_PRED Set parameters of GP-IA cell array</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gp_array = gpia_unpak(gp_array, w, P_TH) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_PRED Set parameters of GP-IA cell array
+
+  Description
+    GP_ARRAY = GPIA_UPAK(GP_ARRAY, W, P_TH)
+    Set the hyperparameters of the GP_ARRAY for corresponding
+    hyperparameters in W and weights in P_TH
+
+  See also
+    <a href="gpia_pak.html" class="code" title="function [w, P_TH] = gpia_pak(gp_array)">GPIA_PAK</a>, <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">GP_PAK</a>, <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">GP_UNPAK</a>, <a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">GP_IA</a>
+
+ Copyright (c) 2014 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>	GP_UNPAK  Set GP parameters from vector to structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gp_array = gpia_unpak(gp_array, w, P_TH)</a>
+0002 <span class="comment">%GP_PRED Set parameters of GP-IA cell array</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GP_ARRAY = GPIA_UPAK(GP_ARRAY, W, P_TH)</span>
+0006 <span class="comment">%    Set the hyperparameters of the GP_ARRAY for corresponding</span>
+0007 <span class="comment">%    hyperparameters in W and weights in P_TH</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%  See also</span>
+0010 <span class="comment">%    GPIA_PAK, GP_PAK, GP_UNPAK, GP_IA</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0013 
+0014 <span class="comment">% This software is distributed under the GNU General Public</span>
+0015 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0016 <span class="comment">% License.txt, included with the software, for details.</span>
+0017 
+0018 <span class="keyword">if</span> ~iscell(gp_array)
+0019   error(<span class="string">'Input must proper GP-IA cell array. See for example gp_ia.m.'</span>);
+0020 <span class="keyword">end</span>
+0021 
+0022 nsamples=length(gp_array);
+0023 <span class="keyword">for</span> i1=1:nsamples
+0024   gp_array{i1}=<a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">gp_unpak</a>(gp_array{i1}, w(i1,:));
+0025   gp_array{i1}.ia_weight = P_TH(i1);
+0026 <span class="keyword">end</span>
+0027</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>
