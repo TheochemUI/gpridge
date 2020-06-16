@@ -1,6 +1,0 @@
-/* Created by mdot for Matlab */
-digraph m2html {
-
-  matlab_install [URL="matlab_install.html"];
-  startup [URL="startup.html"];
-}
