@@ -1,0 +1,784 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of metric_distancematrix</title>
+  <meta name="keywords" content="metric_distancematrix">
+  <meta name="description" content="METRIC_distancematrix An Euclidean distance metric for Gaussian process models.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; metric_distancematrix.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>metric_distancematrix
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>METRIC_distancematrix An Euclidean distance metric for Gaussian process models.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function metric = metric_distancematrix(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">METRIC_distancematrix An Euclidean distance metric for Gaussian process models.
+
+    Description
+
+    METRIC = METRIC_distancematrix(NIN, COMPONENTS) Constructs an data
+       structure for using a distance matrix input in a GP model. The GP
+       input can be any precomputed symmetric distance matrix. Note that
+       certain distances can only be used with certain covariance
+       functions, for more info, see e.g., Curriero (2006): On the use of Non-Euclidean
+       distance metrics in Geostatistic. Mathematical Geology
+       38(8):907-926.
+
+    The fields and (default values) in METRIC_distancematrix are:
+      type        = 'metric_distancematrix'
+      components  = Cell array of vectors specifying which inputs are grouped together
+                       with a same scaling parameter. 
+                       For example, the component specification {[1 2] [3]} means that
+                       distance between 3 dimensional vectors x and z is computed as
+                       r = sqrt(((x_1-z_1)^2+(x_2-z_2)^2)/l_1 + (x_3-z_3)/l_2),
+                       where l_1 and l_2 are lengthscales for corresponding component sets.
+    lengthScales      = Hyperparameters of the metric, which in this case are 
+                       lengthscales for each input component set.
+    Kstarstar         = complete precalculated distance matrix for training&amp;test
+                        data, from which smaller parts are chosen via indices.
+                        NEEDS to be preset!
+    lengthScales_prior  = Prior structure for metric parameters. 
+                       (e.g. p.params.) [prior_unif]
+
+    METRIC = METRIC_distancematrix(METRIC, 'FIELD1', VALUE1, 'FIELD2', VALUE2, ...)
+       Set the values of fields FIELD1... to the values VALUE1... in METRIC.
+
+ Copyright (c) 2009-2010 Heikki Peura</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function w = metric_distancematrix_pak(metric)</a></li><li><a href="#_sub2" class="code">function [metric, w] = metric_distancematrix_unpak(metric, w)</a></li><li><a href="#_sub3" class="code">function eprior = metric_distancematrix_lp(metric)</a></li><li><a href="#_sub4" class="code">function lpg = metric_distancematrix_lpg(metric)</a></li><li><a href="#_sub5" class="code">function [gdist, gprior]  = metric_distancematrix_ghyper(metric, x1, x2, mask)</a></li><li><a href="#_sub6" class="code">function dist  = metric_distancematrix_distance(metric, x1, x2)</a></li><li><a href="#_sub7" class="code">function [ginput, gprior_input]  = metric_distancematrix_ginput(metric, x1, x2)</a></li><li><a href="#_sub8" class="code">function recmetric = metric_distancematrix_recappend(recmetric, ri, metric)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function metric = metric_distancematrix(varargin)</a>
+0002 <span class="comment">%METRIC_distancematrix An Euclidean distance metric for Gaussian process models.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%    Description</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%    METRIC = METRIC_distancematrix(NIN, COMPONENTS) Constructs an data</span>
+0007 <span class="comment">%       structure for using a distance matrix input in a GP model. The GP</span>
+0008 <span class="comment">%       input can be any precomputed symmetric distance matrix. Note that</span>
+0009 <span class="comment">%       certain distances can only be used with certain covariance</span>
+0010 <span class="comment">%       functions, for more info, see e.g., Curriero (2006): On the use of Non-Euclidean</span>
+0011 <span class="comment">%       distance metrics in Geostatistic. Mathematical Geology</span>
+0012 <span class="comment">%       38(8):907-926.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    The fields and (default values) in METRIC_distancematrix are:</span>
+0015 <span class="comment">%      type        = 'metric_distancematrix'</span>
+0016 <span class="comment">%      components  = Cell array of vectors specifying which inputs are grouped together</span>
+0017 <span class="comment">%                       with a same scaling parameter.</span>
+0018 <span class="comment">%                       For example, the component specification {[1 2] [3]} means that</span>
+0019 <span class="comment">%                       distance between 3 dimensional vectors x and z is computed as</span>
+0020 <span class="comment">%                       r = sqrt(((x_1-z_1)^2+(x_2-z_2)^2)/l_1 + (x_3-z_3)/l_2),</span>
+0021 <span class="comment">%                       where l_1 and l_2 are lengthscales for corresponding component sets.</span>
+0022 <span class="comment">%    lengthScales      = Hyperparameters of the metric, which in this case are</span>
+0023 <span class="comment">%                       lengthscales for each input component set.</span>
+0024 <span class="comment">%    Kstarstar         = complete precalculated distance matrix for training&amp;test</span>
+0025 <span class="comment">%                        data, from which smaller parts are chosen via indices.</span>
+0026 <span class="comment">%                        NEEDS to be preset!</span>
+0027 <span class="comment">%    lengthScales_prior  = Prior structure for metric parameters.</span>
+0028 <span class="comment">%                       (e.g. p.params.) [prior_unif]</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%    METRIC = METRIC_distancematrix(METRIC, 'FIELD1', VALUE1, 'FIELD2', VALUE2, ...)</span>
+0031 <span class="comment">%       Set the values of fields FIELD1... to the values VALUE1... in METRIC.</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">% Copyright (c) 2009-2010 Heikki Peura</span>
+0034 
+0035 <span class="comment">% This software is distributed under the GNU General Public</span>
+0036 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0037 <span class="comment">% License.txt, included with the software, for details.</span>
+0038 
+0039     ip=inputParser;
+0040     ip.FunctionName = <span class="string">'METRIC_DISTANCEMATRIX'</span>;
+0041     ip.addOptional(<span class="string">'metric'</span>, [], @isstruct);
+0042 <span class="comment">%     ip.addParamValue('nin', [], @(x) isreal(x));</span>
+0043     ip.addParamValue(<span class="string">'components'</span>,[], @(x) isempty(x) || iscell(x));
+0044     ip.addParamValue(<span class="string">'lengthScales'</span>,[] , @(x) isvector(x));
+0045     ip.addParamValue(<span class="string">'Kstarstar'</span>,[], @(x) ismatrix(x));
+0046     ip.addParamValue(<span class="string">'lengthScales_prior'</span>,prior_unif, <span class="keyword">...</span>
+0047                    @(x) isstruct(x) || isempty(x));
+0048 <span class="comment">%     ip.addParamValue('Kff', [], @(x) ismatrix(x));</span>
+0049 <span class="comment">%     ip.addParamValue('Kfu', [], @(x) ismatrix(x));</span>
+0050 <span class="comment">%     ip.addParamValue('Kffstar', [], @(x) ismatrix(x));</span>
+0051 <span class="comment">%     ip.addParamValue('Kfstaru', [], @(x) ismatrix(x));</span>
+0052 <span class="comment">%     ip.addParamValue('X_u', [], @(x) ismatrix(x));</span>
+0053     ip.parse(varargin{:});
+0054     metric=ip.Results.metric;
+0055     
+0056     <span class="keyword">if</span> isempty(metric)
+0057         <span class="comment">% Initialize a Gaussian process</span>
+0058         init=true;
+0059     <span class="keyword">else</span>
+0060         <span class="comment">% Modify a Gaussian process</span>
+0061         <span class="keyword">if</span> ~isfield(metric,<span class="string">'type'</span>) &amp;&amp; isequal(metric.type,<span class="string">'metric_distancematrix'</span>)
+0062          error(<span class="string">'First argument does not seem to be a metric structure'</span>)
+0063         <span class="keyword">end</span>
+0064         init=false;
+0065     <span class="keyword">end</span>
+0066     
+0067     <span class="keyword">if</span> init
+0068         <span class="comment">% Type</span>
+0069         metric.type = <span class="string">'metric_distancematrix'</span>;
+0070     <span class="keyword">end</span>
+0071     <span class="keyword">if</span> init || ~ismember(<span class="string">'components'</span>, ip.UsingDefaults)
+0072         metric.components = ip.Results.components;
+0073     <span class="keyword">end</span>
+0074     <span class="keyword">if</span> init || ~ismember(<span class="string">'Kstarstar'</span>, ip.UsingDefaults)
+0075         metric.Kstarstar=ip.Results.Kstarstar;
+0076     <span class="keyword">end</span>
+0077     
+0078 <span class="comment">%     if init || ~ismember('nin', ip.UsingDefaults)</span>
+0079 <span class="comment">%         metric.nin = ip.Results.nin;</span>
+0080 <span class="comment">%     end</span>
+0081 <span class="comment">%     if init || ~ismember('Kff', ip.UsingDefaults)</span>
+0082 <span class="comment">%         metric.Kff = ip.Results.Kff;</span>
+0083 <span class="comment">%     end</span>
+0084 <span class="comment">%     if init || ~ismember('Kffstar', ip.UsingDefaults)</span>
+0085 <span class="comment">%         metric.Kffstar=ip.Results.Kffstar;</span>
+0086 <span class="comment">%     end</span>
+0087 <span class="comment">%     if init || ~ismember('X_u', ip.UsingDefaults)</span>
+0088 <span class="comment">%         metric.X_u=ip.Results.X_u;</span>
+0089 <span class="comment">%     end</span>
+0090 <span class="comment">%     if init || ~ismember('Kfu', ip.UsingDefaults)</span>
+0091 <span class="comment">%         metric.Kfu=ip.Results.Kfu;</span>
+0092 <span class="comment">%     end</span>
+0093 <span class="comment">%     if init || ~ismember('Kfstaru', ip.UsingDefaults)</span>
+0094 <span class="comment">%         metric.Kfstaru=ip.Results.Kfstaru;</span>
+0095 <span class="comment">%     end</span>
+0096     
+0097     <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScales'</span>, ip.UsingDefaults)
+0098 <span class="comment">%         if size(metric.lengthScales) ~= size(ip.Results.lengthScales)</span>
+0099 <span class="comment">%             error('Incorrect number of parameters given')</span>
+0100 <span class="comment">%         end</span>
+0101         metric.lengthScales=ip.Results.lengthScales;
+0102         <span class="keyword">if</span> isempty(metric.lengthScales)
+0103           metric.lengthScales = repmat(1,1,length(metric.components));
+0104         <span class="keyword">end</span>
+0105     <span class="keyword">end</span>
+0106         
+0107     <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScales_prior'</span>, ip.UsingDefaults)
+0108         <span class="comment">% Initialize prior structure</span>
+0109         metric.p=[];
+0110         metric.p.lengthScales=ip.Results.lengthScales_prior;
+0111     <span class="keyword">end</span>
+0112         
+0113     <span class="keyword">if</span> init
+0114         <span class="comment">% Set the function handles to the nested functions</span>
+0115         metric.fh.pak        = @<a href="#_sub1" class="code" title="subfunction w = metric_distancematrix_pak(metric)">metric_distancematrix_pak</a>;
+0116         metric.fh.unpak      = @<a href="#_sub2" class="code" title="subfunction [metric, w] = metric_distancematrix_unpak(metric, w)">metric_distancematrix_unpak</a>;
+0117         metric.fh.lp         = @<a href="#_sub3" class="code" title="subfunction eprior = metric_distancematrix_lp(metric)">metric_distancematrix_lp</a>;
+0118         metric.fh.lpg        = @<a href="#_sub4" class="code" title="subfunction lpg = metric_distancematrix_lpg(metric)">metric_distancematrix_lpg</a>;
+0119         metric.fh.dist       = @<a href="#_sub6" class="code" title="subfunction dist  = metric_distancematrix_distance(metric, x1, x2)">metric_distancematrix_distance</a>;        
+0120         metric.fh.distg      = @<a href="#_sub5" class="code" title="subfunction [gdist, gprior]  = metric_distancematrix_ghyper(metric, x1, x2, mask)">metric_distancematrix_ghyper</a>;
+0121         metric.fh.ginput     = @<a href="#_sub7" class="code" title="subfunction [ginput, gprior_input]  = metric_distancematrix_ginput(metric, x1, x2)">metric_distancematrix_ginput</a>;
+0122         metric.fh.recappend  = @<a href="#_sub8" class="code" title="subfunction recmetric = metric_distancematrix_recappend(recmetric, ri, metric)">metric_distancematrix_recappend</a>;
+0123         <span class="comment">%metric.matrix     = @metric_distancematrix_matrix;</span>
+0124         <span class="comment">%metric.initmatrices = @metric_distancematrix_initmatrices;</span>
+0125     <span class="keyword">end</span>
+0126     <span class="keyword">end</span>
+0127 
+0128     
+0129     <a name="_sub1" href="#_subfunctions" class="code">function w = metric_distancematrix_pak(metric)</a>
+0130     <span class="comment">%METRIC_distancematrix_PAK     Combine the metric parameters into one vector.</span>
+0131     <span class="comment">%</span>
+0132     <span class="comment">%    Description</span>
+0133     <span class="comment">%    W = METRIC_distancematrix_PAK(METRIC, W) takes a metric data structure METRIC and</span>
+0134     <span class="comment">%    combines the parameters into a single row vector W.</span>
+0135     <span class="comment">%</span>
+0136     <span class="comment">%    See also</span>
+0137     <span class="comment">%    METRIC_distancematrix_UNPAK</span>
+0138     
+0139     
+0140 <span class="comment">%         mp=metric.p;</span>
+0141 <span class="comment">%</span>
+0142 <span class="comment">%         i1=0;i2=1;</span>
+0143 <span class="comment">%         if ~isempty(w)</span>
+0144 <span class="comment">%             i1 = length(w);</span>
+0145 <span class="comment">%         end</span>
+0146 <span class="comment">%         i2=i1+length(metric.params);</span>
+0147 <span class="comment">%         i1=i1+1;</span>
+0148 <span class="comment">%         w(i1:i2)=metric.params;</span>
+0149 <span class="comment">%         i1=i2;</span>
+0150 <span class="comment">%</span>
+0151 <span class="comment">%         % Parameters</span>
+0152 <span class="comment">%         if isfield(mp.params, 'p') &amp;&amp; ~isempty(mp.params.p)</span>
+0153 <span class="comment">%             i1=i1+1;</span>
+0154 <span class="comment">%             w(i1)=mp.params.a.s;</span>
+0155 <span class="comment">%             if any(strcmp(fieldnames(mp.params.p),'nu'))</span>
+0156 <span class="comment">%                 i1=i1+1;</span>
+0157 <span class="comment">%                 w(i1)=mp.params.a.nu;</span>
+0158 <span class="comment">%             end</span>
+0159 <span class="comment">%         end</span>
+0160 
+0161         <span class="keyword">if</span> ~isempty(metric.p.lengthScales)
+0162             w = log(metric.lengthScales);
+0163             
+0164             <span class="comment">% Hyperparameters of lengthScale</span>
+0165             w = [w metric.p.lengthScales.fh.pak(metric.p.lengthScales)];
+0166         <span class="keyword">end</span>
+0167 
+0168     <span class="keyword">end</span>
+0169     
+0170     <a name="_sub2" href="#_subfunctions" class="code">function [metric, w] = metric_distancematrix_unpak(metric, w)</a>
+0171     <span class="comment">%METRIC_distancematrix_UNPAK  Separate metric parameter vector into components.</span>
+0172     <span class="comment">%</span>
+0173     <span class="comment">%    Description</span>
+0174     <span class="comment">%    [METRIC, W] = METRIC_distancematrix_UNPAK(METRIC, W) takes a metric data structure</span>
+0175     <span class="comment">%   METRIC parameter vector W, and returns a metric data structure  identical to the</span>
+0176     <span class="comment">%   input, except that the parameters has been set to the values in W. Deletes the values</span>
+0177     <span class="comment">%   set to METRIC from W and returns the modified W.</span>
+0178     <span class="comment">%</span>
+0179     <span class="comment">%    See also</span>
+0180     <span class="comment">%    METRIC_distancematrix_PAK</span>
+0181     <span class="comment">%</span>
+0182         
+0183         <span class="keyword">if</span> ~isempty(metric.p.lengthScales)
+0184             i2=length(metric.lengthScales);
+0185             i1=1;
+0186             metric.lengthScales = exp(w(i1:i2));
+0187             w = w(i2+1:end);
+0188         
+0189             <span class="comment">% Hyperparameters of lengthScale</span>
+0190             [p, w] = metric.p.lengthScales.fh.unpak(metric.p.lengthScales, w);
+0191             metric.p.lengthScales = p;
+0192         <span class="keyword">end</span>
+0193         
+0194 <span class="comment">%         mp=metric.p;</span>
+0195 <span class="comment">%         i1=0;i2=1;</span>
+0196 <span class="comment">%         i2=i1+length(metric.params);</span>
+0197 <span class="comment">%         i1=i1+1;</span>
+0198 <span class="comment">%         metric.params=w(i1:i2);</span>
+0199 <span class="comment">%         i1=i2;</span>
+0200 <span class="comment">%         % Parameters</span>
+0201 <span class="comment">%         if isfield(mp.params, 'p') &amp;&amp; ~isempty(mp.params.p)</span>
+0202 <span class="comment">%             i1=i1+1;</span>
+0203 <span class="comment">%             metric.p.params.a.s=w(i1);</span>
+0204 <span class="comment">%             if any(strcmp(fieldnames(mp.params.p),'nu'))</span>
+0205 <span class="comment">%                 i1=i1+1;</span>
+0206 <span class="comment">%                 metric.p.params.a.nu=w(i1);</span>
+0207 <span class="comment">%             end</span>
+0208 <span class="comment">%         end</span>
+0209 <span class="comment">%         w = w(i1+1:end);</span>
+0210     <span class="keyword">end</span>
+0211 
+0212     <a name="_sub3" href="#_subfunctions" class="code">function eprior = metric_distancematrix_lp(metric)</a>
+0213     <span class="comment">%METRIC_DISTANCEMATRIX_LP  Evaluate the log prior of metric parameters</span>
+0214     <span class="comment">%</span>
+0215     <span class="comment">%  Description</span>
+0216     <span class="comment">%    LP = METRIC_EUCLIDEAN_LP(METRIC) takes a metric structure</span>
+0217     <span class="comment">%    METRIC and returns log(p(th)), where th collects the</span>
+0218     <span class="comment">%    parameters.</span>
+0219     <span class="comment">%</span>
+0220     <span class="comment">%  See also</span>
+0221     <span class="comment">%    METRIC_EUCLIDEAN_PAK, METRIC_EUCLIDEAN_UNPAK, METRIC_EUCLIDEAN_G, GP_E</span>
+0222     <span class="comment">%</span>
+0223 <span class="comment">%         [n, m] = size(x);</span>
+0224 
+0225         <span class="comment">% Evaluate the prior contribution to the error. The parameters that</span>
+0226         <span class="comment">% are sampled are from space W = log(w) where w is all the &quot;real&quot; samples.</span>
+0227         <span class="comment">% On the other hand errors are evaluated in the W-space so we need take</span>
+0228         <span class="comment">% into account also the  Jakobian of transformation W -&gt; w = exp(W).</span>
+0229         <span class="comment">% See Gelman et al. (2013), Bayesian Data Analysis, third edition, p. 21.</span>
+0230 
+0231         eprior = -metric.p.lengthScales.fh.lp(metric.lengthScales, metric.p.lengthScales) + sum(log(metric.lengthScales));
+0232         
+0233 <span class="comment">%         eprior = 0;</span>
+0234 <span class="comment">%         mp=metric.p;</span>
+0235 <span class="comment">%</span>
+0236 <span class="comment">%         if isfield(mp.params, 'p') &amp;&amp; ~isempty(mp.params.p)</span>
+0237 <span class="comment">%             eprior=eprior...</span>
+0238 <span class="comment">%                    +feval(mp.params.p.s.fe, ...</span>
+0239 <span class="comment">%                           gpp.params.a.s, mp.params.p.s.a)...</span>
+0240 <span class="comment">%                    -log(mp.params.a.s);</span>
+0241 <span class="comment">%             if any(strcmp(fieldnames(mp.params.p),'nu'))</span>
+0242 <span class="comment">%                 eprior=eprior...</span>
+0243 <span class="comment">%                        +feval(mp.p.params.nu.fe, ...</span>
+0244 <span class="comment">%                               mp.params.a.nu, mp.params.p.nu.a)...</span>
+0245 <span class="comment">%                        -log(mp.params.a.nu);</span>
+0246 <span class="comment">%             end</span>
+0247 <span class="comment">%         end</span>
+0248 <span class="comment">%         eprior=eprior...</span>
+0249 <span class="comment">%                +feval(mp.params.fe, ...</span>
+0250 <span class="comment">%                       metric.params, mp.params.a)...</span>
+0251 <span class="comment">%                -sum(log(metric.params));</span>
+0252 
+0253     <span class="keyword">end</span>
+0254     
+0255     <a name="_sub4" href="#_subfunctions" class="code">function lpg = metric_distancematrix_lpg(metric) </a>
+0256     <span class="comment">%METRIC_DISTANCEMATRIX_LPG  d log(prior)/dth of the metric parameters th</span>
+0257     <span class="comment">%</span>
+0258     <span class="comment">%  Description</span>
+0259     <span class="comment">%    LPG = METRIC_DISTANCEMATRIX_LPG(METRIC) takes a likelihood</span>
+0260     <span class="comment">%    structure METRIC and returns d log(p(th))/dth, where th</span>
+0261     <span class="comment">%    collects the parameters.</span>
+0262     <span class="comment">%</span>
+0263     <span class="comment">%  See also</span>
+0264     <span class="comment">%    METRIC_EUCLIDEAN_PAK, METRIC_EUCLIDEAN_UNPAK, METRIC_EUCLIDEAN, GP_E</span>
+0265     <span class="comment">%</span>
+0266 
+0267         <span class="comment">% Evaluate the prior contribution of gradient with respect to lengthScale</span>
+0268           <span class="keyword">if</span> ~isempty(metric.p.lengthScales)
+0269             i1=1; 
+0270             lll = length(metric.lengthScales);
+0271             lpgs = metric.p.lengthScales.fh.lpg(metric.lengthScales, metric.p.lengthScales);
+0272             lpg(i1:i1-1+lll) = lpgs(1:lll).*metric.lengthScales + 1;
+0273             lpg = [lpg lpgs(lll+1:end)];
+0274           <span class="keyword">end</span>
+0275         <span class="keyword">end</span>
+0276    
+0277     <a name="_sub5" href="#_subfunctions" class="code">function [gdist, gprior]  = metric_distancematrix_ghyper(metric, x1, x2, mask) </a>
+0278     <span class="comment">%METRIC_distancematrix_GHYPER     Evaluate the gradient of the metric function and hyperprior</span>
+0279     <span class="comment">%                            w.r.t to it's hyperparameters.</span>
+0280     <span class="comment">%</span>
+0281     <span class="comment">%    Description</span>
+0282     <span class="comment">%    [GDIST, GPRIOR_DIST] = METRIC_distancematrix_GHYPER(METRIC, X) takes a</span>
+0283     <span class="comment">%   metric data structure METRIC together with a matrix X of input vectors and</span>
+0284     <span class="comment">%   return the gradient matrices GDIST and GPRIOR_DIST for each hyperparameter.</span>
+0285     <span class="comment">%</span>
+0286     <span class="comment">%    [GDIST, GPRIOR_DIST] = METRIC_distancematrix_GHYPER(METRIC, X, X2) forms the gradient</span>
+0287     <span class="comment">%   matrices between two input vectors X and X2.</span>
+0288     <span class="comment">%</span>
+0289     <span class="comment">%    [GDIST, GPRIOR_DIST] = METRIC_distancematrix_GHYPER(METRIC, X, X2, MASK) forms</span>
+0290     <span class="comment">%   the gradients for masked covariances matrices used in sparse approximations.</span>
+0291     <span class="comment">%</span>
+0292     <span class="comment">%    See also</span>
+0293     <span class="comment">%    METRIC_distancematrix_PAK, METRIC_distancematrix_UNPAK, METRIC_distancematrix, GP_E</span>
+0294     <span class="comment">%</span>
+0295 
+0296         mp=metric.p;
+0297         components = metric.components;
+0298         
+0299         <span class="comment">%n = size(x1,1);</span>
+0300         <span class="comment">%m = length(components);</span>
+0301         m=1;
+0302         i1=0;i2=1;
+0303         <span class="comment">%[n1,m1]=size(x1);</span>
+0304         
+0305 <span class="comment">%         if nargin &lt; 3</span>
+0306 <span class="comment">%             n2=n1;</span>
+0307 <span class="comment">%         end</span>
+0308 
+0309         <span class="keyword">if</span> ~isempty(metric.p.lengthScales)
+0310         <span class="keyword">if</span> nargin &lt;= 3
+0311             
+0312             x1=round(x1);
+0313             s = 1./metric.lengthScales;
+0314 <span class="comment">%             if nargin &lt; 3</span>
+0315 <span class="comment">%                 dist=s.*metric.x1x2matrix;</span>
+0316 <span class="comment">%             elseif n1==size(metric.x1,1)</span>
+0317 <span class="comment">%                 dist=s.*metric.x1matrix;</span>
+0318 <span class="comment">%</span>
+0319 <span class="comment">%             else</span>
+0320 <span class="comment">%                 dist=s.*metric.x2matrix;</span>
+0321 <span class="comment">%             end</span>
+0322             n1=max(size(x1));
+0323             <span class="keyword">if</span> nargin&lt;3
+0324             
+0325 <span class="comment">%             if size(metric.Kff,1)==n1</span>
+0326 <span class="comment">%                 for i=1:m</span>
+0327 <span class="comment">%                     gdist{i}=-s.*sqrt(squeeze(metric.Kff));</span>
+0328 <span class="comment">%                 end</span>
+0329 <span class="comment">%             elseif length(metric.X_u)==n1</span>
+0330 <span class="comment">%                 for i=1:m</span>
+0331 <span class="comment">%                     gdist{i}=-s.*sqrt(squeeze(metric.Kff(x1matrix,x1matrix)));</span>
+0332 <span class="comment">%                 end</span>
+0333 <span class="comment">%             else</span>
+0334                  <span class="keyword">for</span> i=1:m 
+0335                      gdist{i}=-s.*(squeeze(metric.Kstarstar(x1,x1)));
+0336                  <span class="keyword">end</span>
+0337 <span class="comment">%</span>
+0338 <span class="comment">%            end</span>
+0339             <span class="keyword">else</span>
+0340 <span class="comment">%                 n2=max(size(x2matrix));</span>
+0341 <span class="comment">%                 if size(metric.Kff,1)==n1 &amp;&amp; length(metric.X_u)==n2</span>
+0342 <span class="comment">%                     for i=1:m</span>
+0343 <span class="comment">%                     gdist{i}=-s.*sqrt(squeeze(metric.Kff(:,x2matrix)));</span>
+0344 <span class="comment">%                     end</span>
+0345 <span class="comment">%                 elseif size(metric.Kff,1)==n2 &amp;&amp; length(metric.X_u)==n1</span>
+0346 <span class="comment">%                     for i=1:m</span>
+0347 <span class="comment">%                     gdist{i}=-s.*sqrt(squeeze(metric.Kff(x1matrix,:)))';</span>
+0348 <span class="comment">%                     end</span>
+0349 <span class="comment">%                 elseif size(metric.Kstarstar,1)==n1 &amp;&amp; length(metric.X_u)==n2</span>
+0350 <span class="comment">%                     for i=1:m</span>
+0351 <span class="comment">%                         gdist{i}=-s.*sqrt(squeeze(metric.Kstarstar(:,x2matrix)));</span>
+0352 <span class="comment">%                     end</span>
+0353 <span class="comment">%                 elseif size(metric.Kstarstar,1)==n2 &amp;&amp; length(metric.X_u)==n1</span>
+0354 <span class="comment">%                     for i=1:m</span>
+0355 <span class="comment">%                         gdist{i}=-s.*sqrt(squeeze(metric.Kstarstar(x1matrix,:)))';</span>
+0356 <span class="comment">%                     end</span>
+0357 <span class="comment">%                 elseif  size(metric.Kff,1)==n1 &amp;&amp; size(metric.Kstarstar,1)==n2</span>
+0358 <span class="comment">%                     for i=1:m</span>
+0359 <span class="comment">%                         gdist{i}=-s.*sqrt(squeeze(metric.Kffstar));</span>
+0360 <span class="comment">%                     end</span>
+0361 <span class="comment">%                 elseif size(metric.Kff,1)==n2 &amp;&amp; size(metric.Kstarstar,1)==n1</span>
+0362                      x2=round(x2);
+0363                      <span class="keyword">for</span> i=1:m
+0364                          gdist{i}=-s.*(squeeze(metric.Kstarstar(x1,x2)));
+0365                      <span class="keyword">end</span>
+0366 <span class="comment">%</span>
+0367 <span class="comment">%                 end</span>
+0368             <span class="keyword">end</span>
+0369 <span class="comment">%</span>
+0370 <span class="comment">%             for i=1:m</span>
+0371 <span class="comment">%                 gdist{i}=-s.*sqrt(squeeze(x1matrix));</span>
+0372 <span class="comment">%             end</span>
+0373 <span class="comment">%</span>
+0374             
+0375 <span class="comment">%             ii1=0;</span>
+0376 <span class="comment">%</span>
+0377 <span class="comment">%             dist  =  0;</span>
+0378 <span class="comment">%             distc = cell(1,m);</span>
+0379 <span class="comment">%             % Compute the distances for each component set</span>
+0380 <span class="comment">%             for i=1:m</span>
+0381 <span class="comment">%                 s = 1./metric.params(i).^2;</span>
+0382 <span class="comment">%                 distc{i} = 0;</span>
+0383 <span class="comment">%                 for j = 1:length(components{i})</span>
+0384 <span class="comment">%                     distc{i} = distc{i} + bsxfun(@minus,x(:,components{i}(j)),x2(:,components{i}(j))').^2;</span>
+0385 <span class="comment">%                 end</span>
+0386 <span class="comment">%                 distc{i} = distc{i}.*s;</span>
+0387 <span class="comment">%                 % Accumulate to the total distance</span>
+0388 <span class="comment">%                 dist = dist + distc{i};</span>
+0389 <span class="comment">%             end</span>
+0390 <span class="comment">%             dist = sqrt(dist);</span>
+0391 <span class="comment">%             % Loop through component sets</span>
+0392 <span class="comment">%             for i=1:m</span>
+0393 <span class="comment">%                 D = -distc{i};</span>
+0394 <span class="comment">%                 D(dist~=0) = D(dist~=0)./dist(dist~=0);</span>
+0395 <span class="comment">%                 ii1 = ii1+1;</span>
+0396 <span class="comment">%                 gdist{ii1} = D;</span>
+0397 <span class="comment">%             end</span>
+0398 
+0399 <span class="comment">% $$$         elseif nargin == 3</span>
+0400 <span class="comment">% $$$             if size(x,2) ~= size(x2,2)</span>
+0401 <span class="comment">% $$$                 error('metric_distancematrix -&gt; _ghyper: The number of columns in x and x2 has to be the same. ')</span>
+0402 <span class="comment">% $$$             end</span>
+0403         <span class="keyword">elseif</span> nargin == 4
+0404             gdist = cell(1,length(metric.lengthScales));
+0405         <span class="keyword">end</span>
+0406         
+0407         <span class="comment">% Evaluate the prior contribution of gradient with respect to lengthScale</span>
+0408 <span class="comment">%         for i2=1:m</span>
+0409 <span class="comment">%             i1=i1+1;</span>
+0410 <span class="comment">%             gprior(i1)=feval(mp.params.fg, ...</span>
+0411 <span class="comment">%                              metric.params(i2), ...</span>
+0412 <span class="comment">%                              mp.params.a, 'x').*metric.params(i2) - 1;</span>
+0413 <span class="comment">%         end</span>
+0414 <span class="comment">%</span>
+0415 <span class="comment">%         % Evaluate the prior contribution of gradient with respect to lengthScale.p.s (and lengthScale.p.nu)</span>
+0416 
+0417         <span class="keyword">if</span> ~isempty(metric.p.lengthScales)
+0418             i1=1; 
+0419             lll = length(metric.lengthScales);
+0420             gg = -metric.p.lengthScales.fh.lpg(metric.lengthScales, metric.p.lengthScales);
+0421             gprior(i1:i1-1+lll) = gg(1:lll).*metric.lengthScales - 1;
+0422             gprior = [gprior gg(lll+1:end)];
+0423         <span class="keyword">end</span>
+0424         
+0425 <span class="comment">%         if isfield(mp.params, 'p') &amp;&amp; ~isempty(mp.params.p)</span>
+0426 <span class="comment">%             i1=i1+1;</span>
+0427 <span class="comment">%             gprior_dist(i1)=...</span>
+0428 <span class="comment">%                 feval(mp.params.p.s.fg, ...</span>
+0429 <span class="comment">%                       mp.params.a.s,...</span>
+0430 <span class="comment">%                       mp.params.p.s.a, 'x').*mp.params.a.s - 1 ...</span>
+0431 <span class="comment">%                 +feval(mp.params.fg, ...</span>
+0432 <span class="comment">%                        metric.params, ...</span>
+0433 <span class="comment">%                        mp.params.a, 's').*mp.params.a.s;</span>
+0434 <span class="comment">%             if any(strcmp(fieldnames(mp.params.p),'nu'))</span>
+0435 <span class="comment">%                 i1=i1+1;</span>
+0436 <span class="comment">%                 gprior_dist(i1)=...</span>
+0437 <span class="comment">%                     feval(mp.params.p.nu.fg, ...</span>
+0438 <span class="comment">%                           mp.params.a.nu,...</span>
+0439 <span class="comment">%                           mp.params.p.nu.a, 'x').*mp.params.a.nu -1 ...</span>
+0440 <span class="comment">%                     +feval(mp.params.fg, ...</span>
+0441 <span class="comment">%                            metric.params, ...</span>
+0442 <span class="comment">%                            mp.params.a, 'nu').*mp.params.a.nu;</span>
+0443 <span class="comment">%             end</span>
+0444 <span class="comment">%         end</span>
+0445         <span class="keyword">end</span>
+0446     <span class="keyword">end</span>
+0447     
+0448     
+0449 
+0450     <a name="_sub6" href="#_subfunctions" class="code">function dist  = metric_distancematrix_distance(metric, x1, x2)         </a>
+0451     <span class="comment">%METRIC_distancematrix_DISTANCE   Compute the distancematrix distence between</span>
+0452     <span class="comment">%                            one or two matrices.</span>
+0453     <span class="comment">%</span>
+0454     <span class="comment">%    Description</span>
+0455     <span class="comment">%    [DIST] = METRIC_distancematrix_DISTANCE(METRIC, X) takes a metric data</span>
+0456     <span class="comment">%   structure METRIC together with a matrix X of input vectors and</span>
+0457     <span class="comment">%   calculates the distancematrix distance matrix DIST.</span>
+0458     <span class="comment">%</span>
+0459     <span class="comment">%    [DIST] = METRIC_distancematrix_DISTANCE(METRIC, X1, X2) takes a metric data</span>
+0460     <span class="comment">%   structure METRIC together with a matrices X1 and X2 of input vectors and</span>
+0461     <span class="comment">%   calculates the distancematrix distance matrix DIST.</span>
+0462     <span class="comment">%</span>
+0463     <span class="comment">%    See also</span>
+0464     <span class="comment">%    METRIC_distancematrix_PAK, METRIC_distancematrix_UNPAK, METRIC_distancematrix, GP_E</span>
+0465     <span class="comment">%</span>
+0466     
+0467     
+0468 <span class="comment">%         if nargin == 2 || isempty(n2)</span>
+0469 <span class="comment">%             n2=n1;</span>
+0470 <span class="comment">%         end</span>
+0471         
+0472 <span class="comment">%         [n1,m1]=size(x1);</span>
+0473 <span class="comment">%         [n2,m2]=size(x2);</span>
+0474         
+0475 <span class="comment">%         if m1~=m2</span>
+0476 <span class="comment">%             error('the number of columns of X1 and X2 has to be same')</span>
+0477 <span class="comment">%         end</span>
+0478 
+0479   
+0480 <span class="comment">%         [m1,n1]=size(x1);</span>
+0481 <span class="comment">%         m1=max(m1,n1);</span>
+0482 <span class="comment">%         dist=0;</span>
+0483         s = 1./metric.lengthScales;
+0484         x1=round(x1);
+0485         <span class="keyword">if</span> (nargin == 3)
+0486 <span class="comment">%             [m2,n2]=size(x2);</span>
+0487 <span class="comment">%             m2=max(m2,n2);</span>
+0488             x2=round(x2);
+0489 <span class="comment">%             if m2~=n2</span>
+0490 <span class="comment">%                 if n2==1</span>
+0491 <span class="comment">%                    dist=s.*sqrt(squeeze(x1matrix(:,x2matrix)))';</span>
+0492 <span class="comment">%                 else</span>
+0493 <span class="comment">%                 dist=s.*sqrt(squeeze(x2matrix))';</span>
+0494 <span class="comment">%                 end</span>
+0495 <span class="comment">%             else</span>
+0496 <span class="comment">%                 dist=s.*sqrt(squeeze(x1matrix))';</span>
+0497 <span class="comment">%             end</span>
+0498 
+0499             dist=s.*(squeeze(metric.Kstarstar(x1,x2)));
+0500 <span class="comment">%</span>
+0501 <span class="comment">%              if size(metric.,1)==m1 &amp;&amp; length(metric.X_u)==m2</span>
+0502 <span class="comment">%                  dist=s.*sqrt(squeeze(metric.Kff(:,x2matrix)));</span>
+0503 <span class="comment">%              elseif size(metric.Kff,1)==m2 &amp;&amp; length(metric.X_u)==m1</span>
+0504 <span class="comment">%                  dist=s.*sqrt(squeeze(metric.Kff(x1matrix,:)));</span>
+0505 <span class="comment">%              elseif size(metric.Kff,1)==m1 &amp;&amp; size(metric.Kstarstar,1)==m2</span>
+0506 <span class="comment">%                  dist=s.*sqrt(squeeze(metric.Kffstar));</span>
+0507 <span class="comment">%              elseif size(metric.Kff,1)==m2 &amp;&amp; size(metric.Kstarstar,1)==m1</span>
+0508 <span class="comment">%                  dist=s.*sqrt(squeeze(metric.Kffstar))';</span>
+0509 <span class="comment">%              elseif size(metric.Kstarstar,1)==m1 &amp;&amp; length(metric.X_u)==m2</span>
+0510 <span class="comment">%                  dist=s.*sqrt(squeeze(metric.Kstarstar(:,x2matrix)));</span>
+0511 <span class="comment">%              elseif size(metric.Kstarstar,1)==m2 &amp;&amp; length(metric.X_u)==m1</span>
+0512 <span class="comment">%                  dist=s.*sqrt(squeeze(metric.Kstarstar(x1matrix,:)))';</span>
+0513 <span class="comment">%              else</span>
+0514 <span class="comment">%                  dist=s.*sqrt(squeeze(x1matrix));</span>
+0515 <span class="comment">%              end</span>
+0516 <span class="comment">%          elseif n1~=metric.n1</span>
+0517 <span class="comment">%              dist=s.*squeeze(metric.x2matrix);</span>
+0518         <span class="keyword">else</span>
+0519 <span class="comment">%             if length(metric.X_u)==m1</span>
+0520 <span class="comment">%                 dist=s.*sqrt(squeeze(metric.Kff(x1matrix,x1matrix)));</span>
+0521 <span class="comment">%             elseif size(metric.Kff,1)==m1</span>
+0522 <span class="comment">%                 dist=s.*sqrt(squeeze(metric.Kff));</span>
+0523 <span class="comment">%             else</span>
+0524                 dist=s.*(squeeze(metric.Kstarstar(x1,x1)));
+0525 <span class="comment">%             end</span>
+0526         <span class="keyword">end</span>
+0527 
+0528 <span class="comment">%         components = metric.components;</span>
+0529 <span class="comment">%         m = length(components);</span>
+0530 <span class="comment">%         dist  =  0;</span>
+0531 <span class="comment">%</span>
+0532 <span class="comment">%         if isempty(metric.dmatrix)</span>
+0533 <span class="comment">%             for i=1:m</span>
+0534 <span class="comment">%                 s = 1./metric.params(i).^2;</span>
+0535 <span class="comment">%                 for j = 1:length(components{i})</span>
+0536 <span class="comment">%                     dist = dist + s.*bsxfun(@minus,x1(:,components{i}(j)),x2(:,components{i}(j))').^2;</span>
+0537 <span class="comment">%                 end</span>
+0538 <span class="comment">%             end</span>
+0539 <span class="comment">%         dist = sqrt(dist);</span>
+0540 <span class="comment">%         end</span>
+0541         
+0542         <span class="comment">%dist=metric.dmatrix;</span>
+0543         
+0544 
+0545     <span class="keyword">end</span>
+0546     
+0547     <a name="_sub7" href="#_subfunctions" class="code">function [ginput, gprior_input]  = metric_distancematrix_ginput(metric, x1, x2)         </a>
+0548     <span class="comment">%METRIC_distancematrix_GINPUT   Compute the gradient of the distancematrix distance</span>
+0549     <span class="comment">%                          function with respect to input.</span>
+0550     <span class="comment">%[n, m] =size(x);</span>
+0551         ii1 = 0;
+0552         components = metric.components;
+0553 <span class="comment">%</span>
+0554 <span class="comment">%         if nargin == 2 || isempty(x2)</span>
+0555 <span class="comment">%             x2=x1;</span>
+0556 <span class="comment">%         end</span>
+0557 <span class="comment">%</span>
+0558 <span class="comment">%         [n1,m1]=size(x1);</span>
+0559 <span class="comment">%         [n2,m2]=size(x2);</span>
+0560 <span class="comment">%</span>
+0561 <span class="comment">%         if m1~=m2</span>
+0562 <span class="comment">%             error('the number of columns of X1 and X2 has to be same')</span>
+0563 <span class="comment">%         end</span>
+0564 
+0565 <span class="comment">%         if n1~=n2</span>
+0566 <span class="comment">%             dist=metric.x1x2matrix;</span>
+0567 <span class="comment">%         elseif n1==length(metric.x1)</span>
+0568 <span class="comment">%             dist=metric.x1matrix;</span>
+0569 <span class="comment">%         else</span>
+0570 <span class="comment">%             dist=metric.x2matrix;</span>
+0571 <span class="comment">%         end</span>
+0572  
+0573         <span class="keyword">if</span> nargin == 2 || isempty(x2)
+0574             x2=x1;
+0575             dist=metric.fh.dist(metric,x1);          
+0576         <span class="keyword">else</span>
+0577             dist=metric.fh.dist(metric,x1,x2);
+0578         <span class="keyword">end</span>
+0579         
+0580         
+0581         
+0582 <span class="comment">%         s = 1./metric.params.^2;</span>
+0583 <span class="comment">%         dist = 0;</span>
+0584 <span class="comment">%         for i=1:length(components)</span>
+0585 <span class="comment">%             for j = 1:length(components{i})</span>
+0586 <span class="comment">%                 dist = dist + s(i).*bsxfun(@minus,x1(:,components{i}(j)),x2(:,components{i}(j))').^2;</span>
+0587 <span class="comment">%             end</span>
+0588 <span class="comment">%         end</span>
+0589 <span class="comment">%         dist = sqrt(dist);</span>
+0590         x1=round(x1);
+0591         x2=round(x2);
+0592         s=1./metric.lengthScales.^2;
+0593         n1=length(x1);
+0594         n2=length(x2);
+0595         <span class="keyword">if</span> n1==n2
+0596 <span class="comment">%             if n1==length(metric.X_u)</span>
+0597 <span class="comment">%                 xx1=metric.Kff(x1,x2);</span>
+0598 <span class="comment">%             elseif n1==size(metric.Kff,1)</span>
+0599 <span class="comment">%                 xx1=metric.Kff;</span>
+0600 <span class="comment">%             else</span>
+0601                 xx1=metric.Kstarstar(x1,x2);
+0602 <span class="comment">%            end</span>
+0603         <span class="keyword">else</span>
+0604 <span class="comment">%             if n1==length(metric.X_u)</span>
+0605 <span class="comment">%                 if n2==size(metric.Kff,1)</span>
+0606 <span class="comment">%                     xx1=metric.Kff(x1,:);</span>
+0607 <span class="comment">%                 elseif n2==size(metric.Kstarstar,1)</span>
+0608 <span class="comment">%                     xx1=metric.Kstarstar(x1,:);</span>
+0609 <span class="comment">%                 end</span>
+0610 <span class="comment">%             elseif n1==size(metric.Kff,1)</span>
+0611 <span class="comment">%                 if n2==length(metric.X_u)</span>
+0612 <span class="comment">%                     xx1=metric.Kff(:,x2);</span>
+0613 <span class="comment">%                 elseif n2==size(metric.Kstarstar,1)</span>
+0614 <span class="comment">%                     xx1=metric.Kffstar;</span>
+0615 <span class="comment">%                 end</span>
+0616 <span class="comment">%             else</span>
+0617 <span class="comment">%                if n2==length(metric.X_u)</span>
+0618 <span class="comment">%                     xx1=metric.Kfstaru;</span>
+0619 <span class="comment">%                elseif n2==size(metric.Kff,1)</span>
+0620                      xx1=metric.Kstarstar(x1,x2);
+0621 <span class="comment">%                end</span>
+0622 <span class="comment">%             end</span>
+0623         <span class="keyword">end</span>
+0624 
+0625             <span class="keyword">for</span> j = 1:n1
+0626                 DK = zeros(n1,n2);                
+0627                 <span class="keyword">for</span> k = 1:length(components)
+0628                     DK(j,:) = DK(j,:)+s(k).*xx1(j,:);
+0629                 <span class="keyword">end</span>
+0630                 <span class="keyword">if</span> nargin == 2
+0631                     DK = DK + DK';
+0632                 <span class="keyword">end</span>
+0633                 DK(dist~=0) = DK(dist~=0)./dist(dist~=0);
+0634                 DK=DK./2;                        
+0635                 ii1 = ii1 + 1;
+0636                 ginput{ii1} = DK;
+0637                 gprior_input(ii1) = 0; 
+0638             <span class="keyword">end</span>
+0639         
+0640     <span class="keyword">end</span>
+0641     
+0642     
+0643     <a name="_sub8" href="#_subfunctions" class="code">function recmetric = metric_distancematrix_recappend(recmetric, ri, metric)</a>
+0644     <span class="comment">% RECAPPEND - Record append</span>
+0645     <span class="comment">%          Description</span>
+0646     <span class="comment">%          RECMETRIC = METRIC_distancematrix_RECAPPEND(RECMETRIC, RI, METRIC) takes old covariance</span>
+0647     <span class="comment">%          function record RECMETRIC, record index RI and covariance function structure.</span>
+0648     <span class="comment">%          Appends the parameters of METRIC to the RECMETRIC in the ri'th place.</span>
+0649     <span class="comment">%</span>
+0650     <span class="comment">%          RECAPPEND returns a structure RECMETRIC containing following record fields:</span>
+0651     <span class="comment">%          lengthHyper</span>
+0652     <span class="comment">%          lengthHyperNu</span>
+0653     <span class="comment">%          lengthScale</span>
+0654     <span class="comment">%</span>
+0655     <span class="comment">%          See also</span>
+0656     <span class="comment">%          GP_MC and GP_MC -&gt; RECAPPEND</span>
+0657 
+0658     <span class="comment">% Initialize record</span>
+0659         <span class="keyword">if</span> nargin == 2
+0660             recmetric.type = <span class="string">'metric_distancematrix'</span>;
+0661 <span class="comment">%             recmetric.nin = ri;</span>
+0662             metric.components = recmetric.components;
+0663             
+0664             <span class="comment">% Initialize parameters</span>
+0665             recmetric.lengthScales = [];
+0666 
+0667             <span class="comment">% Set the function handles</span>
+0668             recmetric.fh.pak       = @<a href="#_sub1" class="code" title="subfunction w = metric_distancematrix_pak(metric)">metric_distancematrix_pak</a>;
+0669             recmetric.fh.unpak     = @<a href="#_sub2" class="code" title="subfunction [metric, w] = metric_distancematrix_unpak(metric, w)">metric_distancematrix_unpak</a>;
+0670             recmetric.fh.lp        = @<a href="#_sub3" class="code" title="subfunction eprior = metric_distancematrix_lp(metric)">metric_distancematrix_lp</a>;
+0671             recmetric.fh.lpg       = @<a href="#_sub4" class="code" title="subfunction lpg = metric_distancematrix_lpg(metric)">metric_distancematrix_lpg</a>;
+0672             recmetric.fh.dist      = @<a href="#_sub6" class="code" title="subfunction dist  = metric_distancematrix_distance(metric, x1, x2)">metric_distancematrix_distance</a>;
+0673             recmetric.fh.distg     = @<a href="#_sub5" class="code" title="subfunction [gdist, gprior]  = metric_distancematrix_ghyper(metric, x1, x2, mask)">metric_distancematrix_ghyper</a>;
+0674             recmetric.fh.ginput    = @<a href="#_sub7" class="code" title="subfunction [ginput, gprior_input]  = metric_distancematrix_ginput(metric, x1, x2)">metric_distancematrix_ginput</a>;            
+0675             recmetric.fh.recappend = @<a href="#_sub8" class="code" title="subfunction recmetric = metric_distancematrix_recappend(recmetric, ri, metric)">metric_distancematrix_recappend</a>;
+0676             <span class="comment">%recmetric.matrix    = @metric_distancematrix_matrix;</span>
+0677             <span class="keyword">return</span>
+0678         <span class="keyword">end</span>
+0679         mp = metric.p;
+0680 
+0681         <span class="comment">% record parameters</span>
+0682          <span class="keyword">if</span> ~isempty(metric.lengthScales)
+0683             recmetric.lengthScales(ri,:)=metric.lengthScales;
+0684             recmetric.p.lengthScales = metric.p.lengthScales.fh.recappend(recmetric.p.lengthScales, ri, metric.p.lengthScales);
+0685         <span class="keyword">elseif</span> ri==1
+0686             recmetric.lengthScales=[];
+0687         <span class="keyword">end</span>
+0688         
+0689 <span class="comment">%         if ~isempty(metric.params)</span>
+0690 <span class="comment">%             if ~isempty(mp.params)</span>
+0691 <span class="comment">%                 recmetric.lengthHyper(ri,:)=mp.params.a.s;</span>
+0692 <span class="comment">%                 if isfield(mp.params,'p')</span>
+0693 <span class="comment">%                     if isfield(mp.params.p,'nu')</span>
+0694 <span class="comment">%                         recmetric.lengthHyperNu(ri,:)=mp.params.a.nu;</span>
+0695 <span class="comment">%                     end</span>
+0696 <span class="comment">%                 end</span>
+0697 <span class="comment">%             elseif ri==1</span>
+0698 <span class="comment">%                 recmetric.lengthHyper=[];</span>
+0699 <span class="comment">%             end</span>
+0700 <span class="comment">%             recmetric.params(ri,:)=metric.params;</span>
+0701 <span class="comment">%         elseif ri==1</span>
+0702 <span class="comment">%             recmetric.params=[];</span>
+0703 <span class="comment">%         end</span>
+0704     <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

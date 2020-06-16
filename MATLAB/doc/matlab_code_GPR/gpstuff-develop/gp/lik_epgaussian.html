@@ -1,0 +1,1308 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of lik_epgaussian</title>
+  <meta name="keywords" content="lik_epgaussian">
+  <meta name="description" content="LIK_EPGAUSSIAN  Create a EP-Gaussian likelihood structure">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; lik_epgaussian.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>lik_epgaussian
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>LIK_EPGAUSSIAN  Create a EP-Gaussian likelihood structure</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function lik = lik_epgaussian(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">LIK_EPGAUSSIAN  Create a EP-Gaussian likelihood structure 
+
+  Description
+    LIK = LIK_EPGAUSSIAN creates EP-Gaussian likelihood structure used
+    in models with input dependent noise/magnitude.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, LIK_*</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_epinf.html" class="code" title="">demo_epinf</a>	DEMO_EPINF Demonstration of input dependent noise and magnitude model</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = lik_epgaussian_pak(lik)</a></li><li><a href="#_sub2" class="code">function [lik, w] = lik_epgaussian_unpak(lik, w)</a></li><li><a href="#_sub3" class="code">function lp = lik_epgaussian_lp(lik, varargin)</a></li><li><a href="#_sub4" class="code">function lpg = lik_epgaussian_lpg(lik)</a></li><li><a href="#_sub5" class="code">function ll = lik_epgaussian_ll(lik, y, f, z)</a></li><li><a href="#_sub6" class="code">function llg = lik_epgaussian_llg(lik, y, f, param, z)</a></li><li><a href="#_sub7" class="code">function llg2 = lik_epgaussian_llg2(lik, y, f, param, z)</a></li><li><a href="#_sub8" class="code">function llg3 = lik_epgaussian_llg3(lik, y, f, param, z)</a></li><li><a href="#_sub9" class="code">function [g_i] = lik_epgaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a></li><li><a href="#_sub10" class="code">function g = deriv(f,phi)</a></li><li><a href="#_sub11" class="code">function [logM_0, m_1, sigm2hati1] = lik_epgaussian_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z)</a></li><li><a href="#_sub12" class="code">function [lpy, Ey, Vary] = lik_epgaussian_predy(lik, Ef, Varf, yt, zt)</a></li><li><a href="#_sub13" class="code">function prctys = lik_epgaussian_predprcty(lik, Ef, Varf, zt, prcty)</a></li><li><a href="#_sub14" class="code">function [df,minf,maxf] = init_epgaussian_norm(yy,myy_i,sigm2_i,N)</a></li><li><a href="#_sub15" class="code">function integrand = epgaussian_norm(f)</a></li><li><a href="#_sub16" class="code">function log_int = log_epgaussian_norm(f)</a></li><li><a href="#_sub17" class="code">function g = log_epgaussian_norm_g(f)</a></li><li><a href="#_sub18" class="code">function g2 = log_epgaussian_norm_g2(f)</a></li><li><a href="#_sub19" class="code">function p = lik_epgaussian_invlink(lik, f, z)</a></li><li><a href="#_sub20" class="code">function reclik = lik_epgaussian_recappend(reclik, ri, lik)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function lik = lik_epgaussian(varargin)</a>
+0002 <span class="comment">%LIK_EPGAUSSIAN  Create a EP-Gaussian likelihood structure</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    LIK = LIK_EPGAUSSIAN creates EP-Gaussian likelihood structure used</span>
+0006 <span class="comment">%    in models with input dependent noise/magnitude.</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%  See also</span>
+0009 <span class="comment">%    GP_SET, LIK_*</span>
+0010 <span class="comment">%</span>
+0011 
+0012 <span class="comment">% Copyright (c) 2013 Ville Tolvanen</span>
+0013 
+0014 <span class="comment">% This software is distributed under the GNU General Public</span>
+0015 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0016 <span class="comment">% License.txt, included with the software, for details.</span>
+0017 
+0018   ip=inputParser;
+0019   ip.FunctionName = <span class="string">'LIK_EPGAUSSIAN'</span>;  
+0020   ip.addOptional(<span class="string">'lik'</span>, [], @isstruct);
+0021   ip.addParamValue(<span class="string">'sigma2'</span>,0.1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0022   ip.addParamValue(<span class="string">'sigma2_prior'</span>,prior_fixed(), @(x) isstruct(x) || isempty(x));
+0023   ip.addParamValue(<span class="string">'int_likparam'</span>, true, @(x) islogical(x));
+0024   ip.addParamValue(<span class="string">'inputparam'</span>,false, @(x) islogical(x));
+0025   ip.addParamValue(<span class="string">'int_magnitude'</span>,false, @(x) islogical(x));
+0026   ip.addParamValue(<span class="string">'inputmagnitude'</span>,false, @(x) islogical(x));
+0027   ip.parse(varargin{:});
+0028   lik=ip.Results.lik;
+0029 
+0030   <span class="keyword">if</span> isempty(lik)
+0031     init=true;
+0032     lik.type = <span class="string">'EP-Gaussian'</span>;
+0033   <span class="keyword">else</span>
+0034     <span class="keyword">if</span> ~isfield(lik,<span class="string">'type'</span>) || ~isequal(lik.type,<span class="string">'EP-Gaussian'</span>)
+0035       error(<span class="string">'First argument does not seem to be a valid likelihood function structure'</span>)
+0036     <span class="keyword">end</span>
+0037     init=false;
+0038   <span class="keyword">end</span>
+0039   
+0040   <span class="comment">% Initialize parameters</span>
+0041   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2'</span>,ip.UsingDefaults)
+0042     lik.sigma2 = ip.Results.sigma2;
+0043   <span class="keyword">end</span>
+0044   <span class="comment">% Initialize prior structure</span>
+0045   <span class="keyword">if</span> init
+0046     lik.p=[];
+0047   <span class="keyword">end</span>
+0048   <span class="keyword">if</span> init || ~ismember(<span class="string">'sigma2_prior'</span>,ip.UsingDefaults)
+0049     lik.p.sigma2=ip.Results.sigma2_prior;
+0050   <span class="keyword">end</span>
+0051   <span class="keyword">if</span> init || ~ismember(<span class="string">'int_likparam'</span>, ip.UsingDefaults)
+0052     lik.int_likparam=ip.Results.int_likparam;
+0053   <span class="keyword">end</span>
+0054   <span class="keyword">if</span> init || ~ismember(<span class="string">'inputparam'</span>, ip.UsingDefaults)
+0055     lik.inputparam=ip.Results.inputparam;
+0056   <span class="keyword">end</span>
+0057   <span class="keyword">if</span> init || ~ismember(<span class="string">'int_magnitude'</span>, ip.UsingDefaults)
+0058     lik.int_magnitude=ip.Results.int_magnitude;
+0059   <span class="keyword">end</span>
+0060   <span class="keyword">if</span> init || ~ismember(<span class="string">'inputmagnitude'</span>, ip.UsingDefaults)
+0061     lik.inputmagnitude=ip.Results.inputmagnitude;
+0062   <span class="keyword">end</span>
+0063 
+0064   <span class="keyword">if</span> init
+0065     <span class="comment">% Set the function handles to the subfunctions</span>
+0066     lik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = lik_epgaussian_pak(lik)">lik_epgaussian_pak</a>;
+0067     lik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_epgaussian_unpak(lik, w)">lik_epgaussian_unpak</a>;
+0068     lik.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = lik_epgaussian_lp(lik, varargin)">lik_epgaussian_lp</a>;
+0069     lik.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = lik_epgaussian_lpg(lik)">lik_epgaussian_lpg</a>;
+0070     lik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_epgaussian_ll(lik, y, f, z)">lik_epgaussian_ll</a>;
+0071     lik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_epgaussian_llg(lik, y, f, param, z)">lik_epgaussian_llg</a>;    
+0072     lik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_epgaussian_llg2(lik, y, f, param, z)">lik_epgaussian_llg2</a>;
+0073     lik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_epgaussian_llg3(lik, y, f, param, z)">lik_epgaussian_llg3</a>;
+0074     lik.fh.siteDeriv = @<a href="#_sub9" class="code" title="subfunction [g_i] = lik_epgaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_epgaussian_siteDeriv</a>;
+0075     lik.fh.tiltedMoments = @<a href="#_sub11" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_epgaussian_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z)">lik_epgaussian_tiltedMoments</a>;
+0076     lik.fh.predy = @<a href="#_sub12" class="code" title="subfunction [lpy, Ey, Vary] = lik_epgaussian_predy(lik, Ef, Varf, yt, zt)">lik_epgaussian_predy</a>;
+0077     lik.fh.predprcty = @<a href="#_sub13" class="code" title="subfunction prctys = lik_epgaussian_predprcty(lik, Ef, Varf, zt, prcty)">lik_epgaussian_predprcty</a>;
+0078     lik.fh.invlink = @<a href="#_sub19" class="code" title="subfunction p = lik_epgaussian_invlink(lik, f, z)">lik_epgaussian_invlink</a>;
+0079     lik.fh.recappend = @<a href="#_sub20" class="code" title="subfunction reclik = lik_epgaussian_recappend(reclik, ri, lik)">lik_epgaussian_recappend</a>;
+0080   <span class="keyword">end</span>
+0081 
+0082 <span class="keyword">end</span>
+0083 
+0084 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = lik_epgaussian_pak(lik)</a>
+0085 <span class="comment">%LIK_EPGAUSSIAN_PAK  Combine likelihood parameters into one vector.</span>
+0086 <span class="comment">%</span>
+0087 <span class="comment">%  Description</span>
+0088 <span class="comment">%    W = LIK_EPGAUSSIAN_PAK(LIK) takes a likelihood structure LIK</span>
+0089 <span class="comment">%    and returns an empty verctor W. If EP-Gaussian likelihood had</span>
+0090 <span class="comment">%    parameters this would combine them into a single row vector</span>
+0091 <span class="comment">%    W (see e.g. likelih_negbin). This is a mandatory subfunction</span>
+0092 <span class="comment">%    used for example in energy and gradient computations.</span>
+0093 <span class="comment">%</span>
+0094 <span class="comment">%  See also</span>
+0095 <span class="comment">%    LIK_EPGAUSSIAN_UNPAK, GP_PAK</span>
+0096 
+0097   w = []; s = {}; h=[];
+0098   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0099     w = log(lik.sigma2);
+0100     s = [s; <span class="string">'log(epgaussian.sigma2)'</span>];
+0101     h = [h 0];
+0102     [wh, sh, hh] = lik.p.sigma2.fh.pak(lik.p.sigma2);
+0103     w = [w wh];
+0104     s = [s; sh];
+0105     h = [h hh];
+0106   <span class="keyword">end</span>
+0107 <span class="keyword">end</span>
+0108 
+0109 
+0110 <a name="_sub2" href="#_subfunctions" class="code">function [lik, w] = lik_epgaussian_unpak(lik, w)</a>
+0111 <span class="comment">%LIK_EPGAUSSIAN_UNPAK  Extract likelihood parameters from the vector.</span>
+0112 <span class="comment">%</span>
+0113 <span class="comment">%  Description</span>
+0114 <span class="comment">%    W = LIK_EPGAUSSIAN_UNPAK(W, LIK) Doesn't do anything.</span>
+0115 <span class="comment">%</span>
+0116 <span class="comment">%    If EP-Gaussian likelihood had parameters this would extracts</span>
+0117 <span class="comment">%    them parameters from the vector W to the LIK structure.</span>
+0118 <span class="comment">%    This is a mandatory subfunction used for example in energy</span>
+0119 <span class="comment">%    and gradient computations.</span>
+0120 <span class="comment">%</span>
+0121 <span class="comment">%  See also</span>
+0122 <span class="comment">%    LIK_EPGAUSSIAN_PAK, GP_UNPAK</span>
+0123   
+0124   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0125     lik.sigma2 = exp(w(1));
+0126     w = w(2:end);
+0127     [p, w] = lik.p.sigma2.fh.unpak(lik.p.sigma2, w);
+0128     lik.p.sigma2 = p;
+0129   <span class="keyword">end</span>
+0130   
+0131 <span class="keyword">end</span>
+0132 
+0133 <a name="_sub3" href="#_subfunctions" class="code">function lp = lik_epgaussian_lp(lik, varargin)</a>
+0134 <span class="comment">%LIK_NEGBIN_LP  log(prior) of the likelihood parameters</span>
+0135 <span class="comment">%</span>
+0136 <span class="comment">%  Description</span>
+0137 <span class="comment">%    LP = LIK_NEGBIN_LP(LIK) takes a likelihood structure LIK and</span>
+0138 <span class="comment">%    returns log(p(th)), where th collects the parameters. This</span>
+0139 <span class="comment">%    subfunction is needed if there are likelihood parameters.</span>
+0140 <span class="comment">%</span>
+0141 <span class="comment">%  See also</span>
+0142 <span class="comment">%    LIK_NEGBIN_LLG, LIK_NEGBIN_LLG3, LIK_NEGBIN_LLG2, GPLA_E</span>
+0143   
+0144 
+0145 <span class="comment">% If prior for dispersion parameter, add its contribution</span>
+0146   lp=0;
+0147   <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+0148     lp = lik.p.sigma2.fh.lp(lik.sigma2, lik.p.sigma2) +log(lik.sigma2);
+0149   <span class="keyword">end</span>
+0150   
+0151 <span class="keyword">end</span>
+0152 
+0153 
+0154 <a name="_sub4" href="#_subfunctions" class="code">function lpg = lik_epgaussian_lpg(lik)</a>
+0155 <span class="comment">%LIK_NEGBIN_LPG  d log(prior)/dth of the likelihood</span>
+0156 <span class="comment">%                parameters th</span>
+0157 <span class="comment">%</span>
+0158 <span class="comment">%  Description</span>
+0159 <span class="comment">%    E = LIK_NEGBIN_LPG(LIK) takes a likelihood structure LIK and</span>
+0160 <span class="comment">%    returns d log(p(th))/dth, where th collects the parameters.</span>
+0161 <span class="comment">%    This subfunction is needed if there are likelihood parameters.</span>
+0162 <span class="comment">%</span>
+0163 <span class="comment">%  See also</span>
+0164 <span class="comment">%    LIK_NEGBIN_LLG, LIK_NEGBIN_LLG3, LIK_NEGBIN_LLG2, GPLA_G</span>
+0165   
+0166   lpg=[];
+0167   <span class="keyword">if</span> ~isempty(lik.p.sigma2)           
+0168     lpg=0;
+0169     <span class="comment">% Evaluate the gprior with respect to disper</span>
+0170     ggs = lik.p.sigma2.fh.lpg(lik.sigma2, lik.p.sigma2);
+0171     lpg = ggs(1).*lik.sigma2 + 1;
+0172     <span class="keyword">if</span> length(ggs) &gt; 1
+0173       lpg = [lpg ggs(2:end)];
+0174     <span class="keyword">end</span>
+0175   <span class="keyword">end</span>
+0176 <span class="keyword">end</span>  
+0177 
+0178 
+0179 
+0180 <a name="_sub5" href="#_subfunctions" class="code">function ll = lik_epgaussian_ll(lik, y, f, z)</a>
+0181 <span class="comment">%LIK_EPGAUSSIAN_LL  Log likelihood</span>
+0182 <span class="comment">%</span>
+0183 <span class="comment">%  Description</span>
+0184 <span class="comment">%    LL = LIK_EPGAUSSIAN_LL(LIK, Y, F, Z) takes a likelihood</span>
+0185 <span class="comment">%    structure LIK, succes counts Y, numbers of trials Z, and</span>
+0186 <span class="comment">%    latent values F. Returns the log likelihood, log p(y|f,z).</span>
+0187 <span class="comment">%    This subfunction is needed when using Laplace approximation</span>
+0188 <span class="comment">%    or MCMC for inference with non-Gaussian likelihoods. This</span>
+0189 <span class="comment">%    subfunction is also used in information criteria (DIC, WAIC)</span>
+0190 <span class="comment">%    computations.</span>
+0191 <span class="comment">%</span>
+0192 <span class="comment">%  See also</span>
+0193 <span class="comment">%    LIK_EPGAUSSIAN_LLG, LIK_EPGAUSSIAN_LLG3, LIK_EPGAUSSIAN_LLG2, GPLA_E</span>
+0194   
+0195 <span class="comment">%   if isempty(z)</span>
+0196 <span class="comment">%     error(['lik_epgaussian -&gt; lik_epgaussian_ll: missing z!'...</span>
+0197 <span class="comment">%            'EP-Gaussian likelihood needs the expected number of   '...</span>
+0198 <span class="comment">%            'occurrences as an extra input z. See, for         '...</span>
+0199 <span class="comment">%            'example, lik_epgaussian and gpla_e.             ']);</span>
+0200 <span class="comment">%   end</span>
+0201 
+0202 <span class="comment">%   sigma2=lik.sigma2;</span>
+0203 <span class="comment">%   ll=sum(norm_lpdf(y,f,sqrt(sigma2)));</span>
+0204 
+0205 <span class="comment">%</span>
+0206 <span class="comment">%   expf = exp(f);</span>
+0207 <span class="comment">%   p = expf ./ (1+expf);</span>
+0208 <span class="comment">%   N = z;</span>
+0209 <span class="comment">%   ll =  sum(gammaln(N+1)-gammaln(y+1)-gammaln(N-y+1)+y.*log(p)+(N-y).*log(1-p));</span>
+0210 <span class="keyword">end</span>
+0211 
+0212 
+0213 <a name="_sub6" href="#_subfunctions" class="code">function llg = lik_epgaussian_llg(lik, y, f, param, z)</a>
+0214 <span class="comment">%LIK_EPGAUSSIAN_LLG    Gradient of the log likelihood</span>
+0215 <span class="comment">%</span>
+0216 <span class="comment">%  Description</span>
+0217 <span class="comment">%    LLG = LIK_EPGAUSSIAN_LLG(LIK, Y, F, PARAM) takes a likelihood</span>
+0218 <span class="comment">%    structure LIK, succes counts Y, numbers of trials Z and</span>
+0219 <span class="comment">%    latent values F. Returns the gradient of the log likelihood</span>
+0220 <span class="comment">%    with respect to PARAM. At the moment PARAM can be 'param' or</span>
+0221 <span class="comment">%    'latent'. This subfunction is needed when using Laplace</span>
+0222 <span class="comment">%    approximation or MCMC for inference with non-Gaussian</span>
+0223 <span class="comment">%    likelihoods.</span>
+0224 <span class="comment">%</span>
+0225 <span class="comment">%  See also</span>
+0226 <span class="comment">%    LIK_EPGAUSSIAN_LL, LIK_EPGAUSSIAN_LLG2, LIK_EPGAUSSIAN_LLG3, GPLA_E</span>
+0227 
+0228 <span class="comment">%   if isempty(z)</span>
+0229 <span class="comment">%     error(['lik_epgaussian -&gt; lik_epgaussian_llg: missing z!'...</span>
+0230 <span class="comment">%            'EP-Gaussian likelihood needs the expected number of   '...</span>
+0231 <span class="comment">%            'occurrences as an extra input z. See, for         '...</span>
+0232 <span class="comment">%            'example, lik_epgaussian and gpla_e.             ']);</span>
+0233 <span class="comment">%   end</span>
+0234 <span class="comment">%</span>
+0235 <span class="comment">%   switch param</span>
+0236 <span class="comment">%     case 'latent'</span>
+0237 <span class="comment">%       expf = exp(f);</span>
+0238 <span class="comment">%       N = z;</span>
+0239 <span class="comment">%</span>
+0240 <span class="comment">%       llg = y./(1+expf) - (N-y).*expf./(1+expf);</span>
+0241 <span class="comment">%   end</span>
+0242 <span class="keyword">end</span>
+0243 
+0244 
+0245 <a name="_sub7" href="#_subfunctions" class="code">function llg2 = lik_epgaussian_llg2(lik, y, f, param, z)</a>
+0246 <span class="comment">%LIK_EPGAUSSIAN_LLG2  Second gradients of the log likelihood</span>
+0247 <span class="comment">%</span>
+0248 <span class="comment">%  Description</span>
+0249 <span class="comment">%    LLG2 = LIK_EPGAUSSIAN_LLG2(LIK, Y, F, PARAM) takes a</span>
+0250 <span class="comment">%    likelihood structure LIK, succes counts Y, numbers of trials</span>
+0251 <span class="comment">%    Z, and latent values F. Returns the Hessian of the log</span>
+0252 <span class="comment">%    likelihood with respect to PARAM. At the moment PARAM can be</span>
+0253 <span class="comment">%    only 'latent'. G2 is a vector with diagonal elements of the</span>
+0254 <span class="comment">%    Hessian matrix (off diagonals are zero). This subfunction</span>
+0255 <span class="comment">%    is needed when using Laplace approximation or EP for inference</span>
+0256 <span class="comment">%    with non-Gaussian likelihoods.</span>
+0257 <span class="comment">%</span>
+0258 <span class="comment">%  See also</span>
+0259 <span class="comment">%    LIK_EPGAUSSIAN_LL, LIK_EPGAUSSIAN_LLG, LIK_EPGAUSSIAN_LLG3, GPLA_E</span>
+0260 
+0261 <span class="comment">%   if isempty(z)</span>
+0262 <span class="comment">%     error(['lik_epgaussian -&gt; lik_epgaussian_llg2: missing z!'...</span>
+0263 <span class="comment">%            'EP-Gaussian likelihood needs the expected number of    '...</span>
+0264 <span class="comment">%            'occurrences as an extra input z. See, for          '...</span>
+0265 <span class="comment">%            'example, lik_epgaussian and gpla_e.              ']);</span>
+0266 <span class="comment">%   end</span>
+0267 <span class="comment">%</span>
+0268 <span class="comment">%   switch param</span>
+0269 <span class="comment">%     case 'latent'</span>
+0270 <span class="comment">%       expf = exp(f);</span>
+0271 <span class="comment">%       N = z;</span>
+0272 <span class="comment">%</span>
+0273 <span class="comment">%       llg2 = -N.*expf./(1+expf).^2;</span>
+0274 <span class="comment">%   end</span>
+0275 <span class="keyword">end</span>
+0276 
+0277 
+0278 <a name="_sub8" href="#_subfunctions" class="code">function llg3 = lik_epgaussian_llg3(lik, y, f, param, z)</a>
+0279 <span class="comment">%LIK_EPGAUSSIAN_LLG3  Third gradients of the log likelihood</span>
+0280 <span class="comment">%</span>
+0281 <span class="comment">%  Description</span>
+0282 <span class="comment">%    LLG3 = LIK_EPGAUSSIAN_LLG3(LIK, Y, F, PARAM) takes a</span>
+0283 <span class="comment">%    likelihood structure LIK, succes counts Y, numbers of trials</span>
+0284 <span class="comment">%    Z and latent values F and returns the third gradients of the</span>
+0285 <span class="comment">%    log likelihood with respect to PARAM. At the moment PARAM</span>
+0286 <span class="comment">%    can be only 'latent'. G3 is a vector with third gradients.</span>
+0287 <span class="comment">%    This subfunction is needed when using Laplace appoximation</span>
+0288 <span class="comment">%    for inference with non-Gaussian likelihoods.</span>
+0289 <span class="comment">%</span>
+0290 <span class="comment">%  See also</span>
+0291 <span class="comment">%    LIK_EPGAUSSIAN_LL, LIK_EPGAUSSIAN_LLG, LIK_EPGAUSSIAN_LLG2, GPLA_E, GPLA_G</span>
+0292   
+0293 <span class="comment">%   if isempty(z)</span>
+0294 <span class="comment">%     error(['lik_epgaussian -&gt; lik_epgaussian_llg3: missing z!'...</span>
+0295 <span class="comment">%            'EP-Gaussian likelihood needs the expected number of    '...</span>
+0296 <span class="comment">%            'occurrences as an extra input z. See, for          '...</span>
+0297 <span class="comment">%            'example, lik_epgaussian and gpla_e.              ']);</span>
+0298 <span class="comment">%   end</span>
+0299 <span class="comment">%</span>
+0300 <span class="comment">%   switch param</span>
+0301 <span class="comment">%     case 'latent'</span>
+0302 <span class="comment">%       expf = exp(f);</span>
+0303 <span class="comment">%       N = z;</span>
+0304 <span class="comment">%       llg3 = N.*(expf.*(expf-1))./(1+expf).^3;</span>
+0305 <span class="comment">%   end</span>
+0306 <span class="keyword">end</span>
+0307 
+0308 <a name="_sub9" href="#_subfunctions" class="code">function [g_i] = lik_epgaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)</a>
+0309 <span class="comment">%LIK_NEGBIN_SITEDERIV  Evaluate the expectation of the gradient</span>
+0310 <span class="comment">%                      of the log likelihood term with respect</span>
+0311 <span class="comment">%                      to the likelihood parameters for EP</span>
+0312 <span class="comment">%</span>
+0313 <span class="comment">%  Description [M_0, M_1, M2] =</span>
+0314 <span class="comment">%    LIK_NEGBIN_SITEDERIV(LIK, Y, I, S2, MYY, Z) takes a</span>
+0315 <span class="comment">%    likelihood structure LIK, incedence counts Y, expected</span>
+0316 <span class="comment">%    counts Z, index I and cavity variance S2 and mean MYY.</span>
+0317 <span class="comment">%    Returns E_f [d log p(y_i|f_i) /d a], where a is the</span>
+0318 <span class="comment">%    likelihood parameter and the expectation is over the</span>
+0319 <span class="comment">%    marginal posterior. This term is needed when evaluating the</span>
+0320 <span class="comment">%    gradients of the marginal likelihood estimate Z_EP with</span>
+0321 <span class="comment">%    respect to the likelihood parameters (see Seeger (2008):</span>
+0322 <span class="comment">%    Expectation propagation for exponential families). This</span>
+0323 <span class="comment">%    subfunction is needed when using EP for inference with</span>
+0324 <span class="comment">%    non-Gaussian likelihoods and there are likelihood parameters.</span>
+0325 <span class="comment">%</span>
+0326 <span class="comment">%  See also</span>
+0327 <span class="comment">%    GPEP_G</span>
+0328 
+0329 <span class="comment">%   if isempty(z)</span>
+0330 <span class="comment">%     error(['lik_negbin -&gt; lik_negbin_siteDeriv: missing z!'...</span>
+0331 <span class="comment">%            'Negbin likelihood needs the expected number of        '...</span>
+0332 <span class="comment">%            'occurrences as an extra input z. See, for             '...</span>
+0333 <span class="comment">%            'example, lik_negbin and gpla_e.                   ']);</span>
+0334 <span class="comment">%   end</span>
+0335 
+0336   yy = y(i1);
+0337   s2 = lik.sigma2;
+0338   
+0339 <span class="comment">%   % get a function handle of an unnormalized tilted distribution</span>
+0340 <span class="comment">%   % (likelihood * cavity = Negative-binomial * Gaussian)</span>
+0341 <span class="comment">%   % and useful integration limits</span>
+0342 <span class="comment">%   [tf,minf,maxf]=init_negbin_norm(yy,myy_i,sigm2_i,avgE,r);</span>
+0343 <span class="comment">%   % additionally get function handle for the derivative</span>
+0344 <span class="comment">%   td = @deriv;</span>
+0345 <span class="comment">%</span>
+0346 <span class="comment">%   % Integrate with quadgk</span>
+0347 <span class="comment">%   [m_0, fhncnt] = quadgk(tf, minf, maxf);</span>
+0348 <span class="comment">%   [g_i, fhncnt] = quadgk(@(f) td(f).*tf(f)./m_0, minf, maxf);</span>
+0349 <span class="comment">%   g_i = g_i.*r;</span>
+0350 
+0351   lik.sigma2=s2+1e-5;
+0352   d1=lik.fh.tiltedMoments(lik,y,i1,sigm2_i,myy_i,z);
+0353   lik.sigma2=s2-1e-5;
+0354   d2=lik.fh.tiltedMoments(lik,y,i1,sigm2_i,myy_i,z);
+0355   g_i=(d1-d2)./(2*1e-5);
+0356   g_i=g_i.*s2;
+0357   
+0358   mu_i=myy_i;
+0359   <span class="keyword">for</span> i=1:length(i1)
+0360     
+0361     phat_phi=@(phi) 1./sqrt(2*pi.*(s2+sigm2_i(i,1)./exp(-phi))) <span class="keyword">...</span>
+0362       .*exp(-1./(2.*(s2+sigm2_i(i,1)./exp(-phi))).*(yy(i)-exp(phi./2).*mu_i(i,1)).^2) <span class="keyword">...</span>
+0363       .*norm_pdf(phi, mu_i(i,2), sqrt(sigm2_i(i,2)));
+0364     
+0365     minf=mu_i(i,:)-6.*sqrt(sigm2_i(i,:));
+0366     maxf=mu_i(i,:)+6.*sqrt(sigm2_i(i,:));
+0367     
+0368     m_0=quad_moments(phat_phi, minf(2), maxf(2), 1e-12, 1e-12);
+0369     
+0370 <span class="comment">%     g_1=dblquad(@(f,phi) deriv(f,phi).*norm_pdf(yy(i), exp(0.5.*phi).*f, sqrt(s2)).*norm_pdf(f,mu_i(i,1),sqrt(sigm2_i(i,1))).* ...</span>
+0371 <span class="comment">%       norm_pdf(phi,mu_i(i,2),sqrt(sigm2_i(i,2))),minf(1),maxf(1),minf(2),maxf(2),1e-12);</span>
+0372     
+0373     np=51;
+0374     z=minf(2):(maxf(2)-minf(2))/(np-1):maxf(2);
+0375     dz=z(2)-z(1);
+0376     tmp=dz/3;
+0377     c=ones(np,1);
+0378     c([1 np])=tmp;
+0379     c(2:2:np-1)=4*tmp;
+0380     c(3:2:np-2)=2*tmp;
+0381     f1=(exp(z)./s2+1./sigm2_i(i,1)).^-1.*(exp(z/2).*yy(i)./s2 <span class="keyword">...</span>
+0382       + mu_i(i,1)./sigm2_i(i,1)).*phat_phi(z);
+0383     f1=-f1.*1./s2.^2.*exp(0.5.*z).*yy(i);
+0384     f2=(exp(z)./s2+1./sigm2_i(i,1)).^-1.*(1 + <span class="keyword">...</span>
+0385       (exp(z)./s2+1./sigm2_i(i,1)).^-1.*(exp(z/2).*yy(i)./s2 <span class="keyword">...</span>
+0386       + mu_i(i,1)./sigm2_i(i,1)).^2).*phat_phi(z);
+0387     f2=f2.*1./(2*s2^2).*exp(z);
+0388     f0=(-1./(2.*s2)+1./(2*s2^2).*yy(i).^2).*phat_phi(z);
+0389     
+0390     g_i=(f0+f1+f2)*c;
+0391     
+0392     g_i=(g_i./m_0).*s2;
+0393     
+0394   <span class="keyword">end</span>
+0395     
+0396 
+0397   <a name="_sub10" href="#_subfunctions" class="code">function g = deriv(f,phi)</a>
+0398     g = -1./(2.*s2)+1./(2*s2.^2)*(exp(0.5.*phi).*f - yy(i)).^2;
+0399   <span class="keyword">end</span>
+0400 <span class="keyword">end</span>
+0401 
+0402 <a name="_sub11" href="#_subfunctions" class="code">function [logM_0, m_1, sigm2hati1] = lik_epgaussian_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z)</a>
+0403 <span class="comment">%LIK_EPGAUSSIAN_TILTEDMOMENTS  Returns the marginal moments for EP algorithm</span>
+0404 <span class="comment">%</span>
+0405 <span class="comment">%  Description</span>
+0406 <span class="comment">%    [M_0, M_1, M2] = LIK_EPGAUSSIAN_TILTEDMOMENTS(LIK, Y, I, S2,</span>
+0407 <span class="comment">%    MYY, Z) takes a likelihood structure LIK, succes counts Y,</span>
+0408 <span class="comment">%    numbers of trials Z, index I and cavity variance S2 and mean</span>
+0409 <span class="comment">%    MYY. Returns the zeroth moment M_0, mean M_1 and variance</span>
+0410 <span class="comment">%    M_2 of the posterior marginal (see Rasmussen and Williams</span>
+0411 <span class="comment">%    (2006): Gaussian processes for Machine Learning, page 55).</span>
+0412 <span class="comment">%    This subfunction is needed when using EP for inference with</span>
+0413 <span class="comment">%    non-Gaussian likelihoods.</span>
+0414 <span class="comment">%</span>
+0415 <span class="comment">%  See also</span>
+0416 <span class="comment">%    GPEP_E</span>
+0417   
+0418 <span class="comment">%  if isempty(z)</span>
+0419 <span class="comment">%    error(['lik_epgaussian -&gt; lik_epgaussian_tiltedMoments: missing z!'...</span>
+0420 <span class="comment">%           'EP-Gaussian likelihood needs the expected number of               '...</span>
+0421 <span class="comment">%           'occurrences as an extra input z. See, for                     '...</span>
+0422 <span class="comment">%           'example, lik_epgaussian and gpla_e.                         ']);</span>
+0423 <span class="comment">%  end</span>
+0424   
+0425   yy = y(i1);
+0426   <span class="comment">%N = z(i1);</span>
+0427   logM_0=zeros(size(yy));
+0428   
+0429   
+0430   <span class="keyword">if</span> ~isfield(lik, <span class="string">'int_magnitude'</span>) || ~lik.int_magnitude
+0431     m_1=zeros(size(yy,1),2);
+0432     sigm2hati1=zeros(size(yy,1),2);
+0433     <span class="keyword">for</span> i=1:length(i1)
+0434       <span class="comment">% Create function handle for the function to be integrated</span>
+0435       <span class="comment">% (likelihood * cavity) and useful integration limits</span>
+0436       
+0437       <span class="comment">% tf = phat_i(theta) = \int phat_i(f_i, theta) df_i</span>
+0438       tf = @(theta) 1./(2*pi).*(sigm2_i(i,1)+exp(theta)).^(-1/2) <span class="keyword">...</span>
+0439         .*exp(-1./(2*(sigm2_i(i,1)+exp(theta))).*(yy(i)-mu_i(i,1)).^2) <span class="keyword">...</span>
+0440         .*sigm2_i(i,2).^(-1/2).*exp(-1./(2.*sigm2_i(i,2)).*(theta-mu_i(i,2)).^2);
+0441       
+0442       minf=mu_i(i,:)-7.*sqrt(sigm2_i(i,:));
+0443       maxf=mu_i(i,:)+7.*sqrt(sigm2_i(i,:));
+0444       <span class="keyword">if</span> any(~isreal(minf))
+0445         logM_0(i)=0;
+0446         m_1(i,:)=mu_i(i,:);
+0447         sigm2hati1(i,:)=sigm2_i(i,:);
+0448         <span class="keyword">continue</span>;
+0449       <span class="keyword">end</span>
+0450       
+0451       <span class="comment">% Integrate with quadrature</span>
+0452       RTOL = 1.e-10;
+0453       ATOL = 1.e-10;
+0454       [m_0, m_1(i,2), m_2] = quad_moments(tf,minf(2), maxf(2), RTOL, ATOL);
+0455       sigm2hati1(i,2) = m_2 - m_1(i,2).^2;
+0456       
+0457       <span class="comment">% If the second central moment is less than cavity variance</span>
+0458       <span class="comment">% integrate more precisely. Theoretically for log-concave</span>
+0459       <span class="comment">% likelihood should be sigm2hati1 &lt; sigm2_i.</span>
+0460       <span class="keyword">if</span> sigm2hati1(i,2) &gt;= sigm2_i(i,2)
+0461         ATOL = ATOL*1e-4;
+0462         RTOL = RTOL*1e-4;
+0463         [m_0tmp, m_1(i,2), m_2] = quad_moments(@(x) tf(x)/m_0, minf(2), maxf(2), RTOL, ATOL);
+0464         m_0=m_0*m_0tmp;
+0465         sigm2hati1(i,2) = m_2 - m_1(i,2).^2;
+0466 <span class="comment">%         if sigm2hati1(i,2) &gt;= sigm2_i(i,2)</span>
+0467 <span class="comment">%           sigm2hati1(i,2)=sigm2_i(i,2);</span>
+0468 <span class="comment">%         end</span>
+0469       <span class="keyword">end</span>
+0470       logM_0(i) = log(m_0);
+0471       
+0472       <span class="comment">%     fh2=@(theta) 1./(1./sigm2_i(i,1)+1./exp(theta)).* ...</span>
+0473       <span class="comment">%       (yy(i)./exp(theta) + mu_i(i,1)./sigm2_i(i,1)).*tf(theta);</span>
+0474       <span class="comment">%         m_1(i,1)=quadgk(fh2,minf(2),maxf(2), 'RelTol',RTOL, 'AbsTol', ATOL);</span>
+0475       
+0476       <span class="comment">%     fh3=@(theta) ((1./(1/sigm2_i(i,1)+1./exp(theta)).* ...</span>
+0477       <span class="comment">%       (yy(i)./exp(theta) + mu_i(i,1)./sigm2_i(i,1))).^2 + ...</span>
+0478       <span class="comment">%       (1./(1/sigm2_i(i,1)+1./exp(theta)))).*tf(theta);</span>
+0479       <span class="comment">%         m2=quadgk(fh3,minf(2),maxf(2), 'RelTol',RTOL, 'AbsTol', ATOL);</span>
+0480       
+0481       np=101;
+0482       z=minf(2):(maxf(2)-minf(2))/(np-1):maxf(2);
+0483       dz=z(2)-z(1);
+0484       tmp=dz/3;
+0485       c=ones(np,1);
+0486       c([1 np])=tmp;
+0487       c(2:2:np-1)=4*tmp;
+0488       c(3:2:np-2)=2*tmp;
+0489       
+0490       <span class="comment">% fz = phat_i(theta) evalueted in grid z</span>
+0491       fz = 1./(2*pi) <span class="keyword">...</span>
+0492         .*(sigm2_i(i,1)+exp(z)).^(-1/2).*exp(-1./(2*(sigm2_i(i,1)+exp(z))) <span class="keyword">...</span>
+0493         .*(yy(i)-mu_i(i,1)).^2).*sigm2_i(i,2).^(-1/2).*exp(-1./(2.*sigm2_i(i,2)) <span class="keyword">...</span>
+0494         .*(z-mu_i(i,2)).^2);
+0495       <span class="comment">% g1g2 = E(f_i | theta)</span>
+0496       <span class="comment">% (g1g2).^2+g1 = E(f_i^2 | theta)</span>
+0497       g1 = 1./(1./sigm2_i(i,1)+1./exp(z));
+0498       g2 = (yy(i)./exp(z) + mu_i(i,1)./sigm2_i(i,1));
+0499       g1g2 = g1.*g2;
+0500       
+0501       <span class="comment">% fz1 = E(f_i) = \int E(f_i | theta)phat_i(theta) dtheta</span>
+0502       fz1 =g1g2.*fz;
+0503       <span class="comment">% fz2 = E(f_i^2) = \int E(f_i.^2 | theta)phat_i(theta) dtheta</span>
+0504       fz2 =((g1g2).^2 + g1).*fz;
+0505       
+0506       m_1(i,1)=fz1*c;
+0507       m2=fz2*c;
+0508       
+0509       m_1(i,1)=m_1(i,1)./m_0;
+0510       sigm2hati1(i,1)= m2./m_0 - m_1(i,1).^2;
+0511     <span class="keyword">end</span>
+0512   <span class="keyword">elseif</span> ~isfield(lik, <span class="string">'int_likparam'</span>) || ~lik.int_likparam
+0513     
+0514     s2=lik.sigma2;
+0515     m_1=zeros(size(yy,1),2);
+0516     sigm2hati1=zeros(size(yy,1),2);
+0517     <span class="keyword">for</span> i=1:length(i1)
+0518       
+0519       phat_phi=@(phi) 1./sqrt(2*pi.*(s2+sigm2_i(i,1)./exp(-phi))) <span class="keyword">...</span>
+0520         .*exp(-1./(2.*(s2+sigm2_i(i,1)./exp(-phi))).*(yy(i)-exp(phi./2).*mu_i(i,1)).^2) <span class="keyword">...</span>
+0521         .*norm_pdf(phi, mu_i(i,2), sqrt(sigm2_i(i,2)));
+0522       
+0523       minf=mu_i(i,:)-6.*sqrt(sigm2_i(i,:));
+0524       maxf=mu_i(i,:)+6.*sqrt(sigm2_i(i,:));
+0525       
+0526       [m_0, m_1p, m_2p]=quad_moments(phat_phi, minf(2), maxf(2), 1e-12, 1e-12);
+0527       
+0528 <span class="comment">%       m_1f=dblquad(@(f,phi) f.*norm_pdf(yy(i), exp(0.5.*phi).*f, sqrt(s2)).*norm_pdf(f,mu_i(i,1),sqrt(sigm2_i(i,1))).* ...</span>
+0529 <span class="comment">%         norm_pdf(phi,mu_i(i,2),sqrt(sigm2_i(i,2))),minf(1),maxf(1),minf(2),maxf(2),1e-12);</span>
+0530 <span class="comment">%       m_2f=dblquad(@(f,phi) f.^2.*norm_pdf(yy(i), exp(0.5.*phi).*f, sqrt(s2)).*norm_pdf(f,mu_i(i,1),sqrt(sigm2_i(i,1))).* ...</span>
+0531 <span class="comment">%         norm_pdf(phi,mu_i(i,2),sqrt(sigm2_i(i,2))),minf(1),maxf(1),minf(2),maxf(2),1e-12);</span>
+0532 <span class="comment">%       m_1f=quadgk(@(phi) (exp(phi)./s2+1./sigm2_i(i,1)).^-1.*(exp(phi/2).*yy(i)./s2 ...</span>
+0533 <span class="comment">%         + mu_i(i,1)./sigm2_i(i,1)).*phat_phi(phi), minf(2),maxf(2),'RelTol',1e-12,'AbsTol',1e-12);</span>
+0534 <span class="comment">%</span>
+0535 <span class="comment">%       m_2f=quadgk(@(phi) (exp(phi)./s2+1./sigm2_i(i,1)).^-1.*(1 + ...</span>
+0536 <span class="comment">%         (exp(phi)./s2+1./sigm2_i(i,1)).^-1.*(exp(phi/2).*yy(i)./s2 ...</span>
+0537 <span class="comment">%         + mu_i(i,1)./sigm2_i(i,1)).^2).*phat_phi(phi), minf(2),maxf(2),'RelTol',1e-12,'AbsTol',1e-12);</span>
+0538       
+0539       np=51;
+0540       z=minf(2):(maxf(2)-minf(2))/(np-1):maxf(2);
+0541       dz=z(2)-z(1);
+0542       tmp=dz/3;
+0543       c=ones(np,1);
+0544       c([1 np])=tmp;
+0545       c(2:2:np-1)=4*tmp;
+0546       c(3:2:np-2)=2*tmp;
+0547       f1=(exp(z)./s2+1./sigm2_i(i,1)).^-1.*(exp(z/2).*yy(i)./s2 <span class="keyword">...</span>
+0548         + mu_i(i,1)./sigm2_i(i,1)).*phat_phi(z);
+0549       f2=(exp(z)./s2+1./sigm2_i(i,1)).^-1.*(1 + <span class="keyword">...</span>
+0550         (exp(z)./s2+1./sigm2_i(i,1)).^-1.*(exp(z/2).*yy(i)./s2 <span class="keyword">...</span>
+0551         + mu_i(i,1)./sigm2_i(i,1)).^2).*phat_phi(z);
+0552       
+0553       m_1f=f1*c;
+0554       m_2f=f2*c;
+0555       logM_0(i,:)=log(m_0);
+0556       
+0557       m_1(i,:)=[m_1f/m_0 m_1p];
+0558       sigm2hati1(i,:)=[m_2f/m_0 m_2p] - m_1(i,:).^2;
+0559       
+0560 <span class="comment">%       if any(sigm2hati1(i,2) &gt;= sigm2_i(i,2))</span>
+0561 <span class="comment">%         sigm2hati1(i,sigm2hati1(i,2) &gt;= sigm2_i(i,2))=sigm2_i(i,sigm2hati1(i,2) &gt;= sigm2_i(i,2));</span>
+0562 <span class="comment">%       end</span>
+0563       
+0564       
+0565     <span class="keyword">end</span>
+0566     
+0567     
+0568   <span class="keyword">else</span>
+0569     <span class="keyword">if</span> ~isfield(lik, <span class="string">'joint_mean_magnitude'</span>) || ~lik.joint_mean_magnitude
+0570       m_1=zeros(size(yy,1),3);
+0571       sigm2hati1=zeros(size(yy,1),3);
+0572       <span class="keyword">for</span> i=1:length(i1)
+0573         phat_thetaphi=@(theta, phi) 1./sqrt(2*pi*(exp(theta)+exp(phi).*sigm2_i(i,1))) <span class="keyword">...</span>
+0574           .*exp(-1./(2*(exp(theta)+exp(phi).*sigm2_i(i,1))).*(yy(i)-exp(0.5.*phi).*mu_i(i,1)).^2) <span class="keyword">...</span>
+0575           .*1./sqrt(2*pi*sigm2_i(i,2)).*exp(-1./(2*sigm2_i(i,2)).*(theta-mu_i(i,2)).^2) <span class="keyword">...</span>
+0576           .*1./sqrt(2*pi*sigm2_i(i,3)).*exp(-1./(2*sigm2_i(i,3)).*(phi-mu_i(i,3)).^2);
+0577         
+0578         minf=mu_i(i,:)-[4 6 6].*sqrt(sigm2_i(i,:));
+0579         maxf=mu_i(i,:)+[4 6 6].*sqrt(sigm2_i(i,:));
+0580         <span class="keyword">if</span> any(~isreal(minf))
+0581           logM_0(i)=0;
+0582           m_1(i,:)=mu_i(i,:);
+0583           sigm2hati1(i,:)=sigm2_i(i,:);
+0584           <span class="keyword">continue</span>;
+0585         <span class="keyword">end</span>
+0586         minf(2)=max(minf(2),-20); maxf(2)=min(maxf(2),20);
+0587         minf(3)=max(minf(3),-10); maxf(3)=min(maxf(3),10);
+0588         
+0589         <span class="comment">%       m_0=dblquad(phat_thetaphi, minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0590         <span class="comment">%       m_1(i,2)=dblquad(@(x,y) x.*phat_thetaphi(x,y), minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0591         <span class="comment">%       m_2t=dblquad(@(x,y) x.^2.*phat_thetaphi(x,y), minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0592         <span class="comment">%       m_1(i,3)=dblquad(@(x,y) y.*phat_thetaphi(x,y), minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0593         <span class="comment">%       m_2p=dblquad(@(x,y) y.^2.*phat_thetaphi(x,y), minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0594         
+0595         np=51;
+0596         z1=minf(2):(maxf(2)-minf(2))/(np-1):maxf(2);
+0597         dz1=z1(2)-z1(1);
+0598         z2=minf(3):(maxf(3)-minf(3))/(np-1):maxf(3);
+0599         dz2=z2(2)-z2(1);
+0600         tmp=dz1*dz2/9;
+0601         c=ones(np,1);
+0602         c(2:2:np-1)=4;
+0603         c(3:2:np-2)=2;
+0604         cc=bsxfun(@times, c, c').*tmp;
+0605         [tg,pg]=meshgrid(z1,z2);
+0606         fz=1./sqrt(2*pi*sigm2_i(i,2)).*exp(-1./(2*sigm2_i(i,2)).*(tg-mu_i(i,2)).^2) <span class="keyword">...</span>
+0607           .*1./sqrt(2*pi*sigm2_i(i,3)).*exp(-1./(2*sigm2_i(i,3)).*(pg-mu_i(i,3)).^2);
+0608         nz= 1./sqrt(2*pi*(exp(tg)+exp(pg).*sigm2_i(i,1))) <span class="keyword">...</span>
+0609           .*exp(-1./(2*(exp(tg)+exp(pg).*sigm2_i(i,1))).*(yy(i)-exp(0.5.*pg).*mu_i(i,1)).^2);
+0610         <span class="comment">%fz=phat_thetaphi(tg,pg);</span>
+0611         m_0=sum(sum(cc.*nz.*fz));
+0612         m_1(i,2)=sum(sum(tg.*cc.*nz.*fz));
+0613         m_1(i,3)=sum(sum(pg.*cc.*nz.*fz));
+0614         m_2t=sum(sum(tg.^2.*cc.*nz.*fz));
+0615         m_2p=sum(sum(pg.^2.*cc.*nz.*fz));
+0616         
+0617         logM_0(i,:)=log(m_0);
+0618         <span class="comment">%       sigm2hati1(i,2)=m_2t-m_1(i,2).^2;</span>
+0619         <span class="comment">%       sigm2hati1(i,3)=m_2p-m_1(i,3).^2;</span>
+0620         
+0621         <span class="comment">%       m_1f = dblquad(@(x,y) ((1./sigm2_i(i,1)+exp(y-x)).^-1.*(yy(i)./exp(x-y) + mu_i(i,1)./sigm2_i(i,1))) ...</span>
+0622         <span class="comment">%         .*phat_thetaphi(x,y), minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0623         <span class="comment">%       m_2f = dblquad(@(x,y) (1./sigm2_i(i,1)+exp(y-x)).^-1.*(1 ...</span>
+0624         <span class="comment">%         + (1./sigm2_i(i,1)+exp(y-x)).^-1.*(yy(i)./exp(x-y) + mu_i(i,1)./sigm2_i(i,1)).^2) ...</span>
+0625         <span class="comment">%         .*phat_thetaphi(x,y), minf(2), maxf(2), minf(3), maxf(3), 1e-8);</span>
+0626         
+0627         <span class="comment">%       f1g=(1./sigm2_i(i,1)+exp(pg-tg)).^-1.*(yy(i)./exp(tg-pg) + mu_i(i,1)./sigm2_i(i,1));</span>
+0628         <span class="comment">%       f2g=(1./sigm2_i(i,1)+exp(pg-tg)).^-1 + f1g.^2;</span>
+0629         <span class="comment">%       m_1(i,1) = sum(sum(f1g.*cc.*nz.*fz));</span>
+0630         <span class="comment">%       m_2f = sum(sum(f2g.*cc.*nz.*fz));</span>
+0631         
+0632         f1g=(1./sigm2_i(i,1)+exp(pg-tg)).^-1;
+0633         f2g=f1g.*(exp(-0.5.*pg).*yy(i)./exp(tg-pg) + mu_i(i,1)./sigm2_i(i,1));
+0634         g2=f1g + f2g.^2;
+0635         m_1(i,1) = sum(sum(f2g.*cc.*nz.*fz));
+0636         m_2f = sum(sum(g2.*cc.*nz.*fz));
+0637         
+0638         
+0639         
+0640         <span class="comment">%       i</span>
+0641         <span class="comment">%       xg=linspace(minf(1),maxf(1),50);</span>
+0642         <span class="comment">%       pd = @(f) dblquad(@(theta,phi) norm_pdf(yy(i),exp(0.5.*phi).*f,sqrt(exp(theta))) ...</span>
+0643         <span class="comment">%         .*norm_pdf(f,mu_i(i,1),sqrt(sigm2_i(i,1))) ...</span>
+0644         <span class="comment">%         .*norm_pdf(theta, mu_i(i,2), sqrt(sigm2_i(i,2))) ...</span>
+0645         <span class="comment">%         .*norm_pdf(phi, mu_i(i,3),sqrt(sigm2_i(i,3))), minf(2),maxf(2),minf(3),maxf(3),1e-8);</span>
+0646         <span class="comment">%       tt=arrayfun(pd,xg);</span>
+0647         m_1(i,:) = m_1(i,:)/m_0;
+0648         <span class="comment">%       m_1(i,1) = sum(xg.*tt./sum(tt));</span>
+0649         <span class="comment">%       m_2f = sum(xg.^2.*tt./sum(tt));</span>
+0650         sigm2hati1(i,1) = m_2f/m_0 - m_1(i,1).^2;
+0651         sigm2hati1(i,2) = m_2t/m_0 - m_1(i,2).^2;
+0652         sigm2hati1(i,3) = m_2p/m_0 - m_1(i,3).^2;
+0653         <span class="comment">%       m_1(i,1) = m_1f./m_0;</span>
+0654         <span class="comment">%       sigm2hati1(i,1) = m_2f./m_0 - m_1(i,1).^2;</span>
+0655         
+0656         <span class="comment">%       if any(sigm2hati1(i,:) &gt;= sigm2_i(i,:))</span>
+0657         <span class="comment">%           sigm2hati1(i,sigm2hati1(i,:) &gt;= sigm2_i(i,:))=sigm2_i(i,sigm2hati1(i,:) &gt;= sigm2_i(i,:));</span>
+0658         <span class="comment">%       end</span>
+0659         
+0660       <span class="keyword">end</span>
+0661     <span class="keyword">else</span>
+0662       m_1=zeros(size(yy,1),3);
+0663       sigm2hati1=zeros(size(yy,1),4);
+0664       <span class="keyword">for</span> i=1:length(i1)
+0665         S=[sigm2_i(i,1) sigm2_i(i,4);sigm2_i(i,4) sigm2_i(i,3)];
+0666         [~,np]=chol(S);
+0667         minf=mu_i(i,1:3)-7.*sqrt(sigm2_i(i,1:3));
+0668         maxf=mu_i(i,1:3)+7.*sqrt(sigm2_i(i,1:3));
+0669         
+0670         <span class="keyword">if</span> any(~isreal(minf(1:3))) || any(minf(1:3)&gt;maxf(1:3)) || np
+0671           logM_0(i)=0;
+0672           m_1(i,:)=mu_i(i,1:3);
+0673           sigm2hati1(i,:)=sigm2_i(i,:);
+0674           <span class="keyword">continue</span>;
+0675         <span class="keyword">end</span>
+0676 
+0677         s=sqrt(sigm2_i(i,1)-sigm2_i(i,4).^2./sigm2_i(i,3));
+0678         m=@(phi) mu_i(i,1) + sigm2_i(i,4)./sigm2_i(i,3)*(phi - mu_i(i,3));
+0679         a=@(phi) exp(-0.5.*phi).*yy(i);
+0680         b=@(theta,phi) sqrt(exp(theta-phi));
+0681 <span class="comment">%         Ef_thetaphi=@(theta,phi) exp(-0.5.*phi).*(s.^2+b(theta,phi).^2).^(-1) ...</span>
+0682 <span class="comment">%           .*(m(phi).*b(theta,phi).^2 + a(phi).*s.^2).*norm_pdf(m(phi), a(phi), sqrt(s.^2+b(theta,phi).^2)) ...</span>
+0683 <span class="comment">%           .*norm_pdf(phi,mu_i(i,3), sqrt(sigm2_i(i,3))) ...</span>
+0684 <span class="comment">%           .*norm_pdf(theta,mu_i(i,2), sqrt(sigm2_i(i,2)));</span>
+0685         
+0686 <span class="comment">%         Varf_thetaphi=@(theta,phi) exp(-0.5.*phi).*(s.^2+b(theta,phi).^2).^(-2) ...</span>
+0687 <span class="comment">%           .*(a(phi).^2.*s.^4 + b(theta,phi).^4.*(m(phi).^2+s.^2) + b(theta,phi).^2 ...</span>
+0688 <span class="comment">%           .*(2*a(phi).*m(phi).*s.^2+s.^4)).*norm_pdf(m(phi), a(phi), sqrt(s.^2+b(theta,phi).^2)) ...</span>
+0689 <span class="comment">%           .*norm_pdf(phi,mu_i(i,3), sqrt(sigm2_i(i,3))) ...</span>
+0690 <span class="comment">%           .*norm_pdf(theta,mu_i(i,2), sqrt(sigm2_i(i,2)));</span>
+0691         
+0692 <span class="comment">%         m_1(i,1)=integral2(Ef_thetaphi, minf(2),maxf(2), minf(3), maxf(3), ...</span>
+0693 <span class="comment">%           'AbsTol',1e-6,'RelTol',1e-6);</span>
+0694 <span class="comment">%         m_2f=integral2(Varf_thetaphi, minf(2),maxf(2), minf(3), maxf(3), ...</span>
+0695 <span class="comment">%           'AbsTol',1e-6,'RelTol',1e-6);</span>
+0696 
+0697         np=51;
+0698         z1=minf(2):(maxf(2)-minf(2))/(np-1):maxf(2);
+0699         dz1=z1(2)-z1(1);
+0700         z2=minf(3):(maxf(3)-minf(3))/(np-1):maxf(3);
+0701         dz2=z2(2)-z2(1);
+0702         tmp=dz1*dz2/9;
+0703         c=ones(np,1);
+0704         c(2:2:np-1)=4;
+0705         c(3:2:np-2)=2;
+0706         cc=bsxfun(@times, c, c').*tmp;
+0707         [tg,pg]=meshgrid(z1,z2);
+0708         fz1=exp(-0.5.*pg).*(s.^2+b(tg,pg).^2).^(-1) <span class="keyword">...</span>
+0709           .*(m(pg).*b(tg,pg).^2 + a(pg).*s.^2).*norm_pdf(m(pg), a(pg), sqrt(s.^2+b(tg,pg).^2)) <span class="keyword">...</span>
+0710           .*norm_pdf(pg,mu_i(i,3), sqrt(sigm2_i(i,3))) <span class="keyword">...</span>
+0711           .*norm_pdf(tg,mu_i(i,2), sqrt(sigm2_i(i,2)));
+0712 <span class="comment">%         fz1=exp(-0.5.*pg - log(s.^2+b(tg,pg).^2) ...</span>
+0713 <span class="comment">%           + log(m(pg).*b(tg,pg).^2 + a(pg).*s.^2)+norm_lpdf(m(pg), a(pg), sqrt(s.^2+b(tg,pg).^2)) ...</span>
+0714 <span class="comment">%           + norm_lpdf(pg,mu_i(i,3), sqrt(sigm2_i(i,3))) ...</span>
+0715 <span class="comment">%           + norm_lpdf(tg,mu_i(i,2), sqrt(sigm2_i(i,2))));</span>
+0716         fz2= exp(-0.5.*pg).*(s.^2+b(tg,pg).^2).^(-2) <span class="keyword">...</span>
+0717           .*(a(pg).^2.*s.^4 + b(tg,pg).^4.*(m(pg).^2+s.^2) + b(tg,pg).^2 <span class="keyword">...</span>
+0718           .*(2*a(pg).*m(pg).*s.^2+s.^4)).*norm_pdf(m(pg), a(pg), sqrt(s.^2+b(tg,pg).^2)) <span class="keyword">...</span>
+0719           .*norm_pdf(pg,mu_i(i,3), sqrt(sigm2_i(i,3))) <span class="keyword">...</span>
+0720           .*norm_pdf(tg,mu_i(i,2), sqrt(sigm2_i(i,2)));
+0721         
+0722         m_1(i,1)=sum(sum(cc.*fz1));
+0723         m_2f=sum(sum(cc.*fz2));
+0724 
+0725 <span class="comment">%         phat_f=@(f) integral2(@(theta,phi) norm_pdf(yy(i), exp(0.5.*phi).*f, exp(0.5.*theta)) ...</span>
+0726 <span class="comment">%           .*arrayfun(@(p) mvnpdf([f p], [mu_i(i,1) mu_i(i,3)], S), phi) ...</span>
+0727 <span class="comment">%           .*norm_pdf(theta, mu_i(i,2), sqrt(sigm2_i(i,2))),...</span>
+0728 <span class="comment">%           minf(2),maxf(2),minf(3),maxf(3), 'AbsTol',1e-8,'RelTol',1e-8);</span>
+0729         
+0730 <span class="comment">%         xg=linspace(minf(1),maxf(1),100);</span>
+0731 <span class="comment">%         tt=arrayfun(phat_f, xg);</span>
+0732 <span class="comment">%         m_1(i,1)=sum(xg.*tt./sum(tt));</span>
+0733 <span class="comment">%         m_2f=sum(xg.^2.*tt./sum(tt));</span>
+0734         
+0735 <span class="comment">%         phat_thetaphi=@(theta,phi) norm_pdf(theta,mu_i(i,2), sqrt(sigm2_i(i,2))) ...</span>
+0736 <span class="comment">%           .*norm_pdf(phi,mu_i(i,3), sqrt(sigm2_i(i,3))) ...</span>
+0737 <span class="comment">%           .*norm_pdf(yy(i), exp(0.5.*phi).*(mu_i(i,1)+sigm2_i(i,4)./sigm2_i(i,3)*(phi-mu_i(i,3))), ...</span>
+0738 <span class="comment">%           sigm2_i(i,1)-sigm2_i(i,4).^2/sigm2_i(i,3));</span>
+0739         
+0740 <span class="comment">%         m_0=integral2(phat_thetaphi, minf(2),maxf(2),minf(3),maxf(3), ...</span>
+0741 <span class="comment">%           'AbsTol',1e-8,'RelTol',1e-8);</span>
+0742         
+0743 <span class="comment">%         m_1(i,2)=integral2(@(a,b) a.*phat_thetaphi(a,b), minf(2),maxf(2),minf(3),maxf(3), ...</span>
+0744 <span class="comment">%           'AbsTol',1e-8,'RelTol',1e-8);</span>
+0745 <span class="comment">%         m_1(i,3)=integral2(@(a,b) b.*phat_thetaphi(a,b), minf(2),maxf(2),minf(3),maxf(3), ...</span>
+0746 <span class="comment">%           'AbsTol',1e-8,'RelTol',1e-8);</span>
+0747         
+0748 <span class="comment">%         m_2t=integral2(@(a,b) a.^2.*phat_thetaphi(a,b), minf(2),maxf(2),minf(3),maxf(3), ...</span>
+0749 <span class="comment">%           'AbsTol',1e-8,'RelTol',1e-8);</span>
+0750 <span class="comment">%         m_2p=integral2(@(a,b) b.^2.*phat_thetaphi(a,b), minf(2),maxf(2),minf(3),maxf(3), ...</span>
+0751 <span class="comment">%           'AbsTol',1e-8,'RelTol',1e-8);</span>
+0752         
+0753         fz3=norm_pdf(tg,mu_i(i,2), sqrt(sigm2_i(i,2))) <span class="keyword">...</span>
+0754           .*norm_pdf(pg,mu_i(i,3), sqrt(sigm2_i(i,3))) <span class="keyword">...</span>
+0755           .*norm_pdf(yy(i), exp(0.5.*pg).*(mu_i(i,1)+sigm2_i(i,4)./sigm2_i(i,3)*(pg-mu_i(i,3))), <span class="keyword">...</span>
+0756           sqrt((sigm2_i(i,1)-sigm2_i(i,4).^2/sigm2_i(i,3))*exp(pg) + exp(tg)));
+0757         
+0758         m_0=sum(sum(cc.*fz3));
+0759         m_1(i,2)=sum(sum(tg.*cc.*fz3));
+0760         m_1(i,3)=sum(sum(pg.*cc.*fz3));
+0761         m_2t=sum(sum(tg.^2.*cc.*fz3));
+0762         m_2p=sum(sum(pg.^2.*cc.*fz3));
+0763         
+0764         logM_0(i,:)=log(m_0);
+0765         m_1(i,:) = m_1(i,:)/m_0;
+0766         sigm2hati1(i,1) = m_2f/m_0 - m_1(i,1).^2;
+0767         sigm2hati1(i,2) = m_2t/m_0 - m_1(i,2).^2;
+0768         sigm2hati1(i,3) = m_2p/m_0 - m_1(i,3).^2;
+0769         
+0770         phat=@(f,theta,phi) norm_pdf(yy(i), exp(0.5.*phi).*f, exp(0.5.*theta)) <span class="keyword">...</span>
+0771           .*arrayfun(@(a,b) mvnpdf([a b], [mu_i(i,1) mu_i(i,3)], S), f, phi) <span class="keyword">...</span>
+0772           .*norm_pdf(theta, mu_i(i,2), sqrt(sigm2_i(i,2)));
+0773         
+0774 <span class="comment">%         mc=integral3(@(a,b,c) a.*c.*phat(a,b,c), minf(1),maxf(1), ...</span>
+0775 <span class="comment">%           minf(2),maxf(2), minf(3),maxf(3), 'AbsTol',1e-5, 'RelTol',1e-4);</span>
+0776         
+0777 <span class="comment">%         mc=integral2(@(theta,phi) phi.*Ef_thetaphi(theta,phi), ...</span>
+0778 <span class="comment">%           minf(2),maxf(2),minf(3),maxf(3), ...</span>
+0779 <span class="comment">%           'AbsTol',1e-6, 'RelTol',1e-6);</span>
+0780 
+0781         mc=sum(sum(pg.*cc.*fz1));
+0782         
+0783         sigm2hati1(i,4)=(mc/m_0 - m_1(i,1).*m_1(i,3));
+0784 <span class="comment">%         sigm2hati1(i,4)=0;</span>
+0785 
+0786 
+0787       <span class="keyword">end</span>
+0788     <span class="keyword">end</span>
+0789   <span class="keyword">end</span>
+0790 <span class="keyword">end</span>
+0791 
+0792 
+0793 <a name="_sub12" href="#_subfunctions" class="code">function [lpy, Ey, Vary] = lik_epgaussian_predy(lik, Ef, Varf, yt, zt)</a>
+0794 <span class="comment">%LIK_EPGAUSSIAN_PREDY  Returns the predictive mean, variance and density of y</span>
+0795 <span class="comment">%</span>
+0796 <span class="comment">%  Description</span>
+0797 <span class="comment">%    [LPY] = LIK_EPGAUSSIAN_PREDY(LIK, EF, VARF YT, ZT)</span>
+0798 <span class="comment">%    Returns logarithm of the predictive density PY of YT, that is</span>
+0799 <span class="comment">%        p(yt | y, zt) = \int p(yt | f, zt) p(f|y) df.</span>
+0800 <span class="comment">%    This requires also the succes counts YT, numbers of trials ZT.</span>
+0801 <span class="comment">%    This subfunction is needed when computing posterior predictive</span>
+0802 <span class="comment">%    distributions for future observations.</span>
+0803 <span class="comment">%</span>
+0804 <span class="comment">%    [LPY, EY, VARY] = LIK_EPGAUSSIAN_PREDY(LIK, EF, VARF) takes a</span>
+0805 <span class="comment">%    likelihood structure LIK, posterior mean EF and posterior</span>
+0806 <span class="comment">%    Variance VARF of the latent variable and returns the</span>
+0807 <span class="comment">%    posterior predictive mean EY and variance VARY of the</span>
+0808 <span class="comment">%    observations related to the latent variables. This subfunction</span>
+0809 <span class="comment">%    is needed when computing posterior predictive distributions for</span>
+0810 <span class="comment">%    future observations.</span>
+0811 <span class="comment">%</span>
+0812 <span class="comment">%</span>
+0813 <span class="comment">%  See also</span>
+0814 <span class="comment">%    GPEP_PRED, GPLA_PRED, GPMC_PRED</span>
+0815 
+0816   <span class="keyword">if</span> isempty(zt) &amp;&amp; size(Ef,2)==1
+0817     error([<span class="string">'lik_epgaussian -&gt; lik_epgaussian_predy: missing zt!'</span><span class="keyword">...</span><span class="comment"> </span>
+0818            <span class="string">'EP-Gaussian likelihood needs the distribution       '</span><span class="keyword">...</span>
+0819            <span class="string">'q(theta), where theta=log(sigma2) as an extra input'</span>, <span class="keyword">...</span>
+0820            <span class="string">'zt. See, for example, lik_epgaussian and gpla_e.'</span>]);
+0821   <span class="keyword">end</span>
+0822   
+0823   <span class="keyword">if</span> isfield(lik, <span class="string">'joint_mean_magnitude'</span>) &amp;&amp; lik.joint_mean_magnitude
+0824 <span class="comment">%     C=Ef(:,1)+Varf(:,4)./Varf(:,3).*Ef(:,3);</span>
+0825 <span class="comment">%     B=C.^2+Varf(:,1)-Varf(:,4).^2./Varf(:,3);</span>
+0826 <span class="comment">%     D=2.*Varf(:,4)./Varf(:,3).*C;</span>
+0827 <span class="comment">%     E=Varf(:,4).^2./Varf(:,3).^2;</span>
+0828 <span class="comment">%     tmp=exp(Ef(:,3)+0.5.*Varf(:,3));</span>
+0829 <span class="comment">%     Ey=C.*exp(0.5.*Ef(:,3)+1./8.*Varf(:,3)) ...</span>
+0830 <span class="comment">%       + Varf(:,4)./Varf(:,3).*exp(0.5.*Ef(:,3)+1./8.*Varf(:,3)).*tmp;</span>
+0831 <span class="comment">%     Vary=B.*tmp + D.*tmp.*(Ef(:,3)+Varf(:,3)) ...</span>
+0832 <span class="comment">%       + E.*tmp.*(Varf(:,3)+(Ef(:,3)+Varf(:,3)).^2) + exp(Ef(:,2)+Varf(:,2)./2);</span>
+0833 <span class="comment">%     Vary=Vary-Ey.^2;</span>
+0834     <span class="keyword">for</span> i=1:size(Ef(:,1),1)
+0835       minf=Ef(i,:)-9.*sqrt(Varf(i,1:3));
+0836       maxf=Ef(i,:)+9.*sqrt(Varf(i,1:3));
+0837       mf=@(phi) Ef(i,1)+Varf(i,4)./Varf(i,3).*(phi - Ef(i,3));
+0838       s=Varf(i,1)-Varf(i,4).^2./Varf(i,3);
+0839       Ey(i,:)=integral2(@(f,phi) exp(0.5.*phi).*f.*norm_pdf(f, mf(phi), sqrt(s)) <span class="keyword">...</span>
+0840         .*norm_pdf(phi, Ef(i,3), sqrt(Varf(i,3))), minf(1),maxf(1),minf(3),maxf(3), <span class="keyword">...</span>
+0841         <span class="string">'RelTol'</span>,1e-6, <span class="string">'AbsTol'</span>,1e-10);      
+0842       Vary(i,:)=integral2(@(f,phi) exp(phi).*f.^2.*norm_pdf(f, mf(phi), sqrt(s)) <span class="keyword">...</span>
+0843         .*norm_pdf(phi, Ef(i,3), sqrt(Varf(i,3))), minf(1),maxf(1),minf(3),maxf(3), <span class="keyword">...</span>
+0844         <span class="string">'RelTol'</span>,1e-6, <span class="string">'AbsTol'</span>,1e-10);
+0845       Vary(i,:)=Vary(i,:) + quadgk(@(theta) exp(theta).*norm_pdf(theta, Ef(i,2), sqrt(Varf(i,2))), <span class="keyword">...</span>
+0846         minf(2), maxf(2), <span class="string">'RelTol'</span>,1e-6, <span class="string">'AbsTol'</span>,1e-10);
+0847       Vary(i,:)=Vary(i,:) - Ey(i,:).^2;
+0848       <span class="keyword">if</span> ~isreal(Ey(i,:)) || Vary(i,:)&lt;0
+0849         Ey(i,:)=NaN;
+0850         Vary(i,:)=NaN;
+0851       <span class="keyword">end</span>
+0852     <span class="keyword">end</span>
+0853   <span class="keyword">else</span>
+0854     <span class="keyword">if</span> ~lik.inputparam &amp;&amp; ~lik.int_magnitude
+0855       Sq = zt(2);
+0856       mq = zt(1);
+0857       <span class="comment">%     minf=mq-9.*sqrt(Sq);</span>
+0858       <span class="comment">%     maxf=mq+9.*sqrt(Sq);</span>
+0859       <span class="comment">%Ey=zeros(size(yt));</span>
+0860       Ey=Ef;
+0861       <span class="comment">%Vary=zeros(size(yt));</span>
+0862       <span class="comment">%   fh2=@(theta) Sq.^(-1/2).*exp(-1./(2.*Sq.^2).*(theta-mq).^2);</span>
+0863       <span class="comment">%Vary=quadgk(@(theta) 1./sqrt(2*pi*Sq).*exp(-1/(2*Sq).*(theta-mq).^2 + theta), minf, maxf);</span>
+0864       Vary=exp(mq+Sq/2);
+0865       Vary=Vary+Varf;
+0866     <span class="keyword">elseif</span> (~lik.int_likparam &amp;&amp; lik.int_magnitude &amp;&amp; ~lik.inputmagnitude)
+0867       s2=lik.sigma2;
+0868       Ey=zeros(size(Ef,1),1);
+0869       Vary=zeros(size(Ey));
+0870       Sq = zt(2);
+0871       mq = zt(1);
+0872       minf=mq-9.*sqrt(Sq);
+0873       maxf=mq+9.*sqrt(Sq);
+0874       Ey=Ef*quadgk(@(phi) 1./sqrt(2*pi*Sq)*exp(-1/(2*Sq)*(mq-phi).^2 + phi/2), minf, maxf);
+0875       <span class="keyword">for</span> i=1:size(Ef,1)
+0876         Vary(i)=s2 + (Ef(i).^2+Varf(i)).*exp(mq+Sq/2)-Ey(i).^2;
+0877       <span class="keyword">end</span>
+0878     <span class="keyword">elseif</span> lik.inputparam &amp;&amp; ~lik.int_magnitude
+0879       Ey=Ef(:,1);
+0880       Vary=zeros(size(Ey));
+0881       <span class="keyword">for</span> i=1:size(Ef,1)
+0882         Sq = Varf(i,2);
+0883         mq = Ef(i,2);
+0884         minf=mq-9.*sqrt(Sq);
+0885         maxf=mq+9.*sqrt(Sq);
+0886         var=exp(Ef(i,2)+0.5.*Varf(i,2));
+0887         <span class="comment">%       var=quadgk(@(theta) 1./sqrt(2*pi*Sq).*exp(-1/(2*Sq).*(theta-mq).^2 + theta), minf, maxf);</span>
+0888         Vary(i)=Varf(i,1)+var;
+0889         <span class="comment">%</span>
+0890         <span class="comment">%     fh1= @(theta) 1./(2*pi).*(Varf(i)+exp(theta)).^(-1/2) ...</span>
+0891         <span class="comment">%       .*exp(-1./(2*(Varf(i)+exp(theta))).*(yt(i)-Ef(i)).^2);</span>
+0892         <span class="comment">%     tf = @(theta) fh1(theta).*fh2(theta);</span>
+0893         <span class="comment">%     [m0,Ey(i),m2]=quad_moments(tf,minf,maxf,1e-10,1e-10);</span>
+0894         <span class="comment">%     Ey(i)=Ey(i);</span>
+0895         <span class="comment">%</span>
+0896         <span class="comment">%     tf = @(theta) (Varf(i)+exp(theta)).*norm_pdf(theta, mq, sqrt(Sq));</span>
+0897         <span class="comment">%     Vary(i) = quadgk(tf, minf, maxf, 'RelTol',1e-10, 'AbsTol',1e-10);</span>
+0898         <span class="comment">%</span>
+0899         <span class="comment">%     xg=linspace(minf-10,maxf+10,1000);</span>
+0900         <span class="comment">%     plot(xg, tf(xg));</span>
+0901         <span class="comment">%     %plot(xg,fh1(xg), xg, fh2(xg), xg, tf(xg));</span>
+0902         <span class="comment">%     fprintf('press enter.\n');</span>
+0903         <span class="comment">%     pause</span>
+0904         <span class="comment">%</span>
+0905       <span class="keyword">end</span>
+0906     <span class="keyword">elseif</span> ~lik.int_likparam &amp;&amp; lik.inputmagnitude
+0907       Ey=zeros(size(Ef,1),1);
+0908       Vary=zeros(size(Ey));
+0909       s2=lik.sigma2;
+0910       <span class="keyword">for</span> i=1:size(Ef,1)
+0911         Sq = Varf(i,2);
+0912         mq = Ef(i,2);
+0913         minf=mq-9.*sqrt(Sq);
+0914         maxf=mq+9.*sqrt(Sq);
+0915         Ey(i)=Ef(i,1).*quadgk(@(phi) <span class="keyword">...</span>
+0916           1./sqrt(2*pi*Sq)*exp(-1/(2*Sq)*(mq-phi).^2 + phi/2),minf, maxf);
+0917         var=(Ef(i,1).^2+Varf(i,1)).*exp(mq+Sq/2);
+0918         Vary(i)=s2+var-Ey(i).^2;
+0919       <span class="keyword">end</span>
+0920     <span class="keyword">elseif</span> ~lik.inputparam &amp;&amp; lik.int_magnitude &amp;&amp; ~lik.inputmagnitude
+0921       Sq(1) = zt(2);
+0922       mq(1) = zt(1);
+0923       Sq(2) = zt(4);
+0924       mq(2) = zt(3);
+0925       minf=mq-9.*sqrt(Sq);
+0926       maxf=mq+9.*sqrt(Sq);
+0927       Ey=Ef.*quadgk(@(phi)exp(0.5.*phi).*1./sqrt(2*pi*Sq(2)) <span class="keyword">...</span>
+0928         .*exp(-1/(2*Sq(2)).*(phi-mq(2)).^2),minf(2),maxf(2));
+0929       Vary=(Ef.^2+Varf).*exp(mq(2)+Sq(2)/2)+ exp(mq(1)+Sq(1)/2) - Ey.^2;
+0930       <span class="comment">%     Vary=(Ef.^2+Varf).*quadgk(@(phi)exp(phi) ...</span>
+0931       <span class="comment">%       .*1./sqrt(2*pi*Sq(2)).*exp(-1/(2*Sq(2)).*(phi-mq(2)).^2),minf(2),maxf(2)) ...</span>
+0932       <span class="comment">%       + quadgk(@(theta) 1./sqrt(2*pi*Sq(1)).*exp(-1/(2*Sq(1)) ...</span>
+0933       <span class="comment">%         .*(theta-mq(1)).^2 + theta), minf(1),maxf(1)) - Ey.^2;</span>
+0934     <span class="keyword">elseif</span> lik.inputparam &amp;&amp; lik.int_magnitude &amp;&amp; ~lik.inputmagnitude
+0935       Sq(1) = zt(2);
+0936       mq(1) = zt(1);
+0937       minf=mq-9.*sqrt(Sq);
+0938       maxf=mq+9.*sqrt(Sq);
+0939       Ey=Ef(:,1).*quadgk(@(phi)exp(0.5.*phi).*1./sqrt(2*pi*Sq) <span class="keyword">...</span>
+0940         .*exp(-1/(2*Sq).*(phi-mq).^2),minf,maxf);
+0941       VarPhi=(Ef(:,1).^2+Varf(:,1)).*quadgk(@(phi)exp(phi).*1./sqrt(2*pi*Sq) <span class="keyword">...</span>
+0942         .*exp(-1/(2*Sq).*(phi-mq).^2),minf,maxf);
+0943       Vary=zeros(size(Ef,1),1);
+0944       <span class="keyword">for</span> i=1:size(Ef,1)
+0945         Sq = Varf(i,2);
+0946         mq = Ef(i,2);
+0947         minf=mq-9.*sqrt(Sq);
+0948         maxf=mq+9.*sqrt(Sq);
+0949         Vary(i)=VarPhi(i)+quadgk(@(theta) 1./sqrt(2*pi*Sq).*exp(-1/(2*Sq) <span class="keyword">...</span>
+0950           .*(theta-mq).^2 + theta), minf,maxf) - Ey(i).^2;
+0951       <span class="keyword">end</span>
+0952     <span class="keyword">elseif</span> lik.inputparam &amp;&amp; lik.int_magnitude &amp;&amp; lik.inputmagnitude
+0953       Ey=zeros(size(Ef,1),1);
+0954       Vary=zeros(size(Ef,1),1);
+0955       <span class="keyword">for</span> i=1:size(Ef,1)
+0956         Sq(1) = Varf(i,2);
+0957         mq(1) = Ef(i,2);
+0958         Sq(2) = Varf(i,3);
+0959         mq(2) = Ef(i,3);
+0960         minf=mq-9.*sqrt(Sq);
+0961         maxf=mq+9.*sqrt(Sq);
+0962         Ey(i)=Ef(i,1).*exp(0.5.*(Ef(i,3)+0.25.*Varf(i,3)));
+0963         <span class="comment">%       Ey(i)=Ef(i,1).*quadgk(@(phi)exp(0.5.*phi).*1./sqrt(2*pi*Sq(2)) ...</span>
+0964         <span class="comment">%         .*exp(-1/(2*Sq(2)).*(phi-mq(2)).^2),minf(2),maxf(2));</span>
+0965         VarPhi=(Ef(i,1).^2+Varf(i,1)).*exp(mq(2)+Sq(2)/2);
+0966         Vary(i)=VarPhi+exp(mq(1)+Sq(1)/2) - Ey(i).^2;
+0967         <span class="comment">%       VarPhi=(Ef(i,1).^2+Varf(i,1)).*quadgk(@(phi)exp(phi).*1./sqrt(2*pi*Sq(2)) ...</span>
+0968         <span class="comment">%         .*exp(-1/(2*Sq(2)).*(phi-mq(2)).^2),minf(2),maxf(2));</span>
+0969         <span class="comment">%       Vary(i)=VarPhi+quadgk(@(theta) 1./sqrt(2*pi*Sq(1)).*exp(-1/(2*Sq(1)) ...</span>
+0970         <span class="comment">%         .*(theta-mq(1)).^2 + theta), minf(1),maxf(1)) - Ey(i).^2;</span>
+0971       <span class="keyword">end</span>
+0972     <span class="keyword">elseif</span> ~lik.inputparam &amp;&amp; lik.int_magnitude &amp;&amp; lik.inputmagnitude
+0973       Sq = zt(2);
+0974       mq = zt(1);
+0975       minf=mq-7.*sqrt(Sq);
+0976       maxf=mq+7.*sqrt(Sq);
+0977       Ey=zeros(size(Ef,1),1);
+0978       Vary=zeros(size(Ef,1),1);
+0979       var=quadgk(@(theta) 1./sqrt(2*pi*Sq).*exp(-1/(2*Sq) <span class="keyword">...</span>
+0980         .*(theta-mq).^2 + theta), minf,maxf);
+0981       <span class="keyword">for</span> i=1:size(Ef,1)
+0982         Sq = Varf(i,2);
+0983         mq = Ef(i,2);
+0984         minf=mq-9.*sqrt(Sq);
+0985         maxf=mq+9.*sqrt(Sq);
+0986         Ey(i)=Ef(i,1).*quadgk(@(phi)exp(0.5.*phi).*1./sqrt(2*pi*Sq) <span class="keyword">...</span>
+0987           .*exp(-1/(2*Sq).*(phi-mq).^2),minf,maxf);
+0988         VarPhi=(Ef(i,1).^2+Varf(i,1)).*quadgk(@(phi)exp(phi).*1./sqrt(2*pi*Sq) <span class="keyword">...</span>
+0989           .*exp(-1/(2*Sq).*(phi-mq).^2),minf,maxf);
+0990         Vary(i)=VarPhi+var - Ey(i).^2;
+0991       <span class="keyword">end</span>
+0992     <span class="keyword">end</span>
+0993   <span class="keyword">end</span>
+0994   <span class="keyword">if</span> ~isempty(yt)
+0995     lpy=norm_lpdf(yt, Ey, sqrt(Vary));
+0996   <span class="keyword">else</span>
+0997     lpy=[];
+0998   <span class="keyword">end</span>
+0999   
+1000 <span class="keyword">end</span>
+1001 
+1002 <a name="_sub13" href="#_subfunctions" class="code">function prctys = lik_epgaussian_predprcty(lik, Ef, Varf, zt, prcty)</a>
+1003 <span class="comment">%LIK_EPGAUSSIAN_PREDPRCTY  Returns the percentiled of predictive density of y</span>
+1004 <span class="comment">%</span>
+1005 <span class="comment">%  Description</span>
+1006 <span class="comment">%    PRCTY = LIK_EPGAUSSIAN_PREDPRCTY(LIK, EF, VARF YT, ZT)</span>
+1007 <span class="comment">%    Returns percentiles of the predictive density PY of YT, that is</span>
+1008 <span class="comment">%    This requires also the succes counts YT, numbers of trials ZT. This</span>
+1009 <span class="comment">%    subfunction is needed when using function gp_predprcty.</span>
+1010 <span class="comment">%</span>
+1011 <span class="comment">%  See also</span>
+1012 <span class="comment">%    GP_PREDPCTY</span>
+1013 
+1014   <span class="keyword">if</span> isempty(zt)
+1015     error([<span class="string">'lik_epgaussian -&gt; lik_epgaussian_predprcty: missing z!'</span><span class="keyword">...</span><span class="comment"> </span>
+1016            <span class="string">'EP-Gaussian likelihood needs the expected number of       '</span><span class="keyword">...</span>
+1017            <span class="string">'occurrences as an extra input z. See, for             '</span><span class="keyword">...</span>
+1018            <span class="string">'example, lik_epgaussian and gpla_e.                 '</span>]);
+1019   <span class="keyword">end</span>
+1020   
+1021   opt=optimset(<span class="string">'TolX'</span>,.5,<span class="string">'Display'</span>,<span class="string">'off'</span>);
+1022   nt=size(Ef,1);
+1023   prctys = zeros(nt,numel(prcty));
+1024   prcty=prcty/100;
+1025   <span class="keyword">for</span> i1=1:nt
+1026     ci = sqrt(Varf(i1));
+1027     <span class="keyword">for</span> i2=1:numel(prcty)
+1028       a=floor(fminbnd(@(a) (quadgk(@(f) binocdf(a,zt(i1),logitinv(f)).*norm_pdf(f,Ef(i1),ci),Ef(i1)-6*ci,Ef(i1)+6*ci,<span class="string">'AbsTol'</span>,1e-4)-prcty(i2)).^2,binoinv(prcty(i2),zt(i1),logitinv(Ef(i1)-1.96*ci)),binoinv(prcty(i2),zt(i1),logitinv(Ef(i1)+1.96*ci)),opt));
+1029       <span class="keyword">if</span> quadgk(@(f) binocdf(a,zt(i1),logitinv(f)).*norm_pdf(f,Ef(i1),ci),Ef(i1)-6*ci,Ef(i1)+6*ci,<span class="string">'AbsTol'</span>,1e-4)&lt;prcty(i2)
+1030         a=a+1;
+1031       <span class="keyword">end</span>
+1032       prctys(i1,i2)=a;
+1033     <span class="keyword">end</span>
+1034   <span class="keyword">end</span>
+1035 <span class="keyword">end</span>
+1036 
+1037 <a name="_sub14" href="#_subfunctions" class="code">function [df,minf,maxf] = init_epgaussian_norm(yy,myy_i,sigm2_i,N)</a>
+1038 <span class="comment">%INIT_EPGAUSSIAN_NORM</span>
+1039 <span class="comment">%</span>
+1040 <span class="comment">%  Description</span>
+1041 <span class="comment">%    Return function handle to a function evaluating EP-Gaussian *</span>
+1042 <span class="comment">%    Gaussian which is used for evaluating (likelihood * cavity)</span>
+1043 <span class="comment">%    or (likelihood * posterior) Return also useful limits for</span>
+1044 <span class="comment">%    integration. This is private function for lik_epgaussian. This</span>
+1045 <span class="comment">%    subfunction is needed by subfunctions tiltedMoments and predy.</span>
+1046 <span class="comment">%</span>
+1047 <span class="comment">% See also</span>
+1048 <span class="comment">%   LIK_EPGAUSSIAN_TILTEDMOMENTS, LIK_EPGAUSSIAN_PREDY</span>
+1049   
+1050 <span class="comment">% avoid repetitive evaluation of constant part</span>
+1051   ldconst = gammaln(N+1)-gammaln(yy+1)-gammaln(N-yy+1) - log(sigm2_i)/2 - log(2*pi)/2;
+1052 <span class="comment">%   ldconst = log(factorial(N)/(factorial(yy)*factorial(N-yy))-log(sigm2_i)/2 -log(2*pi)/2;</span>
+1053   
+1054  <span class="comment">% Create function handle for the function to be integrated</span>
+1055   df = @<a href="#_sub15" class="code" title="subfunction integrand = epgaussian_norm(f)">epgaussian_norm</a>;
+1056  <span class="comment">% use log to avoid underflow, and derivates for faster search</span>
+1057   ld = @<a href="#_sub16" class="code" title="subfunction log_int = log_epgaussian_norm(f)">log_epgaussian_norm</a>;
+1058   ldg = @<a href="#_sub17" class="code" title="subfunction g = log_epgaussian_norm_g(f)">log_epgaussian_norm_g</a>;
+1059   ldg2 = @<a href="#_sub18" class="code" title="subfunction g2 = log_epgaussian_norm_g2(f)">log_epgaussian_norm_g2</a>;
+1060   
+1061   <span class="comment">% Set the limits for integration</span>
+1062   <span class="comment">% EP-Gaussian likelihood is log-concave so the epgaussian_norm</span>
+1063   <span class="comment">% function is unimodal, which makes things easier</span>
+1064   <span class="keyword">if</span> yy==0 || yy==N
+1065     <span class="comment">% with yy==0 or yy==N the mode of the likelihood is not defined</span>
+1066     <span class="comment">% use the mode of the Gaussian (cavity or posterior) as a first guess</span>
+1067     modef = myy_i;
+1068   <span class="keyword">else</span>
+1069     <span class="comment">% use precision weighted mean of the Gaussian approximation of the</span>
+1070     <span class="comment">% epgaussian likelihood and Gaussian</span>
+1071     mean_app = log(yy./(N-yy));
+1072     ld0=1/(1+exp(-mean_app));
+1073     ld1=(1-ld0)*ld0;
+1074     ld2=ld0-3*ld0^2+2*ld0^3;
+1075     var_app=inv(-( yy*(ld2*ld0-ld1^2)/ld0^2 + (N-yy)*(ld2*(ld0-1)-ld1^2)/(ld0-1)^2 ));
+1076     
+1077     modef = (myy_i/sigm2_i + mean_app/var_app)/(1/sigm2_i + 1/var_app);
+1078 <span class="comment">%     sigm_app = sqrt((1/sigm2_i + 1/var_app)^-1);</span>
+1079   <span class="keyword">end</span>
+1080   <span class="comment">% find the mode of the integrand using Newton iterations</span>
+1081   <span class="comment">% few iterations is enough, since the first guess in the right direction</span>
+1082   niter=3;       <span class="comment">% number of Newton iterations</span>
+1083   mindelta=1e-6; <span class="comment">% tolerance in stopping Newton iterations</span>
+1084   <span class="keyword">for</span> ni=1:niter
+1085       g = ldg(modef);
+1086       h = ldg2(modef);
+1087       delta=-g/h;
+1088       modef=modef+delta;
+1089       <span class="keyword">if</span> abs(delta)&lt;mindelta
+1090           <span class="keyword">break</span>
+1091       <span class="keyword">end</span>
+1092   <span class="keyword">end</span>
+1093   <span class="keyword">if</span> abs(delta)&gt;1 || isinf(delta) || isnan(delta) 
+1094     <span class="comment">% Newton algorithm didn't work properly so do binary search</span>
+1095     modef=myy_i;
+1096     a=modef-5.*sqrt(sigm2_i); b=modef+5.*sqrt(sigm2_i); delta=1;
+1097     <span class="keyword">while</span> ldg(a)&lt;0
+1098       a=a-5.*sqrt(sigm2_i);
+1099     <span class="keyword">end</span>
+1100     <span class="keyword">while</span> ldg(b)&gt;0
+1101       b=b+5.*sqrt(sigm2_i);
+1102     <span class="keyword">end</span>
+1103     <span class="keyword">while</span> delta &gt; 0.1
+1104       modef=(a+b)/2;
+1105       <span class="keyword">if</span> ldg(modef) &gt; 0
+1106         a=modef;
+1107       <span class="keyword">else</span>
+1108         b=modef;
+1109       <span class="keyword">end</span>
+1110       delta=b-a;
+1111     <span class="keyword">end</span>
+1112     h=ldg2(modef);
+1113   <span class="keyword">end</span>
+1114   <span class="comment">% integrand limits based on Gaussian approximation at mode</span>
+1115   modes=sqrt(-1/h);
+1116   minf=modef-4*modes;
+1117   maxf=modef+4*modes;
+1118   modeld=ld(modef);
+1119   iter=0;
+1120   <span class="comment">% check that density at end points is low enough</span>
+1121   lddiff=12; <span class="comment">% min difference in log-density between mode and end-points</span>
+1122   minld=ld(minf);
+1123   step=1;
+1124   <span class="keyword">while</span> minld&gt;(modeld-lddiff)
+1125     minf=minf-step*modes;
+1126     minld=ld(minf);
+1127     iter=iter+1;
+1128     step=step*2;
+1129     <span class="keyword">if</span> iter&gt;100
+1130       error([<span class="string">'lik_negbin -&gt; init_negbin_norm: '</span> <span class="keyword">...</span>
+1131              <span class="string">'integration interval minimun not found '</span> <span class="keyword">...</span>
+1132              <span class="string">'even after looking hard!'</span>])
+1133     <span class="keyword">end</span>
+1134   <span class="keyword">end</span>
+1135   maxld=ld(maxf);
+1136   iter=0;
+1137   step=1;
+1138   <span class="keyword">while</span> maxld&gt;(modeld-lddiff)
+1139     maxf=maxf+step*modes;
+1140     maxld=ld(maxf);
+1141     iter=iter+1;
+1142     step=step*2;
+1143     <span class="keyword">if</span> iter&gt;100
+1144       error([<span class="string">'lik_negbin -&gt; init_negbin_norm: '</span> <span class="keyword">...</span>
+1145              <span class="string">'integration interval maximun not found '</span> <span class="keyword">...</span>
+1146              <span class="string">'even after looking hard!'</span>])
+1147     <span class="keyword">end</span>
+1148   <span class="keyword">end</span>
+1149   
+1150   
+1151   <a name="_sub15" href="#_subfunctions" class="code">function integrand = epgaussian_norm(f)</a>
+1152   <span class="comment">% Logit * Gaussian</span>
+1153     integrand = exp(ldconst + yy*log(1./(1.+exp(-f)))+(N-yy)*log(1-1./(1.+exp(-f)))<span class="keyword">...</span>
+1154                    - 0.5 * (f-myy_i).^2./sigm2_i);
+1155 <span class="comment">%     integrand = exp(ldconst ...</span>
+1156 <span class="comment">%                     +yy*log(x)+(N-yy)*log(1-x) ...</span>
+1157 <span class="comment">%                     -0.5*(f-myy_i).^2./sigm2_i);</span>
+1158     integrand(isnan(integrand)|isinf(integrand))=0;
+1159   <span class="keyword">end</span>
+1160   
+1161   <a name="_sub16" href="#_subfunctions" class="code">function log_int = log_epgaussian_norm(f)</a>
+1162   <span class="comment">% log(EP-Gaussian * Gaussian)</span>
+1163   <span class="comment">% log_epgaussian_norm is used to avoid underflow when searching</span>
+1164   <span class="comment">% integration interval</span>
+1165   
+1166     log_int = ldconst + yy*log(1./(1.+exp(-f)))+(N-yy)*log(1-1./(1.+exp(-f)))<span class="keyword">...</span>
+1167                    - 0.5 * (f-myy_i).^2./sigm2_i;
+1168 <span class="comment">%     log_int = ldconst ...</span>
+1169 <span class="comment">%               -log(1+exp(-yy.*f)) ...</span>
+1170 <span class="comment">%               -0.5*(f-myy_i).^2./sigm2_i;</span>
+1171     log_int(isnan(log_int)|isinf(log_int))=-Inf;
+1172   <span class="keyword">end</span>
+1173   
+1174   <a name="_sub17" href="#_subfunctions" class="code">function g = log_epgaussian_norm_g(f)</a>
+1175   <span class="comment">% d/df log(EP-Gaussian * Gaussian)</span>
+1176   <span class="comment">% derivative of log_epgaussian_norm</span>
+1177     g = -(f-myy_i)./sigm2_i - exp(-f).*(N-yy)./((1+exp(-f)).^2.*(1-1./(1+exp(-f)))) <span class="keyword">...</span>
+1178         + exp(-f).*yy./(1+exp(-f));
+1179 <span class="comment">%     g = yy./(exp(f*yy)+1)...</span>
+1180 <span class="comment">%         + (myy_i - f)./sigm2_i;</span>
+1181   <span class="keyword">end</span>
+1182   
+1183   <a name="_sub18" href="#_subfunctions" class="code">function g2 = log_epgaussian_norm_g2(f)</a>
+1184   <span class="comment">% d^2/df^2 log(EP-Gaussian * Gaussian)</span>
+1185   <span class="comment">% second derivate of log_epgaussian_norm</span>
+1186     g2 = - (1+exp(2.*f)+exp(f).*(2+N*sigm2_i)./((1+exp(f))^2*sigm2_i));
+1187 <span class="comment">%     a=exp(f*yy);</span>
+1188 <span class="comment">%     g2 = -a*(yy./(a+1)).^2 ...</span>
+1189 <span class="comment">%          -1/sigm2_i;</span>
+1190   <span class="keyword">end</span>
+1191   
+1192 <span class="keyword">end</span>
+1193 
+1194 <a name="_sub19" href="#_subfunctions" class="code">function p = lik_epgaussian_invlink(lik, f, z)</a>
+1195 <span class="comment">%LIK_EPGAUSSIAN_INVLINK  Returns values of inverse link function</span>
+1196 <span class="comment">%</span>
+1197 <span class="comment">%  Description</span>
+1198 <span class="comment">%    P = LIK_EPGAUSSIAN_INVLINK(LIK, F) takes a likelihood structure LIK and</span>
+1199 <span class="comment">%    latent values F and returns the values of inverse link function P.</span>
+1200 <span class="comment">%    This subfunction is needed when using gp_predprctmu.</span>
+1201 <span class="comment">%</span>
+1202 <span class="comment">%     See also</span>
+1203 <span class="comment">%     LIK_EPGAUSSIAN_LL, LIK_EPGAUSSIAN_PREDY</span>
+1204   
+1205   p = logitinv(f);
+1206 <span class="keyword">end</span>
+1207 
+1208 <a name="_sub20" href="#_subfunctions" class="code">function reclik = lik_epgaussian_recappend(reclik, ri, lik)</a>
+1209 <span class="comment">%RECAPPEND  Append the parameters to the record</span>
+1210 <span class="comment">%</span>
+1211 <span class="comment">%  Description</span>
+1212 <span class="comment">%    RECLIK = GPCF_EPGAUSSIAN_RECAPPEND(RECLIK, RI, LIK) takes a</span>
+1213 <span class="comment">%    likelihood record structure RECLIK, record index RI and</span>
+1214 <span class="comment">%    likelihood structure LIK with the current MCMC samples of</span>
+1215 <span class="comment">%    the parameters. Returns RECLIK which contains all the old</span>
+1216 <span class="comment">%    samples and the current samples from LIK. This subfunction</span>
+1217 <span class="comment">%    is needed when using MCMC sampling (gp_mc).</span>
+1218 <span class="comment">%</span>
+1219 <span class="comment">%  See also</span>
+1220 <span class="comment">%    GP_MC</span>
+1221   
+1222   <span class="keyword">if</span> nargin == 2
+1223     reclik.type = <span class="string">'EP-Gaussian'</span>;
+1224 
+1225     <span class="comment">% Set the function handles</span>
+1226     reclik.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = lik_epgaussian_pak(lik)">lik_epgaussian_pak</a>;
+1227     reclik.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [lik, w] = lik_epgaussian_unpak(lik, w)">lik_epgaussian_unpak</a>;
+1228     reclik.fh.ll = @<a href="#_sub5" class="code" title="subfunction ll = lik_epgaussian_ll(lik, y, f, z)">lik_epgaussian_ll</a>;
+1229     reclik.fh.llg = @<a href="#_sub6" class="code" title="subfunction llg = lik_epgaussian_llg(lik, y, f, param, z)">lik_epgaussian_llg</a>;    
+1230     reclik.fh.llg2 = @<a href="#_sub7" class="code" title="subfunction llg2 = lik_epgaussian_llg2(lik, y, f, param, z)">lik_epgaussian_llg2</a>;
+1231     reclik.fh.llg3 = @<a href="#_sub8" class="code" title="subfunction llg3 = lik_epgaussian_llg3(lik, y, f, param, z)">lik_epgaussian_llg3</a>;
+1232     reclik.fh.siteDeriv = @<a href="#_sub9" class="code" title="subfunction [g_i] = lik_epgaussian_siteDeriv(lik, y, i1, sigm2_i, myy_i, z)">lik_epgaussian_siteDeriv</a>;
+1233     reclik.fh.tiltedMoments = @<a href="#_sub11" class="code" title="subfunction [logM_0, m_1, sigm2hati1] = lik_epgaussian_tiltedMoments(lik, y, i1, sigm2_i, mu_i, z)">lik_epgaussian_tiltedMoments</a>;
+1234     reclik.fh.invlink = @<a href="#_sub19" class="code" title="subfunction p = lik_epgaussian_invlink(lik, f, z)">lik_epgaussian_invlink</a>;
+1235     reclik.fh.predprcty = @<a href="#_sub13" class="code" title="subfunction prctys = lik_epgaussian_predprcty(lik, Ef, Varf, zt, prcty)">lik_epgaussian_predprcty</a>;
+1236     reclik.fh.predy = @<a href="#_sub12" class="code" title="subfunction [lpy, Ey, Vary] = lik_epgaussian_predy(lik, Ef, Varf, yt, zt)">lik_epgaussian_predy</a>;
+1237     reclik.fh.recappend = @likelih_epgaussian_recappend;
+1238     reclik.p=[];
+1239     reclik.p.sigma2=[];
+1240     <span class="keyword">if</span> ~isempty(ri.p.sigma2)
+1241       reclik.p.sigma2 = ri.p.sigma2;
+1242     <span class="keyword">end</span>
+1243     <span class="keyword">return</span>
+1244   <span class="keyword">else</span>
+1245     <span class="comment">% Append to the record</span>
+1246     reclik.sigma2(ri,:)=lik.sigma2;
+1247     <span class="keyword">if</span> ~isempty(lik.p.sigma2)
+1248       reclik.p.sigma2 = lik.p.sigma2.fh.recappend(reclik.p.sigma2, ri, lik.p.sigma2);
+1249     <span class="keyword">end</span>
+1250   <span class="keyword">end</span>
+1251 
+1252 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

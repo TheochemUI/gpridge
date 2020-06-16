@@ -1,0 +1,40 @@
+/* Created by mdot for Matlab */
+digraph m2html {
+  gibbs -> gibbs;
+  hmc2 -> hmc2_opt;
+  join -> join;
+  mc_install -> bbmean;
+  mc_install -> resampdet;
+  mc_install -> resampres;
+  mc_install -> resampsim;
+  mc_install -> resampstr;
+  metrop2 -> metrop2_opt;
+  sls -> sls_opt;
+  take_nth -> take_nth;
+  thin -> thin;
+
+  Contents [URL="Contents.html"];
+  batchmc [URL="batchmc.html"];
+  bbmean [URL="bbmean.html"];
+  bbprctile [URL="bbprctile.html"];
+  gibbs [URL="gibbs.html"];
+  hmc2 [URL="hmc2.html"];
+  hmc2_opt [URL="hmc2_opt.html"];
+  hmc_nuts [URL="hmc_nuts.html"];
+  join [URL="join.html"];
+  mc_install [URL="mc_install.html"];
+  metrop2 [URL="metrop2.html"];
+  metrop2_opt [URL="metrop2_opt.html"];
+  randpick [URL="randpick.html"];
+  resampdet [URL="resampdet.html"];
+  resampres [URL="resampres.html"];
+  resampsim [URL="resampsim.html"];
+  resampstr [URL="resampstr.html"];
+  resampwor [URL="resampwor.html"];
+  sls [URL="sls.html"];
+  sls1mm [URL="sls1mm.html"];
+  sls1mm_opt [URL="sls1mm_opt.html"];
+  sls_opt [URL="sls_opt.html"];
+  take_nth [URL="take_nth.html"];
+  thin [URL="thin.html"];
+}

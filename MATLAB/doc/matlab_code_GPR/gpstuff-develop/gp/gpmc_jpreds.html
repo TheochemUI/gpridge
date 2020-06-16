@@ -1,0 +1,375 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpmc_jpreds</title>
+  <meta name="keywords" content="gpmc_jpreds">
+  <meta name="description" content="GPMC_JPREDS  Predictions with Gaussian Process MCMC approximation.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpmc_jpreds.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpmc_jpreds
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPMC_JPREDS  Predictions with Gaussian Process MCMC approximation.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpreds(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPMC_JPREDS  Predictions with Gaussian Process MCMC approximation.
+
+  Description
+    [EFS, COVFS] = GPMC_JPREDS(GP, X, Y, XT, OPTIONS) takes a
+    Gaussian processes record structure RECGP (returned by gp_mc)
+    together with a matrix XT of input vectors, matrix X of
+    training inputs and vector Y of training targets. Returns
+    matrices EFS and COVFS that contain means and covariances of the
+    conditional posterior predictive distributions given RECGP.
+    In case of non-Gaussian likelihood   
+  
+        Efs(:,i) = E[ f(xt) | f_i, th_i, x, y ]
+      Covfs(:,i) = Cov[ f(xt) | f_i, th_i, x, y ]
+
+    and in case of Gaussian likelihood (f integrated analytically)
+  
+        Efs(:,i) = E[ f(xt) | th_i, x, y ]
+      Covfs(:,i) = Cov[ f(xt) | th_i, x, y ]
+  
+    The marginal posterior mean and variance can be evaluated from
+    these as follows (See also GPMC_JPRED):
+
+        E[f | xt, y] = E[ E[f | x, y, th] ]
+                     = mean(Efs,2)
+      Var[f | xt, y] = E[ Cov[f | x, y, th] ] + Var[ E[f | x, y, th] ]
+                     = mean(Covfs,2) + diag(var(Efs,0,2))
+
+    [EFS, COVFS, LJPYS] = GPMC_JPREDS(RECGP, X, Y, XT, OPTIONS)
+    returns also the logarithm of the predictive joint density JPYS.
+
+        Pys(:,i) = p(yt | xt, x, y, th_i)
+
+    [EFS, COVFS, LJPYS, EYS, COVYS] =
+      GPMC_JPREDS(RECGP, X, Y, XT, 'yt', YT, OPTIONS)
+    returns also the posterior predictive means and covariances.
+
+      Eys(:,i) = E[y | xt, x, y, th_i]
+      Covys(:,i) = Cov[y | xt, x, y, th_i]
+
+    where the latent variables have been marginalized out.
+
+    [EFS, COVFS, LJPYS, EYS, COVYS] = GPMC_JPREDS(RECGP, X, Y, OPTIONS)
+    evaluates the predictive distribution at training inputs X
+    and logarithm of the predictive density PY of the training
+    observations Y.
+
+    OPTIONS is an optional parameter-value pair
+      predcf - index vector telling which covariance functions are
+               used for prediction. Default is all (1:gpcfn). See
+               additional information below.
+      tstind - a vector/cell array defining, which rows of X belong
+               to which training block in *IC type sparse models.
+               Deafult is []. In case of PIC, a cell array
+               containing index vectors specifying the blocking
+               structure for test data. IN FIC and CS+FIC a vector
+               of length n that points out the test inputs that
+               are also in the training set (if none, set TSTIND=[])
+      yt     - optional observed yt in test points (see below)
+      z      - optional observed quantity in triplet (x_i,y_i,z_i)
+               Some likelihoods may use this. For example, in case
+               of Poisson likelihood we have z_i=E_i, that is,
+               expected value for ith case.
+      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)
+               Some likelihoods may use this. For example, in case
+               of Poisson likelihood we have z_i=E_i, that is, the
+               expected value for the ith case.
+
+     NOTE! In case of FIC and PIC sparse approximation the
+     prediction for only some PREDCF covariance functions is just
+     an approximation since the covariance functions are coupled
+     in the approximation and are not strictly speaking additive
+     anymore.
+
+     For example, if you use covariance such as K = K1 + K2 your
+     predictions Ef1 = mc_pred(GP, X, Y, X, 'predcf', 1) and Ef2 =
+     mc_pred(gp, x, y, x, 'predcf', 2) should sum up to Ef =
+     mc_pred(gp, x, y, x). That is Ef = Ef1 + Ef2. With FULL model
+     this is true but with FIC and PIC this is true only
+     approximately. That is Ef \approx Ef1 + Ef2.
+
+     With CS+FIC the predictions are exact if the PREDCF
+     covariance functions are all in the FIC part or if they are
+     CS covariances.
+
+     NOTE! When making predictions with a subset of covariance
+     functions with FIC approximation the predictive variance can
+     in some cases be ill-behaved i.e. negative or unrealistically
+     small. This may happen because of the approximative nature of
+     the prediction.
+
+  See also
+    <a href="gpmc_jpred.html" class="code" title="function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpred(gp, x, y, varargin)">GPMC_JPRED</a>, <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">GP_JPRED</a>, <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">GP_MC</a>
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo
+ Copyright (c) 2011-2012 Ville Tolvanen
+ Copyright (c) 2012 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>	GP_JPRED  Joint predictions with Gaussian process</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gpmc_jpred.html" class="code" title="function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpred(gp, x, y, varargin)">gpmc_jpred</a>	GPMC_JPRED  Predictions with Gaussian Process MCMC approximation.</li><li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpreds(gp, x, y, varargin)</a>
+0002 <span class="comment">%GPMC_JPREDS  Predictions with Gaussian Process MCMC approximation.</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [EFS, COVFS] = GPMC_JPREDS(GP, X, Y, XT, OPTIONS) takes a</span>
+0006 <span class="comment">%    Gaussian processes record structure RECGP (returned by gp_mc)</span>
+0007 <span class="comment">%    together with a matrix XT of input vectors, matrix X of</span>
+0008 <span class="comment">%    training inputs and vector Y of training targets. Returns</span>
+0009 <span class="comment">%    matrices EFS and COVFS that contain means and covariances of the</span>
+0010 <span class="comment">%    conditional posterior predictive distributions given RECGP.</span>
+0011 <span class="comment">%    In case of non-Gaussian likelihood</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%        Efs(:,i) = E[ f(xt) | f_i, th_i, x, y ]</span>
+0014 <span class="comment">%      Covfs(:,i) = Cov[ f(xt) | f_i, th_i, x, y ]</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    and in case of Gaussian likelihood (f integrated analytically)</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%        Efs(:,i) = E[ f(xt) | th_i, x, y ]</span>
+0019 <span class="comment">%      Covfs(:,i) = Cov[ f(xt) | th_i, x, y ]</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    The marginal posterior mean and variance can be evaluated from</span>
+0022 <span class="comment">%    these as follows (See also GPMC_JPRED):</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%        E[f | xt, y] = E[ E[f | x, y, th] ]</span>
+0025 <span class="comment">%                     = mean(Efs,2)</span>
+0026 <span class="comment">%      Var[f | xt, y] = E[ Cov[f | x, y, th] ] + Var[ E[f | x, y, th] ]</span>
+0027 <span class="comment">%                     = mean(Covfs,2) + diag(var(Efs,0,2))</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%    [EFS, COVFS, LJPYS] = GPMC_JPREDS(RECGP, X, Y, XT, OPTIONS)</span>
+0030 <span class="comment">%    returns also the logarithm of the predictive joint density JPYS.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%        Pys(:,i) = p(yt | xt, x, y, th_i)</span>
+0033 <span class="comment">%</span>
+0034 <span class="comment">%    [EFS, COVFS, LJPYS, EYS, COVYS] =</span>
+0035 <span class="comment">%      GPMC_JPREDS(RECGP, X, Y, XT, 'yt', YT, OPTIONS)</span>
+0036 <span class="comment">%    returns also the posterior predictive means and covariances.</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%      Eys(:,i) = E[y | xt, x, y, th_i]</span>
+0039 <span class="comment">%      Covys(:,i) = Cov[y | xt, x, y, th_i]</span>
+0040 <span class="comment">%</span>
+0041 <span class="comment">%    where the latent variables have been marginalized out.</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%    [EFS, COVFS, LJPYS, EYS, COVYS] = GPMC_JPREDS(RECGP, X, Y, OPTIONS)</span>
+0044 <span class="comment">%    evaluates the predictive distribution at training inputs X</span>
+0045 <span class="comment">%    and logarithm of the predictive density PY of the training</span>
+0046 <span class="comment">%    observations Y.</span>
+0047 <span class="comment">%</span>
+0048 <span class="comment">%    OPTIONS is an optional parameter-value pair</span>
+0049 <span class="comment">%      predcf - index vector telling which covariance functions are</span>
+0050 <span class="comment">%               used for prediction. Default is all (1:gpcfn). See</span>
+0051 <span class="comment">%               additional information below.</span>
+0052 <span class="comment">%      tstind - a vector/cell array defining, which rows of X belong</span>
+0053 <span class="comment">%               to which training block in *IC type sparse models.</span>
+0054 <span class="comment">%               Deafult is []. In case of PIC, a cell array</span>
+0055 <span class="comment">%               containing index vectors specifying the blocking</span>
+0056 <span class="comment">%               structure for test data. IN FIC and CS+FIC a vector</span>
+0057 <span class="comment">%               of length n that points out the test inputs that</span>
+0058 <span class="comment">%               are also in the training set (if none, set TSTIND=[])</span>
+0059 <span class="comment">%      yt     - optional observed yt in test points (see below)</span>
+0060 <span class="comment">%      z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0061 <span class="comment">%               Some likelihoods may use this. For example, in case</span>
+0062 <span class="comment">%               of Poisson likelihood we have z_i=E_i, that is,</span>
+0063 <span class="comment">%               expected value for ith case.</span>
+0064 <span class="comment">%      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)</span>
+0065 <span class="comment">%               Some likelihoods may use this. For example, in case</span>
+0066 <span class="comment">%               of Poisson likelihood we have z_i=E_i, that is, the</span>
+0067 <span class="comment">%               expected value for the ith case.</span>
+0068 <span class="comment">%</span>
+0069 <span class="comment">%     NOTE! In case of FIC and PIC sparse approximation the</span>
+0070 <span class="comment">%     prediction for only some PREDCF covariance functions is just</span>
+0071 <span class="comment">%     an approximation since the covariance functions are coupled</span>
+0072 <span class="comment">%     in the approximation and are not strictly speaking additive</span>
+0073 <span class="comment">%     anymore.</span>
+0074 <span class="comment">%</span>
+0075 <span class="comment">%     For example, if you use covariance such as K = K1 + K2 your</span>
+0076 <span class="comment">%     predictions Ef1 = mc_pred(GP, X, Y, X, 'predcf', 1) and Ef2 =</span>
+0077 <span class="comment">%     mc_pred(gp, x, y, x, 'predcf', 2) should sum up to Ef =</span>
+0078 <span class="comment">%     mc_pred(gp, x, y, x). That is Ef = Ef1 + Ef2. With FULL model</span>
+0079 <span class="comment">%     this is true but with FIC and PIC this is true only</span>
+0080 <span class="comment">%     approximately. That is Ef \approx Ef1 + Ef2.</span>
+0081 <span class="comment">%</span>
+0082 <span class="comment">%     With CS+FIC the predictions are exact if the PREDCF</span>
+0083 <span class="comment">%     covariance functions are all in the FIC part or if they are</span>
+0084 <span class="comment">%     CS covariances.</span>
+0085 <span class="comment">%</span>
+0086 <span class="comment">%     NOTE! When making predictions with a subset of covariance</span>
+0087 <span class="comment">%     functions with FIC approximation the predictive variance can</span>
+0088 <span class="comment">%     in some cases be ill-behaved i.e. negative or unrealistically</span>
+0089 <span class="comment">%     small. This may happen because of the approximative nature of</span>
+0090 <span class="comment">%     the prediction.</span>
+0091 <span class="comment">%</span>
+0092 <span class="comment">%  See also</span>
+0093 <span class="comment">%    GPMC_JPRED, GP_JPRED, GP_SET, GP_MC</span>
+0094 <span class="comment">%</span>
+0095 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0096 <span class="comment">% Copyright (c) 2011-2012 Ville Tolvanen</span>
+0097 <span class="comment">% Copyright (c) 2012 Aki Vehtari</span>
+0098   
+0099 <span class="comment">% This software is distributed under the GNU General Public</span>
+0100 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0101 <span class="comment">% License.txt, included with the software, for details.</span>
+0102 
+0103   
+0104   ip=inputParser;
+0105   ip.FunctionName = <span class="string">'GPMC_JPREDS'</span>;
+0106   ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0107   ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0108   ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0109   ip.addOptional(<span class="string">'xt'</span>, [], @(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))))
+0110   ip.addParamValue(<span class="string">'yt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0111   ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0112   ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0113   ip.addParamValue(<span class="string">'predcf'</span>, [], @(x) isempty(x) || <span class="keyword">...</span>
+0114                    isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0))
+0115   ip.addParamValue(<span class="string">'tstind'</span>, [], @(x) isempty(x) || iscell(x) ||<span class="keyword">...</span>
+0116                    (isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0)))
+0117   <span class="keyword">if</span> numel(varargin)==0 || isnumeric(varargin{1})
+0118     <span class="comment">% inputParser should handle this, but it doesn't</span>
+0119     ip.parse(gp, x, y, varargin{:});
+0120   <span class="keyword">else</span>
+0121     ip.parse(gp, x, y, [], varargin{:});
+0122   <span class="keyword">end</span>
+0123   xt=ip.Results.xt;
+0124   yt=ip.Results.yt;
+0125   zt=ip.Results.zt;
+0126   z=ip.Results.z;
+0127   predcf=ip.Results.predcf;
+0128   tstind=ip.Results.tstind;
+0129   <span class="keyword">if</span> isempty(xt)
+0130     xt=x;
+0131     <span class="keyword">if</span> isempty(tstind)
+0132       <span class="keyword">if</span> iscell(gp)
+0133         gptype=gp{1}.type;
+0134       <span class="keyword">else</span>
+0135         gptype=gp.type;
+0136       <span class="keyword">end</span>
+0137       <span class="keyword">switch</span> gptype
+0138         <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0139           tstind = [];
+0140         <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0141           tstind = 1:size(x,1);
+0142         <span class="keyword">case</span> <span class="string">'PIC'</span>
+0143           <span class="keyword">if</span> iscell(gp)
+0144             tstind = gp{1}.tr_index;
+0145           <span class="keyword">else</span>
+0146             tstind = gp.tr_index;
+0147           <span class="keyword">end</span>
+0148       <span class="keyword">end</span>
+0149     <span class="keyword">end</span>
+0150     <span class="keyword">if</span> isempty(yt)
+0151       yt=y;
+0152     <span class="keyword">end</span>
+0153     <span class="keyword">if</span> isempty(zt)
+0154       zt=z;
+0155     <span class="keyword">end</span>
+0156   <span class="keyword">end</span>
+0157   
+0158   tn = size(x,1);
+0159   <span class="keyword">if</span> nargin &lt; 4
+0160     error(<span class="string">'Requires at least 4 arguments'</span>);
+0161   <span class="keyword">end</span>
+0162 
+0163 <span class="comment">%   if nargout &gt; 2 &amp;&amp; ~isempty(yt)</span>
+0164 <span class="comment">%     error('mc_pred -&gt; If py is wanted you must provide the vector yt as an optional input.')</span>
+0165 <span class="comment">%   end</span>
+0166   
+0167   nin  = size(x,2);
+0168   nout = 1;
+0169   nmc=size(gp.jitterSigma2,1);
+0170   
+0171   <span class="keyword">if</span> isfield(gp, <span class="string">'latentValues'</span>) &amp;&amp; ~isempty(gp.latentValues)
+0172     <span class="comment">% Non-Gaussian likelihood. The latent variables should be used in</span>
+0173     <span class="comment">% place of observations</span>
+0174     y = gp.latentValues';
+0175   <span class="keyword">else</span> 
+0176     y = repmat(y,1,nmc);
+0177   <span class="keyword">end</span>
+0178 
+0179   <span class="keyword">if</span> strcmp(gp.type, <span class="string">'PIC_BLOCK'</span>) || strcmp(gp.type, <span class="string">'PIC'</span>)
+0180     ind = gp.tr_index;           <span class="comment">% block indeces for training points</span>
+0181     gp = rmfield(gp,<span class="string">'tr_index'</span>);
+0182   <span class="keyword">end</span>
+0183   
+0184   <span class="comment">% loop over all samples</span>
+0185   <span class="keyword">for</span> i1=1:nmc
+0186     Gp = take_nth(gp,i1);
+0187     <span class="keyword">if</span> isfield(Gp,<span class="string">'latent_method'</span>) &amp;&amp; isequal(Gp.latent_method,<span class="string">'MCMC'</span>)
+0188       Gp = rmfield(Gp,<span class="string">'latent_method'</span>);
+0189     <span class="keyword">end</span>
+0190     
+0191     <span class="keyword">switch</span> gp.type            
+0192       <span class="keyword">case</span> <span class="string">'FULL'</span> 
+0193 
+0194       <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>} 
+0195         <span class="comment">% Reformat the inducing inputs</span>
+0196         u = reshape(Gp.X_u,length(Gp.X_u)/nin,nin);
+0197         Gp.X_u = u;
+0198 
+0199       <span class="keyword">case</span> {<span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span>}
+0200         <span class="comment">% Reformat the inducing inputs</span>
+0201         u = reshape(Gp.X_u,length(Gp.X_u)/nin,nin);
+0202         Gp.X_u = u;
+0203         Gp.tr_index = ind;
+0204     <span class="keyword">end</span>
+0205     
+0206     <span class="keyword">if</span> nargout &lt; 3
+0207       [Ef(:,i1), Covf(:,:,i1)] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(Gp, x, y(:,i1), xt, <span class="string">'predcf'</span>, predcf, <span class="string">'tstind'</span>, tstind);
+0208     <span class="keyword">else</span> 
+0209       <span class="keyword">if</span> isfield(gp, <span class="string">'latentValues'</span>)
+0210         
+0211         [Ef(:,i1), Covf(:,:,i1), ljpy(i1), Ey(:,i1), Covy(:,:,i1)] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(Gp, x, y(:,i1), xt, <span class="string">'predcf'</span>, predcf, <span class="string">'tstind'</span>, tstind, <span class="string">'yt'</span>, yt);
+0212         
+0213         <span class="keyword">if</span> any(diag(Covf(:,:,i1))&lt;=0)
+0214           nzero = find(Covf(:,:,i1)&lt;=0);
+0215           <span class="keyword">if</span> ~isempty(nzero)
+0216             warning(<span class="string">'gp_mc: Some of the Covf diagonal elements are less than or equal to zero. Those are set to 1e-12.'</span>) 
+0217             <span class="keyword">for</span> j=1:length(nzero)
+0218               ni = nzero(j);
+0219               Covf(ni,ni,i1) = 1e-12;    <span class="comment">% Ensure positiviness, which may be a problem with FIC</span>
+0220             <span class="keyword">end</span>
+0221           <span class="keyword">end</span>
+0222         <span class="keyword">end</span>
+0223         
+0224       <span class="keyword">else</span>
+0225         <span class="keyword">if</span> nargout &lt; 3
+0226           [Ef(:,i1), Covf(:,:,i1)] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(Gp, x, y(:,i1), xt, <span class="string">'predcf'</span>, predcf, <span class="string">'tstind'</span>, tstind);
+0227         <span class="keyword">else</span>
+0228           [Ef(:,i1), Covf(:,:,i1), ljpy(i1), Ey(:,i1), Covy(:,:,i1)] = <a href="gp_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)">gp_jpred</a>(Gp, x, y(:,i1), xt, <span class="string">'predcf'</span>, predcf, <span class="string">'tstind'</span>, tstind, <span class="string">'yt'</span>, yt);
+0229         <span class="keyword">end</span>
+0230       <span class="keyword">end</span>            
+0231     <span class="keyword">end</span>
+0232   <span class="keyword">end</span>    
+0233 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

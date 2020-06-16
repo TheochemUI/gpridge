@@ -1,0 +1,148 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of dist_at</title>
+  <meta name="keywords" content="dist_at">
+  <meta name="description" content="%%%% dist_at.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; dist_at.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>dist_at
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% dist_at.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function dist = dist_at(x1,x2,conf_info,lengthscale) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% dist_at.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 11.7.2018
+%%%% 
+%%%% This function gives the distance between two atomic configurations as defined in
+%%%% the special GPstuff covariance function 'gpcf_matern32at'.
+%%%% The distance between configurations C and C' is based on the changes of
+%%%% the inter-atomic distances:
+%%%%
+%%%% dist(C,C') = sqrt(SUM_ij{[(1/r_ij-1/r_ij')/l_ij]^2}), where r_ij and
+%%%% r_ij' are the distances between atoms i and j in configurations C and
+%%%% C', respectively, and l_ij is the lengthscale of the corresponding
+%%%% atom pair type.
+%%%%
+%%%% The input vectors x1 and x2 are assumed to be row vectors including the
+%%%% coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
+%%%%
+%%%% The parameter 'conf_info' is a structure array including necessary information about the configurations:
+%%%% conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
+%%%% conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+%%%% conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x N_fro)
+%%%% Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).
+%%%% conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+%%%% conf_info.n_pt: number of active pairtypes
+%%%% Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.
+%%%%
+%%%% Input:   x1           coordinates of the moving atoms in configurations C (n1 x 3*N_mov)
+%%%%          x2           coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)
+%%%%          conf_info    structure array including information about the configurations necessary for the GP model
+%%%%          lengthscale  lengthscales for different atom pair types (1 x n_pt)
+%%%%
+%%%% Output:  dist         matrix including the distances between configurations C and C' (n1 x n2)</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="atomic_GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_NEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_AIE</a>	%%%% atomic_GP_NEB_AIE.m</li><li><a href="atomic_GP_NEB_AIE2.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,Elevel,obs_at,E_R_acc,E_R_gp,maxG_R_perp_acc,maxF_R_gp,maxG_CI_acc,maxG_CI_gp,param_gp] =atomic_GP_NEB_AIE2(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,method_force,param_force,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_initpath,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,num_bigiter_hess,eps_hess,load_file,save_file,quatern)">atomic_GP_NEB_AIE2</a>	%%%% atomic_GP_NEB_AIE2.m</li><li><a href="atomic_GP_NEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_NEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_OIE</a>	%%%% atomic_GP_NEB_OIE.m</li><li><a href="atomic_GP_NEB_OIE2.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,Elevel,obs_at,E_R_ae,E_R_gp,maxG_R_perp_ae,maxF_R_gp,maxG_CI_ae,maxG_CI_gp,param_gp] =atomic_GP_NEB_OIE2(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,method_force,param_force,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_initpath,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,num_bigiter_hess,eps_hess,load_file,save_file,quatern)">atomic_GP_NEB_OIE2</a>	%%%% atomic_GP_NEB_OIE2.m</li><li><a href="atomic_GP_dimer.html" class="code" title="function [R,orient,E_R,G_R,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,maxF_R_acc,maxF_R_gp,param_gp_initrot,param_gp,obs_initrot,obs_total,num_esmax,num_es1,num_es2] =atomic_GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_all_init,E_all_init,G_all_init,R_init,E_init,G_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,eval_image1,T_dimer,initrot_nogp,T_anglerot_init,num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp,disp_max,ratio_at_limit,num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file)">atomic_GP_dimer</a>	%%%% atomic_GP_dimer.m</li><li><a href="atomic_GP_sNEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_sNEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_AIE</a>	%%%% atomic_GP_sNEB_AIE.m</li><li><a href="atomic_GP_sNEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_sNEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_OIE</a>	%%%% atomic_GP_sNEB_OIE.m</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% dist_at.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 11.7.2018</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function gives the distance between two atomic configurations as defined in</span>
+0005 <span class="comment">%%%%% the special GPstuff covariance function 'gpcf_matern32at'.</span>
+0006 <span class="comment">%%%%% The distance between configurations C and C' is based on the changes of</span>
+0007 <span class="comment">%%%%% the inter-atomic distances:</span>
+0008 <span class="comment">%%%%%</span>
+0009 <span class="comment">%%%%% dist(C,C') = sqrt(SUM_ij{[(1/r_ij-1/r_ij')/l_ij]^2}), where r_ij and</span>
+0010 <span class="comment">%%%%% r_ij' are the distances between atoms i and j in configurations C and</span>
+0011 <span class="comment">%%%%% C', respectively, and l_ij is the lengthscale of the corresponding</span>
+0012 <span class="comment">%%%%% atom pair type.</span>
+0013 <span class="comment">%%%%%</span>
+0014 <span class="comment">%%%%% The input vectors x1 and x2 are assumed to be row vectors including the</span>
+0015 <span class="comment">%%%%% coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].</span>
+0016 <span class="comment">%%%%%</span>
+0017 <span class="comment">%%%%% The parameter 'conf_info' is a structure array including necessary information about the configurations:</span>
+0018 <span class="comment">%%%%% conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)</span>
+0019 <span class="comment">%%%%% conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)</span>
+0020 <span class="comment">%%%%% conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x N_fro)</span>
+0021 <span class="comment">%%%%% Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).</span>
+0022 <span class="comment">%%%%% conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0023 <span class="comment">%%%%% conf_info.n_pt: number of active pairtypes</span>
+0024 <span class="comment">%%%%% Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.</span>
+0025 <span class="comment">%%%%%</span>
+0026 <span class="comment">%%%%% Input:   x1           coordinates of the moving atoms in configurations C (n1 x 3*N_mov)</span>
+0027 <span class="comment">%%%%%          x2           coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)</span>
+0028 <span class="comment">%%%%%          conf_info    structure array including information about the configurations necessary for the GP model</span>
+0029 <span class="comment">%%%%%          lengthscale  lengthscales for different atom pair types (1 x n_pt)</span>
+0030 <span class="comment">%%%%%</span>
+0031 <span class="comment">%%%%% Output:  dist         matrix including the distances between configurations C and C' (n1 x n2)</span>
+0032 
+0033 <a name="_sub0" href="#_subfunctions" class="code">function dist = dist_at(x1,x2,conf_info,lengthscale)</a>
+0034 
+0035     conf_fro = conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+0036     atomtype_mov = conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+0037     atomtype_fro = conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+0038     pairtype = conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0039     n_pt = conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+0040     N_mov = size(atomtype_mov,2);
+0041     N_fro = size(atomtype_fro,2);
+0042     s2 = 1./lengthscale.^2;
+0043     <span class="keyword">if</span> size(s2)==1
+0044         s2 = repmat(s2,1,n_pt);
+0045     <span class="keyword">end</span>
+0046     n1 = size(x1,1);
+0047     n2 = size(x2,1);
+0048     dist = zeros(n1,n2);
+0049     <span class="comment">% distances between moving atoms</span>
+0050     <span class="keyword">if</span> N_mov &gt; 1
+0051         <span class="keyword">for</span> j = 1:N_mov-1
+0052             <span class="keyword">for</span> i = (j+1):N_mov
+0053                 invr_ij_1 = 1./(sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2)));
+0054                 invr_ij_2 = 1./(sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2)));
+0055                 dist = dist + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0056             <span class="keyword">end</span>
+0057         <span class="keyword">end</span>
+0058     <span class="keyword">end</span>
+0059     <span class="comment">% distances from moving atoms to active frozen atoms</span>
+0060     <span class="keyword">if</span> N_fro &gt; 0
+0061         <span class="keyword">for</span> j = 1:N_mov
+0062             <span class="keyword">for</span> i = 1:N_fro
+0063                 invr_ij_1 = 1./(sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2)));
+0064                 invr_ij_2 = 1./(sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2)));
+0065                 dist = dist + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0066             <span class="keyword">end</span>
+0067         <span class="keyword">end</span>
+0068     <span class="keyword">end</span>
+0069     dist = sqrt(dist);
+0070     
+0071 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

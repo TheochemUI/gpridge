@@ -1,0 +1,157 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of setrandstream</title>
+  <meta name="keywords" content="setrandstream">
+  <meta name="description" content="SETRANDSTREAM Set random stream">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">misc</a> &gt; setrandstream.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/misc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>setrandstream
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SETRANDSTREAM Set random stream</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function prevstream = setrandstream(seed, stream) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">SETRANDSTREAM Set random stream
+
+  Description
+    SETRANDSTREAM is a compatibility function which calls appropriate
+    functions depdening on the Matlab version or Octave (Matlab has
+    changed random number syntax three times during the existence of
+    GPstuff and Octave naturally has its own syntax).
+
+    CURRSTREAM = SETRANDSTREAM()
+    Return current random stream as a random stream object CURRSTREAM.
+
+    PREVSTREAM = SETRANDSTREAM(SEED)
+    Set MATLAB random stream to default stream (Mersenne Twister) with 
+    state/seed SEED and return previous stream PREVSTREAM. This function 
+    takes into account used MATLAB version, and uses correct function 
+    based on that. 
+    
+    PREVSTREAM = SETRANDSTREAM(SEED, STREAM)
+    Set MATLAB random stream to STREAM, with state/seed SEED. Here STREAM
+    is string defining random number generator, e.g. 'mt19937ar' or 
+    'twister' (in new MATLAB versions) for Mersenne Twister.
+
+    PREVSTREAM = SETRANDSTREAM(STREAMOBJ)
+    Set MATLAB random stream to STREAMOBJ. Here STREAMOBJ is random stream
+    object returned from e.g. this function or rng function in new MATLAB
+    versions.
+
+  See also
+    RANDSTREAM, RNG
+
+ Copyright (c) 2012, Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="cvit.html" class="code" title="function [itr, itst] = cvit(n, k, rsubstream)">cvit</a>	CVIT  Create itr and itst indeces for k-fold-cv</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function prevstream = setrandstream(seed, stream)</a>
+0002 <span class="comment">%SETRANDSTREAM Set random stream</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    SETRANDSTREAM is a compatibility function which calls appropriate</span>
+0006 <span class="comment">%    functions depdening on the Matlab version or Octave (Matlab has</span>
+0007 <span class="comment">%    changed random number syntax three times during the existence of</span>
+0008 <span class="comment">%    GPstuff and Octave naturally has its own syntax).</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    CURRSTREAM = SETRANDSTREAM()</span>
+0011 <span class="comment">%    Return current random stream as a random stream object CURRSTREAM.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    PREVSTREAM = SETRANDSTREAM(SEED)</span>
+0014 <span class="comment">%    Set MATLAB random stream to default stream (Mersenne Twister) with</span>
+0015 <span class="comment">%    state/seed SEED and return previous stream PREVSTREAM. This function</span>
+0016 <span class="comment">%    takes into account used MATLAB version, and uses correct function</span>
+0017 <span class="comment">%    based on that.</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    PREVSTREAM = SETRANDSTREAM(SEED, STREAM)</span>
+0020 <span class="comment">%    Set MATLAB random stream to STREAM, with state/seed SEED. Here STREAM</span>
+0021 <span class="comment">%    is string defining random number generator, e.g. 'mt19937ar' or</span>
+0022 <span class="comment">%    'twister' (in new MATLAB versions) for Mersenne Twister.</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%    PREVSTREAM = SETRANDSTREAM(STREAMOBJ)</span>
+0025 <span class="comment">%    Set MATLAB random stream to STREAMOBJ. Here STREAMOBJ is random stream</span>
+0026 <span class="comment">%    object returned from e.g. this function or rng function in new MATLAB</span>
+0027 <span class="comment">%    versions.</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%  See also</span>
+0030 <span class="comment">%    RANDSTREAM, RNG</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">% Copyright (c) 2012, Ville Tolvanen</span>
+0033 
+0034 <span class="comment">% This software is distributed under the GNU General Public</span>
+0035 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0036 <span class="comment">% License.txt, included with the software, for details.</span>
+0037   
+0038 <span class="keyword">if</span> nargin&gt;=1 &amp;&amp; ~isnumeric(seed) 
+0039   <span class="comment">% First argument is random stream object</span>
+0040   stream=seed;
+0041   <span class="keyword">if</span> str2double(regexprep(version(<span class="string">'-release'</span>), <span class="string">'[a-c]'</span>, <span class="string">''</span>)) &lt; 2012
+0042     prevstream = RandStream.setDefaultStream(stream);
+0043   <span class="keyword">else</span>
+0044     prevstream=rng(stream);
+0045   <span class="keyword">end</span>
+0046 <span class="keyword">else</span>
+0047   <span class="keyword">if</span> nargin&lt;2
+0048     <span class="keyword">if</span> nargin&lt;1
+0049       <span class="comment">% Get current random stream</span>
+0050       <span class="keyword">if</span> str2double(regexprep(version(<span class="string">'-release'</span>), <span class="string">'[a-c]'</span>, <span class="string">''</span>)) &lt; 2012
+0051         prevstream = RandStream.getDefaultStream();
+0052       <span class="keyword">else</span>
+0053         prevstream = rng;
+0054       <span class="keyword">end</span>
+0055       <span class="keyword">return</span>
+0056     <span class="keyword">else</span>
+0057       <span class="comment">% If stream is not provided, use Mersenne Twister</span>
+0058       stream=<span class="string">'mt19937ar'</span>;
+0059     <span class="keyword">end</span>
+0060   <span class="keyword">end</span>
+0061   <span class="keyword">if</span> isempty(seed)
+0062     <span class="comment">% Default seed</span>
+0063     seed=0;
+0064   <span class="keyword">end</span>
+0065   <span class="keyword">if</span> str2double(regexprep(version(<span class="string">'-release'</span>), <span class="string">'[a-c]'</span>, <span class="string">''</span>)) &lt; 2012
+0066     <span class="keyword">if</span> ischar(stream)
+0067       stream = RandStream(stream,<span class="string">'Seed'</span>,seed);
+0068     <span class="keyword">end</span>
+0069     prevstream = RandStream.setDefaultStream(stream);
+0070   <span class="keyword">else</span>
+0071     <span class="keyword">if</span> ischar(stream)
+0072       prevstream = rng(seed,stream);
+0073     <span class="keyword">else</span>
+0074       prevstream=rng(stream);
+0075     <span class="keyword">end</span>
+0076   <span class="keyword">end</span>
+0077 <span class="keyword">end</span>
+0078 
+0079 <span class="keyword">end</span>
+0080</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

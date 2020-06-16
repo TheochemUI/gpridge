@@ -1,0 +1,302 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_regression_ppcs</title>
+  <meta name="keywords" content="demo_regression_ppcs">
+  <meta name="description" content="DEMO_REGRESSION_PPCS  Regression problem demonstration for 2-input">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_regression_ppcs.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_regression_ppcs
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_REGRESSION_PPCS  Regression problem demonstration for 2-input</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_REGRESSION_PPCS  Regression problem demonstration for 2-input 
+                      function with Gaussian process using CS
+                      covariance
+
+  Description
+    We will analyze a US annual precipitation data from year 1995,
+    which contains 5776 data points. The GP constructed utilizes
+    compactly supported covariance function gpcf_ppcs2, for which
+    reason theinference is lot faster than with globally supported
+    covariance function (such as gpcf_sexp). The full data is
+    available at http://www.image.ucar.edu/Data/
+ 
+    The regression problem consist of a data with two input
+    variables and output variable contaminated with Gaussian
+    noise. The model constructed is following:
+
+    The observations y are assumed to satisfy
+
+         y = f + e,    where e ~ N(0, s^2)
+
+    where f is an underlying function, which we are interested in. 
+    We place a zero mean Gaussian process prior for f, which
+    implies that at the observed input locations latent values
+    have prior
+
+         f ~ N(0, K),
+
+    where K is the covariance matrix, whose elements are given as
+    K_ij = k(x_i, x_j | th). The function k(x_i, x_j | th) is
+    covariance function and th its parameters.
+
+    Since both likelihood and prior are Gaussian, we obtain a
+    Gaussian marginal likelihood
+
+        p(y|th) = N(0, K + I*s^2).
+    
+   By placing a prior for parameters, p(th), we can find the
+   maximum a posterior (MAP) estimate for them by maximizing
+
+       argmax   log p(y|th) + log p(th).
+         th
+   
+   An approximation for the posterior of the parameters, can be
+   found using Markov chain Monte Carlo (MCMC) methods. We can
+   integrate over the parameters also with other integration
+   approximations such as grid integration.
+
+   After finding MAP estimate or posterior samples of parameters,
+   we can use them to make predictions for f_new:
+
+       p(f_new | y, th) = N(m, S),
+
+          m = K_nt*(K + I*s^2)^(-1)*y
+          S = K_new - K_nt*(K + I*s^2)^(-1)*K_tn
+   
+   where K_new is the covariance matrix of new f, and K_nt between
+   new f and training f.
+
+   For more detailed discussion of Gaussian process regression see,
+   for example, Rasmussen and Williams (2006) or Vanhatalo and
+   Vehtari (2008)
+
+   The demo has one part
+     1) data analysis with MAP estimate for the parameters
+
+  References:
+    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+    Processes for Machine Learning. The MIT Press.
+
+    Vanhatalo, J. and Vehtari, A. (2008). Modelling local and global
+    phenomena with sparse Gaussian processes. Proceedings of the 24th
+    Conference on Uncertainty in Artificial Intelligence,
+
+ Copyright (c) 2008-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>	GPCF_PPCS2    Create a piece wise polynomial (q=2) covariance function</li><li><a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>	LIK_GAUSSIAN  Create a Gaussian likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_REGRESSION_PPCS  Regression problem demonstration for 2-input</span>
+0002 <span class="comment">%                      function with Gaussian process using CS</span>
+0003 <span class="comment">%                      covariance</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    We will analyze a US annual precipitation data from year 1995,</span>
+0007 <span class="comment">%    which contains 5776 data points. The GP constructed utilizes</span>
+0008 <span class="comment">%    compactly supported covariance function gpcf_ppcs2, for which</span>
+0009 <span class="comment">%    reason theinference is lot faster than with globally supported</span>
+0010 <span class="comment">%    covariance function (such as gpcf_sexp). The full data is</span>
+0011 <span class="comment">%    available at http://www.image.ucar.edu/Data/</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    The regression problem consist of a data with two input</span>
+0014 <span class="comment">%    variables and output variable contaminated with Gaussian</span>
+0015 <span class="comment">%    noise. The model constructed is following:</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    The observations y are assumed to satisfy</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%         y = f + e,    where e ~ N(0, s^2)</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%    where f is an underlying function, which we are interested in.</span>
+0022 <span class="comment">%    We place a zero mean Gaussian process prior for f, which</span>
+0023 <span class="comment">%    implies that at the observed input locations latent values</span>
+0024 <span class="comment">%    have prior</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%         f ~ N(0, K),</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%    where K is the covariance matrix, whose elements are given as</span>
+0029 <span class="comment">%    K_ij = k(x_i, x_j | th). The function k(x_i, x_j | th) is</span>
+0030 <span class="comment">%    covariance function and th its parameters.</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%    Since both likelihood and prior are Gaussian, we obtain a</span>
+0033 <span class="comment">%    Gaussian marginal likelihood</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%        p(y|th) = N(0, K + I*s^2).</span>
+0036 <span class="comment">%</span>
+0037 <span class="comment">%   By placing a prior for parameters, p(th), we can find the</span>
+0038 <span class="comment">%   maximum a posterior (MAP) estimate for them by maximizing</span>
+0039 <span class="comment">%</span>
+0040 <span class="comment">%       argmax   log p(y|th) + log p(th).</span>
+0041 <span class="comment">%         th</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%   An approximation for the posterior of the parameters, can be</span>
+0044 <span class="comment">%   found using Markov chain Monte Carlo (MCMC) methods. We can</span>
+0045 <span class="comment">%   integrate over the parameters also with other integration</span>
+0046 <span class="comment">%   approximations such as grid integration.</span>
+0047 <span class="comment">%</span>
+0048 <span class="comment">%   After finding MAP estimate or posterior samples of parameters,</span>
+0049 <span class="comment">%   we can use them to make predictions for f_new:</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%       p(f_new | y, th) = N(m, S),</span>
+0052 <span class="comment">%</span>
+0053 <span class="comment">%          m = K_nt*(K + I*s^2)^(-1)*y</span>
+0054 <span class="comment">%          S = K_new - K_nt*(K + I*s^2)^(-1)*K_tn</span>
+0055 <span class="comment">%</span>
+0056 <span class="comment">%   where K_new is the covariance matrix of new f, and K_nt between</span>
+0057 <span class="comment">%   new f and training f.</span>
+0058 <span class="comment">%</span>
+0059 <span class="comment">%   For more detailed discussion of Gaussian process regression see,</span>
+0060 <span class="comment">%   for example, Rasmussen and Williams (2006) or Vanhatalo and</span>
+0061 <span class="comment">%   Vehtari (2008)</span>
+0062 <span class="comment">%</span>
+0063 <span class="comment">%   The demo has one part</span>
+0064 <span class="comment">%     1) data analysis with MAP estimate for the parameters</span>
+0065 <span class="comment">%</span>
+0066 <span class="comment">%  References:</span>
+0067 <span class="comment">%    Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian</span>
+0068 <span class="comment">%    Processes for Machine Learning. The MIT Press.</span>
+0069 <span class="comment">%</span>
+0070 <span class="comment">%    Vanhatalo, J. and Vehtari, A. (2008). Modelling local and global</span>
+0071 <span class="comment">%    phenomena with sparse Gaussian processes. Proceedings of the 24th</span>
+0072 <span class="comment">%    Conference on Uncertainty in Artificial Intelligence,</span>
+0073 <span class="comment">%</span>
+0074 <span class="comment">% Copyright (c) 2008-2010 Jarno Vanhatalo</span>
+0075 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0076 
+0077 <span class="comment">% This software is distributed under the GNU General Public</span>
+0078 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0079 <span class="comment">% License.txt, included with the software, for details.</span>
+0080 
+0081 
+0082 <span class="comment">% Load the data and take only the stations that have all the measurements</span>
+0083 <span class="comment">% present. Sum up the monthly precipitation figures to get the annual</span>
+0084 <span class="comment">% precipitation</span>
+0085 
+0086 S = which(<span class="string">'demo_regression_ppcs'</span>);
+0087 L = strrep(S,<span class="string">'demo_regression_ppcs.m'</span>,<span class="string">'demodata/USprec1.txt'</span>);
+0088 prec = load(L);
+0089 L = strrep(S,<span class="string">'demo_regression_ppcs.m'</span>,<span class="string">'demodata/USprec2.txt'</span>);
+0090 stats = load(L);
+0091 
+0092 y = sum(prec(prec(:,14)==0,2:13),2);
+0093 y = y/100;
+0094 avgy = mean(y);
+0095 y = y-avgy;
+0096 x = stats(prec(:,14)==0,2:3);
+0097 clear prec
+0098 clear stats
+0099 
+0100 [n,nin] = size(x);
+0101 x = x-repmat(min(x),n,1) + 1;   <span class="comment">% Note! Here we just move the input space</span>
+0102 
+0103 <span class="comment">% Construct a meshgrid for surface testing</span>
+0104 [X1,X2]=meshgrid(0:0.5:58,0:0.5:26);
+0105 xx = [X1(:) X2(:)];
+0106 dist = sqrt(bsxfun(@minus,xx(:,1),x(:,1)').^2 + bsxfun(@minus,xx(:,2),x(:,2)').^2);
+0107 ind = find(min(dist,[],2)&lt;=1);
+0108 xx = xx(ind,:);
+0109 
+0110 <span class="comment">% Plot the prediction inputs</span>
+0111 figure
+0112 plot(xx(:,1),xx(:,2),<span class="string">'k.'</span>)
+0113 title(<span class="string">'Inputs where to predict'</span>)
+0114 
+0115 <span class="comment">% Create covariance function</span>
+0116 pn = prior_logunif();
+0117 lik = <a href="lik_gaussian.html" class="code" title="function lik = lik_gaussian(varargin)">lik_gaussian</a>(<span class="string">'sigma2'</span>, 1, <span class="string">'sigma2_prior'</span>, pn);
+0118 pl = prior_gaussian(<span class="string">'s2'</span>, 1);
+0119 pm = prior_logunif();
+0120 gpcf = <a href="gpcf_ppcs2.html" class="code" title="function gpcf = gpcf_ppcs2(varargin)">gpcf_ppcs2</a>(<span class="string">'nin'</span>, nin, <span class="string">'lengthScale'</span>, [1 1], <span class="string">'magnSigma2'</span>, 10, <span class="keyword">...</span>
+0121                    <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0122 
+0123 
+0124 <span class="comment">% MAP ESTIMATE</span>
+0125 <span class="comment">% ============================================</span>
+0126 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, gpcf, <span class="string">'jitterSigma2'</span>, 1e-6);
+0127 
+0128 <span class="comment">% Optimize the parameters</span>
+0129 <span class="comment">% ---------------------------------</span>
+0130 <span class="comment">% Set the options for the scaled conjugate gradient optimization</span>
+0131 opt=optimset(<span class="string">'TolFun'</span>,1e-2,<span class="string">'TolX'</span>,1e-3,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0132 <span class="comment">% Optimize with the scaled conjugate gradient method</span>
+0133 gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt);
+0134 
+0135 <span class="comment">% Evaluate the sparsity of the covariance function</span>
+0136 K = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0137 fprintf(<span class="string">'Proportion of non-zeros is %.4f\n'</span>,nnz(K) / prod(size(K)))
+0138 
+0139 figure
+0140 p = amd(K);
+0141 spy(K(p,p), <span class="string">'k'</span>)
+0142 
+0143 
+0144 <span class="comment">% plot figure</span>
+0145 <span class="comment">% ------------------------------------</span>
+0146 Ef = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xx);
+0147 figure
+0148 G=repmat(NaN,size(X1));
+0149 G(ind)=(Ef + avgy)*100;
+0150 pcolor(X1,X2,G),shading flat
+0151 axis equal
+0152 xlim([0 60])
+0153 ylim([0 28])
+0154 colormap(mapcolor(G)), colorbar
+0155 
+0156 
+0157 
+0158 
+0159 <span class="comment">% =========================</span>
+0160 <span class="comment">% Print the figures for manual</span>
+0161 <span class="comment">% =========================</span>
+0162 <span class="comment">% $$$ set(gca,'YTick', [])</span>
+0163 <span class="comment">% $$$ set(gca,'XTick', [])</span>
+0164 <span class="comment">% $$$ xlabel('')</span>
+0165 <span class="comment">% $$$ set(gcf,'units','centimeters');</span>
+0166 <span class="comment">% $$$ set(gcf,'pos',[15 14 4 4])</span>
+0167 <span class="comment">% $$$ set(gcf,'paperunits',get(gcf,'units'))</span>
+0168 <span class="comment">% $$$ set(gcf,'paperpos',get(gcf,'pos'))</span>
+0169 <span class="comment">% $$$</span>
+0170 <span class="comment">% $$$ print -depsc2 /proj/bayes/jpvanhat/software/doc/GPstuffDoc/pics/demo_ppcsCov1</span>
+0171 <span class="comment">% $$$</span>
+0172 <span class="comment">% $$$ set(gca,'YTick', [])</span>
+0173 <span class="comment">% $$$ set(gca,'XTick', [])</span>
+0174 <span class="comment">% $$$ colormap(mapcolor(G)), colorbar</span>
+0175 <span class="comment">% $$$ %title('FULL GP with gpcf_ppcs2')</span>
+0176 <span class="comment">% $$$</span>
+0177 <span class="comment">% $$$ set(gcf,'units','centimeters');</span>
+0178 <span class="comment">% $$$ set(gcf,'pos',[15 14 10 4])</span>
+0179 <span class="comment">% $$$ set(gcf,'paperunits',get(gcf,'units'))</span>
+0180 <span class="comment">% $$$ set(gcf,'paperpos',get(gcf,'pos'))</span>
+0181 <span class="comment">% $$$ print -depsc2 /proj/bayes/jpvanhat/software/doc/GPstuffDoc/pics/demo_ppcsCov2.eps</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

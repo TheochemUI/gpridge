@@ -1,0 +1,32 @@
+/* Created by mdot for Matlab */
+digraph m2html {
+  cvit -> setrandstream;
+  psislw -> gpdfitnew;
+  psislw -> sumlogs;
+  violinplot -> binsgeq;
+
+  Contents [URL="Contents.html"];
+  addlogs [URL="addlogs.html"];
+  binsgeq [URL="binsgeq.html"];
+  cvit [URL="cvit.html"];
+  denormdata [URL="denormdata.html"];
+  gpdfitnew [URL="gpdfitnew.html"];
+  gpstuff_version [URL="gpstuff_version.html"];
+  hmean [URL="hmean.html"];
+  logit [URL="logit.html"];
+  logitinv [URL="logitinv.html"];
+  m2kml [URL="m2kml.html"];
+  mapcolor [URL="mapcolor.html"];
+  mapcolor2 [URL="mapcolor2.html"];
+  mapcolor_log [URL="mapcolor_log.html"];
+  normdata [URL="normdata.html"];
+  psislw [URL="psislw.html"];
+  set_PIC [URL="set_PIC.html"];
+  setrandstream [URL="setrandstream.html"];
+  softmax2 [URL="softmax2.html"];
+  str2fun [URL="str2fun.html"];
+  sumlogs [URL="sumlogs.html"];
+  violinplot [URL="violinplot.html"];
+  wmean [URL="wmean.html"];
+  wprctile [URL="wprctile.html"];
+}

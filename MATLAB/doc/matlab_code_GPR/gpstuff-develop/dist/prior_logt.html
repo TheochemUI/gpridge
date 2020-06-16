@@ -1,0 +1,257 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of prior_logt</title>
+  <meta name="keywords" content="prior_logt">
+  <meta name="description" content="PRIOR_LOGT  Student-t prior structure for the log of the parameter">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; prior_logt.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>prior_logt
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>PRIOR_LOGT  Student-t prior structure for the log of the parameter</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p = prior_logt(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">PRIOR_LOGT  Student-t prior structure for the log of the parameter
+       
+  Description
+    P = PRIOR_LOGT('PARAM1', VALUE1, 'PARAM2', VALUE2, ...) 
+    creates for the log of the parameter Student's t-distribution
+    prior structure in which the named parameters have the
+    specified values. Any unspecified parameters are set to
+    default values.
+
+    P = PRIOR_LOGT(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)
+    modify a prior structure with the named parameters altered
+    with the specified values.
+
+    Parameters for Student-t prior [default]
+      mu       - location [0]
+      s2       - scale [1]
+      nu       - degrees of freedom [4]
+      mu_prior - prior for mu [prior_fixed]
+      s2_prior - prior for s2 [prior_fixed]
+      nu_prior - prior for nu [prior_fixed]
+
+  See also
+    <a href="prior_t.html" class="code" title="function p = prior_t(varargin)">PRIOR_t</a>, PRIOR_*
+
+ Copyright (c) 2000-2001,2010 Aki Vehtari
+ Copyright (c) 2009 Jarno Vanhatalo
+ Copyright (c) 2010 Jaakko Riihimäki</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = prior_logt_pak(p)</a></li><li><a href="#_sub2" class="code">function [p, w] = prior_logt_unpak(p, w)</a></li><li><a href="#_sub3" class="code">function lp = prior_logt_lp(x, p)</a></li><li><a href="#_sub4" class="code">function lpg = prior_logt_lpg(x, p)</a></li><li><a href="#_sub5" class="code">function rec = prior_logt_recappend(rec, ri, p)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p = prior_logt(varargin)</a>
+0002 <span class="comment">%PRIOR_LOGT  Student-t prior structure for the log of the parameter</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    P = PRIOR_LOGT('PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0006 <span class="comment">%    creates for the log of the parameter Student's t-distribution</span>
+0007 <span class="comment">%    prior structure in which the named parameters have the</span>
+0008 <span class="comment">%    specified values. Any unspecified parameters are set to</span>
+0009 <span class="comment">%    default values.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    P = PRIOR_LOGT(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0012 <span class="comment">%    modify a prior structure with the named parameters altered</span>
+0013 <span class="comment">%    with the specified values.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    Parameters for Student-t prior [default]</span>
+0016 <span class="comment">%      mu       - location [0]</span>
+0017 <span class="comment">%      s2       - scale [1]</span>
+0018 <span class="comment">%      nu       - degrees of freedom [4]</span>
+0019 <span class="comment">%      mu_prior - prior for mu [prior_fixed]</span>
+0020 <span class="comment">%      s2_prior - prior for s2 [prior_fixed]</span>
+0021 <span class="comment">%      nu_prior - prior for nu [prior_fixed]</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%  See also</span>
+0024 <span class="comment">%    PRIOR_t, PRIOR_*</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">% Copyright (c) 2000-2001,2010 Aki Vehtari</span>
+0027 <span class="comment">% Copyright (c) 2009 Jarno Vanhatalo</span>
+0028 <span class="comment">% Copyright (c) 2010 Jaakko Riihimäki</span>
+0029 
+0030 <span class="comment">% This software is distributed under the GNU General Public</span>
+0031 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0032 <span class="comment">% License.txt, included with the software, for details.</span>
+0033 
+0034   ip=inputParser;
+0035   ip.FunctionName = <span class="string">'PRIOR_LOGT'</span>;
+0036   ip.addOptional(<span class="string">'p'</span>, [], @isstruct);
+0037   ip.addParamValue(<span class="string">'mu'</span>,0, @(x) isscalar(x));
+0038   ip.addParamValue(<span class="string">'mu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0039   ip.addParamValue(<span class="string">'s2'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0040   ip.addParamValue(<span class="string">'s2_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0041   ip.addParamValue(<span class="string">'nu'</span>,4, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0042   ip.addParamValue(<span class="string">'nu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0043   ip.parse(varargin{:});
+0044   p=ip.Results.p;
+0045   
+0046   <span class="keyword">if</span> isempty(p)
+0047     init=true;
+0048     p.type = <span class="string">'Log-t'</span>;
+0049   <span class="keyword">else</span>
+0050     <span class="keyword">if</span> ~isfield(p,<span class="string">'type'</span>) &amp;&amp; ~isequal(p.type,<span class="string">'Log-t'</span>)
+0051       error(<span class="string">'First argument does not seem to be a valid prior structure'</span>)
+0052     <span class="keyword">end</span>
+0053     init=false;
+0054   <span class="keyword">end</span>
+0055 
+0056   <span class="comment">% Initialize parameters</span>
+0057   <span class="keyword">if</span> init || ~ismember(<span class="string">'mu'</span>,ip.UsingDefaults)
+0058     p.mu = ip.Results.mu;
+0059   <span class="keyword">end</span>
+0060   <span class="keyword">if</span> init || ~ismember(<span class="string">'s2'</span>,ip.UsingDefaults)
+0061     p.s2 = ip.Results.s2;
+0062   <span class="keyword">end</span>
+0063   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu'</span>,ip.UsingDefaults)
+0064     p.nu = ip.Results.nu;
+0065   <span class="keyword">end</span>
+0066   <span class="comment">% Initialize prior structure</span>
+0067   <span class="keyword">if</span> init
+0068     p.p=[];
+0069   <span class="keyword">end</span>
+0070   <span class="keyword">if</span> init || ~ismember(<span class="string">'mu_prior'</span>,ip.UsingDefaults)
+0071     p.p.mu=ip.Results.mu_prior;
+0072   <span class="keyword">end</span>
+0073   <span class="keyword">if</span> init || ~ismember(<span class="string">'s2_prior'</span>,ip.UsingDefaults)
+0074     p.p.s2=ip.Results.s2_prior;
+0075   <span class="keyword">end</span>
+0076   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu_prior'</span>,ip.UsingDefaults)
+0077     p.p.nu=ip.Results.nu_prior;
+0078   <span class="keyword">end</span>
+0079 
+0080   <span class="keyword">if</span> init
+0081     <span class="comment">% set functions</span>
+0082     p.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = prior_logt_pak(p)">prior_logt_pak</a>;
+0083     p.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [p, w] = prior_logt_unpak(p, w)">prior_logt_unpak</a>;
+0084     p.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = prior_logt_lp(x, p)">prior_logt_lp</a>;
+0085     p.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = prior_logt_lpg(x, p)">prior_logt_lpg</a>;
+0086     p.fh.recappend = @<a href="#_sub5" class="code" title="subfunction rec = prior_logt_recappend(rec, ri, p)">prior_logt_recappend</a>;
+0087   <span class="keyword">end</span>
+0088 
+0089 <span class="keyword">end</span>
+0090 
+0091 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = prior_logt_pak(p)</a>
+0092   
+0093   w=[];
+0094   s={};
+0095   h=[];
+0096   <span class="keyword">if</span> ~isempty(p.p.mu)
+0097     w = p.mu;
+0098     s=[s; <span class="string">'Log-Student-t.mu'</span>];
+0099     h=1;
+0100   <span class="keyword">end</span>        
+0101   <span class="keyword">if</span> ~isempty(p.p.s2)
+0102     w = [w log(p.s2)];
+0103     s=[s; <span class="string">'log(Log-Student-t.s2)'</span>];
+0104     h = [h 1];
+0105   <span class="keyword">end</span>
+0106   <span class="keyword">if</span> ~isempty(p.p.nu)
+0107     w = [w log(p.nu)];
+0108     s=[s; <span class="string">'log(Log-Student-t.nu)'</span>];
+0109     h = [h 1];
+0110   <span class="keyword">end</span>
+0111 <span class="keyword">end</span>
+0112 
+0113 <a name="_sub2" href="#_subfunctions" class="code">function [p, w] = prior_logt_unpak(p, w)</a>
+0114   
+0115   <span class="keyword">if</span> ~isempty(p.p.mu)
+0116     i1=1;
+0117     p.mu = w(i1);
+0118     w = w(i1+1:end);
+0119   <span class="keyword">end</span>
+0120   <span class="keyword">if</span> ~isempty(p.p.s2)
+0121     i1=1;
+0122     p.s2 = exp(w(i1));
+0123     w = w(i1+1:end);
+0124   <span class="keyword">end</span>
+0125   <span class="keyword">if</span> ~isempty(p.p.nu)
+0126     i1=1;
+0127     p.nu = exp(w(i1));
+0128     w = w(i1+1:end);
+0129   <span class="keyword">end</span>
+0130 <span class="keyword">end</span>
+0131 
+0132 <a name="_sub3" href="#_subfunctions" class="code">function lp = prior_logt_lp(x, p)</a>
+0133   
+0134   lJ = -log(x);    <span class="comment">% =log(1/x)=log(|J|) of transformation</span>
+0135   xt  = log(x);    <span class="comment">% transformed x</span>
+0136   lp = sum(gammaln((p.nu+1)./2) - gammaln(p.nu./2) - 0.5*log(p.nu.*pi.*p.s2) - (p.nu+1)./2.*log(1+(xt-p.mu).^2./p.nu./p.s2) + lJ);
+0137   
+0138   <span class="keyword">if</span> ~isempty(p.p.mu)
+0139     lp = lp + p.p.mu.fh.lp(p.mu, p.p.mu);
+0140   <span class="keyword">end</span>
+0141   <span class="keyword">if</span> ~isempty(p.p.s2)
+0142     lp = lp + p.p.s2.fh.lp(p.s2, p.p.s2) + log(p.s2);
+0143   <span class="keyword">end</span>
+0144   <span class="keyword">if</span> ~isempty(p.p.nu)
+0145     lp = lp + p.p.nu.fh.lp(p.nu, p.p.nu) + log(p.nu);
+0146   <span class="keyword">end</span>
+0147 <span class="keyword">end</span>
+0148 
+0149 <a name="_sub4" href="#_subfunctions" class="code">function lpg = prior_logt_lpg(x, p)</a>
+0150 
+0151   lJg = -1./x;     <span class="comment">% gradient of log(|J|) of transformation</span>
+0152   xt  = log(x);    <span class="comment">% transformed x</span>
+0153   xtg  = 1./x;     <span class="comment">% derivative of transformation</span>
+0154   lpg = xtg.*(-(p.nu+1).*(xt-p.mu)./(p.nu.*p.s2 + (xt-p.mu).^2)) + lJg;
+0155   
+0156   <span class="keyword">if</span> ~isempty(p.p.mu)
+0157     lpgmu = sum((p.nu+1).*(xt-p.mu)./(p.nu.*p.s2 + (xt-p.mu).^2)) + p.p.mu.fh.lpg(p.mu, p.p.mu);
+0158     lpg = [lpg lpgmu];
+0159   <span class="keyword">end</span>
+0160   <span class="keyword">if</span> ~isempty(p.p.s2)
+0161     lpgs2 = (sum(-1./(2.*p.s2)+((p.nu + 1)*(p.mu - xt)^2)./(2*p.s2*((p.mu-xt)^2 + p.nu*p.s2))) + p.p.s2.fh.lpg(p.s2, p.p.s2)).*p.s2 + 1;
+0162     lpg = [lpg lpgs2];
+0163   <span class="keyword">end</span>
+0164   <span class="keyword">if</span> ~isempty(p.p.nu)
+0165     lpgnu = (0.5*sum(digamma1((p.nu+1)./2)-digamma1(p.nu./2)-1./p.nu-log(1+(xt-p.mu).^2./p.nu./p.s2)+(p.nu+1)./(1+(xt-p.mu).^2./p.nu./p.s2).*(xt-p.mu).^2./p.s2./p.nu.^2) + p.p.nu.fh.lpg(p.nu, p.p.nu)).*p.nu + 1;
+0166     lpg = [lpg lpgnu];
+0167   <span class="keyword">end</span>
+0168 <span class="keyword">end</span>
+0169 
+0170 <a name="_sub5" href="#_subfunctions" class="code">function rec = prior_logt_recappend(rec, ri, p)</a>
+0171 <span class="comment">% The parameters are not sampled in any case.</span>
+0172   rec = rec;
+0173   <span class="keyword">if</span> ~isempty(p.p.mu)
+0174     rec.mu(ri,:) = p.mu;
+0175   <span class="keyword">end</span>        
+0176   <span class="keyword">if</span> ~isempty(p.p.s2)
+0177     rec.s2(ri,:) = p.s2;
+0178   <span class="keyword">end</span>
+0179   <span class="keyword">if</span> ~isempty(p.p.nu)
+0180     rec.nu(ri,:) = p.nu;
+0181   <span class="keyword">end</span>
+0182 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

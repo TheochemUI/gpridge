@@ -1,0 +1,398 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpmf_squared</title>
+  <meta name="keywords" content="gpmf_squared">
+  <meta name="description" content="GPMF_SQUARED  Create a squared mean function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gpmf_squared.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gpmf_squared
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GPMF_SQUARED  Create a squared mean function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function  gpmf = gpmf_squared(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GPMF_SQUARED  Create a squared mean function
+
+  Description
+    GPMF = GPMF_SQUARED('PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    creates squared mean function structure in which the named
+    parameters have the specified values. Any unspecified
+    parameters are set to default values.
+
+    GPMF = GPMF_SQUARED(GPMF,'PARAM1',VALUE1,'PARAM2,VALUE2,...) 
+    modify a mean function structure with the named parameters
+    altered with the specified values.
+  
+    Parameters for squared mean function [default]
+      interactions      - twoway interactions (default off)
+      prior_mean        - prior mean (scalar or vector) for base
+                          functions' weight prior (default 0)
+      prior_cov         - prior covariances (scalar or vector) 
+                          for base functions' prior corresponding
+                          each selected input dimension (default 100)
+      selectedVariables - vector defining which inputs are active
+ 
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gpmf_constant.html" class="code" title="function gpmf = gpmf_constant(varargin)">GPMF_CONSTANT</a>, <a href="gpmf_linear.html" class="code" title="function gpmf = gpmf_linear(varargin)">GPMF_LINEAR</a>
+
+ Copyright (c) 2010 Tuomas Nikoskinen
+ Copyright (c) 2011 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_regression_meanf.html" class="code" title="">demo_regression_meanf</a>	DEMO_REGRESSION_MEANF  Regression problem demonstration for GP model with a</li><li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function h = gpmf_geth(gpmf, x)</a></li><li><a href="#_sub2" class="code">function [w, s, h] = gpmf_pak(gpmf, w)</a></li><li><a href="#_sub3" class="code">function [gpmf, w] = gpmf_unpak(gpmf, w)</a></li><li><a href="#_sub4" class="code">function lp = gpmf_lp(gpmf)</a></li><li><a href="#_sub5" class="code">function [lpg_b, lpg_B] = gpmf_lpg(gpmf)</a></li><li><a href="#_sub6" class="code">function recmf = gpmf_recappend(recmf, ri, gpmf)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function  gpmf = gpmf_squared(varargin)</a>
+0002 <span class="comment">%GPMF_SQUARED  Create a squared mean function</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GPMF = GPMF_SQUARED('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0006 <span class="comment">%    creates squared mean function structure in which the named</span>
+0007 <span class="comment">%    parameters have the specified values. Any unspecified</span>
+0008 <span class="comment">%    parameters are set to default values.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    GPMF = GPMF_SQUARED(GPMF,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0011 <span class="comment">%    modify a mean function structure with the named parameters</span>
+0012 <span class="comment">%    altered with the specified values.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Parameters for squared mean function [default]</span>
+0015 <span class="comment">%      interactions      - twoway interactions (default off)</span>
+0016 <span class="comment">%      prior_mean        - prior mean (scalar or vector) for base</span>
+0017 <span class="comment">%                          functions' weight prior (default 0)</span>
+0018 <span class="comment">%      prior_cov         - prior covariances (scalar or vector)</span>
+0019 <span class="comment">%                          for base functions' prior corresponding</span>
+0020 <span class="comment">%                          each selected input dimension (default 100)</span>
+0021 <span class="comment">%      selectedVariables - vector defining which inputs are active</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%  See also</span>
+0024 <span class="comment">%    GP_SET, GPMF_CONSTANT, GPMF_LINEAR</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0027 <span class="comment">% Copyright (c) 2011 Jarno Vanhatalo</span>
+0028 
+0029 <span class="comment">% This software is distributed under the GNU General Public</span>
+0030 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0031 <span class="comment">% License.txt, included with the software, for details.</span>
+0032   
+0033 
+0034   ip=inputParser;
+0035   ip.FunctionName = <span class="string">'GPMF_SQUARED'</span>;
+0036   ip.addOptional(<span class="string">'gpmf'</span>, [], @isstruct);
+0037   ip.addParamValue(<span class="string">'selectedVariables'</span>,[], @(x) isvector(x) &amp;&amp; all(x&gt;0));
+0038   ip.addParamValue(<span class="string">'interactions'</span>, <span class="string">'off'</span>, @(x) ismember(x,{<span class="string">'on'</span> <span class="string">'off'</span>}))
+0039   ip.addParamValue(<span class="string">'prior_mean'</span>,0, @(x) isvector(x));
+0040   ip.addParamValue(<span class="string">'prior_cov'</span>,100, @(x) isvector(x));
+0041   ip.addParamValue(<span class="string">'mean_prior'</span>, [], @isstruct);
+0042   ip.addParamValue(<span class="string">'cov_prior'</span>, [], @isstruct);
+0043   ip.parse(varargin{:});
+0044   gpmf=ip.Results.gpmf;
+0045   
+0046   <span class="keyword">if</span> isempty(gpmf)
+0047     <span class="comment">% Initialize a mean function</span>
+0048     init=true;
+0049     gpmf.type = <span class="string">'gpmf_squared'</span>;
+0050   <span class="keyword">else</span>
+0051     <span class="comment">% Modify a mean function</span>
+0052     <span class="keyword">if</span> ~isfield(gpmf,<span class="string">'type'</span>) &amp;&amp; isequal(gpmf.type,<span class="string">'gpmf_squared'</span>)
+0053       error(<span class="string">'First argument does not seem to be a squared mean function'</span>)
+0054     <span class="keyword">end</span>
+0055     init=false;
+0056   <span class="keyword">end</span>
+0057   <span class="comment">% Initialize parameters</span>
+0058   <span class="keyword">if</span> init || ~ismember(<span class="string">'interactions'</span>,ip.UsingDefaults)
+0059     gpmf.interactions=ip.Results.interactions;
+0060   <span class="keyword">end</span>
+0061   <span class="keyword">if</span> init || ~ismember(<span class="string">'prior_mean'</span>,ip.UsingDefaults)
+0062     gpmf.b=ip.Results.prior_mean(:)';
+0063   <span class="keyword">end</span>
+0064   <span class="keyword">if</span> init || ~ismember(<span class="string">'prior_cov'</span>,ip.UsingDefaults)
+0065     gpmf.B=ip.Results.prior_cov(:)';
+0066   <span class="keyword">end</span>
+0067   <span class="keyword">if</span> ~ismember(<span class="string">'selectedVariables'</span>,ip.UsingDefaults)
+0068     gpmf.selectedVariables=ip.Results.selectedVariables;
+0069   <span class="keyword">end</span>
+0070   <span class="keyword">if</span> init || ~ismember(<span class="string">'mean_prior'</span>,ip.UsingDefaults)
+0071     gpmf.p.b=ip.Results.cov_prior;
+0072   <span class="keyword">end</span>
+0073   <span class="keyword">if</span> init || ~ismember(<span class="string">'cov_prior'</span>,ip.UsingDefaults)
+0074     gpmf.p.B=ip.Results.mean_prior;
+0075   <span class="keyword">end</span>
+0076   <span class="keyword">if</span> init
+0077     <span class="comment">% Set the function handles to the nested functions</span>
+0078     gpmf.fh.geth = @<a href="#_sub1" class="code" title="subfunction h = gpmf_geth(gpmf, x)">gpmf_geth</a>;
+0079     gpmf.fh.pak = @<a href="#_sub2" class="code" title="subfunction [w, s, h] = gpmf_pak(gpmf, w)">gpmf_pak</a>;
+0080     gpmf.fh.unpak = @<a href="#_sub3" class="code" title="subfunction [gpmf, w] = gpmf_unpak(gpmf, w)">gpmf_unpak</a>;
+0081     gpmf.fh.lp = @<a href="#_sub4" class="code" title="subfunction lp = gpmf_lp(gpmf)">gpmf_lp</a>;
+0082     gpmf.fh.lpg = @<a href="#_sub5" class="code" title="subfunction [lpg_b, lpg_B] = gpmf_lpg(gpmf)">gpmf_lpg</a>;
+0083     gpmf.fh.recappend = @<a href="#_sub6" class="code" title="subfunction recmf = gpmf_recappend(recmf, ri, gpmf)">gpmf_recappend</a>;
+0084   <span class="keyword">end</span>
+0085 
+0086 <span class="keyword">end</span>
+0087 
+0088 <a name="_sub1" href="#_subfunctions" class="code">function h = gpmf_geth(gpmf, x)</a>
+0089 <span class="comment">%GPMF_GETH  Calculate the base function values for given input.</span>
+0090 <span class="comment">%</span>
+0091 <span class="comment">%  Description</span>
+0092 <span class="comment">%    H = GPMF_GETH(GPMF,X) takes in a mean function structure</span>
+0093 <span class="comment">%    GPMF and inputs X. The function returns the squared base</span>
+0094 <span class="comment">%    function values H in the given input points. If</span>
+0095 <span class="comment">%    selectedVariables is used the function returns only the</span>
+0096 <span class="comment">%    values corresponding active inputs. The base function values</span>
+0097 <span class="comment">%    are returned as a matrix in which each row corresponds to</span>
+0098 <span class="comment">%    one dimension and the first row is for the smallest</span>
+0099 <span class="comment">%    dimension.</span>
+0100   
+0101   <span class="keyword">if</span> isfield(gpmf,<span class="string">'selectedVariables'</span>)
+0102     x=x(:,gpmf.selectedVariables);
+0103   <span class="keyword">end</span>
+0104   h = x'.^2;
+0105   <span class="keyword">if</span> isequal(gpmf.interactions,<span class="string">'on'</span>)
+0106     m=size(x,2);
+0107     <span class="keyword">for</span> xi1=1:m
+0108       <span class="keyword">for</span> xi2=xi1+1:m
+0109         h = [h; x(:,xi1)'.*x(:,xi2)'];
+0110       <span class="keyword">end</span>
+0111     <span class="keyword">end</span>
+0112   <span class="keyword">end</span>
+0113   
+0114 <span class="keyword">end</span>
+0115 
+0116 <a name="_sub2" href="#_subfunctions" class="code">function [w, s, h] = gpmf_pak(gpmf, w)</a>
+0117 <span class="comment">%GPMF_PAK  Combine GP mean function parameters into one vector</span>
+0118 <span class="comment">%</span>
+0119 <span class="comment">%  Description</span>
+0120 <span class="comment">%    W = GPMF_PAK(GPMF) takes a mean function</span>
+0121 <span class="comment">%    structure GPMF and combines the mean function</span>
+0122 <span class="comment">%    parameters and their hyperparameters into a single row</span>
+0123 <span class="comment">%    vector W.</span>
+0124 <span class="comment">%</span>
+0125 <span class="comment">%       w = [ log(gpmf.b)</span>
+0126 <span class="comment">%             (hyperparameters of gpmf.b)</span>
+0127 <span class="comment">%             log(gpmf.B)</span>
+0128 <span class="comment">%             (hyperparameters of gpmf.B)]'</span>
+0129 <span class="comment">%</span>
+0130 <span class="comment">%  See also</span>
+0131 <span class="comment">%    GPMF_UNPAK</span>
+0132   
+0133   w = []; s = {}; h=[];
+0134   <span class="keyword">if</span> ~isempty(gpmf.p.b)
+0135     w = gpmf.b;
+0136     <span class="keyword">if</span> numel(gpmf.b)&gt;1
+0137       s = [s; sprintf(<span class="string">'gpmf_squared.b x %d'</span>,numel(gpmf.b))];
+0138     <span class="keyword">else</span>
+0139       s = [s; <span class="string">'gpmf_squared.b'</span>];
+0140     <span class="keyword">end</span>
+0141     h = [h -1.*ones(1,numel(gpmf.b))];
+0142     <span class="comment">% Hyperparameters of b</span>
+0143     [wh, sh, hh] = gpmf.p.b.fh.pak(gpmf.p.b);
+0144     w = [w wh];
+0145     s = [s; sh];
+0146     h = [h -1-hh];
+0147   <span class="keyword">end</span>
+0148   
+0149   <span class="keyword">if</span> ~isempty(gpmf.p.B)
+0150     w = [w log(gpmf.B)];
+0151     <span class="keyword">if</span> numel(gpmf.B)&gt;1
+0152       s = [s; sprintf(<span class="string">'log(gpmf_squared.B x %d)'</span>,numel(gpmf.B))];
+0153     <span class="keyword">else</span>
+0154       s = [s; <span class="string">'log(gpmf_squared.B)'</span>];
+0155     <span class="keyword">end</span>
+0156     h = [h -1.*ones(1,numel(gpmf.B))];
+0157     <span class="comment">% Hyperparameters of b</span>
+0158     [wh, sh, hh] = gpmf.p.B.fh.pak(gpmf.p.B);
+0159     w = [w wh];
+0160     s = [s; sh];
+0161     h = [h -1-hh];
+0162   <span class="keyword">end</span>
+0163   
+0164 <span class="keyword">end</span>
+0165 
+0166 <a name="_sub3" href="#_subfunctions" class="code">function [gpmf, w] = gpmf_unpak(gpmf, w)</a>
+0167 <span class="comment">%GPMF_UNPAK  Sets the mean function parameters into the structure</span>
+0168 <span class="comment">%</span>
+0169 <span class="comment">%  Description</span>
+0170 <span class="comment">%    [GPMF, W] = GPMF_UNPAK(GPMF, W) takes a covariance</span>
+0171 <span class="comment">%    function structure GPMF and a hyper-parameter vector W, and</span>
+0172 <span class="comment">%    returns a mean function structure identical to the</span>
+0173 <span class="comment">%    input, except that the covariance hyper-parameters have been</span>
+0174 <span class="comment">%    set to the values in W. Deletes the values set to GPMF from</span>
+0175 <span class="comment">%    W and returns the modified W.</span>
+0176 <span class="comment">%</span>
+0177 <span class="comment">%    Assignment is inverse of</span>
+0178 <span class="comment">%       w = [ log(gpmf.b)</span>
+0179 <span class="comment">%             (hyperparameters of gpmf.b)</span>
+0180 <span class="comment">%             log(gpmf.B)</span>
+0181 <span class="comment">%             (hyperparameters of gpmf.B)]'</span>
+0182 <span class="comment">%</span>
+0183 <span class="comment">%  See also</span>
+0184 <span class="comment">%   GPMF_PAK</span>
+0185   
+0186   gpp=gpmf.p;
+0187 
+0188   <span class="keyword">if</span> ~isempty(gpp.b)
+0189     i2=length(gpmf.b);
+0190     i1=1;
+0191     gpmf.b = w(i1:i2);
+0192     w = w(i2+1:end);
+0193     
+0194     <span class="comment">% Hyperparameters of b</span>
+0195     [p, w] = gpmf.p.b.fh.unpak(gpmf.p.b, w);
+0196     gpmf.p.b = p;
+0197   <span class="keyword">end</span>
+0198   
+0199   <span class="keyword">if</span> ~isempty(gpp.B)
+0200     i2=length(gpmf.B);
+0201     i1=1;
+0202     gpmf.B = exp(w(i1:i2));
+0203     w = w(i2+1:end);
+0204     
+0205     <span class="comment">% Hyperparameters of B</span>
+0206     [p, w] = gpmf.p.B.fh.unpak(gpmf.p.B, w);
+0207     gpmf.p.B = p;
+0208   <span class="keyword">end</span>
+0209   
+0210 <span class="keyword">end</span>
+0211 
+0212 <a name="_sub4" href="#_subfunctions" class="code">function lp = gpmf_lp(gpmf)</a>
+0213 <span class="comment">%GPMF_SEXP_LP  Evaluate the log prior of mean function parameters</span>
+0214 <span class="comment">%</span>
+0215 <span class="comment">%  Description</span>
+0216 <span class="comment">%</span>
+0217 <span class="comment">%  See also</span>
+0218 
+0219 <span class="comment">% Evaluate the prior contribution to the error. The parameters that</span>
+0220 <span class="comment">% are sampled are transformed, e.g., W = log(w) where w is all</span>
+0221 <span class="comment">% the &quot;real&quot; samples. On the other hand errors are evaluated in</span>
+0222 <span class="comment">% the W-space so we need take into account also the Jacobian of</span>
+0223 <span class="comment">% transformation, e.g., W -&gt; w = exp(W). See Gelman et al. (2013),</span>
+0224 <span class="comment">% Bayesian Data Analysis, third edition, p. 21.</span>
+0225   lp = 0;
+0226   gpp=gpmf.p;
+0227   
+0228   <span class="keyword">if</span> ~isempty(gpmf.p.b)
+0229     lp = lp + gpp.b.fh.lp(gpmf.b, <span class="keyword">...</span>
+0230                    gpp.b);
+0231   <span class="keyword">end</span>
+0232 
+0233   <span class="keyword">if</span> ~isempty(gpp.B)
+0234     lp = lp + gpp.B.fh.lp(gpmf.B, <span class="keyword">...</span>
+0235                    gpp.B) +sum(log(gpmf.B));
+0236   <span class="keyword">end</span>
+0237 <span class="keyword">end</span>
+0238 
+0239 <a name="_sub5" href="#_subfunctions" class="code">function [lpg_b, lpg_B] = gpmf_lpg(gpmf)</a>
+0240 <span class="comment">%GPMF_SEXP_LPG  Evaluate gradient of the log prior with respect</span>
+0241 <span class="comment">%               to the parameters.</span>
+0242 <span class="comment">%</span>
+0243 <span class="comment">%  Description</span>
+0244 <span class="comment">%    LPG = GPMF_SEXP_LPG(GPMF) takes a mean function</span>
+0245 <span class="comment">%    structure GPMF and returns LPG = d log (p(th))/dth, where th</span>
+0246 <span class="comment">%    is the vector of parameters.</span>
+0247 <span class="comment">%</span>
+0248 <span class="comment">%  See also</span>
+0249 <span class="comment">%    GPMF_SEXP_PAK, GPMF_SEXP_UNPAK, GPMF_SEXP_LP, GP_G</span>
+0250 
+0251   lpg_b=[];, lpg_B=[];
+0252   gpp=gpmf.p;
+0253   
+0254   <span class="keyword">if</span> ~isempty(gpmf.p.b)
+0255     lll = length(gpmf.b);
+0256     lpgs = gpp.b.fh.lpg(gpmf.b, gpp.b);
+0257     lpg_b = [lpgs(1:lll) lpgs(lll+1:end)]; <span class="comment">%</span>
+0258   <span class="keyword">end</span>
+0259   
+0260   <span class="keyword">if</span> ~isempty(gpmf.p.B)
+0261     lll = length(gpmf.B);
+0262     lpgs = gpp.B.fh.lpg(gpmf.B, gpp.B);
+0263     lpg_B = [lpgs(1:lll).*gpmf.B+1 lpgs(lll+1:end)];
+0264   <span class="keyword">end</span>
+0265 <span class="keyword">end</span>
+0266 
+0267 <a name="_sub6" href="#_subfunctions" class="code">function recmf = gpmf_recappend(recmf, ri, gpmf)</a>
+0268 <span class="comment">%RECAPPEND  Record append</span>
+0269 <span class="comment">%</span>
+0270 <span class="comment">%  Description</span>
+0271 <span class="comment">%</span>
+0272 <span class="comment">%  See also</span>
+0273 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+0274 
+0275 <span class="comment">% Initialize record</span>
+0276   <span class="keyword">if</span> nargin == 2
+0277     recmf.type = <span class="string">'gpmf_squared'</span>;
+0278 
+0279     <span class="comment">% Initialize parameters</span>
+0280     recmf.b= [];
+0281     recmf.B = [];
+0282 
+0283     <span class="comment">% Set the function handles</span>
+0284     recmf.fh.geth = @<a href="#_sub1" class="code" title="subfunction h = gpmf_geth(gpmf, x)">gpmf_geth</a>;
+0285     recmf.fh.pak = @<a href="#_sub2" class="code" title="subfunction [w, s, h] = gpmf_pak(gpmf, w)">gpmf_pak</a>;
+0286     recmf.fh.unpak = @<a href="#_sub3" class="code" title="subfunction [gpmf, w] = gpmf_unpak(gpmf, w)">gpmf_unpak</a>;
+0287     recmf.fh.lp = @<a href="#_sub4" class="code" title="subfunction lp = gpmf_lp(gpmf)">gpmf_lp</a>;
+0288     recmf.fh.lpg = @<a href="#_sub5" class="code" title="subfunction [lpg_b, lpg_B] = gpmf_lpg(gpmf)">gpmf_lpg</a>;
+0289     recmf.fh.recappend = @<a href="#_sub6" class="code" title="subfunction recmf = gpmf_recappend(recmf, ri, gpmf)">gpmf_recappend</a>;
+0290 
+0291     recmf.p=[];
+0292     recmf.p.b=[];
+0293     recmf.p.B=[];
+0294     <span class="keyword">if</span> isfield(ri.p,<span class="string">'b'</span>) &amp;&amp; ~isempty(ri.p.b)
+0295       recmf.p.b = ri.p.b;
+0296     <span class="keyword">end</span>
+0297     <span class="keyword">if</span> ~isempty(ri.p.B)
+0298       recmf.p.B = ri.p.B;
+0299     <span class="keyword">end</span>
+0300     <span class="keyword">return</span>
+0301   <span class="keyword">end</span>
+0302 
+0303   gpp = gpmf.p;
+0304 
+0305   <span class="comment">% record magnSigma2</span>
+0306   <span class="keyword">if</span> ~isempty(gpmf.b)
+0307     recmf.b(ri,:)=gpmf.b;
+0308     <span class="keyword">if</span> ~isempty(recmf.p.b)
+0309       recmf.p.b = gpp.b.fh.recappend(recmf.p.b, ri, gpmf.p.b);
+0310     <span class="keyword">end</span>
+0311   <span class="keyword">elseif</span> ri==1
+0312     recmf.b=[];
+0313   <span class="keyword">end</span>
+0314   
+0315   <span class="keyword">if</span> ~isempty(gpmf.B)
+0316     recmf.B(ri,:)=gpmf.B;
+0317     <span class="keyword">if</span> ~isempty(recmf.p.B)
+0318       recmf.p.B = gpp.B.fh.recappend(recmf.p.B, ri, gpmf.p.B);
+0319     <span class="keyword">end</span>
+0320   <span class="keyword">elseif</span> ri==1
+0321     recmf.B=[];
+0322   <span class="keyword">end</span>
+0323 
+0324 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

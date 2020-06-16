@@ -1,0 +1,394 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_monotonic</title>
+  <meta name="keywords" content="gp_monotonic">
+  <meta name="description" content="GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_monotonic.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_monotonic
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gp = gp_monotonic(gp, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the
+             hyperparameters
+
+  Description
+    GP = GP_MONOTONIC(GP, X, Y, OPTIONS) takes a GP structure GP
+    together with a matrix X of input vectors and a matrix Y of
+    target vectors and converts the GP structure to monotonic GP,
+    where the latent function is assumed to be monotonic w.r.t
+    input-dimensions.  In addition, this function can optimize the
+    hyperparameters of the GP (optimize='on'). Monotonicity is forced
+    by GP prior by adding virtual observations XV and YV where the
+    function derivative is assumed to be either positive (YV=1,
+    default) or negative (YV=-1). This function adds virtual
+    observations from the true observations two at a time until the
+    monotonicity is satisfied in every observation point. If GP
+    doesn't have field XV, the virtual observations are initialized
+    sampling from X or using K-means with K=floor(N/4), where N is
+    the number of true observations. Return monotonic GP structure GP
+    with optimized hyperparameters.
+
+    Note! The monotonic GP constructed by this function is a special case
+          for GPstuff models that follows (Riihimäki and Vehtari, 2010).
+          The monotonicity constraints can be set also manually as
+          described in &quot;demo_derivatives&quot;. The difference is that the
+          monotonic GP structure returned by this function contains the
+          virtual observations in whereas in the manual approach
+          (&quot;demo_derivatives&quot;) they are included into data. 
+
+    OPTIONS is optional parameter-value pair
+      z        - Optional observed quantity in triplet (x_i,y_i,z_i)
+                 Some likelihoods may use this. For example, in case of
+                 Poisson likelihood we have z_i=E_i, that is, expected
+                 value for ith case.
+      nv       - Number of virtual observations to be used at initialization.
+                 Default value is floor(n/4) where n is the number of observations.
+      init     - The method used to initialise the locations of virtual
+                 observations. 'sample' (default) which selects nv locations from X
+                 or 'kmeans' which uses K-means algorithm with K=nv.
+      nvd      - Dimensions for which the latent functions is assumed to
+                 be monotonic. Use negative elements for monotonically
+                 decreasing and positive elements for monotonically
+                 increasing dimensions. Default 1:size(X,2), i.e.
+                 monotonically for all covariate dimensions.
+      nu       - The strictness of the monotonicity information, with a 
+                 smaller values corresponding to the more strict information. 
+                 Default is 1e-6.
+      force    - Boolean value indicating whether the monotonicity is
+                 forced by adding virtual observations until the function
+                 becomes monotonic at the training points. Default = true
+      display  - true or false, indicating whether to display some
+                 information when relevant. Default = true.
+      optimize - Option whether to optimize GP parameters. Default = 'off'. 
+      opt      - Options structure for optimizer.
+      optimf   - Function handle for an optimization function, which is
+                 assumed to have similar input and output arguments
+                 as usual fmin*-functions. Default is @fminscg.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="demo_monotonic.html" class="code" title="">DEMO_MONOTONIC</a>
+
+  Reference
+    Riihimäki and Vehtari (2010). Gaussian processes with
+    monotonicity information.  Journal of Machine Learning Research:
+    Workshop and Conference Proceedings, 9:645-652.
+
+ Copyright (c) 2014 Ville Tolvanen
+ Copyright (c) 2015 Aki Vehtari
+ Copyright (c) 2017 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpep_e.html" class="code" title="function [e, edata, eprior, param] = gpep_e(w, gp, varargin)">gpep_e</a>	GPEP_E  Do Expectation propagation and return marginal log posterior estimate</li><li><a href="lik_liks.html" class="code" title="function lik = lik_liks(varargin)">lik_liks</a>	LIKS creates a likelihood structure which is composed by many</li><li><a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>	LIK_PROBIT  Create a Probit likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_monotonic.html" class="code" title="">demo_monotonic</a>	DEMO_MONOTONIC  Demonstration of monotonic GP regression</li><li><a href="demo_monotonic2.html" class="code" title="">demo_monotonic2</a>	DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [gp,x,y,z,xtt,ztt] = setUpDataForMonotonic(gp,x,y,z,xtt,ztt)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gp = gp_monotonic(gp, varargin)</a>
+0002 <span class="comment">%GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the</span>
+0003 <span class="comment">%             hyperparameters</span>
+0004 <span class="comment">%</span>
+0005 <span class="comment">%  Description</span>
+0006 <span class="comment">%    GP = GP_MONOTONIC(GP, X, Y, OPTIONS) takes a GP structure GP</span>
+0007 <span class="comment">%    together with a matrix X of input vectors and a matrix Y of</span>
+0008 <span class="comment">%    target vectors and converts the GP structure to monotonic GP,</span>
+0009 <span class="comment">%    where the latent function is assumed to be monotonic w.r.t</span>
+0010 <span class="comment">%    input-dimensions.  In addition, this function can optimize the</span>
+0011 <span class="comment">%    hyperparameters of the GP (optimize='on'). Monotonicity is forced</span>
+0012 <span class="comment">%    by GP prior by adding virtual observations XV and YV where the</span>
+0013 <span class="comment">%    function derivative is assumed to be either positive (YV=1,</span>
+0014 <span class="comment">%    default) or negative (YV=-1). This function adds virtual</span>
+0015 <span class="comment">%    observations from the true observations two at a time until the</span>
+0016 <span class="comment">%    monotonicity is satisfied in every observation point. If GP</span>
+0017 <span class="comment">%    doesn't have field XV, the virtual observations are initialized</span>
+0018 <span class="comment">%    sampling from X or using K-means with K=floor(N/4), where N is</span>
+0019 <span class="comment">%    the number of true observations. Return monotonic GP structure GP</span>
+0020 <span class="comment">%    with optimized hyperparameters.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%    Note! The monotonic GP constructed by this function is a special case</span>
+0023 <span class="comment">%          for GPstuff models that follows (Riihimäki and Vehtari, 2010).</span>
+0024 <span class="comment">%          The monotonicity constraints can be set also manually as</span>
+0025 <span class="comment">%          described in &quot;demo_derivatives&quot;. The difference is that the</span>
+0026 <span class="comment">%          monotonic GP structure returned by this function contains the</span>
+0027 <span class="comment">%          virtual observations in whereas in the manual approach</span>
+0028 <span class="comment">%          (&quot;demo_derivatives&quot;) they are included into data.</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0031 <span class="comment">%      z        - Optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0032 <span class="comment">%                 Some likelihoods may use this. For example, in case of</span>
+0033 <span class="comment">%                 Poisson likelihood we have z_i=E_i, that is, expected</span>
+0034 <span class="comment">%                 value for ith case.</span>
+0035 <span class="comment">%      nv       - Number of virtual observations to be used at initialization.</span>
+0036 <span class="comment">%                 Default value is floor(n/4) where n is the number of observations.</span>
+0037 <span class="comment">%      init     - The method used to initialise the locations of virtual</span>
+0038 <span class="comment">%                 observations. 'sample' (default) which selects nv locations from X</span>
+0039 <span class="comment">%                 or 'kmeans' which uses K-means algorithm with K=nv.</span>
+0040 <span class="comment">%      nvd      - Dimensions for which the latent functions is assumed to</span>
+0041 <span class="comment">%                 be monotonic. Use negative elements for monotonically</span>
+0042 <span class="comment">%                 decreasing and positive elements for monotonically</span>
+0043 <span class="comment">%                 increasing dimensions. Default 1:size(X,2), i.e.</span>
+0044 <span class="comment">%                 monotonically for all covariate dimensions.</span>
+0045 <span class="comment">%      nu       - The strictness of the monotonicity information, with a</span>
+0046 <span class="comment">%                 smaller values corresponding to the more strict information.</span>
+0047 <span class="comment">%                 Default is 1e-6.</span>
+0048 <span class="comment">%      force    - Boolean value indicating whether the monotonicity is</span>
+0049 <span class="comment">%                 forced by adding virtual observations until the function</span>
+0050 <span class="comment">%                 becomes monotonic at the training points. Default = true</span>
+0051 <span class="comment">%      display  - true or false, indicating whether to display some</span>
+0052 <span class="comment">%                 information when relevant. Default = true.</span>
+0053 <span class="comment">%      optimize - Option whether to optimize GP parameters. Default = 'off'.</span>
+0054 <span class="comment">%      opt      - Options structure for optimizer.</span>
+0055 <span class="comment">%      optimf   - Function handle for an optimization function, which is</span>
+0056 <span class="comment">%                 assumed to have similar input and output arguments</span>
+0057 <span class="comment">%                 as usual fmin*-functions. Default is @fminscg.</span>
+0058 <span class="comment">%</span>
+0059 <span class="comment">%  See also</span>
+0060 <span class="comment">%    GP_SET, DEMO_MONOTONIC</span>
+0061 <span class="comment">%</span>
+0062 <span class="comment">%  Reference</span>
+0063 <span class="comment">%    Riihimäki and Vehtari (2010). Gaussian processes with</span>
+0064 <span class="comment">%    monotonicity information.  Journal of Machine Learning Research:</span>
+0065 <span class="comment">%    Workshop and Conference Proceedings, 9:645-652.</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0068 <span class="comment">% Copyright (c) 2015 Aki Vehtari</span>
+0069 <span class="comment">% Copyright (c) 2017 Jarno Vanhatalo</span>
+0070 
+0071 <span class="comment">% This software is distributed under the GNU General Public</span>
+0072 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0073 <span class="comment">% License.txt, included with the software, for details.</span>
+0074 
+0075 <span class="comment">% parse inputs</span>
+0076 ip=inputParser;
+0077 ip.FunctionName = <span class="string">'GP_MONOTONIC'</span>;
+0078 ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0079 ip.addOptional(<span class="string">'x'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0080 ip.addOptional(<span class="string">'y'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0081 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0082 ip.addParamValue(<span class="string">'nu'</span>, 1e-6, @(x) isreal(x) &amp;&amp; isscalar(x) &amp;&amp; (x&gt;0))
+0083 ip.addParamValue(<span class="string">'nv'</span>, [], @(x) isreal(x) &amp;&amp; isscalar(x))
+0084 ip.addParamValue(<span class="string">'init'</span>, <span class="string">'sample'</span>, @(x) ismember(x, {<span class="string">'sample'</span>, <span class="string">'kmeans'</span>}));
+0085 ip.addParamValue(<span class="string">'xv'</span>, [], @(x) isnumeric(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0086 ip.addParamValue(<span class="string">'force'</span>, true, @(x) islogical(x));
+0087 ip.addParamValue(<span class="string">'display'</span>, true, @(x) islogical(x));
+0088 ip.addParamValue(<span class="string">'optimf'</span>, @fminscg, @(x) isa(x,<span class="string">'function_handle'</span>))
+0089 ip.addParamValue(<span class="string">'opt'</span>, [], @isstruct)
+0090 ip.addParamValue(<span class="string">'optimize'</span>, <span class="string">'off'</span>, @(x) ismember(x, {<span class="string">'on'</span>, <span class="string">'off'</span>}));
+0091 ip.addParamValue(<span class="string">'nvd'</span>, [], @(x) isreal(x));
+0092 ip.parse(gp, varargin{:});
+0093 x=ip.Results.x;
+0094 y=ip.Results.y;
+0095 z=ip.Results.z;
+0096 nu=ip.Results.nu;
+0097 nv=ip.Results.nv;
+0098 init=ip.Results.init;
+0099 force = ip.Results.force;
+0100 display = ip.Results.display;
+0101 opt=ip.Results.opt;
+0102 optimf=ip.Results.optimf;
+0103 optimize=ip.Results.optimize;
+0104 nvd=ip.Results.nvd;
+0105 
+0106 <span class="comment">% Check appropriate fields in GP structure and modify if necessary to make</span>
+0107 <span class="comment">% proper monotonic GP structure</span>
+0108 <span class="keyword">if</span> strcmp(gp.lik.type, <span class="string">'lik_liks'</span>)
+0109     error(<span class="string">'gp_monotonic.m has not yet been implemented for many likelihoods (lik_liks)'</span>)
+0110 <span class="keyword">end</span>
+0111 <span class="keyword">if</span> isfield(gp,<span class="string">'deriv'</span>)
+0112     error(<span class="string">'gp_monotonic.m has not yet been implemented for models with derivative \n observations (other than the virtual observations used to code monotonicity)'</span>)
+0113 <span class="keyword">end</span>
+0114 lik = <a href="lik_liks.html" class="code" title="function lik = lik_liks(varargin)">lik_liks</a>(<span class="string">'likelihoods'</span>, {gp.lik, <a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>(<span class="string">'nu'</span>, nu)},<span class="string">'classVariables'</span>, size(z,2)+1);
+0115 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp, <span class="string">'lik'</span>, lik, <span class="string">'deriv'</span>, size(x,2)+1);
+0116 gp.monotonic = true;
+0117 gp.fh.setUpDataForMonotonic = @<a href="#_sub1" class="code" title="subfunction [gp,x,y,z,xtt,ztt] = setUpDataForMonotonic(gp,x,y,z,xtt,ztt)">setUpDataForMonotonic</a>;
+0118 
+0119 <span class="comment">% Set the virtual observations, here we use 25% of the observations as</span>
+0120 <span class="comment">% virtual points at initialization</span>
+0121 <span class="keyword">if</span> isempty(nv)
+0122   frac=0.25;
+0123   nv=floor(frac.*size(x,1));
+0124 <span class="keyword">end</span>
+0125 <span class="keyword">if</span> ~isempty(nvd)
+0126   gp.nvd=nvd;
+0127 <span class="keyword">else</span>
+0128   <span class="keyword">if</span> isfield(gp, <span class="string">'nvd'</span>) &amp;&amp; ~ismember(<span class="string">'nvd'</span>,ip.UsingDefaults(:)) 
+0129   <span class="keyword">else</span>
+0130     <span class="keyword">if</span> ~isfield(gp, <span class="string">'nvd'</span>)
+0131       gp.nvd=1:size(x,2);
+0132     <span class="keyword">end</span>
+0133   <span class="keyword">end</span>
+0134 <span class="keyword">end</span>
+0135 nvd=length(gp.nvd);
+0136 <span class="keyword">if</span> ~isfield(gp, <span class="string">'xv'</span>)
+0137   <span class="keyword">switch</span> init
+0138     <span class="keyword">case</span> <span class="string">'sample'</span>
+0139       rpii=randperm(size(x,1));
+0140       gp.xv=x(rpii(1:nv),:);
+0141     <span class="keyword">case</span> <span class="string">'kmeans'</span>
+0142       S=warning(<span class="string">'off'</span>,<span class="string">'stats:kmeans:EmptyCluster'</span>);
+0143       [tmp,xv]=kmeans(x, nv, <span class="string">'Start'</span>,<span class="string">'uniform'</span>, <span class="keyword">...</span>
+0144                       <span class="string">'EmptyAction'</span>, <span class="string">'singleton'</span>);
+0145       warning(S);
+0146   <span class="keyword">end</span>
+0147 <span class="keyword">end</span>
+0148 xv=gp.xv;
+0149 <span class="comment">% xt = [x zeros(size(x,1),1)];</span>
+0150 <span class="comment">% yt = y;</span>
+0151 <span class="comment">% for i1=1:nvd</span>
+0152 <span class="comment">%     xt = [xt ; xv abs(gp.nvd(i1))*ones(size(xv,1),1)];</span>
+0153 <span class="comment">%     yt = [yt ; gp.nvd(i1)./abs(gp.nvd(i1)).*ones(size(xv,1),1)];</span>
+0154 <span class="comment">% end</span>
+0155 <span class="comment">% zt = [z ones(size(x,1),1) ; z 2*ones(nvd*size(xv,1),1)];</span>
+0156 <span class="keyword">if</span> isempty(opt) || ~isfield(opt, <span class="string">'TolX'</span>)
+0157   <span class="comment">% No options structure given or not a proper options structure</span>
+0158   opt=optimset(<span class="string">'TolX'</span>,1e-4,<span class="string">'TolFun'</span>,1e-4,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0159 <span class="keyword">end</span>
+0160 <span class="keyword">if</span> ~isfield(gp,<span class="string">'latent_method'</span>) || ~strcmpi(gp.latent_method,<span class="string">'EP'</span>)
+0161     <span class="keyword">if</span> display
+0162         fprintf(<span class="string">'Switching the latent method to EP.\n'</span>);
+0163     <span class="keyword">end</span>
+0164     gp=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(gp,<span class="string">'latent_method'</span>,<span class="string">'EP'</span>, <span class="string">'jitterSigma2'</span>, 1e-6);
+0165 <span class="keyword">end</span>
+0166 gp.latent_opt.init_prev=<span class="string">'off'</span>;
+0167 gp.latent_opt.maxiter=100;
+0168 <a href="gpep_e.html" class="code" title="function [e, edata, eprior, param] = gpep_e(w, gp, varargin)">gpep_e</a>(<span class="string">'clearcache'</span>,gp);
+0169 <span class="keyword">if</span> isequal(optimize, <span class="string">'on'</span>)
+0170   <span class="comment">% Optimize the parameters</span>
+0171   <span class="comment">%gradcheck(gp_pak(gp), @gp_e, @gp_g, gp, xt, yt, 'z', zt);</span>
+0172   <span class="comment">%gp=gp_optim(gp,xt,yt,'opt',opt, 'z', zt, 'optimf', optimf);</span>
+0173   gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt, <span class="string">'z'</span>, z, <span class="string">'optimf'</span>, optimf);
+0174 <span class="keyword">end</span>
+0175 
+0176 
+0177 
+0178 <span class="keyword">if</span> force
+0179     <span class="comment">% Predict gradients at the training points</span>
+0180     n=size(x,1);
+0181     nblocks = 10;
+0182     [tmp,itst]=cvit(size(x,1),nblocks);
+0183     Ef=zeros(size(x,1),nvd);
+0184     <span class="keyword">for</span> i=1:nblocks
+0185       <span class="keyword">if</span> length(itst{i})&gt;0
+0186         <span class="comment">% Predict in blocks to save memory</span>
+0187         tmp=ones(length(itst{i}),1)*abs(gp.nvd);
+0188         xtest = [repmat(x(itst{i},:),nvd,1) tmp(:)];
+0189         <span class="comment">%Ef(itst{i},:)=gpep_predgrad(gp,xt,yt,xtest,'z',z);</span>
+0190         <span class="comment">%Ef(itst{i},:)=reshape(gp_pred(gp,xt,yt,xtest,'z',zt),length(itst{i}),nvd);</span>
+0191         Ef(itst{i},:)=reshape(<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,x,y,xtest,<span class="string">'z'</span>,z),length(itst{i}),nvd);
+0192       <span class="keyword">end</span>
+0193     <span class="keyword">end</span>
+0194     <span class="comment">% Check if monotonicity is satisfied</span>
+0195     yv=round(gp.nvd./abs(gp.nvd));
+0196     <span class="keyword">while</span> any(any(bsxfun(@times,Ef, yv)&lt;-nu))
+0197       <span class="comment">% Monotonicity not satisfied, add 2 &quot;most wrong&quot; predictions, for each</span>
+0198       <span class="comment">% dimension, from the observation set to the virtual observations.</span>
+0199       <span class="keyword">if</span> display
+0200           fprintf(<span class="string">'Latent function not monotonic, adding virtual observations.\n'</span>);
+0201       <span class="keyword">end</span>
+0202       <span class="keyword">for</span> j=1:nvd
+0203         [~,ind(:,j)]=sort(Ef(:,j).*yv(j),<span class="string">'ascend'</span>);
+0204       <span class="keyword">end</span>
+0205       ind=ind(1:2,:);
+0206       inds=unique(ind(:));
+0207       clear ind;
+0208       <span class="keyword">if</span> display
+0209         fprintf(<span class="string">'Added %d virtual observations.\n'</span>, length(inds));
+0210       <span class="keyword">end</span>
+0211       xv=[xv;x(inds,:)];
+0212       gp.xv=xv;
+0213 <span class="comment">%       xt = [x zeros(size(x,1),1)];</span>
+0214 <span class="comment">%       yt = y;</span>
+0215 <span class="comment">%       for i1=1:nvd</span>
+0216 <span class="comment">%           xt = [xt ; xv abs(gp.nvd(i1))*ones(size(xv,1),1)];</span>
+0217 <span class="comment">%           yt = [yt ; gp.nvd(i1)./abs(gp.nvd(i1)).*ones(size(xv,1),1)];</span>
+0218 <span class="comment">%       end</span>
+0219 <span class="comment">%       zt = [z ones(size(x,1),1) ; z 2*ones(nvd*size(xv,1),1)];</span>
+0220       <a href="gpep_e.html" class="code" title="function [e, edata, eprior, param] = gpep_e(w, gp, varargin)">gpep_e</a>(<span class="string">'clearcache'</span>,gp);
+0221       <span class="keyword">if</span> isequal(optimize, <span class="string">'on'</span>)
+0222         <span class="comment">%gp=gp_optim(gp,xt,yt,'opt',opt,'z',zt, 'optimf', optimf);</span>
+0223         gp=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp,x,y,<span class="string">'opt'</span>,opt,<span class="string">'z'</span>,z, <span class="string">'optimf'</span>, optimf);
+0224       <span class="keyword">end</span>
+0225       <span class="comment">% Predict gradients at the training points</span>
+0226       <span class="keyword">for</span> i=1:nblocks
+0227           <span class="keyword">if</span> length(itst{i})&gt;0
+0228               <span class="comment">% Predict in blocks to save memory</span>
+0229               tmp=ones(length(itst{i}),1)*abs(gp.nvd);
+0230               xtest = [repmat(x(itst{i},:),nvd,1) tmp(:)];
+0231               <span class="comment">%Ef(itst{i},:)=gpep_predgrad(gp,xt,yt,xtest,'z',z);</span>
+0232               <span class="comment">%Ef(itst{i},:)=reshape(gp_pred(gp,xt,yt,xtest,'z',zt),length(itst{i}),nvd);</span>
+0233               Ef(itst{i},:)=reshape(<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp,x,y,xtest,<span class="string">'z'</span>,z),length(itst{i}),nvd);
+0234           <span class="keyword">end</span>
+0235       <span class="keyword">end</span>
+0236     <span class="keyword">end</span>
+0237 <span class="keyword">end</span>
+0238 <span class="comment">% gp.monotonic = true;</span>
+0239 
+0240 <span class="keyword">end</span>
+0241 
+0242 <a name="_sub1" href="#_subfunctions" class="code">function [gp,x,y,z,xtt,ztt] = setUpDataForMonotonic(gp,x,y,z,xtt,ztt)</a>
+0243 
+0244 xv=gp.xv;
+0245 nvd = length(gp.nvd);
+0246 xt = [x zeros(size(x,1),1)];
+0247 yt = y;
+0248 <span class="keyword">for</span> i1=1:nvd
+0249     xt = [xt ; xv abs(gp.nvd(i1))*ones(size(xv,1),1)];
+0250     yt = [yt ; gp.nvd(i1)./abs(gp.nvd(i1)).*ones(size(xv,1),1)];
+0251 <span class="keyword">end</span>
+0252 <span class="keyword">if</span> ~isempty(z)
+0253     zt = [z ones(size(x,1),1) ; zeros(size(xv,1),size(z,2)) 2*ones(nvd*size(xv,1),1)];
+0254 <span class="keyword">else</span>
+0255     zt = [ones(size(x,1),1) ; 2*ones(nvd*size(xv,1),1)];
+0256 <span class="keyword">end</span>
+0257 x=xt;
+0258 y=yt;
+0259 z=zt;
+0260 gp.monotonic = false;
+0261 <span class="keyword">if</span> nargin&gt;4
+0262     <span class="keyword">if</span> size(xtt,2)~=size(x,2)
+0263         xtt = [xtt zeros(size(xtt,1),1)];
+0264     <span class="keyword">end</span>
+0265 <span class="keyword">else</span>
+0266     xtt=[];
+0267 <span class="keyword">end</span>
+0268 <span class="keyword">if</span> nargin&gt;5
+0269     <span class="keyword">if</span> size(ztt,2)&lt;gp.lik.classVariables
+0270         ztt = [ztt ones(size(ztt,1),1)];
+0271     <span class="keyword">end</span>
+0272 <span class="keyword">else</span>
+0273     ztt=[];
+0274 <span class="keyword">end</span>
+0275 
+0276 
+0277 <span class="keyword">end</span>
+0278</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

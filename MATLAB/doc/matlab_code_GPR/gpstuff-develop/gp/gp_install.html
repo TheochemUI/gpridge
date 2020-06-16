@@ -1,0 +1,499 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_install</title>
+  <meta name="keywords" content="gp_install">
+  <meta name="description" content="Matlab function to compile all the c-files to mex in the GPstuff/gp">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_install.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_install
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>Matlab function to compile all the c-files to mex in the GPstuff/gp</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function gp_install(suiteSparse) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">  Matlab function to compile all the c-files to mex in the GPstuff/gp
+  folder.  The function is called from GPstuff/matlab_install.m but
+  can be run separately also.
+
+  If you want to use GPstuff without compactly supported (CS)
+  covariance functions run as gp_install([]). If you want to use CS
+  covariance functions read further.
+
+  Some of the sparse GP functionalities in the toolbox require
+  SuiteSparse toolbox by Tim Davis. First install SuiteSparse from:
+    http://www.cise.ufl.edu/research/sparse/SuiteSparse/current/SuiteSparse/
+
+  Note! Install also Metis 4.0.1 as mentioned under header &quot;Other
+        packages required:&quot;.           
+
+  After this, compile the c-files in GPstuff/gp as follows:
+
+   Run gp_install( suitesparse_path ) in the present directory. 
+   Here suitesparse_path is a string telling the path to SuiteSparse 
+   package (for example, '/matlab/toolbox/SuiteSparse/'). Note! It is
+   important that suitesparse_path is in right format. Include also
+   the last '/' sign in it.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function kk = do_cmd (s, kk, details)</a></li><li><a href="#_sub2" class="code">function v = getversion</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function gp_install(suiteSparse)</a>
+0002 <span class="comment">%  Matlab function to compile all the c-files to mex in the GPstuff/gp</span>
+0003 <span class="comment">%  folder.  The function is called from GPstuff/matlab_install.m but</span>
+0004 <span class="comment">%  can be run separately also.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%  If you want to use GPstuff without compactly supported (CS)</span>
+0007 <span class="comment">%  covariance functions run as gp_install([]). If you want to use CS</span>
+0008 <span class="comment">%  covariance functions read further.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%  Some of the sparse GP functionalities in the toolbox require</span>
+0011 <span class="comment">%  SuiteSparse toolbox by Tim Davis. First install SuiteSparse from:</span>
+0012 <span class="comment">%    http://www.cise.ufl.edu/research/sparse/SuiteSparse/current/SuiteSparse/</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%  Note! Install also Metis 4.0.1 as mentioned under header &quot;Other</span>
+0015 <span class="comment">%        packages required:&quot;.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%  After this, compile the c-files in GPstuff/gp as follows:</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%   Run gp_install( suitesparse_path ) in the present directory.</span>
+0020 <span class="comment">%   Here suitesparse_path is a string telling the path to SuiteSparse</span>
+0021 <span class="comment">%   package (for example, '/matlab/toolbox/SuiteSparse/'). Note! It is</span>
+0022 <span class="comment">%   important that suitesparse_path is in right format. Include also</span>
+0023 <span class="comment">%   the last '/' sign in it.</span>
+0024     
+0025 <span class="comment">% Parts of the installation code are modified from the</span>
+0026 <span class="comment">% CHOLMOD/MATLAB/cholmod_install.m file in the SuiteSparse version 3.2.0.</span>
+0027 
+0028 <span class="comment">%   Copyright (c) 2006-2007, Timothy A. Davis</span>
+0029 <span class="comment">%   Copyright (c) 2008-2010 Jarno Vanhatalo</span>
+0030     
+0031 <span class="comment">% This software is distributed under the GNU General Public</span>
+0032 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0033 <span class="comment">% License.txt, included with the software, for details.</span>
+0034 
+0035 <span class="comment">% Compile the 'dist_euclidean' mex-function</span>
+0036 <span class="keyword">if</span> (~isempty (strfind (computer, <span class="string">'64'</span>)))
+0037   <span class="comment">% 64-bit MATLAB</span>
+0038   mex -O -g -largeArrayDims -output private/dist_euclidean linuxCsource/dist_euclidean.c
+0039 <span class="keyword">else</span>
+0040   mex -O -output private/dist_euclidean linuxCsource/dist_euclidean.c
+0041 <span class="keyword">end</span>
+0042 
+0043 <span class="keyword">if</span> nargin&lt;1 || isempty(suiteSparse)
+0044     <span class="comment">% Compile without SuiteSparse.</span>
+0045     <span class="comment">% This means that compactly supported covariance functions can not be used.</span>
+0046     <span class="comment">% These are: gpcf_ppcs0, gpcf_ppcs1, gpcf_ppcs2, gpcf_ppcs3</span>
+0047     
+0048     <span class="comment">% Compile the 'trcov' mex-function</span>
+0049     <span class="keyword">if</span> (~isempty (strfind (computer, <span class="string">'64'</span>)))
+0050       <span class="comment">% 64-bit MATLAB</span>
+0051       mex -O -g -largeArrayDims -output private/trcov linuxCsource/trcov.c
+0052     <span class="keyword">else</span>
+0053       mex -O -output private/trcov linuxCsource/trcov.c
+0054     <span class="keyword">end</span>
+0055     
+0056     fprintf (<span class="string">'\n GP package succesfully compiled '</span>) ;
+0057     fprintf (<span class="string">'\n   without compactly supported covariance functions\n'</span>) ;
+0058     
+0059     
+0060 <span class="keyword">else</span>
+0061     v = <a href="#_sub2" class="code" title="subfunction v = getversion">getversion</a> ;
+0062 
+0063     details = 0 ;        <span class="comment">% 1 if details of each command are to be printed</span>
+0064 
+0065     <span class="keyword">try</span>
+0066         <span class="comment">% ispc does not appear in MATLAB 5.3</span>
+0067         pc = ispc ;
+0068     <span class="keyword">catch</span>
+0069         <span class="comment">% if ispc fails, assume we are on a Windows PC if it's not unix</span>
+0070         pc = ~isunix ;
+0071     <span class="keyword">end</span>
+0072 
+0073     d = <span class="string">''</span> ;
+0074     <span class="keyword">if</span> (~isempty (strfind (computer, <span class="string">'64'</span>)))
+0075         <span class="comment">% 64-bit MATLAB</span>
+0076         d = <span class="string">'-g -largeArrayDims'</span> ;
+0077         
+0078         <span class="comment">% Compile the 'trcov' mex-function</span>
+0079         mex -O -g -largeArrayDims -output private/trcov linuxCsource/trcov.c 
+0080         mex -O -g -largeArrayDims -output private/ldlrowmodify linuxCsource/ldlrowmodify.c 
+0081         
+0082         <span class="keyword">if</span> v &gt;= 7.8
+0083             d = [d <span class="string">' -DLONG -D''LONGBLAS=UF_long'''</span>];
+0084         <span class="keyword">end</span>
+0085     <span class="keyword">else</span>
+0086         mex -O -output private/trcov linuxCsource/trcov.c 
+0087         mex -O -output private/ldlrowmodify linuxCsource/ldlrowmodify.c 
+0088     <span class="keyword">end</span>
+0089 
+0090     <span class="comment">% Compile the 'spinv' and 'ldlrowupdate' mex-functions</span>
+0091     <span class="comment">% This is awfully long since the functions need all the functionalities of SuiteSparse</span>
+0092 
+0093     include = <span class="string">'-I../../CHOLMOD/MATLAB -I../CHOLMOD/Include -I../../AMD/Include -I../../COLAMD/Include -I../../CCOLAMD/Include -I../../CAMD/Include -I../Include -I../../UFconfig'</span> ;
+0094 
+0095     <span class="keyword">if</span> (v &lt; 7.0)
+0096         <span class="comment">% do not attempt to compile CHOLMOD with large file support</span>
+0097         include = [include <span class="string">' -DNLARGEFILE'</span>] ;
+0098     <span class="keyword">elseif</span> (~pc)
+0099         <span class="comment">% Linux/Unix require these flags for large file support</span>
+0100         include = [include <span class="string">' -D_FILE_OFFSET_BITS=64 -D_LARGEFILE64_SOURCE'</span>] ;
+0101     <span class="keyword">end</span>
+0102 
+0103     <span class="keyword">if</span> (v &lt; 6.5)
+0104         <span class="comment">% logical class does not exist in MATLAB 6.1 or earlie</span>
+0105         include = [include <span class="string">' -DMATLAB6p1_OR_EARLIER'</span>] ;
+0106     <span class="keyword">end</span>
+0107 
+0108     <span class="comment">% Determine the METIS path, and whether or not METIS is available</span>
+0109 <span class="comment">% $$$ if (nargin == 0)</span>
+0110     metis_path = <span class="string">'../../metis-4.0'</span> ;
+0111     <span class="comment">%metis_path = '';</span>
+0112 <span class="comment">% $$$ end</span>
+0113 <span class="comment">% $$$ if (strcmp (metis_path, 'no metis'))</span>
+0114 <span class="comment">% $$$     metis_path = '' ;</span>
+0115 <span class="comment">% $$$ end</span>
+0116     have_metis = (~isempty (metis_path)) ;
+0117     config_path = [suiteSparse <span class="string">'SuiteSparse_config'</span>];
+0118     include = [include <span class="string">' -I'</span> config_path] ;
+0119     <span class="comment">% fix the METIS 4.0.1 rename.h file</span>
+0120     <span class="keyword">if</span> (have_metis)
+0121         fprintf (<span class="string">'Compiling CHOLMOD with METIS on MATLAB Version %g\n'</span>, v) ;
+0122         f = fopen (<span class="string">'rename.h'</span>, <span class="string">'w'</span>) ;
+0123         <span class="keyword">if</span> (f == -1)
+0124             error (<span class="string">'unable to create rename.h in current directory'</span>) ;
+0125         <span class="keyword">end</span>
+0126         fprintf (f, <span class="string">'/* do not edit this file; generated by cholmod_make */\n'</span>) ;
+0127         fprintf (f, <span class="string">'#undef log2\n'</span>) ;
+0128         fprintf (f, <span class="string">'#include &quot;%s/Lib/rename.h&quot;\n'</span>, metis_path) ;
+0129         fprintf (f, <span class="string">'#undef log2\n'</span>) ;
+0130         fprintf (f, <span class="string">'#define log2 METIS__log2\n'</span>) ;
+0131         fprintf (f, <span class="string">'#include &quot;mex.h&quot;\n'</span>) ;
+0132         fprintf (f, <span class="string">'#include &lt;stdio.h&gt;\n'</span>) ;
+0133         fprintf (f, <span class="string">'#define malloc mxMalloc\n'</span>) ;
+0134         fprintf (f, <span class="string">'#define free mxFree\n'</span>) ;
+0135         fprintf (f, <span class="string">'#define calloc mxCalloc\n'</span>) ;
+0136         fprintf (f, <span class="string">'#define realloc mxRealloc\n'</span>) ;
+0137         fclose (f) ;
+0138         include = [include <span class="string">' -I'</span> metis_path <span class="string">'/Lib'</span>] ;
+0139     <span class="keyword">else</span>
+0140         fprintf (<span class="string">'Compiling CHOLMOD without METIS on MATLAB Version %g\n'</span>, v) ;
+0141         include = [<span class="string">'-DNPARTITION '</span> include] ;
+0142     <span class="keyword">end</span>
+0143 
+0144 
+0145     <span class="comment">%-------------------------------------------------------------------------------</span>
+0146     <span class="comment">% BLAS option</span>
+0147     <span class="comment">%-------------------------------------------------------------------------------</span>
+0148 
+0149     <span class="comment">% This is exceedingly ugly.  The MATLAB mex command needs to be told where to</span>
+0150     <span class="comment">% fine the LAPACK and BLAS libraries, which is a real portability nightmare.</span>
+0151 
+0152     <span class="keyword">if</span> (pc)
+0153         <span class="keyword">if</span> (v &lt; 6.5)
+0154             <span class="comment">% MATLAB 6.1 and earlier: use the version supplied here</span>
+0155             lapack = <span class="string">'lcc_lib/libmwlapack.lib'</span> ;
+0156         <span class="keyword">elseif</span> (v &lt; 7.5)
+0157             lapack = <span class="string">'libmwlapack.lib'</span> ;
+0158         <span class="keyword">else</span>
+0159             lapack = <span class="string">'libmwlapack.lib libmwblas.lib'</span> ;
+0160             <span class="comment">% There seems to be something weird how Matlab forms the paths</span>
+0161             <span class="comment">% to lapack in Windows. If the above does not work try the</span>
+0162             <span class="comment">% below by changing the path to your own Matlab directory.</span>
+0163             <span class="comment">%lapack = 'C:\Program'' Files''\MATLAB\R2010a\extern\lib\win64\microsoft\libmwlapack.lib C:\Program'' Files''\MATLAB\R2010a\extern\lib\win64\microsoft\libmwblas.lib';</span>
+0164         <span class="keyword">end</span>
+0165     <span class="keyword">else</span>
+0166         <span class="keyword">if</span> (v &lt; 7.5)
+0167             lapack = <span class="string">'-lmwlapack'</span> ;
+0168         <span class="keyword">else</span>
+0169             lapack = <span class="string">'-lmwlapack -lmwblas'</span> ;
+0170         <span class="keyword">end</span>
+0171     <span class="keyword">end</span>
+0172 
+0173     <span class="comment">%-------------------------------------------------------------------------------</span>
+0174 
+0175     cholmod_path = [suiteSparse <span class="string">'CHOLMOD/'</span>];
+0176     include = strrep(include, <span class="string">'../../'</span>, suiteSparse);
+0177     include = strrep(include, <span class="string">'../'</span>, cholmod_path);
+0178     include = strrep (include, <span class="string">'/'</span>, filesep);
+0179 
+0180     amd_src = { <span class="keyword">...</span>
+0181         <span class="string">'../../AMD/Source/amd_1'</span>, <span class="keyword">...</span>
+0182         <span class="string">'../../AMD/Source/amd_2'</span>, <span class="keyword">...</span>
+0183         <span class="string">'../../AMD/Source/amd_aat'</span>, <span class="keyword">...</span>
+0184         <span class="string">'../../AMD/Source/amd_control'</span>, <span class="keyword">...</span>
+0185         <span class="string">'../../AMD/Source/amd_defaults'</span>, <span class="keyword">...</span>
+0186         <span class="string">'../../AMD/Source/amd_dump'</span>, <span class="keyword">...</span>
+0187         <span class="string">'../../AMD/Source/amd_global'</span>, <span class="keyword">...</span>
+0188         <span class="string">'../../AMD/Source/amd_info'</span>, <span class="keyword">...</span>
+0189         <span class="string">'../../AMD/Source/amd_order'</span>, <span class="keyword">...</span>
+0190         <span class="string">'../../AMD/Source/amd_postorder'</span>, <span class="keyword">...</span>
+0191         <span class="string">'../../AMD/Source/amd_post_tree'</span>, <span class="keyword">...</span>
+0192         <span class="string">'../../AMD/Source/amd_preprocess'</span>, <span class="keyword">...</span>
+0193         <span class="string">'../../AMD/Source/amd_valid'</span> } ;
+0194 
+0195     camd_src = { <span class="keyword">...</span>
+0196         <span class="string">'../../CAMD/Source/camd_1'</span>, <span class="keyword">...</span>
+0197         <span class="string">'../../CAMD/Source/camd_2'</span>, <span class="keyword">...</span>
+0198         <span class="string">'../../CAMD/Source/camd_aat'</span>, <span class="keyword">...</span>
+0199         <span class="string">'../../CAMD/Source/camd_control'</span>, <span class="keyword">...</span>
+0200         <span class="string">'../../CAMD/Source/camd_defaults'</span>, <span class="keyword">...</span>
+0201         <span class="string">'../../CAMD/Source/camd_dump'</span>, <span class="keyword">...</span>
+0202         <span class="string">'../../CAMD/Source/camd_global'</span>, <span class="keyword">...</span>
+0203         <span class="string">'../../CAMD/Source/camd_info'</span>, <span class="keyword">...</span>
+0204         <span class="string">'../../CAMD/Source/camd_order'</span>, <span class="keyword">...</span>
+0205         <span class="string">'../../CAMD/Source/camd_postorder'</span>, <span class="keyword">...</span>
+0206         <span class="string">'../../CAMD/Source/camd_preprocess'</span>, <span class="keyword">...</span>
+0207         <span class="string">'../../CAMD/Source/camd_valid'</span> } ;
+0208 
+0209     colamd_src = {
+0210         <span class="string">'../../COLAMD/Source/colamd'</span>, <span class="keyword">...</span>
+0211         <span class="string">'../../COLAMD/Source/colamd_global'</span> } ;
+0212 
+0213     ccolamd_src = {
+0214         <span class="string">'../../CCOLAMD/Source/ccolamd'</span>, <span class="keyword">...</span>
+0215         <span class="string">'../../CCOLAMD/Source/ccolamd_global'</span> } ;
+0216 
+0217     metis_src = {
+0218         <span class="string">'Lib/balance'</span>, <span class="keyword">...</span>
+0219         <span class="string">'Lib/bucketsort'</span>, <span class="keyword">...</span>
+0220         <span class="string">'Lib/ccgraph'</span>, <span class="keyword">...</span>
+0221         <span class="string">'Lib/coarsen'</span>, <span class="keyword">...</span>
+0222         <span class="string">'Lib/compress'</span>, <span class="keyword">...</span>
+0223         <span class="string">'Lib/debug'</span>, <span class="keyword">...</span>
+0224         <span class="string">'Lib/estmem'</span>, <span class="keyword">...</span>
+0225         <span class="string">'Lib/fm'</span>, <span class="keyword">...</span>
+0226         <span class="string">'Lib/fortran'</span>, <span class="keyword">...</span>
+0227         <span class="string">'Lib/frename'</span>, <span class="keyword">...</span>
+0228         <span class="string">'Lib/graph'</span>, <span class="keyword">...</span>
+0229         <span class="string">'Lib/initpart'</span>, <span class="keyword">...</span>
+0230         <span class="string">'Lib/kmetis'</span>, <span class="keyword">...</span>
+0231         <span class="string">'Lib/kvmetis'</span>, <span class="keyword">...</span>
+0232         <span class="string">'Lib/kwayfm'</span>, <span class="keyword">...</span>
+0233         <span class="string">'Lib/kwayrefine'</span>, <span class="keyword">...</span>
+0234         <span class="string">'Lib/kwayvolfm'</span>, <span class="keyword">...</span>
+0235         <span class="string">'Lib/kwayvolrefine'</span>, <span class="keyword">...</span>
+0236         <span class="string">'Lib/match'</span>, <span class="keyword">...</span>
+0237         <span class="string">'Lib/mbalance2'</span>, <span class="keyword">...</span>
+0238         <span class="string">'Lib/mbalance'</span>, <span class="keyword">...</span>
+0239         <span class="string">'Lib/mcoarsen'</span>, <span class="keyword">...</span>
+0240         <span class="string">'Lib/memory'</span>, <span class="keyword">...</span>
+0241         <span class="string">'Lib/mesh'</span>, <span class="keyword">...</span>
+0242         <span class="string">'Lib/meshpart'</span>, <span class="keyword">...</span>
+0243         <span class="string">'Lib/mfm2'</span>, <span class="keyword">...</span>
+0244         <span class="string">'Lib/mfm'</span>, <span class="keyword">...</span>
+0245         <span class="string">'Lib/mincover'</span>, <span class="keyword">...</span>
+0246         <span class="string">'Lib/minitpart2'</span>, <span class="keyword">...</span>
+0247         <span class="string">'Lib/minitpart'</span>, <span class="keyword">...</span>
+0248         <span class="string">'Lib/mkmetis'</span>, <span class="keyword">...</span>
+0249         <span class="string">'Lib/mkwayfmh'</span>, <span class="keyword">...</span>
+0250         <span class="string">'Lib/mkwayrefine'</span>, <span class="keyword">...</span>
+0251         <span class="string">'Lib/mmatch'</span>, <span class="keyword">...</span>
+0252         <span class="string">'Lib/mmd'</span>, <span class="keyword">...</span>
+0253         <span class="string">'Lib/mpmetis'</span>, <span class="keyword">...</span>
+0254         <span class="string">'Lib/mrefine2'</span>, <span class="keyword">...</span>
+0255         <span class="string">'Lib/mrefine'</span>, <span class="keyword">...</span>
+0256         <span class="string">'Lib/mutil'</span>, <span class="keyword">...</span>
+0257         <span class="string">'Lib/myqsort'</span>, <span class="keyword">...</span>
+0258         <span class="string">'Lib/ometis'</span>, <span class="keyword">...</span>
+0259         <span class="string">'Lib/parmetis'</span>, <span class="keyword">...</span>
+0260         <span class="string">'Lib/pmetis'</span>, <span class="keyword">...</span>
+0261         <span class="string">'Lib/pqueue'</span>, <span class="keyword">...</span>
+0262         <span class="string">'Lib/refine'</span>, <span class="keyword">...</span>
+0263         <span class="string">'Lib/separator'</span>, <span class="keyword">...</span>
+0264         <span class="string">'Lib/sfm'</span>, <span class="keyword">...</span>
+0265         <span class="string">'Lib/srefine'</span>, <span class="keyword">...</span>
+0266         <span class="string">'Lib/stat'</span>, <span class="keyword">...</span>
+0267         <span class="string">'Lib/subdomains'</span>, <span class="keyword">...</span>
+0268         <span class="string">'Lib/timing'</span>, <span class="keyword">...</span>
+0269         <span class="string">'Lib/util'</span> } ;
+0270 
+0271     <span class="keyword">for</span> i = 1:length (metis_src)
+0272         metis_src {i} = [metis_path <span class="string">'/'</span> metis_src{i}] ;
+0273     <span class="keyword">end</span>
+0274 
+0275     config_src = [config_path <span class="string">'/'</span> <span class="string">'SuiteSparse_config'</span>];
+0276 
+0277     cholmod_matlab = { <span class="string">'../MATLAB/cholmod_matlab'</span> } ;
+0278 
+0279     cholmod_src = {
+0280         <span class="string">'../Core/cholmod_aat'</span>, <span class="keyword">...</span>
+0281         <span class="string">'../Core/cholmod_add'</span>, <span class="keyword">...</span>
+0282         <span class="string">'../Core/cholmod_band'</span>, <span class="keyword">...</span>
+0283         <span class="string">'../Core/cholmod_change_factor'</span>, <span class="keyword">...</span>
+0284         <span class="string">'../Core/cholmod_common'</span>, <span class="keyword">...</span>
+0285         <span class="string">'../Core/cholmod_complex'</span>, <span class="keyword">...</span>
+0286         <span class="string">'../Core/cholmod_copy'</span>, <span class="keyword">...</span>
+0287         <span class="string">'../Core/cholmod_dense'</span>, <span class="keyword">...</span>
+0288         <span class="string">'../Core/cholmod_error'</span>, <span class="keyword">...</span>
+0289         <span class="string">'../Core/cholmod_factor'</span>, <span class="keyword">...</span>
+0290         <span class="string">'../Core/cholmod_memory'</span>, <span class="keyword">...</span>
+0291         <span class="string">'../Core/cholmod_sparse'</span>, <span class="keyword">...</span>
+0292         <span class="string">'../Core/cholmod_transpose'</span>, <span class="keyword">...</span>
+0293         <span class="string">'../Core/cholmod_triplet'</span>, <span class="keyword">...</span>
+0294         <span class="string">'../Check/cholmod_check'</span>, <span class="keyword">...</span>
+0295         <span class="string">'../Check/cholmod_read'</span>, <span class="keyword">...</span>
+0296         <span class="string">'../Check/cholmod_write'</span>, <span class="keyword">...</span>
+0297         <span class="string">'../Cholesky/cholmod_amd'</span>, <span class="keyword">...</span>
+0298         <span class="string">'../Cholesky/cholmod_analyze'</span>, <span class="keyword">...</span>
+0299         <span class="string">'../Cholesky/cholmod_colamd'</span>, <span class="keyword">...</span>
+0300         <span class="string">'../Cholesky/cholmod_etree'</span>, <span class="keyword">...</span>
+0301         <span class="string">'../Cholesky/cholmod_factorize'</span>, <span class="keyword">...</span>
+0302         <span class="string">'../Cholesky/cholmod_postorder'</span>, <span class="keyword">...</span>
+0303         <span class="string">'../Cholesky/cholmod_rcond'</span>, <span class="keyword">...</span>
+0304         <span class="string">'../Cholesky/cholmod_resymbol'</span>, <span class="keyword">...</span>
+0305         <span class="string">'../Cholesky/cholmod_rowcolcounts'</span>, <span class="keyword">...</span>
+0306         <span class="string">'../Cholesky/cholmod_rowfac'</span>, <span class="keyword">...</span>
+0307         <span class="string">'../Cholesky/cholmod_solve'</span>, <span class="keyword">...</span>
+0308         <span class="string">'../Cholesky/cholmod_spsolve'</span>, <span class="keyword">...</span>
+0309         <span class="string">'../MatrixOps/cholmod_drop'</span>, <span class="keyword">...</span>
+0310         <span class="string">'../MatrixOps/cholmod_horzcat'</span>, <span class="keyword">...</span>
+0311         <span class="string">'../MatrixOps/cholmod_norm'</span>, <span class="keyword">...</span>
+0312         <span class="string">'../MatrixOps/cholmod_scale'</span>, <span class="keyword">...</span>
+0313         <span class="string">'../MatrixOps/cholmod_sdmult'</span>, <span class="keyword">...</span>
+0314         <span class="string">'../MatrixOps/cholmod_ssmult'</span>, <span class="keyword">...</span>
+0315         <span class="string">'../MatrixOps/cholmod_submatrix'</span>, <span class="keyword">...</span>
+0316         <span class="string">'../MatrixOps/cholmod_vertcat'</span>, <span class="keyword">...</span>
+0317         <span class="string">'../MatrixOps/cholmod_symmetry'</span>, <span class="keyword">...</span>
+0318         <span class="string">'../Modify/cholmod_rowadd'</span>, <span class="keyword">...</span>
+0319         <span class="string">'../Modify/cholmod_rowdel'</span>, <span class="keyword">...</span>
+0320         <span class="string">'../Modify/cholmod_updown'</span>, <span class="keyword">...</span>
+0321         <span class="string">'../Supernodal/cholmod_super_numeric'</span>, <span class="keyword">...</span>
+0322         <span class="string">'../Supernodal/cholmod_super_solve'</span>, <span class="keyword">...</span>
+0323         <span class="string">'../Supernodal/cholmod_super_symbolic'</span>, <span class="keyword">...</span>
+0324         <span class="string">'../Partition/cholmod_ccolamd'</span>, <span class="keyword">...</span>
+0325         <span class="string">'../Partition/cholmod_csymamd'</span>, <span class="keyword">...</span>
+0326         <span class="string">'../Partition/cholmod_camd'</span>, <span class="keyword">...</span>
+0327         <span class="string">'../Partition/cholmod_metis'</span>, <span class="keyword">...</span>
+0328         <span class="string">'../Partition/cholmod_nesdis'</span> } ;
+0329 
+0330     <span class="keyword">if</span> (pc)
+0331         <span class="comment">% Windows does not have drand48 and srand48, required by METIS.  Use</span>
+0332         <span class="comment">% drand48 and srand48 in CHOLMOD/MATLAB/Windows/rand48.c instead.</span>
+0333         obj_extension = <span class="string">'.obj'</span> ;
+0334         cholmod_matlab = [cholmod_matlab {[cholmod_path <span class="string">'MATLAB\Windows\rand48'</span>]}] ;
+0335         include = [include <span class="string">' -I'</span> cholmod_path <span class="string">'\MATLAB\Windows'</span>] ;
+0336     <span class="keyword">else</span>
+0337         obj_extension = <span class="string">'.o'</span> ;
+0338     <span class="keyword">end</span>
+0339 
+0340     <span class="comment">% compile each library source file</span>
+0341     obj = <span class="string">''</span> ;
+0342 
+0343     source = [config_src amd_src colamd_src ccolamd_src camd_src cholmod_src cholmod_matlab] ;
+0344     <span class="keyword">if</span> (have_metis)
+0345         source = [metis_src source] ;
+0346     <span class="keyword">end</span>
+0347 
+0348     source = strrep(source, <span class="string">'../../'</span>, suiteSparse);
+0349     source = strrep(source, <span class="string">'../'</span>, cholmod_path);
+0350 
+0351     kk = 0 ;
+0352 
+0353     <span class="keyword">for</span> f = source
+0354         ff = strrep (f {1}, <span class="string">'/'</span>, filesep) ;
+0355         slash = strfind (ff, filesep) ;
+0356         <span class="keyword">if</span> (isempty (slash))
+0357             slash = 1 ;
+0358         <span class="keyword">else</span>
+0359             slash = slash (end) + 1 ;
+0360         <span class="keyword">end</span>
+0361         o = ff (slash:end) ;
+0362         obj = [obj  <span class="string">' '</span> o obj_extension] ;                        <span class="comment">%#ok</span>
+0363         s = sprintf (<span class="string">'mex %s -DDLONG -O %s -c %s.c'</span>, d, include, ff) ;
+0364         kk = <a href="#_sub1" class="code" title="subfunction kk = do_cmd (s, kk, details)">do_cmd</a> (s, kk, details) ;
+0365     <span class="keyword">end</span>
+0366 
+0367     <span class="keyword">if</span> pc
+0368         <span class="comment">% compile mexFunctions</span>
+0369         mex_src =  <span class="string">'winCsource\spinv'</span>;
+0370         outpath = <span class="string">'private\spinv'</span>;
+0371         s = sprintf (<span class="string">'mex %s -DDLONG -O %s -output %s %s.c'</span>, d, include, outpath, mex_src) ;
+0372         s = [s obj];
+0373         s = [s <span class="string">' '</span>];
+0374         s = [s lapack];
+0375         kk = <a href="#_sub1" class="code" title="subfunction kk = do_cmd (s, kk, details)">do_cmd</a> (s, kk, details) ;
+0376         
+0377         <span class="comment">%mex_src = 'linuxCsource/ldlrowupdate';</span>
+0378         mex_src = <span class="string">'winCsource\ldlrowupdate'</span>;
+0379         outpath = <span class="string">'private\ldlrowupdate'</span>;
+0380         s = sprintf (<span class="string">'mex %s -DDLONG -O %s -output %s %s.c'</span>, d, include, outpath, mex_src) ;
+0381         s = [s obj];
+0382         s = [s <span class="string">' '</span>];
+0383         s = [s lapack];
+0384         kk = <a href="#_sub1" class="code" title="subfunction kk = do_cmd (s, kk, details)">do_cmd</a> (s, kk, details) ;
+0385     <span class="keyword">else</span>
+0386         <span class="comment">% compile mexFunctions</span>
+0387         mex_src =  <span class="string">'linuxCsource/spinv'</span>;
+0388         outpath = <span class="string">'private/spinv'</span>;
+0389         s = sprintf (<span class="string">'mex %s -DDLONG -O %s -output %s %s.c'</span>, d, include, outpath, mex_src) ;
+0390         s = [s obj];
+0391         s = [s <span class="string">' '</span>];
+0392         s = [s lapack];
+0393         kk = <a href="#_sub1" class="code" title="subfunction kk = do_cmd (s, kk, details)">do_cmd</a> (s, kk, details) ;
+0394         
+0395         <span class="comment">%mex_src = 'linuxCsource/ldlrowupdate';</span>
+0396         mex_src = <span class="string">'linuxCsource/ldlrowupdate'</span>;
+0397         outpath = <span class="string">'private/ldlrowupdate'</span>;
+0398         s = sprintf (<span class="string">'mex %s -DDLONG -O %s -output %s %s.c'</span>, d, include, outpath, mex_src) ;
+0399         s = [s obj];
+0400         s = [s <span class="string">' '</span>];
+0401         s = [s lapack];
+0402         kk = <a href="#_sub1" class="code" title="subfunction kk = do_cmd (s, kk, details)">do_cmd</a> (s, kk, details) ;
+0403     <span class="keyword">end</span>
+0404 
+0405     <span class="comment">% clean up</span>
+0406     s = [<span class="string">'delete '</span> obj] ;
+0407     <a href="#_sub1" class="code" title="subfunction kk = do_cmd (s, kk, details)">do_cmd</a> (s, kk, details) ;
+0408     fprintf (<span class="string">'\nGP package succesfully compiled \n'</span>) ;
+0409 <span class="keyword">end</span>
+0410 
+0411 <span class="comment">%-------------------------------------------------------------------------------</span>
+0412 <a name="_sub1" href="#_subfunctions" class="code">function kk = do_cmd (s, kk, details)</a>
+0413 <span class="comment">%DO_CMD: evaluate a command, and either print it or print a &quot;.&quot;</span>
+0414 <span class="keyword">if</span> (details)
+0415     fprintf (<span class="string">'%s\n'</span>, s) ;
+0416 <span class="keyword">else</span>
+0417     <span class="keyword">if</span> (mod (kk, 60) == 0)
+0418     fprintf (<span class="string">'\n'</span>) ;
+0419     <span class="keyword">end</span>
+0420     kk = kk + 1 ;
+0421     fprintf (<span class="string">'.'</span>) ;
+0422 <span class="keyword">end</span>
+0423 eval (s) ;
+0424 
+0425 <span class="comment">%-------------------------------------------------------------------------------</span>
+0426 <a name="_sub2" href="#_subfunctions" class="code">function v = getversion</a>
+0427 <span class="comment">% determine the MATLAB version, and return it as a double.</span>
+0428 v = sscanf (version, <span class="string">'%d.%d.%d'</span>) ;
+0429 v = 10.^(0:-1:-(length(v)-1)) * v ;</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

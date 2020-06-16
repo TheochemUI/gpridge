@@ -1,0 +1,162 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_hurdle</title>
+  <meta name="keywords" content="demo_hurdle">
+  <meta name="description" content="DEMO_HURDLE Demonstration of Logit Negative-binomial hurdle model">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_hurdle.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_hurdle
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_HURDLE Demonstration of Logit Negative-binomial hurdle model</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_HURDLE Demonstration of Logit Negative-binomial hurdle model
+            using Gaussian process prior
+
+  Description
+    Hurdle models can be used to model excess number of zeros
+    compared to usual Poisson and negative binomial count models. 
+    Hurdle models assume a two-stage process, where the first
+    process determines whether the count is larger than zero, and
+    the second process determines the non-zero count. Both
+    processes are given a zero mean Gaussian process prior. The
+    two stage model formulation makes it possible to make
+    inference for the two latent processes separately.
+
+    In this demo we construct logit negative binomial hurdle model
+    by using logit and zero truncated negative binomial models. 
+    The posterior inference is made with parallel-EP
+    approximation.
+
+    See also  <a href="demo_spatial2.html" class="code" title="">DEMO_SPATIAL2</a>, DEMO_CLASSIFIC1
+
+ Copyright (c) 2008-2010 Jarno Vanhatalo
+ Copyright (c) 2010-2011 Aki Vehtari
+ Copyright (c) 2011 Jaakko Riihimäki</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_matern32.html" class="code" title="function gpcf = gpcf_matern32(varargin)">gpcf_matern32</a>	GPCF_MATERN32  Create a Matern nu=3/2 covariance function</li><li><a href="lik_negbinztr.html" class="code" title="function lik = lik_negbinztr(varargin)">lik_negbinztr</a>	LIK_NEGBINZTR  Create a zero-truncated Negative-binomial likelihood structure</li><li><a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>	LIK_PROBIT  Create a Probit likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_HURDLE Demonstration of Logit Negative-binomial hurdle model</span>
+0002 <span class="comment">%            using Gaussian process prior</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    Hurdle models can be used to model excess number of zeros</span>
+0006 <span class="comment">%    compared to usual Poisson and negative binomial count models.</span>
+0007 <span class="comment">%    Hurdle models assume a two-stage process, where the first</span>
+0008 <span class="comment">%    process determines whether the count is larger than zero, and</span>
+0009 <span class="comment">%    the second process determines the non-zero count. Both</span>
+0010 <span class="comment">%    processes are given a zero mean Gaussian process prior. The</span>
+0011 <span class="comment">%    two stage model formulation makes it possible to make</span>
+0012 <span class="comment">%    inference for the two latent processes separately.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    In this demo we construct logit negative binomial hurdle model</span>
+0015 <span class="comment">%    by using logit and zero truncated negative binomial models.</span>
+0016 <span class="comment">%    The posterior inference is made with parallel-EP</span>
+0017 <span class="comment">%    approximation.</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    See also  DEMO_SPATIAL2, DEMO_CLASSIFIC1</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">% Copyright (c) 2008-2010 Jarno Vanhatalo</span>
+0022 <span class="comment">% Copyright (c) 2010-2011 Aki Vehtari</span>
+0023 <span class="comment">% Copyright (c) 2011 Jaakko Riihimäki</span>
+0024 
+0025 <span class="comment">% This software is distributed under the GNU General Public</span>
+0026 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0027 <span class="comment">% License.txt, included with the software, for details.</span>
+0028 
+0029 <span class="comment">% load the data</span>
+0030 S = which(<span class="string">'demo_spatial1'</span>);
+0031 data = load(strrep(S,<span class="string">'demo_spatial1.m'</span>,<span class="string">'demodata/spatial1.txt'</span>));
+0032 
+0033 x = data(:,1:2);
+0034 ye = data(:,3);
+0035 y = data(:,4);
+0036 
+0037 x0=x;
+0038 x=bsxfun(@rdivide,bsxfun(@minus,x0,mean(x0)),std(x0));
+0039 
+0040 <span class="comment">% for zero-process</span>
+0041 yz=double(y&gt;0)*2-1;
+0042 <span class="comment">% for count-process</span>
+0043 ci=find(y&gt;0);
+0044 yc=y(ci);
+0045 xc=x(ci,:);
+0046 yec=ye(ci,:);
+0047 
+0048 <span class="comment">% Create the covariance functions</span>
+0049 pl = prior_t(<span class="string">'s2'</span>,10);
+0050 pm = prior_sqrtunif();
+0051 cf = <a href="gpcf_matern32.html" class="code" title="function gpcf = gpcf_matern32(varargin)">gpcf_matern32</a>(<span class="string">'lengthScale'</span>, 5, <span class="string">'magnSigma2'</span>, 0.05, <span class="keyword">...</span>
+0052                    <span class="string">'lengthScale_prior'</span>, pl, <span class="string">'magnSigma2_prior'</span>, pm);
+0053 
+0054 <span class="comment">% Create the zero part</span>
+0055 likz=<a href="lik_probit.html" class="code" title="function lik = lik_probit(varargin)">lik_probit</a>();
+0056 gpz=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>,likz,<span class="string">'cf'</span>,cf,<span class="string">'jitterSigma2'</span>,1e-6,<span class="string">'latent_method'</span>,<span class="string">'EP'</span>,<span class="string">'latent_opt'</span>,struct(<span class="string">'parallel'</span>,<span class="string">'on'</span>));
+0057 <span class="comment">% Create the count part</span>
+0058 likc=<a href="lik_negbinztr.html" class="code" title="function lik = lik_negbinztr(varargin)">lik_negbinztr</a>();
+0059 gpc=<a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>,likc,<span class="string">'cf'</span>,cf,<span class="string">'jitterSigma2'</span>,1e-6,<span class="string">'latent_method'</span>,<span class="string">'EP'</span>,<span class="string">'latent_opt'</span>,struct(<span class="string">'parallel'</span>,<span class="string">'on'</span>));
+0060 <span class="comment">% Note that although both parts use 'cf', they have separate hyperparameters</span>
+0061 
+0062 <span class="comment">% Set the options for the quasi-Newton optimization</span>
+0063 opt=optimset(<span class="string">'TolFun'</span>,1e-2,<span class="string">'TolX'</span>,1e-2,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0064 gpz=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gpz,x,yz,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0065 gpc=<a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gpc,xc,yc,<span class="string">'z'</span>,yec,<span class="string">'opt'</span>,opt,<span class="string">'optimf'</span>,@fminlbfgs);
+0066 
+0067 <span class="comment">% make prediction to the data points</span>
+0068 [Efz, Varfz] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gpz, x, yz, x);
+0069 [Efc, Varfc] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gpc, xc, yc, xc, <span class="string">'z'</span>, yec);
+0070 
+0071 <span class="comment">% Define help parameters for plotting</span>
+0072 xii=sub2ind([60 35],x0(:,2),x0(:,1));
+0073 [X1,X2]=meshgrid(1:35,1:60);
+0074 
+0075 <span class="comment">% Plot the figures</span>
+0076 figure
+0077 subplot(1,2,1)
+0078 G=NaN(size(X1));
+0079 G(xii)=Efz(:);
+0080 pcolor(X1,X2,G),shading flat
+0081 colorbar
+0082 axis equal
+0083 axis([0 35 0 60])
+0084 title(<span class="string">'Posterior mean of latent zero process'</span>)
+0085 
+0086 subplot(1,2,2)
+0087 G=NaN(size(X1));
+0088 G(xii(ci))=Efc(:);
+0089 pcolor(X1,X2,G),shading flat
+0090 colorbar
+0091 axis equal
+0092 axis([0 35 0 60])
+0093 title(<span class="string">'Posterior mean of latent count process'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

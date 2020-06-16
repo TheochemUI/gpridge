@@ -1,0 +1,96 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of normrtrand</title>
+  <meta name="keywords" content="normrtrand">
+  <meta name="description" content="NORMRTRAND   compute random draws from a right-truncated normal">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; normrtrand.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>normrtrand
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>NORMRTRAND   compute random draws from a right-truncated normal</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function result = normrtrand(mu,sigma2,right) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">NORMRTRAND   compute random draws from a right-truncated normal
+             distribution, with mean = mu, variance = sigma2
+ ------------------------------------------------------
+ USAGE: y = normrtrand(mu,sigma2,right)
+ where: nobs = # of draws
+          mu = mean     (scalar or vector)
+      sigma2 = variance (scalar or vector)
+       right = right truncation point (scalar or vector)
+ ------------------------------------------------------
+ RETURNS: y = (scalar or vector) the size of mu, sigma2
+ ------------------------------------------------------
+ NOTES: This is merely a convenience function that
+        calls normtrand with the appropriate arguments
+ ------------------------------------------------------</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="normtrand.html" class="code" title="function result = normtrand(mu,sigma2,left,right)">normtrand</a>	NORMTRAND  random draws from a normal truncated to (left,right) interval</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function result = normrtrand(mu,sigma2,right)</a>
+0002 <span class="comment">%NORMRTRAND   compute random draws from a right-truncated normal</span>
+0003 <span class="comment">%             distribution, with mean = mu, variance = sigma2</span>
+0004 <span class="comment">% ------------------------------------------------------</span>
+0005 <span class="comment">% USAGE: y = normrtrand(mu,sigma2,right)</span>
+0006 <span class="comment">% where: nobs = # of draws</span>
+0007 <span class="comment">%          mu = mean     (scalar or vector)</span>
+0008 <span class="comment">%      sigma2 = variance (scalar or vector)</span>
+0009 <span class="comment">%       right = right truncation point (scalar or vector)</span>
+0010 <span class="comment">% ------------------------------------------------------</span>
+0011 <span class="comment">% RETURNS: y = (scalar or vector) the size of mu, sigma2</span>
+0012 <span class="comment">% ------------------------------------------------------</span>
+0013 <span class="comment">% NOTES: This is merely a convenience function that</span>
+0014 <span class="comment">%        calls normtrand with the appropriate arguments</span>
+0015 <span class="comment">% ------------------------------------------------------</span>
+0016 
+0017 <span class="comment">% written by:</span>
+0018 <span class="comment">% James P. LeSage, Dept of Economics</span>
+0019 <span class="comment">% University of Toledo</span>
+0020 <span class="comment">% 2801 W. Bancroft St,</span>
+0021 <span class="comment">% Toledo, OH 43606</span>
+0022 <span class="comment">% jpl@jpl.econ.utoledo.edu</span>
+0023 
+0024 <span class="comment">% Anyone is free to use these routines, no attribution (or blame)</span>
+0025 <span class="comment">% need be placed on the author/authors.</span>
+0026 
+0027 <span class="comment">% 2009-01-08 Aki Vehtari - Fixed Naming</span>
+0028 
+0029 <span class="keyword">if</span> nargin ~= 3
+0030 error(<span class="string">'normrtrand: Wrong # of input arguments'</span>);
+0031 <span class="keyword">end</span>;
+0032 
+0033 left = mu - 5*sqrt(sigma2);
+0034 
+0035 result = <a href="normtrand.html" class="code" title="function result = normtrand(mu,sigma2,left,right)">normtrand</a>(mu,sigma2,left,right);
+0036</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

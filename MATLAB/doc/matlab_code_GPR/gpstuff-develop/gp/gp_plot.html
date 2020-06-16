@@ -1,0 +1,368 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_plot</title>
+  <meta name="keywords" content="gp_plot">
+  <meta name="description" content="GP_PLOT  Make a plot with Gaussian process">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_plot.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_plot
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_PLOT  Make a plot with Gaussian process</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function h = gp_plot(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_PLOT  Make a plot with Gaussian process 
+
+  Description
+    GP_PLOT(GP, X, Y, XT, OPTIONS)
+    takes a GP structure together with matrix X of training
+    inputs and vector Y of training targets and plots predictions
+    evaluated at test inputs XT.
+
+    [EF, VARF, LPY, EY, VARY] = GP_PLOT(GP, X, Y, OPTIONS)
+    plots predictions evaluated at training inputs X.
+
+    The form of the plot depends on the dimensionality of X and options.
+      - 1D with Gaussian: mean and 5% and 95% quantiles of f and y
+      - 1D with non-Gaussian: median and 5% and 95% quantiles of mu or f
+      - 2D: Conditional predictions, see GP_CPRED + 2D plot of mu or f
+      - ND with N&gt;2: Conditional predictions, see GP_CPRED
+
+    OPTIONS is optional parameter-value pair
+      target - option for choosing what is computed 'mu' (default)
+               or 'f'
+      normdata - a structure with fields xmean, xstd, ymean, and ystd
+               to allow plotting in the original data scale (see
+               functions normdata and denormdata)
+      xlabels - a cell array of covariate label strings
+      predcf - an index vector telling which covariance functions are 
+               used for prediction. Default is all (1:gpcfn). 
+               See additional information below.
+      tstind - a vector/cell array defining, which rows of X belong 
+               to which training block in *IC type sparse models. 
+               Default is []. In case of PIC, a cell array
+               containing index vectors specifying the blocking
+               structure for test data. In FIC and CS+FIC a
+               vector of length n that points out the test inputs
+               that are also in the training set (if none, set
+               TSTIND = []).
+      z      - optional observed quantity in triplet (x_i,y_i,z_i)
+               Some likelihoods may use this. For example, in case of 
+               Poisson likelihood we have z_i=E_i, that is, expected value 
+               for ith case. 
+      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)
+               Some likelihoods may use this. For example, in case of 
+               Poisson likelihood we have z_i=E_i, that is, the expected 
+               value for the ith case. 
+      fcorr  - Method used for latent marginal posterior corrections. 
+               Default is 'off'. Possible methods are 'fact' for EP
+               and either 'fact' or 'cm2' for Laplace. If method is
+               'on', 'fact' is used for EP and 'cm2' for Laplace.
+
+    NOTE! In case of FIC and PIC sparse approximation the
+    prediction for only some PREDCF covariance functions is just
+    an approximation since the covariance functions are coupled in
+    the approximation and are not strictly speaking additive
+    anymore.
+
+    For example, if you use covariance such as K = K1 + K2 your
+    predictions Ef1 = gp_plot(GP, X, Y, X, 'predcf', 1) and Ef2 =
+    gp_plot(gp, x, y, x, 'predcf', 2) should sum up to Ef =
+    gp_plot(gp, x, y, x). That is Ef = Ef1 + Ef2. With FULL model
+    this is true but with FIC and PIC this is true only
+    approximately. That is Ef \approx Ef1 + Ef2.
+
+    With CS+FIC the predictions are exact if the PREDCF covariance
+    functions are all in the FIC part or if they are CS
+    covariances.
+
+    NOTE! When making predictions with a subset of covariance
+    functions with FIC approximation the predictive variance can
+    in some cases be ill-behaved i.e. negative or
+    unrealistically small. This may happen because of the
+    approximative nature of the prediction.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">GP_OPTIM</a>, DEMO_REGRESSION*
+
+ Copyright (c) 2014 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_cpred.html" class="code" title="function [Ef, Varf, xtnn, xt1, xt2] = gp_cpred(gp,x,y,xt,ind,varargin)">gp_cpred</a>	GP_CPRED Conditional predictions using specific covariates</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_predprctmu.html" class="code" title="function prctmus = gp_predprctmu(gp, x, y, varargin)">gp_predprctmu</a>	GP_PREPRCTMU  Percentiles of the distribution of the location parameter</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_minimal.html" class="code" title="">demo_minimal</a>	DEMO_MINIMAL  Demonstration with minimal commands needed for a quick GP modeling</li><li><a href="demo_monotonic2.html" class="code" title="">demo_monotonic2</a>	DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function h = gp_plot(gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_PLOT  Make a plot with Gaussian process</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    GP_PLOT(GP, X, Y, XT, OPTIONS)</span>
+0006 <span class="comment">%    takes a GP structure together with matrix X of training</span>
+0007 <span class="comment">%    inputs and vector Y of training targets and plots predictions</span>
+0008 <span class="comment">%    evaluated at test inputs XT.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    [EF, VARF, LPY, EY, VARY] = GP_PLOT(GP, X, Y, OPTIONS)</span>
+0011 <span class="comment">%    plots predictions evaluated at training inputs X.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    The form of the plot depends on the dimensionality of X and options.</span>
+0014 <span class="comment">%      - 1D with Gaussian: mean and 5% and 95% quantiles of f and y</span>
+0015 <span class="comment">%      - 1D with non-Gaussian: median and 5% and 95% quantiles of mu or f</span>
+0016 <span class="comment">%      - 2D: Conditional predictions, see GP_CPRED + 2D plot of mu or f</span>
+0017 <span class="comment">%      - ND with N&gt;2: Conditional predictions, see GP_CPRED</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0020 <span class="comment">%      target - option for choosing what is computed 'mu' (default)</span>
+0021 <span class="comment">%               or 'f'</span>
+0022 <span class="comment">%      normdata - a structure with fields xmean, xstd, ymean, and ystd</span>
+0023 <span class="comment">%               to allow plotting in the original data scale (see</span>
+0024 <span class="comment">%               functions normdata and denormdata)</span>
+0025 <span class="comment">%      xlabels - a cell array of covariate label strings</span>
+0026 <span class="comment">%      predcf - an index vector telling which covariance functions are</span>
+0027 <span class="comment">%               used for prediction. Default is all (1:gpcfn).</span>
+0028 <span class="comment">%               See additional information below.</span>
+0029 <span class="comment">%      tstind - a vector/cell array defining, which rows of X belong</span>
+0030 <span class="comment">%               to which training block in *IC type sparse models.</span>
+0031 <span class="comment">%               Default is []. In case of PIC, a cell array</span>
+0032 <span class="comment">%               containing index vectors specifying the blocking</span>
+0033 <span class="comment">%               structure for test data. In FIC and CS+FIC a</span>
+0034 <span class="comment">%               vector of length n that points out the test inputs</span>
+0035 <span class="comment">%               that are also in the training set (if none, set</span>
+0036 <span class="comment">%               TSTIND = []).</span>
+0037 <span class="comment">%      z      - optional observed quantity in triplet (x_i,y_i,z_i)</span>
+0038 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0039 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, expected value</span>
+0040 <span class="comment">%               for ith case.</span>
+0041 <span class="comment">%      zt     - optional observed quantity in triplet (xt_i,yt_i,zt_i)</span>
+0042 <span class="comment">%               Some likelihoods may use this. For example, in case of</span>
+0043 <span class="comment">%               Poisson likelihood we have z_i=E_i, that is, the expected</span>
+0044 <span class="comment">%               value for the ith case.</span>
+0045 <span class="comment">%      fcorr  - Method used for latent marginal posterior corrections.</span>
+0046 <span class="comment">%               Default is 'off'. Possible methods are 'fact' for EP</span>
+0047 <span class="comment">%               and either 'fact' or 'cm2' for Laplace. If method is</span>
+0048 <span class="comment">%               'on', 'fact' is used for EP and 'cm2' for Laplace.</span>
+0049 <span class="comment">%</span>
+0050 <span class="comment">%    NOTE! In case of FIC and PIC sparse approximation the</span>
+0051 <span class="comment">%    prediction for only some PREDCF covariance functions is just</span>
+0052 <span class="comment">%    an approximation since the covariance functions are coupled in</span>
+0053 <span class="comment">%    the approximation and are not strictly speaking additive</span>
+0054 <span class="comment">%    anymore.</span>
+0055 <span class="comment">%</span>
+0056 <span class="comment">%    For example, if you use covariance such as K = K1 + K2 your</span>
+0057 <span class="comment">%    predictions Ef1 = gp_plot(GP, X, Y, X, 'predcf', 1) and Ef2 =</span>
+0058 <span class="comment">%    gp_plot(gp, x, y, x, 'predcf', 2) should sum up to Ef =</span>
+0059 <span class="comment">%    gp_plot(gp, x, y, x). That is Ef = Ef1 + Ef2. With FULL model</span>
+0060 <span class="comment">%    this is true but with FIC and PIC this is true only</span>
+0061 <span class="comment">%    approximately. That is Ef \approx Ef1 + Ef2.</span>
+0062 <span class="comment">%</span>
+0063 <span class="comment">%    With CS+FIC the predictions are exact if the PREDCF covariance</span>
+0064 <span class="comment">%    functions are all in the FIC part or if they are CS</span>
+0065 <span class="comment">%    covariances.</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">%    NOTE! When making predictions with a subset of covariance</span>
+0068 <span class="comment">%    functions with FIC approximation the predictive variance can</span>
+0069 <span class="comment">%    in some cases be ill-behaved i.e. negative or</span>
+0070 <span class="comment">%    unrealistically small. This may happen because of the</span>
+0071 <span class="comment">%    approximative nature of the prediction.</span>
+0072 <span class="comment">%</span>
+0073 <span class="comment">%  See also</span>
+0074 <span class="comment">%    GP_SET, GP_OPTIM, DEMO_REGRESSION*</span>
+0075 <span class="comment">%</span>
+0076 <span class="comment">% Copyright (c) 2014 Aki Vehtari</span>
+0077 
+0078 <span class="comment">% This software is distributed under the GNU General Public</span>
+0079 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0080 <span class="comment">% License.txt, included with the software, for details.</span>
+0081 
+0082 ip=inputParser;
+0083 ip.FunctionName = <span class="string">'GP_PLOT'</span>;
+0084 ip.addRequired(<span class="string">'gp'</span>,@(x) isstruct(x) || iscell(x));
+0085 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0086 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0087 ip.addOptional(<span class="string">'xt'</span>, [], @(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))))
+0088 ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0089 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0090 ip.addParamValue(<span class="string">'xlabels'</span>, [], @(x) isempty(x) || iscell(x));
+0091 ip.addParamValue(<span class="string">'predcf'</span>, [], @(x) isempty(x) || <span class="keyword">...</span>
+0092                  isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;=0))
+0093 ip.addParamValue(<span class="string">'tstind'</span>, [], @(x) isempty(x) || iscell(x) ||<span class="keyword">...</span>
+0094                  (isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0)))
+0095 ip.addParamValue(<span class="string">'fcorr'</span>, <span class="string">'off'</span>, @(x) ismember(x, {<span class="string">'off'</span>, <span class="string">'fact'</span>, <span class="string">'cm2'</span>, <span class="string">'on'</span>}));
+0096 ip.addParamValue(<span class="string">'tr'</span>, 0.25, @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0097 ip.addParamValue(<span class="string">'target'</span>, <span class="string">'mu'</span>, @(x) ismember(x,{<span class="string">'f'</span>,<span class="string">'mu'</span>}))
+0098 ip.addParamValue(<span class="string">'normdata'</span>, struct(), @(x) isempty(x) || isstruct(x))
+0099 <span class="keyword">if</span> numel(varargin)==0 || isnumeric(varargin{1})
+0100   <span class="comment">% inputParser should handle this, but it doesn't</span>
+0101   ip.parse(gp, x, y, varargin{:});
+0102 <span class="keyword">else</span>
+0103   ip.parse(gp, x, y, [], varargin{:});
+0104 <span class="keyword">end</span>
+0105 xt=ip.Results.xt;
+0106 zt=ip.Results.zt;
+0107 options=struct();
+0108 options.predcf=ip.Results.predcf;
+0109 options.tstind=ip.Results.tstind;
+0110 z=ip.Results.z;
+0111 <span class="keyword">if</span> ~isempty(z)
+0112   options.z=z;
+0113 <span class="keyword">end</span>
+0114 <span class="keyword">if</span> ~isempty(zt)
+0115   options.zt=zt;
+0116 <span class="keyword">end</span>
+0117 <span class="keyword">if</span> isempty(zt)
+0118   options.zt=z;
+0119 <span class="keyword">end</span>
+0120 <span class="keyword">if</span> isempty(xt)
+0121   <span class="keyword">if</span> size(x,2)==1
+0122     [xt,xi]=sort(x);
+0123     <span class="keyword">if</span> ~isempty(z)
+0124       zt=z(xi);
+0125     <span class="keyword">else</span>
+0126       zt=[];
+0127     <span class="keyword">end</span>
+0128   <span class="keyword">else</span>
+0129     xt=x;
+0130     zt=z;
+0131   <span class="keyword">end</span>
+0132 <span class="keyword">end</span>
+0133 target = ip.Results.target;
+0134 <span class="keyword">if</span> iscell(gp)
+0135   liktype=gp{1}.lik.type;
+0136 <span class="keyword">else</span>
+0137   liktype=gp.lik.type;
+0138 <span class="keyword">end</span>
+0139 <span class="keyword">if</span> isequal(liktype, <span class="string">'Coxph'</span>) &amp;&amp; isequal(target,<span class="string">'mu'</span>)
+0140     target=<span class="string">'f'</span>;
+0141     warning(<span class="string">'GP_CPRED: Target ''mu'' not applicable for a Cox-PH model. Switching to target ''f'''</span>)
+0142 <span class="keyword">end</span>
+0143 tr = ip.Results.tr;
+0144 xlabels=ip.Results.xlabels;
+0145 <span class="comment">% normdata</span>
+0146 nd=ip.Results.normdata;
+0147 ipnd=inputParser;
+0148 ipnd.FunctionName = <span class="string">'normdata'</span>;
+0149 ipnd.addParamValue(<span class="string">'xmean'</span>,0,@(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))));
+0150 ipnd.addParamValue(<span class="string">'xstd'</span>,1,@(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))));
+0151 ipnd.addParamValue(<span class="string">'xlog'</span>,0,@(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))));
+0152 ipnd.addParamValue(<span class="string">'ymean'</span>,0,@(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))));
+0153 ipnd.addParamValue(<span class="string">'ystd'</span>,1,@(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))));
+0154 ipnd.addParamValue(<span class="string">'ylog'</span>,0,@(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))));
+0155 ipnd.parse(nd);
+0156 nd=ipnd.Results;
+0157 
+0158 <span class="keyword">if</span> iscell(gp)
+0159   liktype=gp{1}.lik.type;
+0160 <span class="keyword">else</span>
+0161   liktype=gp.lik.type;
+0162 <span class="keyword">end</span>
+0163 
+0164 [n,m]=size(x);
+0165 
+0166 <span class="keyword">switch</span> m
+0167   <span class="keyword">case</span> 1
+0168     <span class="keyword">if</span> isequal(liktype, <span class="string">'Gaussian'</span>)
+0169       [Ef, Varf,~,Ey,Vary] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt, options);
+0170       Stdf=sqrt(Varf);
+0171       Stdy=sqrt(Vary);
+0172       xt=denormdata(xt,nd.xmean,nd.xstd);
+0173       Ef=denormdata(Ef,nd.ymean,nd.ystd);
+0174       Stdf=Stdf*nd.ystd;
+0175       Ey=denormdata(Ey,nd.ymean,nd.ystd);
+0176       Stdy=Stdy*nd.ystd;
+0177       hh=plot(xt, Ef, <span class="string">'-b'</span>, xt, Ef-1.64*Stdf, <span class="string">'--b'</span>, xt, Ef+1.64*Stdf, <span class="string">'--b'</span>,xt, Ey-1.64*Stdy, <span class="string">':b'</span>, xt, Ey+1.64*Stdy, <span class="string">':b'</span>);
+0178     <span class="keyword">else</span>
+0179       <span class="keyword">switch</span> target
+0180         <span class="keyword">case</span> <span class="string">'f'</span>
+0181           [Ef, Varf] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xt, options);
+0182           Stdf=sqrt(Varf);
+0183           xt=denormdata(xt,nd.xmean,nd.xstd);
+0184           Ef=denormdata(Ef,nd.ymean,nd.ystd);
+0185           Stdf=Stdf*nd.ystd;
+0186           hh=plot(xt, Ef, <span class="string">'-b'</span>, xt, Ef-1.64*Stdf, <span class="string">'--b'</span>, xt, Ef+1.64*Stdf, <span class="string">'--b'</span>);
+0187         <span class="keyword">case</span> <span class="string">'mu'</span>
+0188           prctmu = <a href="gp_predprctmu.html" class="code" title="function prctmus = gp_predprctmu(gp, x, y, varargin)">gp_predprctmu</a>(gp, x, y, xt, options);
+0189           xt=denormdata(xt,nd.xmean,nd.xstd);
+0190           prctmu=denormdata(prctmu,nd.ymean,nd.ystd);
+0191           Ef = prctmu; Varf = [];
+0192           hh=plot(xt, prctmu(:,2), <span class="string">'-b'</span>, xt, prctmu(:,1), <span class="string">'--b'</span>, xt, prctmu(:,3), <span class="string">'--b'</span>);
+0193       <span class="keyword">end</span>
+0194     <span class="keyword">end</span>
+0195     <span class="keyword">if</span> ~isempty(xlabels)
+0196         xlabel(xlabels{1})
+0197     <span class="keyword">else</span>
+0198         xlabel(<span class="string">'x'</span>)
+0199     <span class="keyword">end</span>
+0200   <span class="keyword">case</span> 2
+0201     subplot(2,2,1);
+0202     <a href="gp_cpred.html" class="code" title="function [Ef, Varf, xtnn, xt1, xt2] = gp_cpred(gp,x,y,xt,ind,varargin)">gp_cpred</a>(gp,x,y,xt,1,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,target,<span class="string">'plot'</span>,<span class="string">'on'</span>,varargin{:});
+0203     <span class="keyword">if</span> ~isempty(xlabels)
+0204         xlabel(xlabels{1})
+0205     <span class="keyword">else</span>
+0206         xlabel(<span class="string">'x1'</span>)
+0207     <span class="keyword">end</span>
+0208     subplot(2,2,2);
+0209     <a href="gp_cpred.html" class="code" title="function [Ef, Varf, xtnn, xt1, xt2] = gp_cpred(gp,x,y,xt,ind,varargin)">gp_cpred</a>(gp,x,y,xt,2,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,target,<span class="string">'plot'</span>,<span class="string">'on'</span>,varargin{:});
+0210     <span class="keyword">if</span> ~isempty(xlabels)
+0211         xlabel(xlabels{2})
+0212     <span class="keyword">else</span>
+0213         xlabel(<span class="string">'x2'</span>)
+0214     <span class="keyword">end</span>
+0215     subplot(2,1,2);
+0216     <a href="gp_cpred.html" class="code" title="function [Ef, Varf, xtnn, xt1, xt2] = gp_cpred(gp,x,y,xt,ind,varargin)">gp_cpred</a>(gp,x,y,xt,[1 2],<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,target,<span class="string">'plot'</span>,<span class="string">'on'</span>,<span class="string">'tr'</span>,1e9,varargin{:});
+0217     axis square
+0218     <span class="keyword">if</span> ~isempty(xlabels)
+0219         xlabel(xlabels{1})
+0220         ylabel(xlabels{2})
+0221     <span class="keyword">else</span>
+0222         xlabel(<span class="string">'x1'</span>)
+0223         ylabel(<span class="string">'x2'</span>)
+0224     <span class="keyword">end</span>
+0225     view(3)
+0226     shading faceted
+0227     hhh=get(gca,<span class="string">'children'</span>);
+0228     hh=hhh(1);
+0229   <span class="keyword">otherwise</span>
+0230     sn1=ceil(sqrt(m));
+0231     sn2=ceil(m/sn1);
+0232     <span class="keyword">for</span> xi=1:m
+0233       subplot(sn1,sn2,xi);
+0234       <a href="gp_cpred.html" class="code" title="function [Ef, Varf, xtnn, xt1, xt2] = gp_cpred(gp,x,y,xt,ind,varargin)">gp_cpred</a>(gp,x,y,xt,xi,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,target,<span class="string">'plot'</span>,<span class="string">'on'</span>,<span class="string">'normdata'</span>,nd,options);
+0235       <span class="keyword">if</span> ~isempty(xlabels)
+0236           xlabel(xlabels{xi})
+0237       <span class="keyword">else</span>
+0238           xlabel(sprintf(<span class="string">'x%d'</span>,xi))
+0239       <span class="keyword">end</span>
+0240       drawnow
+0241       hhh=get(gca,<span class="string">'children'</span>);
+0242       hh(xi)=hhh(1);
+0243     <span class="keyword">end</span>
+0244 <span class="keyword">end</span>
+0245 <span class="keyword">if</span> nargout&gt;0
+0246   h=hh;
+0247 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

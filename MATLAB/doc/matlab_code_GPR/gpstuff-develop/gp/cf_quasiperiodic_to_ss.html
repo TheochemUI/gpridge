@@ -1,0 +1,336 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of cf_quasiperiodic_to_ss</title>
+  <meta name="keywords" content="cf_quasiperiodic_to_ss">
+  <meta name="description" content="% CF_QUASIPERIODIC_TO_SS - Convert quasi-periodic covariance functions to continuous state space">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; cf_quasiperiodic_to_ss.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>cf_quasiperiodic_to_ss
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>% CF_QUASIPERIODIC_TO_SS - Convert quasi-periodic covariance functions to continuous state space</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_quasiperiodic_to_ss(magnSigma2, lengthScale, period, mlengthScale, N, nu, mN, valid) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">% CF_QUASIPERIODIC_TO_SS - Convert quasi-periodic covariance functions to continuous state space
+
+ Syntax:
+   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = 
+     cf_quasiperiodic_to_ss(magnSigma2, lengthScale, period, mlengthScale, 
+       N, nu, mN, valid)
+
+ In:
+   magnSigma2   - Magnitude scale parameter (default: 1)
+   lengthScale  - Distance scale parameter (default: 1)
+   period       - Length of repetition period (default: 1)
+   mlengthScale - Matern lengthScale (default: 1)
+   N            - Degree of approximation (default: 6)
+   nu           - Matern smoothness parameter (default: 3/2)
+   mN           - Degree of approximation if squared exonential (default: 6)
+   valid        - If false, uses Bessel functions (default: false)
+
+ Out:
+   F           - Feedback matrix
+   L           - Noise effect matrix
+   Qc          - Spectral density of white noise process w(t)
+   H           - Observation model matrix
+   Pinf        - Covariance of the stationary process
+   dF          - Derivatives of F w.r.t. parameters
+   dQc         - Derivatives of Qc w.r.t. parameters
+   params      - Input and output parameter information
+
+ Description:
+   This function converts one-dimensional covariance functions to state 
+   space models. The covariance function parametrization is as follows
+
+     k(tau) = k_p(tau) k_m(tau),
+
+   where k_p(tau) is the so called canonical periodic covariance function
+   (see cf_periodic_to_ss for details) and k_m(tau) is a covariance
+   function of the Matern class (see Solin and S�kk�2014 for details).
+     This function takes the covariance function parameters as inputs and
+   outputs the corresponding state space model matrices. The state space
+   model is given as follows in terms of a stochastic differential
+   equation
+
+      df(t)/dt = F f(t) + L w(t),
+
+   where w(t) is a white noise process with spectral denisty Qc.
+   The observation model for discrete observations y_k of f(t_k) at 
+   step k is as follows 
+
+      y_k = H f(t_k) + r_k, r_k ~ N(0, R),
+
+   where r_k is the Gaussian measurement noise wit covariance R.
+
+ References:
+   [1] Arno Solin and Simo S�kk�(2014). Explicit link between periodic 
+       covariance functions and state space models. In Proceedings of the 
+       Seventeenth International Conference on Artifcial Intelligence and 
+       Statistics (AISTATS 2014). JMLR: W&amp;CP, volume 33.
+
+ See also:
+   <a href="cf_periodic_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_periodic_to_ss(magnSigma2, lengthScale, period, N, valid)">CF_PERIODIC_TO_SS</a>, CF_MATERN_TO_SS, SPEC_QUASIPERIODIC, COV_QUASIPERIODIC
+
+ Copyright:
+   2012-2014 Arno Solin
+
+  This software is distributed under the GNU General Public
+  License (version 3 or later); please refer to the file
+  License.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="cf_periodic_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_periodic_to_ss(magnSigma2, lengthScale, period, N, valid)">cf_periodic_to_ss</a>	% CF_PERIODIC_TO_SS - Convert periodic covariance functions to continuous state space</li><li><a href="cf_se_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_se_to_ss (magnSigma2, lengthScale, N)">cf_se_to_ss</a>	CF_SE_TO_SS - Squared exponential covariance functions to state space</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gpcf_periodic.html" class="code" title="function gpcf = gpcf_periodic(varargin)">gpcf_periodic</a>	GPCF_PERIODIC  Create a periodic covariance function for Gaussian Process</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_quasiperiodic_to_ss(magnSigma2, lengthScale, period, mlengthScale, N, nu, mN, valid)</a>
+0002 <span class="comment">%% CF_QUASIPERIODIC_TO_SS - Convert quasi-periodic covariance functions to continuous state space</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">% Syntax:</span>
+0005 <span class="comment">%   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] =</span>
+0006 <span class="comment">%     cf_quasiperiodic_to_ss(magnSigma2, lengthScale, period, mlengthScale,</span>
+0007 <span class="comment">%       N, nu, mN, valid)</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">% In:</span>
+0010 <span class="comment">%   magnSigma2   - Magnitude scale parameter (default: 1)</span>
+0011 <span class="comment">%   lengthScale  - Distance scale parameter (default: 1)</span>
+0012 <span class="comment">%   period       - Length of repetition period (default: 1)</span>
+0013 <span class="comment">%   mlengthScale - Matern lengthScale (default: 1)</span>
+0014 <span class="comment">%   N            - Degree of approximation (default: 6)</span>
+0015 <span class="comment">%   nu           - Matern smoothness parameter (default: 3/2)</span>
+0016 <span class="comment">%   mN           - Degree of approximation if squared exonential (default: 6)</span>
+0017 <span class="comment">%   valid        - If false, uses Bessel functions (default: false)</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">% Out:</span>
+0020 <span class="comment">%   F           - Feedback matrix</span>
+0021 <span class="comment">%   L           - Noise effect matrix</span>
+0022 <span class="comment">%   Qc          - Spectral density of white noise process w(t)</span>
+0023 <span class="comment">%   H           - Observation model matrix</span>
+0024 <span class="comment">%   Pinf        - Covariance of the stationary process</span>
+0025 <span class="comment">%   dF          - Derivatives of F w.r.t. parameters</span>
+0026 <span class="comment">%   dQc         - Derivatives of Qc w.r.t. parameters</span>
+0027 <span class="comment">%   params      - Input and output parameter information</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">% Description:</span>
+0030 <span class="comment">%   This function converts one-dimensional covariance functions to state</span>
+0031 <span class="comment">%   space models. The covariance function parametrization is as follows</span>
+0032 <span class="comment">%</span>
+0033 <span class="comment">%     k(tau) = k_p(tau) k_m(tau),</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%   where k_p(tau) is the so called canonical periodic covariance function</span>
+0036 <span class="comment">%   (see cf_periodic_to_ss for details) and k_m(tau) is a covariance</span>
+0037 <span class="comment">%   function of the Matern class (see Solin and S�kk�2014 for details).</span>
+0038 <span class="comment">%     This function takes the covariance function parameters as inputs and</span>
+0039 <span class="comment">%   outputs the corresponding state space model matrices. The state space</span>
+0040 <span class="comment">%   model is given as follows in terms of a stochastic differential</span>
+0041 <span class="comment">%   equation</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%      df(t)/dt = F f(t) + L w(t),</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">%   where w(t) is a white noise process with spectral denisty Qc.</span>
+0046 <span class="comment">%   The observation model for discrete observations y_k of f(t_k) at</span>
+0047 <span class="comment">%   step k is as follows</span>
+0048 <span class="comment">%</span>
+0049 <span class="comment">%      y_k = H f(t_k) + r_k, r_k ~ N(0, R),</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%   where r_k is the Gaussian measurement noise wit covariance R.</span>
+0052 <span class="comment">%</span>
+0053 <span class="comment">% References:</span>
+0054 <span class="comment">%   [1] Arno Solin and Simo S�kk�(2014). Explicit link between periodic</span>
+0055 <span class="comment">%       covariance functions and state space models. In Proceedings of the</span>
+0056 <span class="comment">%       Seventeenth International Conference on Artifcial Intelligence and</span>
+0057 <span class="comment">%       Statistics (AISTATS 2014). JMLR: W&amp;CP, volume 33.</span>
+0058 <span class="comment">%</span>
+0059 <span class="comment">% See also:</span>
+0060 <span class="comment">%   CF_PERIODIC_TO_SS, CF_MATERN_TO_SS, SPEC_QUASIPERIODIC, COV_QUASIPERIODIC</span>
+0061 <span class="comment">%</span>
+0062 <span class="comment">% Copyright:</span>
+0063 <span class="comment">%   2012-2014 Arno Solin</span>
+0064 <span class="comment">%</span>
+0065 <span class="comment">%  This software is distributed under the GNU General Public</span>
+0066 <span class="comment">%  License (version 3 or later); please refer to the file</span>
+0067 <span class="comment">%  License.txt, included with the software, for details.</span>
+0068 
+0069 <span class="comment">%% Apply defaults</span>
+0070 
+0071   <span class="comment">% Check if magnSigm2 is given</span>
+0072   <span class="keyword">if</span> nargin &lt; 1 || isempty(magnSigma2), magnSigma2 = 1; <span class="keyword">end</span>
+0073 
+0074   <span class="comment">% Check if lengthScale is given</span>
+0075   <span class="keyword">if</span> nargin &lt; 2 || isempty(lengthScale), lengthScale = 1; <span class="keyword">end</span> 
+0076 
+0077   <span class="comment">% Check if period (~frequency) is given</span>
+0078   <span class="keyword">if</span> nargin &lt; 3 || isempty(period), period = 1; <span class="keyword">end</span>
+0079 
+0080   <span class="comment">% Check if Matern lengthScale is given</span>
+0081   <span class="keyword">if</span> nargin &lt; 4 || isempty(mlengthScale), mlengthScale = 1; <span class="keyword">end</span>  
+0082   
+0083   <span class="comment">% Check if N is given</span>
+0084   <span class="keyword">if</span> nargin &lt; 5 || isempty(N), N = 6; <span class="keyword">end</span>  
+0085   
+0086   <span class="comment">% Check if Matern nu is given</span>
+0087   <span class="keyword">if</span> nargin &lt; 6 || isempty(nu), nu = 3/2; <span class="keyword">end</span>  
+0088 
+0089   <span class="comment">% Check if Matern mN is given</span>
+0090   <span class="keyword">if</span> nargin &lt; 7 || isempty(mN), mN = 6; <span class="keyword">end</span>  
+0091 
+0092   <span class="comment">% Check if 'valid' is given</span>
+0093   <span class="keyword">if</span> nargin &lt; 8 || isempty(valid), valid = false; <span class="keyword">end</span>  
+0094 
+0095   
+0096 <span class="comment">%% Form state space models</span>
+0097 
+0098   <span class="comment">% Periodic covariance function</span>
+0099   [F1,L1,Qc1,H1,Pinf1,dF1,dQc1,dPinf1] = <span class="keyword">...</span>
+0100     <a href="cf_periodic_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_periodic_to_ss(magnSigma2, lengthScale, period, N, valid)">cf_periodic_to_ss</a>(magnSigma2,lengthScale,period,N,valid);
+0101 
+0102   <span class="comment">% The damping part</span>
+0103   <span class="keyword">if</span> isinf(nu), <span class="comment">% nu -&gt; infinity</span>
+0104 
+0105     <span class="comment">% Form the model</span>
+0106     [F2,L2,Qc2,H2,Pinf2,dF2,dQc2,dPinf2] = <span class="keyword">...</span>
+0107         <a href="cf_se_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_se_to_ss (magnSigma2, lengthScale, N)">cf_se_to_ss</a>(1,mlengthScale,mN);
+0108  
+0109   <span class="keyword">else</span>
+0110     
+0111     <span class="comment">% Form the model</span>
+0112     [F2,L2,Qc2,H2,Pinf2,dF2,dQc2,dPinf2] = <span class="keyword">...</span>
+0113         cf_matern_to_ss(1,mlengthScale,nu);  
+0114       
+0115   <span class="keyword">end</span>
+0116 
+0117   
+0118 <span class="comment">%% Combine models to one</span>
+0119 
+0120   F    = kron(F1,eye(size(F2))) + kron(eye(size(F1)),F2);
+0121   L    = kron(L1,L2);
+0122   Qc   = kron(Pinf1,Qc2);   <span class="comment">% This is ok. See paper for details</span>
+0123   Pinf = kron(Pinf1,Pinf2);
+0124   H    = kron(H1,H2);
+0125 
+0126   
+0127 <span class="comment">%% Calculate derivatives %TODO</span>
+0128 
+0129   <span class="comment">% Calculate derivatives only if requested</span>
+0130   <span class="keyword">if</span> nargout &gt; 5
+0131     
+0132     <span class="comment">% Derivative of F w.r.t. parameter magnSigma2</span>
+0133     dFmagnSigma2 = kron(dF1(:,:,1),eye(size(F2)));
+0134     
+0135     <span class="comment">% Derivative of F w.r.t parameter lengthScale</span>
+0136     dFlengthScale = kron(dF1(:,:,2),eye(size(F2)));
+0137 
+0138     <span class="comment">% Derivative of F w.r.t parameter period</span>
+0139     dFperiod = kron(dF1(:,:,3),eye(size(F2)));
+0140     
+0141     <span class="comment">% Derivative of F w.r.t parameter mlengthScale</span>
+0142     dFmlengthScale = kron(eye(size(F1)),dF2(:,:,2));
+0143     
+0144     
+0145     <span class="comment">% Derivative of Qc w.r.t. parameter magnSigma2</span>
+0146     dQcmagnSigma2 = kron(dPinf1(:,:,1),Qc2);
+0147     
+0148     <span class="comment">% Derivative of Qc w.r.t. parameter lengthScale</span>
+0149     dQclengthScale = kron(dPinf1(:,:,2),Qc2);
+0150     
+0151     <span class="comment">% Derivative of Qc w.r.t. parameter period</span>
+0152     dQcperiod = zeros(size(Qc));
+0153     
+0154     <span class="comment">% Derivative of Qc w.r.t. parameter mlengthScale</span>
+0155     dQcmlengthScale = kron(Pinf1,dQc2(:,:,2));
+0156     
+0157     
+0158     <span class="comment">% Derivative of Pinf w.r.t. parameter magnSigma2</span>
+0159     dPinfmagnSigma2 = kron(dPinf1(:,:,1),Pinf2);
+0160     
+0161     <span class="comment">% Derivative of Pinf w.r.t. parameter lengthScale</span>
+0162     dPinflengthScale = kron(dPinf1(:,:,2),Pinf2);
+0163     
+0164     <span class="comment">% Derivative of Pinf w.r.t. parameter period</span>
+0165     dPinfperiod = zeros(size(Pinf));
+0166 
+0167     <span class="comment">% Derivative of Pinf w.r.t. parameter mlengthScale</span>
+0168     dPinfmlengthScale = kron(Pinf1,dPinf2(:,:,2));
+0169     
+0170     <span class="comment">% Assign</span>
+0171     dF(:,:,1) = dFmagnSigma2;
+0172     dF(:,:,2) = dFlengthScale;
+0173     dF(:,:,3) = dFperiod;
+0174     dF(:,:,4) = dFmlengthScale;
+0175     
+0176     dQc(:,:,1) = dQcmagnSigma2;
+0177     dQc(:,:,2) = dQclengthScale;
+0178     dQc(:,:,3) = dQcperiod;
+0179     dQc(:,:,4) = dQcmlengthScale;
+0180     
+0181     dPinf(:,:,1) = dPinfmagnSigma2;
+0182     dPinf(:,:,2) = dPinflengthScale; 
+0183     dPinf(:,:,3) = dPinfperiod; 
+0184     dPinf(:,:,4) = dPinfmlengthScale;    
+0185     
+0186   <span class="keyword">end</span>
+0187   
+0188   
+0189 <span class="comment">%% Return parameter names</span>
+0190 
+0191   <span class="comment">% Only return if requested</span>
+0192   <span class="keyword">if</span> nargout &gt; 8
+0193     
+0194     <span class="comment">% Stationarity</span>
+0195     pa.stationary = true;
+0196     
+0197     <span class="comment">% Input parameter information</span>
+0198     pa.in{1}.name = <span class="string">'magnSigma2'</span>;   pa.in{1}.default = 1;     pa.in{1}.opt = true;
+0199     pa.in{2}.name = <span class="string">'lengthScale'</span>;  pa.in{2}.default = 1;     pa.in{2}.opt = true;
+0200     pa.in{3}.name = <span class="string">'period'</span>;       pa.in{3}.default = 1;     pa.in{3}.opt = true;
+0201     pa.in{4}.name = <span class="string">'mlengthScale'</span>; pa.in{4}.default = 1;     pa.in{4}.opt = true;
+0202     pa.in{5}.name = <span class="string">'N'</span>;            pa.in{5}.default = 6;     pa.in{5}.opt = false;
+0203     pa.in{6}.name = <span class="string">'nu'</span>;           pa.in{6}.default = 1/2;   pa.in{6}.opt = false;
+0204     pa.in{7}.name = <span class="string">'mN'</span>;           pa.in{7}.default = 6;     pa.in{7}.opt = false;
+0205     pa.in{8}.name = <span class="string">'valid'</span>;        pa.in{8}.default = false; pa.in{8}.opt = false;
+0206 
+0207     <span class="comment">% Sizes of output matrices</span>
+0208     pa.out.size = [size(F);
+0209                    size(L);
+0210                    size(Qc);
+0211                    size(H);
+0212                    size(Pinf);
+0213                    0,   0;
+0214                    0,   0;
+0215                    0,   0];
+0216     
+0217     <span class="comment">% Return parameter setup</span>
+0218     params = pa;
+0219     
+0220   <span class="keyword">end</span>
+0221   
+0222   
+0223 <span class="keyword">end</span>
+0224</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

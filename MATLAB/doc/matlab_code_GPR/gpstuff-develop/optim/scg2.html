@@ -1,0 +1,225 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of scg2</title>
+  <meta name="keywords" content="scg2">
+  <meta name="description" content="SCG2	Scaled conjugate gradient optimization">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">optim</a> &gt; scg2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/optim&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>scg2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SCG2	Scaled conjugate gradient optimization</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [x, fs, ps] = scg2(f, x, opt, gradf, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">SCG2    Scaled conjugate gradient optimization
+
+  Description
+    X = SCG2(F, X, OPT, GRADF, P1,P2,...) uses a scaled conjugate
+    gradients algorithm to find a local minimum of the function
+    F(X,P1,P2,...) whose gradient is given by GRADF(X,P1,P2,...).
+
+    Here X is a row vector and F returns a scalar value. The point
+    at which F has a local minimum is returned as X.
+
+    See SCG2_OPT for the optional parameters in the OPT structure.
+
+  See also <a href="scg2_opt.html" class="code" title="function opt = scg2_opt(opt)">SCG2_OPT</a>, <a href="scges.html" class="code" title="function [x, fs, vs, lambda] = scges(f, x, opt, gradf, varargin)">SCGES</a>
+
+ Copyright (c) 1996,1997 Christopher M Bishop, Ian T Nabney
+ Copyright (c) 2005 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="scges_opt.html" class="code" title="function opt = scges_opt(opt)">scges_opt</a>	SCGES_OPT Default options for scaled conjugate gradient optimization</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [x, fs, ps] = scg2(f, x, opt, gradf, varargin)</a>
+0002 <span class="comment">%SCG2    Scaled conjugate gradient optimization</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    X = SCG2(F, X, OPT, GRADF, P1,P2,...) uses a scaled conjugate</span>
+0006 <span class="comment">%    gradients algorithm to find a local minimum of the function</span>
+0007 <span class="comment">%    F(X,P1,P2,...) whose gradient is given by GRADF(X,P1,P2,...).</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%    Here X is a row vector and F returns a scalar value. The point</span>
+0010 <span class="comment">%    at which F has a local minimum is returned as X.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%    See SCG2_OPT for the optional parameters in the OPT structure.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%  See also SCG2_OPT, SCGES</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">% Copyright (c) 1996,1997 Christopher M Bishop, Ian T Nabney</span>
+0017 <span class="comment">% Copyright (c) 2005 Aki Vehtari</span>
+0018 
+0019 <span class="comment">% This software is distributed under the GNU General Public</span>
+0020 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0021 <span class="comment">% License.txt, included with the software, for details.</span>
+0022 
+0023 <span class="comment">% Set empty options to default values</span>
+0024 opt=<a href="scges_opt.html" class="code" title="function opt = scges_opt(opt)">scges_opt</a>(opt);
+0025 
+0026 <span class="comment">% Reference to structures is much slower, so...</span>
+0027 niters = opt.maxiter;
+0028 
+0029 display = opt.display;
+0030 
+0031 nparams = length(x);
+0032 
+0033 <span class="comment">%  Check gradients</span>
+0034 <span class="keyword">if</span> opt.checkgrad
+0035   feval(<span class="string">'gradcheck'</span>, x, f, gradf, varargin{:});
+0036 <span class="keyword">end</span>
+0037 
+0038 sigma0 = 1.0e-4;
+0039 fold = feval(f, x, varargin{:});    <span class="comment">% Initial function value.</span>
+0040 iter = 0;
+0041 gradnew = feval(gradf, x, varargin{:});<span class="comment">% Initial gradient.</span>
+0042 gradold = gradnew;
+0043 d = - gradnew;                <span class="comment">% Initial search direction.</span>
+0044 success = 1;                            <span class="comment">% Force calculation of directional derivs.</span>
+0045 nsuccess = 0;                <span class="comment">% nsuccess counts number of successes.</span>
+0046 lambda = 1.0;                <span class="comment">% Initial scale parameter.</span>
+0047 lambdamin = 1.0e-15; 
+0048 lambdamax = 1.0e100;
+0049 j = 1;                    <span class="comment">% j counts number of iterations.</span>
+0050 <span class="keyword">if</span> nargout &gt;= 2
+0051   fs(j, :) = fold;
+0052   <span class="keyword">if</span> nargout == 3
+0053     ps(j, :) = x;
+0054   <span class="keyword">end</span>
+0055 <span class="keyword">end</span>
+0056 
+0057 <span class="comment">% Main optimization loop.</span>
+0058 <span class="keyword">while</span> (j &lt;= niters)
+0059 
+0060   <span class="comment">% Calculate first and second directional derivatives.</span>
+0061   <span class="keyword">if</span> (success == 1)
+0062     mu = d*gradnew';
+0063     <span class="keyword">if</span> (mu &gt;= 0)
+0064       d = - gradnew;
+0065       mu = d*gradnew';
+0066     <span class="keyword">end</span>
+0067     kappa = d*d';
+0068     <span class="keyword">if</span> kappa &lt; eps
+0069       <span class="keyword">return</span>
+0070     <span class="keyword">end</span>
+0071     sigma = sigma0/sqrt(kappa);
+0072     xplus = x + sigma*d;
+0073     gplus = feval(gradf, xplus, varargin{:});
+0074     gamma = (d*(gplus' - gradnew'))/sigma;
+0075   <span class="keyword">end</span>
+0076 
+0077   <span class="comment">% Increase effective curvature and evaluate step size alpha.</span>
+0078   delta = gamma + lambda*kappa;
+0079   <span class="keyword">if</span> (delta &lt;= 0) 
+0080     delta = lambda*kappa;
+0081     lambda = lambda - gamma/kappa;
+0082   <span class="keyword">end</span>
+0083   alpha = - mu/delta;
+0084   
+0085   <span class="comment">% Calculate the comparison ratio.</span>
+0086   xnew = x + alpha*d;
+0087   fnew = feval(f, xnew, varargin{:});
+0088   iter = iter + 1;
+0089   Delta = 2*(fnew - fold)/(alpha*mu);
+0090   <span class="keyword">if</span> (Delta  &gt;= 0)
+0091     success = 1;
+0092     nsuccess = nsuccess + 1;
+0093     x = xnew;
+0094     fnow = fnew;
+0095   <span class="keyword">else</span>
+0096     success = 0;
+0097     fnow = fold;
+0098   <span class="keyword">end</span>
+0099 
+0100   <span class="keyword">if</span> nargout &gt;= 2
+0101     <span class="comment">% Store relevant variables</span>
+0102     fs(j) = fnow;        <span class="comment">% Current function value</span>
+0103     <span class="keyword">if</span> nargout &gt;= 3
+0104       ps(j,:) = x;    <span class="comment">% Current position</span>
+0105     <span class="keyword">end</span>
+0106   <span class="keyword">end</span>    
+0107   <span class="keyword">if</span> display &gt; 1
+0108     fprintf(1, <span class="string">'Cycle %4d  Error %8.4f  Scale %8.4f\n'</span>, j, fnow, lambda);
+0109   <span class="keyword">end</span>
+0110   
+0111   <span class="keyword">if</span> (success == 1)
+0112     
+0113     <span class="comment">% Test for termination</span>
+0114     <span class="keyword">if</span> (max(abs(alpha*d)) &lt; opt.tolx &amp; max(abs(fnew-fold)) &lt; opt.tolfun)
+0115       <span class="keyword">if</span> (display &gt; 0)
+0116         disp(<span class="string">'Tolx and tolfun reached'</span>)
+0117       <span class="keyword">end</span>
+0118       <span class="keyword">return</span>;
+0119 
+0120     <span class="keyword">else</span>
+0121       <span class="comment">% Update variables for new position</span>
+0122       fold = fnew;
+0123       gradold = gradnew;
+0124       gradnew = feval(gradf, x, varargin{:});
+0125       <span class="comment">% If the gradient is zero then we are done.</span>
+0126       <span class="keyword">if</span> (gradnew*gradnew' == 0)
+0127         <span class="keyword">if</span> (display &gt; 0)
+0128           disp(<span class="string">'Gradient zero'</span>);
+0129         <span class="keyword">end</span>
+0130     <span class="keyword">return</span>;
+0131       <span class="keyword">end</span>
+0132     <span class="keyword">end</span>
+0133   <span class="keyword">end</span>
+0134 
+0135   <span class="comment">% Adjust lambda according to comparison ratio.</span>
+0136   <span class="keyword">if</span> (Delta &lt; 0.25)
+0137     lambda = min(4.0*lambda, lambdamax);
+0138   <span class="keyword">end</span>
+0139   <span class="keyword">if</span> (Delta &gt; 0.75)
+0140     lambda = max(0.5*lambda, lambdamin);
+0141   <span class="keyword">end</span>
+0142 
+0143   <span class="comment">% Update search direction using Polak-Ribiere formula, or re-start</span>
+0144   <span class="comment">% in direction of negative gradient after nparams steps.</span>
+0145   <span class="keyword">if</span> (nsuccess == nparams)
+0146     d = -gradnew;
+0147     nsuccess = 0;
+0148   <span class="keyword">else</span>
+0149     <span class="keyword">if</span> (success == 1)
+0150 <span class="comment">%      beta = (gradold - gradnew)*gradnew'/(gradold*gradold');</span>
+0151             beta = (gradold - gradnew)*gradnew'/(mu);
+0152       d = beta*d - gradnew;
+0153     <span class="keyword">end</span>
+0154   <span class="keyword">end</span>
+0155   j = j + 1;
+0156 <span class="keyword">end</span>
+0157 
+0158 <span class="comment">% If we get here, then we haven't terminated in the given number of</span>
+0159 <span class="comment">% iterations.</span>
+0160 
+0161 <span class="keyword">if</span> (display &gt; 0)
+0162   disp(<span class="string">'Warning: Maximum number of iterations has been exceeded'</span>);
+0163 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,53 @@
+/* Created by mdot for Matlab */
+digraph m2html {
+  acorrtime -> acorr;
+  cipsrf -> ipsrf;
+  cmpsrf -> mpsrf;
+  cpsrf -> psrf;
+  geyer_icse -> acorr;
+  geyer_imse -> acorr;
+  hair -> custats;
+  hair -> cusum;
+  hpdi -> hpdi;
+  idis -> rsqr;
+  kernel1 -> kernel1;
+  kernel1 -> ndhist;
+  kernels -> kernel1;
+  ndhist -> ndhist;
+  score -> custats;
+
+  Contents [URL="Contents.html"];
+  acorr [URL="acorr.html"];
+  acorr2 [URL="acorr2.html"];
+  acorrtime [URL="acorrtime.html"];
+  aucs [URL="aucs.html"];
+  auct [URL="auct.html"];
+  cipsrf [URL="cipsrf.html"];
+  cmpsrf [URL="cmpsrf.html"];
+  cpsrf [URL="cpsrf.html"];
+  custats [URL="custats.html"];
+  cusum [URL="cusum.html"];
+  derivativecheck [URL="derivativecheck.html"];
+  diag_install [URL="diag_install.html"];
+  ext_auc [URL="ext_auc.html"];
+  gbinit [URL="gbinit.html"];
+  gbiter [URL="gbiter.html"];
+  geyer_icse [URL="geyer_icse.html"];
+  geyer_imse [URL="geyer_imse.html"];
+  gradcheck [URL="gradcheck.html"];
+  hair [URL="hair.html"];
+  hcs [URL="hcs.html"];
+  hct [URL="hct.html"];
+  hpdi [URL="hpdi.html"];
+  idis [URL="idis.html"];
+  ipsrf [URL="ipsrf.html"];
+  kernel1 [URL="kernel1.html"];
+  kernelp [URL="kernelp.html"];
+  kernels [URL="kernels.html"];
+  ksstat [URL="ksstat.html"];
+  mpsrf [URL="mpsrf.html"];
+  ndhist [URL="ndhist.html"];
+  psrf [URL="psrf.html"];
+  rsqr [URL="rsqr.html"];
+  score [URL="score.html"];
+}

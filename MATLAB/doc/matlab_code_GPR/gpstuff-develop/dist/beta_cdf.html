@@ -1,0 +1,94 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of beta_cdf</title>
+  <meta name="keywords" content="beta_cdf">
+  <meta name="description" content="BETA_CDF Beta cumulative distribution function.">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; beta_cdf.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>beta_cdf
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>BETA_CDF Beta cumulative distribution function.</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function bcdf = beta_cdf (x, a, b) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">  BETA_CDF Beta cumulative distribution function.
+     P = BETA_CDF(X,A,B) returns the beta cumulative distribution
+     function with parameters A and B at the values in X.
+
+ Copyright (c) 1995-1997, 2005-2007 Kurt Hornik</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="beta_inv.html" class="code" title="function binv = beta_inv (x, a, b)">beta_inv</a>	BETA_INV Inverse of the beta cumulative distribution function (cdf).</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function bcdf = beta_cdf (x, a, b)</a>
+0002 <span class="comment">%  BETA_CDF Beta cumulative distribution function.</span>
+0003 <span class="comment">%     P = BETA_CDF(X,A,B) returns the beta cumulative distribution</span>
+0004 <span class="comment">%     function with parameters A and B at the values in X.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">% Copyright (c) 1995-1997, 2005-2007 Kurt Hornik</span>
+0007 
+0008 <span class="comment">% This software is distributed under the GNU General Public</span>
+0009 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0010 <span class="comment">% License.txt, included with the software, for details.</span>
+0011 <span class="keyword">if</span> (nargin ~= 3)
+0012   error(<span class="string">'must provide 3 parameters'</span>)
+0013 <span class="keyword">end</span>
+0014 
+0015 <span class="keyword">if</span> (~isscalar (a) || ~isscalar(b))
+0016   <span class="keyword">if</span> ((size(a,1) ~= size(b,1)) || (size(b,1) ~= size(x,1)))
+0017     error (<span class="string">'betainv: x, a and b must be of common size or scalars'</span>);
+0018   <span class="keyword">end</span>
+0019 <span class="keyword">end</span>
+0020 
+0021 [n,nin] = size(x);
+0022 bcdf = zeros(n,nin);
+0023 
+0024 k = find ((a &lt; 0) || (b &lt; 0) || isnan (x));
+0025 <span class="keyword">if</span> (any(k))
+0026   bcdf(k) = NaN;
+0027 <span class="keyword">end</span>
+0028 
+0029 k = find((x &gt;= 1) &amp;&amp; (a &gt; 0) &amp;&amp; (b &gt; 0));
+0030 <span class="keyword">if</span> (any(k))
+0031   bcdf(k) = 1;
+0032 <span class="keyword">end</span>
+0033 
+0034 k = find ((x &gt; 0) &amp;&amp; (x &lt; 1) &amp;&amp; (a &gt; 0) &amp;&amp; (b &gt; 0));
+0035 <span class="keyword">if</span> (any (k))
+0036   <span class="keyword">if</span> (isscalar(a) &amp;&amp; isscalar(b))
+0037     bcdf(k) = betainc(x(k), a, b);
+0038   <span class="keyword">else</span>
+0039     bcdf(k) = betainc(x(k), a(k), b(k));
+0040   <span class="keyword">end</span>
+0041 <span class="keyword">end</span>
+0042 
+0043 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,505 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of fminscg</title>
+  <meta name="keywords" content="fminscg">
+  <meta name="description" content="FMINSCG  Scaled conjugate gradient optimization">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">optim</a> &gt; fminscg.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/optim&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>fminscg
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>FMINSCG  Scaled conjugate gradient optimization</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [x, fval, exitflag, output, grad] = fminscg(fun, x, opt) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">FMINSCG  Scaled conjugate gradient optimization
+
+  Description
+    X = FMINSCG(FUN, X0) starts at X0 and attempts to find a local
+    minimizer X of the function FUN. FUN accepts input X and
+    returns a scalar function value F and its scalar or vector
+    gradient G evaluated at X. X0 can be a scalar or vector
+
+    X = FMINSCG(FUN, X0, OPTIONS) minimizes with the default
+    optimization parameters replaced by values in the structure
+    OPTIONS, an argument created with the OPTIMSET function. See
+    OPTIMSET for details. Used options are Display, TolX, TolFun,
+    DerivativeCheck and MaxIter.
+
+    [X,FVAL] = FMINSCG(FUN,X0,...) returns the value of the objective 
+    function FUN at the solution X.
+
+    [X,FVAL,EXITFLAG] = FMINSCG(FUN,X0,...) returns an EXITFLAG that 
+    describes the exit condition of FMINSCG. Possible values of EXITFLAG 
+    and the corresponding exit conditions are listed below. See the
+    documentation for a complete description.
+      1  Magnitude of gradient small enough. 
+      2  Change in X too small.
+      3  Change in objective function too small.
+      0  Too many function evaluations or iterations.
+
+    [X,FVAL,EXITFLAG,OUTPUT] = FMINSCG(FUN,X0,...) returns a
+    structure OUTPUT with the number of iterations taken in
+    OUTPUT.iterations, the number of function evaluations in
+    OUTPUT.funcCount, the algorithm used in OUTPUT.algorithm,
+    function values for each iteration in OUTPUT.f and X for each
+    iteration in OUTPUT.x.
+
+    [X,FVAL,EXITFLAG,OUTPUT,GRAD] = FMINSCG(FUN,X0,...) returns the value 
+    of the gradient of FUN at the solution X.
+
+  Options
+    Display
+      - 'off' displays no output
+      - 'iter' displays output at each iteration, and gives the
+               default exit message.
+      - 'notify' displays output only if the function does not
+                 converge, and gives the default exit message.
+      - 'final' (default) displays just the final output, and
+                 gives the default exit message.
+    TolFun
+      Termination tolerance on the function value, a positive
+      scalar. The default is 1e-6.
+    TolX
+      Termination tolerance on x, a positive scalar. The default
+      value is 1e-6.
+    DerivativeCheck
+      Compare user-supplied derivatives (gradient of objective) to
+      finite-differencing derivatives. The choices are 'on' or the
+      default 'off'.
+    MaxIter
+      Maximum number of iterations allowed, a positive integer. 
+      The default value is 400.
+    lambda
+      Initial scale parameter for optimizer. The default value is 10
+    lambdalim
+      Limit for the scale paramer. The defualt value is 1e101.
+
+  See also OPTIMSET
+
+ Copyright (c) 1996,1997 Christopher M Bishop, Ian T Nabney
+ Copyright (c) 2005,2010,2012 Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [x, fval, exitflag, output, grad] = fminscg(fun, x, opt)</a>
+0002 <span class="comment">%FMINSCG  Scaled conjugate gradient optimization</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    X = FMINSCG(FUN, X0) starts at X0 and attempts to find a local</span>
+0006 <span class="comment">%    minimizer X of the function FUN. FUN accepts input X and</span>
+0007 <span class="comment">%    returns a scalar function value F and its scalar or vector</span>
+0008 <span class="comment">%    gradient G evaluated at X. X0 can be a scalar or vector</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    X = FMINSCG(FUN, X0, OPTIONS) minimizes with the default</span>
+0011 <span class="comment">%    optimization parameters replaced by values in the structure</span>
+0012 <span class="comment">%    OPTIONS, an argument created with the OPTIMSET function. See</span>
+0013 <span class="comment">%    OPTIMSET for details. Used options are Display, TolX, TolFun,</span>
+0014 <span class="comment">%    DerivativeCheck and MaxIter.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%    [X,FVAL] = FMINSCG(FUN,X0,...) returns the value of the objective</span>
+0017 <span class="comment">%    function FUN at the solution X.</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">%    [X,FVAL,EXITFLAG] = FMINSCG(FUN,X0,...) returns an EXITFLAG that</span>
+0020 <span class="comment">%    describes the exit condition of FMINSCG. Possible values of EXITFLAG</span>
+0021 <span class="comment">%    and the corresponding exit conditions are listed below. See the</span>
+0022 <span class="comment">%    documentation for a complete description.</span>
+0023 <span class="comment">%      1  Magnitude of gradient small enough.</span>
+0024 <span class="comment">%      2  Change in X too small.</span>
+0025 <span class="comment">%      3  Change in objective function too small.</span>
+0026 <span class="comment">%      0  Too many function evaluations or iterations.</span>
+0027 <span class="comment">%</span>
+0028 <span class="comment">%    [X,FVAL,EXITFLAG,OUTPUT] = FMINSCG(FUN,X0,...) returns a</span>
+0029 <span class="comment">%    structure OUTPUT with the number of iterations taken in</span>
+0030 <span class="comment">%    OUTPUT.iterations, the number of function evaluations in</span>
+0031 <span class="comment">%    OUTPUT.funcCount, the algorithm used in OUTPUT.algorithm,</span>
+0032 <span class="comment">%    function values for each iteration in OUTPUT.f and X for each</span>
+0033 <span class="comment">%    iteration in OUTPUT.x.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%    [X,FVAL,EXITFLAG,OUTPUT,GRAD] = FMINSCG(FUN,X0,...) returns the value</span>
+0036 <span class="comment">%    of the gradient of FUN at the solution X.</span>
+0037 <span class="comment">%</span>
+0038 <span class="comment">%  Options</span>
+0039 <span class="comment">%    Display</span>
+0040 <span class="comment">%      - 'off' displays no output</span>
+0041 <span class="comment">%      - 'iter' displays output at each iteration, and gives the</span>
+0042 <span class="comment">%               default exit message.</span>
+0043 <span class="comment">%      - 'notify' displays output only if the function does not</span>
+0044 <span class="comment">%                 converge, and gives the default exit message.</span>
+0045 <span class="comment">%      - 'final' (default) displays just the final output, and</span>
+0046 <span class="comment">%                 gives the default exit message.</span>
+0047 <span class="comment">%    TolFun</span>
+0048 <span class="comment">%      Termination tolerance on the function value, a positive</span>
+0049 <span class="comment">%      scalar. The default is 1e-6.</span>
+0050 <span class="comment">%    TolX</span>
+0051 <span class="comment">%      Termination tolerance on x, a positive scalar. The default</span>
+0052 <span class="comment">%      value is 1e-6.</span>
+0053 <span class="comment">%    DerivativeCheck</span>
+0054 <span class="comment">%      Compare user-supplied derivatives (gradient of objective) to</span>
+0055 <span class="comment">%      finite-differencing derivatives. The choices are 'on' or the</span>
+0056 <span class="comment">%      default 'off'.</span>
+0057 <span class="comment">%    MaxIter</span>
+0058 <span class="comment">%      Maximum number of iterations allowed, a positive integer.</span>
+0059 <span class="comment">%      The default value is 400.</span>
+0060 <span class="comment">%    lambda</span>
+0061 <span class="comment">%      Initial scale parameter for optimizer. The default value is 10</span>
+0062 <span class="comment">%    lambdalim</span>
+0063 <span class="comment">%      Limit for the scale paramer. The defualt value is 1e101.</span>
+0064 <span class="comment">%</span>
+0065 <span class="comment">%  See also OPTIMSET</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">% Copyright (c) 1996,1997 Christopher M Bishop, Ian T Nabney</span>
+0068 <span class="comment">% Copyright (c) 2005,2010,2012 Aki Vehtari</span>
+0069 
+0070 <span class="comment">% This software is distributed under the GNU General Public</span>
+0071 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0072 <span class="comment">% License.txt, included with the software, for details.</span>
+0073 
+0074 tic
+0075 <span class="comment">% Set empty options to default values</span>
+0076 defaultopt = struct( <span class="keyword">...</span>
+0077     <span class="string">'DerivativeCheck'</span>,<span class="string">'off'</span>, <span class="keyword">...</span><span class="comment">   </span>
+0078     <span class="string">'Display'</span>,<span class="string">'final'</span>, <span class="keyword">...</span>
+0079     <span class="string">'MaxIter'</span>,400, <span class="keyword">...</span>
+0080     <span class="string">'TolFun'</span>,1e-6, <span class="keyword">...</span>
+0081     <span class="string">'TolX'</span>,1e-6, <span class="keyword">...</span>
+0082     <span class="string">'lambda'</span>, 10, <span class="keyword">...</span>
+0083     <span class="string">'lambdalim'</span>, 1e20, <span class="keyword">...</span>
+0084     <span class="string">'GradConstr'</span>, <span class="string">'off'</span>); 
+0085 
+0086 <span class="comment">% If just 'defaults' passed in, return the default options in X</span>
+0087 <span class="keyword">if</span> nargin==1 &amp;&amp; nargout &lt;= 1 &amp;&amp; isequal(fun,<span class="string">'defaults'</span>)
+0088    x = defaultopt;
+0089    <span class="keyword">return</span>
+0090 <span class="keyword">end</span>
+0091 
+0092 <span class="keyword">if</span> nargin &lt; 3, opt=[]; <span class="keyword">end</span> 
+0093 
+0094 <span class="keyword">switch</span> optimget(opt,<span class="string">'Display'</span>,defaultopt,<span class="string">'fast'</span>);
+0095   <span class="keyword">case</span> <span class="string">'off'</span>
+0096     display=0;
+0097   <span class="keyword">case</span> <span class="string">'notify'</span>
+0098     display=1;
+0099   <span class="keyword">case</span> <span class="string">'final'</span>
+0100     display=2;
+0101   <span class="keyword">case</span> <span class="string">'iter'</span>
+0102     display=3;
+0103   <span class="keyword">otherwise</span>
+0104     display=2;
+0105 <span class="keyword">end</span>
+0106 maxiter = optimget(opt,<span class="string">'MaxIter'</span>,defaultopt,<span class="string">'fast'</span>);
+0107 tolfun = optimget(opt,<span class="string">'TolFun'</span>,defaultopt,<span class="string">'fast'</span>);
+0108 tolx = optimget(opt,<span class="string">'TolX'</span>,defaultopt,<span class="string">'fast'</span>);
+0109 lambda = optimget(opt,<span class="string">'lambda'</span>, defaultopt, <span class="string">'fast'</span>);
+0110 lambdalim = optimget(opt, <span class="string">'lambdalim'</span>, defaultopt, <span class="string">'fast'</span>);
+0111 GradConstr = optimget(opt, <span class="string">'GradConstr'</span>, defaultopt, <span class="string">'fast'</span>);
+0112 
+0113 nparams = length(x);
+0114 
+0115 <span class="comment">%  Check gradients</span>
+0116 <span class="keyword">if</span> isequal(optimget(opt,<span class="string">'DerivativeCheck'</span>,defaultopt,<span class="string">'fast'</span>),<span class="string">'on'</span>);
+0117   derivativecheck(x, fun);
+0118 <span class="keyword">end</span>
+0119 
+0120 <span class="keyword">if</span> (display &gt;= 3)
+0121   <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0122     fprintf(<span class="string">'  Iteration  Func-count  Grad-count    f(x)    Lambda\n'</span>);
+0123   <span class="keyword">else</span>
+0124     fprintf(<span class="string">'  Iteration  Func-count      f(x)      Lambda\n'</span>);
+0125   <span class="keyword">end</span>
+0126 <span class="keyword">end</span>
+0127 
+0128 sigma0 = 1.0e-4;
+0129 [fold,gradold] = fun(x); <span class="comment">% Initial function value and gradient</span>
+0130 <span class="keyword">if</span> isnan(fold)
+0131   error(<span class="string">'Initial function value is NaN'</span>)
+0132 <span class="keyword">end</span>
+0133 <span class="keyword">if</span> isnan(gradold)
+0134   error(<span class="string">'Initial gradient is NaN'</span>)
+0135 <span class="keyword">end</span>
+0136 funcCount=1;
+0137 gradCount=1;
+0138 gradnew = gradold;
+0139 d = - gradnew;           <span class="comment">% Initial search direction.</span>
+0140 success = 1;             <span class="comment">% Force calculation of directional derivs.</span>
+0141 nsuccess = 0;            <span class="comment">% nsuccess counts number of successes.</span>
+0142 lambdamin = 1.0e-15; 
+0143 lambdamax = 1.0e100;
+0144 
+0145 <span class="keyword">if</span> (display &gt;= 3)
+0146   <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0147     fprintf(<span class="string">'  %5.0f      %5.0f       %5.0f  %12.5g    \n'</span>,0,funcCount,gradCount,fold);
+0148   <span class="keyword">else</span>
+0149     fprintf(<span class="string">'  %5.0f      %5.0f    %12.5g    \n'</span>,0,funcCount,fold);
+0150   <span class="keyword">end</span>
+0151 <span class="keyword">end</span>
+0152 
+0153 j = 1;                   <span class="comment">% j counts number of iterations.</span>
+0154 <span class="keyword">if</span> nargout &gt;= 4
+0155   output.f(j, :) = fold;
+0156   output.x(j, :) = x;
+0157   output.algorithm=<span class="string">'fminscg'</span>;
+0158 <span class="keyword">end</span>
+0159 
+0160 <span class="comment">% Main optimization loop.</span>
+0161 <span class="keyword">while</span> (j &lt;= maxiter)
+0162 
+0163   <span class="comment">% Calculate first and second directional derivatives.</span>
+0164   <span class="keyword">if</span> (success == 1)
+0165     mu = d*gradnew';
+0166     <span class="keyword">if</span> (mu &gt;= 0)
+0167       d = - gradnew;
+0168       mu = d*gradnew';
+0169     <span class="keyword">end</span>
+0170     kappa = d*d';
+0171     <span class="keyword">if</span> kappa &lt; eps
+0172       <span class="keyword">if</span> (display &gt;= 2)
+0173         disp(<span class="string">'Gradient smaller than eps'</span>);
+0174       <span class="keyword">end</span>
+0175       exitflag=1;
+0176       <span class="keyword">if</span> nargin&gt;4
+0177         output.funcCount=funcCount;
+0178       <span class="keyword">end</span>
+0179       <span class="keyword">return</span>
+0180     <span class="keyword">end</span>
+0181     sigma = sigma0/sqrt(kappa);
+0182     xplus = x + sigma*d;
+0183     [tmp,gplus] = fun(xplus);
+0184     <span class="keyword">while</span> ((any(isinf(gplus)) || any(isnan(gplus)))) &amp;&amp; ~isnan(fold)
+0185       sigma=2*sigma;
+0186       kappa=0.5.^2*kappa;
+0187       xplus=x+sigma*d;
+0188       [tmp,gplus] = fun(xplus);
+0189     <span class="keyword">end</span>
+0190     funcCount=funcCount+1;
+0191     gradCount=gradCount+1;
+0192     gamma = (d*(gplus' - gradnew'))/sigma;
+0193   <span class="keyword">end</span>
+0194 
+0195   <span class="comment">% Increase effective curvature and evaluate step size alpha.</span>
+0196   delta = gamma + lambda*kappa;
+0197   <span class="keyword">if</span> (delta &lt;= 0)
+0198     delta = lambda*kappa;
+0199     lambda = lambda - gamma/kappa;
+0200   <span class="keyword">end</span>
+0201   alpha = - mu/delta;
+0202   
+0203   <span class="comment">% Calculate the comparison ratio.</span>
+0204   xnew = x + alpha*d;
+0205   <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0206     fnew = fun(xnew);
+0207     funcCount=funcCount+1;
+0208   <span class="keyword">else</span>
+0209     [fnew,gnew] = fun(xnew);
+0210     funcCount=funcCount+1;
+0211     gradCount=gradCount+1;
+0212   <span class="keyword">end</span>
+0213   <span class="keyword">while</span> isinf(fnew) || isnan(fnew)
+0214     warning(<span class="string">'Function value at xnew not finite or a number'</span>)
+0215     lambda = min(4.0*lambda, lambdamax);
+0216     delta = gamma + lambda*kappa;
+0217     <span class="keyword">if</span> (delta &lt;= 0)
+0218       delta = lambda*kappa;
+0219       lambda = lambda - gamma/kappa;
+0220     <span class="keyword">end</span>
+0221     alpha = - mu/delta;
+0222     xnew = x + alpha*d;
+0223     <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0224       fnew = fun(xnew);
+0225       funcCount=funcCount+1;
+0226     <span class="keyword">else</span>
+0227       [fnew,gnew] = fun(xnew);
+0228       funcCount=funcCount+1;
+0229       gradCount=gradCount+1;
+0230     <span class="keyword">end</span>
+0231   <span class="keyword">end</span>
+0232   Delta = 2*(fnew - fold)/(alpha*mu);
+0233   <span class="keyword">if</span> (Delta  &gt;= 0)
+0234     success = 1;
+0235     nsuccess = nsuccess + 1;
+0236     x = xnew;
+0237     fnow = fnew;
+0238   <span class="keyword">else</span>
+0239     success = 0;
+0240     fnow = fold;
+0241   <span class="keyword">end</span>
+0242 
+0243   <span class="keyword">if</span> nargout &gt;= 4
+0244     <span class="comment">% Store relevant variables</span>
+0245     output.f(j) = fnow;               <span class="comment">% Current function value</span>
+0246     output.x(j,:) = x;      <span class="comment">% Current position</span>
+0247   <span class="keyword">end</span>    
+0248   <span class="keyword">if</span> display &gt;= 3
+0249     <span class="keyword">if</span> rem(j,20)==0
+0250       <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0251         fprintf(<span class="string">'  Iteration  Func-count  Grad-count    f(x)    Lambda\n'</span>);
+0252       <span class="keyword">else</span>
+0253         fprintf(<span class="string">'  Iteration  Func-count      f(x)    Lambda\n'</span>);
+0254       <span class="keyword">end</span>
+0255     <span class="keyword">end</span>
+0256     <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0257       fprintf(<span class="string">'  %5.0f      %5.0f       %5.0f  %12.6g   %6.3g\n'</span>,j,funcCount,gradCount,fnow,lambda);
+0258     <span class="keyword">else</span>
+0259       fprintf(<span class="string">'  %5.0f      %5.0f    %12.6g   %6.3g\n'</span>,j,funcCount,fnow,lambda);
+0260     <span class="keyword">end</span>
+0261   <span class="keyword">end</span>
+0262   
+0263   <span class="keyword">if</span> (success == 1)
+0264     
+0265     <span class="comment">% Test for termination</span>
+0266     <span class="keyword">if</span> max(abs(alpha*d)) &lt; tolx
+0267       <span class="keyword">if</span> nargin &lt;5
+0268         fval=fnew;
+0269       <span class="keyword">else</span>
+0270         [fval,grad]=fun(x);
+0271         funcCount=funcCount+1;
+0272         gradCount=gradCount+1;
+0273       <span class="keyword">end</span>
+0274       exitflag=2;
+0275       <span class="keyword">if</span> nargin&gt;4
+0276         output.funcCount=funcCount;
+0277       <span class="keyword">end</span>
+0278       <span class="keyword">if</span> (display &gt;= 2)
+0279         <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0280           fprintf(<span class="string">' TolX reached. Func-count %d. Grad-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,gradCount,fval,toc)
+0281         <span class="keyword">else</span>
+0282           fprintf(<span class="string">' TolX reached. Func-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,fval,toc)
+0283         <span class="keyword">end</span>
+0284       <span class="keyword">end</span>
+0285       <span class="keyword">return</span>
+0286       
+0287     <span class="keyword">elseif</span> max(abs(fnew-fold)) &lt; tolfun
+0288       <span class="keyword">if</span> nargin &lt;5
+0289         fval=fnew;
+0290       <span class="keyword">else</span>
+0291         [fval,grad]=fun(x);
+0292         funcCount=funcCount+1;
+0293         gradCount=gradCount+1;
+0294       <span class="keyword">end</span>
+0295       exitflag=3;
+0296       <span class="keyword">if</span> nargin&gt;4
+0297         output.funcCount=funcCount;
+0298       <span class="keyword">end</span>
+0299       <span class="keyword">if</span> (display &gt;= 2)
+0300         <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0301           fprintf(<span class="string">' TolFun reached. Func-count %d. Grad-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,gradCount,fval,toc)
+0302         <span class="keyword">else</span>
+0303           fprintf(<span class="string">' TolFun reached. Func-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,fval,toc)
+0304         <span class="keyword">end</span>
+0305       <span class="keyword">end</span>
+0306       <span class="keyword">return</span>
+0307 
+0308     <span class="keyword">else</span>
+0309       <span class="comment">% Update variables for new position</span>
+0310       <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0311         fold = fnew;
+0312         gradold = gradnew;
+0313         [fval,gradnew] = feval(fun, x);
+0314         funcCount=funcCount+1;
+0315         gradCount=gradCount+1;
+0316       <span class="keyword">else</span>
+0317         fold = fnew;
+0318         fval = fnew;
+0319         gradold = gradnew;
+0320         gradnew = gnew;
+0321       <span class="keyword">end</span>
+0322       <span class="comment">% If the gradient is zero then we are done.</span>
+0323       <span class="keyword">if</span> (gradnew*gradnew' &lt; eps) &amp;&amp; all(isreal(gradnew))
+0324         grad=gradnew;
+0325         exitflag=1;
+0326         <span class="keyword">if</span> nargin&gt;4
+0327           output.funcCount=funcCount;
+0328         <span class="keyword">end</span>
+0329       <span class="keyword">if</span> (display &gt;= 2)
+0330         <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0331           fprintf(<span class="string">' Gradient smaller than eps. Func-count %d. Grad-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,gradCount,fval,toc)
+0332         <span class="keyword">else</span>
+0333           fprintf(<span class="string">' Gradient smaller than eps. Func-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,fval,toc)
+0334         <span class="keyword">end</span>
+0335       <span class="keyword">end</span>
+0336         <span class="keyword">return</span>
+0337       <span class="keyword">end</span>
+0338     <span class="keyword">end</span>
+0339   <span class="keyword">end</span>
+0340 
+0341   <span class="comment">% Adjust lambda according to comparison ratio.</span>
+0342   <span class="keyword">if</span> (Delta &lt; 0.25)
+0343     lambda = min(4.0*lambda, lambdamax);
+0344   <span class="keyword">end</span>
+0345   <span class="keyword">if</span> (Delta &gt; 0.75)
+0346     lambda = max(0.5*lambda, lambdamin);
+0347   <span class="keyword">end</span>
+0348   
+0349   <span class="comment">% If scale parameter is at its limit, stop optimization</span>
+0350   <span class="keyword">if</span> lambda &gt;= lambdalim
+0351     exitflag=0;
+0352     <span class="keyword">if</span> (display &gt;= 1)
+0353       disp([<span class="string">'Warning: Optimization stopped because lambda parameter reached limit'</span>;<span class="keyword">...</span>
+0354             <span class="string">'         Check that the analytic gradients are correct!             '</span>]);
+0355     <span class="keyword">end</span>
+0356     grad=gradnew;
+0357     fval=fnew;
+0358     <span class="keyword">return</span>
+0359   <span class="keyword">end</span>
+0360 
+0361   <span class="comment">% Update search direction using Polak-Ribiere formula, or re-start</span>
+0362   <span class="comment">% in direction of negative gradient after nparams steps.</span>
+0363   <span class="keyword">if</span> (nsuccess == nparams)
+0364     d = -gradnew;
+0365     nsuccess = 0;
+0366   <span class="keyword">else</span>
+0367     <span class="keyword">if</span> (success == 1)
+0368       beta = (gradold - gradnew)*gradnew'/(mu);
+0369       d = beta*d - gradnew;
+0370     <span class="keyword">end</span>
+0371   <span class="keyword">end</span>
+0372   
+0373   j = j + 1;
+0374   output.iterations=j;
+0375   
+0376 <span class="keyword">end</span>
+0377 
+0378 <span class="comment">% If we get here, then we haven't terminated in the given number of</span>
+0379 <span class="comment">% iterations.</span>
+0380 exitflag=0;
+0381 <span class="keyword">if</span> (display &gt;= 1)
+0382   disp(<span class="string">'Maximum number of iterations has been exceeded.'</span>);
+0383 <span class="keyword">end</span>
+0384 grad=gradnew;
+0385 fval=fnew;
+0386 <span class="keyword">if</span> (display &gt;= 2)
+0387   <span class="keyword">if</span> isequal(GradConstr,<span class="string">'on'</span>)
+0388     fprintf(<span class="string">' Func-count %d. Grad-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,gradCount,fval,toc)
+0389   <span class="keyword">else</span>
+0390     fprintf(<span class="string">' Func-count %d. Final f(x)=%6.6g. Elapsed time %.2f\n'</span>,funcCount,fval,toc)
+0391   <span class="keyword">end</span>
+0392 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

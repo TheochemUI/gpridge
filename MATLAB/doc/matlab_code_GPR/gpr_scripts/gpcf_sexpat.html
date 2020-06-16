@@ -1,0 +1,1870 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gpcf_sexpat</title>
+  <meta name="keywords" content="gpcf_sexpat">
+  <meta name="description" content="%%%% gpcf_sexpat.m">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="index.html">gpr_scripts</a> &gt; gpcf_sexpat.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../index.html"><img alt="<" border="0" src="../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpr_scripts&nbsp;<img alt=">" border="0" src="../../right.png"></a></td></tr></table>-->
+
+<h1>gpcf_sexpat
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>%%%% gpcf_sexpat.m</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="box"><strong>function gpcf = gpcf_sexpat(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">%%%% gpcf_sexpat.m
+%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 22.7.2018
+%%%% 
+%%%% This function is a special GPstuff covariance function for atomic
+%%%% configurations. It is a version of 'gpcf_sexp.m' where the
+%%%% distance between configurations C and C' is based on the changes of
+%%%% the inter-atomic distances:
+%%%%
+%%%% dist(C,C') = sqrt(SUM_ij{[(1/r_ij-1/r_ij')/l_ij]^2}), where r_ij and
+%%%% r_ij' are the distances between atoms i and j in configurations C and
+%%%% C', respectively, and l_ij is the lengthscale of the corresponding
+%%%% atom pair type.
+%%%%
+%%%% The input vectors x are assumed to be row vectors including the
+%%%% coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
+%%%%
+%%%% The parameter 'conf_info' is a structure array including necessary information about the configurations:
+%%%% conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
+%%%% conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+%%%% conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x N_fro)
+%%%% Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).
+%%%% conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+%%%% conf_info.n_pt: number of active pairtypes
+%%%% Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="atomic_GP_NEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_NEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_AIE</a>	%%%% atomic_GP_NEB_AIE.m</li><li><a href="atomic_GP_NEB_AIE2.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,Elevel,obs_at,E_R_acc,E_R_gp,maxG_R_perp_acc,maxF_R_gp,maxG_CI_acc,maxG_CI_gp,param_gp] =atomic_GP_NEB_AIE2(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,method_force,param_force,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_initpath,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,num_bigiter_hess,eps_hess,load_file,save_file,quatern)">atomic_GP_NEB_AIE2</a>	%%%% atomic_GP_NEB_AIE2.m</li><li><a href="atomic_GP_NEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_NEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_NEB_OIE</a>	%%%% atomic_GP_NEB_OIE.m</li><li><a href="atomic_GP_NEB_OIE2.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,Elevel,obs_at,E_R_ae,E_R_gp,maxG_R_perp_ae,maxF_R_gp,maxG_CI_ae,maxG_CI_gp,param_gp] =atomic_GP_NEB_OIE2(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,method_force,param_force,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_initpath,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,num_bigiter_hess,eps_hess,load_file,save_file,quatern)">atomic_GP_NEB_OIE2</a>	%%%% atomic_GP_NEB_OIE2.m</li><li><a href="atomic_GP_dimer.html" class="code" title="function [R,orient,E_R,G_R,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,maxF_R_acc,maxF_R_gp,param_gp_initrot,param_gp,obs_initrot,obs_total,num_esmax,num_es1,num_es2] =atomic_GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_all_init,E_all_init,G_all_init,R_init,E_init,G_init,orient_init,dimer_sep,method_rot,method_trans,param_trans,eval_image1,T_dimer,initrot_nogp,T_anglerot_init,num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp,disp_max,ratio_at_limit,num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file)">atomic_GP_dimer</a>	%%%% atomic_GP_dimer.m</li><li><a href="atomic_GP_sNEB_AIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_acc,E_R_gp,normF_R_acc,normF_R_gp,normFCI_acc,normFCI_gp,param_gp] =atomic_GP_sNEB_AIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_AIE</a>	%%%% atomic_GP_sNEB_AIE.m</li><li><a href="atomic_GP_sNEB_OIE.html" class="code" title="function [R,E_R,G_R,i_CI,gp,R_all,E_all,G_all,obs_at,E_R_ae,E_R_gp,normF_R_ae,normF_R_gp,normFCI_ae,normFCI_gp,param_gp] =atomic_GP_sNEB_OIE(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,method_step,param_step,k_par,k_perp,T_MEP,T_CI,T_CIon_gp,divisor_T_MEP_gp,disp_max,ratio_at_limit,num_bigiter_init,num_bigiter,num_iter,num_bigiter_hess,eps_hess)">atomic_GP_sNEB_OIE</a>	%%%% atomic_GP_sNEB_OIE.m</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<ul style="list-style-image:url(../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w,s,h] = gpcf_sexpat_pak(gpcf)</a></li><li><a href="#_sub2" class="code">function [gpcf, w] = gpcf_sexpat_unpak(gpcf, w)</a></li><li><a href="#_sub3" class="code">function lp = gpcf_sexpat_lp(gpcf)</a></li><li><a href="#_sub4" class="code">function lpg = gpcf_sexpat_lpg(gpcf)</a></li><li><a href="#_sub5" class="code">function C = gpcf_sexpat_cov(gpcf, x1, x2)</a></li><li><a href="#_sub6" class="code">function C = gpcf_sexpat_trcov(gpcf, x)</a></li><li><a href="#_sub7" class="code">function C = gpcf_sexpat_trvar(gpcf, x)</a></li><li><a href="#_sub8" class="code">function DKff = gpcf_sexpat_cfg(gpcf, x1, x2, mask, i1)</a></li><li><a href="#_sub9" class="code">function DKff = gpcf_sexpat_cfdg(gpcf, x1, x2, dims)</a></li><li><a href="#_sub10" class="code">function DKff = gpcf_sexpat_cfdg2(gpcf, x1, x2, dims1, dims2)</a></li><li><a href="#_sub11" class="code">function DKff = gpcf_sexpat_ginput(gpcf, x1, x2, i1)</a></li><li><a href="#_sub12" class="code">function DKff = gpcf_sexpat_ginput2(gpcf, x1, x2, dims, takeOnlyDiag)</a></li><li><a href="#_sub13" class="code">function DKff = gpcf_sexpat_ginput3(gpcf, x1, x2, dims1, dims2)</a></li><li><a href="#_sub14" class="code">function DKff = gpcf_sexpat_ginput4(gpcf, x1, x2, dims)</a></li><li><a href="#_sub15" class="code">function reccf = gpcf_sexpat_recappend(reccf, ri, gpcf)</a></li><li><a href="#_sub16" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_sexpat_cf2ss(gpcf,x)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%%%%% gpcf_sexpat.m</span>
+0002 <span class="comment">%%%%% Copyright: Olli-Pekka Koistinen, Aalto University, 22.7.2018</span>
+0003 <span class="comment">%%%%%</span>
+0004 <span class="comment">%%%%% This function is a special GPstuff covariance function for atomic</span>
+0005 <span class="comment">%%%%% configurations. It is a version of 'gpcf_sexp.m' where the</span>
+0006 <span class="comment">%%%%% distance between configurations C and C' is based on the changes of</span>
+0007 <span class="comment">%%%%% the inter-atomic distances:</span>
+0008 <span class="comment">%%%%%</span>
+0009 <span class="comment">%%%%% dist(C,C') = sqrt(SUM_ij{[(1/r_ij-1/r_ij')/l_ij]^2}), where r_ij and</span>
+0010 <span class="comment">%%%%% r_ij' are the distances between atoms i and j in configurations C and</span>
+0011 <span class="comment">%%%%% C', respectively, and l_ij is the lengthscale of the corresponding</span>
+0012 <span class="comment">%%%%% atom pair type.</span>
+0013 <span class="comment">%%%%%</span>
+0014 <span class="comment">%%%%% The input vectors x are assumed to be row vectors including the</span>
+0015 <span class="comment">%%%%% coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].</span>
+0016 <span class="comment">%%%%%</span>
+0017 <span class="comment">%%%%% The parameter 'conf_info' is a structure array including necessary information about the configurations:</span>
+0018 <span class="comment">%%%%% conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)</span>
+0019 <span class="comment">%%%%% conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)</span>
+0020 <span class="comment">%%%%% conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x N_fro)</span>
+0021 <span class="comment">%%%%% Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).</span>
+0022 <span class="comment">%%%%% conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0023 <span class="comment">%%%%% conf_info.n_pt: number of active pairtypes</span>
+0024 <span class="comment">%%%%% Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.</span>
+0025 
+0026 <a name="_sub0" href="#_subfunctions" class="code">function gpcf = gpcf_sexpat(varargin)</a>
+0027 <span class="comment">%GPCF_SEXP  Create a squared exponential covariance function</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">%  Description</span>
+0030 <span class="comment">%    GPCF = GPCF_SEXP('PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0031 <span class="comment">%    creates squared exponential covariance function structure in which</span>
+0032 <span class="comment">%    the named parameters have the specified values. Any</span>
+0033 <span class="comment">%    unspecified parameters are set to default values.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%    GPCF = GPCF_SEXP(GPCF,'PARAM1',VALUE1,'PARAM2,VALUE2,...)</span>
+0036 <span class="comment">%    modify a covariance function structure with the named</span>
+0037 <span class="comment">%    parameters altered with the specified values.</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%    Parameters for squared exponential covariance function [default]</span>
+0040 <span class="comment">%      magnSigma2        - magnitude (squared) [0.1]</span>
+0041 <span class="comment">%      lengthScale       - length scale for each input. [1]</span>
+0042 <span class="comment">%                          This can be either scalar corresponding</span>
+0043 <span class="comment">%                          to an isotropic function or vector</span>
+0044 <span class="comment">%                          defining own length-scale for each input</span>
+0045 <span class="comment">%                          direction.</span>
+0046 <span class="comment">%      magnSigma2_prior  - prior for magnSigma2  [prior_logunif]</span>
+0047 <span class="comment">%      lengthScale_prior - prior for lengthScale [prior_t]</span>
+0048 <span class="comment">%      metric            - metric structure used by the covariance function []</span>
+0049 <span class="comment">%      selectedVariables - vector defining which inputs are used [all]</span>
+0050 <span class="comment">%                          selectedVariables is shorthand for using</span>
+0051 <span class="comment">%                          metric_euclidean with corresponding components</span>
+0052 <span class="comment">%</span>
+0053 <span class="comment">%    Note! If the prior is 'prior_fixed' then the parameter in</span>
+0054 <span class="comment">%    question is considered fixed and it is not handled in</span>
+0055 <span class="comment">%    optimization, grid integration, MCMC etc.</span>
+0056 <span class="comment">%</span>
+0057 <span class="comment">%  See also</span>
+0058 <span class="comment">%    GP_SET, GPCF_*, PRIOR_*, METRIC_*</span>
+0059 <span class="comment">%</span>
+0060 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0061 <span class="comment">% Copyright (c) 2010 Aki Vehtari</span>
+0062 <span class="comment">% Copyright (c) 2014 Arno Solin and Jukka Koskenranta</span>
+0063 
+0064 <span class="comment">% This software is distributed under the GNU General Public</span>
+0065 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0066 <span class="comment">% License.txt, included with the software, for details.</span>
+0067 
+0068   <span class="comment">% inputParser checks the arguments and assigns some default values</span>
+0069   ip=inputParser;
+0070   ip.FunctionName = <span class="string">'GPCF_SEXPAT'</span>;
+0071   ip.addOptional(<span class="string">'gpcf'</span>, [], @isstruct);
+0072   ip.addParamValue(<span class="string">'magnSigma2'</span>,0.1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0073   ip.addParamValue(<span class="string">'lengthScale'</span>,1, @(x) isvector(x) &amp;&amp; all(x&gt;0));
+0074   ip.addParamValue(<span class="string">'metric'</span>,[], @isstruct);
+0075   ip.addParamValue(<span class="string">'magnSigma2_prior'</span>, prior_logunif(), <span class="keyword">...</span>
+0076                    @(x) isstruct(x) || isempty(x));
+0077   ip.addParamValue(<span class="string">'lengthScale_prior'</span>,prior_t(), <span class="keyword">...</span>
+0078                    @(x) isstruct(x) || isempty(x));
+0079   ip.addParamValue(<span class="string">'selectedVariables'</span>,[], @(x) isempty(x) || <span class="keyword">...</span>
+0080                    (isvector(x) &amp;&amp; all(x&gt;0)));
+0081   ip.addParamValue(<span class="string">'conf_info'</span>,[], @(x) isstruct(x));
+0082   ip.parse(varargin{:});
+0083   gpcf=ip.Results.gpcf;
+0084 
+0085   <span class="keyword">if</span> isempty(gpcf)
+0086     init=true;
+0087     gpcf.type = <span class="string">'gpcf_sexpat'</span>;
+0088   <span class="keyword">else</span>
+0089     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'type'</span>) &amp;&amp; ~isequal(gpcf.type,<span class="string">'gpcf_sexpat'</span>)
+0090       error(<span class="string">'First argument does not seem to be a valid covariance function structure'</span>)
+0091     <span class="keyword">end</span>
+0092     init=false;
+0093   <span class="keyword">end</span>
+0094   
+0095   <span class="comment">% Initialize parameters</span>
+0096   <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScale'</span>,ip.UsingDefaults)
+0097     gpcf.lengthScale = ip.Results.lengthScale;
+0098   <span class="keyword">end</span>
+0099   <span class="keyword">if</span> init || ~ismember(<span class="string">'magnSigma2'</span>,ip.UsingDefaults)
+0100     gpcf.magnSigma2 = ip.Results.magnSigma2;
+0101   <span class="keyword">end</span>
+0102   <span class="keyword">if</span> init || ~ismember(<span class="string">'conf_info'</span>,ip.UsingDefaults)
+0103     gpcf.conf_info = ip.Results.conf_info;
+0104   <span class="keyword">end</span>
+0105 
+0106   <span class="comment">% Initialize prior structure</span>
+0107   <span class="keyword">if</span> init
+0108     gpcf.p=[];
+0109   <span class="keyword">end</span>
+0110   <span class="keyword">if</span> init || ~ismember(<span class="string">'lengthScale_prior'</span>,ip.UsingDefaults)
+0111     gpcf.p.lengthScale=ip.Results.lengthScale_prior;
+0112   <span class="keyword">end</span>
+0113   <span class="keyword">if</span> init || ~ismember(<span class="string">'magnSigma2_prior'</span>,ip.UsingDefaults)
+0114     gpcf.p.magnSigma2=ip.Results.magnSigma2_prior;
+0115   <span class="keyword">end</span>
+0116 
+0117   <span class="comment">%Initialize metric</span>
+0118   <span class="keyword">if</span> ~ismember(<span class="string">'metric'</span>,ip.UsingDefaults)
+0119     <span class="keyword">if</span> ~isempty(ip.Results.metric)
+0120       gpcf.metric = ip.Results.metric;
+0121       gpcf = rmfield(gpcf, <span class="string">'lengthScale'</span>);
+0122       gpcf.p = rmfield(gpcf.p, <span class="string">'lengthScale'</span>);
+0123     <span class="keyword">elseif</span> isfield(gpcf,<span class="string">'metric'</span>)
+0124       <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'lengthScale'</span>)
+0125         gpcf.lengthScale = gpcf.metric.lengthScale;
+0126       <span class="keyword">end</span>
+0127       <span class="keyword">if</span> ~isfield(gpcf.p,<span class="string">'lengthScale'</span>)
+0128         gpcf.p.lengthScale = gpcf.metric.p.lengthScale;
+0129       <span class="keyword">end</span>
+0130       gpcf = rmfield(gpcf, <span class="string">'metric'</span>);
+0131     <span class="keyword">end</span>
+0132   <span class="keyword">end</span>
+0133   
+0134   <span class="comment">% selectedVariables</span>
+0135   <span class="keyword">if</span> ~ismember(<span class="string">'selectedVariables'</span>,ip.UsingDefaults)
+0136     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'metric'</span>)
+0137       gpcf.selectedVariables = ip.Results.selectedVariables;
+0138     <span class="keyword">elseif</span> isfield(gpcf,<span class="string">'metric'</span>) 
+0139       <span class="keyword">if</span> ~isempty(ip.Results.selectedVariables)
+0140         gpcf.metric=metric_euclidean(gpcf.metric,<span class="keyword">...</span>
+0141                                      <span class="string">'components'</span>,<span class="keyword">...</span>
+0142                                      num2cell(ip.Results.selectedVariables));
+0143         <span class="keyword">if</span> ~ismember(<span class="string">'lengthScale'</span>,ip.UsingDefaults)
+0144           gpcf.metric.lengthScale=ip.Results.lengthScale;
+0145           gpcf = rmfield(gpcf, <span class="string">'lengthScale'</span>);
+0146         <span class="keyword">end</span>
+0147         <span class="keyword">if</span> ~ismember(<span class="string">'lengthScale_prior'</span>,ip.UsingDefaults)
+0148           gpcf.metric.p.lengthScale=ip.Results.lengthScale_prior;
+0149           gpcf.p = rmfield(gpcf.p, <span class="string">'lengthScale'</span>);
+0150         <span class="keyword">end</span>
+0151       <span class="keyword">else</span>
+0152         <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'lengthScale'</span>)
+0153           gpcf.lengthScale = gpcf.metric.lengthScale;
+0154         <span class="keyword">end</span>
+0155         <span class="keyword">if</span> ~isfield(gpcf.p,<span class="string">'lengthScale'</span>)
+0156           gpcf.p.lengthScale = gpcf.metric.p.lengthScale;
+0157         <span class="keyword">end</span>
+0158         gpcf = rmfield(gpcf, <span class="string">'metric'</span>);
+0159       <span class="keyword">end</span>
+0160     <span class="keyword">end</span>
+0161   <span class="keyword">end</span>
+0162   
+0163   <span class="keyword">if</span> init
+0164     <span class="comment">% Set the function handles to the subfunctions</span>
+0165     gpcf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = gpcf_sexpat_pak(gpcf)">gpcf_sexpat_pak</a>;
+0166     gpcf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_sexpat_unpak(gpcf, w)">gpcf_sexpat_unpak</a>;
+0167     gpcf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_sexpat_lp(gpcf)">gpcf_sexpat_lp</a>;
+0168     gpcf.fh.lpg= @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_sexpat_lpg(gpcf)">gpcf_sexpat_lpg</a>;
+0169     gpcf.fh.cfg = @<a href="#_sub8" class="code" title="subfunction DKff = gpcf_sexpat_cfg(gpcf, x1, x2, mask, i1)">gpcf_sexpat_cfg</a>;
+0170     gpcf.fh.cfdg = @<a href="#_sub9" class="code" title="subfunction DKff = gpcf_sexpat_cfdg(gpcf, x1, x2, dims)">gpcf_sexpat_cfdg</a>;
+0171     gpcf.fh.cfdg2 = @<a href="#_sub10" class="code" title="subfunction DKff = gpcf_sexpat_cfdg2(gpcf, x1, x2, dims1, dims2)">gpcf_sexpat_cfdg2</a>;
+0172     gpcf.fh.ginput = @<a href="#_sub11" class="code" title="subfunction DKff = gpcf_sexpat_ginput(gpcf, x1, x2, i1)">gpcf_sexpat_ginput</a>;
+0173     gpcf.fh.ginput2 = @<a href="#_sub12" class="code" title="subfunction DKff = gpcf_sexpat_ginput2(gpcf, x1, x2, dims, takeOnlyDiag)">gpcf_sexpat_ginput2</a>;
+0174     gpcf.fh.ginput3 = @<a href="#_sub13" class="code" title="subfunction DKff = gpcf_sexpat_ginput3(gpcf, x1, x2, dims1, dims2)">gpcf_sexpat_ginput3</a>;
+0175     gpcf.fh.ginput4 = @<a href="#_sub14" class="code" title="subfunction DKff = gpcf_sexpat_ginput4(gpcf, x1, x2, dims)">gpcf_sexpat_ginput4</a>;
+0176     gpcf.fh.cov = @<a href="#_sub5" class="code" title="subfunction C = gpcf_sexpat_cov(gpcf, x1, x2)">gpcf_sexpat_cov</a>;
+0177     gpcf.fh.trcov  = @<a href="#_sub6" class="code" title="subfunction C = gpcf_sexpat_trcov(gpcf, x)">gpcf_sexpat_trcov</a>;
+0178     gpcf.fh.trvar  = @<a href="#_sub7" class="code" title="subfunction C = gpcf_sexpat_trvar(gpcf, x)">gpcf_sexpat_trvar</a>;
+0179     gpcf.fh.recappend = @<a href="#_sub15" class="code" title="subfunction reccf = gpcf_sexpat_recappend(reccf, ri, gpcf)">gpcf_sexpat_recappend</a>;
+0180     gpcf.fh.cf2ss = @<a href="#_sub16" class="code" title="subfunction [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_sexpat_cf2ss(gpcf,x)">gpcf_sexpat_cf2ss</a>;
+0181   <span class="keyword">end</span>
+0182 
+0183 <span class="keyword">end</span>
+0184 
+0185 <a name="_sub1" href="#_subfunctions" class="code">function [w,s,h] = gpcf_sexpat_pak(gpcf)</a>
+0186 <span class="comment">%GPCF_SEXP_PAK  Combine GP covariance function parameters into</span>
+0187 <span class="comment">%                   one vector</span>
+0188 <span class="comment">%</span>
+0189 <span class="comment">%  Description</span>
+0190 <span class="comment">%    W = GPCF_SEXP_PAK(GPCF) takes a covariance function</span>
+0191 <span class="comment">%    structure GPCF and combines the covariance function</span>
+0192 <span class="comment">%    parameters and their hyperparameters into a single row</span>
+0193 <span class="comment">%    vector W. This is a mandatory subfunction used</span>
+0194 <span class="comment">%    for example in energy and gradient computations.</span>
+0195 <span class="comment">%</span>
+0196 <span class="comment">%       w = [ log(gpcf.magnSigma2)</span>
+0197 <span class="comment">%             (hyperparameters of gpcf.magnSigma2)</span>
+0198 <span class="comment">%             log(gpcf.lengthScale(:))</span>
+0199 <span class="comment">%             (hyperparameters of gpcf.lengthScale)]'</span>
+0200 <span class="comment">%</span>
+0201 <span class="comment">%  See also</span>
+0202 <span class="comment">%    GPCF_SEXP_UNPAK</span>
+0203 
+0204   w=[];s={}; h=[];
+0205   
+0206   <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0207     w = [w log(gpcf.magnSigma2)];
+0208     s = [s; <span class="string">'log(sexp.magnSigma2)'</span>];
+0209     h = [h 1];
+0210     <span class="comment">% Hyperparameters of magnSigma2</span>
+0211     [wh, sh, hh] = gpcf.p.magnSigma2.fh.pak(gpcf.p.magnSigma2);
+0212     sh=strcat(repmat(<span class="string">'prior-'</span>, size(sh,1),1),sh);
+0213     w = [w wh];
+0214     s = [s; sh];
+0215     h = [h 1+hh];
+0216   <span class="keyword">end</span>        
+0217 
+0218   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0219     [wh sh]=gpcf.metric.fh.pak(gpcf.metric);
+0220     w = [w wh];
+0221     s = [s; sh];
+0222   <span class="keyword">else</span>
+0223     <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0224       w = [w log(gpcf.lengthScale)];
+0225       <span class="keyword">if</span> numel(gpcf.lengthScale)&gt;1
+0226         s = [s; sprintf(<span class="string">'log(sexp.lengthScale x %d)'</span>,numel(gpcf.lengthScale))];
+0227       <span class="keyword">else</span>
+0228         s = [s; <span class="string">'log(sexp.lengthScale)'</span>];
+0229       <span class="keyword">end</span>
+0230       h = [h ones(1,numel(gpcf.lengthScale))];
+0231       <span class="comment">% Hyperparameters of lengthScale</span>
+0232       [wh  sh, hh] = gpcf.p.lengthScale.fh.pak(gpcf.p.lengthScale);
+0233       sh=strcat(repmat(<span class="string">'prior-'</span>, size(sh,1),1),sh);
+0234       w = [w wh];
+0235       s = [s; sh];
+0236       h = [h 1+hh];
+0237     <span class="keyword">end</span>
+0238   <span class="keyword">end</span>
+0239 
+0240 <span class="keyword">end</span>
+0241 
+0242 <a name="_sub2" href="#_subfunctions" class="code">function [gpcf, w] = gpcf_sexpat_unpak(gpcf, w)</a>
+0243 <span class="comment">%GPCF_SEXP_UNPAK  Sets the covariance function parameters into</span>
+0244 <span class="comment">%                 the structure</span>
+0245 <span class="comment">%</span>
+0246 <span class="comment">%  Description</span>
+0247 <span class="comment">%    [GPCF, W] = GPCF_SEXP_UNPAK(GPCF, W) takes a covariance</span>
+0248 <span class="comment">%    function structure GPCF and a parameter vector W, and</span>
+0249 <span class="comment">%    returns a covariance function structure identical to the</span>
+0250 <span class="comment">%    input, except that the covariance parameters have been set</span>
+0251 <span class="comment">%    to the values in W. Deletes the values set to GPCF from W</span>
+0252 <span class="comment">%    and returns the modified W. This is a mandatory subfunction</span>
+0253 <span class="comment">%    used for example in energy and gradient computations.</span>
+0254 <span class="comment">%</span>
+0255 <span class="comment">%    Assignment is inverse of</span>
+0256 <span class="comment">%       w = [ log(gpcf.magnSigma2)</span>
+0257 <span class="comment">%             (hyperparameters of gpcf.magnSigma2)</span>
+0258 <span class="comment">%             log(gpcf.lengthScale(:))</span>
+0259 <span class="comment">%             (hyperparameters of gpcf.lengthScale)]'</span>
+0260 <span class="comment">%</span>
+0261 <span class="comment">%  See also</span>
+0262 <span class="comment">%    GPCF_SEXP_PAK</span>
+0263 
+0264   gpp=gpcf.p;
+0265   <span class="keyword">if</span> ~isempty(gpp.magnSigma2)
+0266     gpcf.magnSigma2 = exp(w(1));
+0267     w = w(2:end);
+0268     <span class="comment">% Hyperparameters of magnSigma2</span>
+0269     [p, w] = gpcf.p.magnSigma2.fh.unpak(gpcf.p.magnSigma2, w);
+0270     gpcf.p.magnSigma2 = p;
+0271   <span class="keyword">end</span>
+0272 
+0273   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0274     [metric, w] = gpcf.metric.fh.unpak(gpcf.metric, w);
+0275     gpcf.metric = metric;
+0276   <span class="keyword">else</span>            
+0277     <span class="keyword">if</span> ~isempty(gpp.lengthScale)
+0278       i1=1;
+0279       i2=length(gpcf.lengthScale);
+0280       gpcf.lengthScale = exp(w(i1:i2));
+0281       w = w(i2+1:end);
+0282       <span class="comment">% Hyperparameters of lengthScale</span>
+0283       [p, w] = gpcf.p.lengthScale.fh.unpak(gpcf.p.lengthScale, w);
+0284       gpcf.p.lengthScale = p;
+0285     <span class="keyword">end</span>
+0286   <span class="keyword">end</span>
+0287   
+0288 <span class="keyword">end</span>
+0289 
+0290 <a name="_sub3" href="#_subfunctions" class="code">function lp = gpcf_sexpat_lp(gpcf)</a>
+0291 <span class="comment">%GPCF_SEXP_LP  Evaluate the log prior of covariance function parameters</span>
+0292 <span class="comment">%</span>
+0293 <span class="comment">%  Description</span>
+0294 <span class="comment">%    LP = GPCF_SEXP_LP(GPCF) takes a covariance function</span>
+0295 <span class="comment">%    structure GPCF and returns log(p(th)), where th collects the</span>
+0296 <span class="comment">%    parameters. This is a mandatory subfunction used for example</span>
+0297 <span class="comment">%    in energy computations.</span>
+0298 <span class="comment">%</span>
+0299 <span class="comment">%  See also</span>
+0300 <span class="comment">%    GPCF_SEXP_PAK, GPCF_SEXP_UNPAK, GPCF_SEXP_LPG, GP_LP</span>
+0301 
+0302 <span class="comment">% Evaluate the prior contribution to the error. The parameters that</span>
+0303 <span class="comment">% are sampled are transformed, e.g., W = log(w) where w is all</span>
+0304 <span class="comment">% the &quot;real&quot; samples. On the other hand errors are evaluated in</span>
+0305 <span class="comment">% the W-space so we need take into account also the Jacobian of</span>
+0306 <span class="comment">% transformation, e.g., W -&gt; w = exp(W). See Gelman et al. (2013),</span>
+0307 <span class="comment">% Bayesian Data Analysis, third edition, p. 21.</span>
+0308   lp = 0;
+0309   gpp=gpcf.p;
+0310   
+0311   <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0312     lp = lp +gpp.magnSigma2.fh.lp(gpcf.magnSigma2, <span class="keyword">...</span>
+0313                    gpp.magnSigma2) +log(gpcf.magnSigma2);
+0314   <span class="keyword">end</span>
+0315 
+0316   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0317     lp = lp +gpcf.metric.fh.lp(gpcf.metric);
+0318   <span class="keyword">elseif</span> ~isempty(gpp.lengthScale)
+0319     lp = lp +gpp.lengthScale.fh.lp(gpcf.lengthScale, <span class="keyword">...</span>
+0320                    gpp.lengthScale) +sum(log(gpcf.lengthScale));
+0321   <span class="keyword">end</span>
+0322 <span class="keyword">end</span>
+0323 
+0324 <a name="_sub4" href="#_subfunctions" class="code">function lpg = gpcf_sexpat_lpg(gpcf)</a>
+0325 <span class="comment">%GPCF_SEXP_LPG  Evaluate gradient of the log prior with respect</span>
+0326 <span class="comment">%                   to the parameters.</span>
+0327 <span class="comment">%</span>
+0328 <span class="comment">%  Description</span>
+0329 <span class="comment">%    LPG = GPCF_SEXP_LPG(GPCF) takes a covariance function</span>
+0330 <span class="comment">%    structure GPCF and returns LPG = d log (p(th))/dth, where th</span>
+0331 <span class="comment">%    is the vector of parameters. This is a mandatory subfunction</span>
+0332 <span class="comment">%    used in gradient computations.</span>
+0333 <span class="comment">%</span>
+0334 <span class="comment">%  See also</span>
+0335 <span class="comment">%    GPCF_SEXP_PAK, GPCF_SEXP_UNPAK, GPCF_SEXP_LP, GP_G</span>
+0336 
+0337   lpg = [];
+0338   gpp=gpcf.p;
+0339   
+0340   <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)            
+0341     lpgs = gpp.magnSigma2.fh.lpg(gpcf.magnSigma2, gpp.magnSigma2);
+0342     lpg = [lpg lpgs(1).*gpcf.magnSigma2+1 lpgs(2:end)];
+0343   <span class="keyword">end</span>
+0344   
+0345   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0346     lpg_dist = gpcf.metric.fh.lpg(gpcf.metric);
+0347     lpg = [lpg lpg_dist];
+0348   <span class="keyword">else</span>
+0349     <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0350       lll = length(gpcf.lengthScale);
+0351       lpgs = gpp.lengthScale.fh.lpg(gpcf.lengthScale, gpp.lengthScale);
+0352       lpg = [lpg lpgs(1:lll).*gpcf.lengthScale+1 lpgs(lll+1:end)];
+0353     <span class="keyword">end</span>
+0354   <span class="keyword">end</span>
+0355 <span class="keyword">end</span>
+0356 
+0357 <a name="_sub5" href="#_subfunctions" class="code">function C = gpcf_sexpat_cov(gpcf, x1, x2)</a>
+0358 <span class="comment">%GP_SEXP_COV  Evaluate covariance matrix between two input vectors</span>
+0359 <span class="comment">%</span>
+0360 <span class="comment">%  Description</span>
+0361 <span class="comment">%    C = GP_SEXP_COV(GP, TX, X) takes in covariance function</span>
+0362 <span class="comment">%    of a Gaussian process GP and two matrixes TX and X that</span>
+0363 <span class="comment">%    contain input vectors to GP. Returns covariance matrix C.</span>
+0364 <span class="comment">%    Every element ij of C contains covariance between inputs i</span>
+0365 <span class="comment">%    in TX and j in X. This is a mandatory subfunction used for</span>
+0366 <span class="comment">%    example in prediction and energy computations.</span>
+0367 <span class="comment">%</span>
+0368 <span class="comment">%</span>
+0369 <span class="comment">%  See also</span>
+0370 <span class="comment">%    GPCF_SEXP_TRCOV, GPCF_SEXP_TRVAR, GP_COV, GP_TRCOV</span>
+0371   
+0372     conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+0373     atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+0374     atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+0375     pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0376     n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+0377     
+0378     <span class="keyword">if</span> isempty(x2)
+0379         x2 = x1;
+0380     <span class="keyword">end</span>
+0381 
+0382     n1 = size(x1,1);
+0383     n2 = size(x2,1);
+0384     N_mov = size(atomtype_mov,2);
+0385     N_fro = size(atomtype_fro,2);
+0386     ma2 = gpcf.magnSigma2;
+0387     
+0388     <span class="comment">% Evaluate the covariance</span>
+0389     s2 = 1./gpcf.lengthScale.^2;
+0390     <span class="comment">% If ARD is not used make s a vector of</span>
+0391     <span class="comment">% equal elements</span>
+0392     <span class="keyword">if</span> size(s2)==1
+0393         s2 = repmat(s2,1,n_pt);
+0394     <span class="keyword">end</span>
+0395     dist2=zeros(n1,n2);
+0396     <span class="comment">% distances between moving atoms</span>
+0397     <span class="keyword">if</span> N_mov &gt; 1
+0398         <span class="keyword">for</span> j = 1:N_mov-1
+0399             <span class="keyword">for</span> i = (j+1):N_mov
+0400                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0401                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0402                 dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0403             <span class="keyword">end</span>
+0404         <span class="keyword">end</span>
+0405     <span class="keyword">end</span>
+0406     <span class="comment">% distances from moving atoms to frozen atoms</span>
+0407     <span class="keyword">if</span> N_fro &gt; 0
+0408         <span class="keyword">for</span> j = 1:N_mov
+0409             <span class="keyword">for</span> i = 1:N_fro
+0410                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0411                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0412                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0413             <span class="keyword">end</span>
+0414         <span class="keyword">end</span>
+0415     <span class="keyword">end</span>
+0416     C = ma2.*exp(-dist2./2);
+0417     C(C&lt;eps)=0;
+0418 <span class="keyword">end</span>
+0419 
+0420 <a name="_sub6" href="#_subfunctions" class="code">function C = gpcf_sexpat_trcov(gpcf, x)</a>
+0421 <span class="comment">%GP_SEXP_TRCOV  Evaluate training covariance matrix of inputs</span>
+0422 <span class="comment">%</span>
+0423 <span class="comment">%  Description</span>
+0424 <span class="comment">%    C = GP_SEXP_TRCOV(GP, TX) takes in covariance function</span>
+0425 <span class="comment">%    of a Gaussian process GP and matrix TX that contains</span>
+0426 <span class="comment">%    training input vectors. Returns covariance matrix C. Every</span>
+0427 <span class="comment">%    element ij of C contains covariance between inputs i and j</span>
+0428 <span class="comment">%    in TX. This is a mandatory subfunction used for example in</span>
+0429 <span class="comment">%    prediction and energy computations.</span>
+0430 <span class="comment">%</span>
+0431 <span class="comment">%  See also</span>
+0432 <span class="comment">%    GPCF_SEXP_COV, GPCF_SEXP_TRVAR, GP_COV, GP_TRCOV</span>
+0433   
+0434     conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+0435     atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+0436     atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+0437     pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0438     n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+0439 
+0440     n = size(x,1);
+0441     N_mov = size(atomtype_mov,2);
+0442     N_fro = size(atomtype_fro,2);
+0443     ma2 = gpcf.magnSigma2;
+0444     
+0445     <span class="comment">% Evaluate the covariance</span>
+0446     s2 = 1./gpcf.lengthScale.^2;
+0447     <span class="comment">% If ARD is not used make s a vector of</span>
+0448     <span class="comment">% equal elements</span>
+0449     <span class="keyword">if</span> size(s2)==1
+0450         s2 = repmat(s2,1,n_pt);
+0451     <span class="keyword">end</span>
+0452     dist2=zeros(n,n);
+0453     <span class="comment">% distances between moving atoms</span>
+0454     <span class="keyword">if</span> N_mov &gt; 1
+0455         <span class="keyword">for</span> j = 1:N_mov-1
+0456             <span class="keyword">for</span> i = (j+1):N_mov
+0457                 invr_ij = 1./sqrt(sum((x(:,(j*3-2):(j*3))-x(:,(i*3-2):(i*3))).^2,2));
+0458                 dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij,invr_ij')).^2;
+0459             <span class="keyword">end</span>
+0460         <span class="keyword">end</span>
+0461     <span class="keyword">end</span>
+0462     <span class="comment">% distances from moving atoms to frozen atoms</span>
+0463     <span class="keyword">if</span> N_fro &gt; 0
+0464         <span class="keyword">for</span> j = 1:N_mov
+0465             <span class="keyword">for</span> i = 1:N_fro
+0466                 invr_ij = 1./sqrt(sum((bsxfun(@minus,x(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0467                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij,invr_ij')).^2;
+0468             <span class="keyword">end</span>
+0469         <span class="keyword">end</span>
+0470     <span class="keyword">end</span>    
+0471     C = ma2.*exp(-dist2./2);
+0472     C(C&lt;eps)=0;
+0473 <span class="keyword">end</span>
+0474 
+0475 <a name="_sub7" href="#_subfunctions" class="code">function C = gpcf_sexpat_trvar(gpcf, x)</a>
+0476 <span class="comment">%GP_SEXP_TRVAR  Evaluate training variance vector</span>
+0477 <span class="comment">%</span>
+0478 <span class="comment">%  Description</span>
+0479 <span class="comment">%    C = GP_SEXP_TRVAR(GPCF, TX) takes in covariance function</span>
+0480 <span class="comment">%    of a Gaussian process GPCF and matrix TX that contains</span>
+0481 <span class="comment">%    training inputs. Returns variance vector C. Every element i</span>
+0482 <span class="comment">%    of C contains variance of input i in TX. This is a mandatory</span>
+0483 <span class="comment">%    subfunction used for example in prediction and energy computations.</span>
+0484 <span class="comment">%</span>
+0485 <span class="comment">%</span>
+0486 <span class="comment">%  See also</span>
+0487 <span class="comment">%    GPCF_SEXP_COV, GP_COV, GP_TRCOV</span>
+0488   [n, m] =size(x);
+0489 
+0490   C = ones(n,1).*gpcf.magnSigma2;
+0491   C(C&lt;eps)=0;
+0492 <span class="keyword">end</span>
+0493 
+0494 <a name="_sub8" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_cfg(gpcf, x1, x2, mask, i1)</a>
+0495 <span class="comment">%GPCF_SEXP_CFG  Evaluate gradient of covariance function</span>
+0496 <span class="comment">%                      hyper-prior with respect to the parameters.</span>
+0497 <span class="comment">%</span>
+0498 <span class="comment">%  Description</span>
+0499 <span class="comment">%    DKff = GPCF_SEXP_CFG(GPCF, X) takes a</span>
+0500 <span class="comment">%    covariance function structure GPCF, a matrix X of input</span>
+0501 <span class="comment">%    vectors and returns DKff, the gradients of covariance matrix</span>
+0502 <span class="comment">%    Kff = k(X,X) with respect to th (cell array with matrix</span>
+0503 <span class="comment">%    elements). This is a mandatory subfunction used for example</span>
+0504 <span class="comment">%    in gradient computations.</span>
+0505 <span class="comment">%</span>
+0506 <span class="comment">%    DKff = GPCF_SEXP_CFG(GPCF, X, X2) takes a</span>
+0507 <span class="comment">%    covariance function structure GPCF, a matrix X of input</span>
+0508 <span class="comment">%    vectors and returns DKff, the gradients of covariance matrix</span>
+0509 <span class="comment">%    Kff = k(X,X2) with respect to th (cell array with matrix</span>
+0510 <span class="comment">%    elements). This subfunction is needed when using sparse</span>
+0511 <span class="comment">%    approximations (e.g. FIC).</span>
+0512 <span class="comment">%</span>
+0513 <span class="comment">%    DKff = GPCF_SEXP_CFG(GPCF, X, [], MASK)</span>
+0514 <span class="comment">%    takes a covariance function structure GPCF, a matrix X</span>
+0515 <span class="comment">%    of input vectors and returns DKff, the diagonal of gradients</span>
+0516 <span class="comment">%    of covariance matrix Kff = k(X,X2) with respect to th (cell</span>
+0517 <span class="comment">%    array with matrix elements). This subfunction is needed when</span>
+0518 <span class="comment">%    using sparse approximations (e.g. FIC).</span>
+0519 <span class="comment">%</span>
+0520 <span class="comment">%    DKff = GPCF_SEXP_CFG(GPCF, X, X2, [], i) takes a</span>
+0521 <span class="comment">%    covariance function structure GPCF, a matrix X of input</span>
+0522 <span class="comment">%    vectors and returns DKff, the gradient of covariance matrix</span>
+0523 <span class="comment">%    Kff = k(X,X2) with respect to ith hyperparameter (matrix).</span>
+0524 <span class="comment">%    5th input can also be used without X2. This subfunction is</span>
+0525 <span class="comment">%    needed when using memory save option in gp_set.</span>
+0526 <span class="comment">%</span>
+0527 <span class="comment">%  See also</span>
+0528 <span class="comment">%    GPCF_SEXP_PAK, GPCF_SEXP_UNPAK, GPCF_SEXP_LP, GP_G</span>
+0529   
+0530   conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+0531   atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+0532   atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+0533   pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0534   n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+0535 
+0536   <span class="keyword">if</span> nargin == 2 || isempty(x2)
+0537       x2 = x1;
+0538   <span class="keyword">end</span>
+0539 
+0540   n1 = size(x1,1);
+0541   n2 = size(x2,1);
+0542   N_mov = size(atomtype_mov,2);
+0543   N_fro = size(atomtype_fro,2);
+0544   ma2 = gpcf.magnSigma2;
+0545 
+0546   DKff = {};
+0547   ii1 = 0;
+0548 
+0549   <span class="keyword">if</span> nargin==5
+0550     <span class="comment">% Use memory save option</span>
+0551     savememory=1;
+0552     <span class="keyword">if</span> i1==0
+0553       i=0;
+0554       <span class="comment">% Return number of hyperparameters</span>
+0555       <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0556         i=1;
+0557       <span class="keyword">end</span>
+0558       <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0559         i=i+length(gpcf.lengthScale);
+0560       <span class="keyword">end</span>
+0561       DKff=i;
+0562       <span class="keyword">return</span>
+0563     <span class="keyword">end</span>
+0564   <span class="keyword">else</span>
+0565     savememory=0;
+0566   <span class="keyword">end</span>
+0567   
+0568   <span class="comment">% Evaluate: DKff{1} = d Kff / d magnSigma2</span>
+0569   <span class="comment">%           DKff{2} = d Kff / d lengthScale</span>
+0570   <span class="comment">% NOTE! Here we have already taken into account that the parameters</span>
+0571   <span class="comment">% are transformed through log() and thus dK/dlog(p) = p * dK/dp</span>
+0572   <span class="comment">% evaluate the gradient for training covariance</span>
+0573  
+0574   <span class="keyword">if</span> nargin &lt; 4 || isempty(mask)
+0575     <span class="keyword">if</span> size(x1,2) ~= size(x2,2)
+0576       error(<span class="string">'gpcf_sexp -&gt; _ghyper: The number of columns in x and x2 has to be the same. '</span>)
+0577     <span class="keyword">end</span>
+0578 
+0579     s2 = 1./gpcf.lengthScale.^2;
+0580     <span class="comment">% If ARD is not used make s a vector of</span>
+0581     <span class="comment">% equal elements</span>
+0582     <span class="keyword">if</span> size(s2)==1
+0583         s2 = repmat(s2,1,n_pt);
+0584     <span class="keyword">end</span>
+0585     dist2=zeros(n1,n2);
+0586     <span class="comment">% distances between moving atoms</span>
+0587     <span class="keyword">if</span> N_mov &gt; 1
+0588         <span class="keyword">for</span> j = 1:N_mov-1
+0589             <span class="keyword">for</span> i = (j+1):N_mov
+0590                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0591                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0592                 dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0593             <span class="keyword">end</span>
+0594         <span class="keyword">end</span>
+0595     <span class="keyword">end</span>
+0596     <span class="comment">% distances from moving atoms to frozen atoms</span>
+0597     <span class="keyword">if</span> N_fro &gt; 0
+0598         <span class="keyword">for</span> j = 1:N_mov
+0599             <span class="keyword">for</span> i = 1:N_fro
+0600                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0601                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0602                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0603             <span class="keyword">end</span>
+0604         <span class="keyword">end</span>
+0605     <span class="keyword">end</span>
+0606     
+0607     <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0608         K = ma2.*exp(-dist2./2);
+0609         K(K&lt;eps)=0;
+0610         ii1 = ii1+1;
+0611         DKff{ii1} = K;
+0612     <span class="keyword">end</span>
+0613     
+0614     [n1, dim] = size(x1);
+0615     <span class="keyword">if</span> savememory
+0616       <span class="keyword">if</span> i1==1
+0617         DKff=DKff{1};
+0618         <span class="keyword">return</span>
+0619       <span class="keyword">else</span>
+0620         ii1=ii1-1;
+0621         i1=i1-1;
+0622       <span class="keyword">end</span>
+0623     <span class="keyword">else</span>
+0624       i1=1:n_pt;
+0625     <span class="keyword">end</span>
+0626       
+0627     <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0628       <span class="comment">% Evaluate help matrix for calculations of derivatives with respect</span>
+0629       <span class="comment">% to the lengthScale</span>
+0630       <span class="keyword">if</span> length(gpcf.lengthScale) == 1
+0631         <span class="comment">% In the case of an isotropic sexp</span>
+0632         DK_l = -ma2.*exp(-dist2./2).*dist2;
+0633         ii1=ii1+1;
+0634         DKff{ii1} = DK_l;
+0635       <span class="keyword">else</span>
+0636         <span class="comment">% In the case ARD is used</span>
+0637         <span class="keyword">for</span> pt = 1:n_pt
+0638             dist2_pt{pt} = zeros(n1,n2);
+0639         <span class="keyword">end</span>
+0640         <span class="comment">% distances between moving atoms</span>
+0641         <span class="keyword">if</span> N_mov &gt; 1
+0642             <span class="keyword">for</span> j = 1:N_mov-1
+0643                 <span class="keyword">for</span> i = (j+1):N_mov
+0644                     invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0645                     invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0646                     pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+0647                     dist2_pt{pt} = dist2_pt{pt} - 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0648                 <span class="keyword">end</span>
+0649             <span class="keyword">end</span>
+0650         <span class="keyword">end</span>
+0651         <span class="comment">% distances from moving atoms to frozen atoms</span>
+0652         <span class="keyword">if</span> N_fro &gt; 0
+0653             <span class="keyword">for</span> j = 1:N_mov
+0654                 <span class="keyword">for</span> i = 1:N_fro
+0655                     invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0656                     invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0657                     pt = pairtype(atomtype_fro(i),atomtype_mov(j));
+0658                     dist2_pt{pt} = dist2_pt{pt} - 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0659                 <span class="keyword">end</span>
+0660             <span class="keyword">end</span>
+0661         <span class="keyword">end</span>
+0662         <span class="keyword">for</span> i_th = i1
+0663           DK_l = -ma2.*exp(-dist2./2).*dist2_pt{i_th};
+0664           ii1=ii1+1;
+0665           DKff{ii1} = DK_l;
+0666         <span class="keyword">end</span>
+0667       <span class="keyword">end</span>      
+0668     <span class="keyword">end</span>
+0669   
+0670     <span class="comment">% Evaluate: DKff{1}    = d mask(Kff,I) / d magnSigma2</span>
+0671     <span class="comment">%           DKff{2...} = d mask(Kff,I) / d lengthScale</span>
+0672   <span class="keyword">elseif</span> nargin == 4 || nargin == 5
+0673     ii1=0;   
+0674     <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2) &amp;&amp; (~savememory || all(i1==1))
+0675       ii1 = ii1+1;
+0676       DKff{ii1} = gpcf.fh.trvar(gpcf, x1); <span class="comment">% d mask(Kff,I) / d magnSigma2</span>
+0677     <span class="keyword">end</span>
+0678     <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0679       <span class="keyword">for</span> i2=1:length(gpcf.lengthScale)
+0680         ii1 = ii1+1;
+0681         DKff{ii1}  = 0; <span class="comment">% d mask(Kff,I) / d lengthScale</span>
+0682       <span class="keyword">end</span>
+0683     <span class="keyword">end</span>
+0684   <span class="keyword">end</span>
+0685   <span class="keyword">if</span> savememory
+0686     DKff=DKff{1};
+0687   <span class="keyword">end</span>
+0688 <span class="keyword">end</span>
+0689 
+0690 
+0691 <a name="_sub9" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_cfdg(gpcf, x1, x2, dims)</a>
+0692 <span class="comment">%GPCF_SEXP_CFDG  Evaluate gradient of covariance function, of</span>
+0693 <span class="comment">%                which has been taken partial derivative with</span>
+0694 <span class="comment">%                respect to x1, with respect to parameters.</span>
+0695 <span class="comment">%</span>
+0696 <span class="comment">%  Description</span>
+0697 <span class="comment">%    DKff = GPCF_SEXP_CFDG(GPCF, X) takes a covariance function</span>
+0698 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+0699 <span class="comment">%    DKff, the gradients of derivatived covariance matrix</span>
+0700 <span class="comment">%    dK(df,f)/dhyp = d(d k(X,X)/dx)/dhyp, with respect to the</span>
+0701 <span class="comment">%    parameters</span>
+0702 <span class="comment">%</span>
+0703 <span class="comment">%    Evaluate: DKff{1:m} = d Kff / d magnSigma2</span>
+0704 <span class="comment">%              DKff{m+1:2m} = d Kff / d lengthScale_m</span>
+0705 <span class="comment">%    m is the dimension of inputs. If ARD is used, then multiple</span>
+0706 <span class="comment">%    lengthScales. This subfunction is needed when using derivative</span>
+0707 <span class="comment">%    observations.</span>
+0708 <span class="comment">%</span>
+0709 <span class="comment">%         dims - is a vector of input dimensions with respect to which the</span>
+0710 <span class="comment">%                derivatives of the covariance function have been calculated</span>
+0711 <span class="comment">%                [by default dims=1:size(x,2)]</span>
+0712 <span class="comment">%</span>
+0713 <span class="comment">%</span>
+0714 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0715 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0716 <span class="comment">%    matrices</span>
+0717 <span class="comment">%</span>
+0718 <span class="comment">%  See also</span>
+0719 <span class="comment">%    GPCF_SEXP_GINPUT</span>
+0720 
+0721 <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0722     error(<span class="string">'Metric doesnt work with grad.obs'</span>)
+0723 <span class="keyword">end</span>
+0724 
+0725 conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+0726 atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+0727 atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+0728 pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0729 n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+0730 
+0731 [n1,dim] = size(x1);
+0732 n2 = size(x2,1);
+0733 N_mov = size(atomtype_mov,2);
+0734 N_fro = size(atomtype_fro,2);
+0735 ma2 = gpcf.magnSigma2;
+0736 
+0737 ii1=0;
+0738 DKff = {};
+0739 <span class="keyword">if</span> nargin &lt; 3 || isempty(x2)
+0740     x2 = x1;
+0741 <span class="keyword">end</span>
+0742 <span class="keyword">if</span> nargin &lt; 4 || isempty(dims)
+0743     dims = 1:dim;
+0744 <span class="keyword">end</span>
+0745 
+0746 <span class="comment">% grad with respect to MAGNSIGMA2</span>
+0747 <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0748     Cdm = gpcf.fh.ginput4(gpcf, x1, x2, dims);
+0749     DKffapu = cat(1,Cdm{1:end});
+0750     ii1=ii1+1;
+0751     DKff{ii1}=DKffapu;
+0752 <span class="keyword">end</span>
+0753 
+0754 <span class="comment">% grad with respect to LENGTHSCALE</span>
+0755 <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0756     
+0757     s2 = 1./gpcf.lengthScale.^2;
+0758     <span class="comment">% If ARD is not used make s a vector of</span>
+0759     <span class="comment">% equal elements</span>
+0760     <span class="keyword">if</span> size(s2)==1
+0761         s2 = repmat(s2,1,n_pt);
+0762         pairtype(:) = 1;
+0763         n_pt = 1;
+0764     <span class="keyword">end</span>
+0765     
+0766     dist2 = zeros(n1,n2);
+0767     <span class="keyword">for</span> pt = 1:n_pt
+0768         dist2_pt{pt} = zeros(n1,n2);
+0769         DK_pt{pt} = [];
+0770     <span class="keyword">end</span>
+0771     <span class="comment">% distances between moving atoms</span>
+0772     <span class="keyword">if</span> N_mov &gt; 1
+0773         <span class="keyword">for</span> j = 1:N_mov-1
+0774             <span class="keyword">for</span> i = (j+1):N_mov
+0775                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0776                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0777                 pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+0778                 dist2 = dist2 + 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0779                 dist2_pt{pt} = dist2_pt{pt} - 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0780             <span class="keyword">end</span>
+0781         <span class="keyword">end</span>
+0782     <span class="keyword">end</span>
+0783     <span class="comment">% distances from moving atoms to frozen atoms</span>
+0784     <span class="keyword">if</span> N_fro &gt; 0
+0785         <span class="keyword">for</span> j = 1:N_mov
+0786             <span class="keyword">for</span> i = 1:N_fro
+0787                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0788                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0789                 pt = pairtype(atomtype_fro(i),atomtype_mov(j));
+0790                 dist2 = dist2 + 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0791                 dist2_pt{pt} = dist2_pt{pt} - 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0792             <span class="keyword">end</span>
+0793         <span class="keyword">end</span>
+0794     <span class="keyword">end</span>
+0795     expdist = exp(-dist2./2);
+0796     
+0797     <span class="keyword">for</span> i_dim = dims
+0798         i = ceil(i_dim/3);
+0799         xyz = i_dim-(i-1)*3;
+0800         D1 = zeros(n1,n2);
+0801         <span class="keyword">for</span> pt = 1:n_pt
+0802             D1_pt{pt} = zeros(n1,n2);
+0803         <span class="keyword">end</span>
+0804         <span class="keyword">if</span> N_mov &gt; 1
+0805             <span class="keyword">for</span> j = 1:N_mov
+0806                 <span class="keyword">if</span> i ~= j
+0807                     r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0808                     r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0809                     pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+0810                     deriv_ij = -4*s2(pt).*bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+0811                     deriv_ij = bsxfun(@times,deriv_ij,(x1(:,(i-1)*3+xyz)-x1(:,(j-1)*3+xyz))./r_ij_1.^3);
+0812                     D1 = D1 + deriv_ij;
+0813                     D1_pt{pt} = D1_pt{pt} - deriv_ij;
+0814                 <span class="keyword">end</span>
+0815             <span class="keyword">end</span>
+0816         <span class="keyword">end</span>
+0817         <span class="keyword">if</span> N_fro &gt; 0
+0818             <span class="keyword">for</span> j = 1:N_fro
+0819                 r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+0820                 r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+0821                 pt = pairtype(atomtype_mov(i),atomtype_fro(j));
+0822                 deriv_ij = -4*s2(pt).*bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+0823                 deriv_ij = bsxfun(@times,deriv_ij,(bsxfun(@minus,x1(:,(i-1)*3+xyz),conf_fro(j,xyz)))./r_ij_1.^3);
+0824                 D1 = D1 + deriv_ij;
+0825                 D1_pt{pt} = D1_pt{pt} - deriv_ij;
+0826             <span class="keyword">end</span>
+0827         <span class="keyword">end</span>
+0828         <span class="keyword">for</span> pt = 1:n_pt
+0829             DK = -ma2.*expdist.*D1_pt{pt} + ma2./2.*expdist.*D1.*dist2_pt{pt};
+0830             DK_pt{pt} = cat(1,DK_pt{pt},DK);
+0831         <span class="keyword">end</span>
+0832     <span class="keyword">end</span>
+0833     <span class="keyword">for</span> pt = 1:n_pt
+0834         ii1 = ii1+1;
+0835         DKff{ii1} = DK_pt{pt};
+0836     <span class="keyword">end</span>
+0837     
+0838 <span class="keyword">end</span>
+0839 <span class="keyword">end</span>
+0840 
+0841 <a name="_sub10" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_cfdg2(gpcf, x1, x2, dims1, dims2)</a>
+0842 <span class="comment">%GPCF_SEXP_CFDG2  Evaluate gradient of covariance function, of</span>
+0843 <span class="comment">%                     which has been taken partial derivatives with</span>
+0844 <span class="comment">%                     respect to both input variables x and x2 with respect</span>
+0845 <span class="comment">%                     to parameters.</span>
+0846 <span class="comment">%</span>
+0847 <span class="comment">%  Description</span>
+0848 <span class="comment">%    DKff = GPCF_SEXP_CFDG2(GPCF, X) takes a covariance</span>
+0849 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+0850 <span class="comment">%    returns DKff, the gradients of derivative covariance matrix</span>
+0851 <span class="comment">%    dK(df,df)/dhyp = d(d^2 k(X1,X2)/dX1dX2)/dhyp with respect to</span>
+0852 <span class="comment">%    the parameters</span>
+0853 <span class="comment">%</span>
+0854 <span class="comment">%    Evaluate: DKff{1-m} = d Kff / d magnSigma2</span>
+0855 <span class="comment">%              DKff{m+1-2m} = d Kff / d lengthScale_m</span>
+0856 <span class="comment">%    m is the dimension of inputs. If ARD is used, then multiple</span>
+0857 <span class="comment">%    lengthScales. This subfunction is needed when using derivative</span>
+0858 <span class="comment">%    observations.</span>
+0859 <span class="comment">%</span>
+0860 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+0861 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+0862 <span class="comment">%    matrices</span>
+0863 <span class="comment">%</span>
+0864 <span class="comment">%  See also</span>
+0865 <span class="comment">%   GPCF_SEXP_GINPUT, GPCF_SEXP_GINPUT2</span>
+0866   
+0867 <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+0868     error(<span class="string">'Metric doesnt work with grad.obs'</span>)
+0869 <span class="keyword">end</span>
+0870 
+0871 conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+0872 atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+0873 atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+0874 pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+0875 n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+0876  
+0877 [n1,dim] = size(x1);
+0878 n2 = size(x2,1);
+0879 N_mov = size(atomtype_mov,2);
+0880 N_fro = size(atomtype_fro,2);
+0881 ma2 = gpcf.magnSigma2;
+0882 
+0883 <span class="keyword">if</span> nargin &lt; 3 || isempty(x2)
+0884     x2 = x1;
+0885 <span class="keyword">end</span>
+0886 <span class="keyword">if</span> nargin &lt; 4 || isempty(dims1)
+0887     <span class="comment">%dims1 = 1:m;</span>
+0888     error(<span class="string">'dims1 needs to be given'</span>)
+0889 <span class="keyword">end</span>
+0890 <span class="keyword">if</span> nargin &lt; 5 || isempty(dims2)
+0891     <span class="comment">%dims2 = 1:m;</span>
+0892     error(<span class="string">'dims2 needs to be given'</span>)
+0893 <span class="keyword">end</span>
+0894 
+0895 <span class="comment">% NOTICE. AS OF NOW we assume that dims1 and dims2 are scalars</span>
+0896 
+0897 DKff = {};
+0898 ii1=0;
+0899 <span class="keyword">if</span> dims1 == dims2
+0900     DKdd = gpcf.fh.ginput2(gpcf, x1, x2, dims1);
+0901 <span class="keyword">else</span>
+0902     DKdd = gpcf.fh.ginput3(gpcf, x1, x2, dims1, dims2);
+0903 <span class="keyword">end</span>
+0904 
+0905 <span class="comment">% grad with respect to MAGNSIGMA2</span>
+0906 <span class="keyword">if</span> ~isempty(gpcf.p.magnSigma2)
+0907     ii1 = ii1 + 1;
+0908     DKff{ii1} = DKdd{1};
+0909 <span class="keyword">end</span>
+0910 
+0911 <span class="comment">% grad with respect to LENGTHSCALE</span>
+0912 <span class="keyword">if</span> ~isempty(gpcf.p.lengthScale)
+0913     
+0914     s2 = 1./gpcf.lengthScale.^2;
+0915     <span class="comment">% If ARD is not used make s a vector of</span>
+0916     <span class="comment">% equal elements</span>
+0917     <span class="keyword">if</span> size(s2)==1
+0918         s2 = repmat(s2,1,n_pt);
+0919         pairtype(:) = 1;
+0920         n_pt = 1;
+0921     <span class="keyword">end</span>
+0922     
+0923     dist2 = zeros(n1,n2);
+0924     <span class="keyword">for</span> pt = 1:n_pt
+0925         dist2_pt{pt} = zeros(n1,n2);
+0926         DK_pt{pt} = [];
+0927     <span class="keyword">end</span>
+0928     <span class="comment">% distances between moving atoms</span>
+0929     <span class="keyword">if</span> N_mov &gt; 1
+0930         <span class="keyword">for</span> j = 1:N_mov-1
+0931             <span class="keyword">for</span> i = (j+1):N_mov
+0932                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0933                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0934                 pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+0935                 dist2 = dist2 + 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0936                 dist2_pt{pt} = dist2_pt{pt} - 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0937             <span class="keyword">end</span>
+0938         <span class="keyword">end</span>
+0939     <span class="keyword">end</span>
+0940     <span class="comment">% distances from moving atoms to frozen atoms</span>
+0941     <span class="keyword">if</span> N_fro &gt; 0
+0942         <span class="keyword">for</span> j = 1:N_mov
+0943             <span class="keyword">for</span> i = 1:N_fro
+0944                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0945                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+0946                 pt = pairtype(atomtype_fro(i),atomtype_mov(j));
+0947                 dist2 = dist2 + 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0948                 dist2_pt{pt} = dist2_pt{pt} - 2*s2(pt).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+0949             <span class="keyword">end</span>
+0950         <span class="keyword">end</span>
+0951     <span class="keyword">end</span>
+0952     expdist = exp(-dist2./2);
+0953     
+0954     i_1 = ceil(dims1/3);
+0955     xyz_1 = dims1-(i_1-1)*3;
+0956     i_2 = ceil(dims2/3);
+0957     xyz_2 = dims2-(i_2-1)*3;        
+0958     D1 = zeros(n1,n2);
+0959     D2 = zeros(n1,n2);
+0960     D12 = zeros(n1,n2);
+0961     <span class="keyword">for</span> pt = 1:n_pt
+0962       D1_pt{pt} = zeros(n1,n2);
+0963       D2_pt{pt} = zeros(n1,n2);
+0964       D12_pt{pt} = zeros(n1,n2);
+0965     <span class="keyword">end</span>
+0966     <span class="keyword">if</span> i_1 ~= i_2           
+0967         i = i_1;
+0968         <span class="keyword">if</span> N_mov &gt; 1
+0969           <span class="keyword">for</span> j = 1:N_mov
+0970             <span class="keyword">if</span> i ~= j
+0971               r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+0972               r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+0973               pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+0974               temp = -4*s2(pt);
+0975               temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+0976               temp_1 = (x1(:,(i-1)*3+xyz_1)-x1(:,(j-1)*3+xyz_1))./r_ij_1.^3;
+0977               deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+0978               D1 = D1 + deriv_ij_1;
+0979               D1_pt{pt} = D1_pt{pt} - deriv_ij_1;
+0980             <span class="keyword">end</span>
+0981           <span class="keyword">end</span>
+0982         <span class="keyword">end</span>
+0983         <span class="keyword">if</span> N_fro &gt; 0
+0984           <span class="keyword">for</span> j = 1:N_fro   
+0985             r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+0986             r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+0987             pt = pairtype(atomtype_mov(i),atomtype_fro(j));
+0988             temp = -4*s2(pt);
+0989             temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+0990             temp_1 = bsxfun(@minus,x1(:,(i-1)*3+xyz_1),conf_fro(j,xyz_1))./(r_ij_1.^3);
+0991             deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+0992             D1 = D1 + deriv_ij_1;
+0993             D1_pt{pt} = D1_pt{pt} - deriv_ij_1;
+0994           <span class="keyword">end</span>
+0995         <span class="keyword">end</span>              
+0996         i = i_2;
+0997         <span class="keyword">if</span> N_mov &gt; 1
+0998           <span class="keyword">for</span> j = 1:N_mov
+0999             <span class="keyword">if</span> i ~= j
+1000               r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1001               r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1002               pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+1003               temp = -4*s2(pt);
+1004               temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1005               temp_2 = (x2(:,(i-1)*3+xyz_2)-x2(:,(j-1)*3+xyz_2))./r_ij_2.^3;
+1006               deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1007               D2 = D2 + deriv_ij_2;
+1008               D2_pt{pt} = D2_pt{pt} - deriv_ij_2;
+1009             <span class="keyword">end</span>
+1010           <span class="keyword">end</span>
+1011         <span class="keyword">end</span>
+1012         <span class="keyword">if</span> N_fro &gt; 0
+1013           <span class="keyword">for</span> j = 1:N_fro
+1014             r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1015             r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1016             pt = pairtype(atomtype_mov(i),atomtype_fro(j));
+1017             temp = -4*s2(pt);
+1018             temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1019             temp_2 = bsxfun(@minus,x2(:,(i-1)*3+xyz_2),conf_fro(j,xyz_2))./(r_ij_2.^3);
+1020             deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1021             D2 = D2 + deriv_ij_2;
+1022             D2_pt{pt} = D2_pt{pt} - deriv_ij_2;
+1023           <span class="keyword">end</span>
+1024         <span class="keyword">end</span>
+1025         i = i_1;
+1026         j = i_2;
+1027         r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1028         r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1029         pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+1030         temp = -4*s2(pt);
+1031         temp_1 = (x1(:,(i-1)*3+xyz_1)-x1(:,(j-1)*3+xyz_1))./r_ij_1.^3;
+1032         temp_2 = (x2(:,(j-1)*3+xyz_2)-x2(:,(i-1)*3+xyz_2))./r_ij_2.^3;
+1033         deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1034         D12 = D12 + deriv_ij_12;
+1035         D12_pt{pt} = D12_pt{pt} - deriv_ij_12;
+1036     <span class="keyword">else</span>
+1037         i = i_1;
+1038         <span class="keyword">if</span> N_mov &gt; 1
+1039           <span class="keyword">for</span> j = 1:N_mov
+1040             <span class="keyword">if</span> i ~= j
+1041               r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1042               r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1043               pt = pairtype(atomtype_mov(i),atomtype_mov(j));
+1044               temp = -4*s2(pt);
+1045               temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1046               temp_1 = (x1(:,(i-1)*3+xyz_1)-x1(:,(j-1)*3+xyz_1))./r_ij_1.^3;
+1047               temp_2 = (x2(:,(i-1)*3+xyz_2)-x2(:,(j-1)*3+xyz_2))./r_ij_2.^3;
+1048               deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1049               deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1050               deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1051               D1 = D1 + deriv_ij_1;
+1052               D2 = D2 + deriv_ij_2;
+1053               D12 = D12 + deriv_ij_12;
+1054               D1_pt{pt} = D1_pt{pt} - deriv_ij_1;
+1055               D2_pt{pt} = D2_pt{pt} - deriv_ij_2;
+1056               D12_pt{pt} = D12_pt{pt} - deriv_ij_12;
+1057             <span class="keyword">end</span>
+1058           <span class="keyword">end</span>
+1059         <span class="keyword">end</span>
+1060         <span class="keyword">if</span> N_fro &gt; 0
+1061           <span class="keyword">for</span> j = 1:N_fro
+1062             r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1063             r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1064             pt = pairtype(atomtype_mov(i),atomtype_fro(j));
+1065             temp = -4*s2(pt);
+1066             temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1067             temp_1 = bsxfun(@minus,x1(:,(i-1)*3+xyz_1),conf_fro(j,xyz_1))./(r_ij_1.^3);
+1068             temp_2 = bsxfun(@minus,x2(:,(i-1)*3+xyz_2),conf_fro(j,xyz_2))./(r_ij_2.^3);
+1069             deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1070             deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1071             deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1072             D1 = D1 + deriv_ij_1;
+1073             D2 = D2 + deriv_ij_2;
+1074             D12 = D12 + deriv_ij_12;
+1075             D1_pt{pt} = D1_pt{pt} - deriv_ij_1;
+1076             D2_pt{pt} = D2_pt{pt} - deriv_ij_2;
+1077             D12_pt{pt} = D12_pt{pt} - deriv_ij_12;
+1078           <span class="keyword">end</span>
+1079         <span class="keyword">end</span>
+1080     <span class="keyword">end</span>
+1081     <span class="keyword">for</span> pt = 1:n_pt
+1082         DK_pt = -ma2.*expdist.*D12_pt{pt} - ma2./4.*expdist.*D1.*D2.*dist2_pt{pt};
+1083         DK_pt = DK_pt + ma2./2.*expdist.*(D1.*D2_pt{pt}+D2.*D1_pt{pt}+dist2_pt{pt}.*D12);
+1084         ii1 = ii1+1;
+1085         DKff{ii1} = DK_pt;
+1086     <span class="keyword">end</span>
+1087 <span class="keyword">end</span>
+1088 
+1089 <span class="keyword">end</span>
+1090 
+1091 
+1092 <a name="_sub11" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_ginput(gpcf, x1, x2, i1)</a>
+1093 <span class="comment">%GPCF_SEXP_GINPUT  Evaluate gradient of covariance function with</span>
+1094 <span class="comment">%                      respect to x.</span>
+1095 <span class="comment">%</span>
+1096 <span class="comment">%  Description</span>
+1097 <span class="comment">%    DKff = GPCF_SEXP_GINPUT(GPCF, X) takes a covariance</span>
+1098 <span class="comment">%    function structure GPCF, a matrix X of input vectors</span>
+1099 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+1100 <span class="comment">%    k(X,X) with respect to X (cell array with matrix elements).</span>
+1101 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+1102 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+1103 <span class="comment">%</span>
+1104 <span class="comment">%    DKff = GPCF_SEXP_GINPUT(GPCF, X, X2) takes a covariance</span>
+1105 <span class="comment">%    function structure GPCF, a matrix X of input vectors</span>
+1106 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+1107 <span class="comment">%    k(X,X2) with respect to X (cell array with matrix elements).</span>
+1108 <span class="comment">%    This subfunction is needed when computing gradients with</span>
+1109 <span class="comment">%    respect to inducing inputs in sparse approximations.</span>
+1110 <span class="comment">%</span>
+1111 <span class="comment">%    DKff = GPCF_SEXP_GINPUT(GPCF, X, X2, i) takes a covariance</span>
+1112 <span class="comment">%    function structure GPCF, a matrix X of input vectors</span>
+1113 <span class="comment">%    and returns DKff, the gradients of covariance matrix Kff =</span>
+1114 <span class="comment">%    k(X,X2) with respect to ith covariate in X (matrix). This</span>
+1115 <span class="comment">%    subfunction is needed when using memory save option in gp_set.</span>
+1116 <span class="comment">%</span>
+1117 <span class="comment">%  See also</span>
+1118 <span class="comment">%    GPCF_SEXP_PAK, GPCF_SEXP_UNPAK, GPCF_SEXP_LP, GP_G</span>
+1119 
+1120     conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+1121     atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+1122     atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+1123     pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+1124     n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+1125 
+1126     <span class="keyword">if</span> nargin == 2 || isempty(x2)
+1127         x2 = x1;
+1128     <span class="keyword">end</span>
+1129 
+1130     [n1,dim] = size(x1);
+1131     n2 = size(x2,1);
+1132     N_mov = size(atomtype_mov,2);
+1133     N_fro = size(atomtype_fro,2);
+1134     ma2 = gpcf.magnSigma2;
+1135     
+1136     s2 = 1./gpcf.lengthScale.^2;
+1137     <span class="comment">% If ARD is not used make s a vector of</span>
+1138     <span class="comment">% equal elements</span>
+1139     <span class="keyword">if</span> length(s2)==1
+1140         s2 = repmat(s2,1,n_pt);
+1141     <span class="keyword">end</span>
+1142     
+1143     <span class="keyword">if</span> nargin==4
+1144       <span class="comment">% Use memory save option</span>
+1145       savememory=1;
+1146       <span class="keyword">if</span> i1==0
+1147         <span class="comment">% Return number of covariates</span>
+1148         DKff=dim;
+1149         <span class="keyword">return</span>
+1150       <span class="keyword">end</span>
+1151     <span class="keyword">else</span>
+1152       savememory=0;
+1153     <span class="keyword">end</span>
+1154 
+1155     dist2=zeros(n1,n2);
+1156     <span class="comment">% distances between moving atoms</span>
+1157     <span class="keyword">if</span> N_mov &gt; 1
+1158         <span class="keyword">for</span> j = 1:N_mov-1
+1159             <span class="keyword">for</span> i = (j+1):N_mov
+1160                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1161                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1162                 dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1163             <span class="keyword">end</span>
+1164         <span class="keyword">end</span>
+1165     <span class="keyword">end</span>
+1166     <span class="comment">% distances from moving atoms to frozen atoms</span>
+1167     <span class="keyword">if</span> N_fro &gt; 0
+1168         <span class="keyword">for</span> j = 1:N_mov
+1169             <span class="keyword">for</span> i = 1:N_fro
+1170                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1171                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1172                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1173             <span class="keyword">end</span>
+1174         <span class="keyword">end</span>
+1175     <span class="keyword">end</span>
+1176     
+1177     <span class="keyword">if</span> ~savememory
+1178       i1=1:dim;
+1179     <span class="keyword">end</span>
+1180     ii1 = 0;
+1181     <span class="keyword">for</span> obs1 = 1:n1
+1182       <span class="keyword">for</span> i_dim = i1
+1183         i = ceil(i_dim/3);
+1184         xyz = i_dim-(i-1)*3;
+1185         D1 = zeros(n1,n2);
+1186         <span class="keyword">if</span> N_mov &gt; 1
+1187             <span class="keyword">for</span> j = 1:N_mov
+1188               <span class="keyword">if</span> i ~= j
+1189                   r_ij_1 = sqrt(sum((x1(obs1,(j*3-2):(j*3))-x1(obs1,(i*3-2):(i*3))).^2,2));
+1190                   r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1191                   deriv_ij = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1192                   deriv_ij = bsxfun(@rdivide,deriv_ij.*(x1(obs1,(i-1)*3+xyz)-x1(obs1,(j-1)*3+xyz)),r_ij_1.^3);
+1193                   D1(obs1,:) = D1(obs1,:) + deriv_ij;
+1194               <span class="keyword">end</span>
+1195             <span class="keyword">end</span>
+1196         <span class="keyword">end</span>
+1197         <span class="keyword">if</span> N_fro &gt; 0
+1198             <span class="keyword">for</span> j = 1:N_fro
+1199               r_ij_1 = sqrt(sum((conf_fro(j,1:3)-x1(obs1,(i*3-2):(i*3))).^2,2));
+1200               r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1201               deriv_ij = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j))).*bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1202               deriv_ij = bsxfun(@rdivide,deriv_ij.*(x1(obs1,(i-1)*3+xyz)-conf_fro(j,xyz)),r_ij_1.^3);
+1203               D1(obs1,:) = D1(obs1,:) + deriv_ij;
+1204             <span class="keyword">end</span>
+1205         <span class="keyword">end</span>
+1206         DK = -ma2./2.*exp(-dist2./2).*D1;
+1207         ii1 = ii1 + 1;
+1208         DKff{ii1} = DK;
+1209       <span class="keyword">end</span>
+1210     <span class="keyword">end</span>
+1211 <span class="keyword">end</span>
+1212 
+1213 <a name="_sub12" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_ginput2(gpcf, x1, x2, dims, takeOnlyDiag)</a>
+1214 <span class="comment">%GPCF_SEXP_GINPUT2  Evaluate gradient of covariance function with</span>
+1215 <span class="comment">%                   respect to both input variables x and x2 (in</span>
+1216 <span class="comment">%                   same dimension).</span>
+1217 <span class="comment">%</span>
+1218 <span class="comment">%  Description</span>
+1219 <span class="comment">%    DKff = GPCF_SEXP_GINPUT2(GPCF, X, X2) takes a covariance</span>
+1220 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+1221 <span class="comment">%    returns DKff, the gradients of twice derivatived covariance</span>
+1222 <span class="comment">%    matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix</span>
+1223 <span class="comment">%    elements). Input variable's dimensions are expected to be</span>
+1224 <span class="comment">%    same. The function returns also DKff1 and DKff2 which are</span>
+1225 <span class="comment">%    parts of DKff and needed with CFDG2. DKff = DKff1 -</span>
+1226 <span class="comment">%    DKff2. This subfunction is needed when using derivative</span>
+1227 <span class="comment">%    observations.</span>
+1228 <span class="comment">%</span>
+1229 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+1230 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+1231 <span class="comment">%    matrices</span>
+1232 <span class="comment">%</span>
+1233 <span class="comment">%  See also</span>
+1234 <span class="comment">%    GPCF_SEXP_GINPUT, GPCF_SEXP_GINPUT2, GPCF_SEXP_CFDG2</span>
+1235   
+1236   conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+1237   atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+1238   atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+1239   pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+1240   n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+1241   
+1242   [n1,dim] = size(x1);
+1243   n2 = size(x2,1);
+1244   N_mov = size(atomtype_mov,2);
+1245   N_fro = size(atomtype_fro,2);
+1246   ma2 = gpcf.magnSigma2;
+1247 
+1248   s2 = 1./gpcf.lengthScale.^2;
+1249   <span class="comment">% If ARD is not used make s a vector of</span>
+1250   <span class="comment">% equal elements</span>
+1251   <span class="keyword">if</span> length(s2)==1
+1252       s2 = repmat(s2,1,n_pt);
+1253   <span class="keyword">end</span>
+1254   
+1255   ii1 = 0;
+1256   <span class="keyword">if</span> nargin &lt; 3
+1257     error(<span class="string">'Needs at least 4 input arguments'</span>)
+1258   <span class="keyword">end</span>
+1259   <span class="keyword">if</span> nargin &lt; 4 || isempty(dims)
+1260       dims = 1:dim;
+1261   <span class="keyword">end</span>
+1262 
+1263   <span class="keyword">if</span> nargin == 5 &amp;&amp; isequal(takeOnlyDiag,<span class="string">'takeOnlyDiag'</span>)
+1264       <span class="keyword">for</span> i_dim = dims
+1265           i = ceil(i_dim/3);
+1266           xyz = i_dim-(i-1)*3;
+1267           D12 = zeros(n1,1);
+1268           <span class="keyword">if</span> N_mov &gt; 1
+1269             <span class="keyword">for</span> j = 1:N_mov
+1270               <span class="keyword">if</span> i ~= j
+1271                 r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1272                 temp = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j)));
+1273                 temp_1 = (x1(:,(i-1)*3+xyz)-x1(:,(j-1)*3+xyz))./r_ij_1.^3;
+1274                 deriv_ij_12 = temp*temp_1.^2;
+1275                 D12 = D12 + deriv_ij_12;
+1276               <span class="keyword">end</span>
+1277             <span class="keyword">end</span>
+1278           <span class="keyword">end</span>
+1279           <span class="keyword">if</span> N_fro &gt; 0
+1280             <span class="keyword">for</span> j = 1:N_fro
+1281               r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1282               temp = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j)));
+1283               temp_1 = bsxfun(@minus,x1(:,(i-1)*3+xyz),conf_fro(j,xyz))./(r_ij_1.^3);
+1284               deriv_ij_12 = temp*temp_1.^2;
+1285               D12 = D12 + deriv_ij_12;
+1286             <span class="keyword">end</span>
+1287           <span class="keyword">end</span>
+1288           DK = -ma2./2.*D12;
+1289           ii1 = ii1 + 1;
+1290           DKff{ii1} = DK;
+1291       <span class="keyword">end</span>
+1292   <span class="keyword">else</span>
+1293       
+1294       <span class="comment">%metric doesn't work with grad.obs on</span>
+1295       <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+1296           error(<span class="string">'Metric doesnt work with grad.obs'</span>)
+1297       <span class="keyword">else</span>
+1298           dist2=zeros(n1,n2);
+1299           <span class="comment">% distances between moving atoms</span>
+1300           <span class="keyword">if</span> N_mov &gt; 1
+1301             <span class="keyword">for</span> j = 1:N_mov-1
+1302               <span class="keyword">for</span> i = (j+1):N_mov
+1303                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1304                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1305                 dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1306               <span class="keyword">end</span>
+1307             <span class="keyword">end</span>
+1308           <span class="keyword">end</span>
+1309           <span class="comment">% distances from moving atoms to frozen atoms</span>
+1310           <span class="keyword">if</span> N_fro &gt; 0
+1311             <span class="keyword">for</span> j = 1:N_mov
+1312               <span class="keyword">for</span> i = 1:N_fro
+1313                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1314                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1315                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1316               <span class="keyword">end</span>
+1317             <span class="keyword">end</span>
+1318           <span class="keyword">end</span>
+1319           expdist = exp(-dist2./2);
+1320           
+1321           <span class="keyword">for</span> i_dim = dims
+1322             i = ceil(i_dim/3);
+1323             xyz = i_dim-(i-1)*3;
+1324             D1 = zeros(n1,n2);
+1325             D2 = zeros(n1,n2);
+1326             D12 = zeros(n1,n2);
+1327             <span class="keyword">if</span> N_mov &gt; 1
+1328               <span class="keyword">for</span> j = 1:N_mov
+1329                 <span class="keyword">if</span> i ~= j
+1330                     r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1331                     r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1332                     temp = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j)));
+1333                     temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1334                     temp_1 = (x1(:,(i-1)*3+xyz)-x1(:,(j-1)*3+xyz))./r_ij_1.^3;
+1335                     temp_2 = (x2(:,(i-1)*3+xyz)-x2(:,(j-1)*3+xyz))./r_ij_2.^3;
+1336                     deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1337                     deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1338                     deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1339                     D1 = D1 + deriv_ij_1;
+1340                     D2 = D2 + deriv_ij_2;
+1341                     D12 = D12 + deriv_ij_12;
+1342                 <span class="keyword">end</span>
+1343               <span class="keyword">end</span>
+1344             <span class="keyword">end</span>
+1345             <span class="keyword">if</span> N_fro &gt; 0
+1346               <span class="keyword">for</span> j = 1:N_fro   
+1347                 r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1348                 r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1349                 temp = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j)));
+1350                 temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1351                 temp_1 = bsxfun(@minus,x1(:,(i-1)*3+xyz),conf_fro(j,xyz))./(r_ij_1.^3);
+1352                 temp_2 = bsxfun(@minus,x2(:,(i-1)*3+xyz),conf_fro(j,xyz))./(r_ij_2.^3);
+1353                 deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1354                 deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1355                 deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1356                 D1 = D1 + deriv_ij_1;
+1357                 D2 = D2 + deriv_ij_2;
+1358                 D12 = D12 + deriv_ij_12;
+1359               <span class="keyword">end</span>
+1360             <span class="keyword">end</span>
+1361             DK = -ma2./2.*expdist.*D12;
+1362             DK2 = ma2./4.*expdist.*D1.*D2;
+1363             ii1 = ii1 + 1;
+1364             DKff{ii1} = DK + DK2;
+1365           <span class="keyword">end</span>
+1366           
+1367       <span class="keyword">end</span>
+1368   <span class="keyword">end</span>
+1369 <span class="keyword">end</span>
+1370 
+1371 <a name="_sub13" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_ginput3(gpcf, x1, x2, dims1, dims2)</a>
+1372 <span class="comment">%GPCF_SEXP_GINPUT3  Evaluate gradient of covariance function with</span>
+1373 <span class="comment">%                   respect to both input variables x and x2 (in</span>
+1374 <span class="comment">%                   different dimensions).</span>
+1375 <span class="comment">%</span>
+1376 <span class="comment">%  Description</span>
+1377 <span class="comment">%    DKff = GPCF_SEXP_GINPUT3(GPCF, X, X2) takes a covariance</span>
+1378 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+1379 <span class="comment">%    returns DKff, the gradients of twice derivatived covariance</span>
+1380 <span class="comment">%    matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix</span>
+1381 <span class="comment">%    elements). The derivative is calculated in multidimensional</span>
+1382 <span class="comment">%    problem between input's observation dimensions which are not</span>
+1383 <span class="comment">%    same. This subfunction is needed when using derivative</span>
+1384 <span class="comment">%    observations.</span>
+1385 <span class="comment">%</span>
+1386 <span class="comment">%    ---- !!note this help text needs to be corrected !! ---</span>
+1387 <span class="comment">%    DKff is a cell array with the following elements:</span>
+1388 <span class="comment">%      DKff{1} = dk(X1,X2)/dX1_1dX2_2</span>
+1389 <span class="comment">%      DKff{2} = dk(X1,X2)/dX1_1dX2_3</span>
+1390 <span class="comment">%       ...</span>
+1391 <span class="comment">%      DKff{m-1} = dk(X1,X2)/dX1_1dX2_m</span>
+1392 <span class="comment">%      DKff{m} = dk(X1,X2)/dX1_2dX2_3</span>
+1393 <span class="comment">%       ...</span>
+1394 <span class="comment">%      DKff{m} = dk(X1,X2)/dX1_(m-1)dX2_m</span>
+1395 <span class="comment">%    where _m denotes the input dimension with respect to which the</span>
+1396 <span class="comment">%    gradient is calculated.</span>
+1397 <span class="comment">%     ---- clip ---</span>
+1398 <span class="comment">%</span>
+1399 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+1400 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+1401 <span class="comment">%    matrices</span>
+1402 <span class="comment">%</span>
+1403 <span class="comment">%  See also</span>
+1404 <span class="comment">%    GPCF_SEXP_GINPUT, GPCF_SEXP_GINPUT2, GPCF_SEXP_CFDG2</span>
+1405   
+1406   conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+1407   atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+1408   atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+1409   pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+1410   n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+1411   
+1412   [n1,dim] = size(x1);
+1413   n2 = size(x2,1);
+1414   N_mov = size(atomtype_mov,2);
+1415   N_fro = size(atomtype_fro,2);
+1416   ma2 = gpcf.magnSigma2;
+1417 
+1418   s2 = 1./gpcf.lengthScale.^2;
+1419   <span class="comment">% If ARD is not used make s a vector of</span>
+1420   <span class="comment">% equal elements</span>
+1421   <span class="keyword">if</span> length(s2)==1
+1422       s2 = repmat(s2,1,n_pt);
+1423   <span class="keyword">end</span>
+1424   
+1425   ii1 = 0;
+1426   <span class="keyword">if</span> nargin &lt; 3
+1427     error(<span class="string">'Needs at least 4 input arguments'</span>)
+1428   <span class="keyword">end</span>
+1429   <span class="keyword">if</span> nargin &lt; 4 || isempty(dims1)
+1430       dims1 = 1:dim;
+1431   <span class="keyword">end</span>
+1432   <span class="keyword">if</span> nargin &lt; 5 || isempty(dims2)
+1433       dims2 = 1:dim;
+1434   <span class="keyword">end</span>
+1435   
+1436   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+1437       error(<span class="string">'Metric doesnt work with ginput3'</span>)
+1438   <span class="keyword">else</span>
+1439       
+1440       dist2=zeros(n1,n2);
+1441       <span class="comment">% distances between moving atoms</span>
+1442       <span class="keyword">if</span> N_mov &gt; 1
+1443           <span class="keyword">for</span> j = 1:N_mov-1
+1444               <span class="keyword">for</span> i = (j+1):N_mov
+1445                   invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1446                   invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1447                   dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1448               <span class="keyword">end</span>
+1449           <span class="keyword">end</span>
+1450       <span class="keyword">end</span>
+1451       <span class="comment">% distances from moving atoms to frozen atoms</span>
+1452       <span class="keyword">if</span> N_fro &gt; 0
+1453           <span class="keyword">for</span> j = 1:N_mov
+1454               <span class="keyword">for</span> i = 1:N_fro
+1455                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1456                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1457                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1458               <span class="keyword">end</span>
+1459           <span class="keyword">end</span>
+1460       <span class="keyword">end</span>
+1461       expdist = exp(-dist2./2);
+1462           
+1463       <span class="keyword">for</span> i_dim1 = dims1
+1464         <span class="keyword">for</span> i_dim2 = dims2
+1465           i_1 = ceil(i_dim1/3);
+1466           xyz_1 = i_dim1-(i_1-1)*3;
+1467           i_2 = ceil(i_dim2/3);
+1468           xyz_2 = i_dim2-(i_2-1)*3;        
+1469           D1 = zeros(n1,n2);
+1470           D2 = zeros(n1,n2);
+1471           D12 = zeros(n1,n2);
+1472           <span class="keyword">if</span> i_1 ~= i_2           
+1473               i = i_1;
+1474               <span class="keyword">if</span> N_mov &gt; 1
+1475                 <span class="keyword">for</span> j = 1:N_mov
+1476                   <span class="keyword">if</span> i ~= j
+1477                     r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1478                     r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1479                     temp = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j)));
+1480                     temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1481                     temp_1 = (x1(:,(i-1)*3+xyz_1)-x1(:,(j-1)*3+xyz_1))./r_ij_1.^3;
+1482                     deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1483                     D1 = D1 + deriv_ij_1;
+1484                   <span class="keyword">end</span>
+1485                 <span class="keyword">end</span>
+1486               <span class="keyword">end</span>
+1487               <span class="keyword">if</span> N_fro &gt; 0
+1488                 <span class="keyword">for</span> j = 1:N_fro
+1489                   r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1490                   r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1491                   temp = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j)));
+1492                   temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1493                   temp_1 = bsxfun(@minus,x1(:,(i-1)*3+xyz_1),conf_fro(j,xyz_1))./(r_ij_1.^3);
+1494                   deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1495                   D1 = D1 + deriv_ij_1;
+1496                 <span class="keyword">end</span>
+1497               <span class="keyword">end</span>              
+1498               i = i_2;
+1499               <span class="keyword">if</span> N_mov &gt; 1
+1500                 <span class="keyword">for</span> j = 1:N_mov
+1501                   <span class="keyword">if</span> i ~= j
+1502                     r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1503                     r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1504                     temp = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j)));
+1505                     temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1506                     temp_2 = (x2(:,(i-1)*3+xyz_2)-x2(:,(j-1)*3+xyz_2))./r_ij_2.^3;
+1507                     deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1508                     D2 = D2 + deriv_ij_2;
+1509                   <span class="keyword">end</span>
+1510                 <span class="keyword">end</span>
+1511               <span class="keyword">end</span>
+1512               <span class="keyword">if</span> N_fro &gt; 0
+1513                 <span class="keyword">for</span> j = 1:N_fro
+1514                   r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1515                   r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1516                   temp = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j)));
+1517                   temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1518                   temp_2 = bsxfun(@minus,x2(:,(i-1)*3+xyz_2),conf_fro(j,xyz_2))./(r_ij_2.^3);
+1519                   deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1520                   D2 = D2 + deriv_ij_2;
+1521                 <span class="keyword">end</span>
+1522               <span class="keyword">end</span>
+1523               i = i_1;
+1524               j = i_2;
+1525               r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1526               r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1527               temp = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j)));
+1528               temp_1 = (x1(:,(i-1)*3+xyz_1)-x1(:,(j-1)*3+xyz_1))./r_ij_1.^3;
+1529               temp_2 = (x2(:,(j-1)*3+xyz_2)-x2(:,(i-1)*3+xyz_2))./r_ij_2.^3;
+1530               deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1531               D12 = D12 + deriv_ij_12;
+1532           <span class="keyword">else</span>
+1533               i = i_1;
+1534               <span class="keyword">if</span> N_mov &gt; 1
+1535                 <span class="keyword">for</span> j = 1:N_mov
+1536                   <span class="keyword">if</span> i ~= j
+1537                     r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1538                     r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1539                     temp = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j)));
+1540                     temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1541                     temp_1 = (x1(:,(i-1)*3+xyz_1)-x1(:,(j-1)*3+xyz_1))./r_ij_1.^3;
+1542                     temp_2 = (x2(:,(i-1)*3+xyz_2)-x2(:,(j-1)*3+xyz_2))./r_ij_2.^3;
+1543                     deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1544                     deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1545                     deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1546                     D1 = D1 + deriv_ij_1;
+1547                     D2 = D2 + deriv_ij_2;
+1548                     D12 = D12 + deriv_ij_12;
+1549                   <span class="keyword">end</span>
+1550                 <span class="keyword">end</span>
+1551               <span class="keyword">end</span>
+1552               <span class="keyword">if</span> N_fro &gt; 0
+1553                 <span class="keyword">for</span> j = 1:N_fro
+1554                   r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1555                   r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1556                   temp = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j)));
+1557                   temp_0 = bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1558                   temp_1 = bsxfun(@minus,x1(:,(i-1)*3+xyz_1),conf_fro(j,xyz_1))./(r_ij_1.^3);
+1559                   temp_2 = bsxfun(@minus,x2(:,(i-1)*3+xyz_2),conf_fro(j,xyz_2))./(r_ij_2.^3);
+1560                   deriv_ij_1 = bsxfun(@times,temp*temp_0,temp_1);
+1561                   deriv_ij_2 = bsxfun(@times,-temp*temp_0,temp_2');
+1562                   deriv_ij_12 = bsxfun(@times,temp*temp_1,temp_2');
+1563                   D1 = D1 + deriv_ij_1;
+1564                   D2 = D2 + deriv_ij_2;
+1565                   D12 = D12 + deriv_ij_12;
+1566                 <span class="keyword">end</span>
+1567               <span class="keyword">end</span>
+1568           <span class="keyword">end</span>
+1569           DK = -ma2./2.*expdist.*D12;
+1570           DK2 = ma2./4.*expdist.*D1.*D2;
+1571           ii1 = ii1 + 1;
+1572           DKff{ii1} = DK + DK2;
+1573           
+1574         <span class="keyword">end</span>
+1575       <span class="keyword">end</span>
+1576       
+1577   <span class="keyword">end</span>
+1578 <span class="keyword">end</span>
+1579 
+1580 <a name="_sub14" href="#_subfunctions" class="code">function DKff = gpcf_sexpat_ginput4(gpcf, x1, x2, dims)</a>
+1581 <span class="comment">%GPCF_SEXP_GINPUT4  Evaluate gradient of covariance function with</span>
+1582 <span class="comment">%                       respect to x. Simplified and faster version of</span>
+1583 <span class="comment">%                       sexp_ginput, returns full matrices.</span>
+1584 <span class="comment">%</span>
+1585 <span class="comment">%  Description</span>
+1586 <span class="comment">%    DKff = GPCF_SEXP_GHYPER(GPCF, X) takes a covariance function</span>
+1587 <span class="comment">%    structure GPCF, a matrix X of input vectors and returns</span>
+1588 <span class="comment">%    DKff, the gradients of covariance matrix Kff = k(X,X) with</span>
+1589 <span class="comment">%    respect to X (whole matrix). This subfunction is needed when</span>
+1590 <span class="comment">%    using derivative observations.</span>
+1591 <span class="comment">%</span>
+1592 <span class="comment">%    DKff = GPCF_SEXP_GHYPER(GPCF, X, X2) takes a covariance</span>
+1593 <span class="comment">%    function structure GPCF, a matrix X of input vectors and</span>
+1594 <span class="comment">%    returns DKff, the gradients of covariance matrix Kff =</span>
+1595 <span class="comment">%    k(X,X2) with respect to X (whole matrix). This subfunction</span>
+1596 <span class="comment">%    is needed when using derivative observations.</span>
+1597 <span class="comment">%</span>
+1598 <span class="comment">%    DKff = GPCF_SEXP_GHYPER(GPCF, X, X2, DIMS) returns DKff, the gradients</span>
+1599 <span class="comment">%    of covariance matrix Kff = k(X,X2) with respect to dimensions DIMS of</span>
+1600 <span class="comment">%    X.</span>
+1601 <span class="comment">%</span>
+1602 <span class="comment">%    Note! When coding the derivatives of the covariance function, remember</span>
+1603 <span class="comment">%    to double check them. See gp_cov for lines of code to check the</span>
+1604 <span class="comment">%    matrices</span>
+1605 <span class="comment">%</span>
+1606 <span class="comment">%  See also</span>
+1607 <span class="comment">%    GPCF_SEXP_PAK, GPCF_SEXP_UNPAK, GPCF_SEXP_LP, GP_G</span>
+1608   
+1609   conf_fro = gpcf.conf_info.conf_fro; <span class="comment">% coordinates of active frozen atoms (N_fro x 3)</span>
+1610   atomtype_mov = gpcf.conf_info.atomtype_mov; <span class="comment">% atomtype indices for moving atoms (1 x N_mov)</span>
+1611   atomtype_fro = gpcf.conf_info.atomtype_fro; <span class="comment">% atomtype indices for active frozen atoms (1 x N_fro)</span>
+1612   pairtype = gpcf.conf_info.pairtype; <span class="comment">% pairtype indices for pairs of atomtypes (n_at x n_at)</span>
+1613   n_pt = gpcf.conf_info.n_pt; <span class="comment">% number of active pairtypes</span>
+1614  
+1615   <span class="keyword">if</span> nargin == 2 || isempty(x2)
+1616       x2 = x1;
+1617   <span class="keyword">end</span>
+1618   
+1619   [n1,dim] = size(x1);
+1620   n2 = size(x2,1);
+1621   N_mov = size(atomtype_mov,2);
+1622   N_fro = size(atomtype_fro,2);
+1623   ma2 = gpcf.magnSigma2;
+1624 
+1625   s2 = 1./gpcf.lengthScale.^2;
+1626   <span class="comment">% If ARD is not used make s a vector of</span>
+1627   <span class="comment">% equal elements</span>
+1628   <span class="keyword">if</span> length(s2)==1
+1629       s2 = repmat(s2,1,n_pt);
+1630   <span class="keyword">end</span>
+1631   
+1632   ii1 = 0;
+1633   <span class="keyword">if</span> nargin&lt;4
+1634     dims=1:dim;
+1635   <span class="keyword">end</span>
+1636     
+1637   <span class="keyword">if</span> isfield(gpcf,<span class="string">'metric'</span>)
+1638     error(<span class="string">'no metric implemented'</span>)
+1639   <span class="keyword">else</span>
+1640     dist2=zeros(n1,n2);
+1641     <span class="comment">% distances between moving atoms</span>
+1642     <span class="keyword">if</span> N_mov &gt; 1
+1643         <span class="keyword">for</span> j = 1:N_mov-1
+1644             <span class="keyword">for</span> i = (j+1):N_mov
+1645                 invr_ij_1 = 1./sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1646                 invr_ij_2 = 1./sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1647                 dist2 = dist2 + 2*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1648             <span class="keyword">end</span>
+1649         <span class="keyword">end</span>
+1650     <span class="keyword">end</span>
+1651     <span class="comment">% distances from moving atoms to frozen atoms</span>
+1652     <span class="keyword">if</span> N_fro &gt; 0
+1653         <span class="keyword">for</span> j = 1:N_mov
+1654             <span class="keyword">for</span> i = 1:N_fro
+1655                 invr_ij_1 = 1./sqrt(sum((bsxfun(@minus,x1(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1656                 invr_ij_2 = 1./sqrt(sum((bsxfun(@minus,x2(:,(j*3-2):(j*3)),conf_fro(i,1:3))).^2,2));
+1657                 dist2 = dist2 + 2*s2(pairtype(atomtype_fro(i),atomtype_mov(j))).*(bsxfun(@minus,invr_ij_1,invr_ij_2')).^2;
+1658             <span class="keyword">end</span>
+1659         <span class="keyword">end</span>
+1660     <span class="keyword">end</span>
+1661     <span class="keyword">for</span> i_dim = dims
+1662         i = ceil(i_dim/3);
+1663         xyz = i_dim-(i-1)*3;
+1664         D1 = zeros(n1,n2);
+1665         <span class="keyword">if</span> N_mov &gt; 1
+1666             <span class="keyword">for</span> j = 1:N_mov
+1667                 <span class="keyword">if</span> i ~= j
+1668                     r_ij_1 = sqrt(sum((x1(:,(j*3-2):(j*3))-x1(:,(i*3-2):(i*3))).^2,2));
+1669                     r_ij_2 = sqrt(sum((x2(:,(j*3-2):(j*3))-x2(:,(i*3-2):(i*3))).^2,2));
+1670                     deriv_ij = -4*s2(pairtype(atomtype_mov(i),atomtype_mov(j))).*bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1671                     deriv_ij = bsxfun(@times,deriv_ij,(x1(:,(i-1)*3+xyz)-x1(:,(j-1)*3+xyz))./r_ij_1.^3);
+1672                     D1 = D1 + deriv_ij;
+1673                 <span class="keyword">end</span>
+1674             <span class="keyword">end</span>
+1675         <span class="keyword">end</span>
+1676         <span class="keyword">if</span> N_fro &gt; 0
+1677             <span class="keyword">for</span> j = 1:N_fro
+1678                 r_ij_1 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x1(:,(i*3-2):(i*3)))).^2,2));
+1679                 r_ij_2 = sqrt(sum((bsxfun(@minus,conf_fro(j,1:3),x2(:,(i*3-2):(i*3)))).^2,2));
+1680                 deriv_ij = -4*s2(pairtype(atomtype_mov(i),atomtype_fro(j))).*bsxfun(@minus,1./r_ij_1,1./r_ij_2');
+1681                 deriv_ij = bsxfun(@times,deriv_ij,(bsxfun(@minus,x1(:,(i-1)*3+xyz),conf_fro(j,xyz)))./r_ij_1.^3);
+1682                 D1 = D1 + deriv_ij;
+1683             <span class="keyword">end</span>
+1684         <span class="keyword">end</span>
+1685         DK = -ma2./2.*exp(-dist2./2).*D1;
+1686         ii1 = ii1 + 1;
+1687         DKff{ii1} = DK;
+1688     <span class="keyword">end</span>
+1689   <span class="keyword">end</span>
+1690 <span class="keyword">end</span>
+1691 
+1692 <a name="_sub15" href="#_subfunctions" class="code">function reccf = gpcf_sexpat_recappend(reccf, ri, gpcf)</a>
+1693 <span class="comment">%RECAPPEND  Record append</span>
+1694 <span class="comment">%</span>
+1695 <span class="comment">%  Description</span>
+1696 <span class="comment">%    RECCF = GPCF_SEXP_RECAPPEND(RECCF, RI, GPCF) takes a</span>
+1697 <span class="comment">%    covariance function record structure RECCF, record index RI</span>
+1698 <span class="comment">%    and covariance function structure GPCF with the current MCMC</span>
+1699 <span class="comment">%    samples of the parameters. Returns RECCF which contains all</span>
+1700 <span class="comment">%    the old samples and the current samples from GPCF. This</span>
+1701 <span class="comment">%    subfunction is needed when using MCMC sampling (gp_mc).</span>
+1702 <span class="comment">%</span>
+1703 <span class="comment">%  See also</span>
+1704 <span class="comment">%    GP_MC and GP_MC -&gt; RECAPPEND</span>
+1705 
+1706   <span class="keyword">if</span> nargin == 2
+1707     <span class="comment">% Initialize the record</span>
+1708     reccf.type = <span class="string">'gpcf_sexpat'</span>;
+1709 
+1710     <span class="comment">% Initialize parameters</span>
+1711     reccf.lengthScale= [];
+1712     reccf.magnSigma2 = [];
+1713 
+1714     <span class="comment">% Set the function handles</span>
+1715     reccf.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w,s,h] = gpcf_sexpat_pak(gpcf)">gpcf_sexpat_pak</a>;
+1716     reccf.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [gpcf, w] = gpcf_sexpat_unpak(gpcf, w)">gpcf_sexpat_unpak</a>;
+1717     reccf.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = gpcf_sexpat_lp(gpcf)">gpcf_sexpat_lp</a>;
+1718     reccf.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = gpcf_sexpat_lpg(gpcf)">gpcf_sexpat_lpg</a>;
+1719     reccf.fh.cfg = @<a href="#_sub8" class="code" title="subfunction DKff = gpcf_sexpat_cfg(gpcf, x1, x2, mask, i1)">gpcf_sexpat_cfg</a>;
+1720     reccf.fh.cfdg = @<a href="#_sub9" class="code" title="subfunction DKff = gpcf_sexpat_cfdg(gpcf, x1, x2, dims)">gpcf_sexpat_cfdg</a>;
+1721     reccf.fh.cfdg2 = @<a href="#_sub10" class="code" title="subfunction DKff = gpcf_sexpat_cfdg2(gpcf, x1, x2, dims1, dims2)">gpcf_sexpat_cfdg2</a>;
+1722     reccf.fh.ginput = @<a href="#_sub11" class="code" title="subfunction DKff = gpcf_sexpat_ginput(gpcf, x1, x2, i1)">gpcf_sexpat_ginput</a>;
+1723     reccf.fh.ginput2 = @<a href="#_sub12" class="code" title="subfunction DKff = gpcf_sexpat_ginput2(gpcf, x1, x2, dims, takeOnlyDiag)">gpcf_sexpat_ginput2</a>;
+1724     reccf.fh.ginput3 = @<a href="#_sub13" class="code" title="subfunction DKff = gpcf_sexpat_ginput3(gpcf, x1, x2, dims1, dims2)">gpcf_sexpat_ginput3</a>;
+1725     reccf.fh.ginput4 = @<a href="#_sub14" class="code" title="subfunction DKff = gpcf_sexpat_ginput4(gpcf, x1, x2, dims)">gpcf_sexpat_ginput4</a>;
+1726     reccf.fh.cov = @<a href="#_sub5" class="code" title="subfunction C = gpcf_sexpat_cov(gpcf, x1, x2)">gpcf_sexpat_cov</a>;
+1727     reccf.fh.trcov = @<a href="#_sub6" class="code" title="subfunction C = gpcf_sexpat_trcov(gpcf, x)">gpcf_sexpat_trcov</a>;
+1728     reccf.fh.trvar = @<a href="#_sub7" class="code" title="subfunction C = gpcf_sexpat_trvar(gpcf, x)">gpcf_sexpat_trvar</a>;
+1729     reccf.fh.recappend = @<a href="#_sub15" class="code" title="subfunction reccf = gpcf_sexpat_recappend(reccf, ri, gpcf)">gpcf_sexpat_recappend</a>;
+1730     reccf.p=[];
+1731     reccf.p.lengthScale=[];
+1732     reccf.p.magnSigma2=[];
+1733     <span class="keyword">if</span> isfield(ri.p,<span class="string">'lengthScale'</span>) &amp;&amp; ~isempty(ri.p.lengthScale)
+1734       reccf.p.lengthScale = ri.p.lengthScale;
+1735     <span class="keyword">end</span>
+1736     <span class="keyword">if</span> isfield(ri.p,<span class="string">'magnSigma2'</span>) &amp;&amp; ~isempty(ri.p.magnSigma2)
+1737       reccf.p.magnSigma2 = ri.p.magnSigma2;
+1738     <span class="keyword">end</span>
+1739     <span class="keyword">if</span> isfield(ri, <span class="string">'selectedVariables'</span>)
+1740         reccf.selectedVariables = ri.selectedVariables;
+1741     <span class="keyword">end</span>
+1742   <span class="keyword">else</span>
+1743     <span class="comment">% Append to the record</span>
+1744     
+1745     gpp = gpcf.p;
+1746     
+1747     <span class="keyword">if</span> ~isfield(gpcf,<span class="string">'metric'</span>)
+1748       <span class="comment">% record lengthScale</span>
+1749       reccf.lengthScale(ri,:)=gpcf.lengthScale;
+1750       <span class="keyword">if</span> isfield(gpp,<span class="string">'lengthScale'</span>) &amp;&amp; ~isempty(gpp.lengthScale)
+1751         reccf.p.lengthScale = gpp.lengthScale.fh.recappend(reccf.p.lengthScale, ri, gpcf.p.lengthScale);
+1752       <span class="keyword">end</span>
+1753     <span class="keyword">end</span>
+1754     
+1755     <span class="comment">% record magnSigma2</span>
+1756     reccf.magnSigma2(ri,:)=gpcf.magnSigma2;
+1757     <span class="keyword">if</span> isfield(gpp,<span class="string">'magnSigma2'</span>) &amp;&amp; ~isempty(gpp.magnSigma2)
+1758       reccf.p.magnSigma2 = gpp.magnSigma2.fh.recappend(reccf.p.magnSigma2, ri, gpcf.p.magnSigma2);
+1759     <span class="keyword">end</span>
+1760   
+1761   <span class="keyword">end</span>
+1762 <span class="keyword">end</span>
+1763 
+1764 <a name="_sub16" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = gpcf_sexpat_cf2ss(gpcf,x)</a>
+1765 <span class="comment">%GPCF_SEXP_CF2SS Convert the covariance function to state space form</span>
+1766 <span class="comment">%</span>
+1767 <span class="comment">%  Description</span>
+1768 <span class="comment">%    Convert the covariance function to state space form such that</span>
+1769 <span class="comment">%    the process can be described by the stochastic differential equation</span>
+1770 <span class="comment">%    of the form:</span>
+1771 <span class="comment">%      df(t)/dt = F f(t) + L w(t),</span>
+1772 <span class="comment">%    where w(t) is a white noise process. The observation model now</span>
+1773 <span class="comment">%    corresponds to y_k = H f(t_k) + r_k, where r_k ~ N(0,sigma2).</span>
+1774 <span class="comment">%</span>
+1775 <span class="comment">%  References:</span>
+1776 <span class="comment">%    Simo Sarkka, Arno Solin, Jouni Hartikainen (2013).</span>
+1777 <span class="comment">%    Spatiotemporal learning via infinite-dimensional Bayesian</span>
+1778 <span class="comment">%    filtering and smoothing. IEEE Signal Processing Magazine,</span>
+1779 <span class="comment">%    30(4):51-61.</span>
+1780 <span class="comment">%</span>
+1781 
+1782   <span class="comment">% Check arguments</span>
+1783   <span class="keyword">if</span> nargin &lt; 2, x = []; <span class="keyword">end</span>
+1784 
+1785   <span class="comment">% Return model matrices, derivatives and parameter information</span>
+1786   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = <span class="keyword">...</span>
+1787       cf_sexp_to_ss(gpcf.magnSigma2, gpcf.lengthScale);
+1788   
+1789   <span class="comment">% Check which parameters are optimized</span>
+1790   <span class="keyword">if</span> isempty(gpcf.p.magnSigma2), ind(1) = false; <span class="keyword">else</span> ind(1) = true; <span class="keyword">end</span>
+1791   <span class="keyword">if</span> isempty(gpcf.p.lengthScale), ind(2) = false; <span class="keyword">else</span> ind(2) = true; <span class="keyword">end</span>
+1792   
+1793   <span class="comment">% Return only those derivatives that are needed</span>
+1794   dF    = dF(:,:,ind);
+1795   dQc   = dQc(:,:,ind);
+1796   dPinf = dPinf(:,:,ind);
+1797   
+1798 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

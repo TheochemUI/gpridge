@@ -1,0 +1,86 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of trcov</title>
+  <meta name="keywords" content="trcov">
+  <meta name="description" content="TRCOV     Evaluate training covariance matrix for covariance function">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../../index.html">gpstuff-develop</a> &gt; <a href="../index.html">gp</a> &gt; <a href="index.html">private</a> &gt; trcov.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../../index.html"><img alt="<" border="0" src="../../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp/private&nbsp;<img alt=">" border="0" src="../../../../right.png"></a></td></tr></table>-->
+
+<h1>trcov
+&nbsp;&nbsp;<img src="../../../../mex.png" alt="Linux AMD Opteron" border="0" title="Linux AMD Opteron"></h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>TRCOV     Evaluate training covariance matrix for covariance function</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="box"><strong>function C = trcov(gpcf, x) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> TRCOV     Evaluate training covariance matrix for covariance function
+           This is a mex-function that is called from gpcf_*_trcov
+           functions.
+
+         Description    
+         K = TRCOV(GP, TX) takes in Gaussian process GP and matrix TX
+         that contains training input vectors to GP. Returns
+         noiseless covariance matrix K. Every element ij of K
+         contains covariance between inputs i and j in TX.
+
+         [K, C] = GP_TRCOV(GP, TX) returns also the noisy
+         covariance matrix C.
+
+         See also
+         GP_TRCOV, GPCF_SEXP -&gt; GPCF_SEXP_TRCOV</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function C = trcov(gpcf, x)</a>
+0002 <span class="comment">% TRCOV     Evaluate training covariance matrix for covariance function</span>
+0003 <span class="comment">%           This is a mex-function that is called from gpcf_*_trcov</span>
+0004 <span class="comment">%           functions.</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%         Description</span>
+0007 <span class="comment">%         K = TRCOV(GP, TX) takes in Gaussian process GP and matrix TX</span>
+0008 <span class="comment">%         that contains training input vectors to GP. Returns</span>
+0009 <span class="comment">%         noiseless covariance matrix K. Every element ij of K</span>
+0010 <span class="comment">%         contains covariance between inputs i and j in TX.</span>
+0011 <span class="comment">%</span>
+0012 <span class="comment">%         [K, C] = GP_TRCOV(GP, TX) returns also the noisy</span>
+0013 <span class="comment">%         covariance matrix C.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%         See also</span>
+0016 <span class="comment">%         GP_TRCOV, GPCF_SEXP -&gt; GPCF_SEXP_TRCOV</span>
+0017 
+0018 <span class="comment">% Copyright (c) 2008-2010 Jarno Vanhatalo</span>
+0019 
+0020 <span class="comment">% This software is distributed under the GNU General Public</span>
+0021 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0022 <span class="comment">% License.txt, included with the software, for details.</span>
+0023 
+0024     C = NaN; <span class="comment">% If mex file is not compiled return NaN, in which case the</span>
+0025              <span class="comment">% matrix is evaluated in gpcf_*_trcov</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,412 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of cf_rq_to_ss</title>
+  <meta name="keywords" content="cf_rq_to_ss">
+  <meta name="description" content="CF_RQ_TO_SS - Rational quadratic covariance functions to state space">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; cf_rq_to_ss.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>cf_rq_to_ss
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>CF_RQ_TO_SS - Rational quadratic covariance functions to state space</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_rq_to_ss(magnSigma2, lengthScale, alpha, N, NSE) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> CF_RQ_TO_SS - Rational quadratic covariance functions to state space
+
+ Syntax:
+   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_rq_to_ss(magnSigma2, lengthScale, alpha, N, NSE)
+
+ In:
+   magnSigma2  - Magnitude scale parameter (default: 1)
+   lengthScale - Length scale parameter (default: 1)
+   alpha       - Shape parameter (default: 1)
+   N           - Degree of approximation (default: 6)
+   NSE         - Degree of SE approximation (default: 6)
+
+ Out:
+   F           - Feedback matrix
+   L           - Noise effect matrix
+   Qc          - Spectral density of white noise process w(t)
+   H           - Observation model matrix
+   Pinf        - Covariance of the stationary process
+   dF          - Derivatives of F w.r.t. parameters
+   dQc         - Derivatives of Qc w.r.t. parameters
+   dPinf       - Derivatives of Pinf w.r.t. parameters
+   params      - Input and output parameter information
+
+ Description:
+   This function converts one-dimensional covariance functions of
+   the rational quadratic (RQ) form to state space models. The RQ
+   covariance function parametrization is as follows
+
+     k(t) = magnSigma2 exp(1 + t^2/(2 alpha lengthScale^2))^-alpha,
+
+   where magnSigma2 is the magnitude scale parameter, lengthScale the  
+   distance scale parameter, and alpha the decay parameter.
+     This function takes the covariance function parameters as inputs and
+   outputs the corresponding state space model matrices. The state space
+   model is given as follows in terms of a stochastic differential
+   equation
+
+      df(t)/dt = F f(t) + L w(t),
+
+   where w(t) is a white noise process with spectral denisty Qc. The
+   observation model for discrete observation y_k of f(t_k) at step k, 
+   is as follows 
+
+      y_k = H f(t_k) + r_k, r_k ~ N(0, R),
+
+   where r_k is the Gaussian measurement noise with covariance R.
+     Pinf is the stationary covariance, where the value of Pinf(i,j), 
+   is defined as follows
+   
+      Pinf(i,j) = E[(f_i(t)-E[f_i(t)])(f_j(t)-E[f_j(t)])],
+
+   where f_i(t) is component i of state vector f(t).
+     Derivatives: All have same form. For example, dF has the following
+   form:
+
+       dF(:,:,1) = dF/d(magnSigma2 = input parameter_1),
+       dF(:,:,i) = dF/d(input parameter_i).
+
+     NOTE: In case of the squared exponential covariance function, the
+   state space model is just an approximation. In this implementation
+   the approximation is constructed by a Taylor expansion. The degree
+   of the approximation may be controlled through the parameter 'N'.
+   The resulting state space model might become numerically unstable.
+   Numerical robustness may be enhanced by calling 'ss_balance'.
+
+ References:
+
+   [1] Arno Solin and Simo Sarkka (2014). Gaussian quadratures for state 
+       space approximation of scale mixtures of squared exponential 
+       covariance functions. Proceedings of IEEE International Workshop 
+       on Machine Learning for Signal Processing (MLSP). Reims, France.
+
+ See also:
+   COV_RQ, SPEC_RQ, <a href="ss_balance.html" class="code" title="function [NF,NL,NQc,NH,NPinf,NdF,NdQc,NdPinf,T] = ss_balance(F,L,Qc,H,Pinf,dF,dQc,dPinf)">SS_BALANCE</a>
+
+ Copyright:
+   2014   Arno Solin
+
+  This software is distributed under the GNU General Public
+  License (version 3 or later); please refer to the file
+  License.txt, included with the software, for details.</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="cf_se_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_se_to_ss (magnSigma2, lengthScale, N)">cf_se_to_ss</a>	CF_SE_TO_SS - Squared exponential covariance functions to state space</li><li><a href="ss_balance.html" class="code" title="function [NF,NL,NQc,NH,NPinf,NdF,NdQc,NdPinf,T] = ss_balance(F,L,Qc,H,Pinf,dF,dQc,dPinf)">ss_balance</a>	SS_BALANCE - Balance state space model for improved numerical stability</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gpcf_rq.html" class="code" title="function gpcf = gpcf_rq(varargin)">gpcf_rq</a>	GPCF_RQ  Create a rational quadratic covariance function</li></ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [c] = LaguerreL(n, beta)</a></li><li><a href="#_sub2" class="code">function [x,w] = GaussLaguerre(n,beta)</a></li><li><a href="#_sub3" class="code">function [dmagnSigma2,dlengthScale] = dalpha(n,alpha)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_rq_to_ss(magnSigma2, lengthScale, alpha, N, NSE)</a>
+0002 <span class="comment">% CF_RQ_TO_SS - Rational quadratic covariance functions to state space</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">% Syntax:</span>
+0005 <span class="comment">%   [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_rq_to_ss(magnSigma2, lengthScale, alpha, N, NSE)</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">% In:</span>
+0008 <span class="comment">%   magnSigma2  - Magnitude scale parameter (default: 1)</span>
+0009 <span class="comment">%   lengthScale - Length scale parameter (default: 1)</span>
+0010 <span class="comment">%   alpha       - Shape parameter (default: 1)</span>
+0011 <span class="comment">%   N           - Degree of approximation (default: 6)</span>
+0012 <span class="comment">%   NSE         - Degree of SE approximation (default: 6)</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">% Out:</span>
+0015 <span class="comment">%   F           - Feedback matrix</span>
+0016 <span class="comment">%   L           - Noise effect matrix</span>
+0017 <span class="comment">%   Qc          - Spectral density of white noise process w(t)</span>
+0018 <span class="comment">%   H           - Observation model matrix</span>
+0019 <span class="comment">%   Pinf        - Covariance of the stationary process</span>
+0020 <span class="comment">%   dF          - Derivatives of F w.r.t. parameters</span>
+0021 <span class="comment">%   dQc         - Derivatives of Qc w.r.t. parameters</span>
+0022 <span class="comment">%   dPinf       - Derivatives of Pinf w.r.t. parameters</span>
+0023 <span class="comment">%   params      - Input and output parameter information</span>
+0024 <span class="comment">%</span>
+0025 <span class="comment">% Description:</span>
+0026 <span class="comment">%   This function converts one-dimensional covariance functions of</span>
+0027 <span class="comment">%   the rational quadratic (RQ) form to state space models. The RQ</span>
+0028 <span class="comment">%   covariance function parametrization is as follows</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%     k(t) = magnSigma2 exp(1 + t^2/(2 alpha lengthScale^2))^-alpha,</span>
+0031 <span class="comment">%</span>
+0032 <span class="comment">%   where magnSigma2 is the magnitude scale parameter, lengthScale the</span>
+0033 <span class="comment">%   distance scale parameter, and alpha the decay parameter.</span>
+0034 <span class="comment">%     This function takes the covariance function parameters as inputs and</span>
+0035 <span class="comment">%   outputs the corresponding state space model matrices. The state space</span>
+0036 <span class="comment">%   model is given as follows in terms of a stochastic differential</span>
+0037 <span class="comment">%   equation</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%      df(t)/dt = F f(t) + L w(t),</span>
+0040 <span class="comment">%</span>
+0041 <span class="comment">%   where w(t) is a white noise process with spectral denisty Qc. The</span>
+0042 <span class="comment">%   observation model for discrete observation y_k of f(t_k) at step k,</span>
+0043 <span class="comment">%   is as follows</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">%      y_k = H f(t_k) + r_k, r_k ~ N(0, R),</span>
+0046 <span class="comment">%</span>
+0047 <span class="comment">%   where r_k is the Gaussian measurement noise with covariance R.</span>
+0048 <span class="comment">%     Pinf is the stationary covariance, where the value of Pinf(i,j),</span>
+0049 <span class="comment">%   is defined as follows</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%      Pinf(i,j) = E[(f_i(t)-E[f_i(t)])(f_j(t)-E[f_j(t)])],</span>
+0052 <span class="comment">%</span>
+0053 <span class="comment">%   where f_i(t) is component i of state vector f(t).</span>
+0054 <span class="comment">%     Derivatives: All have same form. For example, dF has the following</span>
+0055 <span class="comment">%   form:</span>
+0056 <span class="comment">%</span>
+0057 <span class="comment">%       dF(:,:,1) = dF/d(magnSigma2 = input parameter_1),</span>
+0058 <span class="comment">%       dF(:,:,i) = dF/d(input parameter_i).</span>
+0059 <span class="comment">%</span>
+0060 <span class="comment">%     NOTE: In case of the squared exponential covariance function, the</span>
+0061 <span class="comment">%   state space model is just an approximation. In this implementation</span>
+0062 <span class="comment">%   the approximation is constructed by a Taylor expansion. The degree</span>
+0063 <span class="comment">%   of the approximation may be controlled through the parameter 'N'.</span>
+0064 <span class="comment">%   The resulting state space model might become numerically unstable.</span>
+0065 <span class="comment">%   Numerical robustness may be enhanced by calling 'ss_balance'.</span>
+0066 <span class="comment">%</span>
+0067 <span class="comment">% References:</span>
+0068 <span class="comment">%</span>
+0069 <span class="comment">%   [1] Arno Solin and Simo Sarkka (2014). Gaussian quadratures for state</span>
+0070 <span class="comment">%       space approximation of scale mixtures of squared exponential</span>
+0071 <span class="comment">%       covariance functions. Proceedings of IEEE International Workshop</span>
+0072 <span class="comment">%       on Machine Learning for Signal Processing (MLSP). Reims, France.</span>
+0073 <span class="comment">%</span>
+0074 <span class="comment">% See also:</span>
+0075 <span class="comment">%   COV_RQ, SPEC_RQ, SS_BALANCE</span>
+0076 <span class="comment">%</span>
+0077 <span class="comment">% Copyright:</span>
+0078 <span class="comment">%   2014   Arno Solin</span>
+0079 <span class="comment">%</span>
+0080 <span class="comment">%  This software is distributed under the GNU General Public</span>
+0081 <span class="comment">%  License (version 3 or later); please refer to the file</span>
+0082 <span class="comment">%  License.txt, included with the software, for details.</span>
+0083 
+0084 <span class="comment">%% Apply defaults</span>
+0085 
+0086   <span class="comment">% Check if magnSigm2 is given</span>
+0087   <span class="keyword">if</span> nargin &lt; 1 || isempty(magnSigma2), magnSigma2 = 1; <span class="keyword">end</span>
+0088 
+0089   <span class="comment">% Check if lengthScale is given</span>
+0090   <span class="keyword">if</span> nargin &lt; 2 || isempty(lengthScale), lengthScale = 1; <span class="keyword">end</span> 
+0091 
+0092   <span class="comment">% Check if alpha is given</span>
+0093   <span class="keyword">if</span> nargin &lt; 3 || isempty(alpha), alpha = 1; <span class="keyword">end</span>
+0094     
+0095   <span class="comment">% Check if N is given</span>
+0096   <span class="keyword">if</span> nargin &lt; 4 || isempty(N), N = 6; <span class="keyword">end</span>
+0097 
+0098   <span class="comment">% Check if NSE is given</span>
+0099   <span class="keyword">if</span> nargin &lt; 5 || isempty(NSE), NSE = 6; <span class="keyword">end</span>
+0100 
+0101 
+0102 <span class="comment">%% Set up the Gauss-Laguerre quadrature rule</span>
+0103 
+0104   <span class="comment">% Set up the Gauss-Laguerre rule</span>
+0105   [x,w] = <a href="#_sub2" class="code" title="subfunction [x,w] = GaussLaguerre(n,beta)">GaussLaguerre</a>(N,alpha-1);
+0106 
+0107   <span class="comment">% For derivatives w.r.t. alpha</span>
+0108   [dmagnSigma2,dlengthScale] = <a href="#_sub3" class="code" title="subfunction [dmagnSigma2,dlengthScale] = dalpha(n,alpha)">dalpha</a>(N,alpha);
+0109 
+0110   <span class="comment">% Take the current scale into account</span>
+0111   dmagnSigma2  = dmagnSigma2*magnSigma2;
+0112   dlengthScale = dlengthScale*lengthScale;
+0113   
+0114 
+0115 <span class="comment">%% Form model</span>
+0116 
+0117   <span class="comment">% Allocate space for matrices</span>
+0118   F     = [];
+0119   L     = [];
+0120   Qc    = [];
+0121   H     = [];
+0122   Pinf  = [];
+0123   dF    = zeros(0,0,3);
+0124   dQc   = zeros(0,0,3);
+0125   dPinf = zeros(0,0,3);
+0126   
+0127   <span class="comment">% Stack models</span>
+0128   <span class="keyword">for</span> j=1:N
+0129       
+0130     <span class="comment">% Parameters</span>
+0131     SE_magnSigma2 = magnSigma2*w(j)/gamma(alpha);
+0132     SE_lengthScale = lengthScale*sqrt(alpha/x(j));
+0133     
+0134     <span class="comment">% Make model</span>
+0135     [Fj,Lj,Qcj,Hj,Pinfj,dFj,dQcj,dPinfj] = <span class="keyword">...</span>
+0136         <a href="cf_se_to_ss.html" class="code" title="function [F,L,Qc,H,Pinf,dF,dQc,dPinf,params] = cf_se_to_ss (magnSigma2, lengthScale, N)">cf_se_to_ss</a>(SE_magnSigma2,SE_lengthScale, NSE);
+0137     
+0138     <span class="comment">% Balance model</span>
+0139     [Fj,Lj,Qcj,Hj,Pinfj,dFj,dQcj,dPinfj] = <span class="keyword">...</span>
+0140         <a href="ss_balance.html" class="code" title="function [NF,NL,NQc,NH,NPinf,NdF,NdQc,NdPinf,T] = ss_balance(F,L,Qc,H,Pinf,dF,dQc,dPinf)">ss_balance</a>(Fj,Lj,Qcj,Hj,Pinfj,dFj,dQcj,dPinfj);
+0141     
+0142     <span class="comment">% Stack</span>
+0143     F = blkdiag(F,Fj);
+0144     L = blkdiag(L,Lj);
+0145     Qc = blkdiag(Qc,Qcj);
+0146     H = [H Hj];
+0147     Pinf = blkdiag(Pinf,Pinfj);
+0148     
+0149     <span class="comment">% Start derivative stacking</span>
+0150     dFs    = zeros(size(dF,1)+size(dFj,1), <span class="keyword">...</span>
+0151                    size(dF,2)+size(dFj,2),3);
+0152     dQcs   = zeros(size(dQc,1)+size(dQcj,1), <span class="keyword">...</span>
+0153                    size(dQc,2)+size(dQcj,2),3);
+0154     dPinfs = zeros(size(dPinf,1)+size(dPinfj,1), <span class="keyword">...</span>
+0155                    size(dPinf,2)+size(dPinfj,2),3);
+0156   
+0157     <span class="comment">% The derivatives w.r.t. magnSigma2</span>
+0158     scale1 = w(j)/gamma(alpha);
+0159     dFs(:,:,1)    = blkdiag(dF(:,:,1),scale1*dFj(:,:,1));
+0160     dQcs(:,:,1)   = blkdiag(dQc(:,:,1),scale1*dQcj(:,:,1));
+0161     dPinfs(:,:,1) = blkdiag(dPinf(:,:,1),scale1*dPinfj(:,:,1));
+0162     
+0163     <span class="comment">% The derivatives w.r.t. lengthScale</span>
+0164     scale2 = sqrt(alpha/x(j));
+0165     dFs(:,:,2)    = blkdiag(dF(:,:,2),scale2*dFj(:,:,2));
+0166     dQcs(:,:,2)   = blkdiag(dQc(:,:,2),scale2*dQcj(:,:,2));
+0167     dPinfs(:,:,2) = blkdiag(dPinf(:,:,2),scale2*dPinfj(:,:,2));
+0168 
+0169     <span class="comment">% The derivatives w.r.t. alpha</span>
+0170     dFs(:,:,3)    = blkdiag(dF(:,:,3), <span class="keyword">...</span>
+0171       dFj(:,:,1)*dmagnSigma2(j) + dFj(:,:,2)*dlengthScale(j));
+0172     dQcs(:,:,3)   = blkdiag(dQc(:,:,3), <span class="keyword">...</span>
+0173       dQcj(:,:,1)*dmagnSigma2(j) + dQcj(:,:,2)*dlengthScale(j));
+0174     dPinfs(:,:,3) = blkdiag(dPinf(:,:,3), <span class="keyword">...</span>
+0175       dPinfj(:,:,1)*dmagnSigma2(j) + dPinfj(:,:,2)*dlengthScale(j));
+0176     
+0177     <span class="comment">% Set derivatives</span>
+0178     dF = dFs; dQc = dQcs; dPinf = dPinfs; 
+0179     
+0180   <span class="keyword">end</span>
+0181 
+0182   
+0183 <span class="comment">%% Return parameter names</span>
+0184 
+0185   <span class="comment">% Only return if requested</span>
+0186   <span class="keyword">if</span> nargout &gt; 8
+0187     
+0188     <span class="comment">% Stationarity</span>
+0189     pa.stationary = true;
+0190     
+0191     <span class="comment">% Input parameter information</span>
+0192     pa.in{1}.name = <span class="string">'magnSigma2'</span>;   pa.in{1}.default = 1; pa.in{1}.opt = true;
+0193     pa.in{2}.name = <span class="string">'lengthScale'</span>;  pa.in{2}.default = 1; pa.in{2}.opt = true;
+0194     pa.in{3}.name = <span class="string">'alpha'</span>;        pa.in{3}.default = 1; pa.in{3}.opt = true;
+0195     pa.in{4}.name = <span class="string">'N'</span>;            pa.in{4}.default = 6; pa.in{4}.opt = false;
+0196     pa.in{5}.name = <span class="string">'NSE'</span>;          pa.in{5}.default = 6; pa.in{5}.opt = false;
+0197     
+0198     <span class="comment">% Return parameter setup</span>
+0199     params = pa;
+0200     
+0201   <span class="keyword">end</span>
+0202   
+0203 <span class="keyword">end</span>
+0204 
+0205 
+0206 <a name="_sub1" href="#_subfunctions" class="code">function [c] = LaguerreL(n, beta)</a>
+0207 <span class="comment">% Evalaute the generalized Laguerre polynomial coefficients</span>
+0208 
+0209   <span class="comment">% Determine the coefficients of the associated Laguerre polynomial of</span>
+0210   <span class="comment">% order n, by determining the coefficients of the characteristic</span>
+0211   <span class="comment">% polynomial of its companion matrix:</span>
+0212   
+0213   <span class="comment">% Diagonals</span>
+0214   i = 1:n;
+0215   a = (2*i-1) + beta;
+0216   b = sqrt(i(1:n-1) .* ((1:n-1) + beta));
+0217   
+0218   <span class="comment">% Companion matrix</span>
+0219   CM = diag(a) + diag(b,1) + diag(b,-1);
+0220 
+0221   <span class="comment">% Solve characteristic polynomial</span>
+0222   c = (-1)^n/factorial(n) * poly(CM);
+0223   
+0224 <span class="keyword">end</span>
+0225   
+0226 <a name="_sub2" href="#_subfunctions" class="code">function [x,w] = GaussLaguerre(n,beta) </a>
+0227 <span class="comment">% Points and weights for the generalized Gauss-Laguerre quadrature</span>
+0228 
+0229   <span class="comment">% Evaluate the Laguerre polynomial coefficients for degree n</span>
+0230   p = <a href="#_sub1" class="code" title="subfunction [c] = LaguerreL(n, beta)">LaguerreL</a>(n,beta);  
+0231 
+0232   <span class="comment">% The abscissae are given as the roots of the Laguerre polynomial</span>
+0233   x = roots(p);
+0234 
+0235   <span class="comment">% Evaluate the Laguerre polynomial coefficients for degree n+1</span>
+0236   p = <a href="#_sub1" class="code" title="subfunction [c] = LaguerreL(n, beta)">LaguerreL</a>(n+1,beta);  
+0237   
+0238   <span class="comment">% The corresponding weights are</span>
+0239   w = gamma(n + beta + 1)*x ./ <span class="keyword">...</span>
+0240       (factorial(n)*(n+1)^2*polyval(p,x).^2);
+0241 
+0242 <span class="keyword">end</span>
+0243 
+0244 <a name="_sub3" href="#_subfunctions" class="code">function [dmagnSigma2,dlengthScale] = dalpha(n,alpha)</a>
+0245 <span class="comment">% Helper function for the derivatives w.r.t. to alpha</span>
+0246 
+0247  <span class="comment">% Choose (Binomial coefficient)</span>
+0248   choose = @(n,k) gamma(n+1)./gamma(k+1)./gamma(n-k+1);
+0249 
+0250   <span class="comment">% Generalized LaguerreL (Ln)</span>
+0251   Ln = @(n,alpha) (-1).^(n:-1:0).* <span class="keyword">...</span>
+0252                           choose(n+alpha,0:n)./factorial(n:-1:0);
+0253 
+0254   <span class="comment">% Derivative coefficients dLn/dalpha</span>
+0255   dLn = @(n,alpha) (-1).^(n:-1:0).* <span class="keyword">...</span>
+0256                           choose(n+alpha,0:n)./factorial(n:-1:0).* <span class="keyword">...</span>
+0257                           (digamma1(alpha+n+1) - digamma1(alpha+1+(n:-1:0)));
+0258 
+0259   <span class="comment">% Polynomial coefficients</span>
+0260   c  = Ln(n, alpha-1);
+0261   
+0262   <span class="comment">% Evaluate x</span>
+0263   x = roots(c);
+0264 
+0265   <span class="comment">% The derivatives of x w.r.t. alpha: (dLn/dalpha)/(dLn/dx) = dx/dalpha</span>
+0266   dx = polyval(dLn(n, alpha-1),x)./ <span class="keyword">...</span>
+0267        polyval(Ln(n-1, alpha),x);
+0268 
+0269   <span class="comment">% Additional polynomials</span>
+0270   c2 = Ln(n+1, alpha-1);
+0271   dc2 = dLn(n+1, alpha-1);
+0272 
+0273   <span class="comment">% Evaluate dmagnSigma2/dalpha</span>
+0274   dmagnSigma2 = (gamma(n+alpha)*(polyval(c2,x).*dx <span class="keyword">...</span>
+0275        + x.*(polyval(c2,x).*(digamma1(alpha+n) - digamma1(alpha)) <span class="keyword">...</span>
+0276        + 2*polyval(Ln(n,alpha),x).*dx - 2*polyval(dc2,x))))./ <span class="keyword">...</span>
+0277        ((1 + n)^2*factorial(n)*gamma(alpha).*polyval(c2,x).^3);
+0278 
+0279   <span class="comment">% Evaluate dlengtScale/dalpha</span>
+0280   dlengthScale = (alpha./x).^(3/2)/(2*alpha^2).*(x-alpha*dx);
+0281 
+0282 <span class="keyword">end</span>
+0283</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

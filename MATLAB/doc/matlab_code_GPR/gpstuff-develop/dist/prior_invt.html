@@ -1,0 +1,263 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of prior_invt</title>
+  <meta name="keywords" content="prior_invt">
+  <meta name="description" content="PRIOR_INVT  Student-t prior structure for the inverse of the parameter">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">dist</a> &gt; prior_invt.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/dist&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>prior_invt
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>PRIOR_INVT  Student-t prior structure for the inverse of the parameter</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p = prior_invt(varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">PRIOR_INVT  Student-t prior structure for the inverse of the parameter
+       
+  Description
+    P = PRIOR_INVT('PARAM1', VALUE1, 'PARAM2', VALUE2, ...) 
+    creates for the inverse of the parameter Student's
+    t-distribution prior structure in which the named parameters
+    have the specified values. Any unspecified parameters are set
+    to default values.
+
+    P = PRIOR_INVT(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)
+    modify a prior structure with the named parameters altered
+    with the specified values.
+
+    The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,
+    and Rubin (2013). Bayesian Data Analysis, third edition.
+    
+    Parameters for Student-t prior [default]
+      mu       - location [0]
+      s2       - scale [1]
+      nu       - degrees of freedom [4]
+      mu_prior - prior for mu [prior_fixed]
+      s2_prior - prior for s2 [prior_fixed]
+      nu_prior - prior for nu [prior_fixed]
+
+  See also
+    <a href="prior_t.html" class="code" title="function p = prior_t(varargin)">PRIOR_T</a>, PRIOR_*
+
+ Copyright (c) 2000-2001,2010,2012 Aki Vehtari
+ Copyright (c) 2009 Jarno Vanhatalo
+ Copyright (c) 2010 Jaakko Riihimäki</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+<h2><a name="_subfunctions"></a>SUBFUNCTIONS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="#_sub1" class="code">function [w, s, h] = prior_invt_pak(p)</a></li><li><a href="#_sub2" class="code">function [p, w] = prior_invt_unpak(p, w)</a></li><li><a href="#_sub3" class="code">function lp = prior_invt_lp(x, p)</a></li><li><a href="#_sub4" class="code">function lpg = prior_invt_lpg(x, p)</a></li><li><a href="#_sub5" class="code">function rec = prior_invt_recappend(rec, ri, p)</a></li></ul>
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p = prior_invt(varargin)</a>
+0002 <span class="comment">%PRIOR_INVT  Student-t prior structure for the inverse of the parameter</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    P = PRIOR_INVT('PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0006 <span class="comment">%    creates for the inverse of the parameter Student's</span>
+0007 <span class="comment">%    t-distribution prior structure in which the named parameters</span>
+0008 <span class="comment">%    have the specified values. Any unspecified parameters are set</span>
+0009 <span class="comment">%    to default values.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    P = PRIOR_INVT(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)</span>
+0012 <span class="comment">%    modify a prior structure with the named parameters altered</span>
+0013 <span class="comment">%    with the specified values.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%    The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,</span>
+0016 <span class="comment">%    and Rubin (2013). Bayesian Data Analysis, third edition.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%    Parameters for Student-t prior [default]</span>
+0019 <span class="comment">%      mu       - location [0]</span>
+0020 <span class="comment">%      s2       - scale [1]</span>
+0021 <span class="comment">%      nu       - degrees of freedom [4]</span>
+0022 <span class="comment">%      mu_prior - prior for mu [prior_fixed]</span>
+0023 <span class="comment">%      s2_prior - prior for s2 [prior_fixed]</span>
+0024 <span class="comment">%      nu_prior - prior for nu [prior_fixed]</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%  See also</span>
+0027 <span class="comment">%    PRIOR_T, PRIOR_*</span>
+0028 <span class="comment">%</span>
+0029 <span class="comment">% Copyright (c) 2000-2001,2010,2012 Aki Vehtari</span>
+0030 <span class="comment">% Copyright (c) 2009 Jarno Vanhatalo</span>
+0031 <span class="comment">% Copyright (c) 2010 Jaakko Riihimäki</span>
+0032 
+0033 <span class="comment">% This software is distributed under the GNU General Public</span>
+0034 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0035 <span class="comment">% License.txt, included with the software, for details.</span>
+0036 
+0037   ip=inputParser;
+0038   ip.FunctionName = <span class="string">'PRIOR_INVT'</span>;
+0039   ip.addOptional(<span class="string">'p'</span>, [], @isstruct);
+0040   ip.addParamValue(<span class="string">'mu'</span>,0, @(x) isscalar(x));
+0041   ip.addParamValue(<span class="string">'mu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0042   ip.addParamValue(<span class="string">'s2'</span>,1, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0043   ip.addParamValue(<span class="string">'s2_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0044   ip.addParamValue(<span class="string">'nu'</span>,4, @(x) isscalar(x) &amp;&amp; x&gt;0);
+0045   ip.addParamValue(<span class="string">'nu_prior'</span>,[], @(x) isstruct(x) || isempty(x));
+0046   ip.parse(varargin{:});
+0047   p=ip.Results.p;
+0048   
+0049   <span class="keyword">if</span> isempty(p)
+0050     init=true;
+0051     p.type = <span class="string">'Inv-t'</span>;
+0052   <span class="keyword">else</span>
+0053     <span class="keyword">if</span> ~isfield(p,<span class="string">'type'</span>) &amp;&amp; ~isequal(p.type,<span class="string">'Inv-t'</span>)
+0054       error(<span class="string">'First argument does not seem to be a valid prior structure'</span>)
+0055     <span class="keyword">end</span>
+0056     init=false;
+0057   <span class="keyword">end</span>
+0058 
+0059   <span class="comment">% Initialize parameters</span>
+0060   <span class="keyword">if</span> init || ~ismember(<span class="string">'mu'</span>,ip.UsingDefaults)
+0061     p.mu = ip.Results.mu;
+0062   <span class="keyword">end</span>
+0063   <span class="keyword">if</span> init || ~ismember(<span class="string">'s2'</span>,ip.UsingDefaults)
+0064     p.s2 = ip.Results.s2;
+0065   <span class="keyword">end</span>
+0066   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu'</span>,ip.UsingDefaults)
+0067     p.nu = ip.Results.nu;
+0068   <span class="keyword">end</span>
+0069   <span class="comment">% Initialize prior structure</span>
+0070   <span class="keyword">if</span> init
+0071     p.p=[];
+0072   <span class="keyword">end</span>
+0073   <span class="keyword">if</span> init || ~ismember(<span class="string">'mu_prior'</span>,ip.UsingDefaults)
+0074     p.p.mu=ip.Results.mu_prior;
+0075   <span class="keyword">end</span>
+0076   <span class="keyword">if</span> init || ~ismember(<span class="string">'s2_prior'</span>,ip.UsingDefaults)
+0077     p.p.s2=ip.Results.s2_prior;
+0078   <span class="keyword">end</span>
+0079   <span class="keyword">if</span> init || ~ismember(<span class="string">'nu_prior'</span>,ip.UsingDefaults)
+0080     p.p.nu=ip.Results.nu_prior;
+0081   <span class="keyword">end</span>
+0082 
+0083   <span class="keyword">if</span> init
+0084     <span class="comment">% set functions</span>
+0085     p.fh.pak = @<a href="#_sub1" class="code" title="subfunction [w, s, h] = prior_invt_pak(p)">prior_invt_pak</a>;
+0086     p.fh.unpak = @<a href="#_sub2" class="code" title="subfunction [p, w] = prior_invt_unpak(p, w)">prior_invt_unpak</a>;
+0087     p.fh.lp = @<a href="#_sub3" class="code" title="subfunction lp = prior_invt_lp(x, p)">prior_invt_lp</a>;
+0088     p.fh.lpg = @<a href="#_sub4" class="code" title="subfunction lpg = prior_invt_lpg(x, p)">prior_invt_lpg</a>;
+0089     p.fh.recappend = @<a href="#_sub5" class="code" title="subfunction rec = prior_invt_recappend(rec, ri, p)">prior_invt_recappend</a>;
+0090   <span class="keyword">end</span>
+0091 
+0092 <span class="keyword">end</span>
+0093 
+0094 <a name="_sub1" href="#_subfunctions" class="code">function [w, s, h] = prior_invt_pak(p)</a>
+0095   
+0096   w=[];
+0097   s={};
+0098   h=[];
+0099   <span class="keyword">if</span> ~isempty(p.p.mu)
+0100     w = p.mu;
+0101     s=[s; <span class="string">'Inv-t.mu'</span>];
+0102     h = 1;
+0103   <span class="keyword">end</span>        
+0104   <span class="keyword">if</span> ~isempty(p.p.s2)
+0105     w = [w log(p.s2)];
+0106     s=[s; <span class="string">'log(Inv-t.s2)'</span>];
+0107     h = [h 1];
+0108   <span class="keyword">end</span>
+0109   <span class="keyword">if</span> ~isempty(p.p.nu)
+0110     w = [w log(p.nu)];
+0111     s=[s; <span class="string">'log(Inv-t.nu)'</span>];
+0112     h = [h 1];
+0113   <span class="keyword">end</span>
+0114 <span class="keyword">end</span>
+0115 
+0116 <a name="_sub2" href="#_subfunctions" class="code">function [p, w] = prior_invt_unpak(p, w)</a>
+0117   
+0118   <span class="keyword">if</span> ~isempty(p.p.mu)
+0119     i1=1;
+0120     p.mu = w(i1);
+0121     w = w(i1+1:end);
+0122   <span class="keyword">end</span>
+0123   <span class="keyword">if</span> ~isempty(p.p.s2)
+0124     i1=1;
+0125     p.s2 = exp(w(i1));
+0126     w = w(i1+1:end);
+0127   <span class="keyword">end</span>
+0128   <span class="keyword">if</span> ~isempty(p.p.nu)
+0129     i1=1;
+0130     p.nu = exp(w(i1));
+0131     w = w(i1+1:end);
+0132   <span class="keyword">end</span>
+0133 <span class="keyword">end</span>
+0134 
+0135 <a name="_sub3" href="#_subfunctions" class="code">function lp = prior_invt_lp(x, p)</a>
+0136 
+0137   lJ = -log(x)*2;   <span class="comment">% log(1/x^2) log(|J|) of transformation</span>
+0138   xt  = 1./x;       <span class="comment">% transformation</span>
+0139   lp = sum(gammaln((p.nu+1)./2) -gammaln(p.nu./2) -0.5*log(p.nu.*pi.*p.s2) -(p.nu+1)./2.*log(1+(xt-p.mu).^2./p.nu./p.s2) + lJ);
+0140   
+0141   <span class="keyword">if</span> ~isempty(p.p.mu)
+0142     lp = lp + p.p.mu.fh.lp(p.mu, p.p.mu);
+0143   <span class="keyword">end</span>
+0144   <span class="keyword">if</span> ~isempty(p.p.s2)
+0145     lp = lp + p.p.s2.fh.lp(p.s2, p.p.s2) +log(p.s2);
+0146   <span class="keyword">end</span>
+0147   <span class="keyword">if</span> ~isempty(p.p.nu)
+0148     lp = lp + p.p.nu.fh.lp(p.nu, p.p.nu) +log(p.nu);
+0149   <span class="keyword">end</span>
+0150 <span class="keyword">end</span>
+0151 
+0152 <a name="_sub4" href="#_subfunctions" class="code">function lpg = prior_invt_lpg(x, p)</a>
+0153 
+0154   lJg = -2./x;      <span class="comment">% gradient of log(|J|) of transformation</span>
+0155   xt  = 1./x;       <span class="comment">% transformation</span>
+0156   xtg = -1./x.^2;   <span class="comment">% derivative of transformation</span>
+0157   lpg = xtg.*(-(p.nu+1).* (xt-p.mu) ./ (p.nu.*p.s2 + (xt-p.mu).^2)) + lJg;
+0158   
+0159   <span class="keyword">if</span> ~isempty(p.p.mu)
+0160     lpgmu = sum( (p.nu+1).* (xt-p.mu) ./ (p.nu.*p.s2 + (xt-p.mu).^2) ) + p.p.mu.fh.lpg(p.mu, p.p.mu);
+0161     lpg = [lpg lpgmu];
+0162   <span class="keyword">end</span>
+0163   <span class="keyword">if</span> ~isempty(p.p.s2)
+0164     lpgs2 = (sum( -1./(2.*p.s2) +((p.nu + 1)*(p.mu - xt)^2)./(2*p.s2*((p.mu-xt)^2 + p.nu*p.s2))) + p.p.s2.fh.lpg(p.s2, p.p.s2)).*p.s2 + 1;
+0165     lpg = [lpg lpgs2];
+0166   <span class="keyword">end</span>
+0167   <span class="keyword">if</span> ~isempty(p.p.nu)
+0168     lpgnu = (0.5*sum( digamma1((p.nu+1)./2)-digamma1(p.nu./2)-1./p.nu-log(1+(xt-p.mu).^2./p.nu./p.s2)+(p.nu+1)./(1+(xt-p.mu).^2./p.nu./p.s2).*(xt-p.mu).^2./p.s2./p.nu.^2) + p.p.nu.fh.lpg(p.nu, p.p.nu)).*p.nu + 1;
+0169     lpg = [lpg lpgnu];
+0170   <span class="keyword">end</span>
+0171 <span class="keyword">end</span>
+0172 
+0173 <a name="_sub5" href="#_subfunctions" class="code">function rec = prior_invt_recappend(rec, ri, p)</a>
+0174 <span class="comment">% The parameters are not sampled in any case.</span>
+0175   rec = rec;
+0176   <span class="keyword">if</span> ~isempty(p.p.mu)
+0177     rec.mu(ri,:) = p.mu;
+0178   <span class="keyword">end</span>        
+0179   <span class="keyword">if</span> ~isempty(p.p.s2)
+0180     rec.s2(ri,:) = p.s2;
+0181   <span class="keyword">end</span>
+0182   <span class="keyword">if</span> ~isempty(p.p.nu)
+0183     rec.nu(ri,:) = p.nu;
+0184   <span class="keyword">end</span>
+0185 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_monotonic2</title>
+  <meta name="keywords" content="demo_monotonic2">
+  <meta name="description" content="DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_monotonic2.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_monotonic2
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression
+
+  Description
+    This demonstration shows the benefit of adding monotonicity
+    information in GP Poisson regression of mortality data.
+
+  References
+
+    Riihimäki and Vehtari (2010). Gaussian processes with
+    monotonicity information.  Journal of Machine Learning Research:
+    Workshop and Conference Proceedings, 9:645-652.
+
+    Broffitt, J. D. (1988). Increasing and increasing convex Bayesian
+    graduation. Transactions of the Society of Actuaries, 40(1), 115-48.
+
+  See also
+    DEMO_*, <a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">GP_MONOTONIC</a>, DEMO_MONOTONIC1
+
+ Copyright (c) 2014 Ville Tolvanen, Aki Vehtari</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>	GP_IA Integration approximation with grid, Monte Carlo or CCD integration</li><li><a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>	GP_MONOTONIC Converts GP structure to monotonic GP and optimizes the</li><li><a href="gp_plot.html" class="code" title="function h = gp_plot(gp, x, y, varargin)">gp_plot</a>	GP_PLOT  Make a plot with Gaussian process</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_linear.html" class="code" title="function gpcf = gpcf_linear(varargin)">gpcf_linear</a>	GPCF_LINEAR  Create a linear (dot product) covariance function</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_poisson.html" class="code" title="function lik = lik_poisson(varargin)">lik_poisson</a>	LIK_POISSON   Create a Poisson likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">%DEMO_MONOTONIC2  Demonstration of monotonicity information in GP Poisson regression</span>
+0002 <span class="comment">%</span>
+0003 <span class="comment">%  Description</span>
+0004 <span class="comment">%    This demonstration shows the benefit of adding monotonicity</span>
+0005 <span class="comment">%    information in GP Poisson regression of mortality data.</span>
+0006 <span class="comment">%</span>
+0007 <span class="comment">%  References</span>
+0008 <span class="comment">%</span>
+0009 <span class="comment">%    Riihimäki and Vehtari (2010). Gaussian processes with</span>
+0010 <span class="comment">%    monotonicity information.  Journal of Machine Learning Research:</span>
+0011 <span class="comment">%    Workshop and Conference Proceedings, 9:645-652.</span>
+0012 <span class="comment">%</span>
+0013 <span class="comment">%    Broffitt, J. D. (1988). Increasing and increasing convex Bayesian</span>
+0014 <span class="comment">%    graduation. Transactions of the Society of Actuaries, 40(1), 115-48.</span>
+0015 <span class="comment">%</span>
+0016 <span class="comment">%  See also</span>
+0017 <span class="comment">%    DEMO_*, GP_MONOTONIC, DEMO_MONOTONIC1</span>
+0018 <span class="comment">%</span>
+0019 <span class="comment">% Copyright (c) 2014 Ville Tolvanen, Aki Vehtari</span>
+0020 
+0021 <span class="comment">% This software is distributed under the GNU General Public</span>
+0022 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0023 <span class="comment">% License.txt, included with the software, for details.</span>
+0024 
+0025 <span class="comment">% Note that as number of the observations is quite small, it would</span>
+0026 <span class="comment">% better to sample hyperparameters with MCMC, but for faster demo CCD</span>
+0027 <span class="comment">% integration with gp_ia is used below</span>
+0028 
+0029 <span class="comment">% Mortality rate data from Broffitt (1988)</span>
+0030 <span class="comment">% N is the number of people insured under a certain policy</span>
+0031 <span class="comment">% y is the number of insured who died</span>
+0032 S = which(<span class="string">'demo_monotonic2'</span>);
+0033 L = strrep(S,<span class="string">'demo_monotonic2.m'</span>,<span class="string">'demodata/broffit.txt'</span>);
+0034 d=readtable(L,<span class="string">'Delimiter'</span>,<span class="string">';'</span>);
+0035 x=d.age;
+0036 y=d.y;
+0037 z=d.N.*(sum(d.y)./sum(d.N));
+0038 zt=repmat(1000,size(y)).*(sum(d.y)./sum(d.N));
+0039 [xn,nd.xmean,nd.xstd]=normdata(x);
+0040 
+0041 <span class="comment">% Basic GP</span>
+0042 pl=prior_t();
+0043 pm=prior_sqrtt();
+0044 cfl=<a href="gpcf_linear.html" class="code" title="function gpcf = gpcf_linear(varargin)">gpcf_linear</a>(<span class="string">'coeffSigma2'</span>,10^2,<span class="string">'coeffSigma2_prior'</span>,[]);
+0045 cfs=<a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'lengthScale'</span>,.4,<span class="string">'lengthScale_prior'</span>,pl,<span class="string">'magnSigma2_prior'</span>, pm);
+0046 lik=<a href="lik_poisson.html" class="code" title="function lik = lik_poisson(varargin)">lik_poisson</a>();
+0047 <span class="comment">% Alternative GP models a) sexp b) lin + sexp</span>
+0048 gpa = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {cfs}, <span class="string">'jitterSigma2'</span>, 1e-6, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0049 gpb = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, {cfl cfs}, <span class="string">'jitterSigma2'</span>, 1e-6, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0050 
+0051 <span class="comment">% 1) sexp</span>
+0052 subplot(2,2,1)
+0053 gpiaa=<a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gpa,xn,y,<span class="string">'z'</span>,z);
+0054 <span class="comment">% Do predictions for testing purposes</span>
+0055 [Eft,Varft]=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gpiaa, xn,y,xn,<span class="string">'z'</span>,z);
+0056 <a href="gp_plot.html" class="code" title="function h = gp_plot(gp, x, y, varargin)">gp_plot</a>(gpiaa,xn,y,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,<span class="string">'mu'</span>,<span class="string">'normdata'</span>,nd)
+0057 hold on
+0058 plot(d.age,d.y./d.N*1000,<span class="string">'r*'</span>)
+0059 axis([34 65 0 23])
+0060 xlabel(<span class="string">'Age'</span>)
+0061 ylabel(<span class="string">'Deaths/1000'</span>)
+0062 title(<span class="string">'sexp'</span>)
+0063 
+0064 <span class="comment">% 2) sexp + monotonicity</span>
+0065 subplot(2,2,3)
+0066 opt=optimset(<span class="string">'TolX'</span>,1e-1,<span class="string">'TolFun'</span>,1e-1,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0067 gpam=gpa;gpam.xv=xn(2:2:end);
+0068 gpam=<a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>(gpam,xn,y,<span class="string">'z'</span>,z,<span class="string">'nvd'</span>, 1, <span class="string">'optimize'</span>, <span class="string">'on'</span>, <span class="keyword">...</span>
+0069                   <span class="string">'opt'</span>, opt, <span class="string">'optimf'</span>, @fminlbfgs);
+0070 gpiaam=<a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gpam,xn,y,<span class="string">'z'</span>,z);
+0071 <span class="comment">% Do predictions for testing purposes</span>
+0072 [Eftm,Varftm]=<a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gpiaam, xn,y,xn,<span class="string">'z'</span>,z);
+0073 <a href="gp_plot.html" class="code" title="function h = gp_plot(gp, x, y, varargin)">gp_plot</a>(gpiaam,xn,y,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,<span class="string">'mu'</span>,<span class="string">'normdata'</span>,nd)
+0074 hold on
+0075 plot(d.age,d.y./d.N*1000,<span class="string">'r*'</span>)
+0076 axis([34 65 0 23])
+0077 xlabel(<span class="string">'Age'</span>)
+0078 ylabel(<span class="string">'Deaths/1000'</span>)
+0079 title(<span class="string">'sexp + monot.'</span>)
+0080 
+0081 <span class="comment">% 3) lin + sexp</span>
+0082 subplot(2,2,2)
+0083 gpiab=<a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gpb,xn,y,<span class="string">'z'</span>,z);
+0084 <a href="gp_plot.html" class="code" title="function h = gp_plot(gp, x, y, varargin)">gp_plot</a>(gpiab,xn,y,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,<span class="string">'mu'</span>,<span class="string">'normdata'</span>,nd)
+0085 hold on
+0086 plot(d.age,d.y./d.N*1000,<span class="string">'r*'</span>)
+0087 axis([34 65 0 23])
+0088 xlabel(<span class="string">'Age'</span>)
+0089 ylabel(<span class="string">'Deaths/1000'</span>)
+0090 title(<span class="string">'lin + sexp'</span>)
+0091 
+0092 <span class="comment">% 4) lin + sexp + monotonicity</span>
+0093 subplot(2,2,4)
+0094 opt=optimset(<span class="string">'TolX'</span>,1e-1,<span class="string">'TolFun'</span>,1e-1,<span class="string">'Display'</span>,<span class="string">'iter'</span>);
+0095 gpbm=gpb;gpbm.xv=xn(2:2:end);
+0096 gpbm=<a href="gp_monotonic.html" class="code" title="function gp = gp_monotonic(gp, varargin)">gp_monotonic</a>(gpb,xn,y,<span class="string">'z'</span>,z,<span class="string">'nvd'</span>, 1, <span class="string">'optimize'</span>, <span class="string">'on'</span>, <span class="keyword">...</span>
+0097                   <span class="string">'opt'</span>, opt, <span class="string">'optimf'</span>, @fminlbfgs);
+0098 gpiabm=<a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>(gpbm,xn,y,<span class="string">'z'</span>,z);
+0099 <a href="gp_plot.html" class="code" title="function h = gp_plot(gp, x, y, varargin)">gp_plot</a>(gpiabm,xn,y,<span class="string">'z'</span>,z,<span class="string">'zt'</span>,zt,<span class="string">'target'</span>,<span class="string">'mu'</span>,<span class="string">'normdata'</span>,nd)
+0100 hold on
+0101 plot(d.age,d.y./d.N*1000,<span class="string">'r*'</span>)
+0102 axis([34 65 0 23])
+0103 xlabel(<span class="string">'Age'</span>)
+0104 ylabel(<span class="string">'Deaths/1000'</span>)
+0105 title(<span class="string">'lin + sexp + monot.'</span>)</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

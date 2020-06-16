@@ -1,0 +1,259 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_pak</title>
+  <meta name="keywords" content="gp_pak">
+  <meta name="description" content="GP_PAK  Combine GP parameters into one vector">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_pak.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_pak
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_PAK  Combine GP parameters into one vector</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [w, s, h] = gp_pak(gp, param) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_PAK  Combine GP parameters into one vector
+
+  Description
+    W = GP_PAK(GP, PARAM) takes a Gaussian Process structure
+    GP and string PARAM defining, which parameters are packed and
+    combines the parameters into a single row vector W. If PARAM
+    is not given the function packs all parameters.
+
+    Each of the following strings in PARAM defines one group of
+    parameters to pack:
+      covariance  - pack parameters of covariance function
+      likelihood  - pack parameters of likelihood
+      inducing    - pack inducing inputs (in sparse approximations): 
+                    W = gp.X_u(:)
+
+    By combining the strings one can pack more than one group of
+    parameters. For example:
+      covariance+inducing  - pack covariance function parameters
+                             and inducing inputs
+      covariance+likelih   - pack covariance function parameters
+                             and likelihood parameters
+
+    Inside each group (such as covariance functions) the
+    parameters to be packed is defined by the existence of a prior
+    structure. For example, if GP has two covariance functions but
+    only the first one has prior for its parameters then only the
+    parameters of the first one are packed. Thus, also inducing
+    inputs require prior if they are to be optimized.
+
+    GP_PAK and GP_UNPAK functions are used, e.g., when GP
+    parameters are optimized with GP_OPTIM or sampled with GP_MC.
+    See GP_SET and option 'infer_params'.
+
+    [W, WS] = GP_PAK(GP, PARAM) returns also cell array of string
+    labels for the weight vector elements, which makes diagnostics
+    easier.
+
+    [W, WS, H] = GP_PAK(GP, PARAM) returns also hierarchy level H of 
+    different parameters (0 for likelihood parameters and 1 for covariance
+    function parameters)
+
+  See also
+    <a href="gp_unpak.html" class="code" title="function gp = gp_unpak(gp, w, param)">GP_UNPAK</a>, <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_additive.html" class="code" title="">demo_additive</a>	DEMO_ADDITIVE  A toy data regression example for additive covariance</li><li><a href="demo_hierprior.html" class="code" title="">demo_hierprior</a>	DEMO_HIERPRIOR  Demonstration of hierarchical prior structures for</li><li><a href="demo_mcmc.html" class="code" title="">demo_mcmc</a>	DEMO_MCMC  Demonstration of Markov Chain Monte Carlo sampling methods in</li><li><a href="demo_multiclass.html" class="code" title="">demo_multiclass</a>	DEMO_MULTICLASS  Classification problem demonstration for 3 classes</li><li><a href="demo_multivariategp.html" class="code" title="">demo_multivariategp</a>	DEMO_MGP ─ A practical example of the multivariate Gaussian process model</li><li><a href="demo_passgp.html" class="code" title="">demo_passgp</a>	DEMO_PASSGP Demonstration of PASS-GP method for GP classification</li><li><a href="demo_regression1.html" class="code" title="">demo_regression1</a>	DEMO_REGRESSION1  Regression problem demonstration for 2-input</li><li><a href="demo_regression_robust.html" class="code" title="">demo_regression_robust</a>	DEMO_REGRESSION_ROBUST A regression demo with Student-t</li><li><a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>	GP_DIC The DIC and the effective number of parameters in a GP model</li><li><a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">gp_g</a>	GP_G  Evaluate the gradient of energy (GP_E) for Gaussian Process</li><li><a href="gp_ia.html" class="code" title="function [gp_array, P_TH, th, Ef, Varf, pf, ff, H] = gp_ia(gp, x, y, varargin)">gp_ia</a>	GP_IA Integration approximation with grid, Monte Carlo or CCD integration</li><li><a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>	GP_KFCV  K-fold cross validation for GP model</li><li><a href="gp_kfcv_cdf.html" class="code" title="function [cdf] = gp_kfcv_cdf(gp,x,y,varargin)">gp_kfcv_cdf</a>	GP_KFCV_CDF  K-fold cross validation to predict CDF for GP model</li><li><a href="gp_mc.html" class="code" title="function [record, gp, opt] = gp_mc(gp, x, y, varargin)">gp_mc</a>	GP_MC  Markov chain Monte Carlo sampling for Gaussian process models</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_peff.html" class="code" title="function p_eff = gp_peff(gp, x, y, varargin);">gp_peff</a>	GP_PEFF  The effective number of parameters in GP model with focus</li><li><a href="gp_predcm.html" class="code" title="function [pc, fvecm2, p, c] = gp_predcm(gp,x,y,varargin)">gp_predcm</a>	GP_PREDCM  Corrections for latent marginal posterior</li><li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li><li><a href="gp_waic.html" class="code" title="function waic = gp_waic(gp, x, y, varargin)">gp_waic</a>	GP_WAIC The widely applicable information criterion (WAIC) for GP model</li><li><a href="gpep_e.html" class="code" title="function [e, edata, eprior, param] = gpep_e(w, gp, varargin)">gpep_e</a>	GPEP_E  Do Expectation propagation and return marginal log posterior estimate</li><li><a href="gpep_g.html" class="code" title="function [g, gdata, gprior] = gpep_g(w, gp, x, y, varargin)">gpep_g</a>	GPEP_G  Evaluate gradient of EP's marginal log posterior estimate (GPEP_E)</li><li><a href="gpep_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpep_jpred(gp, x, y, varargin)">gpep_jpred</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpep_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpep_loopred(gp, x, y, varargin)">gpep_loopred</a>	GPEP_LOOPRED  Leave-one-out predictions with EP approximation</li><li><a href="gpep_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpep_pred(gp, x, y, varargin)">gpep_pred</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpep_predgrad.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpep_predgrad(gp, x, y, varargin)">gpep_predgrad</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpia_pak.html" class="code" title="function [w, P_TH] = gpia_pak(gp_array)">gpia_pak</a>	GP_PRED Combine parameters of GP-IA cell array into matrix</li><li><a href="gpla_e.html" class="code" title="function [e, edata, eprior, param] = gpla_e(w, gp, varargin)">gpla_e</a>	GPLA_E  Do Laplace approximation and return marginal log posterior estimate</li><li><a href="gpla_g.html" class="code" title="function [g, gdata, gprior] = gpla_g(w, gp, x, y, varargin)">gpla_g</a>	GPLA_G   Evaluate gradient of Laplace approximation's marginal</li><li><a href="gpla_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpla_jpred(gp, x, y, varargin)">gpla_jpred</a>	GPLA_PRED  Predictions with Gaussian Process Laplace approximation</li><li><a href="gpla_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpla_pred(gp, x, y, varargin)">gpla_pred</a>	GPLA_PRED  Predictions with Gaussian Process Laplace approximation</li><li><a href="gpmc_pak.html" class="code" title="function [w, f] = gpmc_pak(gp_rec)">gpmc_pak</a>	GP_PRED Combine parameters of GP-IA cell array into matrix</li><li><a href="lgpdens.html" class="code" title="function [p,pq,xx,pjr,gp,ess,eig,q,r] = lgpdens(x,varargin)">lgpdens</a>	LGPDENS Logistic-Gaussian Process density estimate for 1D and 2D data</li><li><a href="passgp.html" class="code" title="function [gp, indA] = passgp(gp, x, y, varargin)">passgp</a>	PASSGP   Optimize active set and hyperparameters of PASS-GP</li><li><a href="svigp.html" class="code" title="function [gp, diagnosis] = svigp(gp, x, y, varargin)">svigp</a>	SVIGP  Stochastic variational inference for GP</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [w, s, h] = gp_pak(gp, param)</a>
+0002 <span class="comment">%GP_PAK  Combine GP parameters into one vector</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    W = GP_PAK(GP, PARAM) takes a Gaussian Process structure</span>
+0006 <span class="comment">%    GP and string PARAM defining, which parameters are packed and</span>
+0007 <span class="comment">%    combines the parameters into a single row vector W. If PARAM</span>
+0008 <span class="comment">%    is not given the function packs all parameters.</span>
+0009 <span class="comment">%</span>
+0010 <span class="comment">%    Each of the following strings in PARAM defines one group of</span>
+0011 <span class="comment">%    parameters to pack:</span>
+0012 <span class="comment">%      covariance  - pack parameters of covariance function</span>
+0013 <span class="comment">%      likelihood  - pack parameters of likelihood</span>
+0014 <span class="comment">%      inducing    - pack inducing inputs (in sparse approximations):</span>
+0015 <span class="comment">%                    W = gp.X_u(:)</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    By combining the strings one can pack more than one group of</span>
+0018 <span class="comment">%    parameters. For example:</span>
+0019 <span class="comment">%      covariance+inducing  - pack covariance function parameters</span>
+0020 <span class="comment">%                             and inducing inputs</span>
+0021 <span class="comment">%      covariance+likelih   - pack covariance function parameters</span>
+0022 <span class="comment">%                             and likelihood parameters</span>
+0023 <span class="comment">%</span>
+0024 <span class="comment">%    Inside each group (such as covariance functions) the</span>
+0025 <span class="comment">%    parameters to be packed is defined by the existence of a prior</span>
+0026 <span class="comment">%    structure. For example, if GP has two covariance functions but</span>
+0027 <span class="comment">%    only the first one has prior for its parameters then only the</span>
+0028 <span class="comment">%    parameters of the first one are packed. Thus, also inducing</span>
+0029 <span class="comment">%    inputs require prior if they are to be optimized.</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%    GP_PAK and GP_UNPAK functions are used, e.g., when GP</span>
+0032 <span class="comment">%    parameters are optimized with GP_OPTIM or sampled with GP_MC.</span>
+0033 <span class="comment">%    See GP_SET and option 'infer_params'.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%    [W, WS] = GP_PAK(GP, PARAM) returns also cell array of string</span>
+0036 <span class="comment">%    labels for the weight vector elements, which makes diagnostics</span>
+0037 <span class="comment">%    easier.</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%    [W, WS, H] = GP_PAK(GP, PARAM) returns also hierarchy level H of</span>
+0040 <span class="comment">%    different parameters (0 for likelihood parameters and 1 for covariance</span>
+0041 <span class="comment">%    function parameters)</span>
+0042 <span class="comment">%</span>
+0043 <span class="comment">%  See also</span>
+0044 <span class="comment">%    GP_UNPAK, GP_SET</span>
+0045 <span class="comment">%</span>
+0046 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0047 
+0048 <span class="comment">% This software is distributed under the GNU General Public</span>
+0049 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0050 <span class="comment">% License.txt, included with the software, for details.</span>
+0051 
+0052   w = []; s = {}; h = [];
+0053 
+0054   <span class="keyword">if</span> isfield(gp,<span class="string">'etr'</span>) &amp;&amp; length(gp.etr) &gt; 1
+0055     <span class="keyword">if</span> strcmp(gp.type, <span class="string">'PIC_BLOCK'</span>) || strcmp(gp.type, <span class="string">'PIC'</span>)
+0056       ind = gp.tr_index;           <span class="comment">% block indeces for training points</span>
+0057       gp = rmfield(gp,<span class="string">'tr_index'</span>);
+0058     <span class="keyword">end</span>
+0059     ns = length(gp.etr);
+0060     <span class="keyword">for</span> i1 = 1:ns
+0061       Gp = take_nth(gp,i1);
+0062       [w(i1,:), s, h] = <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(Gp);
+0063     <span class="keyword">end</span>
+0064   <span class="keyword">else</span>
+0065     
+0066     <span class="keyword">if</span> nargin &lt; 2
+0067       param = gp.infer_params;
+0068     <span class="keyword">end</span>
+0069     
+0070     <span class="comment">% Pack SVI variational parameters</span>
+0071     <span class="keyword">if</span> isfield(gp, <span class="string">'latent_method'</span>) &amp;&amp; isequal(gp.latent_method,<span class="string">'SVI'</span>) <span class="keyword">...</span>
+0072         &amp;&amp; isfield(gp, <span class="string">'t1'</span>)
+0073       w=[gp.t1; gp.t2(:)]';
+0074       <span class="keyword">if</span> length(gp.t1)&gt;1
+0075         s = [s; sprintf(<span class="string">'E[u] x %d'</span>, gp.nind); <span class="keyword">...</span>
+0076           sprintf(<span class="string">'Cov[u] x %d'</span>, gp.nind^2)];
+0077       <span class="keyword">else</span>
+0078         s = [s; <span class="string">'E[u]'</span>; <span class="string">'Cov[u]'</span>];
+0079       <span class="keyword">end</span>
+0080     <span class="keyword">end</span>
+0081     
+0082     <span class="comment">% Pack the parameters of covariance functions</span>
+0083     <span class="keyword">if</span> ~isempty(strfind(param, <span class="string">'covariance'</span>))
+0084       ncf = length(gp.cf);
+0085       
+0086       <span class="keyword">for</span> i=1:ncf
+0087         gpcf = gp.cf{i};
+0088         [wi, si, hi] = gpcf.fh.pak(gpcf);
+0089         w = [w wi];
+0090         s = [s; si];
+0091         h = [h hi];
+0092       <span class="keyword">end</span>
+0093     <span class="keyword">end</span>
+0094     
+0095     <span class="comment">% Pack the parameters of likelihood function</span>
+0096     <span class="keyword">if</span> ~isempty(strfind(param, <span class="string">'likelihood'</span>))
+0097       [wi, si, hi] = gp.lik.fh.pak(gp.lik);
+0098       <span class="keyword">if</span> isfield(gp, <span class="string">'latent_method'</span>) &amp;&amp; isequal(gp.latent_method, <span class="string">'SVI'</span>) <span class="keyword">...</span>
+0099           &amp;&amp; ~isequal(gp.lik.type, <span class="string">'Gaussian'</span>) &amp;&amp; isfield(gp, <span class="string">'t1'</span>) <span class="keyword">...</span>
+0100           &amp;&amp; ~isempty(gp.lik.p.sigma2)
+0101         wi=log(gp.lik.sigma2);
+0102         si=<span class="string">'log(sigma2)'</span>;
+0103         hi=0;
+0104       <span class="keyword">end</span>
+0105       w = [w wi];
+0106       s = [s; si];
+0107       h = [h hi];
+0108     <span class="keyword">end</span>
+0109     
+0110     <span class="comment">% Pack the parameters of the second likelihood function (monotonic)</span>
+0111     <span class="keyword">if</span> ~isempty(strfind(param, <span class="string">'likelihood'</span>)) &amp;&amp; isfield(gp, <span class="string">'lik_mono'</span>)
+0112       [wi, si, hi] = gp.lik_mono.fh.pak(gp.lik_mono);
+0113       <span class="keyword">if</span> isfield(gp, <span class="string">'latent_method'</span>) &amp;&amp; isequal(gp.latent_method, <span class="string">'SVI'</span>) <span class="keyword">...</span>
+0114            &amp;&amp; isfield(gp, <span class="string">'t1'</span>) &amp;&amp; ~isempty(gp.lik_mono.p.sigma2)
+0115         wi=log(gp.lik_mono.sigma2);
+0116         si=<span class="string">'log(sigma2_mono)'</span>;
+0117         hi=0;
+0118       <span class="keyword">end</span>
+0119       w = [w wi];
+0120       s = [s; si];
+0121       h = [h hi];
+0122     <span class="keyword">end</span>
+0123     
+0124     <span class="comment">% Pack the inducing inputs</span>
+0125     <span class="keyword">if</span> ~isempty(strfind(param, <span class="string">'inducing'</span>))
+0126       <span class="keyword">if</span> isfield(gp,<span class="string">'p'</span>) &amp;&amp; isfield(gp.p, <span class="string">'X_u'</span>) &amp;&amp; ~isempty(gp.p.X_u)
+0127         <span class="keyword">if</span> ~iscell(gp.p.X_u)
+0128           <span class="comment">% One prior for all inducing inputs</span>
+0129           w = [w reshape(gp.X_u', numel(gp.X_u),1)'];
+0130 <span class="comment">%           w = [w gp.X_u'];</span>
+0131           s = [s; sprintf(<span class="string">'inducing x %d'</span>,numel(gp.X_u))];
+0132           h = [h ones(1,numel(gp.X_u))];
+0133           [wi,si,hi]=gp.p.X_u.fh.pak(gp.p.X_u);
+0134           w = [w wi];
+0135           s = [s; si];
+0136           h = [h 1+hi];
+0137         <span class="keyword">else</span>
+0138           <span class="comment">% Own prior for each inducing input</span>
+0139           <span class="keyword">for</span> i=1:size(gp.X_u,1)
+0140             w = [w gp.X_u(i,:)];
+0141             s = [s; sprintf(<span class="string">'inducing x %d'</span>,numel(gp.X_u(i,:)))];
+0142             h = [h ones(1,size(gp.X_u(i,:),2))];
+0143             [wi,si,hi]=gp.p.X_u{i}.fh.pak(gp.p.X_u{i});
+0144             si=strcat(repmat(<span class="string">'prior-'</span>, size(si,1),1),si);
+0145             w = [w wi];
+0146             s = [s; si];
+0147             h = [h 1+hi];            
+0148           <span class="keyword">end</span>
+0149         <span class="keyword">end</span>
+0150       <span class="keyword">end</span>
+0151     <span class="keyword">end</span>
+0152     
+0153     <span class="comment">% Pack the prior weights and variances of mean functions</span>
+0154     <span class="keyword">if</span> ~isempty(strfind(param, <span class="string">'mean'</span>))
+0155       mf = length(gp.meanf);
+0156       
+0157       <span class="keyword">for</span> i=1:mf
+0158         gpmf = gp.meanf{i};
+0159         [wi, si, hi] = gpmf.fh.pak(gpmf);
+0160         w = [w wi];
+0161         s = [s; si];
+0162         h = [h, hi];
+0163       <span class="keyword">end</span>
+0164     <span class="keyword">end</span>
+0165     
+0166   <span class="keyword">end</span>
+0167 
+0168 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

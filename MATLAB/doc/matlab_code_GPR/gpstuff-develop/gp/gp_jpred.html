@@ -1,0 +1,1189 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_jpred</title>
+  <meta name="keywords" content="gp_jpred">
+  <meta name="description" content="GP_JPRED  Joint predictions with Gaussian process">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_jpred.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_jpred
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_JPRED  Joint predictions with Gaussian process</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_JPRED  Joint predictions with Gaussian process 
+
+  Description
+    [EFT, COVFT] = GP_JPRED(GP, X, Y, XT, OPTIONS)
+    takes a GP structure together with matrix X of training
+    inputs and vector Y of training targets, and evaluates the
+    joint predictive distribution at test inputs XT. Returns a posterior
+    mean EFT and covariance COVFT of latent variables.
+
+        Eft =  E[f | xt,x,y,th]  = K_fy*(Kyy+s^2I)^(-1)*y
+      Covft = Var[f | xt,x,y,th] = K_fy - K_fy*(Kyy+s^2I)^(-1)*K_yf. 
+
+    Each row of X corresponds to one input vector and each row of
+    Y corresponds to one output vector.
+
+    [EFT, COVFT, LJPYT] = GP_JPRED(GP, X, Y, XT, 'yt', YT, ...)
+    returns also logarithm of the predictive joint density LJPYT of
+    the observations YT at test input locations XT. This can be
+    used for example in the cross-validation. Here Y has to be
+    vector.
+
+    [EFT, COVFT, LJPYT, EYT, COVYT] = GP_JPRED(GP, X, Y, XT, 'yt', YT, ...)
+    returns also the posterior predictive mean and covariance.
+ 
+    [EF, COVF, LJPY, EY, VARY] = GP_JPRED(GP, X, Y, OPTIONS)
+    evaluates the predictive distribution at training inputs X
+    and logarithm of the predictive density PY of the training
+    observations Y.
+
+    OPTIONS is optional parameter-value pair
+      predcf - an index vector telling which covariance functions are 
+                 used for prediction. Default is all (1:gpcfn). 
+                 See additional information below.
+      tstind - a vector/cell array defining, which rows of X belong 
+               to which training block in *IC type sparse models. 
+               Default is []. In case of PIC, a cell array
+               containing index vectors specifying the blocking
+               structure for test data. IN FIC and CS+FIC a
+               vector of length n that points out the test inputs
+               that are also in the training set (if none, set
+               TSTIND = [])
+      yt     - optional observed yt in test points (see below)
+
+    NOTE! In case of FIC and PIC sparse approximation the
+    prediction for only some PREDCF covariance functions is just
+    an approximation since the covariance functions are coupled in
+    the approximation and are not strictly speaking additive
+    anymore.
+
+    For example, if you use covariance such as K = K1 + K2 your
+    predictions Ef1 = gp_pred(GP, X, Y, X, 'predcf', 1) and Ef2 =
+    gp_pred(gp, x, y, x, 'predcf', 2) should sum up to Ef =
+    gp_pred(gp, x, y, x). That is Ef = Ef1 + Ef2. With FULL model
+    this is true but with FIC and PIC this is true only
+    approximately. That is Ef \approx Ef1 + Ef2.
+
+    With CS+FIC the predictions are exact if the PREDCF covariance
+    functions are all in the FIC part or if they are CS
+    covariances.
+
+    NOTE! When making predictions with a subset of covariance
+    functions with FIC approximation the predictive covariance can
+    in some cases be ill-behaved i.e. negative or
+    unrealistically small. This may happen because of the
+    approximative nature of the prediction.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, <a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">GP_OPTIM</a>, DEMO_REGRESSION*
+
+ Copyright (c) 2007-2010 Jarno Vanhatalo
+ Copyright (c) 2008 Jouni Hartikainen
+ Copyright (c) 2011-2012 Ville Tolvanen
+ Copyright (c) 2010,2012 Aki Vehtari
+ Copyright (c) 2014 Arno Solin and Jukka Koskenranta</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>	EXPM   Matrix exponential.</li><li><a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>	GP_COV  Evaluate covariance matrix between two input vectors.</li><li><a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>	GP_TRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</li><li><a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>	GP_TRVAR  Evaluate training variance vector.</li><li><a href="gpia_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gpia_jpred(gp_array, x, y, varargin)">gpia_jpred</a>	GPIA_JPRED  Prediction with Gaussian Process GP_IA solution.</li><li><a href="gpmc_jpred.html" class="code" title="function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpred(gp, x, y, varargin)">gpmc_jpred</a>	GPMC_JPRED  Predictions with Gaussian Process MCMC approximation.</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="demo_kalman1.html" class="code" title="">demo_kalman1</a>	Kalman Demo 1 (Sinc Regression)</li><li><a href="gp_dic.html" class="code" title="function [dic, p_eff, Davg] = gp_dic(gp, x, y, varargin);">gp_dic</a>	GP_DIC The DIC and the effective number of parameters in a GP model</li><li><a href="gp_kfcv.html" class="code" title="function [criteria, cvpreds, cvws, trpreds, trw, cvtrpreds] = gp_kfcv(gp, x, y, varargin)">gp_kfcv</a>	GP_KFCV  K-fold cross validation for GP model</li><li><a href="gp_predcm.html" class="code" title="function [pc, fvecm2, p, c] = gp_predcm(gp,x,y,varargin)">gp_predcm</a>	GP_PREDCM  Corrections for latent marginal posterior</li><li><a href="gp_rnd.html" class="code" title="function [sampft, sampyt] = gp_rnd(gp, x, y, varargin)">gp_rnd</a>	GP_RND  Random draws from the posterior Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpia_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gpia_jpred(gp_array, x, y, varargin)">gpia_jpred</a>	GPIA_JPRED  Prediction with Gaussian Process GP_IA solution.</li><li><a href="gpia_jpreds.html" class="code" title="function [Eft, Covft] = gpia_jpreds(gp_array, x, y, varargin)">gpia_jpreds</a>	GPIA_JPREDS  Predictions with Gaussian Process GP_IA solution.</li><li><a href="gpmc_jpreds.html" class="code" title="function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpreds(gp, x, y, varargin)">gpmc_jpreds</a>	GPMC_JPREDS  Predictions with Gaussian Process MCMC approximation.</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [Eft, Covft, ljpyt, Eyt, Covyt] = gp_jpred(gp, x, y, varargin)</a>
+0002 <span class="comment">%GP_JPRED  Joint predictions with Gaussian process</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    [EFT, COVFT] = GP_JPRED(GP, X, Y, XT, OPTIONS)</span>
+0006 <span class="comment">%    takes a GP structure together with matrix X of training</span>
+0007 <span class="comment">%    inputs and vector Y of training targets, and evaluates the</span>
+0008 <span class="comment">%    joint predictive distribution at test inputs XT. Returns a posterior</span>
+0009 <span class="comment">%    mean EFT and covariance COVFT of latent variables.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%        Eft =  E[f | xt,x,y,th]  = K_fy*(Kyy+s^2I)^(-1)*y</span>
+0012 <span class="comment">%      Covft = Var[f | xt,x,y,th] = K_fy - K_fy*(Kyy+s^2I)^(-1)*K_yf.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    Each row of X corresponds to one input vector and each row of</span>
+0015 <span class="comment">%    Y corresponds to one output vector.</span>
+0016 <span class="comment">%</span>
+0017 <span class="comment">%    [EFT, COVFT, LJPYT] = GP_JPRED(GP, X, Y, XT, 'yt', YT, ...)</span>
+0018 <span class="comment">%    returns also logarithm of the predictive joint density LJPYT of</span>
+0019 <span class="comment">%    the observations YT at test input locations XT. This can be</span>
+0020 <span class="comment">%    used for example in the cross-validation. Here Y has to be</span>
+0021 <span class="comment">%    vector.</span>
+0022 <span class="comment">%</span>
+0023 <span class="comment">%    [EFT, COVFT, LJPYT, EYT, COVYT] = GP_JPRED(GP, X, Y, XT, 'yt', YT, ...)</span>
+0024 <span class="comment">%    returns also the posterior predictive mean and covariance.</span>
+0025 <span class="comment">%</span>
+0026 <span class="comment">%    [EF, COVF, LJPY, EY, VARY] = GP_JPRED(GP, X, Y, OPTIONS)</span>
+0027 <span class="comment">%    evaluates the predictive distribution at training inputs X</span>
+0028 <span class="comment">%    and logarithm of the predictive density PY of the training</span>
+0029 <span class="comment">%    observations Y.</span>
+0030 <span class="comment">%</span>
+0031 <span class="comment">%    OPTIONS is optional parameter-value pair</span>
+0032 <span class="comment">%      predcf - an index vector telling which covariance functions are</span>
+0033 <span class="comment">%                 used for prediction. Default is all (1:gpcfn).</span>
+0034 <span class="comment">%                 See additional information below.</span>
+0035 <span class="comment">%      tstind - a vector/cell array defining, which rows of X belong</span>
+0036 <span class="comment">%               to which training block in *IC type sparse models.</span>
+0037 <span class="comment">%               Default is []. In case of PIC, a cell array</span>
+0038 <span class="comment">%               containing index vectors specifying the blocking</span>
+0039 <span class="comment">%               structure for test data. IN FIC and CS+FIC a</span>
+0040 <span class="comment">%               vector of length n that points out the test inputs</span>
+0041 <span class="comment">%               that are also in the training set (if none, set</span>
+0042 <span class="comment">%               TSTIND = [])</span>
+0043 <span class="comment">%      yt     - optional observed yt in test points (see below)</span>
+0044 <span class="comment">%</span>
+0045 <span class="comment">%    NOTE! In case of FIC and PIC sparse approximation the</span>
+0046 <span class="comment">%    prediction for only some PREDCF covariance functions is just</span>
+0047 <span class="comment">%    an approximation since the covariance functions are coupled in</span>
+0048 <span class="comment">%    the approximation and are not strictly speaking additive</span>
+0049 <span class="comment">%    anymore.</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%    For example, if you use covariance such as K = K1 + K2 your</span>
+0052 <span class="comment">%    predictions Ef1 = gp_pred(GP, X, Y, X, 'predcf', 1) and Ef2 =</span>
+0053 <span class="comment">%    gp_pred(gp, x, y, x, 'predcf', 2) should sum up to Ef =</span>
+0054 <span class="comment">%    gp_pred(gp, x, y, x). That is Ef = Ef1 + Ef2. With FULL model</span>
+0055 <span class="comment">%    this is true but with FIC and PIC this is true only</span>
+0056 <span class="comment">%    approximately. That is Ef \approx Ef1 + Ef2.</span>
+0057 <span class="comment">%</span>
+0058 <span class="comment">%    With CS+FIC the predictions are exact if the PREDCF covariance</span>
+0059 <span class="comment">%    functions are all in the FIC part or if they are CS</span>
+0060 <span class="comment">%    covariances.</span>
+0061 <span class="comment">%</span>
+0062 <span class="comment">%    NOTE! When making predictions with a subset of covariance</span>
+0063 <span class="comment">%    functions with FIC approximation the predictive covariance can</span>
+0064 <span class="comment">%    in some cases be ill-behaved i.e. negative or</span>
+0065 <span class="comment">%    unrealistically small. This may happen because of the</span>
+0066 <span class="comment">%    approximative nature of the prediction.</span>
+0067 <span class="comment">%</span>
+0068 <span class="comment">%  See also</span>
+0069 <span class="comment">%    GP_SET, GP_OPTIM, DEMO_REGRESSION*</span>
+0070 <span class="comment">%</span>
+0071 <span class="comment">% Copyright (c) 2007-2010 Jarno Vanhatalo</span>
+0072 <span class="comment">% Copyright (c) 2008 Jouni Hartikainen</span>
+0073 <span class="comment">% Copyright (c) 2011-2012 Ville Tolvanen</span>
+0074 <span class="comment">% Copyright (c) 2010,2012 Aki Vehtari</span>
+0075 <span class="comment">% Copyright (c) 2014 Arno Solin and Jukka Koskenranta</span>
+0076 
+0077 <span class="comment">% This software is distributed under the GNU General Public</span>
+0078 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0079 <span class="comment">% License.txt, included with the software, for details.</span>
+0080 
+0081 <span class="keyword">if</span> iscell(gp) || numel(gp.jitterSigma2)&gt;1 || isfield(gp,<span class="string">'latent_method'</span>)
+0082   <span class="comment">% use an inference specific method</span>
+0083   <span class="keyword">if</span> iscell(gp)
+0084     fh_pred=@<a href="gpia_jpred.html" class="code" title="function [Eft, Covft, ljpyt, Eyt, Covyt] = gpia_jpred(gp_array, x, y, varargin)">gpia_jpred</a>;
+0085   <span class="keyword">elseif</span> numel(gp.jitterSigma2)&gt;1
+0086     fh_pred=@<a href="gpmc_jpred.html" class="code" title="function [Ef, Covf, ljpy, Ey, Covy] = gpmc_jpred(gp, x, y, varargin)">gpmc_jpred</a>;
+0087   <span class="keyword">elseif</span> isfield(gp,<span class="string">'latent_method'</span>)
+0088     <span class="keyword">if</span> strcmp(gp.latent_method, <span class="string">'SVI'</span>)
+0089       error(<span class="string">'GP_JPRED not implemented for SVI'</span>)
+0090     <span class="keyword">end</span>
+0091     fh_pred=gp.fh.jpred;
+0092   <span class="keyword">else</span>
+0093     error(<span class="string">'Logical error by coder of this function!'</span>)
+0094   <span class="keyword">end</span>
+0095   <span class="keyword">switch</span> nargout
+0096     <span class="keyword">case</span> 1
+0097       [Eft] = fh_pred(gp, x, y, varargin{:});
+0098     <span class="keyword">case</span> 2
+0099       [Eft, Covft] = fh_pred(gp, x, y, varargin{:});
+0100     <span class="keyword">case</span> 3
+0101       [Eft, Covft, ljpyt] = fh_pred(gp, x, y, varargin{:});
+0102     <span class="keyword">case</span> 4
+0103       [Eft, Covft, ljpyt, Eyt] = fh_pred(gp, x, y, varargin{:});
+0104     <span class="keyword">case</span> 5
+0105       [Eft, Covft, ljpyt, Eyt, Covyt] = fh_pred(gp, x, y, varargin{:});
+0106   <span class="keyword">end</span>
+0107   <span class="keyword">return</span>
+0108 <span class="keyword">end</span>
+0109 
+0110 ip=inputParser;
+0111 ip.FunctionName = <span class="string">'GP_JPRED'</span>;
+0112 ip.addRequired(<span class="string">'gp'</span>,@isstruct);
+0113 ip.addRequired(<span class="string">'x'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0114 ip.addRequired(<span class="string">'y'</span>, @(x) ~isempty(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x(:))))
+0115 ip.addOptional(<span class="string">'xt'</span>, [], @(x) isempty(x) || (isreal(x) &amp;&amp; all(isfinite(x(:)))))
+0116 ip.addParamValue(<span class="string">'yt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0117 ip.addParamValue(<span class="string">'predcf'</span>, [], @(x) isempty(x) || <span class="keyword">...</span>
+0118                  isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0))
+0119 ip.addParamValue(<span class="string">'tstind'</span>, [], @(x) isempty(x) || iscell(x) ||<span class="keyword">...</span>
+0120                  (isvector(x) &amp;&amp; isreal(x) &amp;&amp; all(isfinite(x)&amp;x&gt;0)))
+0121 ip.addParamValue(<span class="string">'fcorr'</span>, <span class="string">'off'</span>, @(x) ismember(x, {<span class="string">'off'</span>, <span class="string">'fact'</span>, <span class="string">'cm2'</span>, <span class="string">'on'</span>}))
+0122 
+0123 <span class="comment">% Add z and zt for compatibility although not used</span>
+0124 ip.addParamValue(<span class="string">'z'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0125 ip.addParamValue(<span class="string">'zt'</span>, [], @(x) isreal(x) &amp;&amp; all(isfinite(x(:))))
+0126 
+0127 ip.parse(gp, x, y, varargin{:});
+0128 xt=ip.Results.xt;
+0129 yt=ip.Results.yt;
+0130 predcf=ip.Results.predcf;
+0131 tstind=ip.Results.tstind;
+0132 fcorr=ip.Results.fcorr;
+0133 <span class="keyword">if</span> isempty(xt)
+0134   xt=x;
+0135   <span class="keyword">if</span> isempty(tstind)
+0136     <span class="keyword">if</span> iscell(gp)
+0137       gptype=gp{1}.type;
+0138     <span class="keyword">else</span>
+0139       gptype=gp.type;
+0140     <span class="keyword">end</span>
+0141     <span class="keyword">switch</span> gptype
+0142       <span class="keyword">case</span> {<span class="string">'FULL'</span> <span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0143         tstind = [];
+0144       <span class="keyword">case</span> {<span class="string">'FIC'</span> <span class="string">'CS+FIC'</span>}
+0145         tstind = 1:size(x,1);
+0146       <span class="keyword">case</span> <span class="string">'PIC'</span>
+0147         <span class="keyword">if</span> iscell(gp)
+0148           tstind = gp{1}.tr_index;
+0149         <span class="keyword">else</span>
+0150           tstind = gp.tr_index;
+0151         <span class="keyword">end</span>
+0152     <span class="keyword">end</span>
+0153   <span class="keyword">end</span>
+0154   <span class="keyword">if</span> isempty(yt)
+0155     yt=y;
+0156   <span class="keyword">end</span>
+0157 <span class="keyword">end</span>
+0158 
+0159 <span class="keyword">if</span> ~isequal(fcorr, <span class="string">'off'</span>)
+0160   warning(<span class="string">'Marginal corrections not available for joint predictions'</span>);
+0161   fcorr=<span class="string">'off'</span>;
+0162 <span class="keyword">end</span>
+0163 tn = size(x,1);
+0164 <span class="keyword">if</span> isfield(gp.lik, <span class="string">'nondiagW'</span>) &amp;&amp; ~ismember(gp.lik.type, {<span class="string">'LGP'</span> <span class="string">'LGPC'</span>})
+0165   <span class="keyword">switch</span> gp.lik.type
+0166     <span class="keyword">case</span> {<span class="string">'Softmax'</span>, <span class="string">'Multinom'</span>}
+0167       nout=size(y(:),1)/tn;
+0168     <span class="keyword">otherwise</span>
+0169       <span class="keyword">if</span> ~isfield(gp.lik,<span class="string">'xtime'</span>) &amp;&amp; size(y,1)~=size(x,1)
+0170         y=reshape(y,size(x,1),size(y,1)/size(x,1));
+0171       <span class="keyword">end</span>
+0172       nout=length(gp.comp_cf);
+0173       
+0174       <span class="comment">% Indices for looping over latent processes</span>
+0175       <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'xtime'</span>)
+0176         nl=[0 repmat(n,1,nout)];
+0177         nl=cumsum(nl);
+0178       <span class="keyword">else</span>
+0179         xtime=gp.lik.xtime;
+0180         ntime = size(xtime,1);
+0181         n=tn-ntime;
+0182         nl=[0 ntime n];
+0183         nl=cumsum(nl);
+0184       <span class="keyword">end</span>
+0185   <span class="keyword">end</span>
+0186   y=reshape(y,tn,nout);
+0187   
+0188   <span class="keyword">if</span> isfield(gp, <span class="string">'comp_cf'</span>)  <span class="comment">% own covariance for each ouput component</span>
+0189     multicf = true;
+0190     <span class="keyword">if</span> length(gp.comp_cf) ~= nout
+0191       error(<span class="string">'GP2_PRED: the number of component vectors in gp.comp_cf must be the same as number of outputs or latent processes.'</span>)
+0192     <span class="keyword">end</span>
+0193     <span class="keyword">if</span> ~isempty(predcf)
+0194       <span class="keyword">if</span> ~iscell(predcf) || length(predcf)~=nout
+0195         error([<span class="string">'GP2_PRED: if own covariance for each output or latent process component is used,'</span><span class="keyword">...</span>
+0196           <span class="string">'predcf has to be cell array and contain nout (vector) elements.   '</span>])
+0197       <span class="keyword">end</span>
+0198     <span class="keyword">else</span>
+0199       predcf = gp.comp_cf;
+0200     <span class="keyword">end</span>
+0201   <span class="keyword">else</span>
+0202     multicf = false;
+0203     <span class="keyword">for</span> i1=1:nout
+0204       predcf2{i1} = predcf;
+0205     <span class="keyword">end</span>
+0206     predcf=predcf2;
+0207   <span class="keyword">end</span>
+0208 <span class="keyword">end</span>
+0209 
+0210 <span class="keyword">if</span> nargout &gt; 2 &amp;&amp; isempty(yt)
+0211   ljpyt=[];
+0212 <span class="keyword">end</span>
+0213 
+0214 <span class="keyword">switch</span> gp.type
+0215   <span class="keyword">case</span> <span class="string">'FULL'</span>
+0216       
+0217     <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'nondiagW'</span>) || ismember(gp.lik.type, {<span class="string">'LGP'</span>, <span class="string">'LGPC'</span>})
+0218         <span class="comment">%evaluate a = C\y;</span>
+0219         <span class="comment">% -------------------</span>
+0220         [c, C]=<a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x);
+0221         
+0222         <span class="keyword">if</span> issparse(C)
+0223           LD = ldlchol(C);
+0224           a = ldlsolve(LD,y);
+0225         <span class="keyword">elseif</span> isempty(C)
+0226           C=0;
+0227           L=[];
+0228           a = zeros(length(y),1);
+0229         <span class="keyword">else</span>
+0230           L = chol(C)';
+0231           a = L'\(L\y);
+0232         <span class="keyword">end</span>
+0233         
+0234         <span class="comment">% evaluate K*a</span>
+0235         <span class="comment">% -------------------</span>
+0236         K=<a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,x,xt,predcf);
+0237         Eft = K'*a;
+0238         
+0239         <span class="keyword">if</span>  isfield(gp,<span class="string">'meanf'</span>)
+0240           <span class="keyword">if</span> issparse(C)
+0241             [RB RAR] = mean_jpredf(gp,x,xt,K,LD,a,<span class="string">'gaussian'</span>,[]);    <span class="comment">% terms with non-zero mean -prior</span>
+0242           <span class="keyword">else</span>
+0243             [RB RAR] = mean_jpredf(gp,x,xt,K,L,a,<span class="string">'gaussian'</span>,[]);    <span class="comment">% terms with non-zero mean -prior</span>
+0244           <span class="keyword">end</span>
+0245           Eft = Eft + RB;
+0246         <span class="keyword">end</span>
+0247         
+0248         <span class="comment">% Evaluate covariance</span>
+0249         <span class="keyword">if</span> nargout &gt; 1
+0250           
+0251           V = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,xt,predcf);
+0252           <span class="keyword">if</span> issparse(C)
+0253             Covft = (V - (K'*ldlsolve(LD,K)));
+0254           <span class="keyword">else</span>
+0255             v = L\K;
+0256             Covft = (V - (v'*v));
+0257           <span class="keyword">end</span>
+0258           
+0259           <span class="comment">% If there are specified mean functions</span>
+0260           <span class="keyword">if</span>  isfield(gp,<span class="string">'meanf'</span>)
+0261             Covft = Covft + RAR;
+0262           <span class="keyword">end</span>
+0263         <span class="keyword">end</span>
+0264         
+0265         <span class="keyword">if</span> nargout &gt; 2
+0266           <span class="comment">% Scale mixture model in lik_smt is a special case</span>
+0267           <span class="comment">% handle it separately</span>
+0268           <span class="keyword">if</span> ~strcmp(gp.lik.type, <span class="string">'lik_smt'</span>)
+0269             <span class="comment">% normal case</span>
+0270             [V, Cv] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);
+0271             Eyt = Eft;
+0272             apu = Cv - V;
+0273             Covyt = Covft + diag(apu); <span class="comment">% Utilize the Covft calculated above (faster!?) dimensions did not match here earlier!</span>
+0274             <span class="comment">% Log joint predictive density</span>
+0275             <span class="keyword">if</span> ~isempty(yt)
+0276               ljpyt = mnorm_lpdf(yt', Eyt', Covyt);
+0277             <span class="keyword">end</span>
+0278           <span class="keyword">else</span>
+0279             <span class="comment">% scale mixture case</span>
+0280             nu = gp.lik.nu;             <span class="comment">% Not working at the moment. Probably.</span>
+0281             sigma2 = gp.lik.tau2.*gp.lik.alpha.^2;
+0282             sigma = sqrt(sigma2);
+0283             
+0284             Eyt = Eft;
+0285             Covyt = (nu./(nu-2).*sigma2);
+0286             
+0287             <span class="keyword">for</span> i2 = 1:length(Eft)
+0288               mean_app = Eft(i2);
+0289               sigm_app = sqrt(Covft(i2));
+0290               
+0291               pd = @(f) t_pdf(yt(i2), nu, f, sigma).*norm_pdf(f,Eft(i2),sqrt(Covft(i2)));
+0292               pyt(i2) = quadgk(pd, mean_app - 12*sigm_app, mean_app + 12*sigm_app);
+0293             <span class="keyword">end</span>
+0294           <span class="keyword">end</span>
+0295         <span class="keyword">end</span>
+0296     <span class="keyword">else</span>
+0297       <span class="comment">% Likelihoods with non-diagonal Hessian</span>
+0298       L = zeros(tn,tn,nout);
+0299       ntest=size(xt,1);
+0300       K_nf = zeros(ntest,tn,nout);
+0301       <span class="keyword">if</span> multicf
+0302         <span class="keyword">for</span> i1=1:nout
+0303           [tmp,C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x, gp.comp_cf{i1});
+0304           L(:,:,i1) = chol(C)';
+0305           K_nf(:,:,i1) = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,x,predcf{i1});
+0306         <span class="keyword">end</span>
+0307       <span class="keyword">else</span>
+0308         <span class="keyword">for</span> i1=1:nout
+0309           [tmp,C] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x);
+0310           L(:,:,i1) = chol(C)';
+0311           K_nf(:,:,i1) = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,x,predcf{i1});
+0312         <span class="keyword">end</span>
+0313       <span class="keyword">end</span>
+0314             
+0315       Eft = zeros(ntest,nout);
+0316       <span class="keyword">for</span> i1=1:nout
+0317         Eft(:,i1) = K_nf(:,:,i1)*(L(:,:,i1)'\(L(:,:,i1)\y(:,i1)));
+0318       <span class="keyword">end</span>
+0319       
+0320       Covft = zeros(ntest*nout,ntest*nout);
+0321       <span class="keyword">if</span> nargout &gt; 1
+0322         <span class="keyword">if</span> multicf
+0323           <span class="keyword">for</span> i1=1:nout
+0324             v = L(:,:,i1)\K_nf(:,:,i1)';
+0325             V = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,xt,gp.comp_cf{i1});
+0326             Covft((i1-1)*ntest+1:i1*ntest,(i1-1)*ntest+1:i1*ntest) = V - v'*v;
+0327           <span class="keyword">end</span>
+0328         <span class="keyword">else</span>
+0329           <span class="keyword">for</span> i1=1:nout
+0330             v = L(:,:,i1)\K_nf(:,:,i1)';
+0331             V = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,xt,predcf{i1});
+0332             Covft((i1-1)*ntest+1:i1*ntest,(i1-1)*ntest+1:i1*ntest) = V - v'*v;
+0333           <span class="keyword">end</span>
+0334         <span class="keyword">end</span>          
+0335       <span class="keyword">end</span>
+0336       <span class="keyword">if</span> nargout &gt; 2
+0337         <span class="comment">% normal case</span>
+0338         Eyt = Eft;
+0339         Covyt=Covft;
+0340         ljpyt=0;
+0341         <span class="keyword">for</span> i1=1:nout
+0342           [V, Cv] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf{i1});
+0343           <span class="comment">% Diagonal indices</span>
+0344           i2=(i1-1)*(nout*ntest^2+ntest)+1:nout*ntest+1:i1*(nout*ntest^2+ntest);
+0345           Covyt(i2) = Covyt(i2) + Cv' - V';
+0346           <span class="keyword">if</span> ~isempty(yt)
+0347             ljpyt = ljpyt + mnorm_lpdf(yt(:,i1)', Eyt(:,i1)', Covyt((i1-1)*ntest+1:i1*ntest,(i1-1)*ntest+1:i1*ntest));
+0348           <span class="keyword">end</span>
+0349         <span class="keyword">end</span>
+0350         Eyt=Eyt(:);
+0351       <span class="keyword">end</span>
+0352       Eft=Eft(:);
+0353     <span class="keyword">end</span>
+0354 
+0355   <span class="keyword">case</span> <span class="string">'FIC'</span>
+0356     <span class="comment">% Check the tstind vector</span>
+0357     <span class="keyword">if</span> nargin &gt; 5
+0358         <span class="keyword">if</span> ~isempty(tstind) &amp;&amp; length(tstind) ~= size(x,1)
+0359             error(<span class="string">'tstind (if provided) has to be of same length as x.'</span>)
+0360         <span class="keyword">end</span>
+0361     <span class="keyword">else</span>
+0362         tstind = [];
+0363     <span class="keyword">end</span>
+0364     
+0365     u = gp.X_u;
+0366     m = size(u,1);
+0367     <span class="comment">% Turn the inducing vector on right direction</span>
+0368     <span class="keyword">if</span> size(u,2) ~= size(x,2)
+0369         u=u';
+0370     <span class="keyword">end</span>
+0371     <span class="comment">% Calculate some help matrices</span>
+0372     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% 1 x f  vector</span>
+0373     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);   <span class="comment">% f x u</span>
+0374     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);     <span class="comment">% u x u, noiseles covariance K_uu</span>
+0375     K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,u);       <span class="comment">% n x u</span>
+0376     Luu = chol(K_uu,<span class="string">'lower'</span>);
+0377     
+0378     <span class="comment">% Evaluate the Lambda (La) for specific model</span>
+0379     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0380     <span class="comment">% Here we need only the diag(Q_ff), which is evaluated below</span>
+0381     B=Luu\(K_fu');
+0382     Qv_ff=sum(B.^2)';
+0383     Lav = Cv_ff-Qv_ff;   <span class="comment">% 1 x f, Vector of diagonal elements</span>
+0384                          <span class="comment">% iLaKfu = diag(inv(Lav))*K_fu = inv(La)*K_fu</span>
+0385     iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u,</span>
+0386     n=size(x,1);
+0387     <span class="keyword">for</span> i=1:n
+0388         iLaKfu(i,:) = K_fu(i,:)./Lav(i);  <span class="comment">% f x u</span>
+0389     <span class="keyword">end</span>
+0390     A = K_uu+K_fu'*iLaKfu;
+0391     A = (A+A')./2;
+0392 
+0393     L = iLaKfu/chol(A);
+0394     p = y./Lav - L*(L'*y);
+0395 
+0396     <span class="comment">% Prediction matrices formed with only subset of cf's.</span>
+0397     <span class="keyword">if</span> ~isempty(predcf)
+0398         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u, predcf);   <span class="comment">% f x u</span>
+0399         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u, predcf);     <span class="comment">% u x u, noiseles covariance K_uu</span>
+0400         K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,u,predcf);       <span class="comment">% n x u</span>
+0401     <span class="keyword">end</span>
+0402     Eft = K_nu*(K_uu\(K_fu'*p));
+0403 
+0404     <span class="comment">% if the prediction is made for training set, evaluate Lav also for prediction points</span>
+0405     <span class="keyword">if</span> ~isempty(tstind)
+0406         [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, xt(tstind,:), predcf);
+0407         Luu = chol(K_uu,<span class="string">'lower'</span>);
+0408         B=Luu\(K_fu');
+0409         Qv_ff=sum(B.^2)';
+0410         Lav2 = zeros(size(Eft));
+0411         Lav2(tstind) = Kv_ff-Qv_ff;
+0412         Eft(tstind) = Eft(tstind) + Lav2(tstind).*p;
+0413     <span class="keyword">end</span>
+0414 
+0415     <span class="keyword">if</span> nargout &gt; 1
+0416         [Knn_v, Cnn_v] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);             
+0417         Luu = chol(K_uu, <span class="string">'lower'</span>);
+0418         B=Luu\(K_fu');
+0419         B2=Luu\(K_nu');
+0420         Lav_n = Knn_v - sum(B2.^2)';
+0421         BL = B*L;
+0422 
+0423         
+0424         <span class="keyword">if</span> isempty(tstind)
+0425             error(<span class="string">'tstind not provided.'</span>)
+0426         <span class="keyword">end</span>
+0427 
+0428         
+0429         <span class="comment">% if the prediction is made for training set, evaluate Lav also for prediction points</span>
+0430         <span class="keyword">if</span> ~isempty(tstind)
+0431           K = B'*B2 + diag(Lav_n);
+0432           K2 = B2'*B2 + diag(Lav_n);
+0433           C = B'*B + diag(Lav);
+0434           
+0435           L = chol(C,<span class="string">'lower'</span>);
+0436           a = L'\(L\y);
+0437           v = L\K;
+0438           
+0439           Covft = K2-v'*v;                         
+0440         <span class="keyword">end</span>
+0441     <span class="keyword">end</span>
+0442         
+0443     
+0444     <span class="keyword">if</span> nargout &gt; 2
+0445         Eyt = Eft;
+0446         Covyt = Covft + diag(Cnn_v) - diag(Knn_v);
+0447         <span class="keyword">if</span> ~isempty(yt)
+0448           ljpyt = mnorm_lpdf(yt', Eyt', Covyt);
+0449         <span class="keyword">end</span>
+0450     <span class="keyword">end</span>
+0451     
+0452   <span class="keyword">case</span> {<span class="string">'PIC'</span> <span class="string">'PIC_BLOCK'</span>}
+0453     u = gp.X_u;
+0454     ind = gp.tr_index;
+0455     <span class="keyword">if</span> size(u,2) ~= size(x,2)
+0456         u=u';
+0457     <span class="keyword">end</span>
+0458 
+0459     <span class="comment">% Calculate some help matrices</span>
+0460     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% 1 x f  vector</span>
+0461     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);         <span class="comment">% f x u</span>
+0462     K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt, u);         <span class="comment">% n x u</span>
+0463     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);    <span class="comment">% u x u, noiseles covariance K_uu</span>
+0464     Luu = chol(K_uu)';
+0465 
+0466     <span class="comment">% Evaluate the Lambda (La) for specific model</span>
+0467     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0468     <span class="comment">% Here we need only the diag(Q_ff), which is evaluated below</span>
+0469     B=Luu\K_fu';
+0470     iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u</span>
+0471     <span class="keyword">for</span> i=1:length(ind)
+0472         Qbl_ff = B(:,ind{i})'*B(:,ind{i});
+0473         [Kbl_ff, Cbl_ff] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, x(ind{i},:));
+0474         La{i} = Cbl_ff - Qbl_ff;
+0475         iLaKfu(ind{i},:) = La{i}\K_fu(ind{i},:);    
+0476     <span class="keyword">end</span>
+0477     A = K_uu+K_fu'*iLaKfu;
+0478     A = (A+A')./2;            <span class="comment">% Ensure symmetry</span>
+0479     L = iLaKfu/chol(A);
+0480 
+0481     tyy = y;
+0482     <span class="comment">% From this on evaluate the prediction</span>
+0483     <span class="comment">% See Snelson and Ghahramani (2007) for details</span>
+0484     p=iLaKfu*(A\(iLaKfu'*tyy));
+0485     <span class="keyword">for</span> i=1:length(ind)
+0486         p2(ind{i},:) = La{i}\tyy(ind{i},:);
+0487     <span class="keyword">end</span>
+0488     p= p2-p;
+0489     
+0490     <span class="comment">% Prediction matrices formed with only subsetof cf's.</span>
+0491     <span class="keyword">if</span> ~isempty(predcf)
+0492         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u, predcf);        <span class="comment">% f x u</span>
+0493         K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt, u, predcf);         <span class="comment">% n x u</span>
+0494         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u, predcf);          <span class="comment">% u x u, noiseles covariance K_uu</span>
+0495     <span class="keyword">end</span>
+0496         
+0497     iKuuKuf = K_uu\K_fu';    
+0498     w_bu=zeros(length(xt),length(u));
+0499     w_n=zeros(length(xt),1);
+0500     B2=Luu\(K_nu');
+0501     <span class="keyword">for</span> i=1:length(ind)
+0502         w_bu(tstind{i},:) = repmat((iKuuKuf(:,ind{i})*p(ind{i},:))', length(tstind{i}),1);
+0503         K_nf = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt(tstind{i},:), x(ind{i},:),predcf);              <span class="comment">% n x u</span>
+0504         w_n(tstind{i},:) = K_nf*p(ind{i},:);
+0505         Qbl_ff = B2(:,tstind{i})'*B2(:,tstind{i});
+0506         [Kbl_ff, Cbl_ff] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xt(tstind{i},:));
+0507         La2{i} = Kbl_ff - Qbl_ff;
+0508     <span class="keyword">end</span>
+0509     
+0510     Eft = K_nu*(iKuuKuf*p) - sum(K_nu.*w_bu,2) + w_n;
+0511     
+0512 
+0513     <span class="keyword">if</span> nargout &gt; 1        
+0514         <span class="comment">% Form iLaKfu again if a subset of cf's is used for making predictions</span>
+0515         <span class="keyword">if</span> ~isempty(predcf)
+0516             iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u</span>
+0517             <span class="keyword">for</span> i=1:length(ind)
+0518                 iLaKfu(ind{i},:) = La{i}\K_fu(ind{i},:);    
+0519             <span class="keyword">end</span>
+0520         <span class="keyword">end</span>
+0521         
+0522 <span class="comment">%         kstarstar = gp_trvar(gp, xt, predcf);</span>
+0523 <span class="comment">%         KnuiKuu = K_nu/K_uu;</span>
+0524 <span class="comment">%         KufiLaKfu = K_fu'*iLaKfu;</span>
+0525 <span class="comment">%         QnfL = KnuiKuu*(K_fu'*L);</span>
+0526 <span class="comment">%         Covft1 = zeros(size(xt,1),size(xt,1));</span>
+0527 <span class="comment">%         Covft2 = zeros(size(xt,1),size(xt,1));</span>
+0528 <span class="comment">%         Covft3 = zeros(size(xt,1),size(xt,1));</span>
+0529 <span class="comment">%         C = B'*B;</span>
+0530 <span class="comment">%         KKnn = gp_trcov(gp,xt,predcf);</span>
+0531 <span class="comment">%         Knn = B2'*B2;</span>
+0532 <span class="comment">%         Knf = B2'*B;</span>
+0533 <span class="comment">%         KKnf = gp_cov(gp,xt,x,predcf);</span>
+0534 <span class="comment">%         for i=1:length(ind)</span>
+0535 <span class="comment">%             KubiLaKbu = K_fu(ind{i},:)'/La{i}*K_fu(ind{i},:);</span>
+0536 <span class="comment">%             nonblock = KufiLaKfu - KubiLaKbu;</span>
+0537 <span class="comment">%             Covft1(tstind{i}) = diag(KnuiKuu(tstind{i},:)*nonblock*KnuiKuu(tstind{i},:)');</span>
+0538 <span class="comment">%</span>
+0539 <span class="comment">%             Knb = gp_cov(gp, xt(tstind{i},:), x(ind{i},:), predcf);</span>
+0540 <span class="comment">%             Covft2(tstind{i}) = diag(Knb/La{i}*Knb');</span>
+0541 <span class="comment">%</span>
+0542 <span class="comment">%             KnbL = Knb*L(ind{i},:);</span>
+0543 <span class="comment">%             QnbL = KnuiKuu(tstind{i},:)*(K_fu(ind{i},:)'*L(ind{i},:));</span>
+0544 <span class="comment">%             %Covft3(tstind{i}) = sum(QnfL(tstind{i},:) - QnbL + KnbL,2);</span>
+0545 <span class="comment">%             Covft3(tstind{i}) = diag((QnfL(tstind{i},:) - QnbL + KnbL)*(QnfL(tstind{i},:) - QnbL + KnbL)');</span>
+0546 <span class="comment">%             C(ind{i},ind{i}) = C(ind{i},ind{i}) + La{i};</span>
+0547 <span class="comment">%             Knn(ind{i},ind{i}) = Knn(ind{i},ind{i}) + KKnn(tstind{i},tstind{i}) - B2(:,tstind{i})'*B2(:,tstind{i});</span>
+0548 <span class="comment">%             Knf(tstind{i},ind{i}) = Knf(tstind{i},ind{i}) + KKnf(tstind{i},ind{i}) - B2(:,tstind{i})'*B(:,ind{i});</span>
+0549 <span class="comment">%         end</span>
+0550 <span class="comment">%         L = chol(C,'lower');</span>
+0551 <span class="comment">%         v = L\Knf;</span>
+0552 <span class="comment">%         Covft = Knn-v'*v;</span>
+0553 <span class="comment">% %         Covft = kstarstar - (Covft1 + Covft2 - Covft3);       %MUUTETTU</span>
+0554 <span class="comment">%     end</span>
+0555     
+0556  
+0557         
+0558         B2=Luu\(K_nu');
+0559         C = B'*B;
+0560         KKnn = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,xt,predcf);
+0561         Knn = B2'*B2;
+0562         Knf = B2'*B;
+0563         KKnf = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,x,predcf);
+0564         <span class="keyword">for</span> i=1:length(ind)
+0565             <span class="keyword">if</span> (size(ind{i},1) ~= size(tstind{i},1))
+0566                 error(<span class="string">'Testing and training block cell array vectors differ in size.'</span>);     <span class="comment">% gp.tr_index and tstind</span>
+0567             <span class="keyword">end</span>
+0568             C(ind{i},ind{i}) = C(ind{i},ind{i}) + La{i};
+0569             Knn(ind{i},ind{i}) = Knn(ind{i},ind{i}) + KKnn(tstind{i},tstind{i}) - B2(:,tstind{i})'*B2(:,tstind{i});
+0570             Knf(tstind{i},ind{i}) = Knf(tstind{i},ind{i}) + KKnf(tstind{i},ind{i}) - B2(:,tstind{i})'*B(:,ind{i});
+0571         <span class="keyword">end</span>
+0572 
+0573         L = chol(C)';
+0574 
+0575         v = L\Knf';
+0576         Covft = (Knn) - (v'*v);
+0577     <span class="keyword">end</span>
+0578     
+0579     <span class="keyword">if</span> nargout &gt; 2
+0580         Eyt = Eft;
+0581         [Knn_v, Cnn_v] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);
+0582         Covyt = Covft + diag(Cnn_v) - diag(Knn_v);
+0583         <span class="keyword">if</span> ~isempty(yt)
+0584           ljpyt = mnorm_lpdf(yt', Eyt', Covyt);
+0585         <span class="keyword">end</span>
+0586     <span class="keyword">end</span>
+0587   <span class="keyword">case</span> <span class="string">'CS+FIC'</span>
+0588     <span class="comment">% Here tstind = 1 if the prediction is made for the training set</span>
+0589     <span class="keyword">if</span> nargin &gt; 5
+0590         <span class="keyword">if</span> ~isempty(tstind) &amp;&amp; length(tstind) ~= size(x,1)
+0591             error(<span class="string">'tstind (if provided) has to be of same length as x.'</span>)
+0592         <span class="keyword">end</span>
+0593     <span class="keyword">else</span>
+0594         tstind = [];
+0595     <span class="keyword">end</span>
+0596     
+0597     n = size(x,1);
+0598     n2 = size(xt,1);
+0599 
+0600     u = gp.X_u;
+0601     m = size(u,1);
+0602     ncf = length(gp.cf);
+0603     
+0604     <span class="comment">% Indexes to all non-compact support and compact support covariances.</span>
+0605     cf1 = [];
+0606     cf2 = [];
+0607     <span class="comment">% Indexes to non-CS and CS covariances, which are used for predictions</span>
+0608     predcf1 = [];
+0609     predcf2 = [];    
+0610 
+0611     <span class="comment">% Loop through all covariance functions</span>
+0612     <span class="keyword">for</span> i = 1:ncf        
+0613         <span class="comment">% Non-CS covariances</span>
+0614         <span class="keyword">if</span> ~isfield(gp.cf{i},<span class="string">'cs'</span>) 
+0615             cf1 = [cf1 i];
+0616             <span class="comment">% If used for prediction</span>
+0617             <span class="keyword">if</span> ~isempty(find(predcf==i))
+0618                 predcf1 = [predcf1 i]; 
+0619             <span class="keyword">end</span>
+0620         <span class="comment">% CS-covariances</span>
+0621         <span class="keyword">else</span>
+0622             cf2 = [cf2 i];           
+0623             <span class="comment">% If used for prediction</span>
+0624             <span class="keyword">if</span> ~isempty(find(predcf==i))
+0625                 predcf2 = [predcf2 i]; 
+0626             <span class="keyword">end</span>
+0627         <span class="keyword">end</span>
+0628     <span class="keyword">end</span>
+0629     <span class="keyword">if</span> isempty(predcf1) &amp;&amp; isempty(predcf2)
+0630         predcf1 = cf1;
+0631         predcf2 = cf2;
+0632     <span class="keyword">end</span>
+0633     
+0634     <span class="comment">% Determine the types of the covariance functions used</span>
+0635     <span class="comment">% in making the prediction.</span>
+0636     <span class="keyword">if</span> ~isempty(predcf1) &amp;&amp; isempty(predcf2)       <span class="comment">% Only non-CS covariances</span>
+0637         ptype = 1;
+0638         predcf2 = cf2;
+0639     <span class="keyword">elseif</span> isempty(predcf1) &amp;&amp; ~isempty(predcf2)   <span class="comment">% Only CS covariances</span>
+0640         ptype = 2;
+0641         predcf1 = cf1;
+0642     <span class="keyword">else</span>                                           <span class="comment">% Both non-CS and CS covariances</span>
+0643         ptype = 3;
+0644     <span class="keyword">end</span>
+0645     
+0646     <span class="comment">% First evaluate needed covariance matrices</span>
+0647     <span class="comment">% v defines that parameter is a vector</span>
+0648     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x, cf1);  <span class="comment">% f x 1  vector</span>
+0649     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u, cf1);         <span class="comment">% f x u</span>
+0650     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u, cf1);    <span class="comment">% u x u, noiseles covariance K_uu</span>
+0651     K_uu = (K_uu+K_uu')./2;     <span class="comment">% ensure the symmetry of K_uu</span>
+0652 
+0653     Luu  = chol(K_uu)';
+0654     K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt, u, cf1);         <span class="comment">% n x u</span>
+0655 
+0656     <span class="comment">% Evaluate the Lambda (La)</span>
+0657     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0658     B=Luu\(K_fu');       <span class="comment">% u x f</span>
+0659     Qv_ff=sum(B.^2)';
+0660     Lav = Cv_ff-Qv_ff;   <span class="comment">% f x 1, Vector of diagonal elements</span>
+0661 
+0662     K_cs = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,x,cf2);
+0663     Kcs_nf = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt, x, predcf2);
+0664     Kcs_nn = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, xt, predcf2);
+0665     La = sparse(1:tn,1:tn,Lav,tn,tn) + K_cs;
+0666     
+0667     iLaKfu = La\K_fu;
+0668     A = K_uu+K_fu'*iLaKfu;
+0669     A = (A+A')./2;     <span class="comment">% Ensure symmetry</span>
+0670     L = iLaKfu/chol(A);
+0671     
+0672     p = La\y - L*(L'*y);
+0673 
+0674     <span class="comment">%p2 = y./Lav - iLaKfu*(A\(iLaKfu'*y));</span>
+0675     <span class="comment">%    Knf = K_nu*(K_uu\K_fu');</span>
+0676 
+0677     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u, predcf1);       <span class="comment">% f x u</span>
+0678     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u, predcf1);         <span class="comment">% u x u, noiseles covariance K_uu</span>
+0679     K_uu = (K_uu+K_uu')./2;                  <span class="comment">% ensure the symmetry of K_uu</span>
+0680     K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, xt, u, predcf1);        <span class="comment">% n x u</span>
+0681 
+0682     <span class="comment">% Calculate the predictive mean according to the type of</span>
+0683     <span class="comment">% covariance functions used for making the prediction</span>
+0684     <span class="keyword">if</span> ptype == 1
+0685         Eft = K_nu*(K_uu\(K_fu'*p));
+0686     <span class="keyword">elseif</span> ptype == 2
+0687         Eft = Kcs_nf*p;
+0688     <span class="keyword">else</span> 
+0689         Eft = K_nu*(K_uu\(K_fu'*p)) + Kcs_nf*p;
+0690     <span class="keyword">end</span>
+0691     
+0692     <span class="comment">% evaluate also Lav2 if the prediction is made for training set</span>
+0693     <span class="keyword">if</span> ~isempty(tstind)
+0694         [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, xt(tstind,:), predcf1);
+0695         Luu = chol(K_uu)';
+0696         B=Luu\(K_fu');
+0697         Qv_ff=sum(B.^2)';
+0698         Lav2 = zeros(size(Eft));
+0699         Lav2(tstind) = Kv_ff-Qv_ff;
+0700     <span class="keyword">end</span>  
+0701 
+0702     <span class="comment">% Add also Lav2 if the prediction is made for training set</span>
+0703     <span class="comment">% and non-CS covariance function is used for prediction</span>
+0704     <span class="keyword">if</span> ~isempty(tstind) &amp;&amp; (ptype == 1 || ptype == 3)
+0705         Eft(tstind) = Eft(tstind) + Lav2(tstind).*p;
+0706     <span class="keyword">end</span>
+0707     
+0708     <span class="keyword">if</span> nargout &gt; 1
+0709         [Knn_v, Cnn_v] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp,xt,predcf);
+0710         Luu = chol(K_uu, <span class="string">'lower'</span>);
+0711         B=Luu\(K_fu');
+0712         B2=Luu\(K_nu');
+0713         iLaKfu = La\K_fu;
+0714         
+0715         <span class="comment">% Calculate the predictive covariance according to the type</span>
+0716         <span class="comment">% covariance functions used for making the prediction</span>
+0717         <span class="keyword">if</span> ptype == 1 || ptype == 3                            
+0718             <span class="comment">% FIC part of the covariance</span>
+0719 <span class="comment">%             Covft = Knn_v - sum(B2'.*(B*(La\B')*B2)',2) +</span>
+0720 <span class="comment">%             sum((K_nu*(K_uu\(K_fu'*L))).^2, 2);             % MUUTETTU</span>
+0721             tmpmatr = (K_nu*(K_uu\(K_fu'*L)));
+0722             Covft = B2'*B2 + Kcs_nn + sparse(1:n2,1:n2,Knn_v - sum(B2.^2)',n2,n2) - B2'*(B*(La\B')*B2) + tmpmatr*tmpmatr';
+0723 <span class="comment">%             Covft = B2'*B2 + Kcs_nn - B2'*(B*(La\B')*B2) + tmpmatr*tmpmatr';</span>
+0724 
+0725 
+0726             <span class="comment">% Add Lav2 if the prediction is made for the training set</span>
+0727             <span class="keyword">if</span>  ~isempty(tstind)
+0728                 <span class="comment">% Non-CS covariance</span>
+0729                 <span class="keyword">if</span> ptype == 1
+0730                     Kcs_nf = sparse(tstind,1:n,Lav2(tstind),n2,n);
+0731                 <span class="comment">% Non-CS and CS covariances</span>
+0732                 <span class="keyword">else</span>
+0733                     Kcs_nf = Kcs_nf + sparse(tstind,1:n,Lav2(tstind),n2,n);
+0734                 <span class="keyword">end</span>
+0735                  <span class="comment">% Add Lav2 and possibly Kcs_nf</span>
+0736                  tmpmatr = Kcs_nf/chol(La);
+0737                  Covft = Covft - tmpmatr*tmpmatr';
+0738                  tmpmatr = Kcs_nf*L;
+0739                  Covft = Covft + tmpmatr*tmpmatr';
+0740                  Covft = Covft - 2.*(Kcs_nf*iLaKfu)*(K_uu\K_nu') + 2.*(Kcs_nf*L)*(L'*K_fu*(K_uu\K_nu'));
+0741             <span class="comment">% In case of both non-CS and CS prediction covariances add</span>
+0742             <span class="comment">% only Kcs_nf if the prediction is not done for the training set</span>
+0743             <span class="keyword">elseif</span> ptype == 3
+0744                 tmpmatr = Kcs_nf/chol(La);
+0745                 Covft = Covft - tmpmatr*tmpmatr';
+0746                 tmpmatr = Kcs_nf*L;
+0747                 Covft = Covft + tmpmatr*tmpmatr';
+0748                 Covft = Covft - 2*(Kcs_nf*iLaKfu)*(K_uu\K_nu') + 2.*(Kcs_nf*L)*(L'*K_fu*(K_uu\K_nu'));
+0749             <span class="keyword">end</span>
+0750         <span class="comment">% Prediction with only CS covariance</span>
+0751         <span class="keyword">elseif</span> ptype == 2
+0752             Covft = Knn_v - sum((Kcs_nf/chol(La)).^2,2) + sum((Kcs_nf*L).^2, 2) ;
+0753 
+0754         <span class="keyword">end</span>        
+0755     <span class="keyword">end</span>
+0756     
+0757 <span class="comment">% $$$     Lav_pr = Kv_ff-Qv_ff;</span>
+0758 <span class="comment">% $$$     K2 = B'*B + K_cs + diag(Lav_pr);</span>
+0759 <span class="comment">% $$$     C = B'*B + K_cs + diag(Lav);</span>
+0760 <span class="comment">% $$$     K = B'*B + Kcs_nf + diag(Lav_pr);</span>
+0761 <span class="comment">% $$$</span>
+0762 <span class="comment">% $$$     L = chol(C)';</span>
+0763 <span class="comment">% $$$     %    y=K'*(C\y);</span>
+0764 <span class="comment">% $$$     a = L'\(L\y);</span>
+0765 <span class="comment">% $$$     Eft = K'*a;</span>
+0766 <span class="comment">% $$$</span>
+0767 <span class="comment">% $$$     v = L\K;</span>
+0768 <span class="comment">% $$$     V = gp_trvar(gp,xt,predcf);</span>
+0769 <span class="comment">% $$$     Covft = V - diag(v'*v);</span>
+0770 
+0771     <span class="keyword">if</span> nargout &gt; 2
+0772         Eyt = Eft;
+0773         Covyt = Covft + diag(Cnn_v) - diag(Knn_v);
+0774         <span class="keyword">if</span> ~isempty(yt)
+0775           ljpyt = mnorm_lpdf(yt', Eyt', Covyt);
+0776         <span class="keyword">end</span>
+0777     <span class="keyword">end</span>
+0778     
+0779   <span class="keyword">case</span> {<span class="string">'VAR'</span> <span class="string">'DTC'</span> <span class="string">'SOR'</span>}
+0780     <span class="comment">% Check the tstind vector</span>
+0781     <span class="keyword">if</span> nargin &gt; 5
+0782         <span class="keyword">if</span> ~isempty(tstind) &amp;&amp; length(tstind) ~= size(tx,1)
+0783             error(<span class="string">'tstind (if provided) has to be of same length as tx.'</span>)
+0784         <span class="keyword">end</span>
+0785     <span class="keyword">else</span>
+0786         tstind = [];
+0787     <span class="keyword">end</span>
+0788     
+0789     u = gp.X_u;
+0790     m = size(u,1);
+0791     <span class="comment">% Turn the inducing vector on right direction</span>
+0792     <span class="keyword">if</span> size(u,2) ~= size(x,2)
+0793         u=u';
+0794     <span class="keyword">end</span>
+0795     <span class="comment">% Calculate some help matrices</span>
+0796     [Kv_ff, Cv_ff] = <a href="gp_trvar.html" class="code" title="function [K, C] = gp_trvar(gp, x1, predcf)">gp_trvar</a>(gp, x);  <span class="comment">% 1 x f  vector</span>
+0797     K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u);   <span class="comment">% f x u</span>
+0798     K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u);     <span class="comment">% u x u, noiseles covariance K_uu</span>
+0799     K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,u);       <span class="comment">% n x u</span>
+0800     Luu = chol(K_uu, <span class="string">'lower'</span>);
+0801     
+0802     <span class="comment">% Evaluate the Lambda (La) for specific model</span>
+0803     <span class="comment">% Q_ff = K_fu*inv(K_uu)*K_fu'</span>
+0804     <span class="comment">% Here we need only the diag(Q_ff), which is evaluated below</span>
+0805     B=Luu\(K_fu');
+0806     Qv_ff=sum(B.^2)';
+0807     Lav2 = diag(Cv_ff-Kv_ff);
+0808     Lav = Cv_ff-Kv_ff;   <span class="comment">% 1 x f, Vector of diagonal elements</span>
+0809                          <span class="comment">% iLaKfu = diag(inv(Lav))*K_fu = inv(La)*K_fu</span>
+0810     iLaKfu = zeros(size(K_fu));  <span class="comment">% f x u,</span>
+0811     n=size(x,1)
+0812     <span class="keyword">for</span> i=1:n
+0813         iLaKfu(i,:) = K_fu(i,:)./Lav(i);  <span class="comment">% f x u</span>
+0814     <span class="keyword">end</span>
+0815     A = K_uu+K_fu'*iLaKfu;
+0816     A = (A+A')./2;
+0817 
+0818     L = iLaKfu/chol(A);
+0819     p = y./Lav - L*(L'*y);
+0820 
+0821     <span class="comment">% Prediction matrices formed with only subset of cf's.</span>
+0822     <span class="keyword">if</span> ~isempty(predcf)
+0823         K_fu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp, x, u, predcf);   <span class="comment">% f x u</span>
+0824         K_uu = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp, u, predcf);     <span class="comment">% u x u, noiseles covariance K_uu</span>
+0825         K_nu = <a href="gp_cov.html" class="code" title="function [C, Cinv] = gp_cov(gp, x1, x2, predcf)">gp_cov</a>(gp,xt,u,predcf);       <span class="comment">% n x u</span>
+0826     <span class="keyword">end</span>
+0827     Eft = K_nu*(K_uu\(K_fu'*p));
+0828 
+0829 
+0830     <span class="keyword">if</span> nargout &gt; 1
+0831 <span class="comment">%         [Knn_v, Cnn_v] = gp_trvar(gp,xt,predcf);</span>
+0832         [Knn_v, Cnn_v] = <a href="gp_trcov.html" class="code" title="function [K, C] = gp_trcov(gp, x1, predcf)">gp_trcov</a>(gp,xt,predcf);
+0833         Luu = chol(K_uu,<span class="string">'lower'</span>);
+0834         B=Luu\(K_fu');
+0835         B2=Luu\(K_nu');
+0836         
+0837         Covftr = sum(B2'.*(B*bsxfun(@ldivide,Lav2,B')*B2)',2) - sum((K_nu*(K_uu\(K_fu'*L))).^2, 2);
+0838 <span class="comment">%         Covftr =</span>
+0839         <span class="keyword">switch</span> gp.type
+0840           <span class="keyword">case</span> {<span class="string">'VAR'</span> <span class="string">'DTC'</span>}
+0841             Covft = Knn_v - Covftr;         <span class="comment">% Knn_v = diag(K_*,*)</span>
+0842           <span class="keyword">case</span>  <span class="string">'SOR'</span>
+0843             Covft = sum(B2.^2,1)' - Covftr;     <span class="comment">% sum(B2.^2,1)' = diag(Q_*,*)</span>
+0844         <span class="keyword">end</span>
+0845 
+0846     <span class="keyword">end</span>
+0847     <span class="keyword">if</span> nargout &gt; 2
+0848         Eyt = Eft;
+0849         <span class="keyword">switch</span> gp.type
+0850           <span class="keyword">case</span> {<span class="string">'VAR'</span> <span class="string">'DTC'</span>}
+0851             Covyt = Covft + Cnn_v - Knn_v;
+0852           <span class="keyword">case</span> <span class="string">'SOR'</span>
+0853             Covyt = Covft + Cnn_v - sum(B2.^2,1)';
+0854         <span class="keyword">end</span>
+0855         <span class="keyword">if</span> ~isempty(yt)
+0856           ljpyt = mnorm_lpdf(yt', Eyt', Covyt);
+0857         <span class="keyword">end</span>
+0858     <span class="keyword">end</span>  
+0859 
+0860   <span class="keyword">case</span> {<span class="string">'KALMAN'</span>}
+0861     <span class="comment">% ============================================================</span>
+0862     <span class="comment">% Kalman filtering and smoothing</span>
+0863     <span class="comment">% ============================================================</span>
+0864 
+0865     <span class="comment">% The implementation below is primarily based on the methods</span>
+0866     <span class="comment">% presented in the following publication. If you find this</span>
+0867     <span class="comment">% useful as a part of your own research, please cite the paper.</span>
+0868     <span class="comment">%</span>
+0869     <span class="comment">% Simo Sarkka, Arno Solin, Jouni Hartikainen (2013).</span>
+0870     <span class="comment">%   Spatiotemporal Learning via Infinite-Dimensional Bayesian</span>
+0871     <span class="comment">%   Filtering and Smoothing. IEEE Signal Processing Magazine,</span>
+0872     <span class="comment">%   30(4):51-61.</span>
+0873     
+0874     <span class="comment">% Check inputs</span>
+0875     <span class="keyword">if</span> (size(x,2)&gt;1) || (size(xt,2)&gt;1),
+0876         error(<span class="string">'The ''KALMAN'' option only supports scalar inputs.'</span>)
+0877     <span class="keyword">end</span>
+0878     
+0879     <span class="comment">% Combine observations and test points</span>
+0880     xall = [x(:); xt(:)];
+0881     yall = [y(:); nan(numel(xt),1)];
+0882     
+0883     <span class="comment">% Make sure the points are unique and in ascending order</span>
+0884     [xall,sort_ind,return_ind] = unique(xall,<span class="string">'first'</span>);
+0885     yall = yall(sort_ind);
+0886     
+0887     <span class="comment">% Only return test indices;</span>
+0888     return_ind = return_ind(end-numel(xt)+1:end);
+0889             
+0890     <span class="comment">% Extract the noise magnitude from the GP likelihood model</span>
+0891     R = gp.lik.sigma2;
+0892     
+0893     <span class="comment">% Initialize model matrices</span>
+0894     F        = [];
+0895     L        = [];
+0896     Qc       = [];
+0897     H        = [];
+0898     Hs       = [];
+0899     Pinf     = [];
+0900     isstable = true;
+0901      
+0902     <span class="comment">% For each covariance function</span>
+0903     <span class="keyword">for</span> j=1:length(gp.cf)
+0904  
+0905       <span class="comment">% Form state-space model from the gp.cf{j}</span>
+0906       [jF,jL,jQc,jH,jPinf,jdF,jdQc,jdPinf,p] = gp.cf{j}.fh.cf2ss(gp.cf{j},xall);
+0907     
+0908       <span class="comment">% Make Hs according to requested covariance components</span>
+0909       <span class="keyword">if</span> isempty(predcf) || any(predcf==j)
+0910         Hs = [Hs jH];  
+0911       <span class="keyword">else</span>
+0912         Hs = [Hs 0*jH];  
+0913       <span class="keyword">end</span>
+0914       
+0915       <span class="comment">% Stack model</span>
+0916       F    = blkdiag(F,jF);
+0917       L    = blkdiag(L,jL);
+0918       Qc   = blkdiag(Qc,jQc);
+0919       H    = [H jH];    
+0920       Pinf = blkdiag(Pinf,jPinf);
+0921       
+0922       <span class="comment">% Set options</span>
+0923       isstable = isfield(p,<span class="string">'stationary'</span>) &amp;&amp; (isstable &amp;&amp; p.stationary);
+0924       
+0925     <span class="keyword">end</span>    
+0926           
+0927     <span class="comment">% Set initial state</span>
+0928     m = zeros(size(F,1),1);
+0929     P = Pinf;
+0930     
+0931     <span class="comment">% Allocate space for results</span>
+0932     MS = zeros(size(m,1),size(yall,1));
+0933     PS = zeros(size(m,1),size(m,1),size(yall,1));
+0934     GS = zeros(size(F,1),size(F,2),size(yall,1));
+0935     A = zeros(size(F,1),size(F,2),size(yall,1));
+0936     Q = zeros(size(P,1),size(P,2),size(yall,1));
+0937     
+0938     <span class="comment">% Initial dt</span>
+0939     dt = inf;
+0940     
+0941     <span class="comment">% Run Kalman filter</span>
+0942     <span class="keyword">for</span> k=1:numel(yall)
+0943         
+0944       <span class="comment">% Solve A using the method by Davison</span>
+0945       <span class="keyword">if</span> (k&gt;1)
+0946             
+0947         <span class="comment">% Discrete-time solution (only for stable systems)</span>
+0948         dt_old = dt;
+0949         dt = xall(k)-xall(k-1);
+0950           
+0951         <span class="comment">% Should we calculate a new discretization?</span>
+0952         <span class="keyword">if</span> abs(dt-dt_old) &lt; 1e-9
+0953           A(:,:,k) = A(:,:,k-1);
+0954           Q(:,:,k) = Q(:,:,k-1);
+0955         <span class="keyword">else</span>
+0956           <span class="comment">% Discrete-time solution</span>
+0957           <span class="keyword">if</span> isstable
+0958             <span class="comment">% Only for stable systems</span>
+0959             A(:,:,k) = <a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>(F*dt);
+0960             Q(:,:,k) = Pinf - A(:,:,k)*Pinf*A(:,:,k)';
+0961           <span class="keyword">else</span>
+0962             <span class="comment">% Closed-form integration of covariance</span>
+0963             <span class="comment">% by matrix fraction decomposition</span>
+0964             A(:,:,k) = <a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>(F*dt);
+0965             Phi      = [F L*Qc*L'; zeros(size(F,1)) -F'];
+0966             AB       = <a href="expm2.html" class="code" title="function F = expm(A)">expm2</a>(Phi*dt)*[zeros(size(F,1));eye(size(F,1))];
+0967             Q(:,:,k) = AB(1:size(F,1),:)/AB((size(F,1)+1):(2*size(F,1)),:);
+0968           <span class="keyword">end</span>
+0969         <span class="keyword">end</span>
+0970         
+0971         <span class="comment">% Prediction step</span>
+0972         m = A(:,:,k) * m;
+0973         P = A(:,:,k) * P * A(:,:,k)' + Q(:,:,k);
+0974         
+0975       <span class="keyword">end</span>
+0976       
+0977       <span class="comment">% Update step</span>
+0978       <span class="keyword">if</span> ~isnan(yall(k))
+0979         S = H*P*H'+R;
+0980         K = P*H'/S;
+0981         v = yall(k,:)'-H*m;
+0982         m = m + K*v;
+0983         P = P - K*H*P;
+0984       <span class="keyword">end</span>
+0985       
+0986       <span class="comment">% Store estimate</span>
+0987       MS(:,k)   = m;
+0988       PS(:,:,k) = P;
+0989       
+0990     <span class="keyword">end</span>
+0991     
+0992     <span class="comment">% Run Rauch-Tung-Striebel smoother</span>
+0993     <span class="keyword">for</span> k=size(MS,2)-1:-1:1
+0994       
+0995       <span class="comment">% Smoothing step (using Cholesky for stability)</span>
+0996       PSk = PS(:,:,k);
+0997       
+0998       <span class="comment">% Solve the Cholesky factorization</span>
+0999       [L,notposdef] = chol(A(:,:,k+1)*PSk*A(:,:,k+1)'+Q(:,:,k+1),<span class="string">'lower'</span>);
+1000       
+1001       <span class="comment">% Numerical problems in Cheloseky, retry with jitter</span>
+1002       <span class="keyword">if</span> notposdef&gt;0
+1003         jitter = gp.jitterSigma2*diag(rand(size(A,1),1));
+1004         L = chol(A(:,:,k+1)*PSk*A(:,:,k+1)'+Q(:,:,k+1)+jitter,<span class="string">'lower'</span>);
+1005       <span class="keyword">end</span>
+1006       
+1007       <span class="comment">% Continue smoothing step</span>
+1008       G = PSk*A(:,:,k+1)'/L'/L;
+1009       m = MS(:,k) + G*(m-A(:,:,k+1)*MS(:,k));
+1010       P = PSk + G*(P-A(:,:,k+1)*PSk*A(:,:,k+1)'-Q(:,:,k+1))*G';
+1011       
+1012       <span class="comment">% Store estimate</span>
+1013       MS(:,k)   = m;
+1014       PS(:,:,k) = P;
+1015       GS(:,:,k) = G;
+1016                 
+1017     <span class="keyword">end</span>
+1018     
+1019     <span class="comment">% Return covariance matrix</span>
+1020     <span class="keyword">if</span> nargout &gt; 1
+1021         
+1022       <span class="comment">% Initialize covariance matrix</span>
+1023       Covft = zeros(size(PS,3));
+1024         
+1025       <span class="comment">% Variances</span>
+1026       Varft  = arrayfun(@(k) Hs*PS(:,:,k)*Hs',1:size(PS,3))';
+1027         
+1028       <span class="comment">% Lower triangular</span>
+1029       <span class="keyword">for</span> k = 1:size(PS,3)-1
+1030         GSS = GS(:,:,k);
+1031         <span class="keyword">for</span> j=1:size(PS,3)-k
+1032           Covft(k+j,k) = Hs*(GSS*PS(:,:,k+j))*Hs';
+1033           GSS = GSS*GS(:,:,k+j);
+1034         <span class="keyword">end</span>
+1035       <span class="keyword">end</span>
+1036         
+1037       <span class="comment">% Add upper triangular and variances</span>
+1038       Covft = Covft+Covft'+diag(Varft);
+1039       
+1040       <span class="comment">% These indices shall remain</span>
+1041       Covft = Covft(return_ind,return_ind);
+1042       
+1043     <span class="keyword">end</span>    
+1044     
+1045     <span class="comment">% These indices shall remain</span>
+1046     MS = MS(:,return_ind);
+1047     
+1048     <span class="comment">% Return mean as column vector</span>
+1049     Eft = (Hs*MS)';
+1050     
+1051     <span class="comment">% Return posterior predictive values</span>
+1052     <span class="keyword">if</span> nargout &gt; 2
+1053         
+1054       <span class="comment">% Return posterior predictive mean</span>
+1055       Eyt = Eft;
+1056         
+1057       <span class="comment">% Return posterior predictive covariance</span>
+1058       Covyt = Covft + gp.lik.sigma2*eye(length(Covft));
+1059         
+1060       <span class="comment">% Return logarithm of the predictive density,</span>
+1061       <span class="comment">% assumes Gaussian likelihood (applies to 'KALMAN')</span>
+1062       <span class="keyword">if</span> ~isempty(yt)
+1063         ljpyt = mnorm_lpdf(yt', Eyt', Covyt);
+1064       <span class="keyword">else</span>
+1065         ljpyt = [];
+1066       <span class="keyword">end</span>
+1067     <span class="keyword">end</span>
+1068    
+1069 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of sls1mm</title>
+  <meta name="keywords" content="sls1mm">
+  <meta name="description" content="SLS1MM  Markov Chain Monte Carlo sampling using Slice Sampling">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">mc</a> &gt; sls1mm.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/mc&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>sls1mm
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>SLS1MM  Markov Chain Monte Carlo sampling using Slice Sampling</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function x_new = sls1mm(f, x_0, opt, gradf, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">SLS1MM  Markov Chain Monte Carlo sampling using Slice Sampling
+
+  Description
+    SLS1MM is faster streamlined version of SLS for generating samples
+    from one dimensional distribution with known min-max limits.
+
+    SAMPLE = SLS1MM(F, X, OPTIONS) uses slice sampling to generate
+      single value from the *one dimensional* distribution P ~ EXP(-F), 
+      where F is the first argument to SLS1MM. Markov chain starts from
+      point X and the sampling is made using min-max slice sampling.
+      See SLS1MM_OPT for details.
+
+    SAMPLES = SLS1MM(F, X, OPTIONS, [], P1, P2, ...) allows additional
+      arguments to be passed to F(). The fourth argument is ignored,
+      but included for compatibility with HMC2 and the optimisers.
+
+  See SLS1MM_OPT for the optional parameters in the OPTIONS structure.
+  Note, that unlike in SLS, missing fields give an error.
+
+  See also
+    <a href="sls1mm_opt.html" class="code" title="function opt = sls1mm_opt(opt)">SLS1MM_OPT</a>, <a href="sls.html" class="code" title="function [samples,energies,diagn] = sls(f, x, opt, gradf, varargin)">SLS</a></pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function x_new = sls1mm(f, x_0, opt, gradf, varargin)</a>
+0002 <span class="comment">%SLS1MM  Markov Chain Monte Carlo sampling using Slice Sampling</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    SLS1MM is faster streamlined version of SLS for generating samples</span>
+0006 <span class="comment">%    from one dimensional distribution with known min-max limits.</span>
+0007 <span class="comment">%</span>
+0008 <span class="comment">%    SAMPLE = SLS1MM(F, X, OPTIONS) uses slice sampling to generate</span>
+0009 <span class="comment">%      single value from the *one dimensional* distribution P ~ EXP(-F),</span>
+0010 <span class="comment">%      where F is the first argument to SLS1MM. Markov chain starts from</span>
+0011 <span class="comment">%      point X and the sampling is made using min-max slice sampling.</span>
+0012 <span class="comment">%      See SLS1MM_OPT for details.</span>
+0013 <span class="comment">%</span>
+0014 <span class="comment">%    SAMPLES = SLS1MM(F, X, OPTIONS, [], P1, P2, ...) allows additional</span>
+0015 <span class="comment">%      arguments to be passed to F(). The fourth argument is ignored,</span>
+0016 <span class="comment">%      but included for compatibility with HMC2 and the optimisers.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">%  See SLS1MM_OPT for the optional parameters in the OPTIONS structure.</span>
+0019 <span class="comment">%  Note, that unlike in SLS, missing fields give an error.</span>
+0020 <span class="comment">%</span>
+0021 <span class="comment">%  See also</span>
+0022 <span class="comment">%    SLS1MM_OPT, SLS</span>
+0023 
+0024 <span class="comment">%  Based on &quot;Slice Sampling&quot; by Radford M. Neal in &quot;The Annals of Statistics&quot;</span>
+0025 <span class="comment">%  2003, Vol. 31, No. 3, 705-767, (c) Institute of Mathematical Statistics, 2003</span>
+0026 
+0027 <span class="comment">%       Copyright (c) 2003-2004 Toni Auranen</span>
+0028 <span class="comment">%       Copyright (c) 2004 Aki Vehtari</span>
+0029 
+0030 <span class="comment">% This software is distributed under the GNU General Public</span>
+0031 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0032 <span class="comment">% License.txt, included with the software, for details.</span>
+0033 
+0034 <span class="comment">% Set up some variables</span>
+0035 maxiter = opt.maxiter;
+0036 l = opt.mmlimits(1);
+0037 r = opt.mmlimits(2);
+0038 
+0039 <span class="comment">% Generate sample</span>
+0040 y = -f(x_0,varargin{:}) + log(rand);
+0041 x_new = x_0;
+0042 <span class="keyword">for</span> iter=1:maxiter
+0043   x_new = l + (r-l).*rand;
+0044   y_new = -f(x_new,varargin{:});
+0045   <span class="keyword">if</span> y &lt; y_new
+0046     <span class="keyword">return</span>;
+0047   <span class="keyword">end</span>
+0048   <span class="keyword">if</span> x_new &lt; x_0
+0049     l = x_new;
+0050   <span class="keyword">else</span>
+0051     r = x_new;
+0052   <span class="keyword">end</span>
+0053 <span class="keyword">end</span>
+0054 <span class="keyword">if</span> iter+1 &gt; maxiter
+0055   fprintf(<span class="string">'Maximum number (%d) of iterations reached during shrinkage.\n'</span>,maxiter);
+0056   error(<span class="string">'Check function F, decrease the interval ''mmlimits'' or increase the value of ''maxiter''.'</span>);
+0057 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

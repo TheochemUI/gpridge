@@ -1,0 +1,200 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of gp_dtrcov</title>
+  <meta name="keywords" content="gp_dtrcov">
+  <meta name="description" content="GP_DTRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; gp_dtrcov.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>gp_dtrcov
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>GP_DTRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function [K, C] = gp_dtrcov(gp, x1, x2,predcf) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">GP_DTRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).
+
+  Description
+    K = GP_DTRCOV(GP, X1, XV, PREDCF) takes in Gaussian process GP and
+    matrix X1 that contains training input vectors to GP with XV that 
+    contains the virtual inputs. Returns the covariance matrix K between
+    elements of latent vector [f df/dx_1 df/dx_2, ..., df/dx_d] where f is
+    evaluated at X1 and df/dx_i at XV.
+
+    [K, C] = GP_DTRCOV(GP, TX, PREDCF) returns also the (noisy)
+    covariance matrix C for observations y, which is sum of K and
+    diagonal term, for example, from Gaussian noise.
+
+  See also
+    <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">GP_SET</a>, GPCF_*
+
+ Copyright (c) 2006-2010 Jarno Vanhatalo
+ Copyright (c) 2010 Tuomas Nikoskinen
+ Copyright (c) 2014 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="esls.html" class="code" title="function [f, energ, diagn] = esls(f, opt, gp, x, y, z, angle_range)">esls</a>	ESLS  Markov chain update for a distribution with a Gaussian "prior"</li><li><a href="gp_g.html" class="code" title="function [g, gdata, gprior] = gp_g(w, gp, x, y, varargin)">gp_g</a>	GP_G  Evaluate the gradient of energy (GP_E) for Gaussian Process</li><li><a href="gpep_jpred.html" class="code" title="function [Eft, Covft, ljpyt] = gpep_jpred(gp, x, y, varargin)">gpep_jpred</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpep_predgrad.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gpep_predgrad(gp, x, y, varargin)">gpep_predgrad</a>	GPEP_PRED  Predictions with Gaussian Process EP approximation</li><li><a href="gpsvi_e.html" class="code" title="function [e, edata, eprior, param] = gpsvi_e(w, gp, varargin)">gpsvi_e</a>	GPSVI_E  Return log marginal likelihood energy for SVI model</li><li><a href="gpsvi_g.html" class="code" title="function [g, gdata, gprior] = gpsvi_g(w, gp, x, y, varargin)">gpsvi_g</a>	GPSVI_G  Evaluate approximate natural gradient for SVIGP</li><li><a href="surrogate_sls.html" class="code" title="function [samples,samplesf,diagn] = surrogate_sls(f, x, opt, gp, xx, yy, z, varargin)">surrogate_sls</a>	SURROGATE_SLS  Markov Chain Monte Carlo sampling using Surrogate data Slice Sampling</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function [K, C] = gp_dtrcov(gp, x1, x2,predcf)</a>
+0002 <span class="comment">%GP_DTRCOV  Evaluate training covariance matrix (gp_cov + noise covariance).</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    K = GP_DTRCOV(GP, X1, XV, PREDCF) takes in Gaussian process GP and</span>
+0006 <span class="comment">%    matrix X1 that contains training input vectors to GP with XV that</span>
+0007 <span class="comment">%    contains the virtual inputs. Returns the covariance matrix K between</span>
+0008 <span class="comment">%    elements of latent vector [f df/dx_1 df/dx_2, ..., df/dx_d] where f is</span>
+0009 <span class="comment">%    evaluated at X1 and df/dx_i at XV.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%    [K, C] = GP_DTRCOV(GP, TX, PREDCF) returns also the (noisy)</span>
+0012 <span class="comment">%    covariance matrix C for observations y, which is sum of K and</span>
+0013 <span class="comment">%    diagonal term, for example, from Gaussian noise.</span>
+0014 <span class="comment">%</span>
+0015 <span class="comment">%  See also</span>
+0016 <span class="comment">%    GP_SET, GPCF_*</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">% Copyright (c) 2006-2010 Jarno Vanhatalo</span>
+0019 <span class="comment">% Copyright (c) 2010 Tuomas Nikoskinen</span>
+0020 <span class="comment">% Copyright (c) 2014 Ville Tolvanen</span>
+0021 
+0022 <span class="comment">% This software is distributed under the GNU General Public</span>
+0023 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0024 <span class="comment">% License.txt, included with the software, for details.</span>
+0025 
+0026 <span class="keyword">if</span> (isfield(gp,<span class="string">'derivobs'</span>) &amp;&amp; gp.derivobs)
+0027   ncf=length(gp.cf);
+0028   [n,m]=size(x2);
+0029   <span class="keyword">if</span> isfield(gp, <span class="string">'nvd'</span>)
+0030     <span class="comment">% Only specific dimensions</span>
+0031     ii1=abs(gp.nvd);
+0032   <span class="keyword">else</span>
+0033     ii1=1:m;
+0034   <span class="keyword">end</span>
+0035   K=zeros(length(x1)+length(ii1).*length(x2));
+0036   <span class="comment">% Loop over covariance functions</span>
+0037   <span class="keyword">for</span> i=1:ncf
+0038     <span class="comment">% Derivative observations</span>
+0039     gpcf = gp.cf{i};           
+0040     <span class="keyword">if</span> m==1
+0041       Kff = gpcf.fh.trcov(gpcf, x1);
+0042       Gset = gpcf.fh.ginput4(gpcf, x2,x1);
+0043       D = gpcf.fh.ginput2(gpcf, x2, x2);
+0044       Kdf=Gset{1};
+0045       Kfd = Kdf;
+0046       Kdd=D{1};
+0047       
+0048       <span class="comment">% Add all the matrices into a one K matrix</span>
+0049       K = K+[Kff Kfd'; Kfd Kdd];
+0050       [a b] = size(K);
+0051       
+0052       <span class="comment">% MULTIDIMENSIONAL input dim &gt;1</span>
+0053     <span class="keyword">else</span>
+0054       Kff = gpcf.fh.trcov(gpcf, x1);
+0055       <span class="keyword">if</span> ~isequal(x2,x1)
+0056         G = gpcf.fh.ginput4(gpcf, x2,x1);
+0057       <span class="keyword">else</span>
+0058         G = gpcf.fh.ginput4(gpcf, x2);
+0059       <span class="keyword">end</span>
+0060       D= gpcf.fh.ginput2(gpcf, x2, x2);
+0061       Kdf2 = gpcf.fh.ginput3(gpcf, x2 ,x2);
+0062       
+0063       Kfd=cat(1,G{ii1});
+0064 <span class="comment">%       Kfd=[G{1:m}];</span>
+0065       
+0066       <span class="comment">% Now build up Kdd m*n x m*n matrix, which contains all the</span>
+0067       <span class="comment">% both partial derivative&quot; -matrices</span>
+0068       Kdd=blkdiag(D{1:m});
+0069       
+0070       <span class="comment">% Gather non-diagonal matrices to Kddnodi</span>
+0071       <span class="keyword">if</span> m==2
+0072         Kddnodi=[zeros(n,n) Kdf2{1};Kdf2{1} zeros(n,n)];
+0073       <span class="keyword">else</span>
+0074         t1=1;
+0075         Kddnodi=zeros(m*n,m*n);
+0076         <span class="keyword">for</span> i=1:m-1
+0077           aa=zeros(1,m);
+0078           t2=t1+m-2-(i-1);
+0079           aa(1,i)=1;
+0080           k=kron(aa,cat(1,zeros((i)*n,n),Kdf2{t1:t2}));
+0081           <span class="comment">%k(1:n*m,:)=[];</span>
+0082           k=k+k';
+0083           Kddnodi = Kddnodi + k;
+0084           t1=t2+1;
+0085         <span class="keyword">end</span>
+0086       <span class="keyword">end</span>
+0087       <span class="comment">% Sum the diag + no diag matrices</span>
+0088       Kdd=Kdd+Kddnodi;
+0089       
+0090       <span class="keyword">if</span> isfield(gp, <span class="string">'nvd'</span>)
+0091         <span class="comment">% Collect the monotonic dimensions</span>
+0092         Kddtmp=[];
+0093         <span class="keyword">for</span> ii2=1:length(ii1)
+0094           <span class="keyword">for</span> ii3=ii2:length(ii1)
+0095             Kddtmp((ii2-1)*n+1:ii2*n, (ii3-1)*n+1:ii3*n) = <span class="keyword">...</span>
+0096               Kdd((ii1(ii2)-1)*n+1:ii1(ii2)*n,(ii1(ii3)-1)*n+1:ii1(ii3)*n);
+0097             <span class="keyword">if</span> ii2~=ii3
+0098               Kddtmp((ii3-1)*n+1:ii3*n, (ii2-1)*n+1:ii2*n) = <span class="keyword">...</span>
+0099                 Kdd((ii1(ii3)-1)*n+1:ii1(ii3)*n,(ii1(ii2)-1)*n+1:ii1(ii2)*n);
+0100             <span class="keyword">end</span>
+0101           <span class="keyword">end</span>
+0102         <span class="keyword">end</span>
+0103         Kdd=Kddtmp;
+0104       <span class="keyword">end</span>
+0105       
+0106       <span class="comment">% Gather all the matrices into one final matrix K which is the</span>
+0107       <span class="comment">% training covariance matrix</span>
+0108       K = K+[Kff Kfd'; Kfd Kdd];
+0109       [a b] = size(K);
+0110     <span class="keyword">end</span>    
+0111   <span class="keyword">end</span>  
+0112   <span class="comment">%add jitterSigma2 to the diagonal</span>
+0113   <span class="keyword">if</span> ~isempty(gp.jitterSigma2)
+0114     a1=a + 1;
+0115     K(1:a1:end)=K(1:a1:end) + gp.jitterSigma2;
+0116   <span class="keyword">end</span>
+0117   <span class="keyword">if</span> nargout &gt; 1
+0118     C = K;
+0119     <span class="keyword">if</span> isfield(gp,<span class="string">'lik_mono'</span>) &amp;&amp; isequal(gp.lik.type, <span class="string">'Gaussian'</span>);
+0120       <span class="comment">% Add Gaussian noise to the obs part of covariance</span>
+0121       lik = gp.lik;
+0122       Noi=lik.fh.trcov(lik, x1);
+0123       Noi=[Noi zeros(size(Noi,1),size(K,2)-size(Noi,2)); <span class="keyword">...</span>
+0124         zeros(size(K,1)-size(Noi,1),size(Noi,2)) <span class="keyword">...</span>
+0125         zeros(size(K,1)-size(Noi,1),size(K,2)-size(Noi,2))];
+0126       C=K+Noi;
+0127 <span class="comment">%       x2=repmat(x1,m,1);</span>
+0128 <span class="comment">%       Cff = Kff + Noi;</span>
+0129 <span class="comment">%       C = [Cff Kfd'; Kfd Kdd];</span>
+0130     <span class="keyword">end</span>
+0131     <span class="keyword">if</span> ~isempty(gp.jitterSigma2)
+0132       C(1:a1:end)=C(1:a1:end) + gp.jitterSigma2;
+0133     <span class="keyword">end</span>
+0134   <span class="keyword">end</span>
+0135 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

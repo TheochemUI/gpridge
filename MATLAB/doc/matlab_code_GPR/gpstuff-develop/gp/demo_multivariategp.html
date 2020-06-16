@@ -1,0 +1,390 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of demo_multivariategp</title>
+  <meta name="keywords" content="demo_multivariategp">
+  <meta name="description" content="DEMO_MGP ─ A practical example of the multivariate Gaussian process model">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; demo_multivariategp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>demo_multivariategp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>DEMO_MGP ─ A practical example of the multivariate Gaussian process model</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>This is a script file. </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment"> DEMO_MGP ─ A practical example of the multivariate Gaussian process model 
+            with different probabilistic models
+
+ Description :
+
+   For many biological real-case scenarios two (or more) 
+   animal populations can be strongly interwoven. The way in 
+   which species dependent on each other are manifold. For instance,
+   predator-prey relationship, competition, symbiosis, etc.
+
+   It is fundamental to develop mechanistic understanding on the
+   underlying processes that governs the natural growth of the population.
+   However this goal is sometimes difficult and often the models are too
+   complex to derive from first principles. Nowadays, there are many 
+   mechanistic models which are developed from first principles and that they 
+   are able to describe the population dynamics in a very accurate manner
+   (system of ODEs or PDEs). Nevertheless, in many practical applications
+   it is easier to acquire data from the realization of such underlying biological 
+   processes and infer their most probable form. Therefore Bayesian
+   nonparametric models become useful tools.
+
+   The example presented here uses a classical data-set from two animal
+   populations in Canada. The Lynx (Lynx canadensis) and the snowshoe hare 
+   (Lepus americanus). The lynx population rise and fall according to the
+   variations in the populations of snowshoe hares over time. That is it, when 
+   hares are abundant, lynx populations expand, and when the density of hares is 
+   low, the population of lynx shrinks (there are many reasons why).
+   This is know as the predator-prey interaction.
+
+   In this example we want exemplify the joint modelling of the two species
+   population (abundance) aforementioned when data is missing in different
+   time intervals (for both species) and how one species can inform the 
+   abundance of each another.
+
+   We assume that the number of lynx and hares follow the 
+   negative-binomial distribution given unknown latent values (function
+   values of some unspecified function form for the regression), i.e., 
+
+       N1(t)|f1(t) ~ Neg-Binomial(exp(f1(t)), r1)  (hare)
+       N2(t)|f2(t) ~ Neg-Binomial(exp(f2(t)), r2)  (lynx)
+
+   and that N1(t)|f1(t) is independent of N2(t)|f2(t). The expression exp(f1(t)) 
+   is the expected value of N1 given f1 and exp(f2(t)) is the expected value 
+   of N2 given f2. The correlation is now introduced through the multivariate
+   Gaussian process prior assuming the linear model of coregionalization, i.e.,
+
+       [f1(t), f2(t')] ~ MGP(0, K)
+ 
+   where K is a full covariance matrix formed by covariance function 
+
+       k(fj(t), fj'(t')) = Sig_(c = 1, 2) u_c(j, j') k_c(t, t')
+  
+   with u_c(j, j') the (j, j') entry of the matrix U_c = Lc Lc^T, where Lc
+   is cth column of the Cholesky decomposition of the coregionalization
+   matrix (covariance matrix) {Sig}j,j' = sig_j sig_j' rho_{j, j'}. We use the
+   analytical approximation expectation-propagation to carry out the inference
+   over the latent values f1, f2 and then calcule the unconditional expected values
+   of N1 and N2, i.e, E[N1(t)|Y1 = y1, Y2 = y2] and E[N2(t)|Y1 = y1, Y2 = y2].
+
+ Additional references :
+
+   Murray, J, D (2002). Mathematical biology. Third Edition. Springer
+    Series.
+
+   Gelfand et al. (2004). Nonstationary multivariate process modelling 
+     through spatially varying coregionalization.
+
+   Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian
+    Processes for Machine Learning. The MIT Press.
+
+   Bernardo, J and Smith, A (2008). Bayesian Theory. Wiley series in
+    probability and statistics
+
+ -------------- Marcelo Hartmann</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>	GP_LOOPRED  Leave-one-out predictions assuming Gaussian observation model</li><li><a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>	GP_OPTIM  Optimize paramaters of a Gaussian process</li><li><a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>	GP_PAK  Combine GP parameters into one vector</li><li><a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>	GP_PRED  Make predictions with Gaussian process</li><li><a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>	GP_SET  Create a Gaussian process model structure.</li><li><a href="gpcf_covar.html" class="code" title="function gpcf = gpcf_covar(varargin)">gpcf_covar</a>	GPCF_COVAR creates a gpstuff covariance structure for the multivariate</li><li><a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>	GPCF_SEXP  Create a squared exponential (exponentiated quadratic) covariance function</li><li><a href="lik_liks.html" class="code" title="function lik = lik_liks(varargin)">lik_liks</a>	LIKS creates a likelihood structure which is composed by many</li><li><a href="lik_negbin.html" class="code" title="function lik = lik_negbin(varargin)">lik_negbin</a>	LIK_NEGBIN  Create a Negative-binomial likelihood structure</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+</ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <span class="comment">% DEMO_MGP ─ A practical example of the multivariate Gaussian process model</span>
+0002 <span class="comment">%            with different probabilistic models</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">% Description :</span>
+0005 <span class="comment">%</span>
+0006 <span class="comment">%   For many biological real-case scenarios two (or more)</span>
+0007 <span class="comment">%   animal populations can be strongly interwoven. The way in</span>
+0008 <span class="comment">%   which species dependent on each other are manifold. For instance,</span>
+0009 <span class="comment">%   predator-prey relationship, competition, symbiosis, etc.</span>
+0010 <span class="comment">%</span>
+0011 <span class="comment">%   It is fundamental to develop mechanistic understanding on the</span>
+0012 <span class="comment">%   underlying processes that governs the natural growth of the population.</span>
+0013 <span class="comment">%   However this goal is sometimes difficult and often the models are too</span>
+0014 <span class="comment">%   complex to derive from first principles. Nowadays, there are many</span>
+0015 <span class="comment">%   mechanistic models which are developed from first principles and that they</span>
+0016 <span class="comment">%   are able to describe the population dynamics in a very accurate manner</span>
+0017 <span class="comment">%   (system of ODEs or PDEs). Nevertheless, in many practical applications</span>
+0018 <span class="comment">%   it is easier to acquire data from the realization of such underlying biological</span>
+0019 <span class="comment">%   processes and infer their most probable form. Therefore Bayesian</span>
+0020 <span class="comment">%   nonparametric models become useful tools.</span>
+0021 <span class="comment">%</span>
+0022 <span class="comment">%   The example presented here uses a classical data-set from two animal</span>
+0023 <span class="comment">%   populations in Canada. The Lynx (Lynx canadensis) and the snowshoe hare</span>
+0024 <span class="comment">%   (Lepus americanus). The lynx population rise and fall according to the</span>
+0025 <span class="comment">%   variations in the populations of snowshoe hares over time. That is it, when</span>
+0026 <span class="comment">%   hares are abundant, lynx populations expand, and when the density of hares is</span>
+0027 <span class="comment">%   low, the population of lynx shrinks (there are many reasons why).</span>
+0028 <span class="comment">%   This is know as the predator-prey interaction.</span>
+0029 <span class="comment">%</span>
+0030 <span class="comment">%   In this example we want exemplify the joint modelling of the two species</span>
+0031 <span class="comment">%   population (abundance) aforementioned when data is missing in different</span>
+0032 <span class="comment">%   time intervals (for both species) and how one species can inform the</span>
+0033 <span class="comment">%   abundance of each another.</span>
+0034 <span class="comment">%</span>
+0035 <span class="comment">%   We assume that the number of lynx and hares follow the</span>
+0036 <span class="comment">%   negative-binomial distribution given unknown latent values (function</span>
+0037 <span class="comment">%   values of some unspecified function form for the regression), i.e.,</span>
+0038 <span class="comment">%</span>
+0039 <span class="comment">%       N1(t)|f1(t) ~ Neg-Binomial(exp(f1(t)), r1)  (hare)</span>
+0040 <span class="comment">%       N2(t)|f2(t) ~ Neg-Binomial(exp(f2(t)), r2)  (lynx)</span>
+0041 <span class="comment">%</span>
+0042 <span class="comment">%   and that N1(t)|f1(t) is independent of N2(t)|f2(t). The expression exp(f1(t))</span>
+0043 <span class="comment">%   is the expected value of N1 given f1 and exp(f2(t)) is the expected value</span>
+0044 <span class="comment">%   of N2 given f2. The correlation is now introduced through the multivariate</span>
+0045 <span class="comment">%   Gaussian process prior assuming the linear model of coregionalization, i.e.,</span>
+0046 <span class="comment">%</span>
+0047 <span class="comment">%       [f1(t), f2(t')] ~ MGP(0, K)</span>
+0048 <span class="comment">%</span>
+0049 <span class="comment">%   where K is a full covariance matrix formed by covariance function</span>
+0050 <span class="comment">%</span>
+0051 <span class="comment">%       k(fj(t), fj'(t')) = Sig_(c = 1, 2) u_c(j, j') k_c(t, t')</span>
+0052 <span class="comment">%</span>
+0053 <span class="comment">%   with u_c(j, j') the (j, j') entry of the matrix U_c = Lc Lc^T, where Lc</span>
+0054 <span class="comment">%   is cth column of the Cholesky decomposition of the coregionalization</span>
+0055 <span class="comment">%   matrix (covariance matrix) {Sig}j,j' = sig_j sig_j' rho_{j, j'}. We use the</span>
+0056 <span class="comment">%   analytical approximation expectation-propagation to carry out the inference</span>
+0057 <span class="comment">%   over the latent values f1, f2 and then calcule the unconditional expected values</span>
+0058 <span class="comment">%   of N1 and N2, i.e, E[N1(t)|Y1 = y1, Y2 = y2] and E[N2(t)|Y1 = y1, Y2 = y2].</span>
+0059 <span class="comment">%</span>
+0060 <span class="comment">% Additional references :</span>
+0061 <span class="comment">%</span>
+0062 <span class="comment">%   Murray, J, D (2002). Mathematical biology. Third Edition. Springer</span>
+0063 <span class="comment">%    Series.</span>
+0064 <span class="comment">%</span>
+0065 <span class="comment">%   Gelfand et al. (2004). Nonstationary multivariate process modelling</span>
+0066 <span class="comment">%     through spatially varying coregionalization.</span>
+0067 <span class="comment">%</span>
+0068 <span class="comment">%   Rasmussen, C. E. and Williams, C. K. I. (2006). Gaussian</span>
+0069 <span class="comment">%    Processes for Machine Learning. The MIT Press.</span>
+0070 <span class="comment">%</span>
+0071 <span class="comment">%   Bernardo, J and Smith, A (2008). Bayesian Theory. Wiley series in</span>
+0072 <span class="comment">%    probability and statistics</span>
+0073 <span class="comment">%</span>
+0074 <span class="comment">% -------------- Marcelo Hartmann</span>
+0075 
+0076 <span class="comment">%%</span>
+0077 <span class="comment">% ------- data analysis with the multivariate Gaussian process model</span>
+0078 
+0079 <span class="comment">% download the data</span>
+0080 S = which(<span class="string">'demo_multivariategp'</span>);
+0081 L = strrep(S, <span class="string">'demo_multivariategp.m'</span>, <span class="string">'demodata/predpreydata.txt'</span>);
+0082 data = importdata(L);
+0083 
+0084 <span class="comment">% colors;</span>
+0085 col = [0 0 1; 1 0 0];
+0086 
+0087 <span class="comment">% all time points (yearly)</span>
+0088 t = data.data(:, 1);
+0089 
+0090 <span class="comment">% full data</span>
+0091 yy = [round(data.data(:, 2)); round(data.data(:, 3))];
+0092 
+0093 <span class="comment">% take sparse data (you can change the years);</span>
+0094 yr1 = [1870, 1900];
+0095 <span class="comment">% yr1 = [1846,  1935]; one observation</span>
+0096 indt1 = ~logical((t &gt;= yr1(1)) .* (t &lt;= yr1(2)));
+0097 t1 = t(indt1);
+0098 
+0099 yr2 = [1850, 1870];
+0100 <span class="comment">% yr2 = [1845, 1934]; one observation</span>
+0101 indt2 = ~logical((t &gt;= yr2(1)) .* (t &lt;= yr2(2)));
+0102 t2 = t(indt2);
+0103 
+0104 <span class="comment">% hare (thousands)</span>
+0105 y1 = round(data.data(indt1, 2));
+0106 
+0107 <span class="comment">% lynx (thousands)</span>
+0108 y2 = round(data.data(indt2, 3));
+0109 
+0110 <span class="comment">% predator-prey data;</span>
+0111 y = [y1; y2];
+0112 
+0113 <span class="comment">% create species markers</span>
+0114 c = [ones(size(t1)); 2*ones(size(t2))];
+0115 
+0116 <span class="comment">% data gp-format - species markers in the last column</span>
+0117 x = [[t1; t2] c];
+0118 z = [ones(size(x, 1), 1) c];
+0119 
+0120 <span class="comment">% likelihood structure for each species (the likelihood can also be distinct)</span>
+0121 lik1 = <a href="lik_negbin.html" class="code" title="function lik = lik_negbin(varargin)">lik_negbin</a>;
+0122 lik2 = <a href="lik_negbin.html" class="code" title="function lik = lik_negbin(varargin)">lik_negbin</a>;
+0123 likS = {lik1 lik2};
+0124 lik = <a href="lik_liks.html" class="code" title="function lik = lik_liks(varargin)">lik_liks</a>(<span class="string">'likelihoods'</span>, likS, <span class="string">'classVariables'</span>, 2);
+0125 
+0126 <span class="comment">% correlation function for each species (the correlation functions can also be distinct)</span>
+0127 k1 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'magnSigma2'</span>, 1, <span class="string">'magnSigma2_prior'</span>, prior_fixed, <span class="string">'selectedVariables'</span>, 1);
+0128 k2 = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'magnSigma2'</span>, 1, <span class="string">'magnSigma2_prior'</span>, prior_fixed, <span class="string">'selectedVariables'</span>, 1);
+0129 
+0130 <span class="comment">% the linear model of coregionalization (multivariate Gaussian process model)</span>
+0131 k = <a href="gpcf_covar.html" class="code" title="function gpcf = gpcf_covar(varargin)">gpcf_covar</a>(<span class="string">'numberClass'</span>, 2, <span class="string">'classVariables'</span>, 2, <span class="keyword">...</span>
+0132     <span class="string">'R_prior'</span>, prior_corrunif(<span class="string">'nu'</span>, 3), <span class="string">'corrFun'</span>, {k1 k2});
+0133 
+0134 <span class="comment">% set gp structure</span>
+0135 <span class="comment">% for the EP approximation</span>
+0136 gp = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, lik, <span class="string">'cf'</span>, k, <span class="string">'latent_method'</span>, <span class="string">'EP'</span>);
+0137 
+0138 <span class="comment">% For the Laplace approximation</span>
+0139 <span class="comment">%gp = gp_set('lik', lik, 'cf', k, 'latent_method', 'Laplace');</span>
+0140  
+0141 <span class="comment">% optimzation options</span>
+0142 opt = optimset(<span class="string">'TolFun'</span>, 1e-3, <span class="string">'TolX'</span>, 1e-5, <span class="string">'Display'</span>, <span class="string">'iter'</span>);   
+0143 
+0144 <span class="comment">% random initialization (this is important ...)</span>
+0145 <span class="comment">% wini = 2.* randn(size(gp_pak(gp))); gp = gp_unpak(gp, wini);</span>
+0146 
+0147 <span class="comment">% map ─ type-II maximum likelihood</span>
+0148 gp = <a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gp, x, y, <span class="string">'z'</span>, z, <span class="string">'opt'</span>, opt);
+0149 
+0150 <span class="comment">% check the gradient ...</span>
+0151 <span class="comment">% gp_g(gp_pak(gp), gp, x, y, 'z', z)';</span>
+0152 
+0153 <span class="comment">% take the parameters, hyperparameters estimates</span>
+0154 [th ss] = <a href="gp_pak.html" class="code" title="function [w, s, h] = gp_pak(gp, param)">gp_pak</a>(gp);
+0155 
+0156 <span class="comment">% correlation matrix estimate</span>
+0157 <span class="comment">%rho = k.fh.RealToRho(th(end - 2 - 2), 1, [])</span>
+0158 Corr = gp.cf{1}.fh.sigma(gp.cf{1}, <span class="string">'corr'</span>);
+0159 Corr{1}
+0160 
+0161 <span class="comment">% prediction</span>
+0162 np = 200;
+0163 xp = repmat(linspace(min(x(:, 1)), max(x(:, 1)), np)', 2, 1);
+0164 xp = [xp repelem((1:2), np)'];
+0165 zp = ones(size(xp, 1), 1);
+0166 
+0167 <span class="comment">% leave-one-out</span>
+0168 [~, ~, lpyt] = <a href="gp_loopred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_loopred(gp, x, y, varargin)">gp_loopred</a>(gp, x, y,<span class="string">'z'</span>, z); 
+0169 
+0170 <span class="comment">% prediction for new observations</span>
+0171 [Ef, Varf, ~, Ey, Vary] = <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gp, x, y, xp, <span class="string">'z'</span>, z, <span class="string">'zt'</span>, [zp xp(:, 2)]); 
+0172 
+0173 <span class="comment">% --- visualize predictions</span>
+0174 
+0175 figure; hold on;
+0176 
+0177 subplt = subplot(2, 1, 1); hold on
+0178 subplt.XLim = [min(xp(:, 1)), max(xp(:, 1))];
+0179 psubplt = get(subplt, <span class="string">'pos'</span>);
+0180 psubplt(4) = psubplt(4) + 0.03;
+0181 psubplt(3) = psubplt(3) + 0.04;
+0182 psubplt(1) = psubplt(1) - 0.04;
+0183 set(subplt, <span class="string">'pos'</span>, psubplt);
+0184 
+0185 <span class="keyword">for</span> j = 1:2
+0186     indj = xp(:, 2) == j; 
+0187     indX = xp(indj, 1);
+0188     
+0189     pl(j) = plot(xp(indj, 1), Ey(indj), <span class="string">'color'</span>, col(j, :), <span class="string">'LineWidth'</span>, 2);
+0190  <span class="keyword">end</span>
+0191 
+0192 <span class="comment">% visualize observed (training) predator-pray data</span>
+0193 pl(3) = plot(t1(t1 &lt;= yr1(1)), y1(t1 &lt;= yr1(1)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0194     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(1, :)); 
+0195 plot(t1(t1 &gt;= yr1(2)), y1(t1 &gt;= yr1(1)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0196     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(1, :)); 
+0197 pl(4) = plot(t2(t2 &lt;= yr2(1)), y2(t2 &lt;= yr2(1)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0198     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(2, :)); 
+0199 plot(t2(t2 &gt;= yr2(2)), y2(t2 &gt;= yr2(2)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0200     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(2, :)); 
+0201 
+0202 xlabel(<span class="string">'years'</span>); ylabel(<span class="string">'Population size'</span>); 
+0203 title(<span class="string">'multivariate Gaussian process model'</span>);
+0204 
+0205 legend(pl, <span class="string">'E[N_1(t_*)|N_1 = n_1, N_2 = n_2]'</span>, <span class="string">'E[N_2(t_*)|N_1 = n_1, N_2 = n_2]'</span>, <span class="keyword">...</span>
+0206     <span class="string">'hare-data'</span>, <span class="string">'lynx-data'</span>, <span class="string">'Location'</span>, <span class="string">'northeast'</span>); 
+0207 
+0208 <span class="comment">%%</span>
+0209 <span class="comment">% -------- data analysis with independent Gaussian process model</span>
+0210 
+0211 EfI = {}; VarfI = {}; EyI = {}; VaryI = {};
+0212 gpI = {};
+0213 
+0214 subplt = subplot(2, 1, 2); hold on
+0215 subplt.XLim = [min(xp(:, 1)), max(xp(:, 1))];
+0216 psubplt = get(subplt, <span class="string">'pos'</span>);
+0217 psubplt(4) = psubplt(4) + 0.05;
+0218 psubplt(3) = psubplt(3) + 0.04;
+0219 psubplt(1) = psubplt(1) - 0.03;
+0220 set(subplt, <span class="string">'pos'</span>, psubplt);
+0221 
+0222 <span class="keyword">for</span> j = 1:2
+0223     inddj = x(:, 2) == j; 
+0224     cf = <a href="gpcf_sexp.html" class="code" title="function gpcf = gpcf_sexp(varargin)">gpcf_sexp</a>(<span class="string">'selectedVariables'</span>, 1);
+0225        
+0226     gpI{j} = <a href="gp_set.html" class="code" title="function gp = gp_set(varargin)">gp_set</a>(<span class="string">'lik'</span>, likS{j}, <span class="string">'cf'</span>, cf);
+0227     gpI{j} = <a href="gp_optim.html" class="code" title="function [gp, varargout] = gp_optim(gp, x, y, varargin)">gp_optim</a>(gpI{j}, x(inddj, :), y(inddj), <span class="string">'opt'</span>, opt);
+0228     
+0229     indj = xp(:, 2) == j; 
+0230     indX = xp(indj, 1);
+0231     
+0232     [EfI{j}, VarfI{j}, lpyt, EyI{j}, VaryI{j}] = <span class="keyword">...</span>
+0233         <a href="gp_pred.html" class="code" title="function [Eft, Varft, lpyt, Eyt, Varyt] = gp_pred(gp, x, y, varargin)">gp_pred</a>(gpI{j}, x(inddj, :), y(inddj), xp(indj, :));
+0234     
+0235     pl(j) = plot(xp(indj, 1), EyI{j}, <span class="string">'color'</span>, col(j, :), <span class="string">'LineWidth'</span>, 1.7); 
+0236 <span class="keyword">end</span>
+0237 
+0238 <span class="comment">% visualize observed (training) predator-pray data</span>
+0239 pl(3) = plot(t1(t1 &lt;= yr1(1)), y1(t1 &lt;= yr1(1)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0240     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(1, :)); 
+0241 plot(t1(t1 &gt;= yr1(2)), y1(t1 &gt;= yr1(1)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0242     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(1, :)); 
+0243 pl(4) = plot(t2(t2 &lt;= yr2(1)), y2(t2 &lt;= yr2(1)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0244     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(2, :)); 
+0245 plot(t2(t2 &gt;= yr2(2)), y2(t2 &gt;= yr2(2)), <span class="string">'.'</span>, <span class="keyword">...</span>
+0246     <span class="string">'MarkerSize'</span>, 23, <span class="string">'lineWidth'</span>, 2, <span class="string">'color'</span>, col(2, :)); 
+0247 
+0248 xlabel(<span class="string">'years'</span>); ylabel(<span class="string">'Population size'</span>); 
+0249 title(<span class="string">'independent Gaussian process models'</span>);
+0250 
+0251 legend(pl, <span class="string">'E[N1(t)|Y1 = y1, Y2 = y2]'</span>, <span class="string">'E[N2(t)|Y1 = y1, Y2 = y2]'</span>, <span class="keyword">...</span>
+0252     <span class="string">'hare-data'</span>, <span class="string">'lynx-data'</span>, <span class="string">'Location'</span>, <span class="string">'northeast'</span>); 
+0253 
+0254 <span class="comment">%%</span>
+0255 <span class="comment">% ------ all measurements (compare the difference ...)</span>
+0256 
+0257 figure; hold on;
+0258 
+0259 <span class="keyword">for</span> j = 1:2
+0260     indj = x(:, 2) == j;
+0261     plot(x(indj, 1), y(indj), <span class="string">'.'</span>, <span class="string">'MarkerSize'</span>, 13, <span class="string">'color'</span>, col(j, :))
+0262     pd(j) =  plot(t, yy((j - 1) * 91 + [1:91]), <span class="string">'.-'</span>, <span class="keyword">...</span><span class="comment"> </span>
+0263         <span class="string">'color'</span>, col(j, :), <span class="string">'MarkerSize'</span>, 23, <span class="string">'LineWidth'</span>, 2);
+0264 <span class="keyword">end</span>    
+0265 
+0266 xlabel(<span class="string">'years'</span>); ylabel(<span class="string">'Population size'</span>); 
+0267 title(<span class="string">'full data'</span>);
+0268 
+0269 legend(pd, <span class="string">'hare-data'</span>, <span class="string">'lynx-data'</span>, <span class="string">'Location'</span>, <span class="string">'northeast'</span>); 
+0270</pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
+                "http://www.w3.org/TR/REC-html40/loose.dtd">
+<html>
+<head>
+  <title>Description of pred_coxphp</title>
+  <meta name="keywords" content="pred_coxphp">
+  <meta name="description" content="PRED_COXPHP  Integrates the model from zero to point yt">
+  <meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">
+  <meta name="generator" content="m2html v1.5 &copy; 2003-2005 Guillaume Flandin">
+  <meta name="robots" content="index, follow">
+  <link type="text/css" rel="stylesheet" href="../../../m2html.css">
+</head>
+<body>
+<a name="_top"></a>
+<div><a href="../../../index.html">Home</a> &gt;  <a href="#">matlab_code_GPR</a> &gt; <a href="../index.html">gpstuff-develop</a> &gt; <a href="index.html">gp</a> &gt; pred_coxphp.m</div>
+
+<!--<table width="100%"><tr><td align="left"><a href="../../../index.html"><img alt="<" border="0" src="../../../left.png">&nbsp;Master index</a></td>
+<td align="right"><a href="index.html">Index for matlab_code_GPR/gpstuff-develop/gp&nbsp;<img alt=">" border="0" src="../../../right.png"></a></td></tr></table>-->
+
+<h1>pred_coxphp
+</h1>
+
+<h2><a name="_name"></a>PURPOSE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>PRED_COXPHP  Integrates the model from zero to point yt</strong></div>
+
+<h2><a name="_synopsis"></a>SYNOPSIS <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="box"><strong>function p = pred_coxphp(gp, x, y, xt, yt, varargin) </strong></div>
+
+<h2><a name="_description"></a>DESCRIPTION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre class="comment">PRED_COXPHP  Integrates the model from zero to point yt
+
+  Description
+    P = PRED_COXPHP(GP,X,Y,XT,YT,'Z',YE)
+    If given 1D vector Y, integrates the model from zero to point yt
+    with respect to time. Return P, the probability that event has
+    happened before time yt. YT is vector of size 1xM(or Mx1)
+    indicating times scaled to same interval as the time in
+    timeprocess. YE is is a vector of censoring indicators with z = 0
+    for uncensored event and z = 1 for right censored event. Returns
+    matrix P of size NxM where columns correspond to points in YT and
+    rows correspond to rows in X (e.g. people). In case of 2D Y,
+    Integrate model from starting time YT(:,1) to end time
+    YT(:,2). YT is matrix of size Mx2, indicating starting time and
+    end time for every test point.
+
+ Copyright (c) 2012-2013 Ville Tolvanen</pre></div>
+
+<!-- crossreference -->
+<h2><a name="_cross"></a>CROSS-REFERENCE INFORMATION <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+This function calls:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="pred_coxph.html" class="code" title="function [Eft1, Eft2, Covf, lpyt] = pred_coxph(gp, x, y, xt, varargin)">pred_coxph</a>	PRED_COXPH Wrapper for returning useful values for coxph likelihood</li><li><a href="pred_coxphp.html" class="code" title="function p = pred_coxphp(gp, x, y, xt, yt, varargin)">pred_coxphp</a>	PRED_COXPHP  Integrates the model from zero to point yt</li></ul>
+This function is called by:
+<ul style="list-style-image:url(../../../matlabicon.gif)">
+<li><a href="pred_coxphp.html" class="code" title="function p = pred_coxphp(gp, x, y, xt, yt, varargin)">pred_coxphp</a>	PRED_COXPHP  Integrates the model from zero to point yt</li></ul>
+<!-- crossreference -->
+
+
+
+<h2><a name="_source"></a>SOURCE CODE <a href="#_top"><img alt="^" border="0" src="../../../up.png"></a></h2>
+<div class="fragment"><pre>0001 <a name="_sub0" href="#_subfunctions" class="code">function p = pred_coxphp(gp, x, y, xt, yt, varargin)</a>
+0002 <span class="comment">%PRED_COXPHP  Integrates the model from zero to point yt</span>
+0003 <span class="comment">%</span>
+0004 <span class="comment">%  Description</span>
+0005 <span class="comment">%    P = PRED_COXPHP(GP,X,Y,XT,YT,'Z',YE)</span>
+0006 <span class="comment">%    If given 1D vector Y, integrates the model from zero to point yt</span>
+0007 <span class="comment">%    with respect to time. Return P, the probability that event has</span>
+0008 <span class="comment">%    happened before time yt. YT is vector of size 1xM(or Mx1)</span>
+0009 <span class="comment">%    indicating times scaled to same interval as the time in</span>
+0010 <span class="comment">%    timeprocess. YE is is a vector of censoring indicators with z = 0</span>
+0011 <span class="comment">%    for uncensored event and z = 1 for right censored event. Returns</span>
+0012 <span class="comment">%    matrix P of size NxM where columns correspond to points in YT and</span>
+0013 <span class="comment">%    rows correspond to rows in X (e.g. people). In case of 2D Y,</span>
+0014 <span class="comment">%    Integrate model from starting time YT(:,1) to end time</span>
+0015 <span class="comment">%    YT(:,2). YT is matrix of size Mx2, indicating starting time and</span>
+0016 <span class="comment">%    end time for every test point.</span>
+0017 <span class="comment">%</span>
+0018 <span class="comment">% Copyright (c) 2012-2013 Ville Tolvanen</span>
+0019 
+0020 <span class="comment">% This software is distributed under the GNU General Public</span>
+0021 <span class="comment">% License (version 3 or later); please refer to the file</span>
+0022 <span class="comment">% License.txt, included with the software, for details.</span>
+0023 
+0024 <span class="keyword">if</span> iscell(gp)
+0025   <span class="comment">% prediction for GP_IA cell array</span>
+0026   nGP = numel(gp);
+0027   pp=zeros(size(xt,1),size(yt,2),nGP);
+0028   P_TH=zeros(1,1,nGP);
+0029   <span class="keyword">for</span> i1=1:nGP
+0030     <span class="comment">% make prediction for each gp in cell array</span>
+0031     Gp=gp{i1};
+0032     P_TH(:,:,i1) = Gp.ia_weight;
+0033     pp(:,:,i1)=<a href="pred_coxphp.html" class="code" title="function p = pred_coxphp(gp, x, y, xt, yt, varargin)">pred_coxphp</a>(Gp, x, y, xt, yt, varargin{:});
+0034   <span class="keyword">end</span>
+0035   <span class="comment">% combine predictions</span>
+0036   p=sum(bsxfun(@times,pp,P_TH),3);
+0037   <span class="keyword">return</span>
+0038 <span class="keyword">elseif</span> numel(gp.jitterSigma2)&gt;1
+0039   nmc=size(gp.jitterSigma2,1);
+0040   pp=zeros(size(xt,1),size(yt,2),nmc);
+0041   <span class="keyword">for</span> i1=1:nmc
+0042     Gp = take_nth(gp,i1);
+0043     pp(:,:,i1)=<a href="pred_coxphp.html" class="code" title="function p = pred_coxphp(gp, x, y, xt, yt, varargin)">pred_coxphp</a>(Gp, x, y, xt, yt, varargin{:});
+0044   <span class="keyword">end</span>
+0045   <span class="comment">% combine predictions</span>
+0046   p=mean(pp,3);
+0047   <span class="keyword">return</span>
+0048 <span class="keyword">end</span>
+0049 
+0050 [Ef1, Ef2, Covf] = <a href="pred_coxph.html" class="code" title="function [Eft1, Eft2, Covf, lpyt] = pred_coxph(gp, x, y, xt, varargin)">pred_coxph</a>(gp,x,y,xt, varargin{:});
+0051 nsamps = 100000;
+0052 ntime=size(gp.lik.stime,2)-1;
+0053 <span class="keyword">if</span> isfield(gp.lik, <span class="string">'stratificationVariables'</span>)
+0054   ind_str=gp.lik.stratificationVariables;
+0055   ux=unique([x(:,ind_str); xt(:,ind_str)],<span class="string">'rows'</span>);
+0056   nu=size(ux,1);
+0057   <span class="keyword">for</span> i1=1:size(ux,1)
+0058     uind{i1}=find(xt(:,ind_str)==ux(i1,:));
+0059   <span class="keyword">end</span>
+0060   nf1=ntime*nu;
+0061 <span class="keyword">else</span>
+0062   nf1=ntime;
+0063 <span class="keyword">end</span>
+0064 sd=gp.lik.stime(2)-gp.lik.stime(1);
+0065 Sigm_tmp=Covf;
+0066 Sigm_tmp=(Sigm_tmp+Sigm_tmp')./2;
+0067 f_star=mvnrnd([Ef1;Ef2], Sigm_tmp, nsamps);
+0068 
+0069 f1=f_star(:,1:nf1);
+0070 f2=f_star(:,(nf1+1):end);
+0071 
+0072 la1=exp(f1);
+0073 eta2=exp(f2);
+0074 
+0075 mST=zeros(size(eta2,2),1);
+0076 <span class="keyword">if</span> size(y,2) == 1
+0077   <span class="keyword">if</span> ~isfield(gp.lik,<span class="string">'stratificationVariables'</span>)
+0078     <span class="comment">% Integrate from zero to yt</span>
+0079     cumsumtmp=cumsum(la1'*sd)';
+0080     <span class="keyword">for</span> i1=1:size(eta2,2)
+0081       Stime=exp(-bsxfun(@times,cumsumtmp,eta2(:,i1)));
+0082       mStime=mean(Stime);
+0083       <span class="keyword">if</span> size(yt,1)==size(y,1) &amp;&amp; size(yt,2)==size(y,2)
+0084         <span class="comment">% Individual integration limits for each input</span>
+0085         mST(i1,1)=1-mStime(binsgeq(gp.lik.xtime,yt(i1)));
+0086       <span class="keyword">elseif</span> size(yt,1)==1 &amp;&amp; size(yt,2)&gt;=1
+0087         <span class="comment">% Multiple, but same, integration limits for all of the inputs</span>
+0088         <span class="keyword">for</span> i=1:size(yt,2)
+0089           mST(i1,i)=1-mStime(binsgeq(gp.lik.xtime,yt(1,i)));
+0090         <span class="keyword">end</span>
+0091       <span class="keyword">else</span>
+0092         error(<span class="string">'Size of yt is not equal to size of y or 1xT'</span>)
+0093       <span class="keyword">end</span>
+0094     <span class="keyword">end</span>
+0095     p = mST;
+0096   <span class="keyword">else</span>
+0097     <span class="comment">% Integrate from zero to yt</span>
+0098     <span class="keyword">for</span> i2=1:nu
+0099       hb=(la1(:,(i2-1)*ntime+1:i2*ntime)'*sd);
+0100       cumsumtmp=cumsum(hb)';
+0101       <span class="keyword">for</span> i1=1:length(uind{i2})
+0102         ind=uind{i2}(i1);
+0103         Stime=exp(-bsxfun(@times,cumsumtmp,eta2(:,ind)));
+0104         mStime=mean(Stime);
+0105         <span class="keyword">if</span> size(yt,1)==size(y,1) &amp;&amp; size(yt,2)==size(y,2)
+0106           <span class="comment">% Individual integration limits for each input</span>
+0107           mST(ind,1)=1-mStime(binsgeq(gp.lik.xtime,yt(ind)));
+0108         <span class="keyword">elseif</span> size(yt,1)==1 &amp;&amp; size(yt,2)&gt;=1
+0109           <span class="comment">% Multiple, but same, integration limits for all of the inputs</span>
+0110           <span class="keyword">for</span> i=1:size(yt,2)
+0111             mST(ind,i)=1-mStime(binsgeq(gp.lik.xtime,yt(1,i)));
+0112           <span class="keyword">end</span>
+0113         <span class="keyword">else</span>
+0114           error(<span class="string">'Size of yt is not equal to size of y or 1xT'</span>)
+0115         <span class="keyword">end</span>
+0116       <span class="keyword">end</span>
+0117     <span class="keyword">end</span>
+0118     p = mST;
+0119   <span class="keyword">end</span>
+0120   
+0121 <span class="keyword">else</span>
+0122   <span class="keyword">if</span> size(y,2) ~= size(yt,2)
+0123     error(<span class="string">'size(y,2) ~= size(yt,2)'</span>);
+0124   <span class="keyword">end</span>
+0125   <span class="keyword">if</span> (any(yt(:,2) &gt; gp.lik.stime(end)))
+0126     error(<span class="string">'YT has to be scaled to the same interval as the time process'</span>);
+0127   <span class="keyword">end</span>
+0128   <span class="comment">% Integrate from yt(:,1) to yt(:,2)</span>
+0129   sb=sum(bsxfun(@gt,yt(:,1),gp.lik.stime),2);
+0130   se=sum(bsxfun(@gt,yt(:,2),gp.lik.stime),2);
+0131   
+0132   <span class="keyword">if</span> ~isfield(gp.lik, <span class="string">'stratificationVariables'</span>)
+0133     <span class="keyword">for</span> i1 =1:size(eta2,2)
+0134       <span class="keyword">if</span> sb(i1) ~= se(i1)
+0135         hb=(la1(:,sb(i1)+1:se(i1)-1)'*sd);
+0136         hb=[((gp.lik.stime(sb(i1)+1)-yt(i1,1)).*la1(:,sb(i1)))'; hb; ((yt(i1,2)-gp.lik.stime(se(i1))).*la1(:,se(i1)))'];
+0137       <span class="keyword">else</span>
+0138         hb = la1(:, se(i1))'*(yt(i1,2) - yt(i1,1));
+0139       <span class="keyword">end</span>
+0140       cumsumtmp=[zeros(nsamps, sb(i1)) cumsum(hb)'];
+0141       Stime=exp(-bsxfun(@times,cumsumtmp,eta2(:,i1)));
+0142       mStime=mean(Stime);
+0143       mST(i1,1)=1-mStime(end);
+0144     <span class="keyword">end</span>
+0145     p = mST;
+0146   <span class="keyword">else</span>
+0147     <span class="keyword">for</span> i2=1:nu
+0148       <span class="keyword">for</span> i1=1:size(uind{i2},1)
+0149         ind=uind{i2}(i1);
+0150         nft=(i2-1)*ntime;
+0151         <span class="keyword">if</span> sb(ind) ~= se(ind)
+0152           hb=(la1(:,(sb(ind)+1+nft):(se(ind)-1+nft))'*sd);
+0153           hb=[((gp.lik.stime(sb(ind)+1)-yt(ind,1)).*la1(:,sb(ind)+nft))'; hb; ((yt(ind,2)-gp.lik.stime(se(ind))).*la1(:,se(ind)+nft))'];
+0154         <span class="keyword">else</span>
+0155           hb = la1(:, se(ind)+nft)'*(yt(ind,2) - yt(ind,1));
+0156         <span class="keyword">end</span>
+0157         cumsumtmp=[zeros(nsamps, sb(ind)) cumsum(hb)'];
+0158         Stime=exp(-bsxfun(@times,cumsumtmp,eta2(:,ind)));
+0159         mStime=mean(Stime);
+0160         mST(ind,1)=1-mStime(end);
+0161       <span class="keyword">end</span>
+0162     <span class="keyword">end</span>
+0163     p = mST;
+0164   <span class="keyword">end</span>
+0165 <span class="keyword">end</span>
+0166 
+0167 
+0168 
+0169 <span class="keyword">end</span></pre></div>
+<hr><address>Generated on Tue 16-Jun-2020 12:05:13 by <strong><a href="http://www.artefact.tk/software/matlab/m2html/" title="Matlab Documentation in HTML">m2html</a></strong> &copy; 2005</address>
+</body>
+</html>
