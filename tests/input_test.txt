@@ -1,0 +1,14 @@
+% I'm a comment
+str = fwk23ka
+a = 4
+b = 5.9 % comment
+
+% test1
+%% test 2
+
+c=-3%2
+d= - 4 %
+e =99 %%
+
+%
+
