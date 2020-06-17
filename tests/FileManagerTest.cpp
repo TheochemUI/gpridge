@@ -1,26 +1,26 @@
 /*
- * IOManagerTest.cpp
+ * FileManagerTest.cpp
  *
  *  Created on: 17 Jun 2020
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
 
-#include "IOManagerTest.h"
+#include "FileManagerTest.h"
 #include <cmath>
 
 namespace tests {
 
-IOManagerTest::IOManagerTest() {
+FileManagerTest::FileManagerTest() {
     // TODO Auto-generated constructor stub
 
 }
 
-IOManagerTest::~IOManagerTest() {
+FileManagerTest::~FileManagerTest() {
     // TODO Auto-generated destructor stub
 }
 
-TEST_F(IOManagerTest, ReadInputFile) {
+TEST_F(FileManagerTest, ReadInputFile) {
 
     Parameters parameters;
     io_manager.readInputFile("tests/input_test.txt", parameters);

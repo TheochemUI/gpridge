@@ -20,8 +20,10 @@ EXE_NAME := gpr.out
 SRCS := \
 	tests/VectorTest.cpp \
 	tests/MatrixTest.cpp \
+	tests/FileManagerTest.cpp \
 	backend/Vector.cpp \
 	backend/Matrix.cpp \
+	managers/io/FileManager.cpp \
 	main.cpp
 
 # Filter of source files
@@ -43,6 +45,8 @@ obj:
 	@mkdir -p $(OBJDIR)
 	@mkdir -p $(OBJDIR)/backend
 	@mkdir -p $(OBJDIR)/tests
+	@mkdir -p $(OBJDIR)/managers
+	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '
 	@echo 'Building options:'
 	@echo -e '   Compiler:        $(CXX)'

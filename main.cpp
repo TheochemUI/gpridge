@@ -10,8 +10,7 @@
 
 #include "tests/VectorTest.h"
 #include "tests/MatrixTest.h"
-#include "managers/io/IOManager.h"
-#include "structures/Structures.h"
+#include "tests/FileManagerTest.h"
 
 int main(int argc, char **argv) {
 
