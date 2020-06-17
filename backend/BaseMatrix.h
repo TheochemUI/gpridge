@@ -83,6 +83,7 @@ public:
      * \note This method will (re-)allocate the memory of \e this matrix to match the size
      * of the \e other matrix.
      * @param other Reference to the object that should be copied.
+     * @return Reference to \e this object.
      */
     inline BaseMatrix<T>& operator=(const BaseMatrix<T>& other) {
 #ifndef NDEBUG
