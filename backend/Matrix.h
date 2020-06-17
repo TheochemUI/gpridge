@@ -84,8 +84,8 @@ public:
 #ifndef NDEBUG
         assert(
                 ((void )("The number of rows of the left matrix does not match the number of "
-                         "columns of the right matrix"), this->cols
-                         == other.getRows()));
+                         "columns of the right matrix"),
+                         this->cols == other.getRows()));
 #endif
 
         Matrix<T> result;
