@@ -37,6 +37,62 @@ private:
      * @return Vector of strings.
      */
     inline std::vector<std::string> splitString(const std::string &str, const std::string _regex);
+
+    /**
+     * \brief Converts string to a scalar value.
+     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
+     * access the corresponding value and assign it to the scalar \e parameters.value.
+     * The conversion is performed only if the \e parameters.key is registered in the \e input_data
+     * map.
+     * @param input_data Map of strings.
+     * @param parameters Pair of string key and a scalar value.
+     */
+    template <typename T>
+    void convertStringToValue(
+            std::map<std::string, std::vector<std::string> > &input_data,
+            Pair<T> &parameters);
+
+    /**
+     * \brief Converts string to a string value.
+     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
+     * access the corresponding value and assign it to the scalar \e parameters.value.
+     * The conversion is performed only if the \e parameters.key is registered in the \e input_data
+     * map.
+     * @param input_data Map of strings.
+     * @param parameters Pair of string key and a string value.
+     */
+    template <typename T>
+    void convertStringToString(
+            std::map<std::string, std::vector<std::string> > &input_data,
+            Pair<T> &parameters);
+
+    /**
+     * \brief Converts an array of strings to an array of values.
+     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
+     * access the corresponding array of scalar values. The found array is converted to
+     * \e parameters.value. The conversion is performed only if the \e parameters.key is registered
+     * in the \e input_data map.
+     * @param input_data Map of strings.
+     * @param parameters Pair of string key and array.
+     */
+    template <typename T>
+    void convertStringToValueArray(
+            std::map<std::string, std::vector<std::string> > &input_data,
+            Pair<T> &parameters);
+
+    /**
+     * \brief Converts an array of strings to an array of values.
+     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
+     * access the corresponding array of scalar values. The found array is converted to
+     * \e parameters.value. The conversion is performed only if the \e parameters.key is registered
+     * in the \e input_data map.
+     * @param input_data Map of strings.
+     * @param parameters Pair of string key and array of strings.
+     */
+    template <typename T>
+    void convertStringToStringArray(
+            std::map<std::string, std::vector<std::string> > &input_data,
+            Pair<T> &parameters);
 };
 
 } /* namespace io */

@@ -27,10 +27,16 @@ void FileManager::readInputFile(const std::string file_name, Parameters &paramet
 
     std::ifstream is;
     std::string line;
-    std::map<std::string, std::string> input_data;
+    std::map<std::string, std::vector<std::string> > input_data;
 
-    std::string comment_char = "%";             // Change these two characters to modify the
-    std::string assignment_char = "=";          // comment symbol and the assignment operator
+    char comment_char = '%';            // Change these two characters to modify the
+    char assignment_char = '=';         // comment symbol and the assignment operator
+
+    char open_array_char = '[';         // Change these characters to modify the
+    char close_array_char = ']';        // opening and closing brackets for arrays
+    char array_separator_char = ',';    // and the separator character
+
+    std::string empy_value = "none";    // Used to keep some strings empty in the file
 
     is.open(file_name.c_str(), std::ios::in);
 
@@ -44,13 +50,14 @@ void FileManager::readInputFile(const std::string file_name, Parameters &paramet
         if (!line.empty()) {
             std::vector<std::string> split_line;
             size_t comment_pos = 0;
+            bool array_as_value = false;
 
             // Remove all tabs and white spaces if there are any
             line.erase (std::remove (line.begin(), line.end(), '\t'), line.end());
             line.erase (std::remove (line.begin(), line.end(), ' '), line.end());
 
             // Skip the following steps if the line is a comment
-            if (line[0] == comment_char[0])
+            if (line[0] == comment_char)
                 continue;
 
             // Check and remove any characters after (and including) the comment indicator
@@ -58,8 +65,30 @@ void FileManager::readInputFile(const std::string file_name, Parameters &paramet
             if (comment_pos != std::string::npos)
                 line.erase(line.begin() + comment_pos, line.end());
 
-            // Split the line using whitespace
-            split_line = splitString(line, assignment_char);
+            // Split the line using the assignment character
+            split_line = splitString(line, std::string(1, assignment_char));
+
+            // Check if the value is a valid array. It should have both opening and closing
+            // brackets
+            if (split_line[1][0] == open_array_char ||
+                    split_line[1][split_line[1].size() - 1] == close_array_char) {
+                if (split_line[1][0] != open_array_char ||
+                        split_line[1][split_line[1].size() - 1] != close_array_char) {
+                    assert((
+                            (void )("The input file contains wrong format for the array"),
+                            false
+                            ));
+                }
+                else {
+                    split_line[1].erase(
+                            std::remove(split_line[1].begin(), split_line[1].end(),
+                                    open_array_char), split_line[1].end());
+                    split_line[1].erase(
+                            std::remove(split_line[1].begin(), split_line[1].end(),
+                                    close_array_char), split_line[1].end());
+                    array_as_value = true;
+                }
+            }
 
             // The resulting string should contain exactly tow elements, otherwise
             // something went wrong
@@ -69,19 +98,68 @@ void FileManager::readInputFile(const std::string file_name, Parameters &paramet
                     ));
 
             // Add the result to the map
-            input_data[split_line[0]] = split_line[1];
+            if (!array_as_value) {
+                input_data[split_line[0]].resize(1);
+                if (split_line[1] == empy_value)
+                    split_line[1] = "";
+                input_data[split_line[0]][0] = split_line[1];
+            }
+            else {
+                std::vector<std::string> split_array;
+                split_array = splitString(split_line[1],
+                                          std::string(1, array_separator_char));
+
+                input_data[split_line[0]].resize(split_array.size());
+
+                for(size_t n = 0; n < split_array.size(); ++n) {
+                    if (split_array[n] == empy_value)
+                        split_array[n] = "";
+                    input_data[split_line[0]][n] = split_array[n];
+                }
+            }
         }
     }
 
-    // Populate the structure here
-    if (input_data.find(parameters.a.first) != input_data.end())
-        parameters.a.second = std::atoi(input_data[parameters.a.first].c_str());
+    // Print the data if needed
+//    for(std::map<std::string, std::vector<std::string> >::iterator
+//            it_beg = input_data.begin(),
+//            it_end = input_data.end();
+//            it_beg != it_end; ++it_beg) {
+//        std::cout << it_beg->first << " : [";
+//        for(size_t n = 0, end = it_beg->second.size(); n < end; ++n) {
+//            std::cout << it_beg->second[n];
+//            if (n < end - 1)
+//                std::cout << " ";
+//        }
+//        std::cout << "]\n";
+//    }
 
-    if (input_data.find(parameters.b.first) != input_data.end())
-        parameters.b.second = std::atof(input_data[parameters.b.first].c_str());
+    convertStringToValue(input_data, parameters.i_dist);
+    convertStringToValue(input_data, parameters.i_run);
+    convertStringToValue(input_data, parameters.actdist_fro);
+    convertStringToValue(input_data, parameters.eval_image1);
+    convertStringToValue(input_data, parameters.initrot_nogp);
+    convertStringToValue(input_data, parameters.num_iter_initrot);
+    convertStringToValue(input_data, parameters.inittrans_nogp);
+    convertStringToValue(input_data, parameters.num_iter_rot_gp);
+    convertStringToValue(input_data, parameters.divisor_T_dimer_gp);
+    convertStringToValue(input_data, parameters.T_dimer);
+    convertStringToValue(input_data, parameters.T_anglerot_init);
+    convertStringToValue(input_data, parameters.T_anglerot_gp);
+    convertStringToValue(input_data, parameters.disp_max);
+    convertStringToValue(input_data, parameters.ratio_at_limit);
+    convertStringToValue(input_data, parameters.num_bigiter);
+    convertStringToValue(input_data, parameters.num_iter);
+    convertStringToValue(input_data, parameters.islarge_num_iter);
+    convertStringToValue(input_data, parameters.dimer_sep);
 
-    if (input_data.find(parameters.str.first) != input_data.end())
-        parameters.str.second = input_data[parameters.str.first];
+    convertStringToString(input_data, parameters.method_rot);
+    convertStringToString(input_data, parameters.method_trans);
+    convertStringToString(input_data, parameters.load_file);
+    convertStringToString(input_data, parameters.save_file);
+
+    convertStringToValueArray(input_data, parameters.dist_sp);
+    convertStringToValueArray(input_data, parameters.param_trans);
 
     is.close();
 }
