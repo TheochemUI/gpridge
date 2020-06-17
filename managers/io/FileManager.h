@@ -6,8 +6,8 @@
  *     Company: SURFSara
  */
 
-#ifndef MANAGERS_IO_IOMANAGER_H_
-#define MANAGERS_IO_IOMANAGER_H_
+#ifndef MANAGERS_IO_FILEMANAGER_H_
+#define MANAGERS_IO_FILEMANAGER_H_
 
 #include <regex>
 #include <vector>
@@ -15,10 +15,10 @@
 
 namespace io {
 
-class IOManager {
+class FileManager {
 public:
-    IOManager();
-    virtual ~IOManager();
+    FileManager();
+    virtual ~FileManager();
 
     /**
      * \brief Reads data from the input file and populates structure of \e parameters.
@@ -41,6 +41,6 @@ private:
 
 } /* namespace io */
 
-#include "IOManager.inl"
+#include "FileManager.inl"
 
-#endif /* MANAGERS_IO_IOMANAGER_H_ */
+#endif /* MANAGERS_IO_FILEMANAGER_H_ */
