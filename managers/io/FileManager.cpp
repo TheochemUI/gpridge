@@ -1,30 +1,29 @@
 /*
- * IOManager.cpp
+ * FileManager.cpp
  *
  *  Created on: 17 Jun 2020
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
 
-#include "IOManager.h"
-
 #include <iostream>
 #include <fstream>
 #include <cassert>
 #include <map>
+#include "FileManager.h"
 
 namespace io {
 
-IOManager::IOManager() {
+FileManager::FileManager() {
     // TODO Auto-generated constructor stub
 
 }
 
-IOManager::~IOManager() {
+FileManager::~FileManager() {
     // TODO Auto-generated destructor stub
 }
 
-void IOManager::readInputFile(const std::string file_name, Parameters &parameters) {
+void FileManager::readInputFile(const std::string file_name, Parameters &parameters) {
 
     std::ifstream is;
     std::string line;
