@@ -1,6 +1,6 @@
 .shared_macos_runners:
   tags:
-  - test_macos
+  - test_runner_macos
 
 stages:
   - build
