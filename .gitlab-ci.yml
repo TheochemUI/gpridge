@@ -7,23 +7,22 @@ stages:
   - test
 
 before_script:
- - Set-Variable -Name "time" -Value (date -Format "%H:%m")
- - echo ${time}
- - echo "started by ${GITLAB_USER_NAME}"
+ - echo "running before-script"
+ - date
 
 build:
   extends:
-  - .shared_macos_runners
+    - .shared_macos_runners
   stage: build
   script:
-  - echo "running scripts in the build job"
+    - echo "running build"
 
 test:
   extends:
-  - .shared_macos_runners
+    - .shared_macos_runners
   stage: test
   script:
-  - echo "running scripts in the test job"
+    - echo "running tests"
 
 
 
