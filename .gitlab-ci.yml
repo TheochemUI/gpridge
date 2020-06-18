@@ -1,4 +1,5 @@
-tags:
+.shared_macos_runners:
+  tags:
   - test_macos
 
 stages:
@@ -11,11 +12,15 @@ before_script:
  - echo "started by ${GITLAB_USER_NAME}"
 
 build:
+  extends:
+  - .shared_macos_runners
   stage: build
   script:
   - echo "running scripts in the build job"
 
 test:
+  extends:
+  - .shared_macos_runners
   stage: test
   script:
   - echo "running scripts in the test job"
