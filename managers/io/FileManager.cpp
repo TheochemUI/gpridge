@@ -6,10 +6,6 @@
  *     Company: SURFSara
  */
 
-#include <iostream>
-#include <fstream>
-#include <cassert>
-#include <map>
 #include "FileManager.h"
 
 namespace io {
