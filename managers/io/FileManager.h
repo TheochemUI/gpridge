@@ -11,6 +11,12 @@
 
 #include <regex>
 #include <vector>
+#include <map>
+#include <string>
+#include <iostream>
+#include <fstream>
+#include <cassert>
+#include "../../backend/Field.h"
 #include "../../structures/Structures.h"
 
 namespace io {
@@ -28,6 +34,18 @@ public:
      * @param parameters Structure of parameters
      */
     void readInputFile(const std::string file_name, Parameters &parameters);
+
+    /**
+     * \brief Reads data file.
+     * The method reads data file written in ASCII format. The values of \e data
+     * should point to fields that supposed to be populated. The keys in \e data
+     * should have names of fields from the data file.
+     * @param file_name Name of the data file.
+     * @param data Map of fields names and pointers to the fields objects.
+     */
+    template <typename T>
+    void readDataFile(const std::string file_name,
+            std::map<std::string, gpr::Field<T>*> &data);
 
 private:
     /**

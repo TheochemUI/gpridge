@@ -6,16 +6,23 @@
  *     Company: SURFSara
  */
 
-#include <iostream>
-
 #include "tests/VectorTest.h"
 #include "tests/MatrixTest.h"
 #include "tests/FileManagerTest.h"
 
 int main(int argc, char **argv) {
 
-    ::testing::InitGoogleTest(&argc, argv);
-    int error = RUN_ALL_TESTS();
+    io::FileManager fm;
+    gpr::Field<double> orient_init, orient_start;
+    std::map<std::string, gpr::Field<double>* > dict;
+
+    dict["orient_init"] = &orient_init;
+    dict["orient_start"] = &orient_start;
+
+    fm.readDataFile("input/orients_CuH2.dat", dict);
+
+//    ::testing::InitGoogleTest(&argc, argv);
+    int error = 0;//RUN_ALL_TESTS();
 
 	return error;
 }
