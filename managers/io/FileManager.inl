@@ -89,14 +89,12 @@ void FileManager::readDataFile(const std::string file_name,
             key = split_line[0];
 
             if (data.find(key) != data.end()) {
-//                gpr::Field<T>* field = data[key];
+                gpr::Field<T>* field = data[key];
                 Index_t counter = 0;
 
-                std::cout << key << " : " << data[key]->getSize() << "\n";
-                data[key]->resize(std::atoi(split_line[1].c_str()),
+                field->resize(std::atoi(split_line[1].c_str()),
                                  std::atoi(split_line[2].c_str()));
 
-                std::cout << key << " : " << data[key]->getSize() << "\n---\n";
                 // Get data
                 std::getline(is, line);
 
@@ -108,28 +106,23 @@ void FileManager::readDataFile(const std::string file_name,
                 split_line.clear();
                 split_line = splitString(line, std::string(1, split_char));
 
-//                counter = 0;
-//                for(std::string value : split_line) {
-//                    data[key]->operator ()(counter) = std::atof(value.c_str());
-//                    ++counter;
-//                }
+                counter = 0;
+                for(std::string value : split_line) {
+                    field->operator ()(counter) = std::atof(value.c_str());
+                    ++counter;
+                }
             }
         }
     }
 
     is.close();
 
-    for(std::map<std::string, gpr::Field<double>*>::iterator it = data.begin();
-        it != data.end(); ++it) {
-        std::cout << it->first << "\n";
+    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
+        std::cout << elt.first << "\n";
+        for(size_t n = 0; n < elt.second->getSize(); ++n)
+            std::cout << elt.second->operator()(n) << " ";
+        std::cout << std::endl;
     }
-
-//    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
-//        std::cout << elt.first << "\n";
-////        for(size_t n = 0; n < elt.second->getSize(); ++n)
-////            std::cout << elt.second->operator()(n) << " ";
-//        std::cout << std::endl;
-//    }
 }
 
 }
