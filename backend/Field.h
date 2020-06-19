@@ -28,9 +28,9 @@ public:
         if (elements.empty())
             return;
 
-        Index_t total_size = 0;
+        Index_t total_size = 1;
         for(auto elt : elements) {
-            total_size += elt;
+            total_size *= elt;
         }
 
         data.resize(total_size);
