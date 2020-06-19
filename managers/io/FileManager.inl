@@ -77,9 +77,10 @@ void FileManager::readDataFile(const std::string file_name,
             (void)("Input file cannot be opened"), is.is_open()
             ));
 
-    // Read the file line-by-line
+    // Read the file by data sets:
+    //  first - field name and dimensions
+    //  second - values
     while(std::getline(is, line)) {
-        // Process the line only if it is not empty
         if (!line.empty()) {
             std::vector<std::string> split_line;
             std::string key = "";
@@ -93,9 +94,9 @@ void FileManager::readDataFile(const std::string file_name,
                 Index_t counter = 0;
 
                 field->resize(std::atoi(split_line[1].c_str()),
-                                 std::atoi(split_line[2].c_str()));
+                              std::atoi(split_line[2].c_str()));
 
-                // Get data
+                // Get values
                 std::getline(is, line);
 
                 assert((
@@ -117,12 +118,13 @@ void FileManager::readDataFile(const std::string file_name,
 
     is.close();
 
-    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
-        std::cout << elt.first << "\n";
-        for(size_t n = 0; n < elt.second->getSize(); ++n)
-            std::cout << elt.second->operator()(n) << " ";
-        std::cout << std::endl;
-    }
+    // Print if needed
+//    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
+//        std::cout << elt.first << "\n";
+//        for(size_t n = 0; n < elt.second->getSize(); ++n)
+//            std::cout << elt.second->operator()(n) << " ";
+//        std::cout << "\n";
+//    }
 }
 
 }
