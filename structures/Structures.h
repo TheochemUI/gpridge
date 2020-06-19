@@ -22,35 +22,213 @@ struct Pair {
  * All input parameters are pairs of string names and values.
  */
 struct Parameters {
-//    std::pair<std::string, int> a = {"a", 0};
-//    std::pair<std::string, double> b = {"b", 0.0};
-//    std::pair<std::string, std::string> str = {"str", ""};
-
     Pair<int> i_dist = {"i_dist", 0};
     Pair<int> i_run = {"i_run", 0};
+
     Pair<double[4]> dist_sp = {"dist_sp", {0., 0., 0., 0.}};
+
+    /**
+     * Activation distance for moving+frozen atom pairs (inf if all active).
+     */
     Pair<int> actdist_fro = {"actdist_fro", 05};
+
+    /**
+     * Coordinates of the initial data points (N_obs x D).
+     */
+    Pair<double*> R_all_init = {"R_all_init", nullptr};
+
+    /**
+     * Energies at the initial data points (N_obs x 1).
+     */
+    Pair<double*> E_all_init = {"E_all_init", nullptr};
+
+    /**
+     * Gradients at the initial data points (N_obs x D).
+     */
+    Pair<double*> G_all_init = {"G_all_init", nullptr};
+
+    /**
+     * Coordinates of the middle point of the initial dimer (1 x D).
+     */
+    Pair<double[3]>  R_init = {"R_init", {0., 0., 0.}};
+
+    /**
+     * Energy at the middle point of the initial dimer (if not empty, 'R_init'
+     * should be included in 'R_all_init').
+     */
+    Pair<double> E_init = {"E_init", 0.};
+
+    /**
+     * Gradient at the middle point of the initial dimer (1 x D) (if not empty,
+     * 'R_init' should be included in 'R_all_init').
+     */
+    Pair<double[3]> G_init = {"G_init", {0., 0., 0.}};
+
+    /**
+     * Unit vector along the direction of the initial dimer (1 x D).
+     */
+    Pair<double[3]> orient_init = {"orient_init", {0., 0., 0.}};
+
+    /**
+     * Dimer separation (distance from the middle point of the dimer to the two
+     * images).
+     */
     Pair<double> dimer_sep = {"dimer_sep", 0.};
+
+    /**
+     * A function defining the rotation step.
+     */
     Pair<std::string> method_rot = {"method_rot", "none"};
+
+    /**
+     * A function defining the translation step.
+     */
     Pair<std::string> method_trans = {"method_trans", "none"};
+
+    /**
+     * Parameters of the translation method (shape depends on 'method_trans').
+     */
     Pair<double[2]> param_trans = {"param_trans", {0., 0.}};
+
+    /**
+     * Indicator if image 1 of the dimer is evaluted (1) or not (0) after each
+     * relaxation phase in addition to the middle point of the dimer.
+     */
     Pair<int> eval_image1 = {"eval_image1", 0};
+
+    /**
+     * Final convergence threshold for 'maxF_R', which is the maximum component
+     * of the force acting on the middle point of the dimer (i.e., the algorithm
+     * is stopped when all components of the accurate force are below 'T_dimer').
+     */
     Pair<double> T_dimer = {"T_dimer", 0.};
+
+    /**
+     * Indicator if the initial rotations are performed without GP (1) or with
+     * GP (0).
+     */
     Pair<int> initrot_nogp = {"initrot_nogp", 0};
+
+    /**
+     * Convergence threshold for rotation angle in the initial rotations (the
+     * dimer is not rotated when the estimated rotation angle is less than this).
+     */
     Pair<double> T_anglerot_init = {"T_anglerot_init", 0.};
+
+    /**
+     * Maximum number of initial rotations (0 if initial rotations skipped).
+     */
     Pair<int> num_iter_initrot = {"num_iter_initrot", 0};
+
+    /**
+     * Indicator if an initial test translation step is taken without GP (1) or
+     * if GP is used right after initial rotations (0).
+     */
     Pair<int> inittrans_nogp = {"inittrans_nogp", 0};
+
+    /**
+     * Convergence threshold for rotation angle during a relaxation phase.
+     */
     Pair<double> T_anglerot_gp = {"T_anglerot_gp", 0.};
+
+    /**
+     * Maximum number of rotation iterations per translation during a relaxation
+     * phase.
+     */
     Pair<int> num_iter_rot_gp = {"num_iter_rot_gp", 0};
+
+    /**
+     * If this option is set on (> 0), the convergence threshold for a relaxation
+     * phase is 1/'divisor_T_dimer_gp' of the smallest accurate 'maxF_R' obtained
+     * so far, but not less than 1/10 of 'T_dimer' (otherwise the GP convergence
+     * threshold is always 1/10 of 'T_dimer').
+     */
     Pair<int> divisor_T_dimer_gp = {"divisor_T_dimer_gp", 0};
+
+    /**
+     * Maximum displacement of the middle point of the dimer from the nearest
+     * observed data point (the relaxation phase is stopped if 'disp_max' is
+     * reached).
+     */
     Pair<double> disp_max = {"disp_max", 0.};
+
+    /**
+     * Limit for the ratio (< 1) of inter-atomic distances between image and its
+     * "nearest" observed data point (the relaxation phase is stopped if
+     * 'ratio_at_limit' is reached for any image).
+     */
     Pair<double> ratio_at_limit = {"ratio_at_limit",  0.};
+
+    /**
+     * Number of outer iterations started from the initial location 'R_init'
+     * (after that, each relaxation phase is started from the latest converged
+     * dimer).
+     */
+    Pair<int> num_bigiter_initloc = {"num_bigiter_initloc", 0};
+
+    /**
+     * Number of outer iterations where the hyperparameter optimization is started
+     * from values initialized based on the range of the current data (after that,
+     * the optimization is started from the values of the previous round).
+     */
+    Pair<int> num_bigiter_initparam = {"num_bigiter_initparam", 0};
+
+    /**
+     * Maximum number of outer iterations (new pairs of observations).
+     */
     Pair<int> num_bigiter = {"num_bigiter", 0};
+
+    /**
+     * Maximum number of inner iterations (steps during a relaxation phase).
+     */
     Pair<int> num_iter = {"num_iter", 0};
+
+    /**
+     * indicator if 'num_iter' is assumed to be much larger than required for
+     * dimer convergence on accurate energy surface (if not, the next relaxation
+     * phase is continued from the current path if 'num_iter' is reached).
+     */
     Pair<int> islarge_num_iter = {"islarge_num_iter", 0};
+
+    /**
+     * Path to the data file required to continue from a cancelled run (empty if
+     * started normally from the beginning).
+     */
     Pair<std::string> load_file = {"load_file", "none"};
+
+    /**
+     * Path to the data file where data is saved (empty if not saved).
+     */
     Pair<std::string> save_file = {"save_file", "none"};
 
+    /**
+     * Accurate potential and gradient function.
+     */
+    Pair<std::string> pot_general = {"pot_general", "none"};
+
+    /**
+     * Structure array including information about the configurations necessary
+     * for the GP model
+     *  - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
+     *  - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+     *  - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
+     *  - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+     *  - conf_info.n_pt: number of active pairtypes
+     */
+    Pair<std::string*> conf_info = {"conf_info", nullptr};
+
+    /**
+     * Structure array including information about inactive frozen atoms
+     *  - conf_info_inactive.conf_ifro: coordinates of inactive frozen atoms
+     *                                  (N_ifro x 3)
+     *  - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen
+     *                                      atoms (1 x N_ifro)
+     */
+    Pair<std::string*> conf_info_inactive = {"conf_info_inactive", nullptr};
+
+    /**
+     * \brief Prints the content of the structure.
+     */
     void print() {
         std::cout << i_dist.key << " : "
                   << i_dist.value << "\n";
