@@ -20,6 +20,7 @@ public:
 	    this->rows = 0;
 	    this->cols = 1;
 	}
+
 	virtual ~Vector() { }
 
 	/**
