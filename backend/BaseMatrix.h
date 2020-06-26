@@ -13,6 +13,7 @@
 #include <string>
 #include <iostream>
 #include <cassert>
+#include <cmath>
 #include "Macros.h"
 
 namespace math_low{
@@ -93,12 +94,7 @@ public:
 //                        == other.getSize()));
 #endif
         // Allocate memory before copying
-        if (this->getSize() != other.getSize()) {
-            this->clear();
-            rows = other.getRows();
-            cols = other.getCols();
-            data.resize(other.getSize());
-        }
+        allocateMemory(other);
 
         // TODO: optimize
         for(Index_t n = 0; n < this->getSize(); ++n) {
@@ -146,6 +142,34 @@ public:
             elt *= value;
         }
         return *this;
+    }
+
+    /**
+     * \brief Scales vector by the scalar of the same data type
+     * @param value Scaling value.
+     */
+    inline BaseMatrix<T> operator-(const BaseMatrix<T>& other) {
+        BaseMatrix<T> res;
+
+        res.allocateMemory(other);
+
+        for(Index_t n = 0, end = res.getSize(); n < end; ++n) {
+            res[n] = data[n] - other[n];
+        }
+        return res;
+    }
+
+    /**
+     * \brief Calculates Euclidean distance.
+     * @return Euclidean distance.
+     */
+    inline T length() {
+        T res = (T)0;
+
+        for(Index_t n = 0, end = this->getSize(); n < end; ++n)
+            res += this->data[n] * this->data[n];
+
+        return std::sqrt(res);
     }
 
     /**
@@ -224,6 +248,20 @@ public:
             is >> mat[n];
         }
         return is;
+    }
+
+protected:
+    /**
+     * \brief Allocates memory using sizes of the reference matrix.
+     * @param other Reference matrix.
+     */
+    inline void allocateMemory(const BaseMatrix<T>& other) {
+        if (this->getSize() != other.getSize()) {
+            this->clear();
+            rows = other.getRows();
+            cols = other.getCols();
+            data.resize(other.getSize());
+        }
     }
 
 protected:
