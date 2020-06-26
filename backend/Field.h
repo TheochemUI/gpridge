@@ -1,7 +1,7 @@
 /*
  * Field.h
  *
- *  Created on: 18 Jun 2020
+ *  Created on: 26 Jun 2020
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
@@ -21,30 +21,11 @@ public:
     virtual ~Field() { }
 
     /**
-     * \brief Allocates memory for a N-dimensional field.
-     * @param elements Number of elements in each dimension.
-     */
-    inline void resize(const std::vector<Index_t>& elements) {
-        if (elements.empty())
-            return;
-
-        Index_t total_size = 1;
-        for(auto elt : elements) {
-            total_size *= elt;
-        }
-
-        data.resize(total_size);
-        dimentions.resize(elements.size());
-
-        std::copy(elements.begin(), elements.end(), dimentions.begin());
-    }
-
-    /**
      * \brief Allocates memory for a 1-dimensional field.
      * @param elements Number of elements.
      */
     inline void resize(Index_t elements) {
-        resize(std::vector<Index_t>(1, elements));
+        resize(1, elements);
     }
 
     /**
@@ -52,25 +33,25 @@ public:
      * @param elements Number of elements.
      */
     inline void resize(Index_t elements_1, Index_t elements_2) {
-        resize({elements_1, elements_2});
+
+        assert(((void)("Number of elements cannot be equal to zero"),
+                elements_1 != 0));
+        assert(((void)("Number of elements cannot be equal to zero"),
+                elements_2 != 0));
+
+        data.resize(elements_1);
+        for(auto& elt : data) {
+            elt.resize(elements_2);
+        }
+
+        setZero();
     }
 
     /**
      * \brief Returns number of dimensions.
      * @return Number of dimensions.
      */
-    inline uint8_t getDimensions() {
-        return dimentions.size();
-    }
-
-    /**
-     * \brief Returns total number of elements.
-     * @return Number of elements in the field.
-     */
-    inline Index_t getSize() {
-        return data.size();
-    }
-    inline Index_t getSize() const {
+    inline Index_t getDimensions() const {
         return data.size();
     }
 
@@ -79,15 +60,10 @@ public:
      * @param dimension The dimension ID (starts with 0).
      * @return Number of elements in the field.
      */
-    inline Index_t getSize(const Index_t dimension) {
-        assert(((void)("The specified dimension doesn't exist in the field"),
-                dimension < dimentions.size()));
-        return dimentions[dimension];
-    }
     inline Index_t getSize(const Index_t dimension) const {
         assert(((void)("The specified dimension doesn't exist in the field"),
-                dimension < dimentions.size()));
-        return dimentions[dimension];
+                dimension < getDimensions()));
+        return data[dimension].size();
     }
 
     /**
@@ -102,31 +78,183 @@ public:
      * \brief Sets field to zero.
      */
     inline void setZero() {
-        std::fill(data.begin(), data.end(), (T)0);
-    }
-
-    /**
-     * \brief Returns reference to the value at \e id index.
-     * @param id Index of the value.
-     * @return Reference to the value.
-     */
-    inline T& operator()(Index_t id) {
-        return data[id];
+        for(auto& sub_vec : data)
+            std::fill(sub_vec.begin(), sub_vec.end(), (T)0);
     }
 
     /**
      * \brief Returns reference to the value at from a 2D field.
-     * @param i First index.
-     * @param j Second index.
+     * @param dimension Dimension id.
+     * @return Reference to the vector of elements.
+     */
+    inline const std::vector<T>& operator()(const Index_t dimension) const {
+        return data[dimension];
+    }
+    inline std::vector<T>& operator()(const Index_t dimension) {
+        return const_cast<T&>(
+                static_cast<const Field&>(*this).operator()(dimension));
+    }
+
+    /**
+     * \brief Returns reference to the value at from a 2D field.
+     * @param dimension Dimension id.
+     * @param id Element id.
      * @return Reference to the value.
      */
-    inline T& operator()(Index_t i, Index_t j) {
-        return data[j + i * dimentions[0]];
+    inline const T& operator()(const Index_t dimension, const Index_t id) const {
+        return data[dimension][id];
+    }
+    inline T& operator()(const Index_t dimension, const Index_t id) {
+        return const_cast<T&>(
+                static_cast<const Field&>(*this).operator()(dimension, id));
+    }
+
+    /**
+     * \brief Extracts a slice from the field.
+     * @param dimension Reference field.
+     * @return Reference to the vector from \e dimension.
+     */
+    inline const std::vector<T>& exctract(const Index_t dimension) const {
+        assert(((void)("The specified dimension doesn't exist in the field"),
+                dimension < getDimensions()));
+        return data[dimension];
+    }
+
+    /**
+     * \brief Copies elements of the provided vector to elements of this field
+     *        in all dimensions.
+     * @param other Vector with values.
+     */
+    inline void operator=(const std::vector<T>& other) {
+        Index_t size_ref = other.size();
+        for(auto& vec : data) {
+            assert(((void)("A mismatch between the size of the reference vector "
+                           "and the field."),
+                           size_ref == vec.size()));
+            copy(other.begin(), other.end(), vec.begin());
+        }
+    }
+
+    /**
+     * \brief Copies elements of the provided field to elements of this field
+     *        in all dimensions.
+     * @param other Vector with values.
+     */
+    inline void operator=(const Field<T>& other) {
+        assert(((void)("A mismatch between dimensions of the reference "
+                           "and this fields."),
+                       other.getDimensions() == getDimensions()));
+        for(Index_t n = 0, end = data.size(); n < end; ++n) {
+            assert(((void)("A mismatch between the size of the reference "
+                           "and this fields."),
+                           other.getSize(n)== getSize(n)));
+            copy(other(n).begin(), other(n).end(), data[n].begin());
+        }
+    }
+
+    /**
+     * \brief Scales all elements of the field.
+     * @param value Scaling factor.
+     */
+    inline Field<T>& operator+=(const std::vector<T>& other) {
+        Index_t size_ref = other.size();
+        for(auto& vec : data) {
+            assert(((void)("A mismatch between the size of the reference vector "
+                           "and the field."),
+                           size_ref == vec.size()));
+            Index_t counter = 0;
+            for(auto& elt : vec) {
+                elt += other[counter];
+                ++counter;
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * \brief Subtracts elements of \e other field form elements of \e this field.
+     * @param other Other field.
+     */
+    inline Field<T> operator-(const Field<T>& other) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        assert(((void)("A mismatch between the dimensions of the reference field "
+                       "and this field."),
+                       other.getDimensions() == getDimensions()));
+
+        for(Index_t n = 0, end_n = getDimensions(); n < end_n; ++n) {
+            assert(((void)("A mismatch between the size of the reference field "
+                           "and this field."),
+                           other.getSize(n) == getSize(n)));
+            for(Index_t m = 0, end_m = getSize(n); m < end_m; ++m) {
+                res(n, m) = operator()(n, m) - other(n, m);
+            }
+        }
+        return res;
+    }
+
+    /**
+     * \brief Scales \e this field and returns a copy.
+     * @param value Scaling factor.
+     */
+    inline Field<T> operator*(const T value) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        for(Index_t n = 0, end_n = getDimensions(); n < end_n; ++n) {
+            for(Index_t m = 0, end_m = getSize(m); m < end_m; ++m) {
+                res(n, m) = operator()(n, m) * value;
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Scales \e this field and returns a copy.
+     * @param value Scaling factor.
+     */
+    inline Field<T> operator/(const T value) const {
+        // No need to duplicate this functionality
+        return operator*((T)(1)/value);
+    }
+
+    /**
+     * \brief Scales all elements of the field.
+     * @param value Scaling factor.
+     */
+    inline Field<T>& operator*=(const T value) {
+
+        for(auto& vec : data) {
+            for(auto& elt : vec) {
+                elt *= value;
+            }
+        }
+        return *this;
+    }
+
+protected:
+    /**
+     * \brief Copy allocation pattern from the provided field.
+     * @param other Reference field.
+     */
+    void allocationCopy(const Field<T>& other) {
+
+        Index_t dimensions = other.getDimensions();
+
+        data.resize(dimensions);
+        for(Index_t n = 0; n < dimensions; ++n)
+            data[n].resize(other.getSize(n));
     }
 
 private:
-    std::vector<T> data;                    //!< Stores field.
-    std::vector<Index_t> dimentions;        //!< Stores number of elements in each dimension;
+    std::vector<std::vector<T> > data;  //!< Stores ND field in a form of
+                                        //!< adjacency list).
 };
 
 } /* namespace gpr */
