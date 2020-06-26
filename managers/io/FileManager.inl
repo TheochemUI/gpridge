@@ -91,10 +91,12 @@ void FileManager::readDataFile(const std::string file_name,
 
             if (data.find(key) != data.end()) {
                 gpr::Field<T>* field = data[key];
-                Index_t counter = 0;
+                Index_t counter_i = 0;
+                Index_t counter_j = 0;
+                Index_t num_elts_i = std::atoi(split_line[1].c_str());
+                Index_t num_elts_j = std::atoi(split_line[2].c_str());
 
-                field->resize(std::atoi(split_line[1].c_str()),
-                              std::atoi(split_line[2].c_str()));
+                field->resize(num_elts_i, num_elts_j);
 
                 // Get values
                 std::getline(is, line);
@@ -107,10 +109,16 @@ void FileManager::readDataFile(const std::string file_name,
                 split_line.clear();
                 split_line = splitString(line, std::string(1, split_char));
 
-                counter = 0;
+                counter_i = 0;
+                counter_j = 0;
                 for(std::string value : split_line) {
-                    field->operator ()(counter) = std::atof(value.c_str());
-                    ++counter;
+                    field->operator ()(counter_i, counter_j) = std::atof(
+                            value.c_str());
+                    ++counter_j;
+                    if (counter_j == num_elts_j) {
+                        ++counter_i;
+                        counter_j = 0;
+                    }
                 }
             }
         }
@@ -121,8 +129,9 @@ void FileManager::readDataFile(const std::string file_name,
     // Print if needed
 //    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
 //        std::cout << elt.first << "\n";
-//        for(size_t n = 0; n < elt.second->getSize(); ++n)
-//            std::cout << elt.second->operator()(n) << " ";
+//        for(Index_t n = 0; n < elt.second->getDimensions(); ++n)
+//            for(Index_t m = 0; m < elt.second->getSize(n); ++m)
+//                std::cout << elt.second->operator()(n, m) << " ";
 //        std::cout << "\n";
 //    }
 }

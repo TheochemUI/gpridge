@@ -16,7 +16,7 @@
 namespace tests {
 
 class FileManagerTest : public ::testing::Test{
-public:
+protected:
     FileManagerTest();
     virtual ~FileManagerTest();
 
