@@ -18,6 +18,17 @@ template <typename T>
 class Field {
 public:
     Field() { }
+
+    Field(Index_t elements) {
+
+        resize(elements);
+    }
+
+    Field(Index_t elements_1, Index_t elements_2) {
+
+        resize(elements_1, elements_2);
+    }
+
     virtual ~Field() { }
 
     /**
@@ -25,6 +36,7 @@ public:
      * @param elements Number of elements.
      */
     inline void resize(Index_t elements) {
+
         resize(1, elements);
     }
 
@@ -39,6 +51,19 @@ public:
         assert(((void)("Number of elements cannot be equal to zero"),
                 elements_2 != 0));
 
+        // Check if the data should be resized at all
+        if (getDimensions() == elements_1) {
+            bool size_check_failed = false;
+            for(Index_t n = 0; n < getDimensions(); ++n) {
+                if (getSize(n) != elements_2) {
+                    size_check_failed = true;
+                    break;
+                }
+            }
+            if (size_check_failed)
+                return;
+        }
+
         data.resize(elements_1);
         for(auto& elt : data) {
             elt.resize(elements_2);
@@ -52,6 +77,7 @@ public:
      * @return Number of dimensions.
      */
     inline Index_t getDimensions() const {
+
         return data.size();
     }
 
@@ -61,6 +87,7 @@ public:
      * @return Number of elements in the field.
      */
     inline Index_t getSize(const Index_t dimension) const {
+
         assert(((void)("The specified dimension doesn't exist in the field"),
                 dimension < getDimensions()));
         return data[dimension].size();
@@ -71,6 +98,7 @@ public:
      * @return Pointer to the raw data.
      */
     inline T* getData() {
+
         return data.data();
     }
 
@@ -78,8 +106,14 @@ public:
      * \brief Sets field to zero.
      */
     inline void setZero() {
-        for(auto& sub_vec : data)
-            std::fill(sub_vec.begin(), sub_vec.end(), (T)0);
+
+        for(Index_t n = 0; n < getDimensions(); ++n) {
+            for(Index_t m = 0; m < getSize(n); ++m) {
+                data[n][m] = 0;
+            }
+        }
+//        for(auto& sub_vec : data)
+//            std::fill(sub_vec.begin(), sub_vec.end(), (T)0);
     }
 
     /**
@@ -88,23 +122,27 @@ public:
      * @return Reference to the vector of elements.
      */
     inline const std::vector<T>& operator()(const Index_t dimension) const {
+
         return data[dimension];
     }
     inline std::vector<T>& operator()(const Index_t dimension) {
+
         return const_cast<T&>(
                 static_cast<const Field&>(*this).operator()(dimension));
     }
 
     /**
-     * \brief Returns reference to the value at from a 2D field.
+     * \brief Returns reference to the value from a 2D field.
      * @param dimension Dimension id.
      * @param id Element id.
      * @return Reference to the value.
      */
     inline const T& operator()(const Index_t dimension, const Index_t id) const {
+
         return data[dimension][id];
     }
     inline T& operator()(const Index_t dimension, const Index_t id) {
+
         return const_cast<T&>(
                 static_cast<const Field&>(*this).operator()(dimension, id));
     }
@@ -114,10 +152,25 @@ public:
      * @param dimension Reference field.
      * @return Reference to the vector from \e dimension.
      */
-    inline const std::vector<T>& exctract(const Index_t dimension) const {
+    inline const std::vector<T>& extract(const Index_t dimension) const {
+
         assert(((void)("The specified dimension doesn't exist in the field"),
                 dimension < getDimensions()));
         return data[dimension];
+    }
+
+    /**
+     * \brief Extracts a slice from the field.
+     * @param dimension Reference field.
+     * @return Reference to the vector from \e dimension.
+     */
+    inline void assignToDimension(const Index_t dimension,
+            const std::vector<T>& other) {
+
+        assert(((void)("The specified dimension doesn't exist in the field"),
+                dimension < getDimensions()));
+
+        copy(other.begin(), other.end(), data[dimension].begin());
     }
 
     /**
@@ -126,6 +179,7 @@ public:
      * @param other Vector with values.
      */
     inline void operator=(const std::vector<T>& other) {
+
         Index_t size_ref = other.size();
         for(auto& vec : data) {
             assert(((void)("A mismatch between the size of the reference vector "
@@ -141,6 +195,7 @@ public:
      * @param other Vector with values.
      */
     inline void operator=(const Field<T>& other) {
+
         assert(((void)("A mismatch between dimensions of the reference "
                            "and this fields."),
                        other.getDimensions() == getDimensions()));
@@ -157,6 +212,7 @@ public:
      * @param value Scaling factor.
      */
     inline Field<T>& operator+=(const std::vector<T>& other) {
+
         Index_t size_ref = other.size();
         for(auto& vec : data) {
             assert(((void)("A mismatch between the size of the reference vector "
@@ -220,6 +276,7 @@ public:
      * @param value Scaling factor.
      */
     inline Field<T> operator/(const T value) const {
+
         // No need to duplicate this functionality
         return operator*((T)(1)/value);
     }
@@ -236,6 +293,25 @@ public:
             }
         }
         return *this;
+    }
+
+    /**
+     * \brief Performs multiplication of two fileds.
+     * @param other
+     * @return
+     */
+    inline T multiply1D(const Field<T>& other, const Index_t dimension) {
+
+        assert(((void)("A mismatch between the size of the reference field "
+                       "and this field."),
+                       other.getSize(dimension) == getSize(dimension)));
+
+        T res = (T)0;
+        for(Index_t n = 0, end = getSize(0); n < end; ++n) {
+            res += operator()(dimension, n) * other(dimension, n);
+        }
+
+        return res;
     }
 
 protected:
