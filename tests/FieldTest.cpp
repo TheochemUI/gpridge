@@ -67,7 +67,7 @@ TEST_F(FieldTest, ExtractDimension) {
         }
     }
 
-    field2 = field1.exctract(1);
+    field2 = field1.extract(1);
 
     for(Index_t n = 0; n < field2.getSize(0); ++n) {
         EXPECT_EQ(field2(0, n), ref[n])
