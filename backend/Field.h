@@ -42,6 +42,7 @@ public:
 
     /**
      * \brief Allocates memory for a 2-dimensional field.
+     * \note Sets values of the allocated field to zeros.
      * @param elements Number of elements.
      */
     inline void resize(Index_t elements_1, Index_t elements_2) {
@@ -112,8 +113,15 @@ public:
                 data[n][m] = 0;
             }
         }
-//        for(auto& sub_vec : data)
-//            std::fill(sub_vec.begin(), sub_vec.end(), (T)0);
+    }
+
+    inline void set(const T& value) {
+
+        for(Index_t n = 0; n < getDimensions(); ++n) {
+            for(Index_t m = 0; m < getSize(n); ++m) {
+                data[n][m] = value;
+            }
+        }
     }
 
     /**
