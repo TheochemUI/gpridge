@@ -10,6 +10,8 @@
 #define STRUCTURES_STRUCTURES_H_
 
 #include <string>
+#include "../backend/Field.h"
+#include "../DataTypes/Vector3_reg.h"
 
 template <typename T>
 struct Pair {
@@ -282,6 +284,41 @@ struct Parameters {
                   << save_file.value << "\n";
 
     }
+};
+
+struct Rotinfo {
+    gpr::Field<double> F_rot_old;           //!< Rotational force of the
+                                            //!< previous rotation iteration (= 0)
+    gpr::Field<double> F_modrot_old;        //!< Modified rotational force of the
+                                            //!< previous rotation iteration (= 0)
+    gpr::Field<double> orient_rot_oldplane; //!< Unit vector perpendicular to 'orient'
+                                            //!< within the rotation plane of the
+                                            //!< previous rotation iteration (= 0)
+    Index_t cgiter_rot;                     //!< Number of conjugated rotation
+                                            //!< iterations
+    Index_t num_cgiter_rot;                 //!< Maximum number of conjugated rotation
+                                            //!< iterations before resetting the
+                                            //!< conjugate directions (= D)
+    gpr::Field<double> deltaR_mem;          //!< Change of orientation in m previous
+                                            //!< rotation iterations (in L-BFGS) (= [])
+    gpr::Field<double>deltaF_mem;           //!< Change of rotational force in m
+                                            //!< previous rotation iterations excluding
+                                            //!< the last one (in L-BFGS) (= [])
+    Index_t num_lbfgsiter_rot;              //!< Maximum number of previous rotation
+                                            //!< iterations kept in memory (in L-BFGS)
+                                            //!< (= D)
+};
+
+struct ConfInfo {
+    gpr::Field<vector3_reg> conf_fro;       //!< Coordinates of active frozen atoms
+                                            //!< (N_fro x 3)
+    gpr::Field<Index_t> atomtype_mov;       //!< Atomtype indices for moving atoms
+                                            //!< (1 x N_mov)
+    gpr::Field<Index_t> atomtype_fro;       //!< Pairtype indices for active frozen
+                                            //!< atoms (1 x N_fro)
+    gpr::Field<int> pairtype;               //!< Pairtype indices for pairs of
+                                            //!< atomtypes (n_at x n_at)
+    Index_t n_pt;                           //!< Number of active pairtypes
 };
 
 
