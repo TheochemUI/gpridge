@@ -10,48 +10,13 @@
 #define GPR_SETUP_H_
 
 #include <vector>
-
-#include "../backend/Field.h"
+#include "../structures/Structures.h"
 #include "../backend/Vector.h"
 #include "../backend/Matrix.h"
+#include "../backend/Field.h"
 #include "../DataTypes/Vector3_reg.h"
 
 namespace gpr {
-
-struct Rotinfo {
-    Field<double> F_rot_old;            //!< Rotational force of the
-                                        //!< previous rotation iteration (= 0)
-    Field<double> F_modrot_old;         //!< Modified rotational force of the
-                                        //!< previous rotation iteration (= 0)
-    Field<double> orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
-                                        //!< within the rotation plane of the
-                                        //!< previous rotation iteration (= 0)
-    Index_t cgiter_rot;                 //!< Number of conjugated rotation
-                                        //!< iterations
-    Index_t num_cgiter_rot;             //!< Maximum number of conjugated rotation
-                                        //!< iterations before resetting the
-                                        //!< conjugate directions (= D)
-    Field<double> deltaR_mem;           //!< Change of orientation in m previous
-                                        //!< rotation iterations (in L-BFGS) (= [])
-    Field<double>deltaF_mem;            //!< Change of rotational force in m
-                                        //!< previous rotation iterations excluding
-                                        //!< the last one (in L-BFGS) (= [])
-    Index_t num_lbfgsiter_rot;          //!< Maximum number of previous rotation
-                                        //!< iterations kept in memory (in L-BFGS)
-                                        //!< (= D)
-};
-
-struct ConfInfo {
-    Field<vector3_reg> conf_fro;             //!< Coordinates of active frozen atoms
-                                        //!< (N_fro x 3)
-    std::vector<Index_t> atomtype_mov;  //!< Atomtype indices for moving atoms
-                                        //!< (1 x N_mov)
-    std::vector<Index_t> atomtype_fro;  //!< Pairtype indices for active frozen
-                                        //!< atoms (1 x N_fro)
-    Field<Index_t> pairtype;            //!< Pairtype indices for pairs of
-                                        //!< atomtypes (n_at x n_at)
-    Index_t n_pt;                       //!< Number of active pairtypes
-};
 
 /**
  * \brief Sets up the problem
@@ -83,30 +48,6 @@ public:
      */
     void force_rot(const Field<double>& G01, const Field<double>& orient,
             const double dimer_sep, Field<double>& F_rot);
-
-    /**
-     * \brief Gives the maximum difference in the logarithmic inter-atomic distances
-     *        between atomic configurations C and C'.
-     *
-     * dist(C,C') = MAX_ij{|log(r_ij')-log(r_ij)|} = MAX_ij{|log(r_ij'/r_ij)|}, where r_ij and
-     * r_ij' are the distances between atoms i and j in configurations C and C', respectively.
-     *
-     * The input vectors x1 and x2 are assumed to be row vectors including the
-     * coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
-     *
-     * @param x1 Coordinates of the moving atoms in configurations C (n1 x 3*N_mov)
-     * @param x2 Coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)
-     * @param conf_info Structure array including information about the configurations necessary for the GP model
-     *                  - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     *                  - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     *                  - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
-     *                  - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
-     *                  - conf_info.n_pt: number of active pairtypes
-     *
-     * @param dist Matrix including the "distances" from configurations C to configurations C' (n1 x n2)
-     */
-    void dist_max1Dlog(Field<vector3_reg>& x1, Field<vector3_reg>& x2,
-                       ConfInfo &conf_info, Field<double> &dist);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
