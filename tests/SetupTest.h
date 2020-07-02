@@ -20,6 +20,8 @@ protected:
     virtual ~SetupTest();
 
     gpr::Setup setup;
+
+    double threshold;
 };
 
 } /* namespace tests */

@@ -8,6 +8,7 @@
 
 #include "Setup.h"
 #include <iostream>
+#include <cfloat>
 
 namespace gpr {
 
@@ -24,47 +25,40 @@ void Setup::CuH2(const double box[3], const double x, double &Gi, double &Ei) {
 
 }
 
-void Setup::ECuH2(const Field<double>& R, const Field<double>& conf,
+void Setup::update_conf(const Field<vector3_reg>& unfreezed_atoms,
+                        const Field<vector3_reg>& coord_atom_old,
+                        const Field<double>& conf_atom,
+                        Field<vector3_reg>& coord_atom_new) {
+
+    Index_t counter = 0;
+
+    coord_atom_new.resize(coord_atom_old.getDimensions(),
+                          coord_atom_old.getSize(0));
+
+    coord_atom_new = coord_atom_old;
+
+    for(Index_t n = 0; n < coord_atom_new.getSize(0); ++n) {
+        if (conf_atom(0, n) <= DBL_EPSILON) {
+            coord_atom_new(0, n) = unfreezed_atoms(0, counter);
+            ++counter;
+        }
+    }
+}
+
+void Setup::ECuH2(const Field<vector3_reg>& R, const Field<double>& conf,
         const double box[3], Field<double>& E, Field<double>& G) {
 
-//    // Wrapper routine to make CuH2 call compatible with GP-MEP.
-//
-//    // define cell dimension (if the system is changed, these numbers will change)
-////    box = [21.7139999999999986, 15.3541170000000005, 111.5155869999999965];
-////    box = [15.3455999999999992 21.7020000000000017 100.0000000000000000];
-//
-//    // the typical convert style, as in the Morse-potential
-//    Index_t N_T = conf.getSize();//size(conf,1);
-//    Index_t num_im = R.getSize();//size(R,1);
-//    Index_t dim = R.getSize(1);
-////    E = zeros(num_im,1);
-////    G = zeros(num_im,dim);
-//
-//    E.resize(num_im);
-//    G.resize(num_im, dim);
-//
-//    E.setZero();
-//    G.setZero();
-//
-//    for(Index_t n = 0; n < num_im; ++n) {
-//        double Ei, Gi;
-////        conf = update_conf(R(i,:),conf);
-////        x = reshape(conf(:,1:3),N_T,3);
-////        [Gi,Ei] = CuH2(box,x);
-////        CuH2(box, x, Gi, Ei);
-//        E(n) = Ei;
-//
-////        Gi = -Gi(conf(:,4)==0,:);
-//
-////        Gi = reshape(Gi',1,size(Gi,1)*3);
-//
-//
-////        G(i,:) = Gi;
-//        for(Index_t m = 0; m < G.getSize(1); ++m) {
-//            G(n, m) = Gi;
-//        }
-//    }
+//    box = {15.3455999999999992, 21.7020000000000017, 100.0000000000000000};
+    Index_t N_T = conf.getSize(0);
+    Index_t num_im = R.getSize(0);
+    Index_t dim = 3;                    // FIXME: in matlab it is variable: 2d or 3d
 
+    E.resize(1, num_im);
+    G.resize(dim, num_im);
+
+    for(Index_t n = 0; n < num_im; ++n) {
+
+    }
 }
 
 void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,

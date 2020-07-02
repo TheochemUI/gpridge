@@ -12,12 +12,15 @@
 namespace tests {
 
 SetupTest::SetupTest() {
-    // TODO Auto-generated constructor stub
 
+    threshold = 1e3 * DBL_EPSILON;   // The reference values in F_rot_ref
+                                     // are taken from the Matlab code.
+                                     // Due to difference in the precision
+                                     // between C++ and Matlab, we are
+                                     // scaling the threshold by 1e3.
 }
 
 SetupTest::~SetupTest() {
-    // TODO Auto-generated destructor stub
 }
 
 TEST_F(SetupTest, ForceRot) {
@@ -27,11 +30,6 @@ TEST_F(SetupTest, ForceRot) {
     gpr::Field<double> F_rot;
     std::vector<double> F_rot_ref(6);
     double dimer_sep = 0.01;
-    double threshold = 1e3 * DBL_EPSILON;   // The reference values in F_rot_ref
-                                            // are taken from the Matlab code.
-                                            // Due to difference in the precision
-                                            // between C++ and Matlab, we are
-                                            // scaling the threshold by 1e3.
 
     G01.resize(2, 6);
     orient.resize(1, 6);
@@ -66,8 +64,78 @@ TEST_F(SetupTest, ForceRot) {
     setup.force_rot(G01, orient, dimer_sep, F_rot);
 
     for(Index_t n = 0; n < F_rot.getDimensions(); ++n) {
-        //
         EXPECT_LE(std::fabs(F_rot(0, n) - F_rot_ref[n]), threshold)
+                << "Elements of the matrix are not equal to the expected ones.";
+    }
+}
+
+TEST_F(SetupTest, UpdateConf) {
+
+    gpr::Setup setup;
+    gpr::Field<vector3_reg> unfreezed_atoms;
+    gpr::Field<vector3_reg> coord_atoms_old;
+    gpr::Field<double> conf_atom;
+    gpr::Field<vector3_reg> coord_atom_new;
+    gpr::Field<vector3_reg> coord_atom_ref;
+    Index_t size = 10;
+
+    unfreezed_atoms.resize(1, 2);
+    coord_atoms_old.resize(1, size);
+    conf_atom.resize(2, size);
+    coord_atom_ref.resize(1, size);
+
+    unfreezed_atoms(0, 0) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
+    unfreezed_atoms(0, 1) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
+
+    coord_atoms_old(0, 0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
+    coord_atoms_old(0, 1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
+    coord_atoms_old(0, 2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
+    coord_atoms_old(0, 3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
+    coord_atoms_old(0, 4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
+    coord_atoms_old(0, 5) = {10.869800000000, 11.755500000000, 6.9753590000000};
+    coord_atoms_old(0, 6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
+    coord_atoms_old(0, 7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
+    coord_atoms_old(0, 8) = {8.6822270000000, 9.9470040000000, 11.732978000000};
+    coord_atoms_old(0, 9) = {7.9421730000000, 9.9470040000000, 11.732978000000};
+
+    conf_atom(0, 0) = 0.010000000000000;
+    conf_atom(0, 1) = 0.010000000000000;
+    conf_atom(0, 2) = 0.010000000000000;
+    conf_atom(0, 3) = 0.010000000000000;
+    conf_atom(0, 4) = 0.010000000000000;
+    conf_atom(0, 5) = 0.010000000000000;
+    conf_atom(0, 6) = 0.010000000000000;
+    conf_atom(0, 7) = 0.010000000000000;
+    conf_atom(0, 8) = 0.000000000000000;
+    conf_atom(0, 9) = 0.000000000000000;
+
+    conf_atom(1, 0) = 2.080000000000000;
+    conf_atom(1, 1) = 2.090000000000000;
+    conf_atom(1, 2) = 2.100000000000000;
+    conf_atom(1, 3) = 2.110000000000000;
+    conf_atom(1, 4) = 2.120000000000000;
+    conf_atom(1, 5) = 2.130000000000000;
+    conf_atom(1, 6) = 2.140000000000000;
+    conf_atom(1, 7) = 2.150000000000000;
+    conf_atom(1, 8) = 2.160000000000000;
+    conf_atom(1, 9) = 2.170000000000000;
+
+    coord_atom_ref(0, 0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
+    coord_atom_ref(0, 1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
+    coord_atom_ref(0, 2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
+    coord_atom_ref(0, 3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
+    coord_atom_ref(0, 4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
+    coord_atom_ref(0, 5) = {10.869800000000, 11.755500000000, 6.9753590000000};
+    coord_atom_ref(0, 6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
+    coord_atom_ref(0, 7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
+    coord_atom_ref(0, 8) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
+    coord_atom_ref(0, 9) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
+
+    setup.update_conf(unfreezed_atoms, coord_atoms_old,
+            conf_atom, coord_atom_new);
+
+    for(Index_t n = 0; n < coord_atom_new.getSize(0); ++n) {
+        EXPECT_LE((coord_atom_new(0, n) - coord_atom_ref(0, n)).length(), DBL_EPSILON)
                 << "Elements of the matrix are not equal to the expected ones.";
     }
 }

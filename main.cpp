@@ -10,7 +10,7 @@
 #include "tests/MatrixTest.h"
 #include "tests/FileManagerTest.h"
 
-#include "gpr/Distance.h"
+#include "gpr/Setup.h"
 
 int main(int argc, char **argv) {
 
