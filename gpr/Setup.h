@@ -26,18 +26,39 @@ public:
     Setup();
     virtual ~Setup();
 
-    void ECuH2(const Field<double>& R, const Field<double>& conf,
+    /**
+     * \brief Gives the potential energy and its gradient vector as a function
+     *        of the atomic configuration.
+     *
+     * Each row of 'R' represents one configuration including the coordinates of
+     * the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
+     *
+     * @param R Coordinates of the middle point of the dimer (1 x D).
+     * @param conf full configuration of the system (i.e. both constrained and unconstrained atoms).
+     * @param box Cell dimension.
+     * @param E Energy.
+     * @param G Gradient.
+     */
+    void ECuH2(const Field<vector3_reg>& R, const Field<double>& conf,
             const double box[3], Field<double>& E, Field<double>& G);
 
     // called from ECuH2.m
     void CuH2(const double box[3], const double x, double &Gi, double &Ei);
 
-    void update_conf(const std::vector<double>& vec,
-            const std::vector<double>& conf_old,
-            std::vector<double>& conf_new) {
-        conf_new = conf_old;
-//        conf_new(conf_old(:,4)==0,1:3) = reshape(vec,3,size(vec,2)/3)';
-    }
+    /**
+     * \brief Updates an atomic configuration with new coordinates for the
+     * unfreezed atoms.
+     *
+     * @param unfreezed_atoms The new coordinates of the unfreezed atoms as one vector
+     * @param coord_atom_old The old coordinates of all atoms.
+     * @param conf_atom The old configuration of the atomic system
+     *                 (includes the information if atoms are freezed or not)
+     * @param coord_atom_new The new coordinates of all atoms.
+     */
+    void update_conf(const Field<vector3_reg>& unfreezed_atoms,
+                     const Field<vector3_reg>& coord_atom_old,
+                     const Field<double>& conf_atom,
+                     Field<vector3_reg>& coord_atom_new);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
@@ -51,6 +72,7 @@ public:
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
+     *
      * The dimer is rotated one step towards its minimum energy orientation
      * according to the modified Newton method on a rotation plane chosen
      * based on the L-BFGS method.
