@@ -14,7 +14,7 @@
 #include "../backend/Vector.h"
 #include "../backend/Matrix.h"
 #include "../backend/Field.h"
-#include "../DataTypes/Vector3_reg.h"
+#include "../data_types/Vector3_reg.h"
 
 
 namespace gpr {
