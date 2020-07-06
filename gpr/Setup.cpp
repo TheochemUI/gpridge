@@ -9,6 +9,7 @@
 #include "Setup.h"
 #include <iostream>
 #include <cfloat>
+#include <Eigen/Dense>
 
 namespace gpr {
 
@@ -27,19 +28,19 @@ void Setup::CuH2(const double box[3], const double x, double &Gi, double &Ei) {
 
 void Setup::update_conf(const Field<vector3_reg>& unfreezed_atoms,
                         const Field<vector3_reg>& coord_atom_old,
-                        const Field<double>& conf_atom,
+                        const Field<Index_t>& conf_atom,
                         Field<vector3_reg>& coord_atom_new) {
 
     Index_t counter = 0;
 
-    coord_atom_new.resize(coord_atom_old.getDimensions(),
-                          coord_atom_old.getSize(0));
+//    coord_atom_new.resize(coord_atom_old.getDimensions(),
+//                          coord_atom_old.getSize(0));
 
     coord_atom_new = coord_atom_old;
 
-    for(Index_t n = 0; n < coord_atom_new.getSize(0); ++n) {
-        if (conf_atom(0, n) <= DBL_EPSILON) {
-            coord_atom_new(0, n) = unfreezed_atoms(0, counter);
+    for(Index_t n = 0; n < coord_atom_new.getSize(); ++n) {
+        if (conf_atom(n) <= DBL_EPSILON) {
+            coord_atom_new(n) = unfreezed_atoms(counter);
             ++counter;
         }
     }
@@ -48,44 +49,44 @@ void Setup::update_conf(const Field<vector3_reg>& unfreezed_atoms,
 void Setup::ECuH2(const Field<vector3_reg>& R, const Field<double>& conf,
         const double box[3], Field<double>& E, Field<double>& G) {
 
-//    box = {15.3455999999999992, 21.7020000000000017, 100.0000000000000000};
-    Index_t N_T = conf.getSize(0);
-    Index_t num_im = R.getSize(0);
-    Index_t dim = 3;                    // FIXME: in matlab it is variable: 2d or 3d
-
-    E.resize(1, num_im);
-    G.resize(dim, num_im);
-
-    for(Index_t n = 0; n < num_im; ++n) {
-
-    }
+////    box = {15.3455999999999992, 21.7020000000000017, 100.0000000000000000};
+//    Index_t N_T = conf.getSize(0);
+//    Index_t num_im = R.getSize(0);
+//    Index_t dim = 3;                    // FIXME: in matlab it is variable: 2d or 3d
+//
+//    E.resize(1, num_im);
+//    G.resize(dim, num_im);
+//
+//    for(Index_t n = 0; n < num_im; ++n) {
+//
+//    }
 }
 
 void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,
         const double dimer_sep, Field<double>& F_rot) {
 
-    Field<double> F1(1, G01.getSize(1));
-    Field<double> F2(1, G01.getSize(1));
-    Field<double> F1_rot(1, G01.getSize(1));
-    Field<double> F2_rot(1, G01.getSize(1));
+    Field<double> F1(1, G01.getNj());
+    Field<double> F2(1, G01.getNj());
+    Field<double> F1_rot(1, G01.getNj());
+    Field<double> F2_rot(1, G01.getNj());
     double tmp = 0.;
 
-    F_rot.resize(1, G01.getSize(1));
+    F_rot.resize(G01.getNj());
 
-    F1 = G01.extract(1);
+    F1 = G01.extract1D(1);
     F1 *= -1.;
 
-    F2 = G01.extract(0);
+    F2 = G01.extract1D(0);
     F2 *= -2.;
-    F2 += G01.extract(1);
+    F2 += G01.extract1D(1);
 
     tmp = 0.;
-    for(Index_t n = 0, end = F1.getSize(0); n < end; ++n) {
+    for(Index_t n = 0, end = F1.getSize(); n < end; ++n) {
         tmp += F1(0, n) * orient(0, n);
     }
     F1_rot = F1 - orient * tmp;
 
-    F2_rot = F2 - orient * F2.multiply1D(orient, 0);
+    F2_rot = F2 - orient * F2.dot(orient);
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
 }
@@ -211,6 +212,180 @@ void Setup::rot_iter_lbfgs(const Field<double>& R, const Field<double>& orient,
 //    // rotinfo.F_rot_old = F_rot;
 //    // rotinfo.deltaR_mem = deltaR_mem;
 //    // rotinfo.deltaF_mem = deltaF_mem;
+}
+
+void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
+            Field<Index_t>& pairtype) {
+
+    Index_t N_mov = atomtype_mov.getSize();
+    for(Index_t i = 0; i < N_mov - 1; ++i) {
+        Index_t at_i = atomtype_mov(0, i);
+        for(Index_t j = i + 1; j < N_mov; ++j) {
+            Index_t at_j = atomtype_mov(0, j);
+            if (pairtype(at_i, at_j) == 0) {
+                ++n_pt;
+                pairtype(at_i, at_j) = n_pt;
+                pairtype(at_j, at_i) = n_pt;
+            }
+        }
+    }
+}
+
+void copyVector3dTo1d(const Field<vector3_reg>& vector3d,
+        Eigen::VectorXd& vector1d) {
+
+    Index_t counter = 0;
+
+    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
+        vector1d(counter++) = vector3d(n).x;
+        vector1d(counter++) = vector3d(n).y;
+        vector1d(counter++) = vector3d(n).z;
+    }
+}
+
+void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
+        Field<vector3_reg>& vector3d) {
+
+    Index_t counter = 0;
+
+    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
+        vector3d(n).x = vector1d(counter++);
+        vector3d(n).y = vector1d(counter++);
+        vector3d(n).z = vector1d(counter++);
+    }
+}
+
+void Setup::trans_iter_lbfgs(const Field<vector3_reg>& R,
+        const Field<vector3_reg>& orient, const Field<vector3_reg>& F_R,
+        const double curv, const Field<double>& param_trans, TransInfo& transinfo,
+        Field<vector3_reg>& R_new, Field<vector3_reg>& R_obs,
+        Field<double>& E_obs, Field<double>& G_obs) {
+
+//    Index_t D = R.getSize(0);
+//    double steplength_convex = param_trans(0, 0);
+//    double max_steplength = param_trans(0, 1);
+//    Index_t m = transinfo.deltaR_mem.getSize(0);
+//    Eigen::VectorXd F_trans(F_R.getSize(0));
+//    Eigen::VectorXd F_R_copy(F_R.getSize(0));
+//    Eigen::VectorXd orient_copy(orient.getSize(0));
+//    Index_t counter = 0;
+//
+//    F_trans.setZero();
+//    // FIXME: remove this useless copy
+//    copyVector3dTo1d(F_R, F_R_copy);
+//    copyVector3dTo1d(orient, orient_copy);
+//
+//
+//    if (curv < 0.) {
+//        Eigen::VectorXd q(D);
+//        Eigen::VectorXd a_mem(m);
+//        Eigen::VectorXd s(D);
+//        Eigen::VectorXd y(D);
+//        Eigen::VectorXd r(D);
+//        double rho = 0.;
+//        double tmp = 0.;
+//        double a = 0.;
+//        double b = 0.;
+//        double scaling = 0.;
+//        double steplength = 0.;
+//
+//        F_trans = F_R_copy - orient_copy * (F_R_copy.dot(orient_copy)) * 2.;
+//
+//        if (m > 0) {
+//            transinfo.deltaF_mem.append(F_trans - transinfo.F_trans_old);
+//        }
+////
+//////        r.resize(D);
+////
+////        q = F_trans;
+////
+////        for(Index_t k = 0; k < m - 1; ++k) {
+////            s = transinfo.deltaR_mem.extract(m - k);
+////            y = transinfo.deltaF_mem.extract(m - k);
+////            y *= -1.;
+////            rho = 1. / (y.multiply1D(s, 0)).pack();
+////            a = (s.multiply1D(q, 0)).pack() * rho;
+////            a_mem(0, m - k) = a;
+////            q = q - y * a;
+////        }
+////
+////        if (m > 0) {
+////            s = transinfo.deltaR_mem.extract(m);
+////            y = transinfo.deltaF_mem.extract(m);
+////            y *= -1.;
+////            scaling = (s.multiply1D(y, 0)).pack() / (y.multiply1D(y, 0)).pack();
+////        }
+////        else {
+////            scaling = 0.01;
+////        }
+////
+//////        r = scaling * eye(D) * q;
+////        // TODO: check me!
+////        for(Index_t n = 0; n < q.getDimensions(); ++n) {
+////            tmp= 0.;
+////            for(Index_t m = 0; m < q.getSize(n); ++m) {
+////                tmp += q(n, m).pack();
+////            }
+////            r(0, n) = tmp * scaling;
+////        }
+////
+////        for(Index_t k = 0; k < m; ++k) {
+////            s = transinfo.deltaR_mem.extract(k);
+////            y = transinfo.deltaF_mem.extract(k);
+////            y *= -1.;
+////            rho = 1. / (y.multiply1D(s, 0)).pack();
+////            b = (y.multiply1D(r, 0)).pack() * rho;
+////            r += s * (a_mem - b);
+////        }
+////
+////        steplength = 0.;
+////        for(Index_t n = 0; n < r.getSize(0); ++n)
+////            steplength += (r(0, n) * r(0, n)).pack();
+////        steplength = sqrt(steplength);
+////
+////        if (steplength > max_steplength) {
+////            r = r * max_steplength / steplength;
+////            transinfo.F_trans_old.setZero();
+////            transinfo.deltaR_mem.setZero();
+////            transinfo.deltaF_mem.setZero();
+////        }
+////        else {
+////            Field<vector3_reg> r_prime(D);
+////            r_prime = r;
+////            r_prime *= -1.;
+////            transinfo.deltaR_mem.append(r_prime);
+////            if (m >= transinfo.num_lbfgsiter_trans) {
+////                transinfo.deltaR_mem.setZero();
+////                transinfo.deltaF_mem.setZero();
+////            }
+////            transinfo.F_trans_old = F_trans;
+////        }
+////        R_new = R - r;
+//    }
+////    else {
+////        Field<vector3_reg> orient_search(F_trans.getDimensions(),
+////                                         F_trans.getSize(0));
+////
+////        F_trans = orient * F_R.multiply1D(orient, 0);
+////        F_trans *= -1.;
+////
+////        // TODO: check me!
+////        double tmp= 0.;
+////        for(Index_t n = 0; n < F_trans.getDimensions(); ++n) {
+////            for(Index_t m = 0; m < F_trans.getSize(n); ++m) {
+////                tmp += F_trans(n, m).dot(F_trans(n, m));
+////            }
+////        }
+////        tmp = sqrt(tmp);
+////        orient_search = F_trans / tmp;
+////        R_new = R + orient_search * steplength_convex;
+////        transinfo.F_trans_old.setZero();
+////        transinfo.deltaR_mem.setZero();
+////        transinfo.deltaF_mem.setZero();
+////    }
+////    R_obs.setZero();
+////    E_obs.setZero();
+////    G_obs.setZero();
 }
 
 } /* namespace gpr */

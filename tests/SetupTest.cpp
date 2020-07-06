@@ -74,7 +74,7 @@ TEST_F(SetupTest, UpdateConf) {
     gpr::Setup setup;
     gpr::Field<vector3_reg> unfreezed_atoms;
     gpr::Field<vector3_reg> coord_atoms_old;
-    gpr::Field<double> conf_atom;
+    gpr::Field<Index_t> conf_atom;
     gpr::Field<vector3_reg> coord_atom_new;
     gpr::Field<vector3_reg> coord_atom_ref;
     Index_t size = 10;
@@ -84,60 +84,88 @@ TEST_F(SetupTest, UpdateConf) {
     conf_atom.resize(2, size);
     coord_atom_ref.resize(1, size);
 
-    unfreezed_atoms(0, 0) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
-    unfreezed_atoms(0, 1) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
+    unfreezed_atoms(0) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
+    unfreezed_atoms(1) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
 
-    coord_atoms_old(0, 0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
-    coord_atoms_old(0, 1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
-    coord_atoms_old(0, 2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
-    coord_atoms_old(0, 3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
-    coord_atoms_old(0, 4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
-    coord_atoms_old(0, 5) = {10.869800000000, 11.755500000000, 6.9753590000000};
-    coord_atoms_old(0, 6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
-    coord_atoms_old(0, 7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
-    coord_atoms_old(0, 8) = {8.6822270000000, 9.9470040000000, 11.732978000000};
-    coord_atoms_old(0, 9) = {7.9421730000000, 9.9470040000000, 11.732978000000};
+    coord_atoms_old(0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
+    coord_atoms_old(1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
+    coord_atoms_old(2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
+    coord_atoms_old(3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
+    coord_atoms_old(4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
+    coord_atoms_old(5) = {10.869800000000, 11.755500000000, 6.9753590000000};
+    coord_atoms_old(6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
+    coord_atoms_old(7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
+    coord_atoms_old(8) = {8.6822270000000, 9.9470040000000, 11.732978000000};
+    coord_atoms_old(9) = {7.9421730000000, 9.9470040000000, 11.732978000000};
 
-    conf_atom(0, 0) = 0.010000000000000;
-    conf_atom(0, 1) = 0.010000000000000;
-    conf_atom(0, 2) = 0.010000000000000;
-    conf_atom(0, 3) = 0.010000000000000;
-    conf_atom(0, 4) = 0.010000000000000;
-    conf_atom(0, 5) = 0.010000000000000;
-    conf_atom(0, 6) = 0.010000000000000;
-    conf_atom(0, 7) = 0.010000000000000;
-    conf_atom(0, 8) = 0.000000000000000;
-    conf_atom(0, 9) = 0.000000000000000;
+    conf_atom(0, 0) = 1;
+    conf_atom(0, 1) = 1;
+    conf_atom(0, 2) = 1;
+    conf_atom(0, 3) = 1;
+    conf_atom(0, 4) = 1;
+    conf_atom(0, 5) = 1;
+    conf_atom(0, 6) = 1;
+    conf_atom(0, 7) = 1;
+    conf_atom(0, 8) = 0;
+    conf_atom(0, 9) = 0;
 
-    conf_atom(1, 0) = 2.080000000000000;
-    conf_atom(1, 1) = 2.090000000000000;
-    conf_atom(1, 2) = 2.100000000000000;
-    conf_atom(1, 3) = 2.110000000000000;
-    conf_atom(1, 4) = 2.120000000000000;
-    conf_atom(1, 5) = 2.130000000000000;
-    conf_atom(1, 6) = 2.140000000000000;
-    conf_atom(1, 7) = 2.150000000000000;
-    conf_atom(1, 8) = 2.160000000000000;
-    conf_atom(1, 9) = 2.170000000000000;
+    conf_atom(1, 0) = 208;
+    conf_atom(1, 1) = 209;
+    conf_atom(1, 2) = 210;
+    conf_atom(1, 3) = 211;
+    conf_atom(1, 4) = 212;
+    conf_atom(1, 5) = 213;
+    conf_atom(1, 6) = 214;
+    conf_atom(1, 7) = 215;
+    conf_atom(1, 8) = 216;
+    conf_atom(1, 9) = 217;
 
-    coord_atom_ref(0, 0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
-    coord_atom_ref(0, 1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
-    coord_atom_ref(0, 2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
-    coord_atom_ref(0, 3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
-    coord_atom_ref(0, 4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
-    coord_atom_ref(0, 5) = {10.869800000000, 11.755500000000, 6.9753590000000};
-    coord_atom_ref(0, 6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
-    coord_atom_ref(0, 7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
-    coord_atom_ref(0, 8) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
-    coord_atom_ref(0, 9) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
+    coord_atom_ref(0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
+    coord_atom_ref(1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
+    coord_atom_ref(2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
+    coord_atom_ref(3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
+    coord_atom_ref(4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
+    coord_atom_ref(5) = {10.869800000000, 11.755500000000, 6.9753590000000};
+    coord_atom_ref(6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
+    coord_atom_ref(7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
+    coord_atom_ref(8) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
+    coord_atom_ref(9) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
 
     setup.update_conf(unfreezed_atoms, coord_atoms_old,
             conf_atom, coord_atom_new);
 
-    for(Index_t n = 0; n < coord_atom_new.getSize(0); ++n) {
-        EXPECT_LE((coord_atom_new(0, n) - coord_atom_ref(0, n)).length(), DBL_EPSILON)
+    for(Index_t n = 0; n < coord_atom_new.getSize(); ++n) {
+        EXPECT_LE((coord_atom_new(n) - coord_atom_ref(n)).length(), DBL_EPSILON)
                 << "Elements of the matrix are not equal to the expected ones.";
     }
+}
+
+TEST_F(SetupTest, SetPairTypeMov) {
+
+    gpr::Field<Index_t> atomtype_mov;
+    Index_t n_pt;
+    gpr::Field<Index_t> pairtype;
+
+    atomtype_mov.resize(1, 2);
+    pairtype.resize(2, 2);
+
+    atomtype_mov.set(0);
+    pairtype.setZero();
+    n_pt = 0;
+
+    setup.set_pairtype_mov(atomtype_mov, n_pt, pairtype);
+
+    EXPECT_EQ(n_pt, 1)
+            << "Value of n_pt is not equal to one.";
+
+    EXPECT_EQ(pairtype(0, 0), 1)
+            << "Value of pairtype(0, 0) is not equal to one.";
+    EXPECT_EQ(pairtype(0, 1), 0)
+            << "Value of pairtype(0, 1) is not equal to zero.";
+    EXPECT_EQ(pairtype(1, 0), 0)
+            << "Value of pairtype(1, 0) is not equal to zero.";
+    EXPECT_EQ(pairtype(1, 1), 0)
+            << "Value of pairtype(1, 1) is not equal to zero.";
 }
 
 } /* namespace tests */

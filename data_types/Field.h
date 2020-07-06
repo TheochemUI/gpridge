@@ -1,0 +1,646 @@
+/*
+ * Field.h
+ *
+ *  Created on: 26 Jun 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef BACKEND_FIELD_H_
+#define BACKEND_FIELD_H_
+
+#include <vector>
+#include "../backend/Macros.h"
+#include "../managers/io/ErrorManager.h"
+
+namespace gpr {
+
+template <typename T>
+class Field {
+public:
+    Field() :
+            _ni(0), _nj(0), _nk(0),
+            _ni_times_nj(0),
+            _nj_times_nk(0),
+            _dimensions(0) { }
+
+    Field(Index_t ni) {
+
+        resize(ni, 1, 1, true);
+    }
+
+    Field(Index_t ni, Index_t nj) {
+
+        resize(ni, nj, 1, true);
+    }
+
+    Field(Index_t ni, Index_t nj, Index_t nk) {
+
+        resize(ni, nj, nk, true);
+    }
+
+    Field(const Field<T>& other) {
+
+        _ni = 0;
+        _nj = 0;
+        _nk = 0;
+        _ni_times_nj = 0;
+        _nj_times_nk = 0;
+        _dimensions = 0;
+
+        allocationCopy(other);
+
+        for(Index_t n = 0; n < other.getSize(); ++n)
+            data[n] = other(n);
+    }
+
+    virtual ~Field() { }
+
+    /**
+     * \brief Allocates memory for the field.
+     * @param ni Number of elements in i-th dimension.
+     * @param nj Number of elements in j-th dimension.
+     * @param nk Number of elements in k-th dimension.
+     * @param flush If true, all elements will be set to zero.
+     */
+    inline void resize(const Index_t ni, const Index_t nj = 1,
+            const Index_t nk = 1, const bool flush = true) {
+
+        assertMsg(ni != 0,
+                "Number of elements in i-th direction cannot be equal to zero!");
+        assertMsg(nj != 0,
+                "Number of elements in j-th direction cannot be equal to zero!");
+        assertMsg(nk != 0,
+                "Number of elements in k-th direction cannot be equal to zero!");
+
+        uint8_t dimensions = 0;
+        dimensions += ni != 1 ? 1 : 0;
+        dimensions += nj != 1 ? 1 : 0;
+        dimensions += nk != 1 ? 1 : 0;
+
+        // Check if only 1 element should be allocated
+        // and set dimensions to 1.
+        if (dimensions == 0)
+            ++dimensions;
+
+        // Check if the data should be resized at all
+        if (getDimensions() == dimensions) {
+            uint8_t size_check = 0;
+            if (_ni == ni) {
+                ++size_check;
+            }
+            if (_nj == nj) {
+                ++size_check;
+            }
+            if (_nk == nk) {
+                ++size_check;
+            }
+            if (size_check == dimensions) {
+                if (flush) setZero();
+                return;
+            }
+        }
+
+        _ni = ni;
+        _nj = nj;
+        _nk = nk;
+        _ni_times_nj = _ni * _nj;
+        _nj_times_nk = _nj * _nk;
+        _dimensions = dimensions;
+
+        data.resize(_ni * _nj * _nk);
+
+        if (flush) setZero();
+    }
+
+    /**
+     * \brief Returns number of dimensions.
+     * @return Number of dimensions.
+     */
+    inline uint8_t getDimensions() const {
+
+        return _dimensions;
+    }
+
+    /**
+     * \brief Returns total number of elements.
+     * @return Number of elements in the field.
+     */
+    inline Index_t getSize() const {
+
+        return data.size();
+    }
+
+    /**
+     * \brief Returns number of elements in i-th direction.
+     */
+    inline Index_t getNi() const {
+
+        return _ni;
+    }
+
+    /**
+     * \brief Returns number of elements in j-th direction.
+     */
+    inline Index_t getNj() const {
+
+        return _nj;
+    }
+
+    /**
+     * \brief Returns number of elements in k-th direction.
+     */
+    inline Index_t getNk() const {
+
+        return _nk;
+    }
+
+    /**
+     * \brief Returns raw pointer to the data.
+     * @return Raw pointer to the data.
+     */
+    inline T* getData() const {
+
+        return data.data();
+    }
+
+    /**
+     * \brief Sets field to zero.
+     */
+    inline void setZero() {
+
+        for(Index_t n = 0; n < getSize(); ++n) {
+            data[n] = 0;
+        }
+    }
+
+    /**
+     * \brief Assigns \e value to all elements of the field.
+     * @param value Reference value.
+     */
+    inline void set(const T& value) {
+
+        for(Index_t n = 0; n < getSize(); ++n) {
+            data[n] = value;
+        }
+    }
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index.
+     * @return Reference to the element.
+     */
+    inline const T& operator()(const Index_t i) const {
+
+        return data[i];
+    }
+    inline T& operator()(const Index_t i) {
+
+        return const_cast<T&>(
+                static_cast<const Field&>(*this).operator()(i));
+    }
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index in i-th direction.
+     * @param j Element index in j-th direction.
+     * @return Reference to the element.
+     */
+    inline const T& operator()(const Index_t i,
+            const Index_t j) const {
+
+        return data[j + _nj * i];
+    }
+    inline T& operator()(const Index_t i,
+            const Index_t j) {
+
+        return const_cast<T&>(
+                static_cast<const Field&>(*this).operator()(i, j));
+    }
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index in i-th direction.
+     * @param j Element index in j-th direction.
+     * @param k Element index in k-th direction.
+     * @return Reference to the element.
+     */
+    inline const T& operator()(const Index_t i,
+            const Index_t j, const Index_t k) const {
+
+        return data[k + _nk * j + _nj_times_nk * i];
+    }
+    inline T& operator()(const Index_t i,
+            const Index_t j, const Index_t k) {
+
+        return const_cast<T&>(
+                static_cast<const Field&>(*this).operator()(i, j, k));
+    }
+
+    /**
+     * \brief Extracts a 1D slice from the field.
+     * \note This operation is not cheap!
+     * @param i Index in i-th direction
+     * @return Copy of elements from \e dimension.
+     */
+    inline const std::vector<T> extract1D(const Index_t i) const {
+
+        assertMsg(i < _ni,
+                "The specified data doesn't exist in the field!");
+        std::vector<T> res(_nj);
+        Index_t counter = _nj * i;
+
+        for(Index_t j = 0; j < _nj; ++j) {
+            res[j] = data[counter++];
+        }
+
+        return res; //data[dimension];
+    }
+
+    /**
+     * \brief Assigns elements of the provided vector to 1D slice in this field.
+     * @param i Index in i-th direction
+     * @param other Reference vector.
+     */
+    inline void assignToSlice(const Index_t i,
+            const std::vector<T>& other) {
+
+        assertMsg(i < _ni,
+                "The specified data doesn't exist in the field!");
+        assertMsg(_nj == other.size(),
+                "The reference vector has more/less elements than this field!");
+
+        Index_t counter = _nj * i;
+
+        for(Index_t j = 0; j < _nj; ++j) {
+            data[counter++] = other[j];
+        }
+    }
+
+    /* ************************************************************ */
+    /* ******************* Assignment operators ******************* */
+    /* ************************************************************ */
+    /**
+     * \brief Copies elements of the provided vector to elements of this field.
+     * @param other Reference vector.
+     */
+    inline void operator=(const std::vector<T>& other) {
+
+        assertMsg(_nj == other.size(),
+                "The reference vector has more/less elements than this field!");
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                operator()(i, j) = other[j];
+            }
+        }
+    }
+
+    /**
+     * \brief Copies elements of the provided field to elements of this field.
+     * \note \e this field will be resized according to the \e other field.
+     * @param other Reference field.
+     * @return Reference to \e this field.
+     */
+    inline Field<T>& operator=(const Field<T>& other) {
+
+//        assertMsg(getDimensions() == other.getDimensions(),
+//                "A mismatch between dimensions of the reference "
+//                        "and this fields!");
+//
+//        assertMsg(getSize() == other.getSize(),
+//                        "A mismatch between dimensions of the reference "
+//                                "and this fields!");
+
+        allocationCopy(other);
+
+        for(Index_t n = 0; n < getSize(); ++n)
+            operator()(n) = other(n);
+//        copy(other.getData().begin(), other.getData().end(), data.begin());
+
+        return *this;
+    }
+
+    /**
+     * \brief Adds elements of the provided vector to all elements of the field.
+     * @return Reference to \e this field.
+     */
+    inline Field<T>& operator+=(const std::vector<T>& other) {
+
+        assertMsg(_nj == other.size(),
+                "A mismatch between the size of the reference vector "
+                        "and this field!");
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                operator()(i, j) += other[j];
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * \brief Subtracts elements of the provided vector from all elements of the
+     *        field.
+     * @return Reference to \e this field.
+     */
+    inline Field<T>& operator-=(const std::vector<T>& other) {
+
+        assertMsg(_nj == other.size(),
+                "A mismatch between the size of the reference vector "
+                        "and this field!");
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                operator()(i, j) -= other[j];
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * \brief Add elements of the provided field to elements of \e this field.
+     * \note Fields should have same sizes.
+     * @return Reference to \e this field.
+     */
+    inline Field<T>& operator+=(const Field<T>& other) {
+
+        assertMsg(getSize() == other.getSize(),
+                "A mismatch between the size of the reference field "
+                        "and this field!");
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    operator()(i, j, k) += other(i, j, k);
+                }
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * \brief Scales all elements of \e this field by \e value.
+     * @param value Scaling factor.
+     * @return Reference to \e this field.
+     */
+    template <typename V>
+    inline Field<T>& operator*=(const V value) {
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    operator()(i, j, k) *= value;
+                }
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * \brief Divides all elements of \e this field by \e value.
+     * @param value Division factor.
+     * @return Reference to \e this field.
+     */
+    template <typename V>
+    inline Field<T>& operator/=(const V value) {
+
+        return operator *=(1 / value);
+    }
+
+    /* ************************************************************ */
+    /* ****************** Mathematical operators ****************** */
+    /* ************************************************************ */
+    /**
+     * \brief Subtracts elements of \e other field form elements of \e this field.
+     * @param other Reference field.
+     */
+    inline Field<T> operator-(const Field<T>& other) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        assertMsg(getSize() == other.getSize(),
+                "A mismatch between the size of the reference field "
+                        "and this field!");
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator ()(i, j, k) - other(i, j, k);
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Adds elements of \e other field to elements of \e this field.
+     * @param other Reference field.
+     */
+    inline Field<T> operator+(const Field<T>& other) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        assertMsg(getSize() == other.getSize(),
+                "A mismatch between the size of the reference field "
+                        "and this field!");
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator ()(i, j, k) + other(i, j, k);
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Multiplies elements of \e this field by elements of \e other field.
+     * @param other Reference field.
+     */
+    inline Field<T> operator*(const Field<T>& other) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        assertMsg(getSize() == other.getSize(),
+                "A mismatch between the size of the reference field "
+                        "and this field!");
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator ()(i, j, k) * other(i, j, k);
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Divides elements of \e this field by elements of \e other field.
+     * @param other Reference field.
+     */
+    inline Field<T> operator/(const Field<T>& other) const {
+
+        // No need to duplicate this functionality
+        return operator*(1 / other);
+    }
+
+
+    /**
+     * \brief Subtracts reference value from \e this field.
+     * @param value Reference value.
+     * @return Copy of the result field.
+     */
+    template <typename V>
+    inline Field<T> operator-(const V value) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator()(i, j, k) - value;
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Adds reference value to \e this field.
+     * @param value Reference value.
+     * @return Copy of the result field.
+     */
+    template <typename V>
+    inline Field<T> operator+(const V value) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator()(i, j, k) + value;
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Scales \e this field.
+     * @param value Scaling factor.
+     * @return Copy of scaled field.
+     */
+    template <typename V>
+    inline Field<T> operator*(const V value) const {
+
+        Field<T> res;
+
+        res.allocationCopy(*this);
+
+        for(Index_t i = 0; i < _ni; ++i) {
+            for(Index_t j = 0; j < _nj; ++j) {
+                for(Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator()(i, j, k) * value;
+                }
+            }
+        }
+
+        return res;
+    }
+
+    /**
+     * \brief Scales \e this field.
+     * @param value Scaling factor.
+     * @return Copy of scaled field.
+     */
+    template <typename V>
+    inline Field<T> operator/(const V value) const {
+
+        // No need to duplicate this functionality
+                return operator*(1 / value);
+    }
+
+
+    /* ************************************************************ */
+    /* ************** Other mathematical operations *************** */
+    /* ************************************************************ */
+
+    /**
+     * \brief Calculates dot product between two fields.
+     * \note Both fields should have same size.
+     * @param other Reference field.
+     * @return Result of dot product.
+     */
+    inline T dot(const Field<T>& other) const {
+
+        assertMsg(getSize() == other.getSize(),
+                "A mismatch between the size of the reference field "
+                        "and this field!");
+
+        T res;
+        res = 0;
+        for(Index_t n = 0, end = getSize(); n < end; ++n) {
+            res += operator()(n) * other(n);
+        }
+        return res;
+    }
+
+    /**
+     * \brief Appends \e other field to \e this field.
+     * @param other Reference field.
+     */
+    inline void append(const Field<T>& other) {
+
+        assertMsg(other.getDimensions() != 0,
+                "Dimensions of the reference field cannot be zero!");
+        assertMsg(_nj == getNj(),
+                "The reference field has wrong number of elements in j-th "
+                "direction!");
+
+        Index_t data_orig_size = data.size();
+        _ni += other.getNi();
+        data.resize(data_orig_size + other.getSize());
+
+        copy(other.getData().begin(), other.getData().end(),
+                data.begin() + data_orig_size);
+    }
+
+protected:
+    /**
+     * \brief Copy allocation pattern from the provided field.
+     * @param other Reference field.
+     */
+    void allocationCopy(const Field<T>& other) {
+
+        resize(other.getNi(), other.getNj(), other.getNk(), false);
+    }
+
+protected:
+    std::vector<T> data;    //!< Stores ND field in a form of
+                            //!< adjacency list).
+    Index_t _ni;            //!< Number of elements in i-th direction.
+    Index_t _nj;            //!< Number of elements in j-th direction.
+    Index_t _nk;            //!< Number of elements in k-th direction.
+    Index_t _ni_times_nj;   //!< Multiplication of _ni and _nj.
+    Index_t _nj_times_nk;   //!< Multiplication of _nj and _nk.
+    uint8_t _dimensions;    //!< Number of dimensions (1, 2 or 3).
+};
+
+} /* namespace gpr */
+
+#endif /* BACKEND_FIELD_H_ */

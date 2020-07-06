@@ -23,13 +23,12 @@ Distance::~Distance() {
 void Distance::dist_max1Dlog(const Field<vector3_reg>& x1, const Field<vector3_reg>& x2,
                              const ConfInfo& conf_info, Field<double>& dist) {
 
-    Index_t n1 = x1.getDimensions();
-    Index_t n2 = x2.getDimensions();
-    Index_t N_mov = x1.getSize(0);
-    Index_t N_fro = conf_info.conf_fro.getSize(0);
+    Index_t n1 = x1.getNi();
+    Index_t n2 = x2.getNi();
+    Index_t N_mov = x1.getSize();
+    Index_t N_fro = conf_info.conf_fro.getSize();
 
     dist.resize(n1, n2);
-    dist.setZero();
 
     // Distances between moving atoms
     if (N_mov > 1) {
@@ -73,15 +72,14 @@ void Distance::dist_at(const Field<vector3_reg>& x1, const Field<vector3_reg>& x
                       const ConfInfo &conf_info, const Field<double>& lengthscale,
                       Field<double>& dist) {
 
-    Index_t n1 = x1.getDimensions();
-    Index_t n2 = x2.getDimensions();
-    Index_t N_mov = conf_info.atomtype_mov.getSize(0);
-    Index_t N_fro = conf_info.atomtype_fro.getSize(0);
+    Index_t n1 = x1.getNi();
+    Index_t n2 = x2.getNi();
+    Index_t N_mov = conf_info.atomtype_mov.getSize();
+    Index_t N_fro = conf_info.atomtype_fro.getSize();
     Field<double> s2;
-    Index_t size_s2 = lengthscale.getSize(0);
+    Index_t size_s2 = lengthscale.getSize();
 
     dist.resize(n1, n2);
-    dist.setZero();
 
     s2.resize(size_s2);
     for(Index_t n = 0; n < size_s2; ++n)
@@ -153,8 +151,8 @@ void Distance::mindist_interatomic(const Field<vector3_reg>& x,
                                    Field<double>& dist) {
 
     Index_t n1 = x.getDimensions();
-    Index_t N_mov = x.getSize(0);
-    Index_t N_fro = conf_info.conf_fro.getSize(0);
+    Index_t N_mov = x.getSize();
+    Index_t N_fro = conf_info.conf_fro.getSize();
 
     dist.resize(n1, N_mov);
     dist.set(DBL_MAX);

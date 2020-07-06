@@ -1,0 +1,65 @@
+/*
+ * Coord.h
+ *
+ *  Created on: 6 Jul 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef DATA_TYPES_COORD_H_
+#define DATA_TYPES_COORD_H_
+
+#include "Field.h"
+#include "Vector3_reg.h"
+
+namespace gpr {
+
+class Coord : public Field<double> {
+    typedef vector3_reg elt_type;
+public:
+    Coord();
+    virtual ~Coord();
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index.
+     * @return Reference to the element.
+     */
+    inline elt_type at(const Index_t i) const {
+
+        return getVector(3 * i);
+    }
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index in i-th direction.
+     * @param j Element index in j-th direction.
+     * @return Reference to the element.
+     */
+    inline elt_type at(const Index_t i,
+            const Index_t j) const {
+
+        return getVector(3 * j + this->_nj * i);
+    }
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index in i-th direction.
+     * @param j Element index in j-th direction.
+     * @param k Element index in k-th direction.
+     * @return Reference to the element.
+     */
+    inline elt_type at(const Index_t i,
+            const Index_t j, const Index_t k) const {
+
+        return getVector(3 * k + this->_nk * j + this->_nj_times_nk * i);
+    }
+private:
+    inline elt_type getVector(Index_t id) const {
+        return {this->data[id], this->data[id + 1], this->data[id + 2]};
+    }
+};
+
+} /* namespace gpr */
+
+#endif /* DATA_TYPES_COORD_H_ */
