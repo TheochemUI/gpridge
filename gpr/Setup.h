@@ -13,8 +13,9 @@
 #include "../structures/Structures.h"
 #include "../backend/Vector.h"
 #include "../backend/Matrix.h"
-#include "../backend/Field.h"
-#include "../data_types/Vector3_reg.h"
+#include "../data_types/Field.h"
+//#include "../data_types/Vector3_reg.h"
+#include "../data_types/Coord.h"
 
 namespace gpr {
 
@@ -33,11 +34,11 @@ public:
      * Each row of 'R' represents one configuration including the coordinates of
      * the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param R Coordinates of the middle point of the dimer (1 x D).
-     * @param conf full configuration of the system (i.e. both constrained and unconstrained atoms).
-     * @param box Cell dimension.
-     * @param E Energy.
-     * @param G Gradient.
+     * @param R    Coordinates of the middle point of the dimer (1 x D).
+     * @param conf Full configuration of the system (i.e. both constrained and unconstrained atoms).
+     * @param box  Cell dimension.
+     * @param E    Energy.
+     * @param G    Gradient.
      */
     void ECuH2(const Field<vector3_reg>& R, const Field<double>& conf,
             const double box[3], Field<double>& E, Field<double>& G);
@@ -50,22 +51,23 @@ public:
      * unfreezed atoms.
      *
      * @param unfreezed_atoms The new coordinates of the unfreezed atoms as one vector
-     * @param coord_atom_old The old coordinates of all atoms.
-     * @param conf_atom The old configuration of the atomic system
-     *                 (includes the information if atoms are freezed or not)
-     * @param coord_atom_new The new coordinates of all atoms.
+     * @param coord_atom_old  The old coordinates of all atoms.
+     * @param conf_atom       The old configuration of the atomic system
+     *                        (includes the information if atoms are freezed or not)
+     * @param coord_atom_new  The new coordinates of all atoms.
      */
     void update_conf(const Field<vector3_reg>& unfreezed_atoms,
                      const Field<vector3_reg>& coord_atom_old,
-                     const Field<double>& conf_atom,
+                     const Field<Index_t>& conf_atom,
                      Field<vector3_reg>& coord_atom_new);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
-     * @param G01 Gradient vectors at the middle point and image 1 of the dimer (2 x D)
-     * @param orient Unit vector along the direction of the dimer (1 x D)
+     *
+     * @param G01       Gradient vectors at the middle point and image 1 of the dimer (2 x D)
+     * @param orient    Unit vector along the direction of the dimer (1 x D)
      * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images)
-     * @return F_rot Rotational force acting on image 1 of the dimer (1 x D)
+     * @return F_rot    Rotational force acting on image 1 of the dimer (1 x D)
      */
     void force_rot(const Field<double>& G01, const Field<double>& orient,
             const double dimer_sep, Field<double>& F_rot);
@@ -77,23 +79,31 @@ public:
      * according to the modified Newton method on a rotation plane chosen
      * based on the L-BFGS method.
      *
-     * @param R Coordinates of the middle point of the dimer (1 x D)
-     * @param orient Unit vector along the direction of the dimer (before rotation) (1 x D)
-     * @param G01 Gradient at the middle point and image 1 of the dimer (before rotation) (2 x D)
-     * @param potential Potential and gradient function
-     * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images)
+     * @param R          Coordinates of the middle point of the dimer (1 x D)
+     * @param orient     Unit vector along the direction of the dimer (before
+     *                   rotation) (1 x D)
+     * @param G01        Gradient at the middle point and image 1 of the dimer
+     *                   (before rotation) (2 x D)
+     * @param potential  Potential and gradient function
+     * @param dimer_sep  Dimer separation (distance from the middle point of the
+     *                   dimer to the two images)
      * @param T_anglerot Convergence threshold for the rotation angle
-     * @param estim_Curv If \e true, an estimate for the curvature along the direction of the dimer after the rotation is calculated
-     * @param rotinfo Structure array including necessary input information for the rotation method
-     *                - rotinfo.F_rot_old: rotational force of the previous rotation iteration (1 x D)
-     *                - rotinfo.deltaR_mem: change of orientation in m previous rotation iterations (m x D)
-     *                - rotinfo.deltaF_mem: change of rotational force in m previous rotation iterations excluding the last one ((m-1) x D)
-     *                - rotinfo.num_lbfgsiter_rot: maximum number of previous rotation iterations kept in memory
-     * @param orient_new Unit vector along the direction of the dimer after optimal rotation (1 x D)
-     * @param Curv Estimate for the curvature along the direction of the dimer after the rotation (empty if estim_Curv = 0 or no rotation)
-     * @param R_obs Coordinates of the new observed location (1 x D)
-     * @param E_obs Energy at the new observed location
-     * @param G_obs Gradient at the new observed location (1 x D)
+     * @param estim_Curv If \e true, an estimate for the curvature along the
+     *                   direction of the dimer after the rotation is calculated
+     * @param rotinfo    Structure array including necessary input information
+     *                   for the rotation method
+     *                   - rotinfo.F_rot_old: rotational force of the previous rotation iteration (1 x D)
+     *                   - rotinfo.deltaR_mem: change of orientation in m previous rotation iterations (m x D)
+     *                   - rotinfo.deltaF_mem: change of rotational force in m previous rotation iterations excluding the last one ((m-1) x D)
+     *                   - rotinfo.num_lbfgsiter_rot: maximum number of previous rotation iterations kept in memory
+     * @param orient_new Unit vector along the direction of the dimer after
+     *                   optimal rotation (1 x D)
+     * @param Curv       Estimate for the curvature along the direction of the
+     *                   dimer after the rotation (empty if estim_Curv = 0 or no
+     *                   rotation)
+     * @param R_obs      Coordinates of the new observed location (1 x D)
+     * @param E_obs      Energy at the new observed location
+     * @param G_obs      Gradient at the new observed location (1 x D)
      */
     void rot_iter_lbfgs(const Field<double>& R, const Field<double>& orient,
             const Field<double>& G01, const double potential,
@@ -101,6 +111,56 @@ public:
             const bool estim_Curv, Rotinfo &rotinfo, Field<double>& orient_new,
             double &Curv, Field<double>& R_obs, Field<double>& E_obs,
             Field<double>& G_obs);
+
+    /**
+     * \brief Sets pairtype indices for moving+moving atom pairs and
+     * gives the updated number of active pairtypes.
+     *
+     * The provided \e n_pt should be equal to the number of active pairtypes
+     * before the update.
+     *
+     * @param atomtype_mov Atomtype indices for moving atoms (1 x N_mov)
+     * @param pairtype     Pairtype indices for pairs of atomtypes before the update (n_at x n_at)
+     * @param n_pt         Number of active pairtypes before and after the update
+     */
+    void set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
+            Field<Index_t>& pairtype);
+
+    /**
+     * \brief An auxiliary function for the dimer method ('dimer.m').
+     * The dimer is translated one step towards saddle point according to the
+     * L-BFGS method.
+     *
+     * @param R           Coordinates of the middle point of the dimer (1 x D)
+     * @param orient      Unit vector along the direction of the dimer (1 x D)
+     * @param F_R         Force at the middle point of the dimer (1 x D)
+     * @param Curv        Curvature of energy along the direction of the dimer
+     * @param param_trans Predefined step length for convex regions, maximum
+     *                    step length
+     * @param transinfo   Structure array including necessary input information
+     *                    for the translation method
+     *                     - transinfo.F_trans_old: translational force of the
+     *                       previous (this) translation iteration (1 x D)
+     *                     - transinfo.deltaR_mem: change of location in m
+     *                       previous translation iterations (m x D) in,
+     *                       ((m + 1) x D) out
+     *                     - transinfo.deltaF_mem: change of translational force
+     *                       in m previous translation iterations, in: excluding the
+     *                       last one ((m-1) x D), out: including the last one
+     *                       (m x D)
+     *                     - transinfo.num_lbfgsiter_trans: maximum number of previous translation iterations kept in memory
+     *
+     * @param  R_new      Coordinates of the new middle point of the dimer
+     *                    (1 x D)
+     * @param  R_obs      Coordinates of the new observed location (1 x D)
+     * @param  E_obs      Energy at the new observed location
+     * @param  G_obs      Gradient at the new observe location (1 x D)
+     */
+    void trans_iter_lbfgs(const Field<vector3_reg>& R,
+            const Field<vector3_reg>& orient, const Field<vector3_reg>& F_R,
+            const double curv, const Field<double>& param_trans, TransInfo& transinfo,
+            Field<vector3_reg>& R_new, Field<vector3_reg>& R_obs,
+            Field<double>& E_obs, Field<double>& G_obs);
 };
 
 } /* namespace gpr */
