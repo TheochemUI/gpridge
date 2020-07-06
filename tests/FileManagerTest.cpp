@@ -75,8 +75,8 @@ TEST_F(FileManagerTest, ReadDataFile) {
                     {-0.612526, 0.055407, -0.624858, -0.001321, -0.413484, -0.448301}};
 
     for(std::pair<std::string, gpr::Field<double>*> elt : dict) {
-        for(size_t n = 0; n < elt.second->getDimensions(); ++n) {
-            for(size_t m = 0; m < elt.second->getSize(n); ++m) {
+        for(size_t n = 0; n < elt.second->getNi(); ++n) {
+            for(size_t m = 0; m < elt.second->getNj(); ++m) {
                 double value = elt.second->operator()(n, m);
                 double ref_value = 0.;
                 if (elt.first == "orient_init") {
