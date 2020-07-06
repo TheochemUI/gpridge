@@ -359,6 +359,14 @@ public:
     }
 
     /*!
+     * \brief Sum of all elements
+     * @return Sum of all elements
+     */
+    MUSTINLINE elt_type pack() const {
+        return x + y + z;
+    }
+
+    /*!
      * \brief Prints coordinates of vector into the stream
      * @param os Reference to a stream
      * @param v Vector to be printed

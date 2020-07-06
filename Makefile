@@ -18,12 +18,17 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
-	tests/VectorTest.cpp \
-	tests/MatrixTest.cpp \
+	tests/DistanceTest.cpp \
+	tests/FieldTest.cpp \
 	tests/FileManagerTest.cpp \
+   	tests/MatrixTest.cpp \
+	tests/SetupTest.cpp \
+	tests/VectorTest.cpp \
 	backend/Vector.cpp \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
+	gpr/Setup.cpp \
+	gpr/Distance.cpp \
 	main.cpp
 
 # Filter of source files
@@ -45,6 +50,7 @@ obj:
 	@mkdir -p $(OBJDIR)
 	@mkdir -p $(OBJDIR)/backend
 	@mkdir -p $(OBJDIR)/tests
+	@mkdir -p $(OBJDIR)/gpr
 	@mkdir -p $(OBJDIR)/managers
 	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '

@@ -28,7 +28,7 @@ TEST_F(FieldTest, Resize1D) {
 
     EXPECT_EQ(field.getDimensions(), 1)
             << "The field has the wrong number of dimensions..";
-    EXPECT_EQ(field.getSize(0), size)
+    EXPECT_EQ(field.getSize(), size)
                 << "The field has wrong number of elements.";
 }
 
@@ -40,14 +40,24 @@ TEST_F(FieldTest, Resize2D) {
 
     field.resize(size_i, size_j);
 
-    EXPECT_EQ(field.getDimensions(), size_i)
+    EXPECT_EQ(field.getDimensions(), 2)
+                << "The field has the wrong number of dimensions..";
+    EXPECT_EQ(field.getNi(), size_i)
+                << "The field has wrong number of elements in i-th dimension.";
+    EXPECT_EQ(field.getNj(), size_j)
+                << "The field has wrong number of elements in j-st dimension.";
+}
+
+TEST_F(FieldTest, ResizeOneElement) {
+
+    gpr::Field<double> field;
+
+    field.resize(1, 1, 1);
+
+    EXPECT_EQ(field.getDimensions(), 1)
             << "The field has the wrong number of dimensions..";
-    EXPECT_EQ(field.getSize(0), size_j)
-                << "The field has wrong number of elements in 0th dimension.";
-    EXPECT_EQ(field.getSize(1), size_j)
-                << "The field has wrong number of elements in 1st dimension.";
-    EXPECT_EQ(field.getSize(2), size_j)
-                << "The field has wrong number of elements in 3rd dimension.";
+    EXPECT_EQ(field.getSize(), 1)
+                << "The field has wrong number of elements.";
 }
 
 TEST_F(FieldTest, ExtractDimension) {
@@ -57,20 +67,20 @@ TEST_F(FieldTest, ExtractDimension) {
     std::vector<int> ref(size_j);
 
     field1.resize(size_i, size_j);
-    field2.resize(1, field1.getSize(0));
+    field2.resize(1, field1.getNj());
 
     ref = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
 
-    for(Index_t n = 0; n < field1.getDimensions(); ++n) {
-        for(Index_t m = 0; m < field1.getSize(n); ++m) {
+    for(Index_t n = 0; n < field1.getNi(); ++n) {
+        for(Index_t m = 0; m < field1.getNj(); ++m) {
             field1(n, m) = n + m;
         }
     }
 
-    field2 = field1.extract(1);
+    field2 = field1.extract1D(1);
 
-    for(Index_t n = 0; n < field2.getSize(0); ++n) {
-        EXPECT_EQ(field2(0, n), ref[n])
+    for(Index_t n = 0; n < field2.getSize(); ++n) {
+        EXPECT_EQ(field2(n), ref[n])
                     << "The field has wrong values.";
     }
 }
@@ -86,15 +96,40 @@ TEST_F(FieldTest, OperatorStarEqScalar) {
 
     ref = {-1, -2, -3, -4, -5, -6, -7, -8, -9, -10};
 
-    for(Index_t n = 0; n < field.getDimensions(); ++n) {
-        for(Index_t m = 0; m < field.getSize(n); ++m) {
+    for(Index_t n = 0; n < field.getNi(); ++n) {
+        for(Index_t m = 0; m < field.getNj(); ++m) {
             field(n, m) = n + m;
         }
     }
 
     field *= factor;
 
-    for(Index_t n = 0; n < field.getSize(1); ++n) {
+    for(Index_t n = 0; n < field.getNj(); ++n) {
+        EXPECT_EQ(field(1, n), ref[n])
+                    << "The field has wrong values.";
+    }
+}
+
+TEST_F(FieldTest, OperatorDivEqScalar) {
+    gpr::Field<double> field;
+    Index_t size_i = 3;
+    Index_t size_j = 10;
+    std::vector<double> ref(size_j);
+    double factor = -2;
+
+    field.resize(size_i, size_j);
+
+    ref = {-0.5, -1, -1.5, -2, -2.5, -3, -3.5, -4, -4.5, -5};
+
+    for(Index_t n = 0; n < field.getNi(); ++n) {
+        for(Index_t m = 0; m < field.getNj(); ++m) {
+            field(n, m) = n + m;
+        }
+    }
+
+    field /= factor;
+
+    for(Index_t n = 0; n < field.getNj(); ++n) {
         EXPECT_EQ(field(1, n), ref[n])
                     << "The field has wrong values.";
     }
@@ -112,15 +147,41 @@ TEST_F(FieldTest, OperatorPlusEqVector) {
     data = {-2, -3, -4, -5, -6, -7, -8, -9, -10, -11};
     ref = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
-    for(Index_t n = 0; n < field.getDimensions(); ++n) {
-        for(Index_t m = 0; m < field.getSize(n); ++m) {
+    for(Index_t n = 0; n < field.getNi(); ++n) {
+        for(Index_t m = 0; m < field.getNj(); ++m) {
             field(n, m) = n + m;
         }
     }
 
     field += data;
 
-    for(Index_t n = 0; n < field.getSize(1); ++n) {
+    for(Index_t n = 0; n < field.getNj(); ++n) {
+        EXPECT_EQ(field(1, n), ref[n])
+                    << "The field has wrong values.";
+    }
+}
+
+TEST_F(FieldTest, OperatorMinusEqVector) {
+    gpr::Field<int> field;
+    Index_t size_i = 3;
+    Index_t size_j = 10;
+    std::vector<int> data(size_j);
+    std::vector<int> ref(size_j);
+
+    field.resize(size_i, size_j);
+
+    data = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+    ref = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+
+    for(Index_t n = 0; n < field.getNi(); ++n) {
+        for(Index_t m = 0; m < field.getNj(); ++m) {
+            field(n, m) = n + m;
+        }
+    }
+
+    field -= data;
+
+    for(Index_t n = 0; n < field.getNj(); ++n) {
         EXPECT_EQ(field(1, n), ref[n])
                     << "The field has wrong values.";
     }
@@ -138,7 +199,7 @@ TEST_F(FieldTest, OperatorEqVector) {
 
     field = data;
 
-    for(Index_t n = 0; n < field.getSize(1); ++n) {
+    for(Index_t n = 0; n < field.getNj(); ++n) {
         EXPECT_EQ(field(1, n), data[n])
                     << "The field has wrong values.";
     }
