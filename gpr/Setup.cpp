@@ -230,29 +230,29 @@ void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
     }
 }
 
-void copyVector3dTo1d(const Field<vector3_reg>& vector3d,
-        Eigen::VectorXd& vector1d) {
-
-    Index_t counter = 0;
-
-    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
-        vector1d(counter++) = vector3d(n).x;
-        vector1d(counter++) = vector3d(n).y;
-        vector1d(counter++) = vector3d(n).z;
-    }
-}
-
-void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
-        Field<vector3_reg>& vector3d) {
-
-    Index_t counter = 0;
-
-    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
-        vector3d(n).x = vector1d(counter++);
-        vector3d(n).y = vector1d(counter++);
-        vector3d(n).z = vector1d(counter++);
-    }
-}
+//void copyVector3dTo1d(const Field<vector3_reg>& vector3d,
+//        Eigen::VectorXd& vector1d) {
+//
+//    Index_t counter = 0;
+//
+//    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
+//        vector1d(counter++) = vector3d(n).x;
+//        vector1d(counter++) = vector3d(n).y;
+//        vector1d(counter++) = vector3d(n).z;
+//    }
+//}
+//
+//void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
+//        Field<vector3_reg>& vector3d) {
+//
+//    Index_t counter = 0;
+//
+//    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
+//        vector3d(n).x = vector1d(counter++);
+//        vector3d(n).y = vector1d(counter++);
+//        vector3d(n).z = vector1d(counter++);
+//    }
+//}
 
 void Setup::trans_iter_lbfgs(const Coord& R, const Coord& orient,
         const Coord& F_R, const double curv, const Field<double>& param_trans,
