@@ -26,27 +26,28 @@ void Setup::CuH2(const double box[3], const double x, double &Gi, double &Ei) {
 
 }
 
-void Setup::update_conf(const Field<vector3_reg>& unfreezed_atoms,
-                        const Field<vector3_reg>& coord_atom_old,
+void Setup::update_conf(const Coord& unfreezed_atoms,
+                        const Coord& coord_atom_old,
                         const Field<Index_t>& conf_atom,
-                        Field<vector3_reg>& coord_atom_new) {
+                        Coord& coord_atom_new) {
 
     Index_t counter = 0;
 
-//    coord_atom_new.resize(coord_atom_old.getDimensions(),
-//                          coord_atom_old.getSize(0));
-
+    // FIXME: no need to make deep copy, keeping the allocation pattern should
+    // be enough.
     coord_atom_new = coord_atom_old;
 
-    for(Index_t n = 0; n < coord_atom_new.getSize(); ++n) {
-        if (conf_atom(n) <= DBL_EPSILON) {
-            coord_atom_new(n) = unfreezed_atoms(counter);
+    for(Index_t n = 0; n < conf_atom.getSize(); ++n) {
+        if (conf_atom[n] <= DBL_EPSILON) {
+            coord_atom_new[3 * n    ] = unfreezed_atoms[3 * counter    ];
+            coord_atom_new[3 * n + 1] = unfreezed_atoms[3 * counter + 1];
+            coord_atom_new[3 * n + 2] = unfreezed_atoms[3 * counter + 2];
             ++counter;
         }
     }
 }
 
-void Setup::ECuH2(const Field<vector3_reg>& R, const Field<double>& conf,
+void Setup::ECuH2(const Coord& R, const Field<double>& conf,
         const double box[3], Field<double>& E, Field<double>& G) {
 
 ////    box = {15.3455999999999992, 21.7020000000000017, 100.0000000000000000};
@@ -230,27 +231,19 @@ void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
     }
 }
 
-//void copyVector3dTo1d(const Field<vector3_reg>& vector3d,
+//void copyVector3dTo1d(const Coord& vector3d,
 //        Eigen::VectorXd& vector1d) {
 //
-//    Index_t counter = 0;
-//
 //    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
-//        vector1d(counter++) = vector3d(n).x;
-//        vector1d(counter++) = vector3d(n).y;
-//        vector1d(counter++) = vector3d(n).z;
+//        vector1d(n) = vector3d[n];
 //    }
 //}
 //
-//void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
+//void copyVector1dTo3d(const Coord& vector1d,
 //        Field<vector3_reg>& vector3d) {
 //
-//    Index_t counter = 0;
-//
 //    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
-//        vector3d(n).x = vector1d(counter++);
-//        vector3d(n).y = vector1d(counter++);
-//        vector3d(n).z = vector1d(counter++);
+//        vector3d[n] = vector1d(n);
 //    }
 //}
 

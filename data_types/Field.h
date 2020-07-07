@@ -189,13 +189,34 @@ public:
 
     /**
      * \brief Returns reference to the value.
-     * @param i Element index.
+     * @param id Element index.
+     * @return Reference to the element.
+     */
+    inline const T& operator[](const Index_t id) const {
+
+#ifndef NDEBUG
+        assertMsg(id < getSize(),
+                "Out of range! id = " + std::to_string(id) + ", size = "
+                        + std::to_string(getSize()));
+#endif
+        return data[id];
+    }
+    inline T& operator[](const Index_t id) {
+
+        return const_cast<T&>(
+                static_cast<const Field&>(*this).operator[](id));
+    }
+
+
+    /**
+     * \brief Returns reference to the value.
+     * @param i Element index in i-th direction.
      * @return Reference to the element.
      */
     inline const T& operator()(const Index_t i) const {
 
 #ifndef NDEBUG
-        assertMsg(i < _ni * _nj * _nk,
+        assertMsg(i < _ni,
                 "Out of range! i = " + std::to_string(i) + ", _ni = "
                         + std::to_string(_ni));
 #endif
@@ -349,7 +370,7 @@ public:
 
         allocationCopy(other);
         for(Index_t n = 0; n < getSize(); ++n)
-            operator()(n) = other(n);
+            operator[](n) = other[n];
 //        copy(other.getData().begin(), other.getData().end(), data.begin());
 
         return *this;
@@ -646,7 +667,7 @@ public:
         T res;
         res = 0;
         for(Index_t n = 0, end = getSize(); n < end; ++n) {
-            res += operator()(n) * other(n);
+            res += operator[](n) * other[n];
         }
         return res;
     }
