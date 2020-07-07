@@ -146,7 +146,7 @@ void Distance::mindist_interatomic(const Coord& x,
                                    const ConfInfo& conf_info,
                                    Field<double>& dist) {
 
-    Index_t n1 = x.getDimensions();
+    Index_t n1 = x.getNi();
     Index_t N_mov = x.getSize() / 3;
     Index_t N_fro = conf_info.conf_fro.getSize() / 3;
 
