@@ -17,8 +17,8 @@ namespace gpr {
 class Coord : public Field<double> {
     typedef vector3_reg elt_type;
 public:
-    Coord();
-    virtual ~Coord();
+    Coord() : Field() { }
+    virtual ~Coord() { }
 
     /**
      * \brief Returns reference to the value.

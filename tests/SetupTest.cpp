@@ -72,31 +72,31 @@ TEST_F(SetupTest, ForceRot) {
 TEST_F(SetupTest, UpdateConf) {
 
     gpr::Setup setup;
-    gpr::Field<vector3_reg> unfreezed_atoms;
-    gpr::Field<vector3_reg> coord_atoms_old;
+    gpr::Coord unfreezed_atoms;
+    gpr::Coord coord_atoms_old;
     gpr::Field<Index_t> conf_atom;
-    gpr::Field<vector3_reg> coord_atom_new;
-    gpr::Field<vector3_reg> coord_atom_ref;
+    gpr::Coord coord_atom_new;
+    gpr::Coord coord_atom_ref;
     Index_t size = 10;
 
-    unfreezed_atoms.resize(1, 2);
-    coord_atoms_old.resize(1, size);
+    unfreezed_atoms.resize(1, 3 * 2);
+    coord_atoms_old.resize(1, 3 * size);
     conf_atom.resize(2, size);
-    coord_atom_ref.resize(1, size);
+    coord_atom_ref.resize(1, 3 * size);
 
-    unfreezed_atoms(0) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
-    unfreezed_atoms(1) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
+    unfreezed_atoms.set(0, 0, {8.978562773030582, 9.932116280672286, 7.898827614144257});
+    unfreezed_atoms.set(0, 1, {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
-    coord_atoms_old(0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
-    coord_atoms_old(1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
-    coord_atoms_old(2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
-    coord_atoms_old(3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
-    coord_atoms_old(4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
-    coord_atoms_old(5) = {10.869800000000, 11.755500000000, 6.9753590000000};
-    coord_atoms_old(6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
-    coord_atoms_old(7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
-    coord_atoms_old(8) = {8.6822270000000, 9.9470040000000, 11.732978000000};
-    coord_atoms_old(9) = {7.9421730000000, 9.9470040000000, 11.732978000000};
+    coord_atoms_old.set(0, 0, {5.7546000000000, 8.1385070000000, 6.9753600000000});
+    coord_atoms_old.set(0, 1, {8.3122000000000, 8.1385070000000, 6.9753600000000});
+    coord_atoms_old.set(0, 2, {10.869800000000, 8.1385070000000, 6.9753600000000});
+    coord_atoms_old.set(0, 3, {5.7546000000000, 11.755500000000, 6.9753590000000});
+    coord_atoms_old.set(0, 4, {8.3122000000000, 11.755500000000, 6.9753590000000});
+    coord_atoms_old.set(0, 5, {10.869800000000, 11.755500000000, 6.9753590000000});
+    coord_atoms_old.set(0, 6, {7.0334000000000, 9.9470030000000, 5.7487170000000});
+    coord_atoms_old.set(0, 7, {9.5910000000000, 9.9470030000000, 5.7487170000000});
+    coord_atoms_old.set(0, 8, {8.6822270000000, 9.9470040000000, 11.732978000000});
+    coord_atoms_old.set(0, 9, {7.9421730000000, 9.9470040000000, 11.732978000000});
 
     conf_atom(0, 0) = 1;
     conf_atom(0, 1) = 1;
@@ -120,22 +120,22 @@ TEST_F(SetupTest, UpdateConf) {
     conf_atom(1, 8) = 216;
     conf_atom(1, 9) = 217;
 
-    coord_atom_ref(0) = {5.7546000000000, 8.1385070000000, 6.9753600000000};
-    coord_atom_ref(1) = {8.3122000000000, 8.1385070000000, 6.9753600000000};
-    coord_atom_ref(2) = {10.869800000000, 8.1385070000000, 6.9753600000000};
-    coord_atom_ref(3) = {5.7546000000000, 11.755500000000, 6.9753590000000};
-    coord_atom_ref(4) = {8.3122000000000, 11.755500000000, 6.9753590000000};
-    coord_atom_ref(5) = {10.869800000000, 11.755500000000, 6.9753590000000};
-    coord_atom_ref(6) = {7.0334000000000, 9.9470030000000, 5.7487170000000};
-    coord_atom_ref(7) = {9.5910000000000, 9.9470030000000, 5.7487170000000};
-    coord_atom_ref(8) = {8.978562773030582, 9.932116280672286, 7.898827614144257};
-    coord_atom_ref(9) = {7.648887496635559, 9.955170515128863, 7.872742150466696};
+    coord_atom_ref.set(0, 0, {5.7546000000000, 8.1385070000000, 6.9753600000000});
+    coord_atom_ref.set(0, 1, {8.3122000000000, 8.1385070000000, 6.9753600000000});
+    coord_atom_ref.set(0, 2, {10.869800000000, 8.1385070000000, 6.9753600000000});
+    coord_atom_ref.set(0, 3, {5.7546000000000, 11.755500000000, 6.9753590000000});
+    coord_atom_ref.set(0, 4, {8.3122000000000, 11.755500000000, 6.9753590000000});
+    coord_atom_ref.set(0, 5, {10.869800000000, 11.755500000000, 6.9753590000000});
+    coord_atom_ref.set(0, 6, {7.0334000000000, 9.9470030000000, 5.7487170000000});
+    coord_atom_ref.set(0, 7, {9.5910000000000, 9.9470030000000, 5.7487170000000});
+    coord_atom_ref.set(0, 8, {8.978562773030582, 9.932116280672286, 7.898827614144257});
+    coord_atom_ref.set(0, 9, {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
     setup.update_conf(unfreezed_atoms, coord_atoms_old,
             conf_atom, coord_atom_new);
 
-    for(Index_t n = 0; n < coord_atom_new.getSize(); ++n) {
-        EXPECT_LE((coord_atom_new(n) - coord_atom_ref(n)).length(), DBL_EPSILON)
+    for(Index_t n = 0; n < coord_atom_new.getNj() / 3; ++n) {
+        EXPECT_LE((coord_atom_new.at(0, n) - coord_atom_ref.at(0, n)).length(), DBL_EPSILON)
                 << "Elements of the matrix are not equal to the expected ones.";
     }
 }

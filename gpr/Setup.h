@@ -40,7 +40,7 @@ public:
      * @param E    Energy.
      * @param G    Gradient.
      */
-    void ECuH2(const Field<vector3_reg>& R, const Field<double>& conf,
+    void ECuH2(const Coord& R, const Field<double>& conf,
             const double box[3], Field<double>& E, Field<double>& G);
 
     // called from ECuH2.m
@@ -56,10 +56,10 @@ public:
      *                        (includes the information if atoms are freezed or not)
      * @param coord_atom_new  The new coordinates of all atoms.
      */
-    void update_conf(const Field<vector3_reg>& unfreezed_atoms,
-                     const Field<vector3_reg>& coord_atom_old,
+    void update_conf(const Coord& unfreezed_atoms,
+                     const Coord& coord_atom_old,
                      const Field<Index_t>& conf_atom,
-                     Field<vector3_reg>& coord_atom_new);
+                     Coord& coord_atom_new);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
