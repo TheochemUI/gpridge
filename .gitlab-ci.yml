@@ -33,7 +33,7 @@ config-gcc-7_3:
     - pre_config
   stage: config
   before_script:
-    - apt update && apt -y install make autoconf cmake
+    - apt update && apt -y install make autoconf cmake Eigen
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc7.3
@@ -55,7 +55,7 @@ config-gcc-9_3:
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
-    - apt update && apt -y install make autoconf cmake
+    - apt update && apt -y install make autoconf cmake Eigen
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc9.3
