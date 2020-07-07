@@ -373,7 +373,7 @@ public:
      * @return Reference to the stream
      */
     friend MUSTINLINE std::ostream &operator<< (std::ostream& os, const vector3_reg &v) {
-        os << v.x << ' ' << v.y << ' ' << v.z << ' ';
+        os << v.x << ' ' << v.y << ' ' << v.z;// << ' ';
         return os;
     }
 

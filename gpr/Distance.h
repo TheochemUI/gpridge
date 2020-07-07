@@ -14,7 +14,7 @@
 #include "../backend/Vector.h"
 #include "../backend/Matrix.h"
 #include "../data_types/Field.h"
-#include "../data_types/Vector3_reg.h"
+#include "../data_types/Coord.h"
 
 
 namespace gpr {
@@ -46,8 +46,8 @@ public:
      *
      * @param dist Matrix including the "distances" from configurations C to configurations C' (n1 x n2)
      */
-    void dist_max1Dlog(const Field<vector3_reg>& x1, const Field<vector3_reg>& x2,
-                       const ConfInfo& conf_info, Field<double>& dist);
+    void dist_max1Dlog(const Coord& x1, const Coord& x2,
+            const ConfInfo& conf_info, Field<double>& dist);
 
     /**
      * \brief Gives the distance between two atomic configurations as defined in
@@ -79,7 +79,7 @@ public:
      * @param lengthscale  lengthscales for different atom pair types (1 x n_pt)
      * @param dist         matrix including the distances between configurations C and C' (n1 x n2)
      */
-    void dist_at(const Field<vector3_reg>& x1, const Field<vector3_reg>& x2,
+    void dist_at(const Coord& x1, const Coord& x2,
                  const ConfInfo& conf_info, const Field<double>& lengthscale,
                  Field<double>& dist);
 
@@ -100,7 +100,7 @@ public:
      *
      * @param dist         matrix including the minimum interatomic distances for each moving atom in configurations C (n x N_mov)
      */
-    void mindist_interatomic(const Field<vector3_reg>& x,
+    void mindist_interatomic(const Coord& x,
                              const ConfInfo& conf_info,
                              Field<double>& dist);
 };

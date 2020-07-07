@@ -11,7 +11,7 @@
 #include "tests/FileManagerTest.h"
 
 #include "gpr/Setup.h"
-#include <iostream>
+#include "data_types/Coord.h"
 
 int main(int argc, char **argv) {
 
