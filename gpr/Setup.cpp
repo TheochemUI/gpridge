@@ -9,7 +9,7 @@
 #include "Setup.h"
 #include <iostream>
 #include <cfloat>
-#include <Eigen/Dense>
+//#include <Eigen/Dense>
 
 namespace gpr {
 
