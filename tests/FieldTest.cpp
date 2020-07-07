@@ -78,9 +78,8 @@ TEST_F(FieldTest, ExtractDimension) {
     }
 
     field2 = field1.extract1D(1);
-
-    for(Index_t n = 0; n < field2.getSize(); ++n) {
-        EXPECT_EQ(field2(n), ref[n])
+    for(Index_t n = 0; n < field2.getNj(); ++n) {
+        EXPECT_EQ(field2(0, n), ref[n])
                     << "The field has wrong values.";
     }
 }

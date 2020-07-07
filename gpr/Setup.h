@@ -156,10 +156,9 @@ public:
      * @param  E_obs      Energy at the new observed location
      * @param  G_obs      Gradient at the new observe location (1 x D)
      */
-    void trans_iter_lbfgs(const Field<vector3_reg>& R,
-            const Field<vector3_reg>& orient, const Field<vector3_reg>& F_R,
-            const double curv, const Field<double>& param_trans, TransInfo& transinfo,
-            Field<vector3_reg>& R_new, Field<vector3_reg>& R_obs,
+    void trans_iter_lbfgs(const Coord& R, const Coord& orient, const Coord& F_R,
+            const double curv, const Field<double>& param_trans,
+            TransInfo& transinfo, Coord& R_new, Coord& R_obs,
             Field<double>& E_obs, Field<double>& G_obs);
 };
 

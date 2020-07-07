@@ -66,12 +66,14 @@ public:
     inline void resize(const Index_t ni, const Index_t nj = 1,
             const Index_t nk = 1, const bool flush = true) {
 
+#ifndef NDEBUG
         assertMsg(ni != 0,
                 "Number of elements in i-th direction cannot be equal to zero!");
         assertMsg(nj != 0,
                 "Number of elements in j-th direction cannot be equal to zero!");
         assertMsg(nk != 0,
                 "Number of elements in k-th direction cannot be equal to zero!");
+#endif
 
         uint8_t dimensions = 0;
         dimensions += ni != 1 ? 1 : 0;
@@ -192,6 +194,11 @@ public:
      */
     inline const T& operator()(const Index_t i) const {
 
+#ifndef NDEBUG
+        assertMsg(i < _ni * _nj * _nk,
+                "Out of range! i = " + std::to_string(i) + ", _ni = "
+                        + std::to_string(_ni));
+#endif
         return data[i];
     }
     inline T& operator()(const Index_t i) {
@@ -209,6 +216,14 @@ public:
     inline const T& operator()(const Index_t i,
             const Index_t j) const {
 
+#ifndef NDEBUG
+        assertMsg(i < _ni,
+                "Out of range! i = " + std::to_string(i) + ", _ni = "
+                        + std::to_string(_ni));
+        assertMsg(j < _nj,
+                "Out of range! j = " + std::to_string(j) + ", _nj = "
+                        + std::to_string(_nj));
+#endif
         return data[j + _nj * i];
     }
     inline T& operator()(const Index_t i,
@@ -228,6 +243,17 @@ public:
     inline const T& operator()(const Index_t i,
             const Index_t j, const Index_t k) const {
 
+#ifndef NDEBUG
+        assertMsg(i < _ni,
+                "Out of range! i = " + std::to_string(i) + ", _ni = "
+                        + std::to_string(_ni));
+        assertMsg(j < _nj,
+                "Out of range! j = " + std::to_string(j) + ", _nj = "
+                        + std::to_string(_nj));
+        assertMsg(k < _nk,
+                "Out of range! k = " + std::to_string(k) + ", _nk = "
+                        + std::to_string(_nk));
+#endif
         return data[k + _nk * j + _nj_times_nk * i];
     }
     inline T& operator()(const Index_t i,
@@ -245,8 +271,11 @@ public:
      */
     inline const std::vector<T> extract1D(const Index_t i) const {
 
+#ifndef NDEBUG
         assertMsg(i < _ni,
                 "The specified data doesn't exist in the field!");
+#endif
+
         std::vector<T> res(_nj);
         Index_t counter = _nj * i;
 
@@ -265,10 +294,12 @@ public:
     inline void assignToSlice(const Index_t i,
             const std::vector<T>& other) {
 
+#ifndef NDEBUG
         assertMsg(i < _ni,
                 "The specified data doesn't exist in the field!");
         assertMsg(_nj == other.size(),
                 "The reference vector has more/less elements than this field!");
+#endif
 
         Index_t counter = _nj * i;
 
@@ -286,8 +317,10 @@ public:
      */
     inline void operator=(const std::vector<T>& other) {
 
+#ifndef NDEBUG
         assertMsg(_nj == other.size(),
                 "The reference vector has more/less elements than this field!");
+#endif
 
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
@@ -304,6 +337,7 @@ public:
      */
     inline Field<T>& operator=(const Field<T>& other) {
 
+#ifndef NDEBUG
 //        assertMsg(getDimensions() == other.getDimensions(),
 //                "A mismatch between dimensions of the reference "
 //                        "and this fields!");
@@ -311,9 +345,9 @@ public:
 //        assertMsg(getSize() == other.getSize(),
 //                        "A mismatch between dimensions of the reference "
 //                                "and this fields!");
+#endif
 
         allocationCopy(other);
-
         for(Index_t n = 0; n < getSize(); ++n)
             operator()(n) = other(n);
 //        copy(other.getData().begin(), other.getData().end(), data.begin());
@@ -327,9 +361,12 @@ public:
      */
     inline Field<T>& operator+=(const std::vector<T>& other) {
 
+#ifndef NDEBUG
         assertMsg(_nj == other.size(),
                 "A mismatch between the size of the reference vector "
                         "and this field!");
+#endif
+
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
                 operator()(i, j) += other[j];
@@ -345,9 +382,12 @@ public:
      */
     inline Field<T>& operator-=(const std::vector<T>& other) {
 
+#ifndef NDEBUG
         assertMsg(_nj == other.size(),
                 "A mismatch between the size of the reference vector "
                         "and this field!");
+#endif
+
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
                 operator()(i, j) -= other[j];
@@ -363,9 +403,12 @@ public:
      */
     inline Field<T>& operator+=(const Field<T>& other) {
 
+#ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
                 "A mismatch between the size of the reference field "
                         "and this field!");
+#endif
+
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
                 for(Index_t k = 0; k < _nk; ++k) {
@@ -418,9 +461,11 @@ public:
 
         res.allocationCopy(*this);
 
+#ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
                 "A mismatch between the size of the reference field "
                         "and this field!");
+#endif
 
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
@@ -443,9 +488,11 @@ public:
 
         res.allocationCopy(*this);
 
+#ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
                 "A mismatch between the size of the reference field "
                         "and this field!");
+#endif
 
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
@@ -468,9 +515,11 @@ public:
 
         res.allocationCopy(*this);
 
+#ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
                 "A mismatch between the size of the reference field "
                         "and this field!");
+#endif
 
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
@@ -588,9 +637,11 @@ public:
      */
     inline T dot(const Field<T>& other) const {
 
+#ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
                 "A mismatch between the size of the reference field "
                         "and this field!");
+#endif
 
         T res;
         res = 0;
@@ -606,11 +657,13 @@ public:
      */
     inline void append(const Field<T>& other) {
 
+#ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
                 "Dimensions of the reference field cannot be zero!");
         assertMsg(_nj == getNj(),
                 "The reference field has wrong number of elements in j-th "
                 "direction!");
+#endif
 
         Index_t data_orig_size = data.size();
         _ni += other.getNi();

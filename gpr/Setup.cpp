@@ -71,7 +71,7 @@ void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,
     Field<double> F2_rot(1, G01.getNj());
     double tmp = 0.;
 
-    F_rot.resize(G01.getNj());
+    F_rot.resize(1, G01.getNj());
 
     F1 = G01.extract1D(1);
     F1 *= -1.;
@@ -85,7 +85,6 @@ void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,
         tmp += F1(0, n) * orient(0, n);
     }
     F1_rot = F1 - orient * tmp;
-
     F2_rot = F2 - orient * F2.dot(orient);
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
@@ -255,19 +254,19 @@ void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
     }
 }
 
-void Setup::trans_iter_lbfgs(const Field<vector3_reg>& R,
-        const Field<vector3_reg>& orient, const Field<vector3_reg>& F_R,
-        const double curv, const Field<double>& param_trans, TransInfo& transinfo,
-        Field<vector3_reg>& R_new, Field<vector3_reg>& R_obs,
-        Field<double>& E_obs, Field<double>& G_obs) {
+void Setup::trans_iter_lbfgs(const Coord& R, const Coord& orient,
+        const Coord& F_R, const double curv, const Field<double>& param_trans,
+        TransInfo& transinfo, Coord& R_new, Coord& R_obs, Field<double>& E_obs,
+        Field<double>& G_obs) {
 
-//    Index_t D = R.getSize(0);
+//    Index_t D = R.getNj();
 //    double steplength_convex = param_trans(0, 0);
 //    double max_steplength = param_trans(0, 1);
-//    Index_t m = transinfo.deltaR_mem.getSize(0);
-//    Eigen::VectorXd F_trans(F_R.getSize(0));
-//    Eigen::VectorXd F_R_copy(F_R.getSize(0));
-//    Eigen::VectorXd orient_copy(orient.getSize(0));
+//    Index_t m = transinfo.deltaR_mem.getNj();
+//
+//    Eigen::VectorXd F_trans(F_R.getNj());
+//    Eigen::VectorXd F_R_copy(F_R.getNj());
+//    Eigen::VectorXd orient_copy(orient.getNj());
 //    Index_t counter = 0;
 //
 //    F_trans.setZero();
