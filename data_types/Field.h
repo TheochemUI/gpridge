@@ -75,10 +75,7 @@ public:
                 "Number of elements in k-th direction cannot be equal to zero!");
 #endif
 
-        uint8_t dimensions = 0;
-        dimensions += ni != 1 ? 1 : 0;
-        dimensions += nj != 1 ? 1 : 0;
-        dimensions += nk != 1 ? 1 : 0;
+        uint8_t dimensions = countDimensions(ni, nj, nk);
 
         // Check if only 1 element should be allocated
         // and set dimensions to 1.
@@ -172,7 +169,18 @@ public:
     inline void setZero() {
 
         for(Index_t n = 0; n < getSize(); ++n) {
-            data[n] = 0;
+            operator[](n) = 0;
+        }
+    }
+
+    /**
+     * \brief Sets a slice in i-th direction to zero.
+     * @param i Index in the o-th direction.
+     */
+    inline void setZero(const Index_t i) {
+
+        for(Index_t j = 0; j < getNj(); ++j) {
+            operator()(i, j) = 0;
         }
     }
 
@@ -183,7 +191,7 @@ public:
     inline void set(const T& value) {
 
         for(Index_t n = 0; n < getSize(); ++n) {
-            data[n] = value;
+            operator[](n) = value;
         }
     }
 
@@ -694,14 +702,45 @@ public:
                 data.begin() + data_orig_size);
     }
 
+    /**
+     * \brief Appends \e other field to \e this field.
+     * @param other Reference field.
+     */
+    template <typename D>
+    inline void append(const D& other) {
+
+        Index_t data_orig_size = data.size();
+        Index_t other_size = other.size();
+
+        ++_ni;
+        if (_nj == 0) _nj = other_size;
+        if (_dimensions == 0) countDimensions(_ni, _nj, _nk);
+
+        data.resize(data_orig_size + other_size);
+
+        copy(other.data(), other.data() + other_size,
+                data.begin() + data_orig_size);
+    }
+
 protected:
     /**
      * \brief Copy allocation pattern from the provided field.
      * @param other Reference field.
      */
-    void allocationCopy(const Field<T>& other) {
+    inline void allocationCopy(const Field<T>& other) {
 
         resize(other.getNi(), other.getNj(), other.getNk(), false);
+    }
+
+    inline uint8_t countDimensions(const Index_t ni, const Index_t nj,
+            const Index_t nk) {
+
+        uint8_t dimensions  = 0;
+        dimensions += ni != 1 ? 1 : 0;
+        dimensions += nj != 1 ? 1 : 0;
+        dimensions += nk != 1 ? 1 : 0;
+
+        return dimensions;
     }
 
 protected:
