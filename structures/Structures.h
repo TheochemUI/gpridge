@@ -11,7 +11,7 @@
 
 #include <string>
 #include "../data_types/Field.h"
-#include "../data_types/Vector3_reg.h"
+#include "../data_types/Coord.h"
 
 template <typename T>
 struct Pair {
@@ -310,7 +310,7 @@ struct Rotinfo {
 };
 
 struct ConfInfo {
-    gpr::Field<vector3_reg> conf_fro;       //!< Coordinates of active frozen atoms
+    gpr::Coord conf_fro;                    //!< Coordinates of active frozen atoms
                                             //!< (N_fro x 3)
     gpr::Field<Index_t> atomtype_mov;       //!< Atomtype indices for moving atoms
                                             //!< (1 x N_mov)
