@@ -274,7 +274,6 @@ TEST_F(DistanceTest, MinDistInteratomic) {
     gpr::Field<double> dist_ref(1, 2);
 
     x.resize(1, 3 * 2);
-    dist.resize(5, 5);
     conf_info.conf_fro.resize(1, 3 * 26);
 
 

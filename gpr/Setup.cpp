@@ -9,7 +9,7 @@
 #include "Setup.h"
 #include <iostream>
 #include <cfloat>
-//#include <Eigen/Dense>
+#include <Eigen/Dense>
 
 namespace gpr {
 
@@ -231,153 +231,153 @@ void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
     }
 }
 
-//void copyVector3dTo1d(const Coord& vector3d,
-//        Eigen::VectorXd& vector1d) {
-//
-//    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
-//        vector1d(n) = vector3d[n];
-//    }
-//}
-//
-//void copyVector1dTo3d(const Coord& vector1d,
-//        Field<vector3_reg>& vector3d) {
-//
-//    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
-//        vector3d[n] = vector1d(n);
-//    }
-//}
+void copyVector3dTo1d(const Coord& vector3d,
+        Eigen::VectorXd& vector1d) {
+
+    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
+        vector1d(n) = vector3d[n];
+    }
+}
+
+void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
+        Coord& vector3d) {
+
+    for(Index_t n = 0; n < vector3d.getSize(); ++n) {
+        vector3d[n] = vector1d(n);
+    }
+}
+
+void extractSlice(const Coord& vector3d, const Index_t row,
+        Eigen::VectorXd& vector1d) {
+
+    for(Index_t n = 0; n < vector1d.rows(); ++n) {
+        vector1d(n) = vector3d(row, n);
+    }
+}
 
 void Setup::trans_iter_lbfgs(const Coord& R, const Coord& orient,
         const Coord& F_R, const double curv, const Field<double>& param_trans,
         TransInfo& transinfo, Coord& R_new, Coord& R_obs, Field<double>& E_obs,
         Field<double>& G_obs) {
 
-//    Index_t D = R.getNj();
-//    double steplength_convex = param_trans(0, 0);
-//    double max_steplength = param_trans(0, 1);
-//    Index_t m = transinfo.deltaR_mem.getNj();
-//
-//    Eigen::VectorXd F_trans(F_R.getNj());
-//    Eigen::VectorXd F_R_copy(F_R.getNj());
-//    Eigen::VectorXd orient_copy(orient.getNj());
-//    Index_t counter = 0;
-//
-//    F_trans.setZero();
-//    // FIXME: remove this useless copy
-//    copyVector3dTo1d(F_R, F_R_copy);
-//    copyVector3dTo1d(orient, orient_copy);
-//
-//
-//    if (curv < 0.) {
-//        Eigen::VectorXd q(D);
-//        Eigen::VectorXd a_mem(m);
-//        Eigen::VectorXd s(D);
-//        Eigen::VectorXd y(D);
-//        Eigen::VectorXd r(D);
-//        double rho = 0.;
-//        double tmp = 0.;
-//        double a = 0.;
-//        double b = 0.;
-//        double scaling = 0.;
-//        double steplength = 0.;
-//
-//        F_trans = F_R_copy - orient_copy * (F_R_copy.dot(orient_copy)) * 2.;
-//
-//        if (m > 0) {
-//            transinfo.deltaF_mem.append(F_trans - transinfo.F_trans_old);
-//        }
-////
-//////        r.resize(D);
-////
-////        q = F_trans;
-////
-////        for(Index_t k = 0; k < m - 1; ++k) {
-////            s = transinfo.deltaR_mem.extract(m - k);
-////            y = transinfo.deltaF_mem.extract(m - k);
-////            y *= -1.;
-////            rho = 1. / (y.multiply1D(s, 0)).pack();
-////            a = (s.multiply1D(q, 0)).pack() * rho;
-////            a_mem(0, m - k) = a;
-////            q = q - y * a;
-////        }
-////
-////        if (m > 0) {
-////            s = transinfo.deltaR_mem.extract(m);
-////            y = transinfo.deltaF_mem.extract(m);
-////            y *= -1.;
-////            scaling = (s.multiply1D(y, 0)).pack() / (y.multiply1D(y, 0)).pack();
-////        }
-////        else {
-////            scaling = 0.01;
-////        }
-////
-//////        r = scaling * eye(D) * q;
-////        // TODO: check me!
-////        for(Index_t n = 0; n < q.getDimensions(); ++n) {
-////            tmp= 0.;
-////            for(Index_t m = 0; m < q.getSize(n); ++m) {
-////                tmp += q(n, m).pack();
-////            }
-////            r(0, n) = tmp * scaling;
-////        }
-////
-////        for(Index_t k = 0; k < m; ++k) {
-////            s = transinfo.deltaR_mem.extract(k);
-////            y = transinfo.deltaF_mem.extract(k);
-////            y *= -1.;
-////            rho = 1. / (y.multiply1D(s, 0)).pack();
-////            b = (y.multiply1D(r, 0)).pack() * rho;
-////            r += s * (a_mem - b);
-////        }
-////
-////        steplength = 0.;
-////        for(Index_t n = 0; n < r.getSize(0); ++n)
-////            steplength += (r(0, n) * r(0, n)).pack();
-////        steplength = sqrt(steplength);
-////
-////        if (steplength > max_steplength) {
-////            r = r * max_steplength / steplength;
-////            transinfo.F_trans_old.setZero();
-////            transinfo.deltaR_mem.setZero();
-////            transinfo.deltaF_mem.setZero();
-////        }
-////        else {
-////            Field<vector3_reg> r_prime(D);
-////            r_prime = r;
-////            r_prime *= -1.;
-////            transinfo.deltaR_mem.append(r_prime);
-////            if (m >= transinfo.num_lbfgsiter_trans) {
-////                transinfo.deltaR_mem.setZero();
-////                transinfo.deltaF_mem.setZero();
-////            }
-////            transinfo.F_trans_old = F_trans;
-////        }
-////        R_new = R - r;
-//    }
-////    else {
-////        Field<vector3_reg> orient_search(F_trans.getDimensions(),
-////                                         F_trans.getSize(0));
-////
-////        F_trans = orient * F_R.multiply1D(orient, 0);
-////        F_trans *= -1.;
-////
-////        // TODO: check me!
-////        double tmp= 0.;
-////        for(Index_t n = 0; n < F_trans.getDimensions(); ++n) {
-////            for(Index_t m = 0; m < F_trans.getSize(n); ++m) {
-////                tmp += F_trans(n, m).dot(F_trans(n, m));
-////            }
-////        }
-////        tmp = sqrt(tmp);
-////        orient_search = F_trans / tmp;
-////        R_new = R + orient_search * steplength_convex;
-////        transinfo.F_trans_old.setZero();
-////        transinfo.deltaR_mem.setZero();
-////        transinfo.deltaF_mem.setZero();
-////    }
-////    R_obs.setZero();
-////    E_obs.setZero();
-////    G_obs.setZero();
+    Index_t D = R.getNj();
+    double steplength_convex = param_trans(0, 0);
+    double max_steplength = param_trans(0, 1);
+    Index_t m = transinfo.deltaR_mem.getNi();
+
+    // FIXME: reduce number of duplicated vectors
+    Eigen::VectorXd F_trans(F_R.getNj());
+    Eigen::VectorXd F_trans_old(F_R.getNj());
+    Eigen::VectorXd F_R_copy(F_R.getNj());
+    Eigen::VectorXd orient_copy(orient.getNj());
+
+    F_trans.setZero();
+    // FIXME: remove this useless copy
+    copyVector3dTo1d(F_R, F_R_copy);
+    copyVector3dTo1d(transinfo.F_trans_old, F_trans_old);
+    copyVector3dTo1d(orient, orient_copy);
+
+
+    if (curv < 0.) {
+        Eigen::VectorXd q(D);
+        Eigen::VectorXd a_mem(m);
+        Eigen::VectorXd s(D);
+        Eigen::VectorXd y(D);
+        Eigen::VectorXd r(D);
+        Eigen::MatrixXd eye(D, D);
+        double rho = 0.;
+        double a = 0.;
+        double b = 0.;
+        double scaling = 0.;
+        double steplength = 0.;
+
+        eye.setIdentity();
+
+        F_trans = F_R_copy - orient_copy * (F_R_copy.dot(orient_copy)) * 2.;
+
+        if (m > 0) {
+            Eigen::VectorXd tmp_vec = F_trans - F_trans_old;
+            transinfo.deltaF_mem.append(tmp_vec);
+        }
+
+        q = -F_trans;
+
+        for(Index_t k = 0; k < m; ++k) {
+            extractSlice(transinfo.deltaR_mem, m - k - 1, s);
+            extractSlice(transinfo.deltaF_mem, m - k - 1, y);
+            y *= -1.;
+            rho = 1. / y.dot(s);
+            a = s.dot(q) * rho;
+            a_mem(m - k - 1) = a;
+            q = q - y * a;
+        }
+
+        if (m > 0) {
+            extractSlice(transinfo.deltaR_mem, m - 1, s);
+            extractSlice(transinfo.deltaF_mem, m - 1, y);
+            y *= -1.;
+            scaling = s.dot(y) / y.dot(y);
+        }
+        else {
+            scaling = 0.01;
+        }
+
+        // FIXME: remove identity matrix and perform multiplication in-place
+        r = scaling * eye * q;
+
+        for(Index_t k = 0; k < m; ++k) {
+            extractSlice(transinfo.deltaR_mem, k, s);
+            extractSlice(transinfo.deltaF_mem, k, y);
+            y *= -1.;
+            rho = 1. / y.dot(s);
+            b = y.dot(r) * rho;
+            r += s * (a_mem(k) - b);
+        }
+
+        steplength = r.norm();
+
+        if (steplength > max_steplength) {
+            r = r * max_steplength / steplength;
+            transinfo.F_trans_old.setZero();
+            transinfo.deltaR_mem.setZero();
+            transinfo.deltaF_mem.setZero();
+        }
+        else {
+            Eigen::VectorXd tmp(D);
+            tmp = -r;
+            transinfo.deltaR_mem.append(tmp);
+            if (m >= transinfo.num_lbfgsiter_trans) {
+                transinfo.deltaR_mem.setZero(0);
+                transinfo.deltaF_mem.setZero(0);
+            }
+            copyVector1dTo3d(F_trans, transinfo.F_trans_old);
+        }
+
+//        R_new = R - r;
+        Eigen::VectorXd R_copy(D);
+        copyVector3dTo1d(R, R_copy);
+        R_copy -= r;
+        copyVector1dTo3d(R_copy, R_new);
+    }
+    else {
+        Eigen::VectorXd orient_search(D);
+        Eigen::VectorXd R_copy(D);
+
+        copyVector3dTo1d(R, R_copy);
+
+        F_trans = -orient_copy * F_R_copy.dot(orient_copy);
+        orient_search = F_trans/F_trans.norm();
+        R_copy += orient_search * steplength_convex;
+
+        copyVector1dTo3d(R_copy, R_new);
+
+        transinfo.F_trans_old.setZero();
+        transinfo.deltaR_mem.setZero();
+        transinfo.deltaF_mem.setZero();
+    }
+    R_obs.setZero();
+    E_obs.setZero();
+    G_obs.setZero();
 }
 
 } /* namespace gpr */
