@@ -322,11 +322,11 @@ struct ConfInfo {
 };
 
 struct TransInfo {
-    gpr::Field<vector3_reg> F_trans_old;    //!< Translational force of the previous
+    gpr::Coord F_trans_old;    //!< Translational force of the previous
                                             //!< translation iteration (1 x D)
-    gpr::Field<vector3_reg> deltaR_mem;     //!< Change of location in m previous
+    gpr::Coord deltaR_mem;     //!< Change of location in m previous
                                             //!< translation iterations (m x D)
-    gpr::Field<vector3_reg> deltaF_mem;     //!< Change of translational force in
+    gpr::Coord deltaF_mem;     //!< Change of translational force in
                                             //!< m previous translation iterations
                                             //!< excluding the last one ((m-1) x D)
     Index_t num_lbfgsiter_trans;            //!< Maximum number of previous
