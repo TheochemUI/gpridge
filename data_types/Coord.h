@@ -54,6 +54,23 @@ public:
 
         return getVector(3 * k + this->_nk * j + this->_nj_times_nk * i);
     }
+
+    inline void set(const Index_t i, const Index_t j, const vector3_reg vec) {
+
+        Index_t id = j * 3;
+        operator()(i, id    ) = vec.x;
+        operator()(i, id + 1) = vec.y;
+        operator()(i, id + 2) = vec.z;
+    }
+
+    inline void set(const Index_t i, const vector3_reg vec) {
+
+        Index_t id = i * 3;
+        operator()(id    ) = vec.x;
+        operator()(id + 1) = vec.y;
+        operator()(id + 2) = vec.z;
+    }
+
 private:
     inline elt_type getVector(Index_t id) const {
         return {this->data[id], this->data[id + 1], this->data[id + 2]};
