@@ -135,6 +135,7 @@ build-gcc-9_3:
     - config-gcc-9_3
   stage: build
   script:
+    - ls /usr/include/eigen3
     - export CPATH="/usr/include/eigen3:$CPATH"
     - g++ --version
     - make clean OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out
