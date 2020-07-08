@@ -34,7 +34,8 @@ config-gcc-7_3:
   stage: config
   before_script:
     - apt update && apt -y install make autoconf cmake libeigen3-dev
-    - ls /usr/include/eigen3
+#    - ls /usr/include/eigen3
+    - export CPATH="/usr/include/eigen3:$CPATH"
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc7.3
@@ -57,6 +58,7 @@ config-gcc-9_3:
   before_script:
     # cleanup to prevent potential issues in the future
     - apt update && apt -y install make autoconf cmake libeigen3-dev
+    - export CPATH="/usr/include/eigen3:$CPATH"
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc9.3
