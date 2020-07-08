@@ -34,9 +34,7 @@ config-gcc-7_3:
   stage: config
   before_script:
     - apt update && apt -y install make autoconf cmake libeigen3-dev
-    - ls /usr
-    - ls /usr/lib
-    - ls /usr/include
+    - ls /usr/include/eigen3
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc7.3
