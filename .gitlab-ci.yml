@@ -120,7 +120,9 @@ build-gcc-7_3:
   stage: build
   script:
     # - ls googletest/googletest/
-    - export CPATH="/usr/include/eigen3:$CPATH"
+    # - export CPATH="/usr/include/eigen3:$CPATH"
+    - ls -l /usr/include
+    - ls -l /usr/include/eigen3
     - g++ --version
     - make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out
     - make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
@@ -135,8 +137,8 @@ build-gcc-9_3:
     - config-gcc-9_3
   stage: build
   script:
-    - ls /usr/include/eigen3
-    - export CPATH="/usr/include/eigen3:$CPATH"
+    # - ls /usr/include/eigen3
+    # - export CPATH="/usr/include/eigen3:$CPATH"
     - g++ --version
     - make clean OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out
     - make OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc9.3/lib
