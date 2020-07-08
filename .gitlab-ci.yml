@@ -47,6 +47,7 @@ config-gcc-7_3:
   artifacts:
     paths:
       - googletest/googletest/build_gcc7.3/
+      - /usr/include/eigen3/
 
 # GCC-9.3
 config-gcc-9_3:
