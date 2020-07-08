@@ -34,8 +34,6 @@ config-gcc-7_3:
   stage: config
   before_script:
     - apt update && apt -y install make autoconf cmake libeigen3-dev
-    - ls -l /usr/include
-    - ls -l /usr/include/eigen3
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc7.3
@@ -48,7 +46,6 @@ config-gcc-7_3:
   artifacts:
     paths:
       - googletest/googletest/build_gcc7.3/
-      - /usr/include/eigen3/
 
 # GCC-9.3
 config-gcc-9_3:
@@ -58,7 +55,7 @@ config-gcc-9_3:
   stage: config
   before_script:
     # cleanup to prevent potential issues in the future
-    - apt update && apt -y install make autoconf cmake libeigen3-dev
+    - apt update && apt -y install make autoconf cmake
     - cd googletest/googletest
     - patch < ../../cmake_gtest.patch
     - mkdir -p build_gcc9.3
@@ -121,8 +118,8 @@ build-gcc-7_3:
     - config-gcc-7_3
   stage: build
   script:
-    # - ls googletest/googletest/
-    # - export CPATH="/usr/include/eigen3:$CPATH"
+    - apt update && apt -y install libeigen3-dev
+    - export CPATH="/usr/include/eigen3:$CPATH"
     - ls -l /usr/include
     - ls -l /usr/include/eigen3
     - g++ --version
@@ -139,8 +136,8 @@ build-gcc-9_3:
     - config-gcc-9_3
   stage: build
   script:
-    # - ls /usr/include/eigen3
-    # - export CPATH="/usr/include/eigen3:$CPATH"
+    - apt update && apt -y install libeigen3-dev
+    - export CPATH="/usr/include/eigen3:$CPATH"
     - g++ --version
     - make clean OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out
     - make OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc9.3/lib
