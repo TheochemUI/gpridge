@@ -218,5 +218,66 @@ TEST_F(FieldTest, OperatorParentheses) {
                 << "The field has wrong value.";
 }
 
+TEST_F(FieldTest, AppendField) {
+
+    gpr::Field<int> field1, field2;
+    Index_t size_i = 3;
+    Index_t size_j = 4;
+    std::vector<int> ref(2 * size_i * size_j);
+
+    field1.resize(size_i, size_j);
+    field2.resize(size_i, size_j);
+
+    ref = {0, -1, -2, -3,
+           1,  0, -1, -2,
+           2,  1,  0, -1,
+           0,  1,  2,  3,
+           1,  2,  3,  4,
+           2,  3,  4,  5};
+
+    for(Index_t n = 0; n < field1.getNi(); ++n) {
+        for(Index_t m = 0; m < field1.getNj(); ++m) {
+            field1(n, m) = n + m;
+            field2(n, m) = n - m;
+        }
+    }
+
+    field2.append(field1);
+
+    for(Index_t n = 0; n < field2.getSize(); ++n) {
+        EXPECT_EQ(field2.getData()[n], ref[n])
+                    << "The field has wrong values.";
+    }
+}
+
+TEST_F(FieldTest, AppendFieldSlice) {
+
+    gpr::Field<int> field1, field2;
+    Index_t size_i = 3;
+    Index_t size_j = 4;
+    std::vector<int> ref((1 + size_i) * size_j);
+
+    field1.resize(size_i, size_j);
+    field2.resize(size_i, size_j);
+
+    ref = {0, -1, -2, -3,
+           1,  0, -1, -2,
+           2,  1,  0, -1,
+           2,  3,  4,  5};
+
+    for(Index_t n = 0; n < field1.getNi(); ++n) {
+        for(Index_t m = 0; m < field1.getNj(); ++m) {
+            field1(n, m) = n + m;
+            field2(n, m) = n - m;
+        }
+    }
+
+    field2.append(field1, 2);
+
+    for(Index_t n = 0; n < field2.getSize(); ++n) {
+        EXPECT_EQ(field2.getData()[n], ref[n])
+                    << "The field has wrong values.";
+    }
+}
 
 } /* namespace tests */

@@ -144,13 +144,13 @@ TEST_F(SetupTest, SetPairTypeMov) {
 
     gpr::Field<Index_t> atomtype_mov;
     Index_t n_pt;
-    gpr::Field<Index_t> pairtype;
+    gpr::Field<int> pairtype;
 
     atomtype_mov.resize(1, 2);
     pairtype.resize(2, 2);
 
     atomtype_mov.set(0);
-    pairtype.setZero();
+    pairtype.set(EMPTY);
     n_pt = 0;
 
     setup.set_pairtype_mov(atomtype_mov, n_pt, pairtype);
@@ -160,11 +160,11 @@ TEST_F(SetupTest, SetPairTypeMov) {
 
     EXPECT_EQ(pairtype(0, 0), 1)
             << "Value of pairtype(0, 0) is not equal to one.";
-    EXPECT_EQ(pairtype(0, 1), 0)
+    EXPECT_EQ(pairtype(0, 1), EMPTY)
             << "Value of pairtype(0, 1) is not equal to zero.";
-    EXPECT_EQ(pairtype(1, 0), 0)
+    EXPECT_EQ(pairtype(1, 0), EMPTY)
             << "Value of pairtype(1, 0) is not equal to zero.";
-    EXPECT_EQ(pairtype(1, 1), 0)
+    EXPECT_EQ(pairtype(1, 1), EMPTY)
             << "Value of pairtype(1, 1) is not equal to zero.";
 }
 

@@ -71,7 +71,7 @@ public:
      * Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).
      * conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
      * conf_info.n_pt: number of active pairtypes
-     * Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index -1.
+     * Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive pairtypes are given index -1.
      *
      * @param x1           coordinates of the moving atoms in configurations C (n1 x 3*N_mov)
      * @param x2           coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)
