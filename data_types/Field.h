@@ -131,6 +131,14 @@ public:
     }
 
     /**
+     * \brief Returns True if \e this field has no elements.
+     * @return Result.
+     */
+    inline bool isEmpty() {
+        return getSize() == 0 ? true : false;
+    }
+
+    /**
      * \brief Returns number of elements in i-th direction.
      */
     inline Index_t getNi() const {
@@ -161,6 +169,19 @@ public:
     inline T* getData() const {
 
         return data.data();
+    }
+    inline T* getData() {
+
+        return data.data();
+    }
+
+    /**
+     * \brief Returns reference to the internal STL container.
+     * @return Reference to the internal \e data object.
+     */
+    inline std::vector<T>& getInternalVector() {
+
+        return data;
     }
 
     /**
@@ -196,7 +217,7 @@ public:
     }
 
     /**
-     * \brief Returns reference to the value.
+     * \brief Returns reference to the value using ID of the element.
      * @param id Element index.
      * @return Reference to the element.
      */
@@ -684,30 +705,79 @@ public:
      * \brief Appends \e other field to \e this field.
      * @param other Reference field.
      */
-    inline void append(const Field<T>& other) {
+    inline void append(Field<T>& other) {
 
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
                 "Dimensions of the reference field cannot be zero!");
-        assertMsg(_nj == getNj(),
-                "The reference field has wrong number of elements in j-th "
-                "direction!");
+        if (!isEmpty())
+            assertMsg(_nj == other.getNj(),
+                    "The reference field has wrong number of elements in j-th "
+                    "direction! _nj = " + std::to_string(_nj) +
+                    ", other.getNj() = " + std::to_string(other.getNj()));
 #endif
 
         Index_t data_orig_size = data.size();
+
+        if (isEmpty()) {
+            _nk = 1;
+            _nj = other.getNj();
+            countDimensions(_ni, _nj, _nk);
+        }
+
         _ni += other.getNi();
         data.resize(data_orig_size + other.getSize());
 
-        copy(other.getData().begin(), other.getData().end(),
+        copy(other.getData(), other.getData() + other.getSize(),
                 data.begin() + data_orig_size);
     }
 
     /**
-     * \brief Appends \e other field to \e this field.
+     * \brief Appends slice \i from the \e other field to \e this field.
+     * @param other Reference field.
+     * @param i Index of the slice in i-th direction.
+     */
+    inline void append(Field<T>& other, const Index_t i) {
+
+#ifndef NDEBUG
+        assertMsg(other.getDimensions() != 0,
+                "Dimensions of the reference field cannot be zero!");
+        if (!isEmpty())
+            assertMsg(_nj == other.getNj(),
+                    "The reference field has wrong number of elements in j-th "
+                    "direction! _nj = " + std::to_string(_nj) +
+                    ", other.getNj() = " + std::to_string(other.getNj()));
+        assertMsg(i < other.getNi(),
+                "The specified index is bigger than the field size! "
+                "i = " + std::to_string(i) +
+                ", other.getNi() = " + std::to_string(other.getNi()));
+#endif
+
+        Index_t data_orig_size = data.size();
+        Index_t start_pos_other = i * other.getNj();
+
+        if (isEmpty()) {
+            _nk = 1;
+            _nj = other.getNj();
+            countDimensions(_ni, _nj, _nk);
+        }
+
+        ++_ni;
+
+        data.resize(data_orig_size + other.getNj());
+
+        copy(other.getData() + start_pos_other,
+             other.getData() + start_pos_other + other.getNj(),
+             data.begin() + data_orig_size);
+    }
+
+    /**
+     * \brief Appends \e other vector to \e this field.
+     * \note the \e other vector can be \e std::vector of \e Eigen::VectoXd.
      * @param other Reference field.
      */
     template <typename D>
-    inline void append(const D& other) {
+    inline void appendVector(D& other) {
 
         Index_t data_orig_size = data.size();
         Index_t other_size = other.size();

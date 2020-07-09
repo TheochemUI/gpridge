@@ -317,7 +317,10 @@ struct ConfInfo {
     gpr::Field<Index_t> atomtype_fro;       //!< Pairtype indices for active frozen
                                             //!< atoms (1 x N_fro)
     gpr::Field<int> pairtype;               //!< Pairtype indices for pairs of
-                                            //!< atomtypes (n_at x n_at)
+                                            //!< atomtypes (n_at x n_at).
+                                            //!< Active pairtypes are indexed as
+                                            //!< 0,1,2,...,n_pt-1. Inactive
+                                            //!< pairtypes are given index -1.
     Index_t n_pt;                           //!< Number of active pairtypes
 };
 
