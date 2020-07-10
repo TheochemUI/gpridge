@@ -29,7 +29,8 @@ SRCS := \
 	managers/io/FileManager.cpp \
 	gpr/Setup.cpp \
 	gpr/Distance.cpp \
-	gpr/Prior.cpp \
+	gpr/prior/PriorUnif.cpp \
+	gpr/prior/PriorLogUnif.cpp \
 	main.cpp
 
 # Filter of source files
@@ -52,6 +53,7 @@ obj:
 	@mkdir -p $(OBJDIR)/backend
 	@mkdir -p $(OBJDIR)/tests
 	@mkdir -p $(OBJDIR)/gpr
+	@mkdir -p $(OBJDIR)/gpr/prior
 	@mkdir -p $(OBJDIR)/managers
 	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '
