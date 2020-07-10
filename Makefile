@@ -29,6 +29,7 @@ SRCS := \
 	managers/io/FileManager.cpp \
 	gpr/Setup.cpp \
 	gpr/Distance.cpp \
+	gpr/Prior.cpp \
 	main.cpp
 
 # Filter of source files
