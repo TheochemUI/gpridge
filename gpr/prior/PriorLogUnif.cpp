@@ -11,7 +11,7 @@
 
 namespace gpr {
 
-void PriorLogUnif::prior_unif_pak(const Field<double>& p, Field<double>& w,
+void PriorLogUnif::prior_unif_pak(const PriorParameters& p, Field<double>& w,
         Field<double>& s, Field<double>& h) {
 
     w.clear();
@@ -19,14 +19,14 @@ void PriorLogUnif::prior_unif_pak(const Field<double>& p, Field<double>& w,
     h.clear();
 }
 
-void PriorLogUnif::prior_unif_unpak(Field<double>& p, Field<double>& w) {
+void PriorLogUnif::prior_unif_unpak(PriorParameters& p, Field<double>& w) {
 
     // TODO: check if there is a reason to make a copy.
 //    w = w;
 //    p = p;
 }
 
-double PriorLogUnif::prior_unif_lp(Field<double>& x, Field<double>& p) {
+double PriorLogUnif::prior_unif_lp(Field<double>& x, PriorParameters& p) {
 
     double res = 0.;
 
@@ -38,7 +38,7 @@ double PriorLogUnif::prior_unif_lp(Field<double>& x, Field<double>& p) {
     return res;
 }
 
-void PriorLogUnif::prior_unif_lpg(Field<double>& x, Field<double>& p,
+void PriorLogUnif::prior_unif_lpg(Field<double>& x, PriorParameters& p,
         Field<double>& lpg) {
 
     lpg.resize(x.getNi(), x.getNj());
@@ -50,7 +50,7 @@ void PriorLogUnif::prior_unif_lpg(Field<double>& x, Field<double>& p,
 }
 
 void PriorLogUnif::prior_unif_recappend(Field<double>& rec, Field<double>& ri,
-        Field<double>& p) {
+        PriorParameters& p) {
 
     // TODO: check if there is a reason to make a copy.
 //    rec = rec;
