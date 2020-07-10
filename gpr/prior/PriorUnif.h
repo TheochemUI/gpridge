@@ -17,7 +17,7 @@ namespace gpr {
 class PriorUnif {
 public:
     PriorUnif() : type("Uniform") { }
-    virtual ~PriorUnif();
+    virtual ~PriorUnif() { }
 
     void prior_unif_pak(const Field<double>& p, Field<double>& w,
             Field<double>& s, Field<double>& h);
