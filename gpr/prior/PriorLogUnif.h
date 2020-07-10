@@ -10,6 +10,7 @@
 #define GPR_PRIOR_PRIORLOGUNIF_H_
 
 #include "../../data_types/Field.h"
+#include "PriorParameters.h"
 #include <string>
 
 namespace gpr {
@@ -19,16 +20,16 @@ public:
     PriorLogUnif() : type("Log-Uniform") { }
     virtual ~PriorLogUnif() { }
 
-    void prior_unif_pak(const Field<double>& p, Field<double>& w,
+    void prior_unif_pak(const PriorParameters& p, Field<double>& w,
             Field<double>& s, Field<double>& h);
 
-    void prior_unif_unpak(Field<double>& p, Field<double>& w);
+    void prior_unif_unpak(PriorParameters& p, Field<double>& w);
 
-    double prior_unif_lp(Field<double>& x, Field<double>& p);
+    double prior_unif_lp(Field<double>& x, PriorParameters& p);
 
-    void prior_unif_lpg(Field<double>& x, Field<double>& p, Field<double>& lpg);
+    void prior_unif_lpg(Field<double>& x, PriorParameters& p, Field<double>& lpg);
 
-    void prior_unif_recappend(Field<double>& rec, Field<double>& ri, Field<double>& p);
+    void prior_unif_recappend(Field<double>& rec, Field<double>& ri, PriorParameters& p);
 
 private:
     std::string type;
