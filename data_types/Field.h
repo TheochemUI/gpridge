@@ -134,7 +134,7 @@ public:
      * \brief Returns True if \e this field has no elements.
      * @return Result.
      */
-    inline bool isEmpty() {
+    inline bool isEmpty() const {
         return getSize() == 0 ? true : false;
     }
 
