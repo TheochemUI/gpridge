@@ -103,8 +103,8 @@ public:
         _ni = ni;
         _nj = nj;
         _nk = nk;
-        _ni_times_nj = _ni * _nj;
-        _nj_times_nk = _nj * _nk;
+        updateNiTimesNj();
+        updateNjTimesNk();
         _dimensions = dimensions;
 
         data.resize(_ni * _nj * _nk);
@@ -748,7 +748,7 @@ public:
                     "direction! _nj = " + std::to_string(_nj) +
                     ", other.getNj() = " + std::to_string(other.getNj()));
         assertMsg(i < other.getNi(),
-                "The specified index is bigger than the field size! "
+                "The specified index is greater than the field size! "
                 "i = " + std::to_string(i) +
                 ", other.getNi() = " + std::to_string(other.getNi()));
 #endif
@@ -762,7 +762,7 @@ public:
             countDimensions(_ni, _nj, _nk);
         }
 
-        ++_ni;
+        incrementNi();
 
         data.resize(data_orig_size + other.getNj());
 
@@ -782,7 +782,7 @@ public:
         Index_t data_orig_size = data.size();
         Index_t other_size = other.size();
 
-        ++_ni;
+        incrementNi();
         if (_nj == 0) _nj = other_size;
         if (_dimensions == 0) countDimensions(_ni, _nj, _nk);
 
@@ -790,6 +790,39 @@ public:
 
         copy(other.data(), other.data() + other_size,
                 data.begin() + data_orig_size);
+    }
+
+    /**
+     * \brief Deletes indicated slice in i-th direction.
+     * \warning This operation is computationally expensive.
+     * @param i Index in i-th direction.
+     */
+    inline void deleteSlice(const Index_t i) {
+
+        if (isEmpty())
+            return;
+
+#ifndef NDEBUG
+        assertMsg(i < getNi(),
+                "The specified index is greater than the field size! "
+                "i = " + std::to_string(i) +
+                ", getNi() = " + std::to_string(getNi()));
+#endif
+        data.erase(data.begin() + i * getNj(),
+                   data.begin() + (i + 1) * getNj());
+        reduceNi();
+    }
+
+    /**
+     * \brief Clean up the field.
+     */
+    inline void clear() {
+
+        data.clear();
+        _ni = _nj = _nk = 0;
+        _dimensions = 0;
+        _ni_times_nj = 0;
+        _nj_times_nk = 0;
     }
 
 protected:
@@ -811,6 +844,28 @@ protected:
         dimensions += nk != 1 ? 1 : 0;
 
         return dimensions;
+    }
+
+    inline void updateNiTimesNj() {
+
+        _ni_times_nj = _ni * _nj;
+    }
+
+    inline void updateNjTimesNk() {
+
+        _nj_times_nk = _nj * _nk;
+    }
+
+    inline void incrementNi() {
+
+        ++_ni;
+        updateNiTimesNj();
+    }
+
+    inline void reduceNi() {
+
+        --_ni;
+        updateNiTimesNj();
     }
 
 protected:
