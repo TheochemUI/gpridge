@@ -814,6 +814,29 @@ public:
     }
 
     /**
+     * \brief Deletes indicated slice in vertical direction.
+     * \warning This operation is computationally expensive.
+     * @param j Index in j-th direction.
+     */
+    inline void deleteSliceV(const Index_t j) {
+
+        if (isEmpty())
+            return;
+
+#ifndef NDEBUG
+        assertMsg(j < getNj(),
+                "The specified index is greater than the field size! "
+                "j = " + std::to_string(j) +
+                ", getNj() = " + std::to_string(getNj()));
+#endif
+        Index_t pos = j + getNj() * (getNi() - 1);
+        for(int n = pos; n >= 0; n -= getNj()) {
+            data.erase(data.begin() + n);
+        }
+        reduceNj();
+    }
+
+    /**
      * \brief Clean up the field.
      */
     inline void clear() {
@@ -865,6 +888,12 @@ protected:
     inline void reduceNi() {
 
         --_ni;
+        updateNiTimesNj();
+    }
+
+    inline void reduceNj() {
+
+        --_nj;
         updateNiTimesNj();
     }
 
