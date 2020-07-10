@@ -10,15 +10,6 @@
 
 namespace gpr {
 
-PriorUnif::PriorUnif() {
-    // TODO Auto-generated constructor stub
-
-}
-
-PriorUnif::~PriorUnif() {
-    // TODO Auto-generated destructor stub
-}
-
 void PriorUnif::prior_unif_pak(const Field<double>& p, Field<double>& w,
         Field<double>& s, Field<double>& h) {
 
