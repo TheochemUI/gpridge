@@ -6,8 +6,8 @@
  *     Company: SURFSara
  */
 
-#ifndef GPR_PRIOR_H_
-#define GPR_PRIOR_H_
+#ifndef GPR_PRIORFIXED_H_
+#define GPR_PRIORFIXED_H_
 
 #include "../data_types/Field.h"
 
@@ -32,4 +32,4 @@ public:
 
 } /* namespace gpr */
 
-#endif /* GPR_PRIOR_H_ */
+#endif /* GPR_PRIORFIXED_H_ */
