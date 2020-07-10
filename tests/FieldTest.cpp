@@ -280,4 +280,51 @@ TEST_F(FieldTest, AppendFieldSlice) {
     }
 }
 
+TEST_F(FieldTest, Clear) {
+
+    gpr::Field<int> field1;
+    Index_t size_i = 3;
+    Index_t size_j = 4;
+
+    field1.resize(size_i, size_j);
+
+    for(Index_t n = 0; n < field1.getNi(); ++n) {
+        for(Index_t m = 0; m < field1.getNj(); ++m) {
+            field1(n, m) = n + m;
+        }
+    }
+
+    field1.clear();
+
+    EXPECT_EQ(field1.getSize(), 0) << "The field was not cleared (size is wrong).";
+    EXPECT_EQ(field1.getNi(), 0) << "The field was not cleared (_ni is wrong).";
+    EXPECT_EQ(field1.getNj(), 0) << "The field was not cleared (_nj is wrong).";
+    EXPECT_EQ(field1.getNk(), 0) << "The field was not cleared (_nk is wrong).";
+}
+
+TEST_F(FieldTest, DeleteSlice) {
+
+    gpr::Field<int> field1;
+    Index_t size_i = 3;
+    Index_t size_j = 4;
+    std::vector<int> ref((size_i - 1) * size_j);
+
+    field1.resize(size_i, size_j);
+
+    ref = {0, 1, 2, 3,
+           2, 3, 4, 5};
+
+    for(Index_t n = 0; n < field1.getNi(); ++n) {
+        for(Index_t m = 0; m < field1.getNj(); ++m) {
+            field1(n, m) = n + m;
+        }
+    }
+
+    field1.deleteSlice(1);
+
+    for(Index_t n = 0; n < field1.getSize(); ++n) {
+        EXPECT_EQ(field1[n], ref[n]) << "The field has wrong values.";
+    }
+}
+
 } /* namespace tests */
