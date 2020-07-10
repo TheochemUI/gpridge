@@ -188,4 +188,12 @@ void Distance::mindist_interatomic(const Coord& x,
     }
 }
 
+void Distance::dist_euclidean(const Coord& x, const Field<double>& metric,
+            Field<double>& dist) {
+
+    // FIXME: for now it reproduces the behavior of the matlab function.
+    //        Should be changed!
+    dist = 1./0.;
+}
+
 } /* namespace gpr */
