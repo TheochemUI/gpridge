@@ -15,8 +15,8 @@ namespace gpr {
 
 class PriorFixed {
 public:
-    PriorFixed();
-    virtual ~PriorFixed();
+    PriorFixed() { }
+    virtual ~PriorFixed() { }
 
     /**
      * \brief Fix parameter to its current value. Do no infer it.
@@ -26,8 +26,14 @@ public:
      *
      * @param p An empty field.
      */
-    // FIXME: actually, `p` is a structure of function pointers...
-    void prior_fixed(Field<double>& p);
+    template <typename T>
+    void prior_fixed(T& p) {
+
+        // TODO: be sure that structure `p` has method `clear()!
+        // TODO: most probably this logic can be removed and the method `clear()`
+        //       can be called directly from the structure.
+        p.clear();
+    }
 };
 
 } /* namespace gpr */

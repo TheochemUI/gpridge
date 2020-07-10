@@ -34,9 +34,9 @@ void PriorUnif::prior_unif_unpak(Field<double>& p, Field<double>& w) {
 //    p = p;
 }
 
-Index_t PriorUnif::prior_unif_lp(Field<double>& x, Field<double>& p) {
+double PriorUnif::prior_unif_lp(Field<double>& x, Field<double>& p) {
 
-    return 0;
+    return 0.;
 }
 
 void PriorUnif::prior_unif_lpg(Field<double>& x, Field<double>& p,
