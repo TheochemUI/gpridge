@@ -6,20 +6,20 @@
  *     Company: SURFSara
  */
 
-#include "Prior.h"
+#include "PriorFixed.h"
 
 namespace gpr {
 
-Prior::Prior() {
+PriorFixed::PriorFixed() {
     // TODO Auto-generated constructor stub
 
 }
 
-Prior::~Prior() {
+PriorFixed::~PriorFixed() {
     // TODO Auto-generated destructor stub
 }
 
-void Prior::prior_fixed(Field<double>& p) {
+void PriorFixed::prior_fixed(Field<double>& p) {
 
     p.clear();
 }
