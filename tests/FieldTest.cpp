@@ -327,4 +327,30 @@ TEST_F(FieldTest, DeleteSlice) {
     }
 }
 
+TEST_F(FieldTest, DeleteSliceV) {
+
+    gpr::Field<int> field1;
+    Index_t size_i = 3;
+    Index_t size_j = 4;
+    std::vector<int> ref(size_i * (size_j - 1));
+
+    field1.resize(size_i, size_j);
+
+    ref = {0, 1, 3,
+           1, 2, 4,
+           2, 3, 5};
+
+    for(Index_t n = 0; n < field1.getNi(); ++n) {
+        for(Index_t m = 0; m < field1.getNj(); ++m) {
+            field1(n, m) = n + m;
+        }
+    }
+
+    field1.deleteSliceV(2);
+
+    for(Index_t n = 0; n < field1.getSize(); ++n) {
+        EXPECT_EQ(field1[n], ref[n]) << "The field has wrong values.";
+    }
+}
+
 } /* namespace tests */
