@@ -1,0 +1,9 @@
+all: compile
+
+compile:
+	@echo "Compiling the code..."
+	gfortran -O3 main.f90 eamroutines.f90 -o mEAMCUH2
+
+clean:
+	@echo "Cleaning up..."
+	rm mEAMCUH2
