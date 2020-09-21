@@ -27,7 +27,7 @@ void PriorT::prior_unif_pak(const PriorParameters& p, Field<double>& w,
 //        s=[s; 'log(t.s2)'];
 //        h = [h 1];
     }
-    if (!p.nu.isEmpty) {
+    if (!p.nu.isEmpty()) {
 //        w = [w log(p.nu)];
 //        s=[s; 'log(t.nu)'];
 //        h = [h 1];
@@ -42,7 +42,7 @@ void PriorT::prior_unif_unpak(PriorParameters& p, Field<double>& w) {
     if (!p.s2.isEmpty()) {
 
     }
-    if (!p.nu.isEmpty) {
+    if (!p.nu.isEmpty()) {
 
     }
 }
@@ -57,7 +57,7 @@ double PriorT::prior_unif_lp(Field<double>& x, PriorParameters& p) {
     if (!p.s2.isEmpty()) {
 
     }
-    if (!p.nu.isEmpty) {
+    if (!p.nu.isEmpty()) {
 
     }
 
@@ -73,7 +73,7 @@ void PriorT::prior_unif_lpg(Field<double>& x, PriorParameters& p,
     if (!p.s2.isEmpty()) {
 
     }
-    if (!p.nu.isEmpty) {
+    if (!p.nu.isEmpty()) {
 
     }
 }
@@ -87,7 +87,7 @@ void PriorT::prior_unif_recappend(Field<double>& rec, Field<double>& ri,
     if (!p.s2.isEmpty()) {
 
     }
-    if (!p.nu.isEmpty) {
+    if (!p.nu.isEmpty()) {
 
     }
 }
