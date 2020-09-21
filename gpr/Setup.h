@@ -34,17 +34,21 @@ public:
      * Each row of 'R' represents one configuration including the coordinates of
      * the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param R    Coordinates of the middle point of the dimer (1 x D).
-     * @param conf Full configuration of the system (i.e. both constrained and unconstrained atoms).
-     * @param box  Cell dimension.
-     * @param E    Energy.
-     * @param G    Gradient.
+     * @param R         Coordinates of the middle point of the dimer (1 x D).
+     * @param conf      Full configuration of the system (i.e. both constrained
+     *                  and unconstrained atoms).
+     * @param conf_atom The configuration of the atomic system
+     *                  (includes the information if atoms are freezed or not)
+     * @param box       Cell dimension.
+     * @param E         Energy.
+     * @param G         Gradient.
      */
-    void ECuH2(const Coord& R, const Field<double>& conf,
-            const double box[3], Field<double>& E, Field<double>& G);
+    void ECuH2(const Coord& R, const Coord& conf,
+               const Field<Index_t>& conf_atom, const vector3_reg& box,
+               Field<double>& E, Coord& G);
 
     // called from ECuH2.m
-    void CuH2(const double box[3], const double x, double &Gi, double &Ei);
+    void CuH2(const Coord& R, const vector3_reg& celldim, Coord& F, double& E);
 
     /**
      * \brief Updates an atomic configuration with new coordinates for the
