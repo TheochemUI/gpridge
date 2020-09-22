@@ -8,10 +8,12 @@
 
 #include "Setup.h"
 #include <iostream>
+#include <fstream>
 #include <cfloat>
 #include <Eigen/Dense>
 #include <algorithm>
 #include <set>
+#include <cstdlib>
 
 namespace gpr {
 
@@ -24,8 +26,79 @@ Setup::~Setup() {
     // TODO Auto-generated destructor stub
 }
 
-void Setup::CuH2(const double box[3], const double x, double &Gi, double &Ei) {
+void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
+        double& E) {
 
+    std::string con_file_name = "tmp.con";
+    std::string forces_file_name = "forces.out";
+    std::string energy_file_name = "energy.out";
+    std::string energy_xecutable_name = "./mEAMCUH2";
+    std::ofstream os;
+    std::ifstream is;
+
+    /*
+     * THIS BLOCK WRITES PROPER INPUT (.con) FOR THE POTENTIAL
+     * note: rueit only works if two H atoms are included and placed at the end
+     * of the Cu coordinates
+     */
+    os.open(con_file_name.c_str(), std::ios::out);
+    assert((
+            (void)("Output file cannot be opened"), os.is_open()
+            ));
+
+    os << "Random Number Seed" << "\n";
+    os << "Time" << "\n";
+
+    os << celldim << "\n";
+
+    // FIXME: should not be hard-coded, or there should be a comment
+    os << "90.0000000000000000 90.0000000000000000 90.0000000000000000" << "\n";
+    os << "0 0" << "\n";
+
+    os << R.getNumPoints() << " " << 0 << " " << 1 << "\n";
+    os << 2 << "\n";
+    assert((
+            (void)("The number of points in vector R is too small"), R.getSize() >= 2
+            ));
+    os << R.getNumPoints() - 2 << " " << 2 << "\n";
+    os << "63.5459999999999994 1.00792999999999999" << "\n";
+
+    os.setf(std::ios::fixed);
+    os.precision(14);
+    os << "Cu" << "\n";
+    os << "Components of Type 1" << "\n";
+    for(Index_t n = 0; n < R.getNumPoints() - 2; ++n) {
+        os << R.at(0, n) << " " << 0 << " " << n << "\n";
+    }
+
+    os << "H" << "\n";
+    os << "Components of Type 2" << "\n";
+    for(Index_t n = R.getNumPoints() - 2; n < R.getNumPoints(); ++n) {
+        os << R.at(0, n) << " " << 0 << " " << n << "\n";
+    }
+
+    os.close();
+
+    // Call the executable (compiled from a fortran code)
+    // Note, the executable for the energy estimation should be placed in the
+    // same folder as the executable for the GPR code.
+    std::system(energy_xecutable_name.c_str());
+
+    // Get forces
+    is.open(forces_file_name.c_str(), std::ios::in);
+    Index_t dummy_id;
+    vector3_reg dummy_vec;
+    F.resize(R.getNi(), R.getNj());
+    for(Index_t n = 0; n < F.getNumPoints(); ++n) {
+        is >> dummy_id >> dummy_vec.x >> dummy_vec.y >> dummy_vec.z;
+        F.set(0, n, dummy_vec);
+    }
+    is.close();
+
+    // Get energy
+    is.open(energy_file_name.c_str(), std::ios::in);
+    is >> E;
+    is.close();
 }
 
 void Setup::update_conf(const Coord& unfreezed_atoms,
@@ -39,6 +112,8 @@ void Setup::update_conf(const Coord& unfreezed_atoms,
     // be enough.
     coord_atom_new = coord_atom_old;
 
+    // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored
+    // in a single matrix with 4 columns
     for(Index_t n = 0; n < conf_atom.getSize(); ++n) {
         if (conf_atom[n] <= DBL_EPSILON) {
             coord_atom_new[3 * n    ] = unfreezed_atoms[3 * counter    ];
@@ -49,20 +124,38 @@ void Setup::update_conf(const Coord& unfreezed_atoms,
     }
 }
 
-void Setup::ECuH2(const Coord& R, const Field<double>& conf,
-        const double box[3], Field<double>& E, Field<double>& G) {
+void Setup::ECuH2(const Coord& R, const Coord& conf,
+                  const Field<Index_t>& conf_atom, const vector3_reg& box,
+                  Field<double>& E, Coord& G) {
 
-////    box = {15.3455999999999992, 21.7020000000000017, 100.0000000000000000};
-//    Index_t N_T = conf.getSize(0);
-//    Index_t num_im = R.getSize(0);
-//    Index_t dim = 3;                    // FIXME: in matlab it is variable: 2d or 3d
-//
-//    E.resize(1, num_im);
-//    G.resize(dim, num_im);
-//
-//    for(Index_t n = 0; n < num_im; ++n) {
-//
-//    }
+    Index_t num_im = R.getNi();
+    Index_t dim = R.getNj();
+    Coord coord_atom_new;
+    Coord G_local;
+    double E_local = 0.;
+
+    E.resize(num_im, 1);
+    G.resize(num_im, dim);
+
+    for(Index_t n = 0; n < num_im; ++n) {
+        update_conf(R, conf, conf_atom, coord_atom_new);
+
+        CuH2(coord_atom_new, box, G_local, E_local);
+
+        E(n, 0) = E_local;
+
+        Index_t counter = 0;
+        for(Index_t m = 0; m < conf_atom.getSize(); ++m) {
+            if (conf_atom[m] <= DBL_EPSILON) {
+                G.set(n, counter++, G_local.at(n, m));
+            }
+        }
+        G *= -1.;
+
+        // FIXME: check if transposition and reshaping is actually needed
+//        Gi = reshape(Gi',1,size(Gi,1)*3);
+//        G(i,:) = Gi;
+    }
 }
 
 void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,
