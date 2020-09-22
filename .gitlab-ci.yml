@@ -123,6 +123,11 @@ build-gcc-7_3:
     - g++ --version
     - make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out
     - make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
+    - cd gpr/eam_potential_fortran
+    - make clean
+    - make
+    - cp mEAMCUH2 ../../
+    - cd ../../
   artifacts:
     paths:
       - gpr_gcc7.3.out
@@ -139,6 +144,11 @@ build-gcc-9_3:
     - g++ --version
     - make clean OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out
     - make OBJDIR=objdir_gcc9.3 EXE_NAME=gpr_gcc9.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc9.3/lib
+    - cd gpr/eam_potential_fortran
+    - make clean
+    - make
+    - cp mEAMCUH2 ../../
+    - cd ../../
   artifacts:
     paths:
       - gpr_gcc9.3.out
