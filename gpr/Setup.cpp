@@ -158,6 +158,15 @@ void Setup::ECuH2(const Coord& R, const Coord& conf,
     }
 }
 
+void Setup::subtract_Elevel(const Coord& R, const Field<double>& E_level,
+        const Coord& conf, const Field<Index_t>& conf_atom,
+        const vector3_reg& box, Field<double>& E_R, Coord& G_R) {
+
+    E_R.resize(E_level.getNi(), E_level.getNj(), E_level.getNk());
+    ECuH2(R, conf, conf_atom, box, E_R, G_R);
+    E_R = E_R - E_level;
+}
+
 void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,
         const double dimer_sep, Field<double>& F_rot) {
 
