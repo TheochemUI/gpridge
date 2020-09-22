@@ -25,9 +25,9 @@ SetupTest::~SetupTest() {
 
 TEST_F(SetupTest, ForceRot) {
 
-    gpr::Field<double> G01;
-    gpr::Field<double> orient;
-    gpr::Field<double> F_rot;
+    gpr::Coord G01;
+    gpr::Coord orient;
+    gpr::Coord F_rot;
     std::vector<double> F_rot_ref(6);
     double dimer_sep = 0.01;
 
