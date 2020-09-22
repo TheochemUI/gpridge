@@ -441,7 +441,6 @@ void Setup::rotate_dimer(const Coord& R, const Coord& orient,
             for(Index_t j = 0; j < G1.getNj(); ++j) {
                 G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * G1_dtheta(0, j)
                         + tmp_3 * G01(0, j);
-                std::cout << G1(0, j) << "\n";
             }
         }
         else
