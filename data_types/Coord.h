@@ -98,6 +98,46 @@ public:
 //
 //        Field<double>::append(other);
 //    }
+
+    /**
+     * \brief Copies elements of the provided object of coordinates to elements
+     * of this object of coordinates.
+     * \note \e this object will be resized according to the \e other object.
+     * @param other Reference coordinates.
+     * @return Reference to \e this coordinates.
+     */
+    inline Coord& operator=(const Coord& other) {
+
+        this->allocationCopy(other);
+        for(Index_t n = 0; n < getSize(); ++n)
+            this->operator[](n) = other[n];
+
+        return *this;
+    }
+
+    /**
+     * \brief Copies elements of the provided vector to elements of this field.
+     * @param other Reference vector.
+     */
+    inline void operator=(const std::vector<double>& other) {
+
+        Field<double>::operator=(other);
+    }
+
+    /**
+     * \brief Copies elements of the provided field to elements of this field.
+     * \note \e this field will be resized according to the \e other field.
+     * @param other Reference field.
+     * @return Reference to \e this field.
+     */
+    inline Coord& operator=(const Field<double>& other) {
+
+        Field<double>::operator=(other);
+
+        return *this;
+    }
+
+
 private:
     inline elt_type getVector(Index_t id) const {
         return {this->data[id], this->data[id + 1], this->data[id + 2]};

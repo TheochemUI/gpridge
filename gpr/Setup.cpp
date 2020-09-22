@@ -7,6 +7,7 @@
  */
 
 #include "Setup.h"
+#include "Enums.h"
 #include <iostream>
 #include <fstream>
 #include <cfloat>
@@ -167,8 +168,8 @@ void Setup::subtract_Elevel(const Coord& R, const Field<double>& E_level,
     E_R = E_R - E_level;
 }
 
-void Setup::force_rot(const Field<double>& G01, const Field<double>& orient,
-        const double dimer_sep, Field<double>& F_rot) {
+void Setup::force_rot(const Coord& G01, const Coord& orient,
+        const double dimer_sep, Coord& F_rot) {
 
     Field<double> F1(1, G01.getNj());
     Field<double> F2(1, G01.getNj());
@@ -316,6 +317,136 @@ void Setup::rot_iter_lbfgs(const Field<double>& R, const Field<double>& orient,
 //    // rotinfo.F_rot_old = F_rot;
 //    // rotinfo.deltaR_mem = deltaR_mem;
 //    // rotinfo.deltaF_mem = deltaF_mem;
+}
+
+void Setup::rotate_dimer(const Coord& R, const Coord& orient,
+        const Coord& G01, const Coord& F_rot, uint8_t potential,
+        const double dimer_sep, const double T_anglerot,
+        const double estim_Curv, const double estim_G1,
+        Coord& orient_new, Coord& orient_rot_new, double& Curv,
+        Coord& G1, Coord& R1_dtheta, Field<double>& E1_dtheta,
+        Coord& G1_dtheta) {
+
+    double F_0 = 0.;
+    double C_0 = 0.;
+    double dtheta = 0.;
+
+    F_0 = sqrt(F_rot.dot(F_rot));
+
+    for(Index_t n = 0; n < G01.getNj(); ++n) {
+        C_0 += (G01(1, n) - G01(0, n)) * orient(0, n);
+    }
+    C_0 /= dimer_sep;
+
+    dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
+
+    if (dtheta < T_anglerot) {
+        orient_new = orient;
+        orient_rot_new.Field<double>::set(0.);
+        Curv = 0.;
+        G1.clear();
+        R1_dtheta.clear();
+        E1_dtheta.clear();
+        G1_dtheta.clear();
+    }
+    else {
+        Coord orient_rot;
+        Coord orient_dtheta;
+        Coord orient_rot_dtheta;
+        Coord F_rot_dtheta;
+        double F_dtheta;
+        Coord tmp_G;
+        double a1;
+        double b1;
+        double angle_rot;
+
+        orient_rot.resize(F_rot.getNi(), F_rot.getNj());
+        R1_dtheta.resize(R.getNi(), R.getNj());
+
+        for(Index_t n = 0; n < orient_rot.getSize(); ++n)
+            orient_rot[n] = F_rot[n] / F_0;
+
+        orient_dtheta = orient;
+        orient_dtheta *= cos(dtheta);
+        orient_dtheta += orient_rot * sin(dtheta);
+
+        orient_rot_dtheta = orient;
+        orient_rot_dtheta *= -sin(dtheta);
+        orient_rot_dtheta += orient_rot * cos(dtheta);
+
+        R1_dtheta = R;
+        R1_dtheta += orient_dtheta * dimer_sep;
+
+        // FIXME: here we should call for `potential_gp`. Something like this
+        // should work:
+        switch(potential) {
+            case POTENTIAL_GP: default:
+//                            [int]      [out]      [out]
+//                potential(R1_dtheta, E1_dtheta, G1_dtheta);
+
+                // FIXME: For now, values are hard-coded:
+                E1_dtheta.resize(1, 1);
+                G1_dtheta.resize(1, 2 * 3);
+
+                E1_dtheta(0, 0) = 268.422097239501e-006;
+
+                G1_dtheta(0, 0) =  21.4263025463240e-003;
+                G1_dtheta(0, 1) = -30.4813824740716e-003;
+                G1_dtheta(0, 2) =  26.0833530773849e-003;
+                G1_dtheta(0, 3) = -16.2806875633080e-003;
+                G1_dtheta(0, 4) =  21.0852193621926e-003;
+                G1_dtheta(0, 5) = -35.3650094447835e-003;
+                break;
+        }
+
+        tmp_G = G01;
+        for(Index_t j = 0; j < tmp_G.getNj(); ++j)
+            tmp_G(1, j) = G1_dtheta(0, j);
+
+        force_rot(tmp_G, orient_dtheta, dimer_sep, F_rot_dtheta);
+
+        F_dtheta = F_rot_dtheta.dot(orient_rot_dtheta);
+
+        a1 = (F_dtheta - F_0 * cos(2. * dtheta)) / (2. * sin(2. * dtheta));
+        b1 = -0.5 * F_0;
+        angle_rot = 0.5 * atan(b1 / a1);
+
+        if (angle_rot < 0) angle_rot = M_PI_2 + angle_rot;
+
+        orient_new = orient;
+        orient_new *= cos(angle_rot);
+        orient_new += orient_rot * sin(angle_rot);
+        orient_new /= sqrt(orient_new.dot(orient_new));;
+
+        orient_rot_new = orient;
+        orient_rot_new *= -sin(angle_rot);
+        orient_rot_new += orient_rot * cos(angle_rot);
+        orient_rot_new /= sqrt(orient_rot_new.dot(orient_rot_new));
+
+        if (estim_Curv > 0)
+            Curv = C_0 + a1 * (cos(2. * angle_rot) - 1.)
+                    + b1 * sin(2. * angle_rot);
+        else
+            Curv = 0.;
+
+        if (estim_G1 > 0)
+        {
+            double tmp_1 = sin(dtheta - angle_rot) / sin(dtheta);
+            double tmp_2 = sin(angle_rot) / sin(dtheta);
+            double tmp_3 = (1 - cos(angle_rot)
+                    - sin(angle_rot) * tan(dtheta / 2));
+
+            G1.resize(1, G01.getNj());
+
+            for(Index_t j = 0; j < G1.getNj(); ++j) {
+                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * G1_dtheta(0, j)
+                        + tmp_3 * G01(0, j);
+                std::cout << G1(0, j) << "\n";
+            }
+        }
+        else
+            G1.clear();
+    }
 }
 
 void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
