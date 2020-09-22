@@ -38,10 +38,10 @@ public:
      * @param conf      Full configuration of the system (i.e. both constrained
      *                  and unconstrained atoms).
      * @param conf_atom The configuration of the atomic system
-     *                  (includes the information if atoms are freezed or not)
+     *                  (includes the information if atoms are freezed or not).
      * @param box       Cell dimension.
-     * @param E         Energy.
-     * @param G         Gradient.
+     * @param E         Energies.
+     * @param G         Gradients.
      */
     void ECuH2(const Coord& R, const Coord& conf,
                const Field<Index_t>& conf_atom, const vector3_reg& box,
@@ -64,6 +64,22 @@ public:
                      const Coord& coord_atom_old,
                      const Field<Index_t>& conf_atom,
                      Coord& coord_atom_new);
+
+    /**
+     * \brief Subtracts energy level.
+     * @param R         Coordinates of the middle point of the dimer (1 x D).
+     * @param E_level   Energy level to be subtracted.
+     * @param conf      Full configuration of the system (i.e. both constrained
+     *                  and unconstrained atoms).
+     * @param conf_atom The configuration of the atomic system
+     *                  (includes the information if atoms are freezed or not).
+     * @param box       Cell dimension.
+     * @param E_R       Modified energies.
+     * @param G_R       Gradients.
+     */
+    void subtract_Elevel(const Coord& R, const Field<double>& E_level,
+            const Coord& conf, const Field<Index_t>& conf_atom,
+            const vector3_reg& box, Field<double>& E_R, Coord& G_R);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
