@@ -6,4 +6,4 @@ compile:
 
 clean:
 	@echo "Cleaning up..."
-	rm mEAMCUH2
+	rm -rf mEAMCUH2
