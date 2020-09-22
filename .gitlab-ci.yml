@@ -181,6 +181,8 @@ unit-test-gcc-7_3:
     - build-gcc-7_3
   stage: test
   script:
+    - pwd
+    - ls -l
     - ./gpr_gcc7.3.out
 
 # GCC-9.3
@@ -190,6 +192,8 @@ unit-test-gcc-9_3:
     - build-gcc-9_3
   stage: test
   script:
+    - pwd
+    - ls -l
     - ./gpr_gcc9.3.out
 
 # # clang-7
