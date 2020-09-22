@@ -131,6 +131,7 @@ build-gcc-7_3:
   artifacts:
     paths:
       - gpr_gcc7.3.out
+      - mEAMCUH2
 
 # GCC-9.3
 build-gcc-9_3:
@@ -152,6 +153,7 @@ build-gcc-9_3:
   artifacts:
     paths:
       - gpr_gcc9.3.out
+      - mEAMCUH2
 
 # # clang-7
 # build-clang-7:
