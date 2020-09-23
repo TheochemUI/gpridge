@@ -125,12 +125,11 @@ public:
      * @param E_obs      Energy at the new observed location
      * @param G_obs      Gradient at the new observed location (1 x D)
      */
-    void rot_iter_lbfgs(const Field<double>& R, const Field<double>& orient,
-            const Field<double>& G01, const double potential,
-            const double dimer_sep, const double T_anglerot,
-            const bool estim_Curv, Rotinfo &rotinfo, Field<double>& orient_new,
-            double &Curv, Field<double>& R_obs, Field<double>& E_obs,
-            Field<double>& G_obs);
+    void rot_iter_lbfgs(const Coord& R, const Coord& orient, const Coord& G01,
+                        const uint8_t potential, const double dimer_sep,
+                        const double T_anglerot, const double estim_Curv,
+                        Rotinfo& rotinfo, Coord& orient_new, double& Curv,
+                        Coord& R_obs, Field<double>& E_obs, Coord& G_obs);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
@@ -171,7 +170,7 @@ public:
      *                       rotation (1 x D).
      */
     void rotate_dimer(const Coord& R, const Coord& orient,
-                      const Coord& G01, const Coord& F_rot, uint8_t potential,
+                      const Coord& G01, const Coord& F_rot, const uint8_t potential,
                       const double dimer_sep, const double T_anglerot,
                       const double estim_Curv, const double estim_G1,
                       Coord& orient_new, Coord& orient_rot_new, double& Curv,

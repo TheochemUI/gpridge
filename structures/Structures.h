@@ -287,11 +287,11 @@ struct Parameters {
 };
 
 struct Rotinfo {
-    gpr::Field<double> F_rot_old;           //!< Rotational force of the
+    gpr::Coord F_rot_old;                   //!< Rotational force of the
                                             //!< previous rotation iteration (= 0)
-    gpr::Field<double> F_modrot_old;        //!< Modified rotational force of the
+    gpr::Coord F_modrot_old;                //!< Modified rotational force of the
                                             //!< previous rotation iteration (= 0)
-    gpr::Field<double> orient_rot_oldplane; //!< Unit vector perpendicular to 'orient'
+    gpr::Coord orient_rot_oldplane;         //!< Unit vector perpendicular to 'orient'
                                             //!< within the rotation plane of the
                                             //!< previous rotation iteration (= 0)
     Index_t cgiter_rot;                     //!< Number of conjugated rotation
@@ -301,7 +301,7 @@ struct Rotinfo {
                                             //!< conjugate directions (= D)
     gpr::Field<double> deltaR_mem;          //!< Change of orientation in m previous
                                             //!< rotation iterations (in L-BFGS) (= [])
-    gpr::Field<double>deltaF_mem;           //!< Change of rotational force in m
+    gpr::Field<double> deltaF_mem;          //!< Change of rotational force in m
                                             //!< previous rotation iterations excluding
                                             //!< the last one (in L-BFGS) (= [])
     Index_t num_lbfgsiter_rot;              //!< Maximum number of previous rotation
