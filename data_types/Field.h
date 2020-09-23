@@ -397,11 +397,14 @@ public:
 //                                "and this fields!");
 #endif
 
-        allocationCopy(other);
-        for(Index_t n = 0; n < getSize(); ++n)
-            operator[](n) = other[n];
-//        copy(other.getData().begin(), other.getData().end(), data.begin());
-
+        if (other.getSize() == 0) {
+            clear();
+        }
+        else {
+            allocationCopy(other);
+            for(Index_t n = 0; n < getSize(); ++n)
+                operator[](n) = other[n];
+        }
         return *this;
     }
 
