@@ -10,6 +10,7 @@
 #include "tests/MatrixTest.h"
 #include "tests/FileManagerTest.h"
 
+#include "gpr/Enums.h"
 #include "gpr/Setup.h"
 #include "data_types/Coord.h"
 

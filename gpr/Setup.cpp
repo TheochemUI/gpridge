@@ -196,136 +196,131 @@ void Setup::force_rot(const Coord& G01, const Coord& orient,
     F_rot = (F1_rot - F2_rot) / dimer_sep;
 }
 
-void Setup::rot_iter_lbfgs(const Field<double>& R, const Field<double>& orient,
-        const Field<double>& G01, const double potential,
-        const double dimer_sep, const double T_anglerot,
-        const bool estim_Curv, Rotinfo &rotinfo, Field<double>& orient_new,
-        double &Curv, Field<double>& R_obs, Field<double>& E_obs,
-        Field<double>& G_obs) {
+void Setup::rot_iter_lbfgs(const Coord& R, const Coord& orient,
+        const Coord& G01, const uint8_t potential, const double dimer_sep,
+        const double T_anglerot, const double estim_Curv, Rotinfo& rotinfo,
+        Coord& orient_new, double& Curv, Coord& R_obs, Field<double>& E_obs,
+        Coord& G_obs) {
 
-//    Field<double> F_rot;
-//    Field<double> q;
-//    Field<double> a_mem;
-//    Field<double> s, y;
-//    double scaling = 1.;
-//
-//    // D = size(R,2);
-//    Index_t D = R.getSize(1);
-//
-//    // F_rot_old = rotinfo.F_rot_old;
-//    // TODO: check if this copy is necessary
-//    Field<double> F_rot_old = rotinfo.F_rot_old;
-//
-//    // deltaR_mem = rotinfo.deltaR_mem;
-//    // TODO: check if this copy is necessary
-//    Field<double> deltaR_mem = rotinfo.deltaR_mem;
-//
-//    // deltaF_mem = rotinfo.deltaF_mem;
-//    // TODO: check if this copy is necessary
-//    Field<double> deltaF_mem = rotinfo.deltaF_mem;
-//
-//    // num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
-//    // TODO: check if this copy is necessary
-//    Index_t num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
-//
-//    // m = size(deltaR_mem,1);
-//    Index_t m = deltaR_mem.getSize(0);
-//
-//    // F_rot = force_rot(G01,orient,dimer_sep);
-//    force_rot(G01, orient, dimer_sep, F_rot);
-//
-//    if (m > 0) {
-//        // deltaF_mem = [deltaF_mem;F_rot-F_rot_old];
-//        // Reduction assignment
-//        deltaF_mem.resize(1, deltaF_mem.getDimensions());
-//        deltaF_mem = F_rot-F_rot_old;
-//    }
-//
-//    // q = -F_rot';
-//    q = F_rot;
-//    q *= 1.;
-//
-//    // a_mem = zeros(m,1);
-//    a_mem.resize(m);
-//    s.resize(deltaR_mem.getSize(0));
-//    y.resize(deltaF_mem.getSize(0));
-//
-//    for(Index_t k = 0; k < m; ++k) {
-//        // s = deltaR_mem(m-k,:)';
-//        // TODO: check if 's' should be dynamically resized
-//        s = deltaR_mem.extract(m-k);
-//
-//        // y = -deltaF_mem(m-k,:)';
-//        // TODO: check if 'y' should be dynamically resized
-//        y = deltaF_mem.extract(m-k);
-//        y *= -1.;
-//
-//        // rho = 1/(y'*s);
-//        double tmp = y.multiply1D(s, 0);
-//        double rho = 1./tmp;
-//
-//        // a = rho*s'*q;
-//        tmp = s.multiply1D(q, 0);
-//        double a = rho * tmp;
-//
-//        // a_mem(m-k,1) = a;
-//        a_mem(0, m-k) = a;
-//
-//         q = q - y * a;
-//    }
-//
-//    if (m > 0) {
-//        // s = deltaR_mem(m,:)';
-//        s = deltaR_mem.extract(m);
-//
-//        // y = -deltaF_mem(m,:)';
-//        y = deltaF_mem.extract(m);
-//        y *= -1.;
-//
-//        // scaling = (s'*y)/(y'*y);
-//        double tmp1 = s.multiply1D(y, 0);
-//        double tmp2 = y.multiply1D(y, 0);
-//        scaling = tmp1 / tmp2;
-//    }
-//    else {
-//         scaling = 0.01;
-//    }
-//
-//    //r = scaling*eye(D)*q;
-//    // for k = 1:m
-//        // s = deltaR_mem(k,:)';
-//        // y = -deltaF_mem(k,:)';
-//        // rho = 1/(y'*s);
-//        // b = rho*y'*r;
-//        // r = r + s*(a_mem(k,1)-b);
-//    // end
-//    // orient_rot = r'-(orient*r)*orient;
-//    // orient_rot = orient_rot/sqrt(sum(orient_rot.^2));
-//    // F_rot_oriented = (F_rot*orient_rot')*orient_rot;
-//    // [orient_new,~,Curv,~,R_obs,E_obs,G_obs] = rotate_dimer(R,orient,G01,F_rot_oriented,potential,dimer_sep,T_anglerot,estim_Curv,0);
-//    // if isempty(R_obs)
-//        // F_rot = 0;
-//        // deltaR_mem = [];
-//        // deltaF_mem = [];
-//    //else
-//        // deltaR_mem = [deltaR_mem;orient_new-orient];
-//        // if m >= num_lbfgsiter_rot
-//            // deltaR_mem(1,:) = [];
-//            // deltaF_mem(1,:) = [];
-//        // end
-//    // end
-//    // rotinfo.F_rot_old = F_rot;
-//    // rotinfo.deltaR_mem = deltaR_mem;
-//    // rotinfo.deltaF_mem = deltaF_mem;
+    Index_t num_lbfgsiter_rot;
+    Index_t m = rotinfo.deltaR_mem.getNi();
+    Coord F_rot;
+
+    num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
+
+    force_rot(G01, orient, dimer_sep, F_rot);
+
+
+    if (m > 0) {
+        rotinfo.deltaF_mem.resize(rotinfo.deltaF_mem.getNi() + 1, F_rot.getNj(),
+                1, false);
+
+        // FIXME: the following will work only if (F_rot.getNi() == 1)!
+        for(Index_t i = rotinfo.deltaF_mem.getNi() - 1;
+                i < rotinfo.deltaF_mem.getNi(); ++i)
+            for(Index_t j = 0; j < rotinfo.deltaF_mem.getNj(); ++j)
+                rotinfo.deltaF_mem(i, j) = F_rot(0, j) - rotinfo.F_rot_old(0, j);
+    }
+
+    Eigen::VectorXd q(F_rot.getNj());
+    Eigen::VectorXd s(F_rot.getNj());
+    Eigen::VectorXd y(F_rot.getNj());
+    Eigen::VectorXd r(F_rot.getNj());
+    Eigen::VectorXd a_mem(m);
+    double a, b;
+    double rho = 0.;
+    double scaling = 0.;
+
+    for(Index_t n = 0; n < q.rows(); ++n)
+        q(n) = -F_rot[n];
+
+    a_mem.setZero();
+    for(Index_t k = 0; k < m; ++k) {
+        for(Index_t j = 0; j < s.rows(); ++j) {
+            s(j) = rotinfo.deltaR_mem(m - k - 1, j);
+            y(j) = -rotinfo.deltaF_mem(m - k - 1, j);
+        }
+        rho = 1. / y.dot(s);
+        a = rho * s.dot(q);
+        a_mem(m - k - 1) = a;
+        q = q - a * y;
+    }
+
+    if (m > 0) {
+        for(Index_t j = 0; j < s.rows(); ++j) {
+            s(j) = rotinfo.deltaR_mem(m - 1, j);
+            y(j) = -rotinfo.deltaF_mem(m - 1, j);
+        }
+        scaling = s.dot(y) / y.dot(y);
+    } else {
+        scaling = 0.01;
+    }
+
+    r = q * scaling;
+
+    for(Index_t k = 0; k < m; ++k) {
+        for(Index_t j = 0; j < s.rows(); ++j) {
+            s(j) = rotinfo.deltaR_mem(k, j);
+            y(j) = -rotinfo.deltaF_mem(k, j);
+        }
+        rho = 1 / y.dot(s);
+        b = rho * y.dot(r);
+        r = r + s * (a_mem(k) - b);
+    }
+
+    Eigen::VectorXd orient_rot(r.rows());
+    double tmp = 0.;
+    for(Index_t n = 0; n < r.rows(); ++n) {
+        tmp += orient[n] * r(n);
+    }
+    for(Index_t n = 0; n < r.rows(); ++n) {
+        orient_rot(n) = r(n) - tmp * orient[n];
+    }
+
+    orient_rot /= orient_rot.norm();
+
+    Coord F_rot_oriented;
+    F_rot_oriented.resize(1, orient_rot.rows());
+
+    tmp = 0.;
+    for(Index_t n = 0; n < orient_rot.rows(); ++n) {
+        tmp += F_rot[n] * orient_rot(n);
+    }
+    for(Index_t n = 0; n < F_rot_oriented.getSize(); ++n) {
+        F_rot_oriented[n] = tmp * orient_rot[n];
+    }
+
+    Coord dummy_G1;                 // We need these dummy objects only to make
+    Coord dummy_orient_rot_new;     // a proper call for the `rotate_dimer` method
+    rotate_dimer(R, orient, G01, F_rot_oriented, potential, dimer_sep,
+            T_anglerot, estim_Curv, 0, orient_new, dummy_orient_rot_new, Curv,
+            dummy_G1, R_obs, E_obs, G_obs);
+
+    if (R_obs.isEmpty()) {
+        F_rot.clear();
+        rotinfo.deltaR_mem.clear();
+        rotinfo.deltaF_mem.clear();
+    }
+    else {
+        rotinfo.deltaR_mem.resize(rotinfo.deltaR_mem.getNi() + 1,
+                rotinfo.deltaR_mem.getNj(), 1, false);
+        for(Index_t i = rotinfo.deltaR_mem.getNi() - 1;
+                i < rotinfo.deltaR_mem.getNi(); ++i)
+            for(Index_t j = 0; j < rotinfo.deltaR_mem.getNj(); ++j)
+                rotinfo.deltaR_mem(i, j) = orient_new(0, j) - orient(0, j);
+        if (m >= num_lbfgsiter_rot) {
+            rotinfo.deltaR_mem.deleteSlice(0);
+            rotinfo.deltaF_mem.deleteSlice(0);
+        }
+    }
+    rotinfo.F_rot_old = F_rot;
 }
 
-void Setup::rotate_dimer(const Coord& R, const Coord& orient,
-        const Coord& G01, const Coord& F_rot, uint8_t potential,
-        const double dimer_sep, const double T_anglerot,
-        const double estim_Curv, const double estim_G1,
-        Coord& orient_new, Coord& orient_rot_new, double& Curv,
-        Coord& G1, Coord& R1_dtheta, Field<double>& E1_dtheta,
-        Coord& G1_dtheta) {
+void Setup::rotate_dimer(const Coord& R, const Coord& orient, const Coord& G01,
+        const Coord& F_rot, const uint8_t potential, const double dimer_sep,
+        const double T_anglerot, const double estim_Curv, const double estim_G1,
+        Coord& orient_new, Coord& orient_rot_new, double& Curv, Coord& G1,
+        Coord& R1_dtheta, Field<double>& E1_dtheta, Coord& G1_dtheta) {
 
     double F_0 = 0.;
     double C_0 = 0.;
@@ -380,7 +375,7 @@ void Setup::rotate_dimer(const Coord& R, const Coord& orient,
         // FIXME: here we should call for `potential_gp`. Something like this
         // should work:
         switch(potential) {
-            case POTENTIAL_GP: default:
+            case POTENTIAL_GP:
 //                            [int]      [out]      [out]
 //                potential(R1_dtheta, E1_dtheta, G1_dtheta);
 
@@ -396,6 +391,22 @@ void Setup::rotate_dimer(const Coord& R, const Coord& orient,
                 G1_dtheta(0, 3) = -16.2806875633080e-003;
                 G1_dtheta(0, 4) =  21.0852193621926e-003;
                 G1_dtheta(0, 5) = -35.3650094447835e-003;
+                break;
+
+            // This case is used to test the "rot_iter_lbfgs" method
+            default:
+                // FIXME: For now, values are hard-coded:
+                E1_dtheta.resize(1, 1);
+                G1_dtheta.resize(1, 2 * 3);
+
+                E1_dtheta(0, 0) = 140.981934401792e-006;
+
+                G1_dtheta(0, 0) =  22.0169292639464e-003;
+                G1_dtheta(0, 1) = -25.3799869163130e-003;
+                G1_dtheta(0, 2) =  20.4383773983493e-003;
+                G1_dtheta(0, 3) = -17.5501833843735e-003;
+                G1_dtheta(0, 4) =  21.9491835909580e-003;
+                G1_dtheta(0, 5) = -28.6553826196841e-003;
                 break;
         }
 
