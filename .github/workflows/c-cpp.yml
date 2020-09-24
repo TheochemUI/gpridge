@@ -44,7 +44,16 @@ jobs:
             rm -rf *
             cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
             make
-#     - name: make check
-#       run: make check
-#     - name: make distcheck
-#       run: make distcheck
+      - name: build
+        run: |
+            apt update && apt -y install libeigen3-dev
+            export CPATH="/usr/include/eigen3:$CPATH"
+            make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out
+            make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
+            cd gpr/eam_potential_fortran
+            make clean && make
+            cp mEAMCUH2 ../../
+      - name: run
+        run: |
+            ./gpr_gcc7.3.out
+
