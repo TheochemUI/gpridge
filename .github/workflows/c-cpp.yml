@@ -29,10 +29,9 @@ jobs:
       - name: update
         run: sudo apt-get update && sudo apt-get -y install make autoconf cmake libeigen3-dev git
       - name: get_gtests
-        run: git --version
-#         run: rm -rf googletest && \
-#              git submodule init && \
-#              git submodule update
+        run: rm -rf googletest
+             git submodule init
+             git submodule update
 #       - name: prepare
 #         run: cd googletest/googletest && \
 #              patch < ../../cmake_gtest.patch && \
