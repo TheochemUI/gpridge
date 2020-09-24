@@ -28,7 +28,11 @@ jobs:
         run: |
             sudo apt-get update
             sudo apt-get -y install make autoconf cmake libeigen3-dev
-            g++ --version
+      - name: compilers_versions
+        env:
+            CXX: ${{ matrix.compiler }}
+        run: |
+            ${CXX} --version
             gfortran --version
       - name: get_gtests
         run: |
@@ -36,6 +40,8 @@ jobs:
             git submodule init
             git submodule update
       - name: make_gtests
+        env:
+            CXX: ${{ matrix.compiler }}
         run: |
             cd googletest/googletest
             patch < ../../cmake_gtest.patch
@@ -45,6 +51,8 @@ jobs:
             cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
             make
       - name: build
+        env:
+            CXX: ${{ matrix.compiler }}
         run: |
             apt update && apt -y install libeigen3-dev
             export CPATH="/usr/include/eigen3:$CPATH"
