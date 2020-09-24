@@ -27,7 +27,9 @@ jobs:
       - name: update
         run: |
             sudo apt-get update
-            sudo apt-get -y install make autoconf cmake libeigen3-dev git
+            sudo apt-get -y install make autoconf cmake libeigen3-dev
+            g++ --version
+            gfortran --version
       - name: get_gtests
         run: |
             rm -rf googletest
