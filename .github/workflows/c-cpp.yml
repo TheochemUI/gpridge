@@ -45,8 +45,8 @@ jobs:
         run: |
             cd googletest/googletest
             patch < ../../cmake_gtest.patch
-            mkdir -p build_gcc7.3
-            cd build_gcc7.3
+            mkdir -p build_gcc
+            cd build_gcc
             rm -rf *
             cmake -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_CXX_FLAGS="-std=c++11" ../
             make
@@ -56,12 +56,12 @@ jobs:
         run: |
             apt update && apt -y install libeigen3-dev
             export CPATH="/usr/include/eigen3:$CPATH"
-            make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out
-            make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr_gcc7.3.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
+            make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr.out
+            make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib
             cd gpr/eam_potential_fortran
             make clean && make
             cp mEAMCUH2 ../../
       - name: run
         run: |
-            ./gpr_gcc7.3.out
+            ./gpr.out
 
