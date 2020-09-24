@@ -10,13 +10,22 @@ on:
 # 2) During the build stage we are building the main code
 # 3) During the test stage we are running all varieties of tests
 # 4) During the example stage we are running an example
-
+ 
 jobs:
-  prepare:
+#   strategy:
+#     max-paralle: 4
+#       matrix:
+#         name: [ubuntu18-gcc7]
+#         include:
+#           - name: ubuntu18-gcc7
+#             os: ubuntu-18
+#             cpp-version: gcc-7.3
+    
+#   prepare:
 
-    runs-on: gcc:7.3
+#   runs-on: ubuntu-latest
 
-    steps:
+  steps:
     - uses: actions/checkout@v2
     - name: update
       run: apt update && apt -y install make autoconf cmake libeigen3-dev git
