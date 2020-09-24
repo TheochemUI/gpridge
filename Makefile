@@ -23,11 +23,13 @@ SRCS := \
 	tests/FileManagerTest.cpp \
    	tests/MatrixTest.cpp \
 	tests/SetupTest.cpp \
+	tests/GPDimerTest.cpp \
 	tests/VectorTest.cpp \
 	backend/Vector.cpp \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
 	gpr/Setup.cpp \
+	gpr/GPDimer.cpp \
 	gpr/Distance.cpp \
 	gpr/prior/PriorUnif.cpp \
 	gpr/prior/PriorLogUnif.cpp \

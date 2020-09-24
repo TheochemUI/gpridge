@@ -1,0 +1,170 @@
+/*
+ * GPDimer.h
+ *
+ *  Created on: 24 Sep 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef GPR_GPDIMER_H_
+#define GPR_GPDIMER_H_
+
+#include <vector>
+#include "../structures/Structures.h"
+#include "../data_types/Field.h"
+#include "../data_types/Coord.h"
+
+namespace gpr {
+
+class GP_Dimer {
+public:
+    GP_Dimer();
+    virtual ~GP_Dimer();
+
+    /**
+     * \brief An auxiliary function for the dimer method ('dimer.m').
+     *
+     * The dimer is rotated one step towards its minimum energy orientation
+     * according to the modified Newton method on a rotation plane chosen
+     * based on the L-BFGS method.
+     *
+     * @param R          Coordinates of the middle point of the dimer (1 x D)
+     * @param orient     Unit vector along the direction of the dimer (before
+     *                   rotation) (1 x D)
+     * @param G01        Gradient at the middle point and image 1 of the dimer
+     *                   (before rotation) (2 x D)
+     * @param potential  Potential and gradient function
+     * @param dimer_sep  Dimer separation (distance from the middle point of the
+     *                   dimer to the two images)
+     * @param T_anglerot Convergence threshold for the rotation angle
+     * @param estim_Curv If \e true, an estimate for the curvature along the
+     *                   direction of the dimer after the rotation is calculated
+     * @param rotinfo    Structure array including necessary input information
+     *                   for the rotation method
+     *                   - rotinfo.F_rot_old: rotational force of the previous rotation iteration (1 x D)
+     *                   - rotinfo.deltaR_mem: change of orientation in m previous rotation iterations (m x D)
+     *                   - rotinfo.deltaF_mem: change of rotational force in m previous rotation iterations excluding the last one ((m-1) x D)
+     *                   - rotinfo.num_lbfgsiter_rot: maximum number of previous rotation iterations kept in memory
+     * @param orient_new Unit vector along the direction of the dimer after
+     *                   optimal rotation (1 x D)
+     * @param Curv       Estimate for the curvature along the direction of the
+     *                   dimer after the rotation (empty if estim_Curv = 0 or no
+     *                   rotation)
+     * @param R_obs      Coordinates of the new observed location (1 x D)
+     * @param E_obs      Energy at the new observed location
+     * @param G_obs      Gradient at the new observed location (1 x D)
+     */
+    void rot_iter_lbfgs(const Coord& R, const Coord& orient, const Coord& G01,
+                        const uint8_t potential, const double dimer_sep,
+                        const double T_anglerot, const double estim_Curv,
+                        Rotinfo& rotinfo, Coord& orient_new, double& Curv,
+                        Coord& R_obs, Field<double>& E_obs, Coord& G_obs);
+
+    /**
+     * \brief An auxiliary function for the dimer method ('dimer.m').
+     *
+     * Given a rotation plane spanned by 'orient' and 'F_rot',
+     * the dimer is rotated one step towards its minimum energy orientation.
+     * The rotation angle is optimized according to the modified Newton method
+     * based on a finite difference estimation of the scalar rotational force
+     * along the direction of the rotation.
+     *
+     * @param R              Coordinates of the middle point of the dimer (1 x D).
+     * @param orient         Unit vector along the direction of the dimer (before
+     *                       rotation) (1 x D).
+     * @param G01            Gradient at the middle point and image 1 of the dimer
+     *                       (before rotation) (2 x D).
+     * @param F_rot          Rotational force acting on image 1 of the dimer (1 x D).
+     * @param potential      Potential and gradient function.
+     * @param dimer_sep      Dimer separation (distance from the middle point of
+     *                       the dimer to the two images).
+     * @param T_anglerot     Convergence threshold for the rotation angle.
+     * @param estim_Curv     If 1, an estimate for the curvature along the direction
+     *                       of the dimer after the rotation is calculated.
+     * @param estim_G1       If 1, an estimate for the gradient at image 1 after
+     *                       the rotation is calculated.
+     * @param orient_new     Unit vector along the direction of the dimer after
+     *                       optimal rotation (1 x D).
+     * @param orient_rot_new Unit vector perpendicular to 'orient_new' within the
+     *                       rotation plane of this iteration (1 x D).
+     * @param Curv           Estimate for the curvature along the direction of the
+     *                       dimer after the rotation (empty if estim_Curv = 0).
+     * @param G1             Estimate for the gradient at image 1 after the rotation
+     *                       (empty if estim_G1 = 0).
+     * @param R1_dtheta      Coordinates of image 1 of the dimer after a small
+     *                       test rotation (1 x D).
+     * @param E1_dtheta      Energy at image 1 of the dimer after a small test
+     *                       rotation.
+     * @param G1_dtheta      Gradient at image 1 of the dimer after a small test
+     *                       rotation (1 x D).
+     */
+    void rotate_dimer(const Coord& R, const Coord& orient,
+                      const Coord& G01, const Coord& F_rot, const uint8_t potential,
+                      const double dimer_sep, const double T_anglerot,
+                      const double estim_Curv, const double estim_G1,
+                      Coord& orient_new, Coord& orient_rot_new, double& Curv,
+                      Coord& G1, Coord& R1_dtheta, Field<double>& E1_dtheta,
+                      Coord& G1_dtheta);
+
+    /**
+     * \brief An auxiliary function for the dimer method ('dimer.m').
+     *
+     * @param G01       Gradient vectors at the middle point and image 1 of the dimer (2 x D)
+     * @param orient    Unit vector along the direction of the dimer (1 x D)
+     * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images)
+     * @return F_rot    Rotational force acting on image 1 of the dimer (1 x D)
+     */
+    void force_rot(const Coord& G01, const Coord& orient,
+            const double dimer_sep, Coord& F_rot);
+
+    /**
+     * \brief Activates inactive frozen atoms within the given radius
+     *
+     * Activates inactive frozen atoms within the radius \e actdist_fro from
+     * some moving atom in configurations \e R_new. These frozen atoms are then
+     * taken into account in the covariance function.
+     *
+     * When a frozen atoms is activated, its coordinates and atomtype index are
+     * added to \e conf_info.conf_fro and \e conf_info.atomtype_fro,
+     * respectively, and removed from  \e conf_info_inactive.conf_fro and
+     * \e conf_info_inactive.atomtype_fro. If the new frozen atom activates new
+     * pairtypes, also \e conf_info.pairtype and \e conf_info.n_pt are updated.
+     *
+     * @param R_new       Coordinates of moving atoms in the new observations (N_obs x 3*N_mov)
+     * @param actdist_fro Activation distance for moving+frozen atom pairs (inf when all active)
+     *
+     * @param conf_info   Structure array including information about the configurations necessary for the GP model
+     *                    - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
+     *                    - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+     *                    - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
+     *                    - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+     *                    - conf_info.n_pt: number of active pairtypes
+     * @param conf_info_inactive Structure array including information about inactive frozen atoms
+     *                           - conf_info_inactive.conf_ifro: coordinates of inactive frozen atoms (N_ifro x 3)
+     *                           - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen atoms (1 x N_ifro)
+     * @param new_act            1 if new active frozen atoms included, 0 if not
+     */
+    void update_active_fro(const Coord& R_new, const Index_t actdist_fro,
+            ConfInfo& conf_info, ConfInfo& conf_info_inactive, uint8_t &new_act);
+
+    /**
+     * \brief Subtracts energy level.
+     * @param R         Coordinates of the middle point of the dimer (1 x D).
+     * @param E_level   Energy level to be subtracted.
+     * @param conf      Full configuration of the system (i.e. both constrained
+     *                  and unconstrained atoms).
+     * @param conf_atom The configuration of the atomic system
+     *                  (includes the information if atoms are freezed or not).
+     * @param box       Cell dimension.
+     * @param E_R       Modified energies.
+     * @param G_R       Gradients.
+     */
+    void subtract_Elevel(const Coord& R, const Field<double>& E_level,
+            const Coord& conf, const Field<Index_t>& conf_atom,
+            const vector3_reg& box, Field<double>& E_R, Coord& G_R);
+
+};
+
+} /* namespace gpr */
+
+#endif /* GPR_GPDIMER_H_ */

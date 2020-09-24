@@ -1,0 +1,29 @@
+/*
+ * GPDimerTest.h
+ *
+ *  Created on: 24 Sep 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef TESTS_GPDIMERTEST_H_
+#define TESTS_GPDIMERTEST_H_
+
+#include <gtest/gtest.h>
+#include "../gpr/GPDimer.h"
+
+namespace gpr {
+
+class GPDimerTest : public ::testing::Test {
+public:
+    GPDimerTest();
+    virtual ~GPDimerTest();
+
+    gpr::GP_Dimer gp_dimer;
+
+    double threshold;
+};
+
+} /* namespace gpr */
+
+#endif /* TESTS_GPDIMERTEST_H_ */
