@@ -35,22 +35,15 @@ jobs:
             rm -rf googletest
             git submodule init
             git submodule update
-      - name: patch_gtest
+      - name: make_gtests
         run: |
             cd googletest/googletest
             patch < ../../cmake_gtest.patch
             mkdir -p build_gcc7.3
             cd build_gcc7.3
             rm -rf *
-      - name: make_gtests
-        run: |
-            pwd
-            ls
-            ls ../
-            ls ../../
             cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
             make
-            cd ../../../
 #     - name: make check
 #       run: make check
 #     - name: make distcheck
