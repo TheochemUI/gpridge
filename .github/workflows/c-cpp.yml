@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - name: update
-        run: apt update && apt -y install make autoconf cmake libeigen3-dev git
+        run: sudo apt update && apt -y install make autoconf cmake libeigen3-dev git
       - name: get_gtests
         run: rm -rf googletest && \
              git submodule init && \
