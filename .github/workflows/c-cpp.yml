@@ -12,18 +12,16 @@ on:
 # 4) During the example stage we are running an example
  
 jobs:
-#   strategy:
-#     max-paralle: 4
-#       matrix:
-#         name: [ubuntu18-gcc7]
-#         include:
-#           - name: ubuntu18-gcc7
-#             os: ubuntu-18
-#             cpp-version: gcc-7.3
-    
-  prepare:
-    runs-on: ubuntu-16.04
+  build:
+#     runs-on: ubuntu-18.04
+    runs-on: ${{ matrix.os }}
 
+    strategy:
+      max-parallel: 4
+      matrix:
+        os: [ubuntu-18.04]
+        cpp-version: [gcc-7.3, gcc-9.3, clang]
+          
     steps:
       - uses: actions/checkout@v2
       - name: update
