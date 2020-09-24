@@ -27,21 +27,26 @@ jobs:
     steps:
       - uses: actions/checkout@v2
       - name: update
-        run: sudo apt-get update && sudo apt-get -y install make autoconf cmake libeigen3-dev git
+        run: |
+            sudo apt-get update
+            sudo apt-get -y install make autoconf cmake libeigen3-dev git
       - name: get_gtests
-        run: rm -rf googletest
-             git submodule init
-             git submodule update
-#       - name: prepare
-#         run: cd googletest/googletest && \
-#              patch < ../../cmake_gtest.patch && \
-#              mkdir -p build_gcc7.3 && \
-#              cd build_gcc7.3 && \
-#              rm -rf *
-#       - name: make_gtests
-#         run: cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../  && \
-#              make
-#              cd ../../../
+        run: |
+            rm -rf googletest
+            git submodule init
+            git submodule update
+      - name: prepare
+        run: |
+            cd googletest/googletest
+            patch < ../../cmake_gtest.patch
+            mkdir -p build_gcc7.3
+            cd build_gcc7.3
+            rm -rf *
+      - name: make_gtests
+        run: |
+            cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../=
+            make
+            cd ../../../
 #     - name: make check
 #       run: make check
 #     - name: make distcheck
