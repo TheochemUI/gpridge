@@ -6,20 +6,14 @@ on:
   pull_request:
     branches: [ master ]
 
-# 1) During the config stage we are preparing all necessary TPLs
-# 2) During the build stage we are building the main code
-# 3) During the test stage we are running all varieties of tests
-# 4) During the example stage we are running an example
- 
 jobs:
   build:
-#     runs-on: ubuntu-18.04
     runs-on: ${{ matrix.os }}
 
     strategy:
       max-parallel: 4
       matrix:
-        os: [ubuntu-18.04]
+        os: [ubuntu-18.04, macOS-latest]
         cpp-version: [g++-7, g++-9, clang++]
           
     steps:
