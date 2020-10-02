@@ -1,5 +1,5 @@
 # gpr_dimer
-Port of the GPR-dimer code from Matlab to c++
+Port of the GPR-dimer code from Matlab to C++
 
 # HOWTO
 1) Download `googletests` framework:
