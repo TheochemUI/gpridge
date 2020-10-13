@@ -10,35 +10,35 @@
 
 namespace gpr {
 
-void PriorUnif::prior_unif_pak(const PriorParameters& p, Field<double>& w,
-        Field<double>& s, Field<double>& h) {
+//void PriorUnif::pak(const PriorParameters& p, Field<double>& w,
+//        Field<double>& s, Field<double>& h) {
+//
+//    w.clear();
+//    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
+//    h.clear();
+//}
+//
+//void PriorUnif::unpak(PriorParameters& p, Field<double>& w) {
+//
+//    // TODO: check if there is a valid reason for making a copy.
+////    w = w;
+////    p = p;
+//}
 
-    w.clear();
-    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
-    h.clear();
-}
-
-void PriorUnif::prior_unif_unpak(PriorParameters& p, Field<double>& w) {
-
-    // TODO: check if there is a reason to make a copy.
-//    w = w;
-//    p = p;
-}
-
-double PriorUnif::prior_unif_lp(Field<double>& x, PriorParameters& p) {
+double PriorUnif::lp(Field<double>& x, PriorUnif& p) {
 
     return 0.;
 }
 
-void PriorUnif::prior_unif_lpg(Field<double>& x, PriorParameters& p,
+void PriorUnif::lpg(Field<double>& x, PriorUnif& p,
         Field<double>& lpg) {
 
     lpg.resize(x.getNi(), x.getNj());
     lpg.setZero();
 }
 
-void PriorUnif::prior_unif_recappend(Field<double>& rec, Field<double>& ri,
-        PriorParameters& p) {
+void PriorUnif::recappend(Field<double>& rec, Field<double>& ri,
+        PriorUnif& p) {
 
     // TODO: check if there is a reason to make a copy.
 //    rec = rec;

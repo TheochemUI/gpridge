@@ -15,21 +15,26 @@
 
 namespace gpr {
 
-class PriorLogUnif {
+/**
+ * \brief Uniform prior structure for the logarithm of the parameter
+ *
+ * Creates uniform prior structure for the logarithm of the parameter.
+ */
+class PriorLogUnif : public PriorParameters {
 public:
     PriorLogUnif() : type("Log-Uniform") { }
     virtual ~PriorLogUnif() { }
 
-    void prior_unif_pak(const PriorParameters& p, Field<double>& w,
-            Field<double>& s, Field<double>& h);
+//    void pak(const PriorParameters& p, Field<double>& w,
+//            Field<double>& s, Field<double>& h);
+//
+//    void unpak(PriorParameters& p, Field<double>& w);
 
-    void prior_unif_unpak(PriorParameters& p, Field<double>& w);
+    double lp(Field<double>& x, PriorLogUnif& p);
 
-    double prior_unif_lp(Field<double>& x, PriorParameters& p);
+    void lpg(Field<double>& x, PriorLogUnif& p, Field<double>& lpg);
 
-    void prior_unif_lpg(Field<double>& x, PriorParameters& p, Field<double>& lpg);
-
-    void prior_unif_recappend(Field<double>& rec, Field<double>& ri, PriorParameters& p);
+    void recappend(Field<double>& rec, Field<double>& ri, PriorLogUnif& p);
 
 private:
     std::string type;
