@@ -18,6 +18,10 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
+	tests/PriorGaussianTest.cpp \
+	tests/PriorLogUnifTest.cpp \
+	tests/PriorSqrttTest.cpp \
+	tests/PriorTTest.cpp \
 	tests/DistanceTest.cpp \
 	tests/FieldTest.cpp \
 	tests/FileManagerTest.cpp \
@@ -33,6 +37,9 @@ SRCS := \
 	gpr/Distance.cpp \
 	gpr/prior/PriorUnif.cpp \
 	gpr/prior/PriorLogUnif.cpp \
+	gpr/prior/PriorGaussian.cpp \
+	gpr/prior/PriorSqrtt.cpp \
+	gpr/prior/PriorT.cpp \
 	main.cpp
 
 # Filter of source files
