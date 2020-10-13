@@ -33,8 +33,8 @@ namespace gpr {
  */
 class PriorSqrtt : public PriorParameters {
 public:
-    PriorSqrtt();
-    virtual ~PriorSqrtt();
+    PriorSqrtt() { }
+    virtual ~PriorSqrtt() { }
 
 //    void pak(const PriorParameters& p, Field<double>& w,
 //            Field<double>& s, Field<double>& h);

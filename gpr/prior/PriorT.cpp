@@ -61,7 +61,7 @@ double PriorT::lp(Field<double>& x, PriorT& p) {
                  - 0.5 * log(getNu() * M_PI * getS2())
                  - 0.5 * (getNu() + 1)
                  * log(
-                     1. + (x[n] - getMu()) * (x[n] - getMu()) / nu_rec / s2_rec
+                     1. + (x[n] - getMu()) * (x[n] - getMu()) * nu_rec * s2_rec
                  );
     }
 
