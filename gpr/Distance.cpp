@@ -84,6 +84,7 @@ void Distance::dist_at(const Coord& x1, const Coord& x2,
         s2(0, n) = 1. / (lengthscale(0, n) * lengthscale(0, n));
 
 
+    // If ARD is not used make s a vector of equal elements
     if (size_s2 == 1) {
         double ref_s2 = s2(0, 0);
         size_s2 = conf_info.n_pt;
