@@ -15,6 +15,7 @@ class PriorParameters {
 
 public:
     void clear() {
+        mu = s2 = nu = 0.;
 //        mu.clear();
 //        s2.clear();
 //        nu.clear();
@@ -31,6 +32,19 @@ public:
     double getNu() const {
         return nu;
     }
+
+    void setMu(double value) {
+        mu = value;
+    }
+
+    void setS2(double value) {
+        s2 = value;
+    }
+
+    void setNu(double value) {
+        nu = value;
+    }
+
 
 private:
     double mu;       // location [0]

@@ -11,7 +11,7 @@
 #include "GPDimerTest.h"
 #include "../gpr/Enums.h"
 
-namespace gpr {
+namespace tests {
 
 GPDimerTest::GPDimerTest() {
 

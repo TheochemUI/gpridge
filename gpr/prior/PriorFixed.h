@@ -9,14 +9,15 @@
 #ifndef GPR_PRIORFIXED_H_
 #define GPR_PRIORFIXED_H_
 
-#include "../data_types/Field.h"
+#include "../../data_types/Field.h"
+#include "PriorParameters.h"
 
 namespace gpr {
 
 /**
  * \brief Fix parameter to its current value. Do no infer it.
  */
-class PriorFixed {
+class PriorFixed : public PriorParameters {
 public:
     PriorFixed() { }
     virtual ~PriorFixed() { }
@@ -30,7 +31,7 @@ public:
     template <typename T>
     void fixed(T& p) {
 
-        // TODO: be sure that structure `p` has method `clear()!
+        // TODO: make sure that structure `p` has method `clear()!
         // TODO: most probably this logic can be removed and the method `clear()`
         //       can be called directly from the structure.
         p.clear();
