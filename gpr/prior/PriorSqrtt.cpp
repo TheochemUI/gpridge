@@ -68,11 +68,12 @@ double PriorSqrtt::lp(Field<double>& x, PriorSqrtt& p) {
     // TODO: optimize it
     for(Index_t n = 0; n < x.getSize(); ++n) {
         double sqrt_x = sqrt(x[n]);
-        lp += lgamma(0.5 * (getNu() + 1)) - lgamma(0.5 * getNu())
+        lp += lgamma(0.5 * (getNu() + 1))
+            - lgamma(0.5 * getNu())
             - 0.5 * log(getNu() * M_PI * getS2())
             - 0.5 * (getNu() + 1)
             * log(
-                1. + (sqrt_x - getMu()) * (sqrt_x - getMu()) / nu_rec / s2_rec
+                1. + (sqrt_x - getMu()) * (sqrt_x - getMu()) * nu_rec * s2_rec
             )
             - log(2. * sqrt_x);
     }
@@ -104,11 +105,13 @@ void PriorSqrtt::lpg(Field<double>& x, PriorSqrtt& p,
     // TODO: optimize it
     for(Index_t n = 0; n < x.getSize(); ++n) {
         double sqrt_x = sqrt(x[n]);
-        double sqrt_x_2_rec = 1. / (2. * sqrt_x);
+        double sqrt_x_2_rec = 0.5 / sqrt_x;
         lpg[n] = sqrt_x_2_rec * (
                     - (getNu() + 1) * (sqrt_x - getMu())
-                    / (getNu() * getS2()
-                            + (sqrt_x - getNu()) * (sqrt_x - getNu()))
+                    / (
+                            getNu() * getS2()
+                            + (sqrt_x - getMu()) * (sqrt_x - getMu())
+                      )
                 ) - 0.5 / x[n];
     }
 

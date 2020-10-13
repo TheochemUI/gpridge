@@ -82,7 +82,7 @@ double PriorGaussian::lp(Field<double>& x, PriorGaussian& p) {
     }
 
     for(Index_t n = 0; n < sum_x_min_mu.getSize(); ++n) {
-        sum_all += log_2_pi -log(getS2()) - s2_rec * sum_x_min_mu[n];
+        sum_all += -log_2_pi -log(getS2()) - s2_rec * sum_x_min_mu[n];
     }
 
     lp = 0.5 * sum_all;
