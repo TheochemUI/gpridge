@@ -322,6 +322,18 @@ struct ConfInfo {
                                             //!< 0,1,2,...,n_pt-1. Inactive
                                             //!< pairtypes are given index -1.
     Index_t n_pt;                           //!< Number of active pairtypes
+
+
+    /**
+     * \brief Clear the content of the structure.
+     */
+    void clear() {
+
+        conf_fro.clear();
+        atomtype_mov.clear();
+        atomtype_fro.clear();
+        n_pt = 0;
+    }
 };
 
 struct TransInfo {
