@@ -12,7 +12,7 @@
 #include <gtest/gtest.h>
 #include "../gpr/GPDimer.h"
 
-namespace gpr {
+namespace tests {
 
 class GPDimerTest : public ::testing::Test {
 public:
