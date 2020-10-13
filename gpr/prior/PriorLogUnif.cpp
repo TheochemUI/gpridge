@@ -45,7 +45,7 @@ void PriorLogUnif::lpg(Field<double>& x, PriorLogUnif& p,
 
     // gradient of log(|J|) of transformation
     for(Index_t n = 0; n < x.getSize(); ++n) {
-        lpg[n] = 1. / x[n];
+        lpg[n] = -1. / x[n];
     }
 }
 
