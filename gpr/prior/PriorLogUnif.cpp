@@ -11,22 +11,22 @@
 
 namespace gpr {
 
-void PriorLogUnif::prior_unif_pak(const PriorParameters& p, Field<double>& w,
-        Field<double>& s, Field<double>& h) {
+//void PriorLogUnif::pak(const PriorParameters& p, Field<double>& w,
+//        Field<double>& s, Field<double>& h) {
+//
+//    w.clear();
+//    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
+//    h.clear();
+//}
+//
+//void PriorLogUnif::unpak(PriorParameters& p, Field<double>& w) {
+//
+//    // TODO: check if there is a reason to make a copy.
+////    w = w;
+////    p = p;
+//}
 
-    w.clear();
-    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
-    h.clear();
-}
-
-void PriorLogUnif::prior_unif_unpak(PriorParameters& p, Field<double>& w) {
-
-    // TODO: check if there is a reason to make a copy.
-//    w = w;
-//    p = p;
-}
-
-double PriorLogUnif::prior_unif_lp(Field<double>& x, PriorParameters& p) {
+double PriorLogUnif::lp(Field<double>& x, PriorLogUnif& p) {
 
     double res = 0.;
 
@@ -38,7 +38,7 @@ double PriorLogUnif::prior_unif_lp(Field<double>& x, PriorParameters& p) {
     return res;
 }
 
-void PriorLogUnif::prior_unif_lpg(Field<double>& x, PriorParameters& p,
+void PriorLogUnif::lpg(Field<double>& x, PriorLogUnif& p,
         Field<double>& lpg) {
 
     lpg.resize(x.getNi(), x.getNj());
@@ -49,8 +49,8 @@ void PriorLogUnif::prior_unif_lpg(Field<double>& x, PriorParameters& p,
     }
 }
 
-void PriorLogUnif::prior_unif_recappend(Field<double>& rec, Field<double>& ri,
-        PriorParameters& p) {
+void PriorLogUnif::recappend(Field<double>& rec, Field<double>& ri,
+        PriorLogUnif& p) {
 
     // TODO: check if there is a reason to make a copy.
 //    rec = rec;

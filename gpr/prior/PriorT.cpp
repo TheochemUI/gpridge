@@ -7,89 +7,111 @@
  */
 
 #include "PriorT.h"
+#include <cmath>
 
 namespace gpr {
 
-void PriorT::prior_unif_pak(const PriorParameters& p, Field<double>& w,
-        Field<double>& s, Field<double>& h) {
+//void PriorT::pak(const PriorParameters& p, Field<double>& w,
+//        Field<double>& s, Field<double>& h) {
+//
+//    w.clear();
+//    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
+//    h.clear();
+//
+//    if (!p.getMu().isEmpty()) {
+//        w = p.getMu();
+////        s=[s; 't.mu'];
+//        h = 1;
+//    }
+//    if (!p.getS2().isEmpty()) {
+////        w = [w log(p.s2)];
+////        s=[s; 'log(t.s2)'];
+////        h = [h 1];
+//    }
+//    if (!p.getNu().isEmpty()) {
+////        w = [w log(p.nu)];
+////        s=[s; 'log(t.nu)'];
+////        h = [h 1];
+//    }
+//}
+//
+//void PriorT::unpak(PriorParameters& p, Field<double>& w) {
+//
+//    if (!p.getMu().isEmpty()) {
+//
+//    }
+//    if (!p.getS2().isEmpty()) {
+//
+//    }
+//    if (!p.getNu().isEmpty()) {
+//
+//    }
+//}
 
-    w.clear();
-    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
-    h.clear();
+double PriorT::lp(Field<double>& x, PriorT& p) {
 
-    if (!p.mu.isEmpty()) {
-        w = p.mu;
-//        s=[s; 't.mu'];
-        h = 1;
+    double lp = 0.;
+    double s2_rec = 1. / getS2();
+    double nu_rec = 1. / getNu();
+
+
+    // TODO: optimize it
+    for(Index_t n = 0; n < x.getSize(); ++n) {
+        lp += lgamma(0.5 * (getNu() + 1)) - lgamma(0.5 * getNu())
+                 - 0.5 * log(getNu() * M_PI * getS2())
+                 - 0.5 * (getNu() + 1)
+                 * log(
+                     1. + (x[n] - getMu()) * (x[n] - getMu()) / nu_rec / s2_rec
+                 );
     }
-    if (!p.s2.isEmpty()) {
-//        w = [w log(p.s2)];
-//        s=[s; 'log(t.s2)'];
-//        h = [h 1];
-    }
-    if (!p.nu.isEmpty()) {
-//        w = [w log(p.nu)];
-//        s=[s; 'log(t.nu)'];
-//        h = [h 1];
-    }
+
+//    if (!p.getMu().isEmpty()) {
+//
+//    }
+//    if (!p.getS2().isEmpty()) {
+//
+//    }
+//    if (!p.getNu().isEmpty()) {
+//
+//    }
+
+    return lp;
 }
 
-void PriorT::prior_unif_unpak(PriorParameters& p, Field<double>& w) {
+void PriorT::lpg(Field<double>& x, PriorT& p, Field<double>& lpg) {
 
-    if (!p.mu.isEmpty()) {
+//    lpg=-(p.nu+1).* (x-p.mu) ./ (p.nu.*p.s2 + (x-p.mu).^2);
 
+    lpg.resize(x.getNi(), x.getNj());
+
+    for(Index_t n = 0; n < lpg.getSize(); ++n) {
+        lpg[n] = - (getNu() + 1) * (x[n] - getMu())
+                / (getNu() * getS2() + (x[n] = getMu()) * (x[n] = getMu()));
     }
-    if (!p.s2.isEmpty()) {
 
-    }
-    if (!p.nu.isEmpty()) {
-
-    }
+//    if (!p.getMu().isEmpty()) {
+//
+//    }
+//    if (!p.getS2().isEmpty()) {
+//
+//    }
+//    if (!p.getNu().isEmpty()) {
+//
+//    }
 }
 
-double PriorT::prior_unif_lp(Field<double>& x, PriorParameters& p) {
+void PriorT::recappend(Field<double>& rec, Field<double>& ri,
+        PriorT& p) {
 
-    double res = 0.;
-
-    if (!p.mu.isEmpty()) {
-
-    }
-    if (!p.s2.isEmpty()) {
-
-    }
-    if (!p.nu.isEmpty()) {
-
-    }
-
-    return res;
-}
-
-void PriorT::prior_unif_lpg(Field<double>& x, PriorParameters& p,
-        Field<double>& lpg) {
-
-    if (!p.mu.isEmpty()) {
-
-    }
-    if (!p.s2.isEmpty()) {
-
-    }
-    if (!p.nu.isEmpty()) {
-
-    }
-}
-
-void PriorT::prior_unif_recappend(Field<double>& rec, Field<double>& ri,
-        PriorParameters& p) {
-
-    if (!p.mu.isEmpty()) {
-
-    }
-    if (!p.s2.isEmpty()) {
-
-    }
-    if (!p.nu.isEmpty()) {
-
-    }
+//    if (!p.getMu().isEmpty()) {
+//
+//    }
+//    if (!p.getS2().isEmpty()) {
+//
+//    }
+//    if (!p.getNu().isEmpty()) {
+//
+//    }
 }
 
 } /* namespace gpr */

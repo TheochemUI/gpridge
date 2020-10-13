@@ -11,22 +11,34 @@
 
 #include "../../data_types/Field.h"
 
-struct PriorParameters {
-    gpr::Field<double> mu;       // location [0]
-    gpr::Field<double> s2;       // scale squared (variance) [1]
-    gpr::Field<double> nu;       // degrees of freedom
-    gpr::Field<double> mu_prior; // prior for mu [prior_fixed]
-    gpr::Field<double> s2_prior; // prior for s2 [prior_fixed]
-    gpr::Field<double> nu_prior; // prior for nu [prior_fixed]
+class PriorParameters {
 
+public:
     void clear() {
-        mu.clear();
-        s2.clear();
-        nu.clear();
-        mu_prior.clear();
-        s2_prior.clear();
-        nu_prior.clear();
+//        mu.clear();
+//        s2.clear();
+//        nu.clear();
     }
+
+    double getMu() const {
+        return mu;
+    }
+
+    double getS2() const {
+        return s2;
+    }
+
+    double getNu() const {
+        return nu;
+    }
+
+private:
+    double mu;       // location [0]
+    double s2;       // scale squared (variance) [1]
+    double nu;       // degrees of freedom
+//    gpr::Field<double> mu;       // location [0]
+//    gpr::Field<double> s2;       // scale squared (variance) [1]
+//    gpr::Field<double> nu;       // degrees of freedom
 };
 
 

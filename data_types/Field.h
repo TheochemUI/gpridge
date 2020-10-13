@@ -858,6 +858,10 @@ protected:
      */
     inline void allocationCopy(const Field<T>& other) {
 
+        if (other.isEmpty()) {
+            clear();
+            return;
+        }
         resize(other.getNi(), other.getNj(), other.getNk(), false);
     }
 
