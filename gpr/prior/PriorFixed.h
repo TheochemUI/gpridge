@@ -13,21 +13,22 @@
 
 namespace gpr {
 
+/**
+ * \brief Fix parameter to its current value. Do no infer it.
+ */
 class PriorFixed {
 public:
     PriorFixed() { }
     virtual ~PriorFixed() { }
 
     /**
-     * \brief Fix parameter to its current value. Do no infer it.
-     *
-     * Method returns an empty (cleared) field, which is used instead of a prior
-     * structure and keeps a parameter fixed to its current value.
+     * \brief Returns an empty (cleared) field, which is used instead of a prior
+     *        structure and keeps a parameter fixed to its current value.
      *
      * @param p An empty field.
      */
     template <typename T>
-    void prior_fixed(T& p) {
+    void fixed(T& p) {
 
         // TODO: be sure that structure `p` has method `clear()!
         // TODO: most probably this logic can be removed and the method `clear()`
