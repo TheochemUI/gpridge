@@ -18,6 +18,7 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
+	tests/GPCFTest.cpp \
 	tests/PriorGaussianTest.cpp \
 	tests/PriorLogUnifTest.cpp \
 	tests/PriorSqrttTest.cpp \
@@ -32,6 +33,7 @@ SRCS := \
 	backend/Vector.cpp \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
+	gpr/GPCF.cpp \
 	gpr/Setup.cpp \
 	gpr/GPDimer.cpp \
 	gpr/Distance.cpp \
