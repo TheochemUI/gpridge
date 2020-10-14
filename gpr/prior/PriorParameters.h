@@ -11,6 +11,7 @@
 
 #include "../../data_types/Field.h"
 
+namespace gpr {
 class PriorParameters {
 
 public:
@@ -45,6 +46,11 @@ public:
         nu = value;
     }
 
+    void setParameters(const PriorParameters& other) {
+        mu = other.getMu();
+        s2 = other.getS2();
+        nu = other.getNu();
+    }
 
 protected:
     double mu;       // location [0]
@@ -55,6 +61,7 @@ protected:
 //    gpr::Field<double> nu;       // degrees of freedom
 };
 
+}
 
 
 #endif /* GPR_PRIOR_PRIORPARAMETERS_H_ */
