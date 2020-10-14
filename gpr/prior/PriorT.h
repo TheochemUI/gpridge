@@ -40,22 +40,12 @@ namespace gpr {
  */
 class PriorT : public PriorParameters {
 public:
-    PriorT() : type("t") { }
+    PriorT() { }
     virtual ~PriorT() { }
 
-//    void pak(const PriorParameters& p, Field<double>& w,
-//            Field<double>& s, Field<double>& h);
-//
-//    void unpak(PriorParameters& p, Field<double>& w);
+    double lp(Field<double>& x);
 
-    double lp(Field<double>& x, PriorT& p);
-
-    void lpg(Field<double>& x, PriorT& p, Field<double>& lpg);
-
-    void recappend(Field<double>& rec, Field<double>& ri, PriorT& p);
-
-private:
-    std::string type;
+    void lpg(Field<double>& x, Field<double>& lpg);
 };
 
 } /* namespace gpr */
