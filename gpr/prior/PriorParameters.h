@@ -46,7 +46,7 @@ public:
     }
 
 
-private:
+protected:
     double mu;       // location [0]
     double s2;       // scale squared (variance) [1]
     double nu;       // degrees of freedom

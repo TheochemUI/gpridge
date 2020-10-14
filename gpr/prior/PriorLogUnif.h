@@ -22,22 +22,12 @@ namespace gpr {
  */
 class PriorLogUnif : public PriorParameters {
 public:
-    PriorLogUnif() : type("Log-Uniform") { }
+    PriorLogUnif() { }
     virtual ~PriorLogUnif() { }
 
-//    void pak(const PriorParameters& p, Field<double>& w,
-//            Field<double>& s, Field<double>& h);
-//
-//    void unpak(PriorParameters& p, Field<double>& w);
+    double lp(Field<double>& x);
 
-    double lp(Field<double>& x, PriorLogUnif& p);
-
-    void lpg(Field<double>& x, PriorLogUnif& p, Field<double>& lpg);
-
-    void recappend(Field<double>& rec, Field<double>& ri, PriorLogUnif& p);
-
-private:
-    std::string type;
+    void lpg(Field<double>& x, Field<double>& lpg);
 };
 
 } /* namespace gpr */
