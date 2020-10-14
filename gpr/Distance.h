@@ -84,6 +84,21 @@ public:
                  Field<double>& dist);
 
     /**
+     * \brief Similar to \e dist_at but calculates vector of distances for every
+     *        pair of moving and frozen atoms.
+     *
+     * @param x1
+     * @param x2
+     * @param conf_info
+     * @param lengthscale
+     * @param dist
+     */
+    void dist_at_vec(const Coord& x1, const Coord& x2,
+                 const ConfInfo& conf_info, const Field<double>& lengthscale,
+                 std::vector<Field<double> >& dist);
+
+
+    /**
      * \brief Gives the distance from each moving atom to its nearest neighbour
      *        atom in configuration C.
      *

@@ -143,6 +143,85 @@ void Distance::dist_at(const Coord& x1, const Coord& x2,
     }
 }
 
+void Distance::dist_at_vec(const Coord& x1, const Coord& x2,
+                      const ConfInfo &conf_info, const Field<double>& lengthscale,
+                      std::vector<Field<double> >& dist) {
+
+    Index_t n1 = x1.getNi();
+    Index_t n2 = x2.getNi();
+    Index_t N_mov = conf_info.atomtype_mov.getSize();
+    Index_t N_fro = conf_info.atomtype_fro.getSize();
+    Field<double> s2;
+    Index_t size_s2 = lengthscale.getSize();
+
+    dist.resize(conf_info.n_pt);
+    for(Index_t n = 0; n < dist.size(); ++n)
+        dist[n].resize(n1, n2);
+
+    s2.resize(1, size_s2);
+    for(Index_t n = 0; n < size_s2; ++n)
+        s2(0, n) = 1. / (lengthscale(0, n) * lengthscale(0, n));
+
+
+    // If ARD is not used make s a vector of equal elements
+    if (size_s2 == 1) {
+        double ref_s2 = s2(0, 0);
+        size_s2 = conf_info.n_pt;
+        s2.resize(1, size_s2);
+        for(Index_t n = 0; n < size_s2; ++n) {
+            s2(0, n) = ref_s2;
+        }
+    }
+
+    // Distances between moving atoms
+    if (N_mov > 1) {
+        for(Index_t j = 0; j < N_mov - 1; ++j) {
+            for(Index_t i = j + 1; i < N_mov; ++i) {
+                Index_t pt = conf_info.pairtype(
+                             conf_info.atomtype_mov(0, i),
+                             conf_info.atomtype_mov(0, j));
+                double s2_val = s2(0, pt);
+                for(Index_t n = 0; n < n1; ++n) {
+                    double invr_ij_1 = (x1.at(n, j) - x1.at(n, i)).rlength();
+                    for(Index_t m = 0; m < n2; ++m) {
+                        double invr_ij_2 = (x2.at(m, j) - x2.at(m, i)).rlength();
+                        double invr_diff = invr_ij_1 - invr_ij_2;
+                        dist[pt](n, m) -= 2. * s2_val * invr_diff * invr_diff;
+                    }
+                }
+            }
+        }
+    }
+
+    // Distances from moving atoms to active frozen atoms
+    if (N_fro > 0) {
+        for(Index_t j = 0; j < N_mov; ++j) {
+            for(Index_t i = 0; i < N_fro; ++i) {
+                Index_t pt = conf_info.pairtype(
+                             conf_info.atomtype_fro(0, i),
+                             conf_info.atomtype_mov(0, j));
+                double s2_val = s2(0, pt);
+                for(Index_t n = 0; n < n1; ++n) {
+                    double invr_ij_1 =
+                            (x1.at(n, j) - conf_info.conf_fro.at(0, i)).rlength();
+                    for(Index_t m = 0; m < n2; ++m) {
+                        double invr_ij_2 =
+                                (x2.at(m, j) - conf_info.conf_fro.at(0, i)).rlength();
+                        double invr_diff = invr_ij_1 - invr_ij_2;
+                        dist[pt](n, m) -= 2. * s2_val * invr_diff * invr_diff;
+                    }
+                }
+            }
+        }
+    }
+
+//    for(Index_t n = 0; n < n1; ++n) {
+//        for(Index_t m = 0; m < n2; ++m) {
+//            dist(n, m) = sqrt(dist(n, m));
+//        }
+//    }
+}
+
 void Distance::mindist_interatomic(const Coord& x,
                                    const ConfInfo& conf_info,
                                    Field<double>& dist) {
