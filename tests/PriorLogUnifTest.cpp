@@ -38,7 +38,7 @@ TEST_F(PriorLogUnifTest, lp) {
     x(0, 0) = 888.953211438594e-006;
     x(0, 1) = 888.953211438594e-006;
 
-    lp = prior.lp(x, prior);
+    lp = prior.lp(x);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
             << "Value of `lp` is not equal to the expected one.";
@@ -59,7 +59,7 @@ TEST_F(PriorLogUnifTest, lpg) {
     x(0, 0) = 888.953211438594e-006;
     x(0, 1) = 888.953211438594e-006;
 
-    prior.lpg(x, prior, lpg);
+    prior.lpg(x, lpg);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold * 1e3)
             << "Value of `lpg[0]` is not equal to the expected one.";

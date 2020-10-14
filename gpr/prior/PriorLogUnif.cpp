@@ -11,22 +11,7 @@
 
 namespace gpr {
 
-//void PriorLogUnif::pak(const PriorParameters& p, Field<double>& w,
-//        Field<double>& s, Field<double>& h) {
-//
-//    w.clear();
-//    s.clear();  // FIXME: should be equivalent to ={} (cell array) in Matlab
-//    h.clear();
-//}
-//
-//void PriorLogUnif::unpak(PriorParameters& p, Field<double>& w) {
-//
-//    // TODO: check if there is a reason to make a copy.
-////    w = w;
-////    p = p;
-//}
-
-double PriorLogUnif::lp(Field<double>& x, PriorLogUnif& p) {
+double PriorLogUnif::lp(Field<double>& x) {
 
     double res = 0.;
 
@@ -38,8 +23,7 @@ double PriorLogUnif::lp(Field<double>& x, PriorLogUnif& p) {
     return res;
 }
 
-void PriorLogUnif::lpg(Field<double>& x, PriorLogUnif& p,
-        Field<double>& lpg) {
+void PriorLogUnif::lpg(Field<double>& x, Field<double>& lpg) {
 
     lpg.resize(x.getNi(), x.getNj());
 
@@ -48,12 +32,4 @@ void PriorLogUnif::lpg(Field<double>& x, PriorLogUnif& p,
         lpg[n] = -1. / x[n];
     }
 }
-
-void PriorLogUnif::recappend(Field<double>& rec, Field<double>& ri,
-        PriorLogUnif& p) {
-
-    // TODO: check if there is a reason to make a copy.
-//    rec = rec;
-}
-
 } /* namespace gpr */
