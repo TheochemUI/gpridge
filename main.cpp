@@ -12,7 +12,10 @@
 
 #include "gpr/Enums.h"
 #include "gpr/Setup.h"
+#include "gpr/GPCF.h"
 #include "data_types/Coord.h"
+
+#include "gpr/prior/PriorParameters.h"
 
 int main(int argc, char **argv) {
 
