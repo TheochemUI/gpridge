@@ -517,10 +517,10 @@ TEST_F(GPDimerTest, UpdateActiveFro) {
 
     EXPECT_EQ(new_act, 1) << "Variable `new_act` is not equal to 1.";
 
-    EXPECT_EQ(conf_info.pairtype(0, 0), 0) << "Wrong value of in pairtype(0, 0).";
-    EXPECT_EQ(conf_info.pairtype(0, 1), 1) << "Wrong value of in pairtype(0, 1).";
-    EXPECT_EQ(conf_info.pairtype(1, 0), 1) << "Wrong value of in pairtype(1, 0).";
-    EXPECT_EQ(conf_info.pairtype(1, 1), EMPTY) << "Wrong value of in pairtype(1, 1).";
+    EXPECT_EQ(conf_info.pairtype(0, 0), 0) << "Wrong value of pairtype(0, 0).";
+    EXPECT_EQ(conf_info.pairtype(0, 1), 1) << "Wrong value of pairtype(0, 1).";
+    EXPECT_EQ(conf_info.pairtype(1, 0), 1) << "Wrong value of pairtype(1, 0).";
+    EXPECT_EQ(conf_info.pairtype(1, 1), EMPTY) << "Wrong value of pairtype(1, 1).";
 
     EXPECT_EQ(conf_info_inactive.conf_fro.getNi(), 190)
             << "Wrong number of elements in i-th direction in field "
