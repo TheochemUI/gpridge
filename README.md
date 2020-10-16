@@ -18,7 +18,7 @@ $ cd googletest/googletest
 $ patch < ../../cmake_gtest.patch
 ```
 
-3. Build `googletests` framework (replace `g++` with a compiler of your choise):
+3. Build `googletests` framework (replace `g++` with a compiler of your choice):
 
 ```bash
 $ mkdir -p build
