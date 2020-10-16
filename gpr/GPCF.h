@@ -151,7 +151,9 @@ public:
      * @param
      * @param
      */
-    void sexpat_cfg(Coord& x1, Coord& x2);//, mask, i1, DKff);
+    void sexpat_cfg(const PriorParameters& prior_parameters_gaussian,
+            const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
+            Coord& x2, std::vector<Field<double> >& DKff);
 
 //    void sexpat_cfdg(gpcf, x1, x2, dims,
 //            DKff);
