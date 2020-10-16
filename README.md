@@ -29,7 +29,7 @@ $ cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
 4. Go to the main directory of this repository and call `make`:
 
 ```bash
-$ make OBJDIR=obj EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc7.3/lib
+$ make OBJDIR=obj EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build/lib
 ```
 
 5. Compile the internal Fortran code (separate compilation for now) and copy `mEAMCUH2` executable to the main directory:
