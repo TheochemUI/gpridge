@@ -24,6 +24,7 @@ $ patch < ../../cmake_gtest.patch
 $ mkdir -p build
 $ cd build
 $ cmake -DCMAKE_CXX_COMPILER="g++" -DCMAKE_CXX_FLAGS="-std=c++11" ../
+$ make all
 ```
 
 4. Go to the main directory of this repository and call `make`:
