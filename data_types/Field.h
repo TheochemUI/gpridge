@@ -41,17 +41,11 @@ public:
 
     Field(const Field<T>& other) {
 
-        _ni = 0;
-        _nj = 0;
-        _nk = 0;
-        _ni_times_nj = 0;
-        _nj_times_nk = 0;
-        _dimensions = 0;
-
+        clear();
         allocationCopy(other);
 
         for(Index_t n = 0; n < other.getSize(); ++n)
-            data[n] = other(n);
+            data[n] = other[n];
     }
 
     virtual ~Field() { }
