@@ -80,9 +80,8 @@ void Distance::dist_at(const Coord& x1, const Coord& x2,
     dist.resize(n1, n2);
 
     s2.resize(1, size_s2);
-    for(Index_t n = 0; n < size_s2; ++n)
-        s2(0, n) = 1. / (lengthscale(0, n) * lengthscale(0, n));
-
+    for(Index_t n = 0; n < s2.getSize(); ++n)
+        s2[n] = 1. / (lengthscale[n] * lengthscale[n]);
 
     // If ARD is not used make s a vector of equal elements
     if (size_s2 == 1) {
