@@ -23,7 +23,7 @@ GPCFTest::GPCFTest() {
 GPCFTest::~GPCFTest() {
 }
 
-TEST_F(GPCFTest, lp) {
+TEST_F(GPCFTest, sexpat_lp) {
 
     gpr::PriorParameters parameters;
     double lp;
@@ -43,7 +43,7 @@ TEST_F(GPCFTest, lp) {
             << "Value of `lp` is not equal to the expected one.";
 }
 
-TEST_F(GPCFTest, lpg) {
+TEST_F(GPCFTest, sexpat_lpg) {
 
     gpr::PriorParameters parameters;
     gpr::Field<double> lpg;
@@ -69,6 +69,129 @@ TEST_F(GPCFTest, lpg) {
 
     EXPECT_LE(fabs(lpg[2] - lpg_ref[2]), threshold)
             << "Value of `lpg[2]` is not equal to the expected one.";
+}
+
+TEST_F(GPCFTest, sexpat_cfg) {
+
+    gpr::PriorParameters parameters;
+    gpr::Coord x1, x2;
+    ConfInfo conf_info;
+    std::vector<gpr::Field<double> > DKff;
+    std::vector<gpr::Field<double> > DKff_ref;
+
+    x1.resize(2, 2 * 3);
+    x2.resize(2, 2 * 3);
+
+    conf_info.conf_fro.resize(1, 26 * 3);
+    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atomtype_mov.resize(1, 2);
+    conf_info.pairtype.resize(2, 2);
+
+    DKff_ref.resize(3);
+    for(Index_t n = 0; n < DKff_ref.size(); ++n) {
+        DKff_ref[n].resize(1, 4);
+    }
+
+    x1(0, 0) = 8.98237316483057e+000;
+    x1(0, 1) = 9.93723083577204e+000;
+    x1(0, 2) = 7.89441632385049e+000;
+    x1(0, 3) = 7.65248322727496e+000;
+    x1(0, 4) = 9.95590549457398e+000;
+    x1(0, 5) = 7.87787958998366e+000;
+
+    x1(1, 0) = 8.97856277303058e+000;
+    x1(1, 1) = 9.93211628067229e+000;
+    x1(1, 2) = 7.89882761414426e+000;
+    x1(1, 3) = 7.64888749663556e+000;
+    x1(1, 4) = 9.95517051512886e+000;
+    x1(1, 5) = 7.87274215046670e+000;
+
+    x2(0, 0) = 8.98237316483057e+000;
+    x2(0, 1) = 9.93723083577204e+000;
+    x2(0, 2) = 7.89441632385049e+000;
+    x2(0, 3) = 7.65248322727496e+000;
+    x2(0, 4) = 9.95590549457398e+000;
+    x2(0, 5) = 7.87787958998366e+000;
+
+    x2(1, 0) = 8.97856277303058e+000;
+    x2(1, 1) = 9.93211628067229e+000;
+    x2(1, 2) = 7.89882761414426e+000;
+    x2(1, 3) = 7.64888749663556e+000;
+    x2(1, 4) = 9.95517051512886e+000;
+    x2(1, 5) = 7.87274215046670e+000;
+
+    conf_info.conf_fro.set(0, 0, {3.19700000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 1, {13.4274000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 2, {3.19700000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 3, {13.4274000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 4, {7.03340000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
+    conf_info.conf_fro.set(0, 5, {9.59100000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
+    conf_info.conf_fro.set(0, 6, {4.47580000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 7, {12.1486000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 8, {7.03340000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 9, {9.59100000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 10, {5.75460000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
+    conf_info.conf_fro.set(0, 11, {8.31220000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
+    conf_info.conf_fro.set(0, 12, {10.8698000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
+    conf_info.conf_fro.set(0, 13, {5.75460000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
+    conf_info.conf_fro.set(0, 14, {8.31220000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
+    conf_info.conf_fro.set(0, 15, {10.8698000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
+    conf_info.conf_fro.set(0, 16, {7.03340000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
+    conf_info.conf_fro.set(0, 17, {9.59100000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
+    conf_info.conf_fro.set(0, 18, {5.75460000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 19, {8.31220000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 20, {10.8698000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 21, {5.75460000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 22, {8.31220000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 23, {10.8698000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 24, {7.03340000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 25, {9.59100000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+
+    conf_info.atomtype_mov.set(0);
+    conf_info.atomtype_fro.set(1);
+
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = EMPTY;
+
+    conf_info.n_pt = 2;
+
+    gpcf.getLengthScaleRef().resize(1, 2);
+    gpcf.setLengthScale(888.953211438594e-006);
+
+    gpcf.setMagnSigma2(6.93874748072254e-009);
+
+    gpcf.setConfInfo(conf_info);
+
+    parameters.setMu(0.);
+    parameters.setS2(1.);
+    parameters.setNu(20.);
+
+    DKff_ref[0](0, 0) = 6.93874748072254e-009;
+    DKff_ref[0](0, 1) = 351.124132742883e-015;
+    DKff_ref[0](0, 2) = 351.124132742883e-015;
+    DKff_ref[0](0, 3) = 6.93874748072254e-009;
+
+    DKff_ref[1](0, 0) = 0.00000000000000e+000;
+    DKff_ref[1](0, 1) = 14.2348374481591e-018;
+    DKff_ref[1](0, 2) = 14.2348374481591e-018;
+    DKff_ref[1](0, 3) = 0.00000000000000e+000;
+
+    DKff_ref[2](0, 0) = 0.00000000000000e+000;
+    DKff_ref[2](0, 1) = 6.94626888098018e-012;
+    DKff_ref[2](0, 2) = 6.94626888098018e-012;
+    DKff_ref[2](0, 3) = 0.00000000000000e+000;
+
+    gpcf.sexpat_cfg(parameters, parameters, x1, x2, DKff);
+
+    for(Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+            EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
+                    << "Value of `DKff['" << n << "][" << m
+                    << "]` is not equal to the expected one.";
+        }
+    }
 }
 
 } /* namespace tests */

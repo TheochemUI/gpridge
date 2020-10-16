@@ -269,7 +269,9 @@ void GPCF::truncateValue(double& value) {
         value = 0.;
 }
 
-void GPCF::sexpat_cfg(Coord& x1, Coord& x2) {
+void GPCF::sexpat_cfg(const PriorParameters& prior_parameters_gaussian,
+        const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
+        Coord& x2, std::vector<Field<double> >& DKff) {
 
     Distance dist_calculator;
 
@@ -280,19 +282,7 @@ void GPCF::sexpat_cfg(Coord& x1, Coord& x2) {
     Field<double> dist;
     std::vector<Field<double> > dist_pt;
     Field<double> K, DK_l;
-    std::vector<Field<double> > DKff;
     std::vector<Index_t> i1;
-    Index_t ii1 = 0;
-
-//    Index_t n1 = x1.getNi();
-//    Index_t n2 = x2.getNi();
-//    Index_t N_mov = conf_info.atomtype_mov.getNj();
-//    Index_t N_fro = conf_info.atomtype_fro.getNj();
-//    double ma2 = magnSigma2;
-//    Index_t ii1 = 0;
-//    Field<double> s2;
-//
-//    s2.resize(lengthScale.getNi(), lengthScale.getNj());
 
     // Evaluate: DKff{1} = d Kff / d magnSigma2
     //           DKff{2} = d Kff / d lengthScale
@@ -303,54 +293,36 @@ void GPCF::sexpat_cfg(Coord& x1, Coord& x2) {
         err << "gpcf_sexp -> _ghyper: The number of columns in x and x2 has to be the same.\n";
     }
 
-//    for(Index_t n = 0; n < lengthScale.getSize(); ++n)
-//        s2[n] = 1. / (lengthScale[n] * lengthScale[n]);
-
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
 
     // We need squared distance here
     for(Index_t n = 0; n < dist.getSize(); ++n)
         dist[n] *= dist[n];
 
-//    if ~isempty(gpcf.p.magnSigma2)
-//        K = ma2.*exp(-dist2./2);
-//        K(K<eps)=0;
-//        ii1 = ii1+1;
-//        DKff{ii1} = K;
-
     K.resize(dist.getNi(), dist.getNj());
 
     for(Index_t n = 0; n < K.getSize(); ++n) {
         K[n] = magnSigma2 * exp(-0.5 * dist[n]);
         truncateValue(K[n]);
-        ++ii1;
-        DKff.push_back(K);
     }
+    DKff.push_back(K);
 
-    i1.push_back(1);
-    i1.push_back(conf_info.n_pt);
 
     if (lengthScale.getSize() == 1) {
         // In the case of an isotropic sexp
         DK_l.resize(dist.getNi(), dist.getNj());
         for(Index_t n = 0; n < DK_l.getSize(); ++n)
             DK_l[n] = - magnSigma2 * exp(-0.5 * dist[n]) * dist[n];
-        ii1=ii1+1;
         DKff.push_back(DK_l);
     }
     else {
         dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
-
-        // We need squared distance with opposite sign
-        for(Index_t n = 0; n < dist.getSize(); ++n)
-            dist[n] *= dist[n];
 
         DK_l.resize(dist.getNi(), dist.getNj());
         for(Index_t m = 0; m < conf_info.n_pt; ++m) {
             for(Index_t n = 0; n < DK_l.getSize(); ++n) {
                 DK_l[n] = - magnSigma2 * exp(-0.5 * dist[n]) * dist_pt[m][n];
             }
-            ii1 = ii1 + 1;
             DKff.push_back(DK_l);
         }
     }
