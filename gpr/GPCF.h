@@ -183,9 +183,8 @@ public:
      * @param
      * @param
      */
-    void sexpat_cfdg(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
-            Coord& x2, Field<Index_t>& dims, std::vector<Field<double> >& DKff);
+    void sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+            std::vector<Field<double> >& DKff);
 
 //    void sexpat_cfdg2(gpcf, x1, x2, dims1, dims2,
 //            DKff);
@@ -194,8 +193,20 @@ public:
 //            DKff);
 //    void sexpat_ginput3(gpcf, x1, x2, dims1, dims2,
 //            DKff);
-//    void sexpat_ginput4(gpcf, x1, x2, dims,
-//            DKff);
+
+    /**
+     * \brief Evaluate gradient of covariance function with respect to x. Simplified
+     * and faster version of sexp_ginput, returns full matrices.
+     *
+     * @param prior_parameters_gaussian
+     * @param prior_parameters_sqrtt
+     * @param x1
+     * @param x2
+     * @param dims
+     * @param DKff
+     */
+    void sexpat_ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+            std::vector<Field<double> >& DKff);
 
     // not used:
 //    void sexpat_ginput(gpcf, x1, x2, i1,

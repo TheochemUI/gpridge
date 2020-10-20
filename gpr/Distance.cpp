@@ -135,10 +135,8 @@ void Distance::dist_at(const Coord& x1, const Coord& x2,
         }
     }
 
-    for(Index_t n = 0; n < n1; ++n) {
-        for(Index_t m = 0; m < n2; ++m) {
-            dist(n, m) = sqrt(dist(n, m));
-        }
+    for(Index_t n = 0; n < dist.getSize(); ++n) {
+        dist[n] = sqrt(dist[n]);
     }
 }
 

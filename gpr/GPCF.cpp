@@ -8,6 +8,7 @@
 
 #include "GPCF.h"
 #include "Distance.h"
+#include "Gradient.h"
 #include "../managers/io/ErrorManager.h"
 #include "prior/PriorGaussian.h"
 #include "prior/PriorSqrtt.h"
@@ -327,28 +328,24 @@ void GPCF::sexpat_cfg(const PriorParameters& prior_parameters_gaussian,
     }
 }
 
-void GPCF::sexpat_cfdg(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
-            Coord& x2, Field<Index_t>& dims, std::vector<Field<double> >& DKff) {
+void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+        std::vector<Field<double> >& DKff) {
 
     std::vector<Field<double> > Cdm;
     Distance dist_calculator;
+    Gradient grad_calculator;
     Field<double> dist;
     Field<double> expdist;
     std::vector<Field<double> > dist_pt;
     std::vector<Field<double> > DK_pt;
+    std::vector<Field<double> > D1;
+    std::vector<Field<double> > D1_pt;
+    Field<double> DK;
 
     if (x2.isEmpty())
         x2 = x1;
 
-//    Cdm = ginput4(x1, x2, dims);
-
-    Cdm.resize(1);
-    Cdm[0].resize(2, 2);
-    Cdm[0](0, 0) = 0.00000000000000e+000;
-    Cdm[0](0, 1) = -169.946842311334e-012;
-    Cdm[0](1, 0) = 170.285367533359e-012;
-    Cdm[0](1, 1) = 0.00000000000000e+000;
+    sexpat_ginput4(x1, x2, dims, Cdm);
 
     for(Index_t n = 0; n < Cdm.size(); ++n)
         DKff.push_back(Cdm[n]);
@@ -361,99 +358,57 @@ void GPCF::sexpat_cfdg(const PriorParameters& prior_parameters_gaussian,
     for(Index_t n = 0; n < dist.getSize(); ++n)
         expdist[n] = exp(-0.5 * dist[n] * dist[n]);
 
+    grad_calculator.calculateDerivatives_vec(x1, x2, conf_info, lengthScale,
+            dims, D1, D1_pt);
+
+    // Note, `dist` and `D1` have the same size
+    DK.resize(dist.getNi(), dist.getNj());
+
     for(Index_t n = 0; n < dims.getSize(); ++ n) {
-        Index_t i_dim = dims[n] - 1;
-        Index_t i = ceil(i_dim / 3.);
-//        Index_t xyz = i_dim - i * 3 + 1;
-        Field<double> D1;
-        std::vector<Field<double> > D1_pt;
-
-//        std::cout << i << " " << i_dim << " " << xyz << "\n";
-//        return;
-        Index_t n1 = x1.getNi();
-        Index_t n2 = x2.getNi();
-        Index_t N_mov = conf_info.atomtype_mov.getNj();
-        Index_t N_fro = conf_info.atomtype_fro.getNj();
-        Field<double> s2;
-
-        D1.resize(n1, n2);
-        s2.resize(1, lengthScale.getSize());
-
-        for(Index_t n = 0; n < s2.getSize(); ++n)
-            s2[n] = 1. / (lengthScale[n] * lengthScale[n]);
-
-        for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt)
-            D1_pt.push_back(D1);
-
-//        std::cout << N_mov << " " << N_fro << "\n";
-        if (N_mov > 1) {
-            for(Index_t j = 0; j < N_mov; ++j) {
-                if (i != j) {
-                    Index_t pt = conf_info.pairtype(
-                            conf_info.atomtype_mov(0, i),
-                            conf_info.atomtype_mov(0, j));
-                    double s2_val = s2(0, pt);
-                    for(Index_t n = 0; n < n1; ++n) {
-                        double r_ij_1 = (x1.at(n, j) - x1.at(n, i)).length();
-                        double derivative_x = (x1.at(n, i).x - x1.at(n, j).x)
-                                / (r_ij_1 * r_ij_1 * r_ij_1);
-                        for(Index_t m = 0; m < n2; ++m) {
-                            double r_ij_2 = (x2.at(m, j) - x2.at(m, i)).length();
-                            double deriv_ij = 0.;
-
-                            deriv_ij = -4. * s2_val
-                                    * (1. / r_ij_1 - 1. / r_ij_2);
-
-                            deriv_ij *= derivative_x;
-                            D1(n, m) += deriv_ij;
-                            D1_pt[pt](n, m) -= deriv_ij;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (N_fro > 0) {
-            for(Index_t j = 0; j < N_fro; ++j) {
-                Index_t pt = conf_info.pairtype(
-                        conf_info.atomtype_mov(0, i),
-                        conf_info.atomtype_fro(0, j));
-                double s2_val = s2(0, pt);
-                for(Index_t n = 0; n < n1; ++n) {
-                    double r_ij_1 =
-                            (x1.at(n, i) - conf_info.conf_fro.at(0, j)).length();
-                    double derivative_x = (x1.at(n, i).x
-                            - conf_info.conf_fro.at(0, j).x)
-                            / (r_ij_1 * r_ij_1 * r_ij_1);
-                    for(Index_t m = 0; m < n2; ++m) {
-                        double r_ij_2 =
-                                (x2.at(m, i) - conf_info.conf_fro.at(0, j)).length();
-                        double deriv_ij = 0.;
-
-                        deriv_ij = -4. * s2_val
-                                * (1. / r_ij_1 - 1. / r_ij_2);
-
-                        deriv_ij *= derivative_x;
-                        D1(n, m) += deriv_ij;
-                        D1_pt[pt](n, m) -= deriv_ij;
-                    }
-                }
-            }
-        }
-
-        Field<double> DK;
-        DK.resize(dist.getNi(), dist.getNj());
         for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt) {
-            for(Index_t n = 0; n < DK.getSize(); ++n) {
-                DK[n] = -magnSigma2 * expdist[n] * D1_pt[pt][n]
-                        + 0.5 * magnSigma2 * expdist[n] * D1[n]
-                                * dist_pt[pt][n];
+            for(Index_t m = 0; m < DK.getSize(); ++m) {
+                DK[m] = -magnSigma2 * expdist[m] * D1_pt[pt][m]
+                        + 0.5 * magnSigma2 * expdist[m] * D1[n][m]
+                                * dist_pt[pt][m];
             }
             DK_pt.push_back(DK);
         }
     }
+
     for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt) {
         DKff.push_back(DK_pt[pt]);
+    }
+}
+
+void GPCF::sexpat_ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+        std::vector<Field<double> >& DKff) {
+
+    Distance dist_calculator;
+    Gradient grad_calculator;
+    Field<double> dist;
+    std::vector<Field<double> > D1;
+    Field<double> DK;
+
+    if (x2.isEmpty())
+        x2 = x1;
+
+    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+
+    // We need squared distance here
+    for(Index_t n = 0; n < dist.getSize(); ++n)
+        dist[n] *= dist[n];
+
+    grad_calculator.calculateDerivatives(x1, x2, conf_info, lengthScale,
+                dims, D1);
+
+    // Note, `dist` and `D1` have the same size
+    DK.resize(dist.getNi(), dist.getNj());
+
+    for(Index_t n = 0; n < dims.getSize(); ++ n) {
+        for(Index_t m = 0; m < dist.getSize(); ++m)
+            DK[m] = -0.5 * magnSigma2 * exp(-0.5 * dist[m]) * D1[n][m];
+
+        DKff.push_back(DK);
     }
 }
 } /* namespace gpr */
