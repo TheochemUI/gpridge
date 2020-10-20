@@ -16,7 +16,6 @@
 #include "../data_types/Field.h"
 #include "../data_types/Coord.h"
 
-
 namespace gpr {
 
 class Distance {
