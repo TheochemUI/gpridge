@@ -37,6 +37,7 @@ SRCS := \
 	gpr/Setup.cpp \
 	gpr/GPDimer.cpp \
 	gpr/Distance.cpp \
+	gpr/Gradient.cpp \
 	gpr/prior/PriorUnif.cpp \
 	gpr/prior/PriorLogUnif.cpp \
 	gpr/prior/PriorGaussian.cpp \
