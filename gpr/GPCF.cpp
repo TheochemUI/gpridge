@@ -369,7 +369,7 @@ void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
         }
     }
 
-    for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt) {
+    for(Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         DKff.push_back(DK_pt[pt]);
     }
 }
@@ -393,7 +393,7 @@ void GPCF::sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     DK.resize(dist.getNi(), dist.getNj());
     DK2.resize(dist.getNi(), dist.getNj());
 
-    for(Index_t n = 0; n < dims.getSize(); ++ n) {
+    for(Index_t n = 0; n < dims.getSize(); ++n) {
         for(Index_t m = 0; m < dist.getSize(); ++m) {
             double expdist = exp(-0.5 * dist[m] * dist[m]);
             DK[m] = -0.5 * magnSigma2 * expdist * derivatives.third[n][m];
@@ -403,6 +403,42 @@ void GPCF::sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
         }
 
         DKff.push_back(DK);
+    }
+}
+
+void GPCF::sexpat_ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+        Field<Index_t>& dims2, std::vector<Field<double> >& DKff) {
+
+    Distance dist_calculator;
+    Gradient grad_calculator;
+    Field<double> dist;
+    Triplet<std::vector<Field<double> > > derivatives;
+    Field<double> DK;
+    Field<double> DK2;
+
+    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+
+    grad_calculator.calculateDerivativesX1X2DiffDim(x1, x2, conf_info, lengthScale,
+                dims1, dims2, derivatives);
+
+    // Note, `dist` and `D1` have the same size
+    DK.resize(dist.getNi(), dist.getNj());
+    DK2.resize(dist.getNi(), dist.getNj());
+
+    Index_t n = 0;
+    for(Index_t i = 0; i < dims1.getSize(); ++i) {
+        for(Index_t j = 0; j < dims2.getSize(); ++j) {
+            for(Index_t m = 0; m < dist.getSize(); ++m) {
+                double expdist = exp(-0.5 * dist[m] * dist[m]);
+                DK[m] = -0.5 * magnSigma2 * expdist * derivatives.third[n][m];
+                DK2[m] = 0.25 * magnSigma2 * expdist * derivatives.first[n][m]
+                        * derivatives.second[n][m];
+                DK[m] += DK2[m];
+            }
+
+            DKff.push_back(DK);
+            ++n;
+        }
     }
 }
 
