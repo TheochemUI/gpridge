@@ -189,14 +189,35 @@ public:
 //    void sexpat_cfdg2(gpcf, x1, x2, dims1, dims2,
 //            DKff);
 
-//    void sexpat_ginput2(gpcf, x1, x2, dims, takeOnlyDiag,
-//            DKff);
+    /**
+     * brief Evaluate gradient of covariance function with respect to both input
+     * variables x and x2 (in same dimension).
+     *
+     * This function takes a covariance function structure GPCF, a matrix X of
+     * input vectors and returns DKff, the gradients of twice derivatived covariance
+     * matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix elements). Input
+     * variable's dimensions are expected to be same. The function returns also
+     * DKff1 and DKff2 which are parts of DKff and needed with CFDG2.
+     * DKff = DKff1 - DKff2. This subfunction is needed when using derivative
+     * observations.
+     *
+     * @param x1
+     * @param x2
+     * @param dims
+     * @param DKff
+     */
+    void sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+            std::vector<Field<double> >& DKff);
+
 //    void sexpat_ginput3(gpcf, x1, x2, dims1, dims2,
 //            DKff);
 
     /**
      * \brief Evaluate gradient of covariance function with respect to x. Simplified
      * and faster version of sexp_ginput, returns full matrices.
+     *
+     * Returns DKff, the gradients of covariance matrix Kff = k(X,X2) with respect
+     * to dimensions DIMS of X.
      *
      * @param prior_parameters_gaussian
      * @param prior_parameters_sqrtt
