@@ -27,7 +27,7 @@ public:
      * \brief Evaluate gradient of covariance function with respect to x.
      */
     void calculateDerivativesX(const Coord& x1, const Coord& x2,
-            const ConfInfo& conf_info, const Field<double>& lengthscale,
+            const ConfInfo& conf_info, const Field<double>& lengthScale,
             const Field<Index_t>& dims,
             std::vector<Field<double> >& derivatives);
 
@@ -40,7 +40,7 @@ public:
      * @param derivatives Pair with the result.
      */
     void calculateDerivativesX_vec(const Coord& x1, const Coord& x2,
-            const ConfInfo& conf_info, const Field<double>& lengthscale,
+            const ConfInfo& conf_info, const Field<double>& lengthScale,
             const Field<Index_t>& dims,
             Pair<std::vector<Field<double> > >& derivatives);
 
@@ -49,8 +49,17 @@ public:
      * variables x and x2 (in same dimension).
      */
     void calculateDerivativesX1X2(const Coord& x1, const Coord& x2,
-            const ConfInfo& conf_info, const Field<double>& lengthscale,
+            const ConfInfo& conf_info, const Field<double>& lengthScale,
             const Field<Index_t>& dims,
+            Triplet<std::vector<Field<double> > >& derivatives);
+
+    /**
+     * \brief Evaluate gradient of covariance function with respect to both input
+     * variables x and x2 (in different dimensions).
+     */
+    void calculateDerivativesX1X2DiffDim(const Coord& x1, const Coord& x2,
+            const ConfInfo& conf_info, const Field<double>& lengthScale,
+            const Field<Index_t>& dims1, const Field<Index_t>& dims2,
             Triplet<std::vector<Field<double> > >& derivatives);
 };
 

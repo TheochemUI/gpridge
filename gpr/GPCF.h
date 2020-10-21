@@ -209,8 +209,25 @@ public:
     void sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
             std::vector<Field<double> >& DKff);
 
-//    void sexpat_ginput3(gpcf, x1, x2, dims1, dims2,
-//            DKff);
+    /**
+     * \brief Evaluate gradient of covariance function with respect to both input
+     * variables x and x2 (in different dimensions).
+     *
+     * This function takes a covariance function structure GPCF, a matrix X of
+     * input vectors and returns DKff, the gradients of twice derivatived covariance
+     * matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix elements). The
+     * derivative is calculated in multidimensional problem between input's
+     * observation dimensions which are not same. This subfunction is needed when
+     * using derivative observations.
+     *
+     * @param x1
+     * @param x2
+     * @param dims1
+     * @param dims2
+     * @param DKff
+     */
+    void sexpat_ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+            Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     /**
      * \brief Evaluate gradient of covariance function with respect to x. Simplified
