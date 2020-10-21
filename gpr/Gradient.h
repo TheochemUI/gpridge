@@ -24,21 +24,34 @@ public:
     virtual ~Gradient() { }
 
     /**
-     * \brief Evaluate gradient of covariance function.
+     * \brief Evaluate gradient of covariance function with respect to x.
      */
-    void calculateDerivatives(const Coord& x1, const Coord& x2,
+    void calculateDerivativesX(const Coord& x1, const Coord& x2,
             const ConfInfo& conf_info, const Field<double>& lengthscale,
             const Field<Index_t>& dims,
             std::vector<Field<double> >& derivatives);
 
     /**
-     * \brief Evaluate gradient of covariance function for all active pairtypes.
+     * \brief Evaluate gradient of covariance function with respect to x for all
+     * active pairtypes.
+     * The \e first member of \e derivatives will contain a vector of fields for
+     * every derivative calculated for \e x (analog of D1). The \e second member
+     * of \e derivatives will contain derivatives calculated for active pairtypes.
+     * @param derivatives Pair with the result.
      */
-    void calculateDerivatives_vec(const Coord& x1, const Coord& x2,
+    void calculateDerivativesX_vec(const Coord& x1, const Coord& x2,
             const ConfInfo& conf_info, const Field<double>& lengthscale,
             const Field<Index_t>& dims,
-            std::vector<Field<double> >& derivatives,
-            std::vector<Field<double> >& derivatives_pt);
+            Pair<std::vector<Field<double> > >& derivatives);
+
+    /**
+     * \brief Evaluate gradient of covariance function with respect to both input
+     * variables x and x2 (in same dimension).
+     */
+    void calculateDerivativesX1X2(const Coord& x1, const Coord& x2,
+            const ConfInfo& conf_info, const Field<double>& lengthscale,
+            const Field<Index_t>& dims,
+            Triplet<std::vector<Field<double> > >& derivatives);
 };
 
 } /* namespace gpr */
