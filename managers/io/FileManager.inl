@@ -19,7 +19,7 @@ inline std::vector<std::string> FileManager::splitString(const std::string &str,
 
 template <typename T>
 void FileManager::convertStringToValue(std::map<std::string, std::vector<std::string> > &input_data,
-        Pair<T> &parameters) {
+        KeyValuePair<T> &parameters) {
 
     if (input_data.find(parameters.key) != input_data.end()) {
         if (typeid(parameters.value) == typeid(int))
@@ -31,7 +31,7 @@ void FileManager::convertStringToValue(std::map<std::string, std::vector<std::st
 
 template <typename T>
 void FileManager::convertStringToString(std::map<std::string, std::vector<std::string> > &input_data,
-        Pair<T> &parameters) {
+        KeyValuePair<T> &parameters) {
 
     if (input_data.find(parameters.key) != input_data.end()) {
         parameters.value = input_data[parameters.key][0];
@@ -40,7 +40,7 @@ void FileManager::convertStringToString(std::map<std::string, std::vector<std::s
 
 template <typename T>
 void FileManager::convertStringToValueArray(std::map<std::string, std::vector<std::string> > &input_data,
-        Pair<T> &parameters) {
+        KeyValuePair<T> &parameters) {
 
     if (input_data.find(parameters.key) != input_data.end()) {
         for(size_t n = 0; n < input_data[parameters.key].size(); ++n) {
@@ -54,7 +54,7 @@ void FileManager::convertStringToValueArray(std::map<std::string, std::vector<st
 
 template <typename T>
 void FileManager::convertStringToStringArray(std::map<std::string, std::vector<std::string> > &input_data,
-        Pair<T> &parameters) {
+        KeyValuePair<T> &parameters) {
 
     if (input_data.find(parameters.key) != input_data.end()) {
         for(size_t n = 0; n < input_data[parameters.key].size(); ++n) {

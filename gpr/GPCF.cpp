@@ -335,11 +335,9 @@ void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     Distance dist_calculator;
     Gradient grad_calculator;
     Field<double> dist;
-    Field<double> expdist;
     std::vector<Field<double> > dist_pt;
     std::vector<Field<double> > DK_pt;
-    std::vector<Field<double> > D1;
-    std::vector<Field<double> > D1_pt;
+    Pair<std::vector<Field<double> > > derivatives;
     Field<double> DK;
 
     if (x2.isEmpty())
@@ -353,13 +351,8 @@ void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
     dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-    // Calculate exponential distance
-    expdist.resize(dist.getNi(), dist.getNj());
-    for(Index_t n = 0; n < dist.getSize(); ++n)
-        expdist[n] = exp(-0.5 * dist[n] * dist[n]);
-
-    grad_calculator.calculateDerivatives_vec(x1, x2, conf_info, lengthScale,
-            dims, D1, D1_pt);
+    grad_calculator.calculateDerivativesX_vec(x1, x2, conf_info, lengthScale,
+            dims, derivatives);
 
     // Note, `dist` and `D1` have the same size
     DK.resize(dist.getNi(), dist.getNj());
@@ -367,8 +360,9 @@ void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     for(Index_t n = 0; n < dims.getSize(); ++ n) {
         for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt) {
             for(Index_t m = 0; m < DK.getSize(); ++m) {
-                DK[m] = -magnSigma2 * expdist[m] * D1_pt[pt][m]
-                        + 0.5 * magnSigma2 * expdist[m] * D1[n][m]
+                double expdist = exp(-0.5 * dist[m] * dist[m]);
+                DK[m] = -magnSigma2 * expdist * derivatives.second[pt][m]
+                        + 0.5 * magnSigma2 * expdist * derivatives.first[n][m]
                                 * dist_pt[pt][m];
             }
             DK_pt.push_back(DK);
@@ -377,6 +371,38 @@ void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
 
     for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt) {
         DKff.push_back(DK_pt[pt]);
+    }
+}
+
+void GPCF::sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+        std::vector<Field<double> >& DKff) {
+
+    Distance dist_calculator;
+    Gradient grad_calculator;
+    Field<double> dist;
+    Triplet<std::vector<Field<double> > > derivatives;
+    Field<double> DK;
+    Field<double> DK2;
+
+    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+
+    grad_calculator.calculateDerivativesX1X2(x1, x2, conf_info, lengthScale,
+            dims, derivatives);
+
+    // Note, `dist` and `D1` have the same size
+    DK.resize(dist.getNi(), dist.getNj());
+    DK2.resize(dist.getNi(), dist.getNj());
+
+    for(Index_t n = 0; n < dims.getSize(); ++ n) {
+        for(Index_t m = 0; m < dist.getSize(); ++m) {
+            double expdist = exp(-0.5 * dist[m] * dist[m]);
+            DK[m] = -0.5 * magnSigma2 * expdist * derivatives.third[n][m];
+            DK2[m] = 0.25 * magnSigma2 * expdist * derivatives.first[n][m]
+                    * derivatives.second[n][m];
+            DK[m] += DK2[m];
+        }
+
+        DKff.push_back(DK);
     }
 }
 
@@ -398,7 +424,7 @@ void GPCF::sexpat_ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     for(Index_t n = 0; n < dist.getSize(); ++n)
         dist[n] *= dist[n];
 
-    grad_calculator.calculateDerivatives(x1, x2, conf_info, lengthScale,
+    grad_calculator.calculateDerivativesX(x1, x2, conf_info, lengthScale,
                 dims, D1);
 
     // Note, `dist` and `D1` have the same size

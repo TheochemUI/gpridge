@@ -69,7 +69,7 @@ private:
     template <typename T>
     void convertStringToValue(
             std::map<std::string, std::vector<std::string> > &input_data,
-            Pair<T> &parameters);
+            KeyValuePair<T> &parameters);
 
     /**
      * \brief Converts string to a string value.
@@ -83,7 +83,7 @@ private:
     template <typename T>
     void convertStringToString(
             std::map<std::string, std::vector<std::string> > &input_data,
-            Pair<T> &parameters);
+            KeyValuePair<T> &parameters);
 
     /**
      * \brief Converts an array of strings to an array of values.
@@ -97,7 +97,7 @@ private:
     template <typename T>
     void convertStringToValueArray(
             std::map<std::string, std::vector<std::string> > &input_data,
-            Pair<T> &parameters);
+            KeyValuePair<T> &parameters);
 
     /**
      * \brief Converts an array of strings to an array of values.
@@ -111,7 +111,7 @@ private:
     template <typename T>
     void convertStringToStringArray(
             std::map<std::string, std::vector<std::string> > &input_data,
-            Pair<T> &parameters);
+            KeyValuePair<T> &parameters);
 };
 
 } /* namespace io */
