@@ -32,6 +32,13 @@ struct Triplet {
     T third;
 };
 
+template <typename T>
+struct Derivatives {
+    T D1;
+    T D2;
+    T D12;
+};
+
 /**
  * \brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.
