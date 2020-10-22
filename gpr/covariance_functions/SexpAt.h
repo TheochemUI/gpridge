@@ -17,6 +17,9 @@
 
 namespace gpr {
 
+/**
+ * \brief Squared exponential covariance function.
+ */
 class SexpAt {
 public:
     SexpAt();

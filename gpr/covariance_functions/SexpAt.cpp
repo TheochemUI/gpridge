@@ -12,6 +12,7 @@
 #include "../prior/PriorGaussian.h"
 #include "../prior/PriorSqrtt.h"
 #include "SexpAt.h"
+#include "../Enums.h"
 
 #include <cfloat>
 
@@ -195,8 +196,11 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     Field<double> dist;
     std::vector<Field<double> > dist_pt;
     std::vector<Field<double> > DK_pt;
-    Pair<std::vector<Field<double> > > derivatives;
+    Derivatives<std::vector<Field<double> > > derivatives;
+    Derivatives<std::vector<Field<double> > > derivatives_pt;
     Field<double> DK;
+    uint8_t calc_options = OptionsForGradCalculation::D1
+                         | OptionsForGradCalculation::D1_pt;
 
     if (x2.isEmpty())
         x2 = x1;
@@ -209,8 +213,8 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
     dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-    grad_calculator.calculateDerivativesX_vec(x1, x2, conf_info, lengthScale,
-            dims, derivatives);
+    grad_calculator.calculateDerivativesX(x1, x2, conf_info, lengthScale,
+            dims, calc_options, derivatives, derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
     DK.resize(dist.getNi(), dist.getNj());
@@ -219,8 +223,8 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
         for(Index_t pt = 0; pt < conf_info.n_pt; ++ pt) {
             for(Index_t m = 0; m < DK.getSize(); ++m) {
                 double expdist = exp(-0.5 * dist[m] * dist[m]);
-                DK[m] = -magnSigma2 * expdist * derivatives.second[pt][m]
-                        + 0.5 * magnSigma2 * expdist * derivatives.first[n][m]
+                DK[m] = -magnSigma2 * expdist * derivatives_pt.D1[pt][m]
+                        + 0.5 * magnSigma2 * expdist * derivatives.D1[n][m]
                                 * dist_pt[pt][m];
             }
             DK_pt.push_back(DK);
@@ -288,14 +292,18 @@ void SexpAt::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     Distance dist_calculator;
     Gradient grad_calculator;
     Field<double> dist;
-    Triplet<std::vector<Field<double> > > derivatives;
+    Derivatives<std::vector<Field<double> > > derivatives;
+    Derivatives<std::vector<Field<double> > > derivatives_pt;
     Field<double> DK;
     Field<double> DK2;
+    uint8_t calc_options = OptionsForGradCalculation::D1
+                         | OptionsForGradCalculation::D2
+                         | OptionsForGradCalculation::D12;
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
 
-    grad_calculator.calculateDerivativesX1X2(x1, x2, conf_info, lengthScale,
-            dims, derivatives);
+    grad_calculator.calculateDerivativesX(x1, x2, conf_info, lengthScale,
+            dims, calc_options, derivatives, derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
     DK.resize(dist.getNi(), dist.getNj());
@@ -304,9 +312,9 @@ void SexpAt::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     for(Index_t n = 0; n < dims.getSize(); ++n) {
         for(Index_t m = 0; m < dist.getSize(); ++m) {
             double expdist = exp(-0.5 * dist[m] * dist[m]);
-            DK[m] = -0.5 * magnSigma2 * expdist * derivatives.third[n][m];
-            DK2[m] = 0.25 * magnSigma2 * expdist * derivatives.first[n][m]
-                    * derivatives.second[n][m];
+            DK[m] = -0.5 * magnSigma2 * expdist * derivatives.D12[n][m];
+            DK2[m] = 0.25 * magnSigma2 * expdist * derivatives.D1[n][m]
+                    * derivatives.D2[n][m];
             DK[m] += DK2[m];
         }
 
@@ -356,8 +364,10 @@ void SexpAt::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     Distance dist_calculator;
     Gradient grad_calculator;
     Field<double> dist;
-    std::vector<Field<double> > D1;
+    Derivatives<std::vector<Field<double> > > derivatives;
+    Derivatives<std::vector<Field<double> > > derivatives_pt;
     Field<double> DK;
+    uint8_t calc_options = OptionsForGradCalculation::D1;
 
     if (x2.isEmpty())
         x2 = x1;
@@ -369,14 +379,15 @@ void SexpAt::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
         dist[n] *= dist[n];
 
     grad_calculator.calculateDerivativesX(x1, x2, conf_info, lengthScale,
-                dims, D1);
+                dims, calc_options, derivatives, derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
     DK.resize(dist.getNi(), dist.getNj());
 
     for(Index_t n = 0; n < dims.getSize(); ++ n) {
         for(Index_t m = 0; m < dist.getSize(); ++m)
-            DK[m] = -0.5 * magnSigma2 * exp(-0.5 * dist[m]) * D1[n][m];
+            DK[m] = -0.5 * magnSigma2 * exp(-0.5 * dist[m])
+                    * derivatives.D1[n][m];
 
         DKff.push_back(DK);
     }
