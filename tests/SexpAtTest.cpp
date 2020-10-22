@@ -1,17 +1,17 @@
 /*
- * GPCFTest.cpp
+ * SexpAtTest.cpp
  *
  *  Created on: 14 Oct 2020
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
 
-#include "GPCFTest.h"
 #include <cmath>
+#include "SexpAtTest.h"
 
 namespace tests {
 
-GPCFTest::GPCFTest() {
+SexpAtTest::SexpAtTest() {
 
     threshold = 1e3 * DBL_EPSILON;   // The reference values in F_rot_ref
                                      // are taken from the Matlab code.
@@ -20,10 +20,10 @@ GPCFTest::GPCFTest() {
                                      // scaling the threshold by 1e3.
 }
 
-GPCFTest::~GPCFTest() {
+SexpAtTest::~SexpAtTest() {
 }
 
-TEST_F(GPCFTest, sexpat_lp) {
+TEST_F(SexpAtTest, sexpat_lp) {
 
     gpr::PriorParameters parameters;
     double lp;
@@ -32,18 +32,18 @@ TEST_F(GPCFTest, sexpat_lp) {
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.sexpat_lp(parameters, parameters, lp);
+    sexpat.lp(parameters, parameters, lp);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
             << "Value of `lp` is not equal to the expected one.";
 }
 
-TEST_F(GPCFTest, sexpat_lpg) {
+TEST_F(SexpAtTest, sexpat_lpg) {
 
     gpr::PriorParameters parameters;
     gpr::Field<double> lpg;
@@ -54,12 +54,12 @@ TEST_F(GPCFTest, sexpat_lpg) {
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.sexpat_lpg(parameters, parameters, lpg);
+    sexpat.lpg(parameters, parameters, lpg);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold)
             << "Value of `lpg[0]` is not equal to the expected one.";
@@ -71,7 +71,7 @@ TEST_F(GPCFTest, sexpat_lpg) {
             << "Value of `lpg[2]` is not equal to the expected one.";
 }
 
-TEST_F(GPCFTest, sexpat_cfg) {
+TEST_F(SexpAtTest, sexpat_cfg) {
 
     gpr::PriorParameters parameters;
     gpr::Coord x1, x2;
@@ -157,12 +157,12 @@ TEST_F(GPCFTest, sexpat_cfg) {
 
     conf_info.n_pt = 2;
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.setConfInfo(conf_info);
+    sexpat.setConfInfo(conf_info);
 
     parameters.setMu(0.);
     parameters.setS2(1.);
@@ -183,7 +183,7 @@ TEST_F(GPCFTest, sexpat_cfg) {
     DKff_ref[2](0, 2) = 6.94626888098018e-012;
     DKff_ref[2](0, 3) = 0.00000000000000e+000;
 
-    gpcf.sexpat_cfg(parameters, parameters, x1, x2, DKff);
+    sexpat.cfg(parameters, parameters, x1, x2, DKff);
 
     for(Index_t n = 0; n < DKff_ref.size(); ++n) {
         for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -194,7 +194,7 @@ TEST_F(GPCFTest, sexpat_cfg) {
     }
 }
 
-TEST_F(GPCFTest, sexpat_cfdg) {
+TEST_F(SexpAtTest, sexpat_cfdg) {
 
     gpr::Coord x1, x2;
     ConfInfo conf_info;
@@ -283,12 +283,12 @@ TEST_F(GPCFTest, sexpat_cfdg) {
 
     dims(0, 0) = 1;
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.setConfInfo(conf_info);
+    sexpat.setConfInfo(conf_info);
 
     DKff_ref[0](0, 0) =  0.00000000000000e+000;
     DKff_ref[0](0, 1) = -169.946842311334e-012;
@@ -305,7 +305,7 @@ TEST_F(GPCFTest, sexpat_cfdg) {
     DKff_ref[2](1, 0) =  3.02415591220194e-009;
     DKff_ref[2](1, 1) =  0.00000000000000e+000;
 
-    gpcf.sexpat_cfdg(x1, x2, dims, DKff);
+    sexpat.cfdg(x1, x2, dims, DKff);
 
     for(Index_t n = 0; n < DKff_ref.size(); ++n) {
         for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -316,7 +316,7 @@ TEST_F(GPCFTest, sexpat_cfdg) {
     }
 }
 
-TEST_F(GPCFTest, sexpat_ginput4) {
+TEST_F(SexpAtTest, sexpat_ginput4) {
 
     gpr::Coord x1, x2;
     ConfInfo conf_info;
@@ -406,19 +406,19 @@ TEST_F(GPCFTest, sexpat_ginput4) {
 
     dims(0, 0) = 1;
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.setConfInfo(conf_info);
+    sexpat.setConfInfo(conf_info);
 
     DKff_ref[0](0, 0) =  0.00000000000000e+000;
     DKff_ref[0](0, 1) = -169.946842311334e-012;
     DKff_ref[0](1, 0) =  170.285367533359e-012;
     DKff_ref[0](1, 1) =  0.00000000000000e+000;
 
-    gpcf.sexpat_ginput4(x1, x2, dims, DKff);
+    sexpat.ginput4(x1, x2, dims, DKff);
 
     for(Index_t n = 0; n < DKff_ref.size(); ++n) {
         for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -429,7 +429,7 @@ TEST_F(GPCFTest, sexpat_ginput4) {
     }
 }
 
-TEST_F(GPCFTest, sexpat_ginput2) {
+TEST_F(SexpAtTest, sexpat_ginput2) {
 
     gpr::Coord x1, x2;
     ConfInfo conf_info;
@@ -518,19 +518,19 @@ TEST_F(GPCFTest, sexpat_ginput2) {
 
     dims(0, 0) = 1;
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.setConfInfo(conf_info);
+    sexpat.setConfInfo(conf_info);
 
     DKff_ref[0](0, 0) = 6.55347337726538e-003;
     DKff_ref[0](0, 1) = 249.037058460746e-009;
     DKff_ref[0](1, 0) = 249.037058460746e-009;
     DKff_ref[0](1, 1) = 6.54671861564645e-003;
 
-    gpcf.sexpat_ginput2(x1, x2, dims, DKff);
+    sexpat.ginput2(x1, x2, dims, DKff);
 
     for(Index_t n = 0; n < DKff_ref.size(); ++n) {
         for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -541,7 +541,7 @@ TEST_F(GPCFTest, sexpat_ginput2) {
     }
 }
 
-TEST_F(GPCFTest, sexpat_ginput3) {
+TEST_F(SexpAtTest, sexpat_ginput3) {
 
     gpr::Coord x1, x2;
     ConfInfo conf_info;
@@ -632,19 +632,143 @@ TEST_F(GPCFTest, sexpat_ginput3) {
     dims1(0, 0) = 1;
     dims2(0, 0) = 2;
 
-    gpcf.getLengthScaleRef().resize(1, 2);
-    gpcf.setLengthScale(888.953211438594e-006);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
 
-    gpcf.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
 
-    gpcf.setConfInfo(conf_info);
+    sexpat.setConfInfo(conf_info);
 
     DKff_ref[0](0, 0) = -72.4168570312556e-006;
     DKff_ref[0](0, 1) = -215.345156286196e-009;
     DKff_ref[0](1, 0) = -214.991981108543e-009;
     DKff_ref[0](1, 1) = -87.6234764908369e-006;
 
-    gpcf.sexpat_ginput3(x1, x2, dims1, dims2, DKff);
+    sexpat.ginput3(x1, x2, dims1, dims2, DKff);
+
+    for(Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+            EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
+                    << "Value of `DKff['" << n << "][" << m
+                    << "]` is not equal to the expected one.";
+        }
+    }
+}
+
+TEST_F(SexpAtTest, sexpat_cfdg2) {
+
+    gpr::Coord x1, x2;
+    ConfInfo conf_info;
+    gpr::Field<Index_t> dims1, dims2;
+    std::vector<gpr::Field<double> > DKff;
+    std::vector<gpr::Field<double> > DKff_ref;
+
+    x1.resize(2, 2 * 3);
+    x2.resize(2, 2 * 3);
+
+    dims1.resize(1, 1);
+    dims2.resize(1, 1);
+
+    conf_info.conf_fro.resize(1, 26 * 3);
+    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atomtype_mov.resize(1, 2);
+    conf_info.pairtype.resize(2, 2);
+
+    DKff_ref.resize(3);
+    for(Index_t n = 0; n < DKff_ref.size(); ++n)
+        DKff_ref[n].resize(2, 2);
+
+    x1(0, 0) = 8.98237316483057e+000;
+    x1(0, 1) = 9.93723083577204e+000;
+    x1(0, 2) = 7.89441632385049e+000;
+    x1(0, 3) = 7.65248322727496e+000;
+    x1(0, 4) = 9.95590549457398e+000;
+    x1(0, 5) = 7.87787958998366e+000;
+
+    x1(1, 0) = 8.97856277303058e+000;
+    x1(1, 1) = 9.93211628067229e+000;
+    x1(1, 2) = 7.89882761414426e+000;
+    x1(1, 3) = 7.64888749663556e+000;
+    x1(1, 4) = 9.95517051512886e+000;
+    x1(1, 5) = 7.87274215046670e+000;
+
+    x2(0, 0) = 8.98237316483057e+000;
+    x2(0, 1) = 9.93723083577204e+000;
+    x2(0, 2) = 7.89441632385049e+000;
+    x2(0, 3) = 7.65248322727496e+000;
+    x2(0, 4) = 9.95590549457398e+000;
+    x2(0, 5) = 7.87787958998366e+000;
+
+    x2(1, 0) = 8.97856277303058e+000;
+    x2(1, 1) = 9.93211628067229e+000;
+    x2(1, 2) = 7.89882761414426e+000;
+    x2(1, 3) = 7.64888749663556e+000;
+    x2(1, 4) = 9.95517051512886e+000;
+    x2(1, 5) = 7.87274215046670e+000;
+
+    conf_info.conf_fro.set(0, 0,  {3.19700000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 1,  {13.4274000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 2,  {3.19700000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 3,  {13.4274000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 4,  {7.03340000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
+    conf_info.conf_fro.set(0, 5,  {9.59100000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
+    conf_info.conf_fro.set(0, 6,  {4.47580000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 7,  {12.1486000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 8,  {7.03340000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 9,  {9.59100000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 10, {5.75460000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
+    conf_info.conf_fro.set(0, 11, {8.31220000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
+    conf_info.conf_fro.set(0, 12, {10.8698000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
+    conf_info.conf_fro.set(0, 13, {5.75460000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
+    conf_info.conf_fro.set(0, 14, {8.31220000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
+    conf_info.conf_fro.set(0, 15, {10.8698000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
+    conf_info.conf_fro.set(0, 16, {7.03340000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
+    conf_info.conf_fro.set(0, 17, {9.59100000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
+    conf_info.conf_fro.set(0, 18, {5.75460000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 19, {8.31220000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 20, {10.8698000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
+    conf_info.conf_fro.set(0, 21, {5.75460000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 22, {8.31220000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 23, {10.8698000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
+    conf_info.conf_fro.set(0, 24, {7.03340000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+    conf_info.conf_fro.set(0, 25, {9.59100000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
+
+    conf_info.atomtype_mov.set(0);
+    conf_info.atomtype_fro.set(1);
+
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = EMPTY;
+
+    conf_info.n_pt = 2;
+
+    dims1(0, 0) = 1;
+    dims2(0, 0) = 1;
+
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
+
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+
+    sexpat.setConfInfo(conf_info);
+
+    DKff_ref[0](0, 0) = 6.55347337726538e-003;
+    DKff_ref[0](0, 1) = 249.037058460746e-009;
+    DKff_ref[0](1, 0) = 249.037058460746e-009;
+    DKff_ref[0](1, 1) = 6.54671861564645e-003;
+
+    DKff_ref[1](0, 0) = -11.2166246269546e-003;
+    DKff_ref[1](0, 1) = -571.383262689728e-009;
+    DKff_ref[1](1, 0) = -571.383262689729e-009;
+    DKff_ref[1](1, 1) = -11.2126457536494e-003;
+
+    DKff_ref[2](0, 0) = -1.89032212757614e-003;
+    DKff_ref[2](0, 1) =  5.16484421469534e-006;
+    DKff_ref[2](1, 0) =  5.16484421469534e-006;
+    DKff_ref[2](1, 1) = -1.88079147764354e-003;
+
+    sexpat.cfdg2(x1, x2, dims1, dims2, DKff);
 
     for(Index_t n = 0; n < DKff_ref.size(); ++n) {
         for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
