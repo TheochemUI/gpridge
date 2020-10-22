@@ -374,6 +374,56 @@ void GPCF::sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     }
 }
 
+void GPCF::sexpat_cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+            Field<Index_t>& dims2, std::vector<Field<double> >& DKff) {
+
+    std::vector<Field<double> > Cdm;
+    Distance dist_calculator;
+    Gradient grad_calculator;
+    Field<double> dist;
+    std::vector<Field<double> > dist_pt;
+    std::vector<Field<double> > DK_pt;
+    Triplet<std::vector<Field<double> > > derivatives;
+    Triplet<std::vector<Field<double> > > derivatives_pt;
+    std::vector<Field<double> > DKdd;
+    Field<double> DK;
+
+    if (x2.isEmpty())
+        x2 = x1;
+
+    if (dims1(0, 0) == dims2(0, 0))
+        sexpat_ginput2(x1, x2, dims1, DKdd);
+    else
+        sexpat_ginput3(x1, x2, dims1, dims2, DKdd);
+
+    DKff.push_back(DKdd[0]);
+
+    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+
+    grad_calculator.calculateDerivativesX1X2DiffDim_vec(x1, x2, conf_info, lengthScale,
+                dims1, dims2, derivatives, derivatives_pt);
+
+    DK.resize(dist.getNi(), dist.getNj());
+    for(Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
+        for(Index_t n = 0; n < dims1.getSize(); ++n) {
+            for(Index_t m = 0; m < dist.getSize(); ++m) {
+                double expdist = exp(-0.5 * dist[m] * dist[m]);
+                DK[m] = -magnSigma2 * expdist * derivatives_pt.third[pt][m]
+                        - 0.25 * magnSigma2 * expdist * derivatives.first[n][m]
+                                * derivatives.second[n][m] * dist_pt[pt][m];
+                DK[m] += 0.5 * magnSigma2 * expdist
+                        * (derivatives.first[n][m]
+                                * derivatives_pt.second[pt][m]
+                                + derivatives.second[n][m]
+                                * derivatives_pt.first[pt][m]
+                                + dist_pt[pt][m] * derivatives.third[n][m]);
+            }
+        }
+        DKff.push_back(DK);
+    }
+}
+
 void GPCF::sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
         std::vector<Field<double> >& DKff) {
 

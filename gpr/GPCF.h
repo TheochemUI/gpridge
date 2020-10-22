@@ -186,8 +186,30 @@ public:
     void sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
             std::vector<Field<double> >& DKff);
 
-//    void sexpat_cfdg2(gpcf, x1, x2, dims1, dims2,
-//            DKff);
+    /**
+     * \brief Evaluate gradient of covariance function, of which has been taken
+     * partial derivatives with respect to both input variables x and x2 with
+     * respect to parameters.
+     *
+     * The function takes a covariance function structure GPCF, a matrix X of
+     * input vectors and returns DKff, the gradients of derivative covariance
+     * matrix dK(df,df)/dhyp = d(d^2 k(X1,X2)/dX1dX2)/dhyp with respect to the
+     * parameters.
+     *
+     * Evaluate: DKff{1-m} = d Kff / d magnSigma2
+     *           DKff{m+1-2m} = d Kff / d lengthScale_m
+     * m is the dimension of inputs. If ARD is used, then multiple
+     * lengthScales. This subfunction is needed when using derivative
+     * observations.
+     *
+     * @param x1
+     * @param x2
+     * @param dims1
+     * @param dims2
+     * @param DKff
+     */
+    void sexpat_cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+            Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     /**
      * brief Evaluate gradient of covariance function with respect to both input
