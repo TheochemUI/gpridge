@@ -13,6 +13,14 @@ enum Potentials {
     POTENTIAL_GP
 };
 
+enum OptionsForGradCalculation {
+    D1     = 0b00000001,
+    D2     = 0b00000010,
+    D12    = 0b00000100,
 
+    D1_pt  = 0b00010000,
+    D2_pt  = 0b00100000,
+    D12_pt = 0b01000000,
+};
 
 #endif /* GPR_ENUMS_H_ */
