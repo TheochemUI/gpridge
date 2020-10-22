@@ -6,70 +6,24 @@
  *     Company: SURFSara
  */
 
-#ifndef GPR_GPCF_H_
-#define GPR_GPCF_H_
+#ifndef GPR_SEXPAT_H_
+#define GPR_SEXPAT_H_
 
 #include <vector>
-#include "../structures/Structures.h"
-#include "../data_types/Field.h"
-#include "../data_types/Coord.h"
-#include "prior/PriorParameters.h"
+#include "../../structures/Structures.h"
+#include "../../data_types/Field.h"
+#include "../../data_types/Coord.h"
+#include "../prior/PriorParameters.h"
 
 namespace gpr {
 
-class GPCF {
+class SexpAt {
 public:
-    GPCF();
-    virtual ~GPCF();
+    SexpAt();
+    virtual ~SexpAt();
 
     /**
-     * \brief A special GPstuff covariance function for atomic configurations.
-     *
-     * It is a version of 'gpcf_sexp.m' where the distance between configurations
-     * C and C' is based on the changes of the inter-atomic distances:
-     * \f[
-     * dist(C,C') = sqrt(SUM_ij{[(1/r_ij-1/r_ij')/l_ij]^2}),
-     * \f]
-     * where r_ij and r_ij' are the distances between atoms i and j in configurations
-     * C and C', respectively, and l_ij is the lengthscale of the corresponding
-     * atom pair type.
-     *
-     * The input vectors x are assumed to be row vectors including the
-     * coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
-     *
-     * The parameter 'conf_info' is a structure array including necessary
-     * information about the configurations:
-     * conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     * conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     * conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x N_fro)
-     * Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).
-     * conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
-     * conf_info.n_pt: number of active pairtypes
-     * Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.
-     *
-     * @param varargin Structure of SexpParam
-     */
-    void sexpat();//SexpParam &varargin);
-
-    /**
-     * \brief Combine GP covariance function parameters into one vector.
-     *
-     * The function takes a covariance function structure GPCF and combines
-     * the covariance function parameters and their hyperparameters into a single
-     * row vector \e w. This is a mandatory subfunction used for example in energy
-     * and gradient computations.
-     *
-     * FIXME: add comments to the input/output parameters
-     * @param ???
-     * @param ???
-     * @param ???
-     */
-//    void sexpat_pak(vector3_reg &w, std::string &s[2], vector3_reg &h);
-
-//    void sexpat_unpak(gpcf,
-//            w);
-    /**
-     * \brief Evaluate the log prior of covariance function parameters.
+     * \brief Evaluate the log prior density of the parameters.
      *
      * This function takes a covariance function structure GPCF and returns
      * log(p(th)), where th collects the parameters. This is a mandatory
@@ -82,11 +36,12 @@ public:
      * W -> w = exp(W). See Gelman et al. (2013), Bayesian Data Analysis,
      * third edition, p. 21.
      */
-    void sexpat_lp(const PriorParameters& prior_parameters_gaussian,
+    void lp(const PriorParameters& prior_parameters_gaussian,
             const PriorParameters& prior_parameters_sqrtt, double &lp);
 
     /**
-     * \brief Evaluate gradient of the log prior with respect to the parameters.
+     * \brief Evaluate the gradient of the log prior density of the parameters
+     *        with respect to parameters.
      *
      * This function takes a covariance function structure GPCF and returns
      * LPG = d log (p(th))/dth, where th is the vector of parameters. This is a
@@ -94,7 +49,7 @@ public:
      *
      * @param lpg
      */
-    void sexpat_lpg(const PriorParameters& prior_parameters_gaussian,
+    void lpg(const PriorParameters& prior_parameters_gaussian,
             const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg);
 
     /**
@@ -109,7 +64,7 @@ public:
      * @param x2 ???
      * @param C  ???
      */
-    void sexpat_cov(const Coord& x1, Coord& x2, Field<double>& C);
+    void cov(const Coord& x1, Coord& x2, Field<double>& C);
 
     /**
      * \brief Evaluate training covariance matrix of inputs.
@@ -121,10 +76,10 @@ public:
      * @param x ???
      * @param C ???
      */
-    void sexpat_trcov(Coord& x, Field<double>& C);
+    void trcov(Coord& x, Field<double>& C);
 
     /**
-     * \brief Evaluate training variance vector.
+     * \brief Evaluates training variance vector.
      *
      * Function takes in covariance function of a Gaussian process GPCF and matrix
      * TX that contains training inputs. Returns variance vector C. Every element
@@ -133,11 +88,11 @@ public:
      * @param x ???
      * @param C ???
      */
-    void sexpat_trvar(Coord& x, Field<double>& C);
+    void trvar(Coord& x, Field<double>& C);
 
     /**
-     * \berif Evaluates gradient of covariance function hyper-prior with respect
-     *        to the parameters.
+     * \brief Evaluates gradient of covariance function with respect to the
+     *        parameters.
      *
      * The function takes a covariance function structure GPCF, a matrix X of input
      * vectors and returns DKff, the gradients of covariance matrix Kff = k(X,X)
@@ -151,7 +106,7 @@ public:
      * @param
      * @param
      */
-    void sexpat_cfg(const PriorParameters& prior_parameters_gaussian,
+    void cfg(const PriorParameters& prior_parameters_gaussian,
             const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
             Coord& x2, std::vector<Field<double> >& DKff);
 
@@ -183,12 +138,12 @@ public:
      * @param
      * @param
      */
-    void sexpat_cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+    void cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
             std::vector<Field<double> >& DKff);
 
     /**
      * \brief Evaluate gradient of covariance function, of which has been taken
-     * partial derivatives with respect to both input variables x and x2 with
+     * partial derivatives with respect to both input variables x1 and x2 with
      * respect to parameters.
      *
      * The function takes a covariance function structure GPCF, a matrix X of
@@ -208,12 +163,12 @@ public:
      * @param dims2
      * @param DKff
      */
-    void sexpat_cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+    void cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
             Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     /**
-     * brief Evaluate gradient of covariance function with respect to both input
-     * variables x and x2 (in same dimension).
+     * \brief Evaluate gradient of covariance function with respect to both input
+     * variables x1 and x2 (in same dimension).
      *
      * This function takes a covariance function structure GPCF, a matrix X of
      * input vectors and returns DKff, the gradients of twice derivatived covariance
@@ -228,7 +183,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void sexpat_ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+    void ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
             std::vector<Field<double> >& DKff);
 
     /**
@@ -248,12 +203,13 @@ public:
      * @param dims2
      * @param DKff
      */
-    void sexpat_ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+    void ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
             Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to x. Simplified
-     * and faster version of sexp_ginput, returns full matrices.
+     * \brief Evaluate gradient of covariance function with respect to x.
+     *
+     * Simplified and faster version of sexp_ginput, returns full matrices.
      *
      * Returns DKff, the gradients of covariance matrix Kff = k(X,X2) with respect
      * to dimensions DIMS of X.
@@ -265,16 +221,8 @@ public:
      * @param dims
      * @param DKff
      */
-    void sexpat_ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+    void ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
             std::vector<Field<double> >& DKff);
-
-    // not used:
-//    void sexpat_ginput(gpcf, x1, x2, i1,
-//            DKff);
-//    void sexpat_recappend(reccf, ri, gpcf,
-//            reccf);
-//    void sexpat_cf2ss(gpcf,x,
-//            F,L,Qc,H,Pinf,dF,dQc,dPinf,params);
 
     inline void setMagnSigma2(double value) {
         magnSigma2 = value;
@@ -313,4 +261,4 @@ private:
 
 } /* namespace gpr */
 
-#endif /* GPR_GPCF_H_ */
+#endif /* GPR_SEXPAT_H_ */
