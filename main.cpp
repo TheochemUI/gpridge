@@ -6,16 +6,7 @@
  *     Company: SURFSara
  */
 
-#include "tests/VectorTest.h"
-#include "tests/MatrixTest.h"
-#include "tests/FileManagerTest.h"
-
-#include "gpr/Enums.h"
-#include "gpr/Setup.h"
-#include "gpr/GPCF.h"
-#include "data_types/Coord.h"
-
-#include "gpr/prior/PriorParameters.h"
+#include <gtest/gtest.h>
 
 int main(int argc, char **argv) {
 
