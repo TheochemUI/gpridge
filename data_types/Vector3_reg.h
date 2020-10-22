@@ -68,9 +68,9 @@ public:
     typedef double elt_type;
 #endif
 
-    union
-    {
+    union {
         struct _ALIGN_SIZE { elt_type x, y, z; };
+        elt_type data[3];
     };
 
 private:
