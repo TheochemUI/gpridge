@@ -11,7 +11,7 @@
 namespace tests {
 
 DistanceTest::DistanceTest() {
-    // TODO Auto-generated constructor stub
+
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
                                     // are taken from the Matlab code.
                                     // Due to difference in the precision
@@ -19,9 +19,7 @@ DistanceTest::DistanceTest() {
                                     // scaling the threshold by 1e3.
 }
 
-DistanceTest::~DistanceTest() {
-    // TODO Auto-generated destructor stub
-}
+DistanceTest::~DistanceTest() { }
 
 TEST_F(DistanceTest, DistMax1Dlog) {
 
