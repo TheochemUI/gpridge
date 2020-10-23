@@ -39,6 +39,11 @@ struct Derivatives {
     T D12;
 };
 
+struct Indices_2d {
+    uint32_t i;
+    uint32_t j;
+};
+
 /**
  * \brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.

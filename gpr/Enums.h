@@ -23,4 +23,9 @@ enum OptionsForGradCalculation {
     D12_pt = 0b01000000,
 };
 
+enum Directions {
+    x = 0,
+    y = 1,
+    z = 2
+};
 #endif /* GPR_ENUMS_H_ */
