@@ -18,6 +18,7 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
+	tests/GradientTest.cpp \
 	tests/SexpAtTest.cpp \
 	tests/PriorGaussianTest.cpp \
 	tests/PriorLogUnifTest.cpp \
