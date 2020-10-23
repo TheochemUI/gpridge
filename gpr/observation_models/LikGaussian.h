@@ -1,0 +1,75 @@
+/*
+ * LikGaussian.h
+ *
+ *  Created on: 22 Oct 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef GPR_OBSERVATION_MODELS_LIKGAUSSIAN_H_
+#define GPR_OBSERVATION_MODELS_LIKGAUSSIAN_H_
+
+#include "../../data_types/Field.h"
+#include "../../data_types/Coord.h"
+#include "../prior/PriorParameters.h"
+
+namespace gpr {
+
+/**
+ * \brief Gaussian noise with variance.
+ */
+class LikGaussian {
+public:
+    LikGaussian() : sigma2(0.) { }
+    virtual ~LikGaussian() { }
+
+    /**
+     * \breif Evaluate the log prior of covariance function parameters.
+     *
+     * This function returns \f[ log(p(th)) \f], where th collects the parameters.
+     * This function is needed when there are likelihood parameters.
+     *
+     * @param prior_parameters_gaussian
+     * @param prior_parameters_sqrtt
+     * @param lp
+     */
+    void lp(const PriorParameters& prior_parameters_gaussian,
+            const PriorParameters& prior_parameters_sqrtt, double &lp);
+
+    /**
+     * \brief Evaluate gradient of the log prior with respect to the parameters.
+     *
+     * This function takes a Gaussian likelihood and returns
+     * \f[ LPG = d log (p(th))/dth \f], where th is the vector of parameters.
+     * This function is needed when there are likelihood parameters.
+     *
+     * @param prior_parameters_gaussian
+     * @param prior_parameters_sqrtt
+     * @param lpg
+     */
+    void lpg(const PriorParameters& prior_parameters_gaussian,
+            const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg);
+
+    /**
+     * \brief Evaluate training covariance matrix of inputs.
+     *
+     * @param x
+     * @param C
+     */
+    void trcov(Coord& x, Field<double>& C);
+
+    /**
+     * \brief Set sigma2 value.
+     * @param value
+     */
+    void setSigma2(const double value) {
+        sigma2 = value;
+    }
+
+private:
+    double sigma2;
+};
+
+} /* namespace gpr */
+
+#endif /* GPR_OBSERVATION_MODELS_LIKGAUSSIAN_H_ */

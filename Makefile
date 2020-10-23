@@ -18,6 +18,7 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
+	tests/LikGaussianTest.cpp \
 	tests/GradientTest.cpp \
 	tests/SexpAtTest.cpp \
 	tests/PriorGaussianTest.cpp \
@@ -35,6 +36,7 @@ SRCS := \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
 	gpr/covariance_functions/SexpAt.cpp \
+	gpr/observation_models/LikGaussian.cpp \
 	gpr/Setup.cpp \
 	gpr/GPDimer.cpp \
 	gpr/Distance.cpp \
@@ -68,6 +70,7 @@ obj:
 	@mkdir -p $(OBJDIR)/gpr
 	@mkdir -p $(OBJDIR)/gpr/prior
 	@mkdir -p $(OBJDIR)/gpr/covariance_functions
+	@mkdir -p $(OBJDIR)/gpr/observation_models
 	@mkdir -p $(OBJDIR)/managers
 	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '
