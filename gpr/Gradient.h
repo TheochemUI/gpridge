@@ -24,34 +24,24 @@ public:
     virtual ~Gradient() { }
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to x.
-     */
-//    void calculateDerivativesX(const Coord& x1, const Coord& x2,
-//            const ConfInfo& conf_info, const Field<double>& lengthScale,
-//            const Field<Index_t>& dims,
-//            std::vector<Field<double> >& derivatives);
-
-    /**
-     * \brief Evaluate gradient of covariance function with respect to x.
+     * \brief Evaluate gradient of covariance function with respect to both input
+     * variables x and x2 (in same dimension).
      *
      * The \e first member of \e derivatives will contain a vector of fields for
      * every derivative calculated for \e x (analog of D1). The \e second member
      * of \e derivatives will contain derivatives calculated for active pairtypes.
      * @param derivatives Pair with the result.
      *
-     * @param x1
-     * @param x2
-     * @param conf_info
-     * @param lengthScale
-     * @param dims
-     * @param calc_pairtype_deriv Determines if derivatives for all
-     *                            active pairtypes should be stored
-     * @param derivatives         Calculated derivatives: \e first stores the
-     *                            sum of all derivatives, \e second stores the
-     *                            pairtype derivatives (if \e calc_pairtype_deriv
-     *                            is set to \e true)
+     * @param x1 Matrix of coordinates
+     * @param x2 Matrix of coordinates
+     * @param conf_info Configuration data for the GP model
+     * @param lengthScale Length-scale
+     * @param dims Dimensions for x1 and x2 (???)
+     * @param calc_options Determines which derivative to calculate (D1, D2, D12)
+     * @param derivatives Field of derivatives calculated at each \e dims
+     * @param derivatives_pt Field of pairtype derivatives
      */
-    void calculateDerivativesX(const Coord& x1, const Coord& x2,
+    void calculateDerivativesSameDim(const Coord& x1, const Coord& x2,
             const ConfInfo& conf_info, const Field<double>& lengthScale,
             const Field<Index_t>& dims,
             uint8_t calc_options,
@@ -59,33 +49,27 @@ public:
             Derivatives<std::vector<Field<double> > >& derivatives_pt);
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to both input
-     * variables x and x2 (in same dimension).
-     */
-    void calculateDerivativesX1X2(const Coord& x1, const Coord& x2,
-            const ConfInfo& conf_info, const Field<double>& lengthScale,
-            const Field<Index_t>& dims,
-            Triplet<std::vector<Field<double> > >& derivatives);
-
-    /**
-     * \brief Evaluate gradient of covariance function with respect to both input
-     * variables x and x2 (in different dimensions).
-     */
-    void calculateDerivativesX1X2DiffDim(const Coord& x1, const Coord& x2,
-            const ConfInfo& conf_info, const Field<double>& lengthScale,
-            const Field<Index_t>& dims1, const Field<Index_t>& dims2,
-            Triplet<std::vector<Field<double> > >& derivatives);
-
-    /**
      * \brief Evaluate gradient of covariance function, of which has been taken
      * partial derivatives with respect to both input variables x and x2 with
-     * respect to parameters.
+     * respect to parameters (if specified).
+     *
+     * @param x1 Matrix of coordinates
+     * @param x2 Matrix of coordinates
+     * @param conf_info Configuration data for the GP model
+     * @param lengthScale Length-scale
+     * @param dims1 Dimensions for x1 (???)
+     * @param dims2 Dimensions for x2 (???)
+     * @param calc_options General type of the options to be calculated
+     * @param direction_x2 Direction for the derivative calculation for \e x2 field.
+     * @param derivatives Field of derivatives calculated at each \e dims
+     * @param derivatives_pt Field of pairtype derivatives
      */
-    void calculateDerivativesX1X2DiffDim_vec(const Coord& x1, const Coord& x2,
+    void calculateDerivativesDiffDim(const Coord& x1, const Coord& x2,
             const ConfInfo& conf_info, const Field<double>& lengthScale,
             const Field<Index_t>& dims1, const Field<Index_t>& dims2,
-            Triplet<std::vector<Field<double> > >& derivatives,
-            Triplet<std::vector<Field<double> > >& derivatives_pt);
+            const uint8_t calc_options, const uint8_t direction_x2,
+            Derivatives<std::vector<Field<double> > >& derivatives,
+            Derivatives<std::vector<Field<double> > >& derivatives_pt);
 
 private:
     /**
@@ -128,6 +112,48 @@ private:
             std::vector<Field<double> >& D_pt);
 
     /**
+     * \brief Calculate gradient between moving atoms
+     *
+     * @param x1 Matrix of coordinates
+     * @param x2 Matrix of coordinates
+     * @param conf_info Configuration data for the GP model
+     * @param lengthScale Length-scale
+     * @param direction_x1 Direction of the derivative for the \e x1 field
+     * @param direction_x2 Direction of the derivative for the \e x2 field
+     * @param ind Matrix indices at which the result is stored
+     * @param calc_options General type of the options to be calculated
+     * @param derivatives Field of derivatives calculated at each \e dims
+     * @param derivatives_pt Field of pairtype derivatives
+     */
+    void calculateGradientBetweenMovingAtoms(const Coord& x1,
+            const Coord& x2, const ConfInfo& conf_info,
+            const Field<double>& lengthScale, const Index_t direction_x1,
+            const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
+            Derivatives<Field<double>*> derivatives,
+            Derivatives<std::vector<Field<double> > >& derivatives_pt);
+
+    /**
+     * \brief Calculates gradient between moving and frozen atoms
+     *
+     * @param x1 Matrix of coordinates
+     * @param x2 Matrix of coordinates
+     * @param conf_info Configuration data for the GP model
+     * @param lengthScale Length-scale
+     * @param direction_x1 Direction of the derivative for the \e x1 field
+     * @param direction_x2 Direction of the derivative for the \e x2 field
+     * @param ind Matrix indices at which the result is stored
+     * @param calc_options General type of the options to be calculated
+     * @param derivatives Field of derivatives calculated at each \e dims
+     * @param derivatives_pt Field of pairtype derivatives
+     */
+    void calculateGradientBetweenMovingAndFrozenAtoms(const Coord& x1,
+            const Coord& x2, const ConfInfo& conf_info,
+            const Field<double>& lengthScale, const Index_t direction_x1,
+            const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
+            Derivatives<Field<double>*> derivatives,
+            Derivatives<std::vector<Field<double> > >& derivatives_pt);
+
+    /**
      * \brief Resize derivative field and filed of pairtype derivatives.
      *
      * @param x1 Matrix of coordinates
@@ -151,7 +177,7 @@ private:
      * @param D Field of derivatives
      * @param D_vec Vector of fields of derivatives
      */
-    void pushBackDerivative(const uint8_t calc_options,
+    void pushBackDerivativeField(const uint8_t calc_options,
             const uint8_t field_type, Field<double>& D,
             std::vector<Field<double> >& D_vec);
 };
