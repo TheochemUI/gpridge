@@ -33,6 +33,7 @@ SRCS := \
 	backend/Vector.cpp \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
+	gpr/GPCF_constant.cpp \
 	gpr/covariance_functions/SexpAt.cpp \
 	gpr/Setup.cpp \
 	gpr/GPDimer.cpp \
@@ -46,7 +47,7 @@ SRCS := \
 	main.cpp
 
 # Filter of source files
-FILTER :=
+FILTER :
 
 # Directory for object files
 OBJDIR = ./obj
