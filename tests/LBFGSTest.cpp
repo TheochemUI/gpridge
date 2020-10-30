@@ -23,7 +23,7 @@ LBFGSTest::LBFGSTest() {
 LBFGSTest::~LBFGSTest() {
 }
 
-TEST_F(LBFGSTest, ForceRot) {
+TEST_F(LBFGSTest, RotateForce) {
 
     gpr::Coord G01;
     gpr::Coord orient;
@@ -61,7 +61,7 @@ TEST_F(LBFGSTest, ForceRot) {
                  -0.0266229840558352,
                   0.8465087539411261};
 
-    dimer.force_rot(G01, orient, dimer_sep, F_rot);
+    dimer.rotateForce(G01, orient, dimer_sep, F_rot);
 
     for(Index_t n = 0; n < F_rot.getNj(); ++n) {
         EXPECT_LE(std::fabs(F_rot(0, n) - F_rot_ref[n]), threshold)
@@ -69,7 +69,7 @@ TEST_F(LBFGSTest, ForceRot) {
     }
 }
 
-TEST_F(LBFGSTest, RotateDimer) {
+TEST_F(LBFGSTest, RotateDimerLow) {
 
     gpr::Coord F_rot;
     gpr::Coord G01;
@@ -186,7 +186,7 @@ TEST_F(LBFGSTest, RotateDimer) {
     G1_dtheta_ref(0, 4) = 21.0852193621926e-003;
     G1_dtheta_ref(0, 5) = -35.3650094447835e-003;
 
-    dimer.rotate_dimer(R, orient, G01, F_rot, potential, dimer_sep, T_anglerot,
+    dimer.rotateDimer_low(R, orient, G01, F_rot, potential, dimer_sep, T_anglerot,
             estim_Curv, estim_G1, orient_new, orient_rot_new, Curv, G1,
             R1_dtheta, E1_dtheta, G1_dtheta);
 
@@ -218,7 +218,7 @@ TEST_F(LBFGSTest, RotateDimer) {
     }
 }
 
-TEST_F(LBFGSTest, RotIterLbfgs) {
+TEST_F(LBFGSTest, RotateDimer) {
 
     gpr::Coord R;
     gpr::Coord orient;
@@ -356,7 +356,7 @@ TEST_F(LBFGSTest, RotIterLbfgs) {
 //            std::cout << rotinfo.deltaR_mem[n] - rotinfo_deltaR_mem_ref[n] << "\n";
 //        }
 
-    dimer.rot_iter_lbfgs(R, orient, G01, potential, dimer_sep, T_anglerot,
+    dimer.rotateDimer(R, orient, G01, potential, dimer_sep, T_anglerot,
             estim_Curv, rotinfo, orient_new, Curv, R_obs, E_obs, G_obs);
 
     EXPECT_LE(std::fabs(Curv - Curv_ref), 10*threshold)
@@ -391,7 +391,7 @@ TEST_F(LBFGSTest, RotIterLbfgs) {
     }
 }
 
-TEST_F(LBFGSTest, TransIterLbfgs) {
+TEST_F(LBFGSTest, TranslateDimer) {
 
     gpr::Coord R;
     gpr::Coord orient;
@@ -444,7 +444,7 @@ TEST_F(LBFGSTest, TransIterLbfgs) {
             {7.648053020353811, 9.947018098632240, 7.884341447664946});
 
 
-    dimer.trans_iter_lbfgs(R, orient, F_R, curv, param_trans, transinfo, R_new,
+    dimer.translateDimer(R, orient, F_R, curv, param_trans, transinfo, R_new,
             R_obs, E_obs, G_obs);
 
 

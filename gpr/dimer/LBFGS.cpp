@@ -44,7 +44,7 @@ void LBFGS::extractSlice(const Coord& vector3d, const Index_t row,
     }
 }
 
-void LBFGS::trans_iter_lbfgs(const Coord& R, const Coord& orient,
+void LBFGS::translateDimer(const Coord& R, const Coord& orient,
         const Coord& F_R, const double curv, const Field<double>& param_trans,
         TransInfo& transinfo, Coord& R_new, Coord& R_obs, Field<double>& E_obs,
         Field<double>& G_obs) {
@@ -169,7 +169,7 @@ void LBFGS::trans_iter_lbfgs(const Coord& R, const Coord& orient,
     G_obs.setZero();
 }
 
-void LBFGS::rot_iter_lbfgs(const Coord& R, const Coord& orient,
+void LBFGS::rotateDimer(const Coord& R, const Coord& orient,
         const Coord& G01, const uint8_t potential, const double dimer_sep,
         const double T_anglerot, const double estim_Curv, Rotinfo& rotinfo,
         Coord& orient_new, double& Curv, Coord& R_obs, Field<double>& E_obs,
@@ -181,7 +181,7 @@ void LBFGS::rot_iter_lbfgs(const Coord& R, const Coord& orient,
 
     num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
 
-    force_rot(G01, orient, dimer_sep, F_rot);
+    rotateForce(G01, orient, dimer_sep, F_rot);
 
 
     if (m > 0) {
@@ -265,7 +265,7 @@ void LBFGS::rot_iter_lbfgs(const Coord& R, const Coord& orient,
 
     Coord dummy_G1;                 // We need these dummy objects only to make
     Coord dummy_orient_rot_new;     // a proper call for the `rotate_dimer` method
-    rotate_dimer(R, orient, G01, F_rot_oriented, potential, dimer_sep,
+    rotateDimer_low(R, orient, G01, F_rot_oriented, potential, dimer_sep,
             T_anglerot, estim_Curv, 0, orient_new, dummy_orient_rot_new, Curv,
             dummy_G1, R_obs, E_obs, G_obs);
 
@@ -289,7 +289,7 @@ void LBFGS::rot_iter_lbfgs(const Coord& R, const Coord& orient,
     rotinfo.F_rot_old = F_rot;
 }
 
-void LBFGS::rotate_dimer(const Coord& R, const Coord& orient, const Coord& G01,
+void LBFGS::rotateDimer_low(const Coord& R, const Coord& orient, const Coord& G01,
         const Coord& F_rot, const uint8_t potential, const double dimer_sep,
         const double T_anglerot, const double estim_Curv, const double estim_G1,
         Coord& orient_new, Coord& orient_rot_new, double& Curv, Coord& G1,
@@ -387,7 +387,7 @@ void LBFGS::rotate_dimer(const Coord& R, const Coord& orient, const Coord& G01,
         for(Index_t j = 0; j < tmp_G.getNj(); ++j)
             tmp_G(1, j) = G1_dtheta(0, j);
 
-        force_rot(tmp_G, orient_dtheta, dimer_sep, F_rot_dtheta);
+        rotateForce(tmp_G, orient_dtheta, dimer_sep, F_rot_dtheta);
 
         F_dtheta = F_rot_dtheta.dot(orient_rot_dtheta);
 
@@ -432,7 +432,7 @@ void LBFGS::rotate_dimer(const Coord& R, const Coord& orient, const Coord& G01,
     }
 }
 
-void LBFGS::force_rot(const Coord& G01, const Coord& orient,
+void LBFGS::rotateForce(const Coord& G01, const Coord& orient,
         const double dimer_sep, Coord& F_rot) {
 
     Field<double> F1(1, G01.getNj());
