@@ -55,7 +55,7 @@ public:
      * @param  E_obs      Energy at the new observed location
      * @param  G_obs      Gradient at the new observe location (1 x D)
      */
-    void trans_iter_lbfgs(const Coord& R, const Coord& orient, const Coord& F_R,
+    void translateDimer(const Coord& R, const Coord& orient, const Coord& F_R,
             const double curv, const Field<double>& param_trans,
             TransInfo& transinfo, Coord& R_new, Coord& R_obs,
             Field<double>& E_obs, Field<double>& G_obs);
@@ -93,7 +93,7 @@ public:
      * @param E_obs      Energy at the new observed location
      * @param G_obs      Gradient at the new observed location (1 x D)
      */
-    void rot_iter_lbfgs(const Coord& R, const Coord& orient, const Coord& G01,
+    void rotateDimer(const Coord& R, const Coord& orient, const Coord& G01,
                         const uint8_t potential, const double dimer_sep,
                         const double T_anglerot, const double estim_Curv,
                         Rotinfo& rotinfo, Coord& orient_new, double& Curv,
@@ -137,7 +137,7 @@ public:
      * @param G1_dtheta      Gradient at image 1 of the dimer after a small test
      *                       rotation (1 x D).
      */
-    void rotate_dimer(const Coord& R, const Coord& orient,
+    void rotateDimer_low(const Coord& R, const Coord& orient,
                       const Coord& G01, const Coord& F_rot, const uint8_t potential,
                       const double dimer_sep, const double T_anglerot,
                       const double estim_Curv, const double estim_G1,
@@ -153,7 +153,7 @@ public:
      * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images)
      * @return F_rot    Rotational force acting on image 1 of the dimer (1 x D)
      */
-    void force_rot(const Coord& G01, const Coord& orient,
+    void rotateForce(const Coord& G01, const Coord& orient,
             const double dimer_sep, Coord& F_rot);
 
 private:
