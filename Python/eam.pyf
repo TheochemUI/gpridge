@@ -1,0 +1,151 @@
+!    -*- f90 -*-
+! Note: the context of this file is case sensitive.
+
+python module eam ! in 
+    interface  ! in :eam
+        subroutine force_eam(ndim,box,r,f,u) ! in :eam:eamroutines.f90
+            integer, optional,check(len(r)>=ndim),depend(r) :: ndim=len(r)
+            real*8 dimension(3), intent(in) :: box
+            real*8 dimension(ndim), intent(in) :: r
+            real*8 dimension(ndim), intent(out), depend(ndim) :: f
+            real*8 dimension(1), intent(out) :: u
+            real*8 dimension(3) :: pl
+            real*8 :: utot
+            real*8 dimension(1500) :: ra
+            real*8 dimension(1500) :: fa
+            integer dimension(500) :: iatclass
+            integer :: ncoo
+            integer :: nim
+            integer :: natoms
+            integer :: nimrp
+            integer :: nimpo
+            integer :: ncucl
+            integer :: ncuq
+            integer :: nh
+            real*8 :: fcu1
+            real*8 :: fcu2
+            real*8 :: fcu3
+            real*8 :: fcu4
+            real*8 :: fcu5
+            real*8 :: fcu6
+            real*8 :: fcu7
+            real*8 :: fcu8
+            real*8 :: fh1
+            real*8 :: fh2
+            real*8 :: fh3
+            real*8 :: fh4
+            real*8 :: fh5
+            real*8 :: dacucu
+            real*8 :: alphaacucu
+            real*8 :: dbcucu
+            real*8 :: alphabcucu
+            real*8 :: dahh
+            real*8 :: alphaahh
+            real*8 :: dbhh
+            real*8 :: alphabhh
+            real*8 :: dahcu
+            real*8 :: alphaahcu
+            real*8 :: dbhcu
+            real*8 :: alphabhcu
+            real*8 :: scalecu
+            real*8 :: betaacu
+            real*8 :: betabcu
+            real*8 :: gammacu
+            real*8 :: scaleh
+            real*8 :: betaah
+            real*8 :: betabh
+            real*8 :: gammah
+            integer :: netacu
+            integer :: netah
+            real*8 :: rcut
+            real*8 :: rskin
+            real*8 :: rcut2
+            real*8 :: rskin2
+            real*8 :: phicutcucu
+            real*8 :: phicuthcu
+            real*8 :: phicuthh
+            real*8 :: rhocutcu
+            real*8 :: rhocuth
+            real*8 :: dphicucudr_r
+            real*8 :: dphihcudr_r
+            real*8 :: dphihhdr_r
+            real*8 :: drhocudr_r
+            real*8 :: drhohdr_r
+            common /eam/ pl,utot,ra,fa,iatclass,ncoo,nim,natoms,nimrp,nimpo
+            common /counters/ ncucl,ncuq,nh
+            common /eamdblexp/ fcu1,fcu2,fcu3,fcu4,fcu5,fcu6,fcu7,fcu8,fh1,fh2,fh3,fh4,fh5,dacucu,alphaacucu,dbcucu,alphabcucu,dahh,alphaahh,dbhh,alphabhh,dahcu,alphaahcu,dbhcu,alphabhcu,scalecu,betaacu,betabcu,gammacu,scaleh,betaah,betabh,gammah,netacu,netah,rcut,rskin,rcut2,rskin2
+            common /cutoff_values/ phicutcucu,phicuthcu,phicuthh,rhocutcu,rhocuth,dphicucudr_r,dphihcudr_r,dphihhdr_r,drhocudr_r,drhohdr_r
+        end subroutine force_eam
+        subroutine eamh2cu ! in :eam:eamroutines.f90
+            real*8 dimension(3) :: pl
+            real*8 :: utot
+            real*8 dimension(1500) :: ra
+            real*8 dimension(1500) :: fa
+            integer dimension(500) :: iatclass
+            integer :: ncoo
+            integer :: nim
+            integer :: natoms
+            integer :: nimrp
+            integer :: nimpo
+            integer :: ncucl
+            integer :: ncuq
+            integer :: nh
+            real*8 :: fcu1
+            real*8 :: fcu2
+            real*8 :: fcu3
+            real*8 :: fcu4
+            real*8 :: fcu5
+            real*8 :: fcu6
+            real*8 :: fcu7
+            real*8 :: fcu8
+            real*8 :: fh1
+            real*8 :: fh2
+            real*8 :: fh3
+            real*8 :: fh4
+            real*8 :: fh5
+            real*8 :: dacucu
+            real*8 :: alphaacucu
+            real*8 :: dbcucu
+            real*8 :: alphabcucu
+            real*8 :: dahh
+            real*8 :: alphaahh
+            real*8 :: dbhh
+            real*8 :: alphabhh
+            real*8 :: dahcu
+            real*8 :: alphaahcu
+            real*8 :: dbhcu
+            real*8 :: alphabhcu
+            real*8 :: scalecu
+            real*8 :: betaacu
+            real*8 :: betabcu
+            real*8 :: gammacu
+            real*8 :: scaleh
+            real*8 :: betaah
+            real*8 :: betabh
+            real*8 :: gammah
+            integer :: netacu
+            integer :: netah
+            real*8 :: rcut
+            real*8 :: rskin
+            real*8 :: rcut2
+            real*8 :: rskin2
+            real*8 :: phicutcucu
+            real*8 :: phicuthcu
+            real*8 :: phicuthh
+            real*8 :: rhocutcu
+            real*8 :: rhocuth
+            real*8 :: dphicucudr_r
+            real*8 :: dphihcudr_r
+            real*8 :: dphihhdr_r
+            real*8 :: drhocudr_r
+            real*8 :: drhohdr_r
+            common /eam/ pl,utot,ra,fa,iatclass,ncoo,nim,natoms,nimrp,nimpo
+            common /counters/ ncucl,ncuq,nh
+            common /eamdblexp/ fcu1,fcu2,fcu3,fcu4,fcu5,fcu6,fcu7,fcu8,fh1,fh2,fh3,fh4,fh5,dacucu,alphaacucu,dbcucu,alphabcucu,dahh,alphaahh,dbhh,alphabhh,dahcu,alphaahcu,dbhcu,alphabhcu,scalecu,betaacu,betabcu,gammacu,scaleh,betaah,betabh,gammah,netacu,netah,rcut,rskin,rcut2,rskin2
+            common /cutoff_values/ phicutcucu,phicuthcu,phicuthh,rhocutcu,rhocuth,dphicucudr_r,dphihcudr_r,dphihhdr_r,drhocudr_r,drhohdr_r
+        end subroutine eamh2cu
+    end interface 
+end python module eam
+
+! This file was auto-generated with f2py (version:2).
+! See http://cens.ioc.ee/projects/f2py2e/
