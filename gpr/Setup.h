@@ -75,41 +75,6 @@ public:
      */
     void set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
             Field<int>& pairtype);
-
-    /**
-     * \brief An auxiliary function for the dimer method ('dimer.m').
-     * The dimer is translated one step towards saddle point according to the
-     * L-BFGS method.
-     *
-     * @param R           Coordinates of the middle point of the dimer (1 x D)
-     * @param orient      Unit vector along the direction of the dimer (1 x D)
-     * @param F_R         Force at the middle point of the dimer (1 x D)
-     * @param Curv        Curvature of energy along the direction of the dimer
-     * @param param_trans Predefined step length for convex regions, maximum
-     *                    step length
-     * @param transinfo   Structure array including necessary input information
-     *                    for the translation method
-     *                     - transinfo.F_trans_old: translational force of the
-     *                       previous (this) translation iteration (1 x D)
-     *                     - transinfo.deltaR_mem: change of location in m
-     *                       previous translation iterations (m x D) in,
-     *                       ((m + 1) x D) out
-     *                     - transinfo.deltaF_mem: change of translational force
-     *                       in m previous translation iterations, in: excluding the
-     *                       last one ((m-1) x D), out: including the last one
-     *                       (m x D)
-     *                     - transinfo.num_lbfgsiter_trans: maximum number of previous translation iterations kept in memory
-     *
-     * @param  R_new      Coordinates of the new middle point of the dimer
-     *                    (1 x D)
-     * @param  R_obs      Coordinates of the new observed location (1 x D)
-     * @param  E_obs      Energy at the new observed location
-     * @param  G_obs      Gradient at the new observe location (1 x D)
-     */
-    void trans_iter_lbfgs(const Coord& R, const Coord& orient, const Coord& F_R,
-            const double curv, const Field<double>& param_trans,
-            TransInfo& transinfo, Coord& R_new, Coord& R_obs,
-            Field<double>& E_obs, Field<double>& G_obs);
 };
 
 } /* namespace gpr */

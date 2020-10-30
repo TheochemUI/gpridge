@@ -7,8 +7,6 @@
 
 namespace gpr {
 
-namespace gpr {
-
 struct p {
   Field<double> constSigma2;
 };
