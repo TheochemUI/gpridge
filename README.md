@@ -46,3 +46,5 @@ $ cp mEAMCUH2 ../../
 ```bash
 $ ./gpr.out
 ```
+
+7. Requires Eigen library.
