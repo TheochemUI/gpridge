@@ -40,10 +40,10 @@ SRCS := \
 	gpr/covariance_functions/SexpAt.cpp \
 	gpr/covariance_functions/GPCF_constant.cpp \
 	gpr/observation_models/LikGaussian.cpp \
-	gpr/Setup.cpp \
-	gpr/GPDimer.cpp \
-	gpr/Distance.cpp \
-	gpr/Gradient.cpp \
+	gpr/auxiliary/Setup.cpp \
+	gpr/auxiliary/GPDimer.cpp \
+	gpr/auxiliary/Distance.cpp \
+	gpr/auxiliary/Gradient.cpp \
 	gpr/prior/PriorUnif.cpp \
 	gpr/prior/PriorLogUnif.cpp \
 	gpr/prior/PriorGaussian.cpp \
@@ -71,6 +71,7 @@ obj:
 	@mkdir -p $(OBJDIR)/backend
 	@mkdir -p $(OBJDIR)/tests
 	@mkdir -p $(OBJDIR)/gpr
+	@mkdir -p $(OBJDIR)/gpr/auxiliary
 	@mkdir -p $(OBJDIR)/gpr/dimer
 	@mkdir -p $(OBJDIR)/gpr/prior
 	@mkdir -p $(OBJDIR)/gpr/covariance_functions

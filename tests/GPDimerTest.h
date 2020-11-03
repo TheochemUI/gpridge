@@ -10,7 +10,7 @@
 #define TESTS_GPDIMERTEST_H_
 
 #include <gtest/gtest.h>
-#include "../gpr/GPDimer.h"
+#include "../gpr/auxiliary/GPDimer.h"
 
 namespace tests {
 

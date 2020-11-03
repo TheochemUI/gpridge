@@ -10,9 +10,9 @@
 #define GPR_SETUP_H_
 
 #include <vector>
-#include "../structures/Structures.h"
-#include "../data_types/Field.h"
-#include "../data_types/Coord.h"
+#include "../../structures/Structures.h"
+#include "../../data_types/Field.h"
+#include "../../data_types/Coord.h"
 
 namespace gpr {
 

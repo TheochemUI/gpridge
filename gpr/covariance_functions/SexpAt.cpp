@@ -6,8 +6,8 @@
  *     Company: SURFSara
  */
 
-#include "../Distance.h"
-#include "../Gradient.h"
+#include "../auxiliary/Distance.h"
+#include "../auxiliary/Gradient.h"
 #include "../../managers/io/ErrorManager.h"
 #include "../prior/PriorGaussian.h"
 #include "../prior/PriorSqrtt.h"

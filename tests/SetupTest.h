@@ -10,7 +10,7 @@
 #define TESTS_SETUPTEST_H_
 
 #include <gtest/gtest.h>
-#include "../gpr/Setup.h"
+#include "../gpr/auxiliary/Setup.h"
 
 namespace tests {
 

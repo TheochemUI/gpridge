@@ -10,7 +10,7 @@
 #define TESTS_DISTANCETEST_H_
 
 #include <gtest/gtest.h>
-#include "../gpr/Distance.h"
+#include "../gpr/auxiliary/Distance.h"
 
 namespace tests {
 
