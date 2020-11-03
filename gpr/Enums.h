@@ -28,4 +28,9 @@ enum Directions {
     y = 1,
     z = 2
 };
+
+enum OptimizationAlgorithms {
+    CG_opt
+};
+
 #endif /* GPR_ENUMS_H_ */
