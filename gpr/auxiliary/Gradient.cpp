@@ -7,7 +7,7 @@
  */
 
 #include "Gradient.h"
-#include "Enums.h"
+#include "../Enums.h"
 
 namespace gpr {
 

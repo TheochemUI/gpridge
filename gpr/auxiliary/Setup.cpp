@@ -7,7 +7,7 @@
  */
 
 #include "Setup.h"
-#include "Enums.h"
+#include "../Enums.h"
 #include <iostream>
 #include <fstream>
 #include <cfloat>

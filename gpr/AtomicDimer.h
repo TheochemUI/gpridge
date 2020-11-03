@@ -10,13 +10,14 @@
 #define GPR_GPR_H_
 
 #include "../data_types/Field.h"
+#include "../structures/Structures.h"
 
 namespace gpr {
 
-class GPR {
+class AtomicDimer {
 public:
-    GPR();
-    virtual ~GPR();
+    AtomicDimer();
+    virtual ~AtomicDimer();
 
     /**
      * \brief This function uses the atomic GP-dimer method to converge to a
@@ -32,6 +33,12 @@ public:
      * the middle point of the dimer, and the GP hyperparameters are reoptimized.
      */
     void atomic_GP_dimer();
+
+    void evaluateAccurateEnergyAndForce();
+
+    void checkFinalConvergence();
+
+    void checkRotationalConvergence();
 };
 
 } /* namespace gpr */

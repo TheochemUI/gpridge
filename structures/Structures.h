@@ -44,6 +44,11 @@ struct Indices_2d {
     uint32_t j;
 };
 
+struct IterationsLimits {
+    Index_t outer = 0;
+    Index_t inner = 0;
+};
+
 /**
  * \brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.

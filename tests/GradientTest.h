@@ -11,7 +11,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../gpr/Gradient.h"
+#include "../gpr/auxiliary/Gradient.h"
 
 namespace tests {
 

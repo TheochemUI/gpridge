@@ -10,11 +10,11 @@
 #define GPR_DISTANCE_H_
 
 #include <vector>
-#include "../structures/Structures.h"
-#include "../backend/Vector.h"
-#include "../backend/Matrix.h"
-#include "../data_types/Field.h"
-#include "../data_types/Coord.h"
+#include "../../structures/Structures.h"
+#include "../../backend/Vector.h"
+#include "../../backend/Matrix.h"
+#include "../../data_types/Field.h"
+#include "../../data_types/Coord.h"
 
 namespace gpr {
 
