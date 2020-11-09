@@ -103,20 +103,20 @@ void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
 }
 
 void Setup::update_conf(const Coord& unfreezed_atoms,
-                        const Coord& coord_atom_old,
-                        const Field<Index_t>& conf_atom,
+                        const Coord& atoms_coords_old,
+                        const Field<Index_t>& freezed_atoms,
                         Coord& coord_atom_new) {
 
     Index_t counter = 0;
 
     // FIXME: no need to make deep copy, keeping the allocation pattern should
     // be enough.
-    coord_atom_new = coord_atom_old;
+    coord_atom_new = atoms_coords_old;
 
     // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored
     // in a single matrix with 4 columns
-    for(Index_t n = 0; n < conf_atom.getSize(); ++n) {
-        if (conf_atom[n] <= DBL_EPSILON) {
+    for(Index_t n = 0; n < freezed_atoms.getSize(); ++n) {
+        if (freezed_atoms[n] <= DBL_EPSILON) {
             coord_atom_new[3 * n    ] = unfreezed_atoms[3 * counter    ];
             coord_atom_new[3 * n + 1] = unfreezed_atoms[3 * counter + 1];
             coord_atom_new[3 * n + 2] = unfreezed_atoms[3 * counter + 2];
@@ -125,8 +125,8 @@ void Setup::update_conf(const Coord& unfreezed_atoms,
     }
 }
 
-void Setup::ECuH2(const Coord& R, const Coord& conf,
-                  const Field<Index_t>& conf_atom, const vector3_reg& box,
+void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
+                  const Field<Index_t>& freezed_atoms, const vector3_reg& box,
                   Field<double>& E, Coord& G) {
 
     Index_t num_im = R.getNi();
@@ -139,15 +139,15 @@ void Setup::ECuH2(const Coord& R, const Coord& conf,
     G.resize(num_im, dim);
 
     for(Index_t n = 0; n < num_im; ++n) {
-        update_conf(R, conf, conf_atom, coord_atom_new);
+        update_conf(R, atoms_coords, freezed_atoms, coord_atom_new);
 
         CuH2(coord_atom_new, box, G_local, E_local);
 
         E(n, 0) = E_local;
 
         Index_t counter = 0;
-        for(Index_t m = 0; m < conf_atom.getSize(); ++m) {
-            if (conf_atom[m] <= DBL_EPSILON) {
+        for(Index_t m = 0; m < freezed_atoms.getSize(); ++m) {
+            if (freezed_atoms[m] <= DBL_EPSILON) {
                 G.set(n, counter++, G_local.at(n, m));
             }
         }

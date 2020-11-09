@@ -11,6 +11,7 @@
 
 #include "../data_types/Field.h"
 #include "../structures/Structures.h"
+#include <Eigen/Dense>
 
 namespace gpr {
 
@@ -87,17 +88,20 @@ private:
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtR0();
+    void evaluateAccurateEnergyAndForceAtMidPoind();
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtR1();
+    void evaluateAccurateEnergyAndForce(Coord& location, Field<double>& energy,
+            Coord& gradient);
+
+    void updateLocationOfImage1();
 
     /**
      * \brief Rotate the dimer.
      */
-    void rotateDimer();
+    void rotateDimer(const double T_anglerot, bool terminate_loop);
 
     /**
      * \brief Translate the dimer.
@@ -119,6 +123,9 @@ private:
 
     /**
      * \brief Return \e true if final convergence is reached.
+     *
+     * Function find maximum absolute component of the force acting on the middle point
+     * of the dimer and returns \e true if the value is less than \e T_dimer.
      */
     bool isFinalConvergenceReached();
 
@@ -137,19 +144,59 @@ private:
      */
     Index_t getNumEvaluations();
 
+    /**
+     * \brief This auxiliary function calculates energy and gradient predictions
+     *        for given images 'R' according to a GP model specified by the
+     *        remaining input variables.
+     */
+    void potential_gp(const Coord& R, const Coord& R_all2, Eigen::VectorXd& a,
+            Field<double>& E_R01_approx, Coord& G_R01_approx);
+
+    void checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counter,
+            const Index_t iter_limit);
+
 private:
 
-    Coord orient;                       // unit vector along the direction of the final dimer (1 x D)
+    Coord atoms_coords;
+    Field<Index_t> freezed_atoms;
+    vector3_reg cell_dimensions;
 
-    Coord R;                            // coordinates of the middle point of the final dimer (1 x D)
-    Field<double> E_R;                  // energy at the middle point of the final dimer
-    Coord G_R;                          // gradient at the middle point of the final dimer (1 x D)
+    Coord orient;                       //!< unit vector along the direction of the final dimer
 
-    std::vector<Coord> R_all;           // coordinates of all observation points (N_obs x D)
-    std::vector<Field<double> > E_all;  // energies for all observation points (N_obs x 1)
-    std::vector<Coord> G_all;           // gradients for all observation points (N_obs x D)
+    Coord R;                            //!< coordinates of the middle point of the final dimer
+    Field<double> E_R;                  //!< energy at the middle point of the final dimer
+    Coord G_R;                          //!< gradient at the middle point of the final dimer
+
+    Coord R1;                           //!< coordinates of the image 1 of the final dimer
+    Field<double> E_R1;                 //!< energy at the image 1 of the final dimer
+    Coord G_R1;                         //!< gradient at the image 1 of the final dimer
+
+    std::vector<Coord> R_all;           //!< coordinates of all observation points (N_obs x D)
+    std::vector<Field<double> > E_all;  //!< energies for all observation points (N_obs x 1)
+    std::vector<Coord> G_all;           //!< gradients for all observation points (N_obs x D)
+
+    Field<double> E_zero_level;         //!< zero level of biased potential
 
 //    GaussianProcessRegression gp; // the final GP model
+
+    double T_dimer;                     //!< final convergence threshold for 'maxF_R', which is the
+                                        //!< maximum component of the force acting on the middle
+                                        //!< point of the dimer (i.e., the algorithm is stopped when
+                                        //!< all components of the accurate force are below 'T_dimer')
+
+    double T_anglerot_init;             //!< convergence threshold for rotation angle in the initial
+                                        //!< rotations (the dimer is not rotated when the estimated
+                                        //!< rotation angle is less than this)
+
+    double T_anglerot_gp;               //!< convergence threshold for rotation angle during a relaxation
+                                        //!< phase
+
+    double dimer_sep;                   //!< dimer separation (distance from the middle point of the
+                                        //!< dimer to the two images)
+
+    IterationsLimits max_iter_init_rot;
+    IterationsLimits max_iter_new_pairs;
+    IterationsLimits max_iter_relax_rot;
 
 //    %%%%%   obs_at                 total numbers of inner iterations before new observations were taken
 //    %%%%%   E_R_acc                accurate energy of the middle point of the dimer for each outer iteration
