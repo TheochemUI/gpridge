@@ -3,16 +3,17 @@
 
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
+#include "../../structures/Structures.h"
 #include <vector>
 
 namespace gpr {
-
-struct p {
-  Field<double> constSigma2;
-};
-
 class gpcf_constant {
 public:
+
+  gpcf_constant();
+
+  virtual ~gpcf_constant();
+
   /**
    * @brief  Evaluate the log prior of covariance function parameters
    *	LP = GPCF_CONSTANT_LP(GPCF) takes a covariance function
