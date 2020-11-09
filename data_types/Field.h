@@ -471,8 +471,7 @@ public:
      * @param value Scaling factor.
      * @return Reference to \e this field.
      */
-    template <typename V>
-    inline Field<T>& operator*=(const V value) {
+    inline Field<T>& operator*=(const T value) {
 
         for(Index_t i = 0; i < _ni; ++i) {
             for(Index_t j = 0; j < _nj; ++j) {
@@ -489,8 +488,7 @@ public:
      * @param value Division factor.
      * @return Reference to \e this field.
      */
-    template <typename V>
-    inline Field<T>& operator/=(const V value) {
+    inline Field<T>& operator/=(const T value) {
 
         return operator *=(1 / value);
     }
@@ -595,8 +593,7 @@ public:
      * @param value Reference value.
      * @return Copy of the result field.
      */
-    template <typename V>
-    inline Field<T> operator-(const V value) const {
+    inline Field<T> operator-(const T value) const {
 
         Field<T> res;
 
@@ -618,8 +615,7 @@ public:
      * @param value Reference value.
      * @return Copy of the result field.
      */
-    template <typename V>
-    inline Field<T> operator+(const V value) const {
+    inline Field<T> operator+(const T value) const {
 
         Field<T> res;
 
@@ -641,8 +637,7 @@ public:
      * @param value Scaling factor.
      * @return Copy of scaled field.
      */
-    template <typename V>
-    inline Field<T> operator*(const V value) const {
+    inline Field<T> operator*(const T value) const {
 
         Field<T> res;
 
@@ -664,8 +659,7 @@ public:
      * @param value Scaling factor.
      * @return Copy of scaled field.
      */
-    template <typename V>
-    inline Field<T> operator/(const V value) const {
+    inline Field<T> operator/(const T value) const {
 
         // No need to duplicate this functionality
                 return operator*(1 / value);

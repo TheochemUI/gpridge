@@ -47,4 +47,4 @@ $ cp mEAMCUH2 ../../
 $ ./gpr.out
 ```
 
-7. Requires Eigen library, download the latest version.
+7. Requires Eigen3 library, download the latest version.
