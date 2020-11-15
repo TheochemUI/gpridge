@@ -211,3 +211,21 @@ end
 % end
 
  */
+
+#include "gp_cov.h"
+
+namespace gpr
+{
+    void gp_cov::create_covariance_matrix(gpr::Coord &x1,
+                                          gpr::Coord &x2,
+                                          gpr::Coord &predcf,
+                                          gpr::Coord &C)
+    {
+        Index_t n = x1.getNi(), m = x1.getNj(), n1 = x2.getNi(), n2 = x2.getNj();
+        
+        C.resize(n,n1);
+
+        Eigen::MatrixXd temp(n,n1);
+    }
+
+} /* namespace gpr */

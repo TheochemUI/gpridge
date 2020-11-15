@@ -6,6 +6,7 @@
 #include "../structures/Structures.h"
 #include "./covariance_functions/GPCF_constant.h"
 #include "./covariance_functions/SexpAt.h"
+#include "Eigen/Dense"
 #include <vector>
 
 namespace gpr
