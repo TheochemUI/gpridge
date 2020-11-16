@@ -3,6 +3,7 @@
 
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
+#include "../../structures/Structures.h"
 #include <vector>
 
 namespace gpr {
