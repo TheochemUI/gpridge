@@ -101,7 +101,10 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
     ind_Ddim.setZero();
 
     if (deriv) {
-        ind_Ddim = x_loc(Eigen::all, deriv - 1);
+//        ind_Ddim = x_loc(Eigen::all, deriv - 1);
+        for(Index_t n = 0; n < ind_Ddim.rows(); ++n)
+            ind_Ddim(n) = x_loc(n, deriv - 1);
+
         uDdim.resize(ind_Ddim.rows());
         for(Index_t n = 0; n < uDdim.size(); ++n)
             uDdim[n] = ind_Ddim[n];
