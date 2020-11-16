@@ -54,6 +54,7 @@ jobs:
             make clean OBJDIR=objdir_gcc7.3 EXE_NAME=gpr.out
             make OBJDIR=objdir_gcc7.3 EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib
             cd gpr/eam_potential_fortran
+            ls /usr/include/eigen3
             make clean && make
             cp mEAMCUH2 ../../
       - name: run
