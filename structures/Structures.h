@@ -379,5 +379,8 @@ struct TransInfo {
                                             //!< memory
 };
 
+struct p {
+  gpr::Field<double> constSigma2;
+};
 
 #endif /* STRUCTURES_STRUCTURES_H_ */
