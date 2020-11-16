@@ -53,7 +53,7 @@ jobs:
             ls /usr/include/eigen3
             export CPATH="/usr/include/eigen3:$CPATH"
             make clean OBJDIR=objdir EXE_NAME=gpr.out
-            make OBJDIR=objdir EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib INCL=-I/usr/include/eigen3
+            make OBJDIR=objdir EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib
             cd gpr/eam_potential_fortran
             make clean && make
             cp mEAMCUH2 ../../
