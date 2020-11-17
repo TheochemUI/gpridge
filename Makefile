@@ -39,6 +39,7 @@ SRCS := \
 	gpr/dimer/LBFGS.cpp \
 	gpr/covariance_functions/SexpAt.cpp \
 	gpr/covariance_functions/GPCF_constant.cpp \
+	gpr/gp_cov.cpp \
 	gpr/observation_models/LikGaussian.cpp \
 	gpr/auxiliary/Setup.cpp \
 	gpr/auxiliary/GPDimer.cpp \
