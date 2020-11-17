@@ -33,9 +33,11 @@ SRCS := \
 	tests/SetupTest.cpp \
 	tests/GPDimerTest.cpp \
 	tests/VectorTest.cpp \
+	tests/GaussianProcessRegressionTest.cpp \
 	backend/Vector.cpp \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
+	gpr/ml/GaussianProcessRegression.cpp \
 	gpr/dimer/LBFGS.cpp \
 	gpr/covariance_functions/SexpAt.cpp \
 	gpr/covariance_functions/GPCF_constant.cpp \
@@ -77,6 +79,7 @@ obj:
 	@mkdir -p $(OBJDIR)/gpr/prior
 	@mkdir -p $(OBJDIR)/gpr/covariance_functions
 	@mkdir -p $(OBJDIR)/gpr/observation_models
+	@mkdir -p $(OBJDIR)/gpr/ml
 	@mkdir -p $(OBJDIR)/managers
 	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '
