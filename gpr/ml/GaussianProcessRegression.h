@@ -63,10 +63,10 @@ public:
     }
 
 private:
-//    template <typename CovFunc>
+    template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,
             const Eigen::VectorXd &ind_Ddim, const std::vector<double>& uDdim,
-            SexpAt& sexpat_cov_func, Eigen::MatrixXd& Ktemp);
+            CovFunc& sexpat_cov_func, Eigen::MatrixXd& Ktemp);
 
     /**
      * \brief Extracts coordinates from \e x using value \e ind from \e ind_Ddim.
@@ -114,5 +114,7 @@ private:
 };
 
 } /* namespace gpr */
+
+#include "GaussianProcessRegression.inl"
 
 #endif /* GPR_ML_GAUSSIANPROCESSREGRESSION_H_ */
