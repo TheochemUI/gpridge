@@ -34,7 +34,7 @@ public:
      *
      * @param lp
      */
-    void gpcf_constant_lp(double &lp);
+    void lp(double &lp);
 
     /**
      * @brief Evaluate gradient of the log prior with respect
@@ -50,7 +50,7 @@ public:
      *
      * @param lpg
      */
-    void gpcf_constant_lpg(Field<double> &lpg);
+    void lpg(Field<double> &lpg);
 
     /**
      * @brief
@@ -75,8 +75,7 @@ public:
      * @param x2
      * @param DKff
      */
-    void gpcf_constant_cfg(Coord &x, Coord &x2,
-            std::vector<Field<double>> &DKff);
+    void cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff);
 
     /**
      * @brief
@@ -102,7 +101,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void gpcf_constant_cfdg(Coord &x, Coord &x2, Coord &dims,
+    void cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
             std::vector<Field<double>> &DKff);
 
     /**
@@ -132,8 +131,8 @@ public:
      * @param dims2
      * @param DKff
      */
-    void gpcf_constant_cfdg2(Coord &x, Coord &x2, Coord &dims1, Coord &dims2,
-            std::vector<Field<double>> &DKff);
+    void cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
+            Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
      * @brief
@@ -156,7 +155,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void gpcf_constant_ginput2(Coord &x, Coord &x2, Coord &dims,
+    void ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
             std::vector<Field<double>> &DKff);
 
     /**
@@ -180,8 +179,8 @@ public:
      * @param dims2
      * @param DKff
      */
-    void gpcf_constant_ginput3(Coord &x, Coord &x2, Coord &dims1, Coord &dims2,
-            std::vector<Field<double>> &DKff);
+    void ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
+            Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
      * @brief
@@ -206,7 +205,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void gpcf_constant_ginput4(Coord &x, Coord &x2, Coord &dims,
+    void ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
             std::vector<Field<double>> &DKff);
 
     /**
@@ -223,7 +222,7 @@ public:
      * @param x2
      * @param C
      */
-    void gpcf_constant_cov(Coord &x, Coord &x2, Field<double> &C);
+    void cov(Coord &x, Coord &x2, Field<double> &C);
 
     /**
      * @brief Evaluate training variance vector
@@ -239,14 +238,14 @@ public:
      * @param x
      * @param C
      */
-    void gpcf_constant_trcov(Coord &x, Field<double> &C);
+    void trcov(Coord &x, Field<double> &C);
 
     /**
      * @brief Set the constSigma2
      *
      * @param _constSigma2
      */
-    inline void set_constSigma2(const double _constSigma2) {
+    inline void setConstSigma2(const double _constSigma2) {
         constSigma2 = _constSigma2;
     }
 
@@ -255,7 +254,7 @@ public:
      *
      * @param _constSigma2prior
      */
-    inline void set_constSigma2prior(const double _constSigma2prior) {
+    inline void setConstSigma2prior(const double _constSigma2prior) {
         constSigma2prior = _constSigma2prior;
     }
 
@@ -264,7 +263,7 @@ public:
      *
      * @param _p_struct
      */
-    inline void set_p_struct(const Field<double> &_p_struct) {
+    inline void setPStruct(const Field<double> &_p_struct) {
         p_struct.constSigma2.resize(_p_struct.getSize());
 
         p_struct.constSigma2 = _p_struct;

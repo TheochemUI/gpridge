@@ -140,10 +140,10 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     sexpat_cov_func.setLengthScale(888.953211438594e-006);
     sexpat_cov_func.setConfInfo(conf_info);
 
-    const_cov_fun.set_constSigma2(1.);
+    const_cov_fun.setConstSigma2(1.);
 
-    K_ref(0,  0) =  6.93874748072254e-009; K_ref(0,  1) =  351.124132742883e-015;
-    K_ref(1,  0) =  351.124132742883e-015; K_ref(1,  1) =  6.93874748072254e-009;
+    K_ref(0,  0) =  1.00000000693875e+000; K_ref(0,  1) =  1.00000000000035e+000;
+    K_ref(1,  0) =  1.00000000000035e+000; K_ref(1,  1) =  1.00000000693875e+000;
     K_ref(2,  0) =  0.00000000000000e+000; K_ref(2,  1) = -169.946842311334e-012;
     K_ref(3,  0) =  170.285367533359e-012; K_ref(3,  1) =  0.00000000000000e+000;
     K_ref(4,  0) =  0.00000000000000e+000; K_ref(4,  1) = -435.945548142175e-012;
