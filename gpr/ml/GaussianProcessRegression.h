@@ -9,7 +9,11 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 
+#include "../../data_types/Field.h"
+#include "../covariance_functions/SexpAt.h"
+#include "../covariance_functions/GPCF_constant.h"
 #include <cmath>
+#include <Eigen/Dense>
 
 namespace gpr {
 
@@ -22,14 +26,95 @@ public:
 
     void update();
 
+    /**
+     * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
+     *
+     * K = GP_TRCOV(GP, TX, PREDCF) takes in Gaussian process GP and
+     * matrix TX that contains training input vectors to GP. Returns
+     * (noiseless) covariance matrix K for latent values, which is
+     * formed as a sum of the covariance matrices from covariance
+     * functions in gp.cf array. Every element ij of K contains
+     * covariance between inputs i and j in TX. PREDCF is an array
+     * specifying the indexes of covariance functions, which are used
+     * for forming the matrix. If not given, the matrix is formed
+     * with all functions.
+     *
+     * Returns the noisy covariance matrix C for observations y, which is sum of
+     * noisless covariance matrix and diagonal term, for example, from Gaussian
+     * noise.
+     *
+     * Every element ij of noisless covariance matrix contains covariance between
+     * inputs i and j in \e x. The noisless covariance matrix is formed with all
+     * covariance functions.
+     *
+     * @param x Training input vectors to GP
+     * @param C Noisy covariance matrix for observations y
+     */
+    void trcov(const Eigen::MatrixXd& x, const Field<Index_t>& indices,
+            SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
+            Eigen::MatrixXd& K);
+
+    void setDeriv(Index_t value) {
+        deriv = value;
+    }
+
+    void setJitterSigma2(Index_t value) {
+        jitter_sigma2 = value;
+    }
+
+private:
+    template <typename CovFunc>
+    void applyCovarianceFunction(const Eigen::MatrixXd& x,
+            const Eigen::VectorXd &ind_Ddim, const std::vector<double>& uDdim,
+            CovFunc& sexpat_cov_func, Eigen::MatrixXd& Ktemp);
+
+    /**
+     * \brief Extracts coordinates from \e x using value \e ind from \e ind_Ddim.
+     * @param x
+     * @param ind_Ddim
+     * @param x_loc
+     */
+    void extractCoordinatesByIndex(const Eigen::MatrixXd& x,
+            const Eigen::VectorXd &ind_Ddim, const Index_t ind, Coord& x_loc);
+
+    /**
+     * \brief Assigns \e field to \e matrix according to indices form \e ind_Ddim.
+     *
+     * This function performs the following operation (in MATLAB form):
+     * \f[ matrix(ind_Ddim == row_val, ind_Ddim == col_val) = field; \f]
+     *
+     * \note \e matrix should be pre-allocated
+     *
+     * @param ind_Ddim
+     * @param row_val
+     * @param col_val
+     * @param field
+     * @param Ktemp
+     */
+    void assignBlockToMatrix(const Eigen::VectorXd &ind_Ddim,
+            const Index_t row_val, const Index_t col_val,
+            const Field<double>& field, Eigen::MatrixXd& matrix,
+            bool transpose_field = false);
+
+    /**
+     * \breif Removes column from the dense matrix.
+     * @param column Column index
+     * @param matrtix Dense matrix
+     */
+    void removeColumn(const Index_t column_ind, Eigen::MatrixXd& matrix);
+
 private:
     double sigma2;
     double jitter_sigma2;
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
+
+    Index_t deriv;
 };
 
 } /* namespace gpr */
+
+#include "GaussianProcessRegression.inl"
 
 #endif /* GPR_ML_GAUSSIANPROCESSREGRESSION_H_ */
