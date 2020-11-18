@@ -39,8 +39,7 @@ public:
      * W -> w = exp(W). See Gelman et al. (2013), Bayesian Data Analysis,
      * third edition, p. 21.
      */
-    void lp(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, double &lp);
+    void lp(double& lp);
 
     /**
      * \brief Evaluate the gradient of the log prior density of the parameters
@@ -52,8 +51,7 @@ public:
      *
      * @param lpg
      */
-    void lpg(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg);
+    void lpg(Field<double>& lpg);
 
     /**
      * \brief Evaluate covariance matrix between two input vectors.
@@ -109,9 +107,7 @@ public:
      * @param
      * @param
      */
-    void cfg(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
-            Coord& x2, std::vector<Field<double> >& DKff);
+    void cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff);
 
     /**
      * \brief Evaluate gradient of covariance function, of which has been taken
@@ -251,6 +247,14 @@ public:
         conf_info.clear();
     }
 
+    void setPriorParametersGaussian(const PriorParameters& prior) {
+        prior_parameters_gaussian.setParameters(prior);
+    }
+
+    void setPriorParametersSqrtt(const PriorParameters& prior) {
+        prior_parameters_sqrtt.setParameters(prior);
+    }
+
 private:
     void truncateValue(double& value);
 
@@ -260,6 +264,9 @@ private:
     double magnSigma2;
     Field<double> lengthScale;
     ConfInfo conf_info;
+
+    PriorParameters prior_parameters_gaussian;
+    PriorParameters prior_parameters_sqrtt;
 };
 
 } /* namespace gpr */

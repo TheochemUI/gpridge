@@ -10,8 +10,7 @@
 
 namespace gpr {
 
-void LikGaussian::lp(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, double &lp) {
+void LikGaussian::lp(double &lp) {
 
     lp = 0.;
 
@@ -22,8 +21,7 @@ void LikGaussian::lp(const PriorParameters& prior_parameters_gaussian,
 //    end
 }
 
-void LikGaussian::lpg(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg) {
+void LikGaussian::lpg(Field<double>& lpg) {
 
     lpg.clear();
 

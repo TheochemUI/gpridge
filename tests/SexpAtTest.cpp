@@ -37,7 +37,10 @@ TEST_F(SexpAtTest, sexpat_lp) {
     sexpat.getLengthScaleRef().resize(1, 2);
     sexpat.setLengthScale(888.953211438594e-006);
 
-    sexpat.lp(parameters, parameters, lp);
+    sexpat.setPriorParametersGaussian(parameters);
+    sexpat.setPriorParametersSqrtt(parameters);
+
+    sexpat.lp(lp);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
             << "Value of `lp` is not equal to the expected one.";
@@ -58,8 +61,10 @@ TEST_F(SexpAtTest, sexpat_lpg) {
 
     sexpat.getLengthScaleRef().resize(1, 2);
     sexpat.setLengthScale(888.953211438594e-006);
+    sexpat.setPriorParametersGaussian(parameters);
+    sexpat.setPriorParametersSqrtt(parameters);
 
-    sexpat.lpg(parameters, parameters, lpg);
+    sexpat.lpg(lpg);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold)
             << "Value of `lpg[0]` is not equal to the expected one.";
@@ -183,7 +188,10 @@ TEST_F(SexpAtTest, sexpat_cfg) {
     DKff_ref[2](0, 2) = 6.94626888098018e-012;
     DKff_ref[2](0, 3) = 0.00000000000000e+000;
 
-    sexpat.cfg(parameters, parameters, x1, x2, DKff);
+    sexpat.setPriorParametersGaussian(parameters);
+    sexpat.setPriorParametersSqrtt(parameters);
+
+    sexpat.cfg(x1, x2, DKff);
 
     for(Index_t n = 0; n < DKff_ref.size(); ++n) {
         for(Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
