@@ -136,6 +136,8 @@ void SexpAt::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff) 
     Field<double> K, DK_l;
     std::vector<Index_t> i1;
 
+    DKff.clear();
+
     if (x2.isEmpty())
         x2 = x1;
 
@@ -198,6 +200,8 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     uint8_t calc_options = OptionsForGradCalculation::D1
                          | OptionsForGradCalculation::D1_pt;
 
+    DKff.clear();
+
     if (x2.isEmpty())
         x2 = x1;
 
@@ -251,6 +255,8 @@ void SexpAt::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                          | OptionsForGradCalculation::D1_pt
                          | OptionsForGradCalculation::D2_pt
                          | OptionsForGradCalculation::D12_pt;
+
+    DKff.clear();
 
     if (x2.isEmpty())
         x2 = x1;
