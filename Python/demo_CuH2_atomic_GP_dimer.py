@@ -246,4 +246,5 @@ sub2.set_xlabel("iteration")
 sub1.legend(("GP approximation", "Accurate evaluation"))
 
 plt.savefig("atomicGPdimer_CuH2_plot.png", dpi=300)
-plt.show()
+plt.close()
+# plt.show()
