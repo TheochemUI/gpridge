@@ -7,6 +7,7 @@
  */
 
 #include "GaussianProcessRegressionTest.h"
+#include "../gpr/observation_models/LikGaussian.h"
 #include <Eigen/Dense>
 #include <cmath>
 
@@ -32,6 +33,7 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
     GPRSetup gpr_parameters;
+    gpr::LikGaussian lik_gaussian;
 
     x.resize(14, 7);
 
@@ -133,6 +135,8 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     sexpat_cov_func.setConfInfo(conf_info);
 
     const_cov_fun.setConstSigma2(1.);
+
+    gpr_model.setLikGaussian(&lik_gaussian);
 
     K_ref(0,  0) =  1.00000000693875e+000; K_ref(0,  1) =  1.00000000000035e+000;
     K_ref(1,  0) =  1.00000000000035e+000; K_ref(1,  1) =  1.00000000693875e+000;
