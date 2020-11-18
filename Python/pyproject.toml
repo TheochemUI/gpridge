@@ -10,6 +10,7 @@ python = "^3.8"
 matplotlib = "^3.3.2"
 f90wrap = "^0.2.3"
 GPy = "^1.9.9"
+pycallgraph = "^1.0.1"
 
 [tool.poetry.dev-dependencies]
 
