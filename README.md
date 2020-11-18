@@ -54,6 +54,7 @@ $ ./gpr.out
 For the older python code, recompile the `eam` module:
 
 ```bash
+cd Python
 f2py -c eam.pyf eamroutines.f90
 ```
 
@@ -69,4 +70,16 @@ cp "GPy files/__init__.py" .venv/lib/python3.8/site-packages/GPy/kern/
 poetry shell
 # Profit!
 python demo_CuH2_atomic_GP_dimer.py
+```
+
+# Documentation
+
+To build and view the documentation, we have:
+
+```bash
+cd docs
+poetry install
+poetry shell
+make html
+darkhttpd build/html
 ```
