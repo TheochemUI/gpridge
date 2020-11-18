@@ -727,7 +727,7 @@ public:
     }
 
     /**
-     * \brief Appends slice \i from the \e other field to \e this field.
+     * \brief Appends slice \e i from the \e other field to \e this field.
      * @param other Reference field.
      * @param i Index of the slice in i-th direction.
      */

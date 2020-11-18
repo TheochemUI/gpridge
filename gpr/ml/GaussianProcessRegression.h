@@ -75,12 +75,21 @@ public:
         lik_gaussian = _lik_gaussian;
     }
 
+    LikGaussian* getLikGaussian() {
+        return lik_gaussian;
+    }
+
+
+    void extractIndicesFromMatrix(Eigen::MatrixXd& x,
+            Eigen::VectorXd& ind_Ddim, std::vector<double>& uDdim);
+
 private:
     template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,
             const Eigen::VectorXd &ind_Ddim, const std::vector<double>& uDdim,
             CovFunc& sexpat_cov_func, Eigen::MatrixXd& Ktemp);
 
+public:
     /**
      * \brief Extracts coordinates from \e x using value \e ind from \e ind_Ddim.
      * @param x

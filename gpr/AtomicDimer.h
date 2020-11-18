@@ -117,9 +117,23 @@ public:
             double& energy, Coord& gradient);
 
 private:
+    /**
+     * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
+     *
+     * This function takes a full GP parameter vector W, GP structure GP, a
+     * matrix X of input vectors and a matrix Y of target vectors, and evaluates
+     * the gradient G of the energy function (gp_e). Each row of X corresponds to
+     * one input vector and each row of Y corresponds to one target vector.
+     *
+     * @param w
+     * @param x
+     * @param y
+     * @param gradient
+     */
     // i.e. gp_g
-    void evaluateGradOfEnergy(const Coord& w, const Eigen::MatrixXd& x,
-            const Eigen::VectorXd& y, Coord& gradient);
+    void evaluateGradient(const Coord& w, const Eigen::MatrixXd& x,
+            const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
+            gpcf_constant& const_cov_fun, Coord& gradient);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative log marginal
@@ -150,6 +164,19 @@ private:
     double evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
             const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
             gpcf_constant& const_cov_fun);
+
+    /**
+     * \brief Calculate gradient with respect to covariance function.
+     */
+    template <typename CovFunc>
+    void calculateGradientWithCovFunc(const Eigen::MatrixXd& x,
+            const Eigen::VectorXd& ind_Ddim,
+            const std::vector<double>& uDdim,
+            const Eigen::VectorXd& b,
+            const Eigen::MatrixXd& invC,
+            CovFunc& cov_func,
+            Field<double>& gdata,
+            Field<double>& gprior);
 
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
@@ -281,5 +308,7 @@ private:
 };
 
 } /* namespace gpr */
+
+#include "AtomicDimer.inl"
 
 #endif /* GPR_GPR_H_ */

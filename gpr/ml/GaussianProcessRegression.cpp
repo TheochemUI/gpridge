@@ -100,28 +100,7 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
     K.setZero();
     ind_Ddim.setZero();
 
-    if (deriv) {
-//        ind_Ddim = x_loc(Eigen::all, deriv - 1);
-        for(Index_t n = 0; n < ind_Ddim.rows(); ++n)
-            ind_Ddim(n) = x_loc(n, deriv - 1);
-
-        uDdim.resize(ind_Ddim.rows());
-        for(Index_t n = 0; n < uDdim.size(); ++n)
-            uDdim[n] = ind_Ddim[n];
-
-        // erase all non positive values
-        // FIXME: optimize
-        auto it = std::remove_if(uDdim.begin(), uDdim.end(),
-                [](const double value) {return value <= 0;});
-        uDdim.erase(it, uDdim.end());
-
-        // erase all duplicates and sort
-        sort(uDdim.begin(), uDdim.end());
-        uDdim.erase(unique(uDdim.begin(), uDdim.end()), uDdim.end());
-
-        // take only the non-index columns
-        removeColumn(deriv - 1, x_loc);
-    }
+    extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
 
     // Apply all covariance functions
     if (deriv) {
@@ -215,5 +194,33 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
                         num_cols - column_ind);
 
     matrix.conservativeResize(num_rows, num_cols);
+}
+
+void GaussianProcessRegression::extractIndicesFromMatrix(
+        Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim,
+        std::vector<double>& uDdim) {
+
+    if (deriv) {
+//        ind_Ddim = x_loc(Eigen::all, deriv - 1);
+        for(Index_t n = 0; n < ind_Ddim.rows(); ++n)
+            ind_Ddim(n) = x(n, deriv - 1);
+
+        uDdim.resize(ind_Ddim.rows());
+        for(Index_t n = 0; n < uDdim.size(); ++n)
+            uDdim[n] = ind_Ddim[n];
+
+        // erase all non positive values
+        // FIXME: optimize
+        auto it = std::remove_if(uDdim.begin(), uDdim.end(),
+                [](const double value) {return value <= 0;});
+        uDdim.erase(it, uDdim.end());
+
+        // erase all duplicates and sort
+        sort(uDdim.begin(), uDdim.end());
+        uDdim.erase(unique(uDdim.begin(), uDdim.end()), uDdim.end());
+
+        // take only the non-index columns
+        removeColumn(deriv - 1, x);
+    }
 }
 } /* namespace gpr */
