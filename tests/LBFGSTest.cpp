@@ -437,6 +437,7 @@ TEST_F(LBFGSTest, TranslateDimer) {
             {-0.201646212795956, -0.213757773678424, 0.115750800772167});
     transinfo.deltaR_mem *= 1e-3;
 
+    transinfo.num_lbfgsiter_trans = 6;
 
     R_new_ref.set(0, 0,
             {8.984799577839603, 9.946773537381196, 7.883158760864689});
