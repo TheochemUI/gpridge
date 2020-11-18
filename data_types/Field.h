@@ -26,16 +26,19 @@ public:
 
     Field(Index_t ni) {
 
+        clear();
         resize(ni, 1, 1, true);
     }
 
     Field(Index_t ni, Index_t nj) {
 
+        clear();
         resize(ni, nj, 1, true);
     }
 
     Field(Index_t ni, Index_t nj, Index_t nk) {
 
+        clear();
         resize(ni, nj, nk, true);
     }
 
