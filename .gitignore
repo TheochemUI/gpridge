@@ -207,3 +207,5 @@ mEAMCUH2
 /Debug/
 \#*
 *~
+/docs/source/doxyoutput/
+/docs/source/api/
