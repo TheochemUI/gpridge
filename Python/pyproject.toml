@@ -1,0 +1,18 @@
+[tool.poetry]
+name = "GPRtest"
+version = "0.1.0"
+description = "A test of the existing GPy code"
+authors = ["Your Name <you@example.com>"]
+license = "MIT"
+
+[tool.poetry.dependencies]
+python = "^3.8"
+matplotlib = "^3.3.2"
+f90wrap = "^0.2.3"
+GPy = "^1.9.9"
+
+[tool.poetry.dev-dependencies]
+
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
