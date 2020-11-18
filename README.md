@@ -48,3 +48,25 @@ $ ./gpr.out
 ```
 
 7. Requires Eigen3 library, download the latest version.
+
+## GPy
+
+For the older python code, recompile the `eam` module:
+
+```bash
+f2py -c eam.pyf eamroutines.f90
+```
+
+We will also need to manually modify the GPy source. For this reason it is best to leverage `poetry` to get a local installation.
+
+```bash
+cd Python
+# First time only
+poetry install
+cp GPy\ files/{static,rbf_atomic_var2,rbf_atomic,add}.py .venv/lib/python3.8/site-packages/GPy/kern/src/
+cp "GPy files/__init__.py" .venv/lib/python3.8/site-packages/GPy/kern/
+# Everytime
+poetry shell
+# Profit!
+python demo_CuH2_atomic_GP_dimer.py
+```
