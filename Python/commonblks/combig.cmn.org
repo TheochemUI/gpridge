@@ -1,0 +1,97 @@
+      parameter (maxatoms = 40000)       ! Maximum # of atoms 
+      parameter (maxcoo = maxatoms*3)    ! Maximum # of coordinates
+      parameter (maxclass = 218)         ! Maximum # of classical coordinates
+      parameter (maxclasscoo = maxclass*3)
+      parameter (maxtype = 2)      ! Maximum # of masses or interaction types
+      parameter (maxnimrp = 151)   ! Maximum # of orbits along rxn path
+      parameter (maxnimpo = 50)    ! Maximum # of images per periodic orbit
+      parameter (maxfpi = 10)      ! Maximum # of FPI chains
+      parameter (maxfpicoo = maxfpi*maxnimpo*3)   ! Maximum FPI coordinates per orbit
+      parameter (maxpotpar = 100)  ! Maximum # of parameters for each interaction
+
+ 
+      LOGICAL
+     +  Incol,Itemp,Iqkmin,Ifreeze,
+     +  Iinsta,Itraj,Iwrevcalc,Iscpl,Itolviol,Ibox
+
+      character confcomment(80), header(80)
+
+      COMMON /lunits/
+     +  lunout,luninp,lunci,lunco,lunins,luntraj,
+     +  lunhpc,lunwrev,lunscpl
+
+      COMMON /conf/
+     +  ra(maxcoo),va(maxcoo),fa(maxcoo),
+     +  confcomment,header,
+     +  iseed
+
+      COMMON /accounts/
+     +  amass(maxtype),smass(maxatoms),sscrh(maxatoms),
+     +  ncoo,nclass,nim,nimrp,nimpo,ntype,natoms,natms(maxtype),
+     +  iclass(maxatoms),itype(maxatoms),itag(maxatoms),
+     +  iattype(maxtype),iatclass(maxatoms),ndegfree,nperm
+
+      COMMON /proc_control/
+     +  timetot,dt,tempextl,timecoll,time0,time,timemax,
+     +  collperstep,timeave,timeinst,timetraj,icootraj,
+     +  Incol,Itemp,Iqkmin,Ifreeze,
+     +  Iinsta,Itraj,Iwrevcalc,Iscpl,Itolviol,Ibox,
+     +  ntotsteps,ngrp,ninst,ntraj,ncoll
+
+      COMMON /poten_param/
+     +  potpar(maxpotpar,3), npotpar
+
+      COMMON /fpi/
+     +  sprconFPI(maxtype),
+     +  nFPI,nFPIhpc,
+     +  itagFPI(maxfpi),iatFPI(maxfpi),indFPI(maxatoms)
+
+      COMMON /deloc/  varchainpara, varchaincirc, varchainrel
+
+      COMMON /energy/  Ektot,Utot,refkin,refpot,refeng
+
+      common /PBC/    PL(3)
+      common /shifts/ iatshift1,iatshift2
+      common /intlis/ indupd,nstupd,nintpr,mxipot,
+     +                icntud,nuptdl(10000)   ! info on list of interacting pairs
+      common /geom/   ax,ay,az,axhalf,ayhalf,azhalf
+      COMMON /POTENT/ maxneb,maxnpr,
+     +                rskin,rskin2,skndpt,rcut,rcut2,
+     +                iorderf,indf1
+
+      COMMON /instanton/
+     +  classKE(maxnimpo), classPE(maxnimpo)
+
+
+      COMMON /rev_work_finding/
+
+c  ----- Vectors found from periodic orbits in min-action-path -----
+     +  gamma_s(maxfpicoo),  ! Reference im-time periodic orbit, Gamma(s,t)
+     +  tau_ns(maxfpicoo),   ! Reaction-path direction vector, d(Gamma)/ds
+     +  tau_ts(maxfpicoo),   ! Turning-direction vector, d^2(Gamma)/ds^2
+     +  tau_vs(maxfpicoo),   ! Zero-mode direction vector, d(Gamma)/dt
+     +  vec_as(maxfpicoo),   ! Ref im-time acceleration, d^2(Gamma)/dt^2
+
+c  ----- Reference lengths -----
+     +  ds,                  ! Distance travelled along reaction-path, |tau_ns|
+     +  curvature,           ! d(phi)/ds, local reaction-path curvature, |tau_ts|/ds
+     +  Q0ref,               ! Reference zero mode partition function
+
+c  ----- Reversible work increments at current position -----
+     +  dw,           ! total work increment
+     +  dw_Fn_trans,  ! -ds * F.tau_ns
+     +  dw_Fn_rot,    ! -dw_Fn_trans * (R - gamma_s).tau_ts*curvature
+     +  dw_Q0n_trans, ! +ds * (kT/Q0loc) * refaccns
+     +  dw_Q0n_rot,   ! -dw_Q0n_trans * (R - gamma_s).tau_ts*curvature
+     +  dw_F0_0mode,  ! +ds * v0loc.tau_ns * F.tau_vs / Q0ref   
+     +  dw_Q0_loc,    ! +ds * (kT/Q0ref) * a0loc.tau_ns / Q0loc
+     +  dw_Q0_ref,    ! -ds * (kT/Q0ref) * refaccns         = Const.
+     +  Q0loc,        ! local zero mode partition function
+     +  accnsref,     ! Acceleration in r-p direction, scaled
+     +  tolQ0loc      ! Value below which Q0loc is treated differently
+
+      COMMON /map_finding/ sumswitch,
+     +  delr(maxfpicoo), delrn(maxfpicoo),
+     +  dj(maxfpicoo), djn(maxfpicoo),
+     +  fu(maxfpicoo), fsrp(maxfpicoo), fspo(maxfpicoo),
+     +  revwork(maxnimrp), varcirc(maxnimrp), dslen(maxnimrp)
