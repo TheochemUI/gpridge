@@ -110,14 +110,46 @@ import GPy
 import paramz
 import pdb
 
-def GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,orient_init,method_rot,method_trans,param_trans, \
-             E_init,G_init,R_all_init,E_all_init,G_all_init,dimer_sep,eval_image1,T_dimer,initrot_nogp,T_anglerot_init, \
-             num_iter_initrot,inittrans_nogp,T_anglerot_gp,num_iter_rot_gp,divisor_T_dimer_gp,disp_max,ratio_at_limit \
-             num_bigiter_initloc,num_bigiter_initparam,num_bigiter,num_iter,islarge_num_iter,load_file,save_file):
-         
+
+def GP_dimer(
+    pot_general,
+    conf_info,
+    conf_info_inactive,
+    actdist_fro,
+    R_init,
+    orient_init,
+    method_rot,
+    method_trans,
+    param_trans,
+    E_init,
+    G_init,
+    R_all_init,
+    E_all_init,
+    G_all_init,
+    dimer_sep,
+    eval_image1,
+    T_dimer,
+    initrot_nogp,
+    T_anglerot_init,
+    num_iter_initrot,
+    inittrans_nogp,
+    T_anglerot_gp,
+    num_iter_rot_gp,
+    divisor_T_dimer_gp,
+    disp_max,
+    ratio_at_limit,
+    num_bigiter_initloc,
+    num_bigiter_initparam,
+    num_bigiter,
+    num_iter,
+    islarge_num_iter,
+    load_file,
+    save_file,
+):
+
     if not load_file:
-         
-        ###     
+
+        ###
         ### THIS INFORMATION IS ASSUMED TO BE KNOWN BEFORE BEGINNING
         ###
 
@@ -126,9 +158,9 @@ def GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,orient_
         D = R_init.shape[1]
         # if 'orient_init' is empty, draw random unit vector:
         if orient_init.shape[0] < 1:
-            orient_init = np.random.normal(size=(1,D))
-        orient_init = orient_init/np.sqrt(np.sum(np.square(orient_init)))
-    
+            orient_init = np.random.normal(size=(1, D))
+        orient_init = orient_init / np.sqrt(np.sum(np.square(orient_init)))
+
         ###
         ### THE ALGORITHM BEGINS HERE
         ###
@@ -144,54 +176,68 @@ def GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,orient_
         # coordinates of the middle point of the dimer:
         R = R_init.copy()
         # unit vector along the direction of the dimer:
-        orient = orient_init.copy()      
+        orient = orient_init.copy()
         if E_init.shape[0] < 1:
             # energy and gradient at the middle point of the dimer:
             E_R, G_R = pot_general(R)
             if E_R.ndim < 2:
-                print('ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape ''N_im'' x 1 and ''N_im'' x ''D''), even if there is only one image in the input (''N_im'' = 1)!')
+                print(
+                    "ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape "
+                    "N_im"
+                    " x 1 and "
+                    "N_im"
+                    " x "
+                    "D"
+                    "), even if there is only one image in the input ("
+                    "N_im"
+                    " = 1)!"
+                )
                 return
             # set zero level of biased potential to the energy of the middle point of the initial dimer:
-            Elevel = E_R[0,0]
+            Elevel = E_R[0, 0]
             # define biased potential with zero level at 'Elevel':
-            pot_biased = lambda R : utils_dimer.subtract_Elevel(pot_general,R,Elevel)
+            pot_biased = lambda R: utils_dimer.subtract_Elevel(pot_general, R, Elevel)
             E_R = E_R - Elevel
             # coordinates of all observation points:
-            R_all = np.vstack((R_all_init,R))
+            R_all = np.vstack((R_all_init, R))
             # energy for all observation points:
-            E_all = np.vstack((E_all_init-Elevel,E_R))
+            E_all = np.vstack((E_all_init - Elevel, E_R))
             # gradient for all observation points:
-            G_all = np.vstack((G_all_init,G_R))
-            print('Evaluated the middle point of the initial dimer.\n')
+            G_all = np.vstack((G_all_init, G_R))
+            print("Evaluated the middle point of the initial dimer.\n")
         else:
             # set zero level of biased potential to the energy of the middle point of the initial dimer:
-            Elevel = E_init[0,0]
+            Elevel = E_init[0, 0]
             # define biased potential with zero level at 'Elevel':
-            pot_biased = lambda R : utils_dimer.subtract_Elevel(pot_general,R,Elevel)
+            pot_biased = lambda R: utils_dimer.subtract_Elevel(pot_general, R, Elevel)
             E_R = E_init - Elevel
             G_R = G_init.copy()
             # coordinates of all observation points:
             R_all = R_all_init.copy()
             # energy for all observation points:
-            E_all = E_all_init-Elevel
+            E_all = E_all_init - Elevel
             # gradient for all observation points:
             G_all = G_all_init.copy()
-        R1 = np.ndarray(shape=(0,D))
-        E1 = np.ndarray(shape=(0,1))
-        G1 = np.ndarray(shape=(0,D))
+        R1 = np.ndarray(shape=(0, D))
+        E1 = np.ndarray(shape=(0, 1))
+        G1 = np.ndarray(shape=(0, D))
 
         # vector gathering accurate energy of the middle point of the dimer for each outer iteration:
-        E_R_acc = E_R[0,:]
+        E_R_acc = E_R[0, :]
         # vector gathering accurate maximum component of the force acting on the middle point of the dimer for each outer iteration:
-        maxF_R_acc = np.max(np.abs(G_R),1)
+        maxF_R_acc = np.max(np.abs(G_R), 1)
         # vector gathering the total numbers of inner iterations before new observations were taken:
         obs_at = np.array([0])
-        print('Accurate values in the beginning: E_R = {:g}, maxF_R = {:g} \n\n'.format(E_R_acc[-1],maxF_R_acc[-1]))
+        print(
+            "Accurate values in the beginning: E_R = {:g}, maxF_R = {:g} \n\n".format(
+                E_R_acc[-1], maxF_R_acc[-1]
+            )
+        )
 
         gp_model = None
         # optimized GP hyperparameters for each outer iteration during initial rotations:
         param_gp_initrot = None
-        # vector gathering approximated energy of the middle point of the dimer for each inner iteration: 
+        # vector gathering approximated energy of the middle point of the dimer for each inner iteration:
         E_R_gp = np.ndarray(shape=(0))
         # vector gathering approximated maximum component of the force acting on the middle point of the dimer for each inner iteration:
         maxF_R_gp = np.ndarray(shape=(0))
@@ -200,463 +246,677 @@ def GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,orient_
 
         # stop the algorithm if final convergence is obtained:
         if maxF_R_acc[-1] < T_dimer:
-            fprintf('Final convergence obtained in the beginning ({:g} image evaluations).\n'.format(E_all.shape[0]-N_obs_init))
+            fprintf(
+                "Final convergence obtained in the beginning ({:g} image evaluations).\n".format(
+                    E_all.shape[0] - N_obs_init
+                )
+            )
             return
-    
+
         # evaluate image 1 of the dimer if option 'eval_image1' is set on:
         if eval_image1 > 0:
-            R1 = R + dimer_sep*orient
+            R1 = R + dimer_sep * orient
             E1, G1 = pot_biased(R1)
             if E1.ndim < 2:
-                print('ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape ''N_im'' x 1 and ''N_im'' x ''D''), even if there is only one image in the input (''N_im'' = 1)!')
+                print(
+                    "ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape "
+                    "N_im"
+                    " x 1 and "
+                    "N_im"
+                    " x "
+                    "D"
+                    "), even if there is only one image in the input ("
+                    "N_im"
+                    " = 1)!"
+                )
                 return
-            R_all = np.vstack((R_all,R1))
-            E_all = np.vstack((E_all,E1))
-            G_all = np.vstack((G_all,G1))
-            print('Evaluated image 1 of the initial dimer.\n')
+            R_all = np.vstack((R_all, R1))
+            E_all = np.vstack((E_all, E1))
+            G_all = np.vstack((G_all, G1))
+            print("Evaluated image 1 of the initial dimer.\n")
 
         # initialize the GP model:
         ker_const = GPy.kern.Bias(input_dim=D)
         ker_const.variance.constrain_fixed()
-        utils_atomic.update_active_fro(conf_info,conf_info_inactive,R_all,actdist_fro)
-        print('{:g} active and {:g} inactive frozen atoms in the beginning.\n'.format(conf_info['conf_fro'].shape[0],conf_info_inactive['conf_ifro'].shape[0]))
-        ker_sexpat = GPy.kern.RBF_atomic(input_dim=D, magnitude=1., lengthscale=np.ones(conf_info['n_pt']), conf_info=conf_info)
+        utils_atomic.update_active_fro(
+            conf_info, conf_info_inactive, R_all, actdist_fro
+        )
+        print(
+            "{:g} active and {:g} inactive frozen atoms in the beginning.\n".format(
+                conf_info["conf_fro"].shape[0], conf_info_inactive["conf_ifro"].shape[0]
+            )
+        )
+        ker_sexpat = GPy.kern.RBF_atomic(
+            input_dim=D,
+            magnitude=1.0,
+            lengthscale=np.ones(conf_info["n_pt"]),
+            conf_info=conf_info,
+        )
         ker = ker_const + ker_sexpat
         kernel_list = [ker]
-        for dim in range(0,D):
-            kernel_list += [GPy.kern.DiffKern(ker,dim)]
+        for dim in range(0, D):
+            kernel_list += [GPy.kern.DiffKern(ker, dim)]
         lik = GPy.likelihoods.Gaussian()
         lik.variance.constrain_fixed(value=1e-8)
-        likelihood_list = [lik]*(D+1)
-        opt = paramz.optimization.optimization.opt_SCG(max_iters=1000, xtol=1e-4, ftol=1e-4, gtol=1e-4)
-        gp_model = GPy.models.MultioutputGP(X_list=[R_all]*(D+1),Y_list=[E_all]+np.hsplit(G_all,D),kernel_list=kernel_list,likelihood_list=likelihood_list,inference_method=GPy.inference.latent_function_inference.exact_gaussian_inference.ExactGaussianInference())
-    
+        likelihood_list = [lik] * (D + 1)
+        opt = paramz.optimization.optimization.opt_SCG(
+            max_iters=1000, xtol=1e-4, ftol=1e-4, gtol=1e-4
+        )
+        gp_model = GPy.models.MultioutputGP(
+            X_list=[R_all] * (D + 1),
+            Y_list=[E_all] + np.hsplit(G_all, D),
+            kernel_list=kernel_list,
+            likelihood_list=likelihood_list,
+            inference_method=GPy.inference.latent_function_inference.exact_gaussian_inference.ExactGaussianInference(),
+        )
+
         if num_iter_initrot > 0:
-        
+
             # evaluate image 1 of the dimer if not already done:
             if eval_image1 < 1:
-                R1 = R + dimer_sep*orient
+                R1 = R + dimer_sep * orient
                 E1, G1 = pot_biased(R1)
                 if E1.ndim < 2:
-                    print('ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape ''N_im'' x 1 and ''N_im'' x ''D''), even if there is only one image in the input (''N_im'' = 1)!')
+                    print(
+                        "ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape "
+                        "N_im"
+                        " x 1 and "
+                        "N_im"
+                        " x "
+                        "D"
+                        "), even if there is only one image in the input ("
+                        "N_im"
+                        " = 1)!"
+                    )
                     return
-                R_all = np.vstack((R_all,R1))
-                E_all = np.vstack((E_all,E1))
-                G_all = np.vstack((G_all,G1))
-                print('Evaluated image 1 of the initial dimer for initial rotations.\n')
-        
-            if initrot_nogp < 1:        
+                R_all = np.vstack((R_all, R1))
+                E_all = np.vstack((E_all, E1))
+                G_all = np.vstack((G_all, G1))
+                print("Evaluated image 1 of the initial dimer for initial rotations.\n")
+
+            if initrot_nogp < 1:
 
                 # OUTER ITERATION LOOP FOR INITIAL ROTATIONS
-                for ind_bigiter_initrot in range(num_iter_initrot+1):
+                for ind_bigiter_initrot in range(num_iter_initrot + 1):
 
                     # stop initial rotations if converged:
-                    F_rot = utils_dimer.force_rot(np.vstack((G_R,G1)),orient,dimer_sep)
+                    F_rot = utils_dimer.force_rot(
+                        np.vstack((G_R, G1)), orient, dimer_sep
+                    )
                     F_0 = np.sqrt(np.sum(np.square(F_rot)))
-                    C_0 = np.dot(-G_R[0,:]+G1[0,:],orient[0,:])/dimer_sep
-                    dtheta = 0.5*np.arctan(0.5*F_0/np.abs(C_0))
+                    C_0 = np.dot(-G_R[0, :] + G1[0, :], orient[0, :]) / dimer_sep
+                    dtheta = 0.5 * np.arctan(0.5 * F_0 / np.abs(C_0))
                     if dtheta < T_anglerot_init:
-                        print('Rotated the initial dimer in {:g} outer iterations (total number of image evaluations: {:g}).\n'.format(ind_bigiter_initrot,E_all.shape[0]-N_obs_init))
+                        print(
+                            "Rotated the initial dimer in {:g} outer iterations (total number of image evaluations: {:g}).\n".format(
+                                ind_bigiter_initrot, E_all.shape[0] - N_obs_init
+                            )
+                        )
                         break
 
                     # stop initial rotations if maximum number of outer iterations reached:
                     if ind_bigiter_initrot == num_iter_initrot:
-                        print('WARNING: Tried to rotate the initial dimer, but maximum of {:g} outer iterations reached before convergence (total number of image evaluations: {:g}).\n'.format(ind_bigiter_initrot,E_all.shape[0]-N_obs_init))
+                        print(
+                            "WARNING: Tried to rotate the initial dimer, but maximum of {:g} outer iterations reached before convergence (total number of image evaluations: {:g}).\n".format(
+                                ind_bigiter_initrot, E_all.shape[0] - N_obs_init
+                            )
+                        )
                         break
-                
+
                     # optimize the GP hyperparameters and set up the approximated potential function for the inner iteration loop:
                     mean_y = np.mean(E_all)
-                    range_y = np.max(E_all)-np.min(E_all)
-                    range_x = np.max(utils_atomic.dist_at(R_all,R_all,conf_info,np.ones(conf_info['n_pt'])))
-                    gp_model.kern.sum.bias.variance = np.max((1.0,mean_y**2))
-                    gp_model.kern.sum.RBF_atomic.magnitude = norm.ppf(0.75,0,(range_y/3))
-                    gp_model.kern.sum.RBF_atomic.lengthscale = norm.ppf(0.75,0,range_x/3)*np.ones(conf_info['n_pt'])
-                    mag_prior = GPy.priors.Gaussian(mu=0.0,sigma=np.max((1.0,range_y/3)))
-                    mag_prior.domain = '_POSITIVE'
+                    range_y = np.max(E_all) - np.min(E_all)
+                    range_x = np.max(
+                        utils_atomic.dist_at(
+                            R_all, R_all, conf_info, np.ones(conf_info["n_pt"])
+                        )
+                    )
+                    gp_model.kern.sum.bias.variance = np.max((1.0, mean_y ** 2))
+                    gp_model.kern.sum.RBF_atomic.magnitude = norm.ppf(
+                        0.75, 0, (range_y / 3)
+                    )
+                    gp_model.kern.sum.RBF_atomic.lengthscale = norm.ppf(
+                        0.75, 0, range_x / 3
+                    ) * np.ones(conf_info["n_pt"])
+                    mag_prior = GPy.priors.Gaussian(
+                        mu=0.0, sigma=np.max((1.0, range_y / 3))
+                    )
+                    mag_prior.domain = "_POSITIVE"
                     gp_model.kern.sum.RBF_atomic.magnitude.set_prior(mag_prior)
-                    len_prior = GPy.priors.Gaussian(mu=0.0,sigma=np.max((1.0,(range_x/3))))
-                    len_prior.domain = '_POSITIVE'
+                    len_prior = GPy.priors.Gaussian(
+                        mu=0.0, sigma=np.max((1.0, (range_x / 3)))
+                    )
+                    len_prior.domain = "_POSITIVE"
                     gp_model.kern.sum.RBF_atomic.lengthscale.set_prior(len_prior)
-                    gp_model.set_XY([R_all]*(D+1),[E_all]+np.hsplit(G_all,D))
+                    gp_model.set_XY([R_all] * (D + 1), [E_all] + np.hsplit(G_all, D))
                     gp_model.optimize(optimizer=opt)
                     if np.all(param_gp_initrot == None):
                         param_gp_initrot = gp_model[:][np.newaxis]
                     else:
-                        param_gp_initrot = np.vstack((param_gp_initrot,gp_model[:]))
-                        
-                    pot_gp = lambda R : utils_dimer.potential_gp(R,gp_model)
+                        param_gp_initrot = np.vstack((param_gp_initrot, gp_model[:]))
+
+                    pot_gp = lambda R: utils_dimer.potential_gp(R, gp_model)
 
                     # define the convergence threshold for the inner iteration loop:
-                    T_anglerot_init_gp = np.min((0.01,T_anglerot_init/10.0))
+                    T_anglerot_init_gp = np.min((0.01, T_anglerot_init / 10.0))
 
                     # define the initial dimer orientation for the inner iteration loop:
                     orient_old = orient.copy()
                     orient = orient_init.copy()
 
                     # calculate approximated energy and gradient at the middle point and image 1 of the dimer:
-                    R01 = np.vstack((R,R+dimer_sep*orient))
+                    R01 = np.vstack((R, R + dimer_sep * orient))
                     E01, G01 = pot_gp(R01)
-            
+
                     # rotational force of the previous rotation iteration:
-                    rotinfo['F_rot_old'] = np.zeros((1,D))
+                    rotinfo["F_rot_old"] = np.zeros((1, D))
                     # modified rotational force of the previous rotation iteration:
-                    rotinfo['F_modrot_old'] = np.zeros((1,D))
+                    rotinfo["F_modrot_old"] = np.zeros((1, D))
                     # unit vector perpendicular to 'orient' within the rotation plane of the previous rotation iteration:
-                    rotinfo['orient_rot_oldplane'] = np.zeros((1,D))
+                    rotinfo["orient_rot_oldplane"] = np.zeros((1, D))
                     # number of conjugated rotation iterations:
-                    rotinfo['cgiter_rot'] = 0
+                    rotinfo["cgiter_rot"] = 0
                     # maximum number of conjugated rotation iterations before resetting the conjugate directions:
-                    rotinfo['num_cgiter_rot'] = D
+                    rotinfo["num_cgiter_rot"] = D
                     # change of orientation in m previous rotation iterations (in L-BFGS):
-                    rotinfo['deltaR_mem'] = np.ndarray(shape=(0,D))
+                    rotinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
                     # change of rotational force in m previous rotation iterations excluding the last one (in L-BFGS):
-                    rotinfo['deltaF_mem'] = np.ndarray(shape=(0,D))
+                    rotinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
                     # maximum number of previous rotation iterations kept in memory (in L-BFGS):
-                    rotinfo['num_lbfgsiter_rot'] = D
+                    rotinfo["num_lbfgsiter_rot"] = D
                     # indicator of early stopping:
                     not_relaxed = 0
-             
+
                     # INNER ITERATION LOOP FOR INITIAL ROTATIONS
-                    for ind_iter in range(num_iter+1):
-                
+                    for ind_iter in range(num_iter + 1):
+
                         # stop the inner iteration loop if maximum number of iterations reached:
                         if ind_iter == num_iter:
-                            print('WARNING: Maximum number of inner iterations ({:g}) reached during initial rotations.\n'.format(ind_iter))
+                            print(
+                                "WARNING: Maximum number of inner iterations ({:g}) reached during initial rotations.\n".format(
+                                    ind_iter
+                                )
+                            )
                             not_relaxed = 1
                             break
-                    
+
                         orient_old_gp = orient.copy()
 
                         # if necessary, rotate the dimer and re-calculate approximated energy and gradient at image 1:
-                        orient, Curv, R_obs, E_obs, G_obs = method_rot(R,orient,G01,pot_gp,dimer_sep,T_anglerot_init_gp,0,rotinfo)
+                        orient, Curv, R_obs, E_obs, G_obs = method_rot(
+                            R,
+                            orient,
+                            G01,
+                            pot_gp,
+                            dimer_sep,
+                            T_anglerot_init_gp,
+                            0,
+                            rotinfo,
+                        )
                         if R_obs.shape[0] < 1:
                             break
                         else:
-                            R01[1,:] = R+dimer_sep*orient
-                            E01[1,0], G01[1,:] = pot_gp(R01[1,:][np.newaxis])
-                            if np.arccos(np.dot(orient[0,:],orient_old_gp[0,:])) < T_anglerot_init_gp:
+                            R01[1, :] = R + dimer_sep * orient
+                            E01[1, 0], G01[1, :] = pot_gp(R01[1, :][np.newaxis])
+                            if (
+                                np.arccos(np.dot(orient[0, :], orient_old_gp[0, :]))
+                                < T_anglerot_init_gp
+                            ):
                                 break
-                    
+
                     # END OF INNER ITERATION LOOP FOR INITIAL ROTATIONS
-            
+
                     if ind_iter < 1:
-                        print('Rotated the initial dimer in {:g} outer iterations (total number of image evaluations: {:g}).\n'.format(ind_bigiter_initrot,E_all.shape[0]-N_obs_init))
-                        print('WARNING: Dimer orientation converged on the GP surface (T_anglerot_init_gp = {:g}), but not on the true PES (T_anglerot_init = {:g}).\n'.format(T_anglerot_init_gp,T_anglerot_init))
+                        print(
+                            "Rotated the initial dimer in {:g} outer iterations (total number of image evaluations: {:g}).\n".format(
+                                ind_bigiter_initrot, E_all.shape[0] - N_obs_init
+                            )
+                        )
+                        print(
+                            "WARNING: Dimer orientation converged on the GP surface (T_anglerot_init_gp = {:g}), but not on the true PES (T_anglerot_init = {:g}).\n".format(
+                                T_anglerot_init_gp, T_anglerot_init
+                            )
+                        )
                         break
                     else:
                         if ind_bigiter_initrot > 0:
-                            if np.arccos(np.dot(orient[0,:],orient_old[0,:])) < T_anglerot_init:
-                                print('Rotated the initial dimer in {:g} outer iterations (total number of image evaluations: {:g}).\n'.format(ind_bigiter_initrot+1,E_all.shape[0]-N_obs_init))
+                            if (
+                                np.arccos(np.dot(orient[0, :], orient_old[0, :]))
+                                < T_anglerot_init
+                            ):
+                                print(
+                                    "Rotated the initial dimer in {:g} outer iterations (total number of image evaluations: {:g}).\n".format(
+                                        ind_bigiter_initrot + 1,
+                                        E_all.shape[0] - N_obs_init,
+                                    )
+                                )
                                 break
-                        R1 = R+dimer_sep*orient
+                        R1 = R + dimer_sep * orient
                         E1, G1 = pot_biased(R1)
-                        R_all = np.vstack((R_all,R1))
-                        E_all = np.vstack((E_all,E1))
-                        G_all = np.vstack((G_all,G1))
-                
+                        R_all = np.vstack((R_all, R1))
+                        E_all = np.vstack((E_all, E1))
+                        G_all = np.vstack((G_all, G1))
+
                 # END OF OUTER ITERATION LOOP FOR INITIAL ROTATIONS
-        
+
             else:
-        
+
                 # rotational force of the previous rotation iteration:
-                rotinfo['F_rot_old'] = np.zeros((1,D))
+                rotinfo["F_rot_old"] = np.zeros((1, D))
                 # modified rotational force of the previous rotation iteration:
-                rotinfo['F_modrot_old'] = np.zeros((1,D))
+                rotinfo["F_modrot_old"] = np.zeros((1, D))
                 # unit vector perpendicular to 'orient' within the rotation plane of the previous rotation iteration:
-                rotinfo['orient_rot_oldplane'] = np.zeros((1,D))
+                rotinfo["orient_rot_oldplane"] = np.zeros((1, D))
                 # number of conjugated rotation iterations:
-                rotinfo['cgiter_rot'] = 0
+                rotinfo["cgiter_rot"] = 0
                 # maximum number of conjugated rotation iterations before resetting the conjugate directions:
-                rotinfo['num_cgiter_rot'] = D
+                rotinfo["num_cgiter_rot"] = D
                 # change of orientation in m previous rotation iterations (in L-BFGS):
-                rotinfo['deltaR_mem'] = np.ndarray(shape=(0,D))
-                # change of rotational force in m previous rotation iterations excluding the last one (in L-BFGS): 
-                rotinfo['deltaF_mem'] = np.ndarray(shape=(0,D))
+                rotinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
+                # change of rotational force in m previous rotation iterations excluding the last one (in L-BFGS):
+                rotinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
                 # maximum number of previous rotation iterations kept in memory (in L-BFGS)
-                rotinfo['num_lbfgsiter_rot'] = D
-            
+                rotinfo["num_lbfgsiter_rot"] = D
+
                 # ITERATION LOOP FOR INITIAL ROTATIONS
-                for ind_iter_initrot in range(num_iter_initrot+1):
-            
+                for ind_iter_initrot in range(num_iter_initrot + 1):
+
                     # stop initial rotations if maximum number of iterations reached:
                     if ind_iter_initrot == num_iter_initrot:
-                        print('WARNING: Tried to rotate the initial dimer, but maximum of {:g} iterations reached before convergence (total number of image evaluations: {:g}).\n'.format(ind_iter_initrot,E_all.shape[0]-N_obs_init))
+                        print(
+                            "WARNING: Tried to rotate the initial dimer, but maximum of {:g} iterations reached before convergence (total number of image evaluations: {:g}).\n".format(
+                                ind_iter_initrot, E_all.shape[0] - N_obs_init
+                            )
+                        )
                         break
-            
+
                     # if necessary, rotate the dimer and re-evaluate energy and gradient at image 1:
-                    orient, Curv, R_obs, E_obs, G_obs = method_rot(R,orient,np.vstack((G_R,G1)),pot_biased,dimer_sep,T_anglerot_init,0,rotinfo)
+                    orient, Curv, R_obs, E_obs, G_obs = method_rot(
+                        R,
+                        orient,
+                        np.vstack((G_R, G1)),
+                        pot_biased,
+                        dimer_sep,
+                        T_anglerot_init,
+                        0,
+                        rotinfo,
+                    )
                     if R_obs.shape[0] < 1:
-                        print('Rotated the initial dimer {:g} times (total number of image evaluations: {:g}).\n'.format(ind_iter_initrot,E_all.shape[0]-N_obs_init))
+                        print(
+                            "Rotated the initial dimer {:g} times (total number of image evaluations: {:g}).\n".format(
+                                ind_iter_initrot, E_all.shape[0] - N_obs_init
+                            )
+                        )
                         break
                     else:
-                        R1 = R+dimer_sep*orient
+                        R1 = R + dimer_sep * orient
                         E1, G1 = pot_biased(R1)
-                        R_all = np.vstack((R_all,R_obs,R1))
-                        E_all = np.vstack((E_all,E_obs,E1))
-                        G_all = np.vstack((G_all,G_obs,G1))
-            
+                        R_all = np.vstack((R_all, R_obs, R1))
+                        E_all = np.vstack((E_all, E_obs, E1))
+                        G_all = np.vstack((G_all, G_obs, G1))
+
                 # END OF ITERATION LOOP FOR INITIAL ROTATIONS
-    
-        obs_initrot = E_all.shape[0]-N_obs_init
-    
+
+        obs_initrot = E_all.shape[0] - N_obs_init
+
         if inittrans_nogp > 0:
-        
+
             if G1.shape[0] < 1:
-                R1 = R + dimer_sep*orient
+                R1 = R + dimer_sep * orient
                 E1, G1 = pot_biased(R1)
                 if E1.ndim < 2:
-                    print('ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape ''N_im'' x 1 and ''N_im'' x ''D''), even if there is only one image in the input (''N_im'' = 1)!')
+                    print(
+                        "ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape "
+                        "N_im"
+                        " x 1 and "
+                        "N_im"
+                        " x "
+                        "D"
+                        "), even if there is only one image in the input ("
+                        "N_im"
+                        " = 1)!"
+                    )
                     return
-                R_all = np.vstack((R_all,R1))
-                E_all = np.vstack((E_all,E1))
-                G_all = np.vstack((G_all,G1))
-                print('Evaluated image 1 of the dimer for an initial translation step.\n')
-        
+                R_all = np.vstack((R_all, R1))
+                E_all = np.vstack((E_all, E1))
+                G_all = np.vstack((G_all, G1))
+                print(
+                    "Evaluated image 1 of the dimer for an initial translation step.\n"
+                )
+
             # translate the dimer once with a test step and evaluate energy and gradient at the middle point of the dimer:
-            Curv = np.dot(-G_R[0,:]+G1[0,:],orient[0,:])/dimer_sep
-            F_trans = -G_R + 2*np.dot(G_R[0,:],orient[0,:])*orient
-            R = R + 0.5*F_trans/np.abs(Curv)
-            print('Translated the dimer once with a test step, and evaluated the middle point.\n')
+            Curv = np.dot(-G_R[0, :] + G1[0, :], orient[0, :]) / dimer_sep
+            F_trans = -G_R + 2 * np.dot(G_R[0, :], orient[0, :]) * orient
+            R = R + 0.5 * F_trans / np.abs(Curv)
+            print(
+                "Translated the dimer once with a test step, and evaluated the middle point.\n"
+            )
             E_R, G_R = pot_biased(R)
             if E_R.ndim < 2:
-                print('ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape ''N_im'' x 1 and ''N_im'' x ''D''), even if there is only one image in the input (''N_im'' = 1)!')
+                print(
+                    "ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape "
+                    "N_im"
+                    " x 1 and "
+                    "N_im"
+                    " x "
+                    "D"
+                    "), even if there is only one image in the input ("
+                    "N_im"
+                    " = 1)!"
+                )
                 return
-            R_all = np.vstack((R_all,R))
-            E_all = np.vstack((E_all,E_R))
-            G_all = np.vstack((G_all,G_R))
-            print('Accurate values after an initial translation step: E_R = {:g}, maxF_R = {:g} \n\n'.format(E_R[0,0],np.max(np.abs(G_R))))
-        
+            R_all = np.vstack((R_all, R))
+            E_all = np.vstack((E_all, E_R))
+            G_all = np.vstack((G_all, G_R))
+            print(
+                "Accurate values after an initial translation step: E_R = {:g}, maxF_R = {:g} \n\n".format(
+                    E_R[0, 0], np.max(np.abs(G_R))
+                )
+            )
+
             # stop the algorithm if final convergence is obtained:
             if np.max(np.abs(G_R)) < T_dimer:
-                print('Final convergence obtained after an initial translation step ({:g} image evaluations).\n'.format(E_all.shape[0]-N_obs_init))
+                print(
+                    "Final convergence obtained after an initial translation step ({:g} image evaluations).\n".format(
+                        E_all.shape[0] - N_obs_init
+                    )
+                )
                 return
-        
+
             # evaluate image 1 of the dimer if option 'eval_image1' is set on:
             if eval_image1 > 0:
-                R1 = R + dimer_sep*orient
+                R1 = R + dimer_sep * orient
                 E1, G1 = pot_biased(R1)
-                R_all = np.vstack((R_all,R1))
-                E_all = np.vstack((E_all,E1))
-                G_all = np.vstack((G_all,G1))
-                print('Evaluated image 1 of the dimer.\n')
+                R_all = np.vstack((R_all, R1))
+                E_all = np.vstack((E_all, E1))
+                G_all = np.vstack((G_all, G1))
+                print("Evaluated image 1 of the dimer.\n")
 
             if actdist_fro < np.inf:
                 # check if new active frozen atoms and update 'conf_info' and 'conf_info_inactive':
-                new_act = utils_atomic.update_active_fro(conf_info,conf_info_inactive,R,actdist_fro)
+                new_act = utils_atomic.update_active_fro(
+                    conf_info, conf_info_inactive, R, actdist_fro
+                )
                 # if new active frozen atoms, update the GP model:
                 if new_act > 0:
-                    print('More frozen atoms activated. Now {:g} active and {:g} inactive frozen atoms.\n'.format(conf_info['conf_fro'].shape[0],conf_info_inactive['conf_ifro'].shape[0]))
+                    print(
+                        "More frozen atoms activated. Now {:g} active and {:g} inactive frozen atoms.\n".format(
+                            conf_info["conf_fro"].shape[0],
+                            conf_info_inactive["conf_ifro"].shape[0],
+                        )
+                    )
                     gp_model.kern.sum.RBF_atomic.conf_info = conf_info
-    
+
         orient_init_gp = orient.copy()
-        R_latest_conv = np.ndarray(shape=(0,D))
-        orient_latest_conv = np.ndarray(shape=(0,D))
-        R_previous = np.ndarray(shape=(0,D))
-        orient_previous = np.ndarray(shape=(0,D))
-     
+        R_latest_conv = np.ndarray(shape=(0, D))
+        orient_latest_conv = np.ndarray(shape=(0, D))
+        R_previous = np.ndarray(shape=(0, D))
+        orient_previous = np.ndarray(shape=(0, D))
+
         if R_all.shape[0] < 2:
-            R1 = R + dimer_sep*orient
+            R1 = R + dimer_sep * orient
             E1, G1 = pot_biased(R1)
-            R_all = np.vstack((R_all,R1))
-            E_all = np.vstack((E_all,E1))
-            G_all = np.vstack((G_all,G1))
-            print('Evaluated image 1 of the dimer for the initial GP model.\n')
-        
+            R_all = np.vstack((R_all, R1))
+            E_all = np.vstack((E_all, E1))
+            G_all = np.vstack((G_all, G1))
+            print("Evaluated image 1 of the dimer for the initial GP model.\n")
+
         ind_bigiter_start = 1
     else:
-        ##### NOTICE: IMPLEMENT HERE LOADING OF DATA FROM 'load_file' !!!        
-        print('ERROR: LOADING DATA FROM FILE NOT IMPLEMENTED!')
+        ##### NOTICE: IMPLEMENT HERE LOADING OF DATA FROM 'load_file' !!!
+        print("ERROR: LOADING DATA FROM FILE NOT IMPLEMENTED!")
         return
         # load(load_file)
         # bigiter_init = bigiter + 1
-    
+
     # OUTER ITERATION LOOP
-    for ind_bigiter in range(ind_bigiter_start,num_bigiter+1):
-        
+    for ind_bigiter in range(ind_bigiter_start, num_bigiter + 1):
+
         if save_file:
             ##### NOTICE: IMPLEMENT HERE SAVING DATA TO FILE !!!
-            print('ERROR: SAVING DATA TO FILE NOT IMPLEMENTED!')
-            #save(save_file)     
+            print("ERROR: SAVING DATA TO FILE NOT IMPLEMENTED!")
+            # save(save_file)
 
         # optimize the GP hyperparameters and calculate some variables unchanged during the relaxation:
         mean_y = np.mean(E_all)
-        range_y = np.max(E_all)-np.min(E_all)
-        range_x = np.max(utils_atomic.dist_at(R_all,R_all,conf_info,np.ones(conf_info['n_pt'])))
-        gp_model.kern.sum.bias.variance = np.max((1.0,mean_y**2))
-        mag_prior = GPy.priors.Gaussian(mu=0.0,sigma=np.max((1.0,range_y/3)))
-        mag_prior.domain = '_POSITIVE'
+        range_y = np.max(E_all) - np.min(E_all)
+        range_x = np.max(
+            utils_atomic.dist_at(R_all, R_all, conf_info, np.ones(conf_info["n_pt"]))
+        )
+        gp_model.kern.sum.bias.variance = np.max((1.0, mean_y ** 2))
+        mag_prior = GPy.priors.Gaussian(mu=0.0, sigma=np.max((1.0, range_y / 3)))
+        mag_prior.domain = "_POSITIVE"
         gp_model.kern.sum.RBF_atomic.magnitude.set_prior(mag_prior)
-        len_prior = GPy.priors.Gaussian(mu=0.0,sigma=np.max((1.0,(range_x/3))))
-        len_prior.domain = '_POSITIVE'
+        len_prior = GPy.priors.Gaussian(mu=0.0, sigma=np.max((1.0, (range_x / 3))))
+        len_prior.domain = "_POSITIVE"
         gp_model.kern.sum.RBF_atomic.lengthscale.set_prior(len_prior)
-        if ind_bigiter < 2 or ind_bigiter <= num_bigiter_initparam or conf_info['n_pt'] > gp_model.kern.sum.RBF_atomic.lengthscale.shape[0]:
-            gp_model.kern.sum.RBF_atomic.magnitude = norm.ppf(0.75,0,range_y/3)
-            gp_model.kern.sum.RBF_atomic.lengthscale = norm.ppf(0.75,0,range_x/3)*np.ones(conf_info['n_pt'])
-        gp_model.set_XY([R_all]*(D+1),[E_all]+np.hsplit(G_all,D))
-        gp_model.optimize(optimizer=opt)                    
+        if (
+            ind_bigiter < 2
+            or ind_bigiter <= num_bigiter_initparam
+            or conf_info["n_pt"] > gp_model.kern.sum.RBF_atomic.lengthscale.shape[0]
+        ):
+            gp_model.kern.sum.RBF_atomic.magnitude = norm.ppf(0.75, 0, range_y / 3)
+            gp_model.kern.sum.RBF_atomic.lengthscale = norm.ppf(
+                0.75, 0, range_x / 3
+            ) * np.ones(conf_info["n_pt"])
+        gp_model.set_XY([R_all] * (D + 1), [E_all] + np.hsplit(G_all, D))
+        gp_model.optimize(optimizer=opt)
         if np.all(param_gp == None):
             param_gp = gp_model[:][np.newaxis]
         else:
-            param_gp = np.vstack((param_gp,gp_model[:]))
-                    
-        pot_gp = lambda R : utils_dimer.potential_gp(R,gp_model)
-        
+            param_gp = np.vstack((param_gp, gp_model[:]))
+
+        pot_gp = lambda R: utils_dimer.potential_gp(R, gp_model)
+
         # define the convergence threshold for the relaxation phase:
         if divisor_T_dimer_gp > 0:
             # if this option is set on, the GP convergence threshold is 1/'divisor_T_MEP_gp'
             # of the smallest accurate 'maxF_R' obtained so far,
             # but not less than 1/10 of the final threshold:
-            T_dimer_gp = np.max((np.min(maxF_R_acc)/divisor_T_dimer_gp,T_dimer/10.0))
+            T_dimer_gp = np.max(
+                (np.min(maxF_R_acc) / divisor_T_dimer_gp, T_dimer / 10.0)
+            )
         else:
             # otherwise the GP convergence threshold is always 1/10 of the final threshold:
-            T_dimer_gp = T_dimer/10.0
+            T_dimer_gp = T_dimer / 10.0
 
         # define the initial dimer for the relaxation phase:
         if islarge_num_iter > 0 or R_previous.shape[0] < 1:
             if ind_bigiter > num_bigiter_initloc and R_latest_conv.shape[0] > 0:
                 R = R_latest_conv.copy()
                 orient = orient_latest_conv.copy()
-                print('Started relaxation phase from the latest converged dimer.\n')
+                print("Started relaxation phase from the latest converged dimer.\n")
             else:
                 R = R_init.copy()
                 orient = orient_init_gp.copy()
-                print('Started relaxation phase from the initial location.\n')
+                print("Started relaxation phase from the initial location.\n")
         else:
             R = R_previous.copy()
             orient = orient_previous.copy()
-            print('Started relaxation phase where the previous one stopped.\n')
-            R_previous = np.ndarray(shape=(0,D))
-            orient_previous = np.ndarray(shape=(0,D))
+            print("Started relaxation phase where the previous one stopped.\n")
+            R_previous = np.ndarray(shape=(0, D))
+            orient_previous = np.ndarray(shape=(0, D))
 
         # rotational force of the previous rotation iteration:
-        rotinfo['F_rot_old'] = np.zeros((1,D))
+        rotinfo["F_rot_old"] = np.zeros((1, D))
         # modified rotational force of the previous rotation iteration:
-        rotinfo['F_modrot_old'] = np.zeros((1,D))
+        rotinfo["F_modrot_old"] = np.zeros((1, D))
         # unit vector perpendicular to 'orient' within the rotation plane of the previous rotation iteration:
-        rotinfo['orient_rot_oldplane'] = np.zeros((1,D))
+        rotinfo["orient_rot_oldplane"] = np.zeros((1, D))
         # number of conjugated rotation iterations:
-        rotinfo['cgiter_rot'] = 0
+        rotinfo["cgiter_rot"] = 0
         # maximum number of conjugated rotation iterations before resetting the conjugate directions:
-        rotinfo['num_cgiter_rot'] = D
+        rotinfo["num_cgiter_rot"] = D
         # change of orientation in m previous rotation iterations (in L-BFGS):
-        rotinfo['deltaR_mem'] = np.ndarray(shape=(0,D))
-        # change of rotational force in m previous rotation iterations excluding the last one (in L-BFGS): 
-        rotinfo['deltaF_mem'] = np.ndarray(shape=(0,D))
+        rotinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
+        # change of rotational force in m previous rotation iterations excluding the last one (in L-BFGS):
+        rotinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
         # maximum number of previous rotation iterations kept in memory (in L-BFGS):
-        rotinfo['num_lbfgsiter_rot'] = D       
-        transinfo['potential'] = pot_gp
+        rotinfo["num_lbfgsiter_rot"] = D
+        transinfo["potential"] = pot_gp
         # translational force of the previous translation iteration:
-        transinfo['F_trans_old'] = np.zeros((1,D))
+        transinfo["F_trans_old"] = np.zeros((1, D))
         # modified translational force of the previous translation iteration:
-        transinfo['F_modtrans_old'] = np.zeros((1,D))
+        transinfo["F_modtrans_old"] = np.zeros((1, D))
         # velocity of the middle point of the dimer in the previous translation iteration:
-        transinfo['V_old'] = np.zeros((1,D))
+        transinfo["V_old"] = np.zeros((1, D))
         # indicator if zero velocity used:
-        transinfo['zeroV'] = 1
+        transinfo["zeroV"] = 1
         # number of conjugated transition iterations:
-        transinfo['cgiter_trans'] = 0
+        transinfo["cgiter_trans"] = 0
         # maximum number of conjugated transition iterations before resetting the conjugate directions:
-        transinfo['num_cgiter_trans'] = D
+        transinfo["num_cgiter_trans"] = D
         # change of location in m previous translation iterations (in L-BFGS):
-        transinfo['deltaR_mem'] = np.ndarray(shape=(0,D))
+        transinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
         # change of translational force in m previous translation iterations excluding the last one (in L-BFGS):
-        transinfo['deltaF_mem'] = np.ndarray(shape=(0,D))
+        transinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
         # maximum number of previous translation iterations kept in memory (in L-BFGS):
-        transinfo['num_lbfgsiter_trans'] = D
+        transinfo["num_lbfgsiter_trans"] = D
         # indicator of early stopping:
         not_relaxed = 0
-        
+
         # INNER ITERATION LOOP
-        for ind_iter in range(num_iter+1):
-            
-            if np.mod(ind_iter,100) == 0:
-                print('Inner iteration {:g}.\n'.format(ind_iter))
-            
+        for ind_iter in range(num_iter + 1):
+
+            if np.mod(ind_iter, 100) == 0:
+                print("Inner iteration {:g}.\n".format(ind_iter))
+
             # calculate approximated energy and gradient at the middle point and image 1 of the dimer:
-            R01 = np.vstack((R,R+dimer_sep*orient))
+            R01 = np.vstack((R, R + dimer_sep * orient))
             E01, G01 = pot_gp(R01)
-            
+
             # stop the relaxation phase if converged:
-            E_R_gp = np.hstack((E_R_gp,E01[0,0]))
-            maxF_R = np.max(np.abs(G01[0,:]))
-            maxF_R_gp = np.hstack((maxF_R_gp,maxF_R))
+            E_R_gp = np.hstack((E_R_gp, E01[0, 0]))
+            maxF_R = np.max(np.abs(G01[0, :]))
+            maxF_R_gp = np.hstack((maxF_R_gp, maxF_R))
             if maxF_R < T_dimer_gp:
                 R_latest_conv = R.copy()
                 orient_latest_conv = orient.copy()
-                print('Stopped relaxation phase: converged after {:g} inner iterations.\n'.format(ind_iter))
+                print(
+                    "Stopped relaxation phase: converged after {:g} inner iterations.\n".format(
+                        ind_iter
+                    )
+                )
                 break
-            
+
             # stop the relaxation phase if maximum number of inner iterations reached:
             if ind_iter == num_iter:
                 if islarge_num_iter <= 0:
                     R_previous = R.copy()
                     orient_previous = orient.copy()
-                print('Stopped relaxation phase: maximum number of inner iterations ({:g}) reached.\n'.format(ind_iter))
+                print(
+                    "Stopped relaxation phase: maximum number of inner iterations ({:g}) reached.\n".format(
+                        ind_iter
+                    )
+                )
                 not_relaxed = 1
                 num_esmax = num_esmax + 1
                 break
-            
+
             # if necessary, rotate the dimer and re-calculate approximated energy and gradient at image 1:
-            for ind_iter_rot in range(1,num_iter_rot_gp+1):
+            for ind_iter_rot in range(1, num_iter_rot_gp + 1):
                 orient_old_gp = orient.copy()
-                orient, Curv, R_obs, E_obs, G_obs = method_rot(R,orient,G01,pot_gp,dimer_sep,T_anglerot_gp,0,rotinfo)
+                orient, Curv, R_obs, E_obs, G_obs = method_rot(
+                    R, orient, G01, pot_gp, dimer_sep, T_anglerot_gp, 0, rotinfo
+                )
                 if R_obs.shape[0] < 1:
                     break
                 else:
-                    R01[1,:] = R+dimer_sep*orient
-                    E01[1,0], G01[1,:] = pot_gp(R01[1,:][np.newaxis])
-                    if np.arccos(np.dot(orient[0,:],orient_old_gp[0,:])) < T_anglerot_gp:
+                    R01[1, :] = R + dimer_sep * orient
+                    E01[1, 0], G01[1, :] = pot_gp(R01[1, :][np.newaxis])
+                    if (
+                        np.arccos(np.dot(orient[0, :], orient_old_gp[0, :]))
+                        < T_anglerot_gp
+                    ):
                         break
-            rotinfo['deltaR_mem'] = np.ndarray(shape=(0,D))
-            rotinfo['deltaF_mem'] = np.ndarray(shape=(0,D))
-            
+            rotinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
+            rotinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
+
             # translate the dimer:
-            Curv = np.dot(-G01[0,:]+G01[1,:],orient[0,:])/dimer_sep
-            R_new, R_obs, E_obs, G_obs = method_trans(R,orient,-G01[0,:][np.newaxis],Curv,param_trans,transinfo) 
+            Curv = np.dot(-G01[0, :] + G01[1, :], orient[0, :]) / dimer_sep
+            R_new, R_obs, E_obs, G_obs = method_trans(
+                R, orient, -G01[0, :][np.newaxis], Curv, param_trans, transinfo
+            )
 
             if actdist_fro < np.inf:
                 # check if new active frozen atoms and update 'conf_info' and 'conf_info_inactive':
-                new_act = utils_atomic.update_active_fro(conf_info,conf_info_inactive,np.vstack((R_new,R_obs)),actdist_fro)
+                new_act = utils_atomic.update_active_fro(
+                    conf_info,
+                    conf_info_inactive,
+                    np.vstack((R_new, R_obs)),
+                    actdist_fro,
+                )
                 # if new active frozen atoms, update the GP model and reoptimize hyperparameters:
                 if new_act > 0:
-                    print('More frozen atoms activated. Now {:g} active and {:g} inactive frozen atoms.\n'.format(conf_info['conf_fro'].shape[0],conf_info_inactive['conf_ifro'].shape[0]))
+                    print(
+                        "More frozen atoms activated. Now {:g} active and {:g} inactive frozen atoms.\n".format(
+                            conf_info["conf_fro"].shape[0],
+                            conf_info_inactive["conf_ifro"].shape[0],
+                        )
+                    )
                     gp_model.kern.sum.RBF_atomic.conf_info = conf_info
-                    range_x = np.max(utils_atomic.dist_at(R_all,R_all,conf_info,np.ones(conf_info['n_pt'])))
-                    len_prior = GPy.priors.Gaussian(mu=0.0,sigma=np.max((1,range_x/3)))
-                    len_prior.domain = '_POSITIVE'
+                    range_x = np.max(
+                        utils_atomic.dist_at(
+                            R_all, R_all, conf_info, np.ones(conf_info["n_pt"])
+                        )
+                    )
+                    len_prior = GPy.priors.Gaussian(
+                        mu=0.0, sigma=np.max((1, range_x / 3))
+                    )
+                    len_prior.domain = "_POSITIVE"
                     gp_model.kern.sum.RBF_atomic.lengthscale.set_prior(len_prior)
-                    if ind_bigiter+1 <= num_bigiter_initparam or conf_info['n_pt'] > gp_model.kern.sum.RBF_atomic.lengthscale.shape[0]:
-                        gp_model.kern.sum.RBF_atomic.lengthscale = norm.ppf(0.75,0,range_x/3)*np.ones(conf_info['n_pt'])
-                    gp_model.set_XY([R_all]*(D+1),[E_all]+np.hsplit(G_all,D))
+                    if (
+                        ind_bigiter + 1 <= num_bigiter_initparam
+                        or conf_info["n_pt"]
+                        > gp_model.kern.sum.RBF_atomic.lengthscale.shape[0]
+                    ):
+                        gp_model.kern.sum.RBF_atomic.lengthscale = norm.ppf(
+                            0.75, 0, range_x / 3
+                        ) * np.ones(conf_info["n_pt"])
+                    gp_model.set_XY([R_all] * (D + 1), [E_all] + np.hsplit(G_all, D))
                     gp_model.optimize(optimizer=opt)
-                    rotinfo['F_rot_old'] = np.ndarray(shape=(0,D))
-                    rotinfo.['F_modrot_old'] = np.ndarray(shape=(0,D))
-                    rotinfo.['orient_rot_oldplane'] = np.ndarray(shape=(0,D))
-                    rotinfo.['cgiter_rot'] = 0
-                    transinfo.['potential'] = pot_gp
-                    transinfo.['F_trans_old'] = np.ndarray(shape=(0,D))
-                    transinfo.['F_modtrans_old'] = np.ndarray(shape=(0,D))
-                    transinfo.['V_old'] = np.ndarray(shape=(0,D))
-                    transinfo.['zeroV'] = 1
-                    transinfo.['cgiter_trans'] = 0
-                    transinfo.['deltaR_mem'] = np.ndarray(shape=(0,D))
-                    transinfo.['deltaF_mem'] = np.ndarray(shape=(0,D))
+                    rotinfo["F_rot_old"] = np.ndarray(shape=(0, D))
+                    rotinfo["F_modrot_old"] = np.ndarray(shape=(0, D))
+                    rotinfo["orient_rot_oldplane"] = np.ndarray(shape=(0, D))
+                    rotinfo["cgiter_rot"] = 0
+                    transinfo["potential"] = pot_gp
+                    transinfo["F_trans_old"] = np.ndarray(shape=(0, D))
+                    transinfo["F_modtrans_old"] = np.ndarray(shape=(0, D))
+                    transinfo["V_old"] = np.ndarray(shape=(0, D))
+                    transinfo["zeroV"] = 1
+                    transinfo["cgiter_trans"] = 0
+                    transinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
+                    transinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
 
             # limit the move if any atom-wise step length is larger than 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance:
-            steplength = np.sqrt(np.sum(np.square(R_new-R)))
-            steplength_atomwise = np.sqrt(np.square(R_new[:,0::3]-R[:,0::3])+np.square(R_new[:,1::3]-R[:,1::3])+np.square(R_new[:,2::3]-R[:,2::3])) # atom-wise step lengths
-            steplength_atomwise_limit = 0.5*(1-ratio_at_limit)*utils_atomic.mindist_interatomic(R,conf_info)
-            if any(steplength_atomwise > 0.99*steplength_atomwise_limit)
-                step_coeff = 0.99*np.min(steplength_atomwise_limit/steplength_atomwise)
-                print('Warning: the step length of inner iteration {:g} limited.\n'.format(ind_iter))
-                R_new = R + step_coeff*(R_new-R)
-                transinfo['F_trans_old'] = np.zeros((1,D))
-                transinfo['F_modtrans_old'] = np.zeros((1,D))
-                transinfo['V_old'] = np.zeros((1,D))
-                transinfo['zeroV'] = 1
-                transinfo['cgiter_trans'] = 0
-                transinfo['deltaR_mem'] = np.ndarray(shape=(0,D))
-                transinfo['deltaF_mem'] = np.ndarray(shape=(0,D))
+            steplength = np.sqrt(np.sum(np.square(R_new - R)))
+            steplength_atomwise = np.sqrt(
+                np.square(R_new[:, 0::3] - R[:, 0::3])
+                + np.square(R_new[:, 1::3] - R[:, 1::3])
+                + np.square(R_new[:, 2::3] - R[:, 2::3])
+            )  # atom-wise step lengths
+            steplength_atomwise_limit = (
+                0.5
+                * (1 - ratio_at_limit)
+                * utils_atomic.mindist_interatomic(R, conf_info)
+            )
+            if np.any(steplength_atomwise > 0.99 * steplength_atomwise_limit):
+                step_coeff = 0.99 * np.min(
+                    steplength_atomwise_limit / steplength_atomwise
+                )
+                print(
+                    "Warning: the step length of inner iteration {:g} limited.\n".format(
+                        ind_iter
+                    )
+                )
+                R_new = R + step_coeff * (R_new - R)
+                transinfo["F_trans_old"] = np.zeros((1, D))
+                transinfo["F_modtrans_old"] = np.zeros((1, D))
+                transinfo["V_old"] = np.zeros((1, D))
+                transinfo["zeroV"] = 1
+                transinfo["cgiter_trans"] = 0
+                transinfo["deltaR_mem"] = np.ndarray(shape=(0, D))
+                transinfo["deltaF_mem"] = np.ndarray(shape=(0, D))
 
             # STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
             # reject the step and stop the relaxation phase if the following does not hold:
@@ -664,10 +924,16 @@ def GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,orient_
             # (by default 2/3) but less than 1/'ratio_at_limit' (3/2) times the corresponding inter-atomic distance of the observed data point,
             # i.e., |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055 )
             if ind_iter > 0:
-                disp1D_nearest = np.min(utils_atomic.dist_max1Dlog(R_new,R_all,conf_info))
+                disp1D_nearest = np.min(
+                    utils_atomic.dist_max1Dlog(R_new, R_all, conf_info)
+                )
                 if disp1D_nearest > np.abs(np.log(ratio_at_limit)):
-                    eval_next_i = np.argmax(disp1D_nearest)+1
-                    print('Stopped the relaxation phase after {:g} inner iterations: inter-atomic distance changes too much compared to "nearest" observed data point.\n'.format(ind_iter))
+                    eval_next_i = np.argmax(disp1D_nearest) + 1
+                    print(
+                        'Stopped the relaxation phase after {:g} inner iterations: inter-atomic distance changes too much compared to "nearest" observed data point.\n'.format(
+                            ind_iter
+                        )
+                    )
                     num_es = num_es + 1
                     break
 
@@ -683,57 +949,104 @@ def GP_dimer(pot_general,conf_info,conf_info_inactive,actdist_fro,R_init,orient_
             ###        print('Stopped the relaxation phase after {:g} inner iterations: atom position changes too much compared to "nearest" observed data point.\n'.format(ind_iter))
             ###        num_es2 = num_es2 + 1
             ###        break
-            
+
             # THE OLD STOPPING CRITERION FOR RAW DISPLACEMENT
             # reject the step and stop the relaxation phase if the distance from the middle point of the current dimer to the
             # nearest observed data point is larger than 'disp_max':
             if ind_iter > 0:
-                    disp_nearest = np.sqrt(np.min(np.sum(np.square(R_new-R_all),1)))
+                disp_nearest = np.sqrt(np.min(np.sum(np.square(R_new - R_all), 1)))
                 if disp_nearest > disp_max:
-                    eval_next_i = np.argmax(disp_nearest)+1
-                    print('Stopped the relaxation phase after {:g} inner iterations: dimer too far from the nearest observed data point.\n'.format(ind_iter))
+                    eval_next_i = np.argmax(disp_nearest) + 1
+                    print(
+                        "Stopped the relaxation phase after {:g} inner iterations: dimer too far from the nearest observed data point.\n".format(
+                            ind_iter
+                        )
+                    )
                     num_es2 = num_es2 + 1
                     break
 
             # otherwise accept the step and continue the relaxation:
             R = R_new.copy()
-            
+
         # END OF INNER ITERATION LOOP
-        
+
         # acquire the accurate energy and gradient at the middle point of the dimer and add them to the data:
         E_R, G_R = pot_biased(R)
         if E_R.ndim < 2:
-            print('ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape ''N_im'' x 1 and ''N_im'' x ''D''), even if there is only one image in the input (''N_im'' = 1)!')
+            print(
+                "ERROR: Modify your energy function so that it returns two-dimensional ndarrays (of shape "
+                "N_im"
+                " x 1 and "
+                "N_im"
+                " x "
+                "D"
+                "), even if there is only one image in the input ("
+                "N_im"
+                " = 1)!"
+            )
             return
-        R_all = np.vstack((R_all,R))
-        E_all = np.vstack((E_all,E_R))
-        G_all = np.vstack((G_all,G_R))
-        
-        E_R_acc = np.hstack((E_R_acc,E_R[0,0]))
-        maxF_R_acc = np.hstack((maxF_R_acc,np.max(np.abs(G_R))))
-        obs_at = np.hstack((obs_at,E_R_gp.shape[0]-1))
-        print('Accurate values: E_R = {:g}, maxF_R = {:g} \n\n'.format(E_R_acc[-1],maxF_R_acc[-1]))
+        R_all = np.vstack((R_all, R))
+        E_all = np.vstack((E_all, E_R))
+        G_all = np.vstack((G_all, G_R))
+
+        E_R_acc = np.hstack((E_R_acc, E_R[0, 0]))
+        maxF_R_acc = np.hstack((maxF_R_acc, np.max(np.abs(G_R))))
+        obs_at = np.hstack((obs_at, E_R_gp.shape[0] - 1))
+        print(
+            "Accurate values: E_R = {:g}, maxF_R = {:g} \n\n".format(
+                E_R_acc[-1], maxF_R_acc[-1]
+            )
+        )
 
         # stop the algorithm if final convergence is obtained:
         if maxF_R_acc[-1] < T_dimer:
-            print('Final convergence obtained after {:g} relaxation phases (total number of image evaluations: {:g}).\n'.format(ind_bigiter,E_all.shape[0]-N_obs_init))
+            print(
+                "Final convergence obtained after {:g} relaxation phases (total number of image evaluations: {:g}).\n".format(
+                    ind_bigiter, E_all.shape[0] - N_obs_init
+                )
+            )
             break
 
         # stop the algorithm if maximum number of outer iterations is reached:
         if ind_bigiter == num_bigiter:
-            print('Stopped the algorithm: Maximum number of outer iterations ({:g}) reached.\n'.format(i_eval+1))
+            print(
+                "Stopped the algorithm: Maximum number of outer iterations ({:g}) reached.\n".format(
+                    i_eval + 1
+                )
+            )
             break
-    
+
         # evaluate image 1 of the dimer if option 'eval_image1' is set on:
         if eval_image1 > 0:
-            R1 = R + dimer_sep*orient
+            R1 = R + dimer_sep * orient
             E1, G1 = pot_biased(R1)
-            R_all = np.vstack((R_all,R1))
-            E_all = np.vstack((E_all,E1))
-            G_all = np.vstack((G_all,G1))
-        
+            R_all = np.vstack((R_all, R1))
+            E_all = np.vstack((E_all, E1))
+            G_all = np.vstack((G_all, G1))
+
     # END OF OUTER ITERATION LOOP
-    
-    obs_total = E_all.shape[0]-N_obs_init
-        
-    return R, orient, E_R, G_R, gp_model, R_all, E_all, G_all, obs_at, E_R_acc, E_R_gp, maxF_R_acc, maxF_R_gp, param_gp_initrot, param_gp, obs_initrot, obs_total, num_esmax, num_es1, num_es2
+
+    obs_total = E_all.shape[0] - N_obs_init
+
+    return (
+        R,
+        orient,
+        E_R,
+        G_R,
+        gp_model,
+        R_all,
+        E_all,
+        G_all,
+        obs_at,
+        E_R_acc,
+        E_R_gp,
+        maxF_R_acc,
+        maxF_R_gp,
+        param_gp_initrot,
+        param_gp,
+        obs_initrot,
+        obs_total,
+        num_esmax,
+        num_es1,
+        num_es2,
+    )
