@@ -19,7 +19,7 @@ public:
     GaussianProcessRegressionTest();
     virtual ~GaussianProcessRegressionTest();
 
-    gpr::GaussianProcessRegression gpr;
+    gpr::GaussianProcessRegression gpr_model;
 
     double threshold;   // Epsilon for comparison operators.
 };

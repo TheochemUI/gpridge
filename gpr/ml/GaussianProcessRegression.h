@@ -12,6 +12,7 @@
 #include "../../data_types/Field.h"
 #include "../covariance_functions/SexpAt.h"
 #include "../covariance_functions/GPCF_constant.h"
+#include "../observation_models/LikGaussian.h"
 #include <cmath>
 #include <Eigen/Dense>
 
@@ -50,9 +51,8 @@ public:
      * @param x Training input vectors to GP
      * @param C Noisy covariance matrix for observations y
      */
-    void trcov(const Eigen::MatrixXd& x, const Field<Index_t>& indices,
-            SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
-            Eigen::MatrixXd& K);
+    void trcov(const Eigen::MatrixXd& x, SexpAt& sexpat_cov_func,
+            gpcf_constant& const_cov_fun, Eigen::MatrixXd& K);
 
     void setDeriv(Index_t value) {
         deriv = value;
@@ -60,6 +60,19 @@ public:
 
     void setJitterSigma2(Index_t value) {
         jitter_sigma2 = value;
+    }
+
+    void setParameters(const GPRSetup& parameters) {
+        sigma2 = parameters.sigma2;
+        jitter_sigma2 = parameters.jitter_sigma2;
+        tol_fun = parameters.tol_fun;
+        tol_X = parameters.tol_X;
+        optimization_alg = parameters.optimization_alg;
+        deriv = parameters.deriv;
+    }
+
+    void setLikGaussian(LikGaussian* _lik_gaussian) {
+        lik_gaussian = _lik_gaussian;
     }
 
 private:
@@ -109,8 +122,9 @@ private:
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
-
     Index_t deriv;
+
+    LikGaussian *lik_gaussian;
 };
 
 } /* namespace gpr */
