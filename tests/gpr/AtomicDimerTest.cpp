@@ -39,6 +39,7 @@ TEST_F(AtomicDimerTest, evaluateEnergyAndGradient) {
     GPRSetup gpr_parameters;
     gpr::GaussianProcessRegression gpr_model;
     double energy_ref = -2.04481678030626e+000;
+    vector3_reg gradient_ref;
 
     x.resize(14, 7);
     y.resize(14);
@@ -49,6 +50,9 @@ TEST_F(AtomicDimerTest, evaluateEnergyAndGradient) {
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
+
+    gradient_ref.set(3.02932909658129e+000, -2.72358921850395e+000,
+            -7.57715196734936e+000);
 
     w(0, 0) = -18.7861445569979e+000;
     w(0, 1) = -7.02546595438817e+000;
@@ -169,9 +173,9 @@ TEST_F(AtomicDimerTest, evaluateEnergyAndGradient) {
     const_cov_fun.setConstSigma2(1.);
     const_cov_fun.setConstSigma2prior(1.);
     gpr::Field<double> p_struct;
-    p_struct.resize(1, 1);
-    p_struct(0, 0) = 1.;
-    const_cov_fun.setPStruct(p_struct);
+//    p_struct.resize(1, 1);
+//    p_struct(0, 0) = 1.;
+//    const_cov_fun.setPStruct(p_struct);
 
     gpr_model.setLikGaussian(&lik_gaussian);
     gpr_parameters.jitter_sigma2 = 0.;
@@ -186,14 +190,16 @@ TEST_F(AtomicDimerTest, evaluateEnergyAndGradient) {
     EXPECT_LE(std::fabs(energy - energy_ref), threshold)
                     << "Calculated energy is not equal to the expected one.";
 
-//    for(Index_t n = 0; n < G_R.getNumPoints(); ++n) {
-//        EXPECT_LE(std::fabs(G_R.at(n).x - G_R_ref.at(n).x), threshold)
-//                << "X-component of the gradient is greater than the expected one." << n;
-//        EXPECT_LE(std::fabs(G_R.at(n).y - G_R_ref.at(n).y), threshold)
-//                << "Y-component of the gradient is greater than the expected one." << n;
-//        EXPECT_LE(std::fabs(G_R.at(n).z - G_R_ref.at(n).z), threshold)
-//                << "Z-component of the gradient is greater than the expected one." << n;
-//    }
+    EXPECT_EQ(gradient.getSize(), 3)
+            << "Number of elements in gradient field is not equal to the "
+                    "expected one.";
+
+    EXPECT_LE(std::fabs(gradient(0, 0) - gradient_ref.x), threshold * 1e3)
+            << "X-component of the gradient is not equal to the expected one.";
+    EXPECT_LE(std::fabs(gradient(0, 1) - gradient_ref.y), threshold * 1e3)
+            << "Y-component of the gradient is not equal to the expected one.";
+    EXPECT_LE(std::fabs(gradient(0, 2) - gradient_ref.z), threshold * 1e3)
+            << "Z-component of the gradient is not equal to the expected one.";
 }
 
 } /* namespace tests */

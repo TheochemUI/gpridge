@@ -394,15 +394,16 @@ void AtomicDimer::evaluateEnergyAndGradient(const Coord& w,
         double& energy, Coord& gradient) {
 
     energy = evaluateEnergy(w, x, y, sexpat_cov_func, const_cov_fun);
-
-    if (fabs(energy) <= DBL_EPSILON) {
-        io::ErrorManager err;
-        err << "Energy field is empty!" << "\n";
-        gradient.setZero();
-    }
-    else {
-        evaluateGradOfEnergy(w, x, y, gradient);
-    }
+//
+//    if (fabs(energy) <= DBL_EPSILON) {
+//        io::ErrorManager err;
+//        err << "Energy field is empty!" << "\n";
+//        gradient.setZero();
+//    }
+//    else {
+//        evaluateGradOfEnergy(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
+//    }
+    evaluateGradient(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
 }
 
 double AtomicDimer::evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
@@ -463,8 +464,53 @@ double AtomicDimer::evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
     return energy;
 }
 
-void AtomicDimer::evaluateGradOfEnergy(const Coord& w, const Eigen::MatrixXd& x,
-        const Eigen::VectorXd& y, Coord& gradient) {
+void AtomicDimer::evaluateGradient(const Coord& w, const Eigen::MatrixXd& x,
+        const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
+        gpcf_constant& const_cov_fun, Coord& gradient) {
 
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd invC;
+    Eigen::VectorXd b;
+    Eigen::VectorXd ind_Ddim;
+    std::vector<double> uDdim;
+    Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
+    Field<double> gdata;
+    Field<double> gprior;
+
+    ind_Ddim.resize(x.rows());
+    ind_Ddim.setZero();
+
+    gpr_model->trcov(x, sexpat_cov_func, const_cov_fun, C);
+
+    invC = C.inverse();
+    b = C.lu().solve(y);
+
+    std::cout.precision(14);
+    std::cout.setf(std::ios::scientific);
+
+    // Gradient with respect to covariance function parameters
+    gpr_model->extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
+
+    calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
+            const_cov_fun, gdata, gprior);
+
+    calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
+            sexpat_cov_func, gdata, gprior);
+
+    // Gradient with respect to Gaussian likelihood function parameters
+    // Evaluate the gradient from Gaussian likelihood
+    Field<double> gprior_lik;
+    gpr_model->getLikGaussian()->lpg(gprior_lik);
+
+    if (!gprior_lik.isEmpty()) {
+        gprior_lik *= -1.;
+        gprior.append(gprior_lik);
+    }
+
+    if (!gprior.isEmpty()) {
+        gradient.resize(1, gprior.getSize());
+        for(Index_t n = 0; n < gradient.getSize(); ++n)
+            gradient[n] = gdata[n] + gprior[n];
+    }
 }
 } /* namespace gpr */
