@@ -394,16 +394,15 @@ void AtomicDimer::evaluateEnergyAndGradient(const Coord& w,
         double& energy, Coord& gradient) {
 
     energy = evaluateEnergy(w, x, y, sexpat_cov_func, const_cov_fun);
-//
-//    if (fabs(energy) <= DBL_EPSILON) {
-//        io::ErrorManager err;
-//        err << "Energy field is empty!" << "\n";
-//        gradient.setZero();
-//    }
-//    else {
-//        evaluateGradOfEnergy(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
-//    }
-    evaluateGradient(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
+
+    if (fabs(energy) <= DBL_EPSILON) {
+        io::ErrorManager err;
+        err << "Energy field is empty!" << "\n";
+        gradient.setZero();
+    }
+    else {
+        evaluateGradient(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
+    }
 }
 
 double AtomicDimer::evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
