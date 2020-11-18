@@ -7,6 +7,7 @@
  */
 
 #include "GaussianProcessRegressionTest.h"
+#include "../gpr/observation_models/LikGaussian.h"
 #include <Eigen/Dense>
 #include <cmath>
 
@@ -29,12 +30,12 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     gpr::SexpAt sexpat_cov_func;
     gpr::gpcf_constant const_cov_fun;
     Eigen::MatrixXd K;
-    gpr::Field<Index_t> indices;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
+    GPRSetup gpr_parameters;
+    gpr::LikGaussian lik_gaussian;
 
     x.resize(14, 7);
-    indices.resize(1, 14);
 
     sexpat_cov_func.getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
@@ -88,16 +89,9 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     x(12, 6) = 6.00000000000000e+000;
     x(13, 6) = 6.00000000000000e+000;
 
-    indices(0, 0) = indices(0, 1) = 0;
-    indices(0, 2) = indices(0, 3) = 1;
-    indices(0, 4) = indices(0, 5) = 2;
-    indices(0, 6) = indices(0, 7) = 3;
-    indices(0, 8) = indices(0, 9) = 4;
-    indices(0, 10) = indices(0, 11) = 5;
-    indices(0, 12) = indices(0, 13) = 6;
-
-    gpr.setJitterSigma2(0);
-    gpr.setDeriv(7);
+    gpr_parameters.jitter_sigma2 = 0.;
+    gpr_parameters.deriv = 7;
+    gpr_model.setParameters(gpr_parameters);
 
     conf_info.conf_fro.set(0, 0,  {3.19700000000000e+000, 8.13850700000000e+000, 6.97536000000000e+0000});
     conf_info.conf_fro.set(0, 1,  {13.4274000000000e+000, 8.13850700000000e+000, 6.97536000000000e+0000});
@@ -141,6 +135,8 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     sexpat_cov_func.setConfInfo(conf_info);
 
     const_cov_fun.setConstSigma2(1.);
+
+    gpr_model.setLikGaussian(&lik_gaussian);
 
     K_ref(0,  0) =  1.00000000693875e+000; K_ref(0,  1) =  1.00000000000035e+000;
     K_ref(1,  0) =  1.00000000000035e+000; K_ref(1,  1) =  1.00000000693875e+000;
@@ -247,7 +243,7 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     K_ref(12, 12) =  1.52937349201605e-003;  K_ref(12, 13) = -353.647229150352e-009;
     K_ref(13, 12) = -353.647229150352e-009;  K_ref(13, 13) =  1.53586679260570e-003;
 
-    gpr.trcov(x, indices, sexpat_cov_func, const_cov_fun, K);
+    gpr_model.trcov(x, sexpat_cov_func, const_cov_fun, K);
 
     EXPECT_EQ(K.rows(), K_ref.rows())
             << "Number of rows in the result matrix and the reference matrix "

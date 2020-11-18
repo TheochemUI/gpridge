@@ -12,6 +12,9 @@
 #include "dimer/LBFGS.h"
 #include "Enums.h"
 #include "ml/GaussianProcessRegression.h"
+#include "observation_models/LikGaussian.h"
+#include <Eigen/Cholesky>
+#include <cfloat>
 
 namespace gpr {
 
@@ -281,7 +284,7 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counte
 
 void AtomicDimer::atomic_GP_dimer() {
 
-    GaussianProcessRegression gpr;
+//    GaussianProcessRegression gpr;
 
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
     evaluateAccurateEnergyAndForceAtMidPoind();
@@ -293,7 +296,7 @@ void AtomicDimer::atomic_GP_dimer() {
         return;
     }
 
-    gpr.initialize();
+    gpr_model->initialize();
 
     // 3) Evaluate accurate energy E1 and force F1 at R1 (not
     //    invoked in MATLAB)
@@ -307,7 +310,7 @@ void AtomicDimer::atomic_GP_dimer() {
     // 5) Repeat initial rotations until rotational convergence
     for(Index_t outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
         // 5.a) Update the GP model based on the energy and force evaluations
-        gpr.update();
+        gpr_model->update();
 
         // 5.b) Rotate the dimer until rotational convergence using the GP approximation
         //      of the energy gradient.
@@ -334,7 +337,7 @@ void AtomicDimer::atomic_GP_dimer() {
     // 6) Repeat GPR iterations until final convergence
     for(Index_t outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
         // 6.a) Update the GP model based on the energy and force evaluations.
-        gpr.update();
+        gpr_model->update();
 
         // 6.b) Rotate and translate the dimer until early stopping or convergence
         //      using the GP approximation of the energy gradient.
@@ -385,4 +388,83 @@ void AtomicDimer::atomic_GP_dimer() {
     }
 }
 
+void AtomicDimer::evaluateEnergyAndGradient(const Coord& w,
+        const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
+        double& energy, Coord& gradient) {
+
+    energy = evaluateEnergy(w, x, y, sexpat_cov_func, const_cov_fun);
+
+    if (fabs(energy) <= DBL_EPSILON) {
+        io::ErrorManager err;
+        err << "Energy field is empty!" << "\n";
+        gradient.setZero();
+    }
+    else {
+        evaluateGradOfEnergy(w, x, y, gradient);
+    }
+}
+
+double AtomicDimer::evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
+        const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
+        gpcf_constant& const_cov_fun) {
+
+    LikGaussian lik_gaussian;
+    Index_t n = x.rows();
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd L;
+    Eigen::VectorXd b;
+    Eigen::LLT<Eigen::MatrixXd> llt;
+    double zc = 0., edata = 0., eprior = 0.;
+    double eprior_tmp = 0.;
+    double energy = 0.;
+
+    gpr_model->trcov(x, sexpat_cov_func, const_cov_fun, C);
+    llt.compute(C);
+    L = llt.matrixL();
+
+    // Test if the matrix is positive definite
+    if (llt.info() == Eigen::NumericalIssue) {
+        std::cout << "Warning! Matrix L is not positive definite" << "\n";
+        energy = 0.;
+    }
+    else {
+//        b = llt.solve(y);
+        // forward substitution
+        b = y;
+        for(Index_t i = 0; i < L.rows(); i++) {
+            double s = y(i);
+            for(Index_t j = 0; j < i; j++) {
+                s = s - L(i, j) * b[j];
+            }
+            b(i) = s / L(i, i);
+        }
+
+        zc = 0.;
+        for(Index_t n = 0; n < L.rows(); ++n) {
+            zc += log(L(n, n));
+        }
+        edata = 0.5 * n * log(2 * M_PI) + zc + 0.5 * b.dot(b);
+
+        // Evaluate the prior contribution to the error from covariance functions
+        const_cov_fun.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        sexpat_cov_func.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        // Evaluate the prior contribution to the error from Gaussian likelihood
+        lik_gaussian.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        energy = edata + eprior;
+    }
+
+    return energy;
+}
+
+void AtomicDimer::evaluateGradOfEnergy(const Coord& w, const Eigen::MatrixXd& x,
+        const Eigen::VectorXd& y, Coord& gradient) {
+
+}
 } /* namespace gpr */

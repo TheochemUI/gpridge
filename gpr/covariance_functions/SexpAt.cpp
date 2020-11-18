@@ -26,8 +26,7 @@ SexpAt::~SexpAt() {
     clear();
 }
 
-void SexpAt::lp(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, double &lp) {
+void SexpAt::lp(double &lp) {
 
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -53,8 +52,7 @@ void SexpAt::lp(const PriorParameters& prior_parameters_gaussian,
     lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
 }
 
-void SexpAt::lpg(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg) {
+void SexpAt::lpg(Field<double>& lpg) {
 
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -129,9 +127,7 @@ void SexpAt::truncateValue(double& value) {
         value = 0.;
 }
 
-void SexpAt::cfg(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
-        Coord& x2, std::vector<Field<double> >& DKff) {
+void SexpAt::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff) {
 
     Distance dist_calculator;
     io::ErrorManager err;

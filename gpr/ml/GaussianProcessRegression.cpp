@@ -83,8 +83,8 @@ void GaussianProcessRegression::update() {
 }
 
 void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
-        const Field<Index_t>& indices, SexpAt& sexpat_cov_func,
-        gpcf_constant& const_cov_fun, Eigen::MatrixXd& K) {
+        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
+        Eigen::MatrixXd& K) {
 
     Index_t n = x.rows();
 //    Index_t m = x.cols();
@@ -129,7 +129,6 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
         K = K + Ktemp;
         applyCovarianceFunction(x_loc, ind_Ddim, uDdim, sexpat_cov_func, Ktemp);
         K = K + Ktemp;
-        std::cout << K << "\n";
     }
     else {
         // Regular GP without derivative observations
@@ -141,10 +140,26 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
 
 //    std::cout << K;
     // TODO: check
-    // The following lines from MATLAB code make no sense!
+    // The following lines from the MATLAB code make no sense!
 //    n = size(K,1);
 //    n1 = n+1;
 //    K(1:n1:end)=K(1:n1:end) + gp.jitterSigma2;
+
+//    C = C + gp.lik.fh.trcov(gp.lik, x1);
+    Field<double> C;
+    Coord x_coord;
+    x_coord.resize(x_loc.rows(), x_loc.cols());
+    for(Index_t i = 0; i < x_coord.getNi(); ++i) {
+        for(Index_t j = 0; j < x_coord.getNj(); ++j) {
+            x_coord(i, j) = x_loc(i, j);
+        }
+    }
+    lik_gaussian->trcov(x_coord, C);
+    for(Index_t i = 0; i < C.getNi(); ++i) {
+        for(Index_t j = 0; j < C.getNj(); ++j) {
+            K(i, j) += C(i, j);
+        }
+    }
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(

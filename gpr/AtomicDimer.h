@@ -11,6 +11,9 @@
 
 #include "../data_types/Field.h"
 #include "../structures/Structures.h"
+#include "covariance_functions/SexpAt.h"
+#include "covariance_functions/GPCF_constant.h"
+#include "ml/GaussianProcessRegression.h"
 #include <Eigen/Dense>
 
 namespace gpr {
@@ -84,7 +87,70 @@ public:
         return G_all;
     }
 
+    /**
+     * \brief Set GPR model.
+     * @param _gpr_model Pointer tot he GPR model
+     */
+    void setGPRModel(GaussianProcessRegression* _gpr_model) {
+        gpr_model = _gpr_model;
+    }
+
+    /**
+     * \brief Evaluate the energy function (un-normalized negative marginal log
+     * posterior) and its gradient.
+     *
+     * This function takes a Gaussian process structure GP together with a matrix
+     * X of input vectors and a matrix Y of targets, and evaluates the energy
+     * function E and its gradient G. Each row of X corresponds to one input vector
+     * and each row of Y corresponds to one target vector.
+     *
+     * The energy is minus log posterior cost function:
+     *  E = EDATA + EPRIOR = - log p(Y|X, th) - log p(th),
+     * where th represents the parameters (lengthScale, magnSigma2...), X is
+     * inputs and Y is observations (regression) or latent values (non-Gaussian
+     * likelihood).
+     */
+    // i.e. gp_eg
+    void evaluateEnergyAndGradient(const Coord& w,
+            const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+            SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
+            double& energy, Coord& gradient);
+
 private:
+    // i.e. gp_g
+    void evaluateGradOfEnergy(const Coord& w, const Eigen::MatrixXd& x,
+            const Eigen::VectorXd& y, Coord& gradient);
+
+    /**
+     * \brief Evaluate the energy function (un-normalized negative log marginal
+     * posterior)
+     *
+     * This fuinction takes a Gaussian process structure GP together with a
+     * matrix X of input vectors and a matrix Y of targets, and evaluates the
+     * energy function E. Each row of X corresponds to one input vector and each
+     * row of Y corresponds to one target vector.
+     *
+     * The energy is minus log posterior cost function:
+     *  E = EDATA + EPRIOR = - log p(Y|X, th) - log p(th),
+     * where th represents the parameters (lengthScale, magnSigma2...), X is
+     * inputs and Y is observations (regression) or latent values (non-Gaussian
+     * likelihood).
+     *
+     * OPTIONS is optional parameter-value pair
+     *  z - optional observed quantity in triplet (x_i,y_i,z_i)
+     *  Some likelihoods may use this. For example, in case of Poisson likelihood
+     *  we have z_i=E_i, that is, expected value for ith case.
+     *
+     * @param w
+     * @param x
+     * @param y
+     * @param energy
+     */
+    // i.e. gp_e
+    double evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
+            const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
+            gpcf_constant& const_cov_fun);
+
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
@@ -197,6 +263,8 @@ private:
     IterationsLimits max_iter_init_rot;
     IterationsLimits max_iter_new_pairs;
     IterationsLimits max_iter_relax_rot;
+
+    GaussianProcessRegression* gpr_model;
 
 //    %%%%%   obs_at                 total numbers of inner iterations before new observations were taken
 //    %%%%%   E_R_acc                accurate energy of the middle point of the dimer for each outer iteration
