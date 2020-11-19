@@ -12,6 +12,7 @@
 #include <vector>
 #include "../backend/Macros.h"
 #include "../managers/io/ErrorManager.h"
+#include "Eigen/Dense"
 
 namespace gpr {
 
@@ -350,6 +351,30 @@ public:
         for(Index_t j = 0; j < _nj; ++j) {
             data[counter++] = other[j];
         }
+    }
+
+
+    /* ************************************************************ */
+    /* ******************* Eigen based operations ***************** */
+    /* ************************************************************ */
+
+    /**
+     * @brief Assigns the field values to a 2D Eigen Matrix
+     *
+     * @param reference_matrix
+     */
+    void assignToEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix)
+    {
+        reference_matrix.resize(this->getNi(), this->getNj());
+
+        for(Index_t i = 0; i < this->getNi(); ++i)
+        {
+            for(Index_t j = 0; j < this->getNj(); ++j)
+            {
+                reference_matrix(i,j) = this->operator()(i,j);
+            }
+        }
+
     }
 
     /* ************************************************************ */
