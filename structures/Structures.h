@@ -49,6 +49,15 @@ struct IterationsLimits {
     Index_t inner = 0;
 };
 
+struct GPRSetup {
+    double sigma2;
+    double jitter_sigma2;
+    double tol_fun;
+    double tol_X;
+    uint8_t optimization_alg;
+    Index_t deriv;
+};
+
 /**
  * \brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.

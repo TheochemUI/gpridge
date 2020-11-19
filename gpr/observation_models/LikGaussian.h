@@ -33,8 +33,7 @@ public:
      * @param prior_parameters_sqrtt
      * @param lp
      */
-    void lp(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, double &lp);
+    void lp(double &lp);
 
     /**
      * \brief Evaluate gradient of the log prior with respect to the parameters.
@@ -47,8 +46,7 @@ public:
      * @param prior_parameters_sqrtt
      * @param lpg
      */
-    void lpg(const PriorParameters& prior_parameters_gaussian,
-            const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg);
+    void lpg(Field<double>& lpg);
 
     /**
      * \brief Evaluate training covariance matrix of inputs.
@@ -66,8 +64,18 @@ public:
         sigma2 = value;
     }
 
+    void setPriorParametersGaussian(const PriorParameters& prior) {
+        prior_parameters_gaussian.setParameters(prior);
+    }
+
+    void setPriorParametersSqrtt(const PriorParameters& prior) {
+        prior_parameters_sqrtt.setParameters(prior);
+    }
+
 private:
     double sigma2;
+    PriorParameters prior_parameters_gaussian;
+    PriorParameters prior_parameters_sqrtt;
 };
 
 } /* namespace gpr */

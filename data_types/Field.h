@@ -27,16 +27,19 @@ public:
 
     Field(Index_t ni) {
 
+        clear();
         resize(ni, 1, 1, true);
     }
 
     Field(Index_t ni, Index_t nj) {
 
+        clear();
         resize(ni, nj, 1, true);
     }
 
     Field(Index_t ni, Index_t nj, Index_t nk) {
 
+        clear();
         resize(ni, nj, nk, true);
     }
 
@@ -749,7 +752,7 @@ public:
     }
 
     /**
-     * \brief Appends slice \i from the \e other field to \e this field.
+     * \brief Appends slice \e i from the \e other field to \e this field.
      * @param other Reference field.
      * @param i Index of the slice in i-th direction.
      */
