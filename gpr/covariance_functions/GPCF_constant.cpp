@@ -24,7 +24,7 @@ void gpcf_constant::lp(double &lp) {
 
 void gpcf_constant::lpg(Field<double> &lpg) {
 
-    lpg.resize(0, 0);
+    lpg.clear();
     /*
      *	TODO: This part is not here yet. Need to figure out where
      *"gpp.constSigma2.fh.lpg" points to in the matlab code. if
@@ -54,13 +54,9 @@ void gpcf_constant::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff) {
 
      */
     if (!this->p_struct.constSigma2.isEmpty()) {
-        temp.resize(x.getNi(), x.getNi());
-        for(Index_t i = 0; i < temp.getSize(); ++i) {
-            temp[i] = this->constSigma2;
-        }
-        DKff.resize(2);
+        DKff.resize(1);
         DKff[0].resize(x.getNi(), x.getNi());
-        DKff[0] = temp;
+        DKff[0].set(this->constSigma2);
     }
 }
 

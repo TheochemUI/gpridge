@@ -15,6 +15,10 @@ namespace gpr {
 class PriorParameters {
 
 public:
+    PriorParameters() {
+        clear();
+    }
+
     void clear() {
         mu = s2 = nu = 0.;
 //        mu.clear();

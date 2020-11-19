@@ -26,8 +26,7 @@ SexpAt::~SexpAt() {
     clear();
 }
 
-void SexpAt::lp(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, double &lp) {
+void SexpAt::lp(double &lp) {
 
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -53,8 +52,7 @@ void SexpAt::lp(const PriorParameters& prior_parameters_gaussian,
     lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
 }
 
-void SexpAt::lpg(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, Field<double>& lpg) {
+void SexpAt::lpg(Field<double>& lpg) {
 
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -129,9 +127,7 @@ void SexpAt::truncateValue(double& value) {
         value = 0.;
 }
 
-void SexpAt::cfg(const PriorParameters& prior_parameters_gaussian,
-        const PriorParameters& prior_parameters_sqrtt, const Coord& x1,
-        Coord& x2, std::vector<Field<double> >& DKff) {
+void SexpAt::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff) {
 
     Distance dist_calculator;
     io::ErrorManager err;
@@ -139,6 +135,8 @@ void SexpAt::cfg(const PriorParameters& prior_parameters_gaussian,
     std::vector<Field<double> > dist_pt;
     Field<double> K, DK_l;
     std::vector<Index_t> i1;
+
+    DKff.clear();
 
     if (x2.isEmpty())
         x2 = x1;
@@ -202,6 +200,8 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     uint8_t calc_options = OptionsForGradCalculation::D1
                          | OptionsForGradCalculation::D1_pt;
 
+    DKff.clear();
+
     if (x2.isEmpty())
         x2 = x1;
 
@@ -255,6 +255,8 @@ void SexpAt::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                          | OptionsForGradCalculation::D1_pt
                          | OptionsForGradCalculation::D2_pt
                          | OptionsForGradCalculation::D12_pt;
+
+    DKff.clear();
 
     if (x2.isEmpty())
         x2 = x1;

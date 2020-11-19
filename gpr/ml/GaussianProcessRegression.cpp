@@ -83,8 +83,8 @@ void GaussianProcessRegression::update() {
 }
 
 void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
-        const Field<Index_t>& indices, SexpAt& sexpat_cov_func,
-        gpcf_constant& const_cov_fun, Eigen::MatrixXd& K) {
+        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
+        Eigen::MatrixXd& K) {
 
     Index_t n = x.rows();
 //    Index_t m = x.cols();
@@ -100,28 +100,7 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
     K.setZero();
     ind_Ddim.setZero();
 
-    if (deriv) {
-//        ind_Ddim = x_loc(Eigen::all, deriv - 1);
-        for(Index_t n = 0; n < ind_Ddim.rows(); ++n)
-            ind_Ddim(n) = x_loc(n, deriv - 1);
-
-        uDdim.resize(ind_Ddim.rows());
-        for(Index_t n = 0; n < uDdim.size(); ++n)
-            uDdim[n] = ind_Ddim[n];
-
-        // erase all non positive values
-        // FIXME: optimize
-        auto it = std::remove_if(uDdim.begin(), uDdim.end(),
-                [](const double value) {return value <= 0;});
-        uDdim.erase(it, uDdim.end());
-
-        // erase all duplicates and sort
-        sort(uDdim.begin(), uDdim.end());
-        uDdim.erase(unique(uDdim.begin(), uDdim.end()), uDdim.end());
-
-        // take only the non-index columns
-        removeColumn(deriv - 1, x_loc);
-    }
+    extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
 
     // Apply all covariance functions
     if (deriv) {
@@ -129,7 +108,6 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
         K = K + Ktemp;
         applyCovarianceFunction(x_loc, ind_Ddim, uDdim, sexpat_cov_func, Ktemp);
         K = K + Ktemp;
-        std::cout << K << "\n";
     }
     else {
         // Regular GP without derivative observations
@@ -141,10 +119,26 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
 
 //    std::cout << K;
     // TODO: check
-    // The following lines from MATLAB code make no sense!
+    // The following lines from the MATLAB code make no sense!
 //    n = size(K,1);
 //    n1 = n+1;
 //    K(1:n1:end)=K(1:n1:end) + gp.jitterSigma2;
+
+//    C = C + gp.lik.fh.trcov(gp.lik, x1);
+    Field<double> C;
+    Coord x_coord;
+    x_coord.resize(x_loc.rows(), x_loc.cols());
+    for(Index_t i = 0; i < x_coord.getNi(); ++i) {
+        for(Index_t j = 0; j < x_coord.getNj(); ++j) {
+            x_coord(i, j) = x_loc(i, j);
+        }
+    }
+    lik_gaussian->trcov(x_coord, C);
+    for(Index_t i = 0; i < C.getNi(); ++i) {
+        for(Index_t j = 0; j < C.getNj(); ++j) {
+            K(i, j) += C(i, j);
+        }
+    }
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
@@ -200,5 +194,33 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
                         num_cols - column_ind);
 
     matrix.conservativeResize(num_rows, num_cols);
+}
+
+void GaussianProcessRegression::extractIndicesFromMatrix(
+        Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim,
+        std::vector<double>& uDdim) {
+
+    if (deriv) {
+//        ind_Ddim = x_loc(Eigen::all, deriv - 1);
+        for(Index_t n = 0; n < ind_Ddim.rows(); ++n)
+            ind_Ddim(n) = x(n, deriv - 1);
+
+        uDdim.resize(ind_Ddim.rows());
+        for(Index_t n = 0; n < uDdim.size(); ++n)
+            uDdim[n] = ind_Ddim[n];
+
+        // erase all non positive values
+        // FIXME: optimize
+        auto it = std::remove_if(uDdim.begin(), uDdim.end(),
+                [](const double value) {return value <= 0;});
+        uDdim.erase(it, uDdim.end());
+
+        // erase all duplicates and sort
+        sort(uDdim.begin(), uDdim.end());
+        uDdim.erase(unique(uDdim.begin(), uDdim.end()), uDdim.end());
+
+        // take only the non-index columns
+        removeColumn(deriv - 1, x);
+    }
 }
 } /* namespace gpr */

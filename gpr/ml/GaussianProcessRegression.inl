@@ -125,18 +125,7 @@ void GaussianProcessRegression::applyCovarianceFunction(const Eigen::MatrixXd& x
                 assignBlockToMatrix(ind_Ddim, uDdim[m], uDdim[n], Kdf2[0],
                         Ktemp, true);
             }
-
-//            std::cout << "==========\n";
-//            std::cout << "==========\n";
-//            std::cout << Ktemp << "\n";
-////            for(Index_t i = 0; i < Kdf[0].getNi(); ++i) {
-////                for(Index_t j = 0; j < Kdf[0].getNj(); ++j) {
-////                    std::cout << Kdf[0](i, j) << " ";
-////                }
-////                std::cout << "\n";
-////            }
         }
-        return;
     }
 }
 
