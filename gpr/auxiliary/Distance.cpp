@@ -12,12 +12,9 @@
 namespace gpr {
 
 Distance::Distance() {
-    // TODO Auto-generated constructor stub
-
 }
 
 Distance::~Distance() {
-    // TODO Auto-generated destructor stub
 }
 
 void Distance::dist_max1Dlog(const Coord& x1, const Coord& x2,

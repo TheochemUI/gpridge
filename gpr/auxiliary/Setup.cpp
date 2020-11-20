@@ -19,12 +19,9 @@
 namespace gpr {
 
 Setup::Setup() {
-    // TODO Auto-generated constructor stub
-
 }
 
 Setup::~Setup() {
-    // TODO Auto-generated destructor stub
 }
 
 void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
