@@ -28,6 +28,8 @@ GaussianProcessRegression::GaussianProcessRegression() {
     deriv = 1;
 
     lik_gaussian = nullptr;
+    sexpat_cov_func = nullptr;
+    const_cov_fun = nullptr;
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() {
@@ -85,9 +87,8 @@ void GaussianProcessRegression::update() {
 //    pot_gp = @(R) potential_gp(R,gp,R_all2,a);
 }
 
-void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
-        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
-        Eigen::MatrixXd& K) {
+void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
+        Eigen::MatrixXd &K) {
 
     Index_t n = x.rows();
 //    Index_t m = x.cols();
@@ -107,9 +108,9 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
 
     // Apply all covariance functions
     if (deriv) {
-        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, const_cov_fun, Ktemp);
+        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *const_cov_fun, Ktemp);
         K = K + Ktemp;
-        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, sexpat_cov_func, Ktemp);
+        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func, Ktemp);
         K = K + Ktemp;
     }
     else {
@@ -229,10 +230,9 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
         const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
         double& energy, Coord& gradient) {
 
-    energy = evaluateEnergy(w, x, y, sexpat_cov_func, const_cov_fun);
+    energy = evaluateEnergy(w, x, y);
 
     if (fabs(energy) <= DBL_EPSILON) {
         io::ErrorManager err;
@@ -240,13 +240,12 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
         gradient.setZero();
     }
     else {
-        evaluateGradient(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
+        evaluateGradient(w, x, y, gradient);
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
-        const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
-        gpcf_constant& const_cov_fun) {
+double GaussianProcessRegression::evaluateEnergy(const Coord &w,
+        const Eigen::MatrixXd &x, const Eigen::VectorXd &y) {
 
     LikGaussian lik_gaussian;
     Index_t n = x.rows();
@@ -258,7 +257,7 @@ double GaussianProcessRegression::evaluateEnergy(const Coord& w, const Eigen::Ma
     double eprior_tmp = 0.;
     double energy = 0.;
 
-    trcov(x, sexpat_cov_func, const_cov_fun, C);
+    trcov(x, C);
     llt.compute(C);
     L = llt.matrixL();
 
@@ -286,10 +285,10 @@ double GaussianProcessRegression::evaluateEnergy(const Coord& w, const Eigen::Ma
         edata = 0.5 * n * log(2 * M_PI) + zc + 0.5 * b.dot(b);
 
         // Evaluate the prior contribution to the error from covariance functions
-        const_cov_fun.lp(eprior_tmp);
+        const_cov_fun->lp(eprior_tmp);
         eprior -= eprior_tmp;
 
-        sexpat_cov_func.lp(eprior_tmp);
+        sexpat_cov_func->lp(eprior_tmp);
         eprior -= eprior_tmp;
 
         // Evaluate the prior contribution to the error from Gaussian likelihood
@@ -302,9 +301,8 @@ double GaussianProcessRegression::evaluateEnergy(const Coord& w, const Eigen::Ma
     return energy;
 }
 
-void GaussianProcessRegression::evaluateGradient(const Coord& w, const Eigen::MatrixXd& x,
-        const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
-        gpcf_constant& const_cov_fun, Coord& gradient) {
+void GaussianProcessRegression::evaluateGradient(const Coord &w,
+        const Eigen::MatrixXd &x, const Eigen::VectorXd &y, Coord &gradient) {
 
     Eigen::MatrixXd C;
     Eigen::MatrixXd invC;
@@ -318,7 +316,7 @@ void GaussianProcessRegression::evaluateGradient(const Coord& w, const Eigen::Ma
     ind_Ddim.resize(x.rows());
     ind_Ddim.setZero();
 
-    trcov(x, sexpat_cov_func, const_cov_fun, C);
+    trcov(x, C);
 
     invC = C.inverse();
     b = C.lu().solve(y);
@@ -330,10 +328,10 @@ void GaussianProcessRegression::evaluateGradient(const Coord& w, const Eigen::Ma
     extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
 
     calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
-            const_cov_fun, gdata, gprior);
+            *const_cov_fun, gdata, gprior);
 
     calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
-            sexpat_cov_func, gdata, gprior);
+            *sexpat_cov_func, gdata, gprior);
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
