@@ -51,8 +51,7 @@ public:
      * @param x Training input vectors to GP
      * @param C Noisy covariance matrix for observations y
      */
-    void trcov(const Eigen::MatrixXd& x, SexpAt& sexpat_cov_func,
-            gpcf_constant& const_cov_fun, Eigen::MatrixXd& K);
+    void trcov(const Eigen::MatrixXd& x, Eigen::MatrixXd& K);
 
     void setDeriv(Index_t value) {
         deriv = value;
@@ -79,6 +78,13 @@ public:
         return lik_gaussian;
     }
 
+    void setSexpAtCovarianceFunction(SexpAt* _sexpat_cov_func) {
+        sexpat_cov_func = _sexpat_cov_func;
+    }
+
+    void setConstantCovarianceFunction(gpcf_constant* _const_cov_fun) {
+        const_cov_fun = _const_cov_fun;
+    }
 
     void extractIndicesFromMatrix(Eigen::MatrixXd& x,
             Eigen::VectorXd& ind_Ddim, std::vector<double>& uDdim);
@@ -109,7 +115,6 @@ public:
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Coord& w,
             const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-            SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
             double& energy, Coord& gradient);
 
 
@@ -129,8 +134,7 @@ private:
      */
     // i.e. gp_g
     void evaluateGradient(const Coord& w, const Eigen::MatrixXd& x,
-            const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
-            gpcf_constant& const_cov_fun, Coord& gradient);
+            const Eigen::VectorXd& y, Coord& gradient);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative log marginal
@@ -159,8 +163,7 @@ private:
      */
     // i.e. gp_e
     double evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
-            const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
-            gpcf_constant& const_cov_fun);
+            const Eigen::VectorXd& y);
 
     /**
      * \brief Calculate gradient with respect to covariance function.
@@ -225,6 +228,8 @@ private:
     Index_t deriv;
 
     LikGaussian *lik_gaussian;
+    SexpAt* sexpat_cov_func;
+    gpcf_constant* const_cov_fun;
 };
 
 } /* namespace gpr */

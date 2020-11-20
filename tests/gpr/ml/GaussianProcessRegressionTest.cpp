@@ -243,7 +243,9 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
     K_ref(12, 12) =  1.52937349201605e-003;  K_ref(12, 13) = -353.647229150352e-009;
     K_ref(13, 12) = -353.647229150352e-009;  K_ref(13, 13) =  1.53586679260570e-003;
 
-    gpr_model.trcov(x, sexpat_cov_func, const_cov_fun, K);
+    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
+    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
+    gpr_model.trcov(x, K);
 
     EXPECT_EQ(K.rows(), K_ref.rows())
             << "Number of rows in the result matrix and the reference matrix "
@@ -420,9 +422,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
+    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
+    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
 
-    gpr_model.evaluateEnergyAndGradient(w, x, y, sexpat_cov_func, const_cov_fun,
-            energy, gradient);
+    gpr_model.evaluateEnergyAndGradient(w, x, y, energy, gradient);
 
     EXPECT_LE(std::fabs(energy - energy_ref), threshold)
                     << "Calculated energy is not equal to the expected one.";
