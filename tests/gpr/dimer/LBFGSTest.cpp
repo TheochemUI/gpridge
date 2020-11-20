@@ -7,7 +7,7 @@
  */
 
 #include "LBFGSTest.h"
-#include "../gpr/Enums.h"
+#include "../../../gpr/Enums.h"
 
 namespace tests {
 

@@ -14,6 +14,7 @@
 #include <iostream>
 #include <algorithm>
 #include <vector>
+#include <cfloat>
 
 namespace gpr {
 
@@ -221,6 +222,131 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
 
         // take only the non-index columns
         removeColumn(deriv - 1, x);
+    }
+}
+
+void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
+        const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
+        double& energy, Coord& gradient) {
+
+    energy = evaluateEnergy(w, x, y, sexpat_cov_func, const_cov_fun);
+
+    if (fabs(energy) <= DBL_EPSILON) {
+        io::ErrorManager err;
+        err << "Energy field is empty!" << "\n";
+        gradient.setZero();
+    }
+    else {
+        evaluateGradient(w, x, y, sexpat_cov_func, const_cov_fun, gradient);
+    }
+}
+
+double GaussianProcessRegression::evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
+        const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
+        gpcf_constant& const_cov_fun) {
+
+    LikGaussian lik_gaussian;
+    Index_t n = x.rows();
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd L;
+    Eigen::VectorXd b;
+    Eigen::LLT<Eigen::MatrixXd> llt;
+    double zc = 0., edata = 0., eprior = 0.;
+    double eprior_tmp = 0.;
+    double energy = 0.;
+
+    trcov(x, sexpat_cov_func, const_cov_fun, C);
+    llt.compute(C);
+    L = llt.matrixL();
+
+    // Test if the matrix is positive definite
+    if (llt.info() == Eigen::NumericalIssue) {
+        std::cout << "Warning! Matrix L is not positive definite" << "\n";
+        energy = 0.;
+    }
+    else {
+//        b = llt.solve(y);
+        // forward substitution
+        b = y;
+        for(Index_t i = 0; i < L.rows(); i++) {
+            double s = y(i);
+            for(Index_t j = 0; j < i; j++) {
+                s = s - L(i, j) * b[j];
+            }
+            b(i) = s / L(i, i);
+        }
+
+        zc = 0.;
+        for(Index_t n = 0; n < L.rows(); ++n) {
+            zc += log(L(n, n));
+        }
+        edata = 0.5 * n * log(2 * M_PI) + zc + 0.5 * b.dot(b);
+
+        // Evaluate the prior contribution to the error from covariance functions
+        const_cov_fun.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        sexpat_cov_func.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        // Evaluate the prior contribution to the error from Gaussian likelihood
+        lik_gaussian.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        energy = edata + eprior;
+    }
+
+    return energy;
+}
+
+void GaussianProcessRegression::evaluateGradient(const Coord& w, const Eigen::MatrixXd& x,
+        const Eigen::VectorXd& y, SexpAt& sexpat_cov_func,
+        gpcf_constant& const_cov_fun, Coord& gradient) {
+
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd invC;
+    Eigen::VectorXd b;
+    Eigen::VectorXd ind_Ddim;
+    std::vector<double> uDdim;
+    Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
+    Field<double> gdata;
+    Field<double> gprior;
+
+    ind_Ddim.resize(x.rows());
+    ind_Ddim.setZero();
+
+    trcov(x, sexpat_cov_func, const_cov_fun, C);
+
+    invC = C.inverse();
+    b = C.lu().solve(y);
+
+    std::cout.precision(14);
+    std::cout.setf(std::ios::scientific);
+
+    // Gradient with respect to covariance function parameters
+    extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
+
+    calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
+            const_cov_fun, gdata, gprior);
+
+    calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
+            sexpat_cov_func, gdata, gprior);
+
+    // Gradient with respect to Gaussian likelihood function parameters
+    // Evaluate the gradient from Gaussian likelihood
+    Field<double> gprior_lik;
+    getLikGaussian()->lpg(gprior_lik);
+
+    if (!gprior_lik.isEmpty()) {
+        gprior_lik *= -1.;
+        gprior.append(gprior_lik);
+    }
+
+    if (!gprior.isEmpty()) {
+        gradient.resize(1, gprior.getSize());
+        for(Index_t n = 0; n < gradient.getSize(); ++n)
+            gradient[n] = gdata[n] + gprior[n];
     }
 }
 } /* namespace gpr */

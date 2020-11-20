@@ -24,7 +24,7 @@ TEST_F(FileManagerTest, ReadInputFile) {
 
     Parameters parameters;
 
-    io_manager.readInputFile("tests/input_test.txt", parameters);
+    io_manager.readInputFile("tests/managers/io/input_test.txt", parameters);
 
     EXPECT_EQ(parameters.i_dist.value, 1)
             << "Parameter 'i_dist' from the input file was not read correctly.";

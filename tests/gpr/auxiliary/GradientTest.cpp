@@ -7,7 +7,7 @@
  */
 
 #include "GradientTest.h"
-#include "../gpr/Enums.h"
+#include "../../../gpr/Enums.h"
 
 namespace tests {
 

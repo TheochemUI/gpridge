@@ -9,9 +9,8 @@
 #ifndef TESTS_PRIORGAUSSIANTEST_H_
 #define TESTS_PRIORGAUSSIANTEST_H_
 
+#include "../../../gpr/prior/PriorGaussian.h"
 #include <gtest/gtest.h>
-
-#include "../gpr/prior/PriorGaussian.h"
 
 namespace tests {
 

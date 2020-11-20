@@ -9,9 +9,8 @@
 #ifndef TESTS_PRIORTTEST_H_
 #define TESTS_PRIORTTEST_H_
 
+#include "../../../gpr/prior/PriorT.h"
 #include <gtest/gtest.h>
-
-#include "../gpr/prior/PriorT.h"
 
 namespace tests {
 

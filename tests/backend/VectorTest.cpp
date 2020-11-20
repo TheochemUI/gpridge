@@ -6,9 +6,9 @@
  *     Company: SURFSara
  */
 
+#include "VectorTest.h"
 #include <cmath>
 #include <limits>
-#include "VectorTest.h"
 
 namespace tests {
 
