@@ -12,12 +12,9 @@
 namespace gpr {
 
 LBFGS::LBFGS() {
-    // TODO Auto-generated constructor stub
-
 }
 
 LBFGS::~LBFGS() {
-    // TODO Auto-generated destructor stub
 }
 
 void LBFGS::copyVector3dTo1d(const Coord& vector3d,
