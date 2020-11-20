@@ -97,6 +97,11 @@ public:
 
 private:
     /**
+     * \brief Clears all internal data.
+     */
+    void clear();
+
+    /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
     void evaluateAccurateEnergyAndForceAtMidPoind();
