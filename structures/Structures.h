@@ -47,6 +47,10 @@ struct Indices_2d {
 struct IterationsLimits {
     Index_t outer = 0;
     Index_t inner = 0;
+
+    void setZero() {
+        outer = inner = 0;
+    }
 };
 
 struct GPRSetup {

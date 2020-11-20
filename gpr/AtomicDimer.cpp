@@ -19,14 +19,40 @@ namespace gpr {
 
 AtomicDimer::AtomicDimer() {
 
-    // TODO: initialize
-//    atoms_coords;
-//    freezed_atoms;
+    clear();
 
     cell_dimensions = {15.3455999999999992, 21.7020000000000017, 100.0000000000000000};
 }
 
 AtomicDimer::~AtomicDimer() {
+}
+
+void AtomicDimer::clear() {
+    atoms_coords.clear();
+    freezed_atoms.clear();
+    cell_dimensions = { };
+    orient.clear();
+    R.clear();
+    E_R.clear();
+    G_R.clear();
+    R1.clear();
+    E_R1.clear();
+    G_R1.clear();
+    R_all.clear();
+    E_all.clear();
+    G_all.clear();
+    E_zero_level.clear();
+
+    T_dimer = 0.;
+    T_anglerot_init = 0.;
+    T_anglerot_gp = 0.;
+    dimer_sep = 0.;
+
+    max_iter_init_rot.setZero();
+    max_iter_new_pairs.setZero();
+    max_iter_relax_rot.setZero();
+
+    gpr_model = nullptr;
 }
 
 void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoind() {
