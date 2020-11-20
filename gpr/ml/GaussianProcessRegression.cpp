@@ -26,6 +26,8 @@ GaussianProcessRegression::GaussianProcessRegression() {
     tol_X = 1e-4;
     optimization_alg = CG_opt;
     deriv = 1;
+
+    lik_gaussian = nullptr;
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() {
@@ -336,7 +338,7 @@ void GaussianProcessRegression::evaluateGradient(const Coord& w, const Eigen::Ma
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
     Field<double> gprior_lik;
-    getLikGaussian()->lpg(gprior_lik);
+    lik_gaussian->lpg(gprior_lik);
 
     if (!gprior_lik.isEmpty()) {
         gprior_lik *= -1.;
