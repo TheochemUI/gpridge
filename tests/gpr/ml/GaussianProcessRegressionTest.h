@@ -9,8 +9,8 @@
 #ifndef TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 #define TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include <gtest/gtest.h>
-#include "../gpr/ml/GaussianProcessRegression.h"
 
 namespace tests {
 

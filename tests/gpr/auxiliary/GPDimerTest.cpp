@@ -6,10 +6,10 @@
  *     Company: SURFSara
  */
 
+#include "GPDimerTest.h"
+#include "../../../gpr/Enums.h"
 #include <cmath>
 #include <limits>
-#include "GPDimerTest.h"
-#include "../gpr/Enums.h"
 
 namespace tests {
 
