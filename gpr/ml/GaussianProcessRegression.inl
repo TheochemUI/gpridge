@@ -24,9 +24,9 @@ void GaussianProcessRegression::applyCovarianceFunction(const Eigen::MatrixXd& x
     Coord x_loc_0, x_loc_1, x_loc_2;
 
     // FIXME: check, currently we assume that ind_Ddim has pair of indices
-    x_loc_0.resize(2, x.cols());
-    x_loc_1.resize(2, x.cols());
-    x_loc_2.resize(2, x.cols());
+    x_loc_0.resize(2, (Index_t)x.cols());
+    x_loc_1.resize(2, (Index_t)x.cols());
+    x_loc_2.resize(2, (Index_t)x.cols());
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
@@ -147,9 +147,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(const Eigen::Matrix
     Field<double> gprior_cf;
 
     // FIXME: check, currently we assume that ind_Ddim has pair of indices
-    x_loc_0.resize(2, x.cols());
-    x_loc_1.resize(2, x.cols());
-    x_loc_2.resize(2, x.cols());
+    x_loc_0.resize(2, (Index_t)x.cols());
+    x_loc_1.resize(2, (Index_t)x.cols());
+    x_loc_2.resize(2, (Index_t)x.cols());
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
@@ -161,7 +161,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(const Eigen::Matrix
     cov_func.cfg(x_loc_0, x_loc_0, DKffa);
 
     if (DKffa.size() != 0) {
-        gdata.resize(DKffa.size());
+        gdata.resize((Index_t)DKffa.size());
         DKffc.resize(DKffa.size());
         for(Index_t elt = 0; elt < DKffa.size(); ++elt) {
             DKffc[elt].resize(x.rows(), x.rows());

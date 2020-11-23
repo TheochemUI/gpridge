@@ -63,8 +63,14 @@ bool isInfCoeff(const Eigen::VectorXd& vec) {
     return false;
 }
 
-void SCG::optimize(Eigen::VectorXd& x) {
+void SCG::optimize(Eigen::VectorXd& x, void *(func_to_min)(const Eigen::VectorXd&,
+                                                           const Eigen::MatrixXd&,
+                                                           const Eigen::VectorXd&)) {
 
+    // Input (function pointer):
+    // evaluateEnergyAndGradient(const Coord& w,
+    //    const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+    //    double& energy, Coord& gradient)
     double sigma0 = 1e-3;
     Index_t func_count=1;
     Index_t grad_count=1;
@@ -73,16 +79,16 @@ void SCG::optimize(Eigen::VectorXd& x) {
     Index_t iter_counter = 0;
     bool success = true;
     Index_t nsuccess = 0;
-    Index_t nparams = x.rows();
+    Index_t nparams = (Index_t)x.rows();
 
     Eigen::VectorXd gradnew, gradold;
     Eigen::VectorXd d;
     Eigen::VectorXd x_new, x_plus;
 
-    double delta, gamma, kappa, lambda, Delta;
-    double alpha, mu, beta, sigma;
+    double delta = 0., gamma = 0., kappa = 0., lambda = 0., Delta = 0.;
+    double alpha = 0., mu = 0., beta = 0., sigma = 0.;
 
-    double f_new, f_old, f_now, f_val;       // FIXME: check data type
+    double f_new = 0., f_old = 0., f_now = 0., f_val = 0.;       // FIXME: check data type
     Eigen::VectorXd grad, grad_new, g_new, grad_old;
     Eigen::VectorXd g_plus;
 
@@ -91,6 +97,7 @@ void SCG::optimize(Eigen::VectorXd& x) {
     // Initial function value and gradient
 //    [fold,gradold] = fun(x);
 //    evaluateEnergyAndGradient();
+//    func_to_min(x, x, x);
 
     // Main optimization loop
     while(iter_counter < max_iter) {

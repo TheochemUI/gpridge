@@ -250,7 +250,7 @@ void LBFGS::rotateDimer(const Coord& R, const Coord& orient,
     orient_rot /= orient_rot.norm();
 
     Coord F_rot_oriented;
-    F_rot_oriented.resize(1, orient_rot.rows());
+    F_rot_oriented.resize(1, (Index_t)orient_rot.rows());
 
     tmp = 0.;
     for(Index_t n = 0; n < orient_rot.rows(); ++n) {
