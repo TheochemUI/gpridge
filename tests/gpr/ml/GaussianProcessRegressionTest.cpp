@@ -276,8 +276,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     Eigen::MatrixXd K_ref;
     gpr::LikGaussian lik_gaussian;
     gpr::PriorParameters parameters;
-//    double energy;
-//    gpr::Coord gradient;
+    double energy;
+    Eigen::VectorXd gradient;
     EnergyAndGradient energy_and_gradient;
     GPRSetup gpr_parameters;
     double energy_ref = -2.04481678030626e+000;
@@ -286,6 +286,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     x.resize(14, 7);
     y.resize(14);
     w.resize(1, 3);
+    
+    energy_and_gradient.energy = &energy;
+    energy_and_gradient.gradient = &gradient;
 
     sexpat_cov_func.getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
@@ -296,9 +299,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     gradient_ref.set(3.02932909658129e+000, -2.72358921850395e+000,
             -7.57715196734936e+000);
 
-//    w(0, 0) = -18.7861445569979e+000;
-//    w(0, 1) = -7.02546595438817e+000;
-//    w(0, 2) = -7.02546595438817e+000;
+    w(0, 0) = -18.7861445569979e+000;
+    w(0, 1) = -7.02546595438817e+000;
+    w(0, 2) = -7.02546595438817e+000;
 
     y(0)  =  0.00000000000000e+000;
     y(1)  =  370.498489473903e-006;
@@ -426,22 +429,22 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
     gpr_model.setConstantCovarianceFunction(&const_cov_fun);
 
-    gpr_model.evaluateEnergyAndGradient(x, y, energy_and_gradient);
+    gpr_model.evaluateEnergyAndGradient(w, x, y, energy_and_gradient);
 
-    EXPECT_LE(std::fabs(energy_and_gradient.energy - energy_ref), threshold)
+    EXPECT_LE(std::fabs(*energy_and_gradient.energy - energy_ref), threshold)
                     << "Calculated energy is not equal to the expected one.";
 
-    EXPECT_EQ(energy_and_gradient.gradient.getSize(), 3)
+    EXPECT_EQ(energy_and_gradient.gradient->rows(), 3)
             << "Number of elements in gradient field is not equal to the "
                     "expected one.";
-
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0, 0) - gradient_ref.x),
+    
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(0) - gradient_ref.x),
               threshold * 1e3) << "X-component of the gradient is not equal "
                                   "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0, 1) - gradient_ref.y),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(1) - gradient_ref.y),
               threshold * 1e3) << "Y-component of the gradient is not equal "
                                   "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0, 2) - gradient_ref.z),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(2) - gradient_ref.z),
               threshold * 1e3) << "Z-component of the gradient is not equal "
                                   "to the expected one.";
 }

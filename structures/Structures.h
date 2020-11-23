@@ -9,9 +9,10 @@
 #ifndef STRUCTURES_STRUCTURES_H_
 #define STRUCTURES_STRUCTURES_H_
 
-#include <string>
 #include "../data_types/Field.h"
 #include "../data_types/Coord.h"
+#include <string>
+#include <Eigen/Dense>
 
 template <typename T>
 struct KeyValuePair {
@@ -63,8 +64,8 @@ struct GPRSetup {
 };
 
 struct EnergyAndGradient {
-    double energy;
-    gpr::Coord gradient;
+    double* energy;
+    Eigen::VectorXd* gradient;
 };
 
 /**

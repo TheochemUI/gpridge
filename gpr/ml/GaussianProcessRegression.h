@@ -52,17 +52,21 @@ public:
      * @param x Training input vectors to GP
      * @param C Noisy covariance matrix for observations y
      */
-    void trcov(const Eigen::MatrixXd& x, Eigen::MatrixXd& K);
+    void trcov(const Eigen::MatrixXd& x,
+               Eigen::MatrixXd& K);
 
-    void setDeriv(Index_t value) {
+    inline void setDeriv(Index_t value) {
+        
         deriv = value;
     }
 
-    void setJitterSigma2(Index_t value) {
+    inline void setJitterSigma2(Index_t value) {
+        
         jitter_sigma2 = value;
     }
 
-    void setParameters(const GPRSetup& parameters) {
+    inline void setParameters(const GPRSetup& parameters) {
+        
         sigma2 = parameters.sigma2;
         jitter_sigma2 = parameters.jitter_sigma2;
         tol_fun = parameters.tol_fun;
@@ -71,24 +75,29 @@ public:
         deriv = parameters.deriv;
     }
 
-    void setLikGaussian(LikGaussian* _lik_gaussian) {
+    inline void setLikGaussian(LikGaussian* _lik_gaussian) {
+        
         lik_gaussian = _lik_gaussian;
     }
 
-    LikGaussian* getLikGaussian() {
+    inline LikGaussian* getLikGaussian() {
+        
         return lik_gaussian;
     }
 
-    void setSexpAtCovarianceFunction(SexpAt* _sexpat_cov_func) {
+    inline void setSexpAtCovarianceFunction(SexpAt* _sexpat_cov_func) {
+        
         sexpat_cov_func = _sexpat_cov_func;
     }
 
-    void setConstantCovarianceFunction(gpcf_constant* _const_cov_fun) {
+    inline void setConstantCovarianceFunction(gpcf_constant* _const_cov_fun) {
+        
         const_cov_fun = _const_cov_fun;
     }
 
     void extractIndicesFromMatrix(Eigen::MatrixXd& x,
-            Eigen::VectorXd& ind_Ddim, std::vector<double>& uDdim);
+                                  Eigen::VectorXd& ind_Ddim,
+                                  std::vector<double>& uDdim);
 
     /**
      * \brief Optimize paramaters of a Gaussian process
@@ -114,9 +123,10 @@ public:
      * likelihood).
      */
     // i.e. gp_eg
-    void evaluateEnergyAndGradient(//const Coord& w,
-            const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-            EnergyAndGradient& energy_and_gradient);
+    void evaluateEnergyAndGradient(const Coord& w,
+                                   const Eigen::MatrixXd& x,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient);
 
 
 private:
@@ -134,9 +144,10 @@ private:
      * @param gradient
      */
     // i.e. gp_g
-    void evaluateGradient(//const Coord& w,
-            const Eigen::MatrixXd& x,
-            const Eigen::VectorXd& y, Coord& gradient);
+    void evaluateGradient(const Coord& w,
+                          const Eigen::MatrixXd& x,
+                          const Eigen::VectorXd& y,
+                          Eigen::VectorXd& gradient);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative log marginal
@@ -164,27 +175,29 @@ private:
      * @param energy
      */
     // i.e. gp_e
-    double evaluateEnergy(//const Coord& w,
-            const Eigen::MatrixXd& x,
-            const Eigen::VectorXd& y);
+    double evaluateEnergy(const Coord& w,
+                          const Eigen::MatrixXd& x,
+                          const Eigen::VectorXd& y);
 
     /**
      * \brief Calculate gradient with respect to covariance function.
      */
     template <typename CovFunc>
     void calculateGradientWithCovFunc(const Eigen::MatrixXd& x,
-            const Eigen::VectorXd& ind_Ddim,
-            const std::vector<double>& uDdim,
-            const Eigen::VectorXd& b,
-            const Eigen::MatrixXd& invC,
-            CovFunc& cov_func,
-            Field<double>& gdata,
-            Field<double>& gprior);
+                                      const Eigen::VectorXd& ind_Ddim,
+                                      const std::vector<double>& uDdim,
+                                      const Eigen::VectorXd& b,
+                                      const Eigen::MatrixXd& invC,
+                                      CovFunc& cov_func,
+                                      Field<double>& gdata,
+                                      Field<double>& gprior);
 
     template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,
-            const Eigen::VectorXd &ind_Ddim, const std::vector<double>& uDdim,
-            CovFunc& sexpat_cov_func, Eigen::MatrixXd& Ktemp);
+                                 const Eigen::VectorXd &ind_Ddim,
+                                 const std::vector<double>& uDdim,
+                                 CovFunc& sexpat_cov_func,
+                                 Eigen::MatrixXd& Ktemp);
 
 public:
     /**
@@ -194,7 +207,9 @@ public:
      * @param x_loc
      */
     void extractCoordinatesByIndex(const Eigen::MatrixXd& x,
-            const Eigen::VectorXd &ind_Ddim, const Index_t ind, Coord& x_loc);
+                                   const Eigen::VectorXd &ind_Ddim,
+                                   const Index_t ind,
+                                   Coord& x_loc);
 
     /**
      * \brief Assigns \e field to \e matrix according to indices form \e ind_Ddim.
@@ -211,16 +226,19 @@ public:
      * @param Ktemp
      */
     void assignBlockToMatrix(const Eigen::VectorXd &ind_Ddim,
-            const Index_t row_val, const Index_t col_val,
-            const Field<double>& field, Eigen::MatrixXd& matrix,
-            bool transpose_field = false);
+                             const Index_t row_val,
+                             const Index_t col_val,
+                             const Field<double>& field,
+                             Eigen::MatrixXd& matrix,
+                             bool transpose_field = false);
 
     /**
      * \breif Removes column from the dense matrix.
      * @param column_ind Column index
      * @param matrix Dense matrix
      */
-    void removeColumn(const Index_t column_ind, Eigen::MatrixXd& matrix);
+    void removeColumn(const Index_t column_ind,
+                      Eigen::MatrixXd& matrix);
 
 private:
     double sigma2;
