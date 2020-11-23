@@ -268,7 +268,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
 
     Eigen::MatrixXd x;
     Eigen::VectorXd y;
-    gpr::Coord w;
+    Eigen::VectorXd w;
     gpr::SexpAt sexpat_cov_func;
     gpr::gpcf_constant const_cov_fun;
     Eigen::MatrixXd K;
@@ -285,7 +285,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     
     x.resize(14, 7);
     y.resize(14);
-    w.resize(1, 3);
+    w.resize(3);
     
     energy_and_gradient.energy = &energy;
     energy_and_gradient.gradient = &gradient;
@@ -299,9 +299,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient) {
     gradient_ref.set(3.02932909658129e+000, -2.72358921850395e+000,
             -7.57715196734936e+000);
 
-    w(0, 0) = -18.7861445569979e+000;
-    w(0, 1) = -7.02546595438817e+000;
-    w(0, 2) = -7.02546595438817e+000;
+    w(0) = -18.7861445569979e+000;
+    w(1) = -7.02546595438817e+000;
+    w(2) = -7.02546595438817e+000;
 
     y(0)  =  0.00000000000000e+000;
     y(1)  =  370.498489473903e-006;
