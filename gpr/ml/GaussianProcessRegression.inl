@@ -13,8 +13,10 @@ namespace gpr {
 
 template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(const Eigen::MatrixXd& x,
-        const Eigen::VectorXd &ind_Ddim, const std::vector<double>& uDdim,
-        CovFunc& cov_func, Eigen::MatrixXd& Ktemp) {
+                                                        const Eigen::VectorXd &ind_Ddim,
+                                                        const std::vector<double>& uDdim,
+                                                        CovFunc& cov_func,
+                                                        Eigen::MatrixXd& Ktemp) {
 
     Field<double> Kff;
     std::vector<Field<double> > Kdf;
@@ -132,13 +134,13 @@ void GaussianProcessRegression::applyCovarianceFunction(const Eigen::MatrixXd& x
 
 template <typename CovFunc>
 void GaussianProcessRegression::calculateGradientWithCovFunc(const Eigen::MatrixXd& x,
-        const Eigen::VectorXd& ind_Ddim,
-        const std::vector<double>& uDdim,
-        const Eigen::VectorXd& b,
-        const Eigen::MatrixXd& invC,
-        CovFunc& cov_func,
-        Field<double>& gdata,
-        Field<double>& gprior) {
+                                                             const Eigen::VectorXd& ind_Ddim,
+                                                             const std::vector<double>& uDdim,
+                                                             const Eigen::VectorXd& b,
+                                                             const Eigen::MatrixXd& invC,
+                                                             CovFunc& cov_func,
+                                                             Field<double>& gdata,
+                                                             Field<double>& gprior) {
 
     std::vector<Field<double> > DKffa;
     Coord x_loc_0, x_loc_1, x_loc_2;

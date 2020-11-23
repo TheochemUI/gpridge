@@ -228,25 +228,23 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
     }
 }
 
-void GaussianProcessRegression::evaluateEnergyAndGradient(//const Coord& w,
+void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
         const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         EnergyAndGradient& energy_and_gradient) {
 
-//    energy = evaluateEnergy(w, x, y);
-    energy_and_gradient.energy = evaluateEnergy(x, y);
+    *energy_and_gradient.energy = evaluateEnergy(w, x, y);
 
-    if (fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
+    if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
         err << "Energy field is empty!" << "\n";
-        energy_and_gradient.gradient.setZero();
+        energy_and_gradient.gradient->setZero();
     }
     else {
-//        evaluateGradient(w, x, y, gradient);
-        evaluateGradient(x, y, energy_and_gradient.gradient);
+        evaluateGradient(w, x, y, *energy_and_gradient.gradient);
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(//const Coord &w,
+double GaussianProcessRegression::evaluateEnergy(const Coord &w,
         const Eigen::MatrixXd &x, const Eigen::VectorXd &y) {
 
     LikGaussian lik_gaussian;
@@ -303,8 +301,10 @@ double GaussianProcessRegression::evaluateEnergy(//const Coord &w,
     return energy;
 }
 
-void GaussianProcessRegression::evaluateGradient(//const Coord &w,
-        const Eigen::MatrixXd &x, const Eigen::VectorXd &y, Coord &gradient) {
+void GaussianProcessRegression::evaluateGradient(const Coord &w,
+                                                 const Eigen::MatrixXd &x,
+                                                 const Eigen::VectorXd &y,
+                                                 Eigen::VectorXd &gradient) {
 
     Eigen::MatrixXd C;
     Eigen::MatrixXd invC;
@@ -346,8 +346,9 @@ void GaussianProcessRegression::evaluateGradient(//const Coord &w,
     }
 
     if (!gprior.isEmpty()) {
-        gradient.resize(1, gprior.getSize());
-        for(Index_t n = 0; n < gradient.getSize(); ++n)
+        if (gradient.rows() != gprior.getSize())
+            gradient.resize(gprior.getSize());
+        for(Index_t n = 0; n < gradient.rows(); ++n)
             gradient[n] = gdata[n] + gprior[n];
     }
 }
