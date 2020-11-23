@@ -32,7 +32,9 @@ public:
      * \brief Optimization function.
      * Incorporates Squared Conjugate Gradient method.
      */
-    void optimize(Eigen::VectorXd& x,
+    void optimize(const Eigen::MatrixXd& x,
+                  const Eigen::VectorXd& y,
+                  Eigen::VectorXd& w,
                   void *(func_to_min)(const Eigen::VectorXd&,
                                       EnergyAndGradient));
     

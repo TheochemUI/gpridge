@@ -228,9 +228,10 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
     }
 }
 
-void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
-        const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-        EnergyAndGradient& energy_and_gradient) {
+void GaussianProcessRegression::evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                                          const Eigen::MatrixXd& x,
+                                                          const Eigen::VectorXd& y,
+                                                          EnergyAndGradient& energy_and_gradient) {
 
     *energy_and_gradient.energy = evaluateEnergy(w, x, y);
 
@@ -244,8 +245,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Coord &w,
-        const Eigen::MatrixXd &x, const Eigen::VectorXd &y) {
+double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd &w,
+                                                 const Eigen::MatrixXd &x,
+                                                 const Eigen::VectorXd &y) {
 
     LikGaussian lik_gaussian;
     Index_t n = (Index_t)x.rows();
@@ -301,7 +303,7 @@ double GaussianProcessRegression::evaluateEnergy(const Coord &w,
     return energy;
 }
 
-void GaussianProcessRegression::evaluateGradient(const Coord &w,
+void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd &w,
                                                  const Eigen::MatrixXd &x,
                                                  const Eigen::VectorXd &y,
                                                  Eigen::VectorXd &gradient) {

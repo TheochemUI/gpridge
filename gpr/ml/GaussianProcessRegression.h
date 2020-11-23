@@ -123,7 +123,7 @@ public:
      * likelihood).
      */
     // i.e. gp_eg
-    void evaluateEnergyAndGradient(const Coord& w,
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const Eigen::MatrixXd& x,
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient);
@@ -144,7 +144,7 @@ private:
      * @param gradient
      */
     // i.e. gp_g
-    void evaluateGradient(const Coord& w,
+    void evaluateGradient(const Eigen::VectorXd& w,
                           const Eigen::MatrixXd& x,
                           const Eigen::VectorXd& y,
                           Eigen::VectorXd& gradient);
@@ -175,7 +175,7 @@ private:
      * @param energy
      */
     // i.e. gp_e
-    double evaluateEnergy(const Coord& w,
+    double evaluateEnergy(const Eigen::VectorXd& w,
                           const Eigen::MatrixXd& x,
                           const Eigen::VectorXd& y);
 

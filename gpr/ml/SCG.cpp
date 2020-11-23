@@ -61,7 +61,9 @@ bool SCG::isInfCoeff(const Eigen::VectorXd& vec) {
     return false;
 }
 
-void SCG::optimize(Eigen::VectorXd& x,
+void SCG::optimize(const Eigen::MatrixXd& x,
+                   const Eigen::VectorXd& y,
+                   Eigen::VectorXd& w,
                    void *(func_to_min)(const Eigen::VectorXd&,
                                        EnergyAndGradient)
                    ) {
@@ -74,7 +76,7 @@ void SCG::optimize(Eigen::VectorXd& x,
     Index_t iter_counter = 0;
     bool success = true;
     Index_t nsuccess = 0;
-    Index_t nparams = (Index_t)x.rows();
+    Index_t nparams = (Index_t)w.rows();
     
     Eigen::VectorXd gradnew, gradold;
     Eigen::VectorXd d;
@@ -92,7 +94,7 @@ void SCG::optimize(Eigen::VectorXd& x,
     
     // Initial function value and gradient
     // [fold,gradold] = fun(x);
-    func_to_min(x, {&f_old, &grad_old});
+    func_to_min(w, {&f_old, &grad_old});
     
     // Main optimization loop
     while(iter_counter < max_iter) {
@@ -116,7 +118,7 @@ void SCG::optimize(Eigen::VectorXd& x,
             }
             
             sigma = sigma0 / sqrt(kappa);
-            x_plus = x + sigma * d;
+            x_plus = w + sigma * d;
             // [tmp,gplus] = fun(xplus);
             func_to_min(x_plus, {&tmp, &g_plus});
             while (
@@ -125,7 +127,7 @@ void SCG::optimize(Eigen::VectorXd& x,
                    ) {
                 sigma = 2 * sigma;
                 kappa = 0.25 * kappa;
-                x_plus = x + sigma * d;
+                x_plus = w + sigma * d;
                 // [tmp,gplus] = fun(xplus);
                 func_to_min(x_plus, {&tmp, &g_plus});
             }
@@ -144,7 +146,7 @@ void SCG::optimize(Eigen::VectorXd& x,
         alpha = -mu / delta;
         
         // Calculate the comparison ratio
-        x_new = x + alpha * d;
+        x_new = w + alpha * d;
         // [fnew,gnew] = fun(xnew);
         func_to_min(x_new, {&f_new, &g_new});
         ++func_count;
@@ -162,7 +164,7 @@ void SCG::optimize(Eigen::VectorXd& x,
                 lambda = lambda - gamma / kappa;
             }
             alpha = -mu / delta;
-            x_new = x + alpha * d;
+            x_new = w + alpha * d;
             // [fnew,gnew] = fun(xnew);
             func_to_min(x_new, {&f_new, &g_new});
             ++func_count;
@@ -175,7 +177,7 @@ void SCG::optimize(Eigen::VectorXd& x,
         if (Delta >= 0) {
             success = 1;
             nsuccess = nsuccess + 1;
-            x = x_new;
+            w = x_new;
             f_now = f_new;
         }
         else {
