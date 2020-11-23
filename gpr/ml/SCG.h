@@ -10,6 +10,7 @@
 #define GPR_ML_SCG_H_
 
 #include "../../backend/Macros.h"
+#include "../../data_types/Coord.h"
 #include <Eigen/Dense>
 
 /**
@@ -26,7 +27,9 @@ public:
     SCG();
     virtual ~SCG();
 
-    void optimize(Eigen::VectorXd& x);
+    void optimize(Eigen::VectorXd& x, void *(func_to_min)(const Eigen::VectorXd&,
+                                                          const Eigen::MatrixXd&,
+                                                          const Eigen::VectorXd&));
 
     void setCheckForDerivative(bool value) {
         check_derivative = value;

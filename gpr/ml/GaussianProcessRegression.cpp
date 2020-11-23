@@ -37,8 +37,8 @@ GaussianProcessRegression::~GaussianProcessRegression() {
 
 void GaussianProcessRegression::initialize() {
 
-    double constSigma2 = 0.;
-    double magnSigma2 = 0.;
+//    double constSigma2 = 0.;
+//    double magnSigma2 = 0.;
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
 
@@ -90,7 +90,7 @@ void GaussianProcessRegression::update() {
 void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
         Eigen::MatrixXd &K) {
 
-    Index_t n = x.rows();
+    Index_t n = (Index_t)x.rows();
 //    Index_t m = x.cols();
 //    Index_t ncf = 2;            // number of covariance functions
     Eigen::VectorXd ind_Ddim;
@@ -131,7 +131,7 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
 //    C = C + gp.lik.fh.trcov(gp.lik, x1);
     Field<double> C;
     Coord x_coord;
-    x_coord.resize(x_loc.rows(), x_loc.cols());
+    x_coord.resize((Index_t)x_loc.rows(), (Index_t)x_loc.cols());
     for(Index_t i = 0; i < x_coord.getNi(); ++i) {
         for(Index_t j = 0; j < x_coord.getNj(); ++j) {
             x_coord(i, j) = x_loc(i, j);
@@ -189,8 +189,8 @@ void GaussianProcessRegression::assignBlockToMatrix(
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
         Eigen::MatrixXd &matrix) {
 
-    Index_t num_rows = matrix.rows();
-    Index_t num_cols = matrix.cols() - 1;
+    Index_t num_rows = (Index_t)matrix.rows();
+    Index_t num_cols = (Index_t)matrix.cols() - 1;
 
     if (column_ind < num_cols)
         matrix.block(0, column_ind, num_rows, num_cols - column_ind) =
@@ -228,27 +228,29 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
     }
 }
 
-void GaussianProcessRegression::evaluateEnergyAndGradient(const Coord& w,
+void GaussianProcessRegression::evaluateEnergyAndGradient(//const Coord& w,
         const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-        double& energy, Coord& gradient) {
+        EnergyAndGradient& energy_and_gradient) {
 
-    energy = evaluateEnergy(w, x, y);
+//    energy = evaluateEnergy(w, x, y);
+    energy_and_gradient.energy = evaluateEnergy(x, y);
 
-    if (fabs(energy) <= DBL_EPSILON) {
+    if (fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
         err << "Energy field is empty!" << "\n";
-        gradient.setZero();
+        energy_and_gradient.gradient.setZero();
     }
     else {
-        evaluateGradient(w, x, y, gradient);
+//        evaluateGradient(w, x, y, gradient);
+        evaluateGradient(x, y, energy_and_gradient.gradient);
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Coord &w,
+double GaussianProcessRegression::evaluateEnergy(//const Coord &w,
         const Eigen::MatrixXd &x, const Eigen::VectorXd &y) {
 
     LikGaussian lik_gaussian;
-    Index_t n = x.rows();
+    Index_t n = (Index_t)x.rows();
     Eigen::MatrixXd C;
     Eigen::MatrixXd L;
     Eigen::VectorXd b;
@@ -301,7 +303,7 @@ double GaussianProcessRegression::evaluateEnergy(const Coord &w,
     return energy;
 }
 
-void GaussianProcessRegression::evaluateGradient(const Coord &w,
+void GaussianProcessRegression::evaluateGradient(//const Coord &w,
         const Eigen::MatrixXd &x, const Eigen::VectorXd &y, Coord &gradient) {
 
     Eigen::MatrixXd C;

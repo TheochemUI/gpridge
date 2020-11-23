@@ -13,6 +13,7 @@
 #include "../covariance_functions/SexpAt.h"
 #include "../covariance_functions/GPCF_constant.h"
 #include "../observation_models/LikGaussian.h"
+#include "../../structures/Structures.h"
 #include <cmath>
 #include <Eigen/Dense>
 
@@ -113,9 +114,9 @@ public:
      * likelihood).
      */
     // i.e. gp_eg
-    void evaluateEnergyAndGradient(const Coord& w,
+    void evaluateEnergyAndGradient(//const Coord& w,
             const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-            double& energy, Coord& gradient);
+            EnergyAndGradient& energy_and_gradient);
 
 
 private:
@@ -133,7 +134,8 @@ private:
      * @param gradient
      */
     // i.e. gp_g
-    void evaluateGradient(const Coord& w, const Eigen::MatrixXd& x,
+    void evaluateGradient(//const Coord& w,
+            const Eigen::MatrixXd& x,
             const Eigen::VectorXd& y, Coord& gradient);
 
     /**
@@ -162,7 +164,8 @@ private:
      * @param energy
      */
     // i.e. gp_e
-    double evaluateEnergy(const Coord& w, const Eigen::MatrixXd& x,
+    double evaluateEnergy(//const Coord& w,
+            const Eigen::MatrixXd& x,
             const Eigen::VectorXd& y);
 
     /**
@@ -214,8 +217,8 @@ public:
 
     /**
      * \breif Removes column from the dense matrix.
-     * @param column Column index
-     * @param matrtix Dense matrix
+     * @param column_ind Column index
+     * @param matrix Dense matrix
      */
     void removeColumn(const Index_t column_ind, Eigen::MatrixXd& matrix);
 

@@ -124,7 +124,7 @@ public:
      */
     inline Index_t getSize() const {
 
-        return data.size();
+        return (Index_t)data.size();
     }
 
     /**
@@ -711,7 +711,7 @@ public:
                     ", other.getNj() = " + std::to_string(other.getNj()));
 #endif
 
-        Index_t data_orig_size = data.size();
+        Index_t data_orig_size = (Index_t)data.size();
 
         if (isEmpty()) {
             _nk = 1;
@@ -747,8 +747,8 @@ public:
                 ", other.getNi() = " + std::to_string(other.getNi()));
 #endif
 
-        Index_t data_orig_size = data.size();
-        Index_t start_pos_other = i * other.getNj();
+        Index_t data_orig_size = (Index_t)data.size();
+        Index_t start_pos_other = i * (Index_t)other.getNj();
 
         if (isEmpty()) {
             _nk = 1;
@@ -773,8 +773,8 @@ public:
     template <typename D>
     inline void appendVector(D& other) {
 
-        Index_t data_orig_size = data.size();
-        Index_t other_size = other.size();
+        Index_t data_orig_size = (Index_t)data.size();
+        Index_t other_size = (Index_t)other.size();
 
         incrementNi();
         if (_nj == 0) _nj = other_size;

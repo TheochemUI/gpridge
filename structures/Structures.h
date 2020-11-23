@@ -62,6 +62,11 @@ struct GPRSetup {
     Index_t deriv;
 };
 
+struct EnergyAndGradient {
+    double energy;
+    gpr::Coord gradient;
+};
+
 /**
  * \brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.

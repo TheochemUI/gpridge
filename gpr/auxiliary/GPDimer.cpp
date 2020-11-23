@@ -103,7 +103,7 @@ void GP_Dimer::update_active_fro(const Coord& R_new, const Index_t actdist_fro,
             atomtype_active_fro_new.erase(
                     atomtype_active_fro_new.begin() + last_elt,
                     atomtype_active_fro_new.end());
-            conf_info.atomtype_fro.resize(1, atomtype_active_fro_new.size());
+            conf_info.atomtype_fro.resize(1, (Index_t)atomtype_active_fro_new.size());
             conf_info.atomtype_fro = atomtype_active_fro_new;
         }
         else {
