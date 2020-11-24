@@ -129,6 +129,97 @@ void GaussianProcessRegression::applyCovarianceFunction(const Eigen::MatrixXd& x
     }
 }
 
+template <typename CovFunc>
+void GaussianProcessRegression::evaluate_covariance_function(const Eigen::MatrixXd &x1,
+                                                             const Eigen::MatrixXd &x2,
+                                                             const Eigen::VectorXd &ind_Ddim,
+                                                             const std::vector<double> &uDdim,
+                                                             const Eigen::VectorXd &ind_Ddim2,
+                                                             const std::vector<double> &uDdim2,
+                                                             CovFunc &cov_func,
+                                                             Eigen::MatrixXd &Ktemp)
+{
+
+    Coord x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
+    Field<double > C_temp;
+    Field<Index_t> dims1, dims2;
+    std::vector<Field<double > > Kdf(1), Kdf2(1);
+ 
+    Ktemp.resize(x1.rows(), x2.rows());
+    Ktemp.setZero();
+    dims1.resize(1,1);
+    dims2.resize(1,1);
+
+    /* Map uses the same memory allocation as the vectors. */
+    Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(), ind_Ddim.size()),
+        ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
+    
+    GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
+    GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
+
+
+    // % Non-derivative observation non-derivative prediction
+    if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0)
+    {
+        cov_func.cov(x1_loc_0, x2_loc_0, C_temp);
+        GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim,ind_Ddim2,0,0,C_temp,Ktemp);
+    }
+
+    // % Non-derivative observation, derivative prediction
+    if((ind_Ddim_copy == 0).count() > 0)
+    {
+        for(Index_t i = 0; i < uDdim2.size(); ++i)
+        {
+            dims2(0,0) = uDdim2[i];
+            GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+            
+            // Kdf = gpcf.fh.ginput4(gpcf, x2(ind_Ddim2==uDdim2(u2),:), x1(ind_Ddim==0,:), uDdim2(u2));
+            cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
+            // Ktemp(ind_Ddim==0,ind_Ddim2==uDdim2(u2)) = Kdf{1}';
+            GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, 0, uDdim2[i], Kdf[0], Ktemp, true);
+        }
+    }
+
+    // % Derivative observation non-derivative prediction
+    if((ind_Ddim2_copy == 0).count() > 0)
+    {
+        for(Index_t i = 0; i < uDdim.size(); ++i)
+        {
+            dims1(0,0) = uDdim[i];
+            GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+            
+            // Kdf = gpcf.fh.ginput4(gpcf, x1(ind_Ddim==uDdim(u1),:), x2(ind_Ddim2==0,:), uDdim(u1));
+            cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
+            // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim2==0) = Kdf{1};
+            GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, uDdim[i], 0, Kdf[0], Ktemp);
+        }
+    }
+
+    // % Derivative observation, derivative prediction
+    for(Index_t i = 0; i < uDdim.size(); ++i)
+    {
+        dims1(0,0) = uDdim[i];
+        GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+        for(Index_t j = 0; j < uDdim2.size(); ++j)
+        {
+            dims2(0,0) = uDdim2[j];
+            GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+            if(uDdim[i] == uDdim2[j])
+            {
+                // Kdf2 = gpcf.fh.ginput2(gpcf, x1(ind_Ddim==uDdim(u1),:) ,x2(ind_Ddim2==uDdim2(u2),:), uDdim(u1));
+                cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
+            }
+            else
+            {
+                // Kdf2 = gpcf.fh.ginput3(gpcf, x1(ind_Ddim==uDdim(u1),:) ,x2(ind_Ddim2==uDdim2(u2),:), uDdim(u1), uDdim2(u2));
+                cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
+            }            
+            // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim2==uDdim2(u2)) = Kdf2{1};
+            GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, uDdim[i], uDdim2[j], Kdf2[0], Ktemp);
+        }
+    }
+    
+}
 }
 
 #endif /* GPR_ML_GAUSSIANPROCESSREGRESSION_INL_ */
