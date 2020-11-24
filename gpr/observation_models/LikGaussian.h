@@ -75,8 +75,9 @@ public:
     }
 
     inline void setParameters(const Eigen::VectorXd& w) {
-            
-        sigma2 = std::exp(w(0));
+        
+        // FIXME: this function does nothing in MATLAB code (see lik_gaussian_unpak)
+//        sigma2 = std::exp(w(0));
     }
     
 private:
