@@ -180,6 +180,14 @@ private:
                           const Eigen::VectorXd& y);
 
     /**
+     * \brief Set GP parameters.
+     * This function sets parameters in the covariance functions \e sexpat and \e constant and in
+     * the Gaussian likelyhood \e lik_gaussian.
+     * @param w Vector of parameters.
+     */
+    void setParameters(const Eigen::VectorXd& w);
+    
+    /**
      * \brief Calculate gradient with respect to covariance function.
      */
     template <typename CovFunc>

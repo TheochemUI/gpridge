@@ -31,12 +31,19 @@ public:
     /**
      * \brief Optimization function.
      * Incorporates Squared Conjugate Gradient method.
+     * @param x Covariance matrix
+     * @param y
+     * @param w GP parameters
+     * @param func_to_min Full name of the function that should be used during the minimization
+     *                    process (e.g. Class::Function)
+     * @param holder Object of the class that owns the function \e func_to_min
      */
+    template <typename ClassName, typename FuncName>
     void optimize(const Eigen::MatrixXd& x,
                   const Eigen::VectorXd& y,
                   Eigen::VectorXd& w,
-                  void *(func_to_min)(const Eigen::VectorXd&,
-                                      EnergyAndGradient));
+                  FuncName func_to_min,
+                  ClassName& holder);
     
     inline void setCheckForDerivative(bool value) {
         
@@ -85,5 +92,7 @@ private:
 };
 
 } /* namespace fmin */
+
+#include "SCG.inl"
 
 #endif /* GPR_ML_SCG_H_ */

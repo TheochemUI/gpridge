@@ -233,6 +233,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(const Eigen::VectorXd&
                                                           const Eigen::VectorXd& y,
                                                           EnergyAndGradient& energy_and_gradient) {
 
+    setParameters(w);
+    
     *energy_and_gradient.energy = evaluateEnergy(w, x, y);
 
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
@@ -258,7 +260,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd &w,
     double zc = 0., edata = 0., eprior = 0.;
     double eprior_tmp = 0.;
     double energy = 0.;
-
+   
     trcov(x, C);
     llt.compute(C);
     L = llt.matrixL();
@@ -353,5 +355,16 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd &w,
         for(Index_t n = 0; n < gradient.rows(); ++n)
             gradient[n] = gdata[n] + gprior[n];
     }
+}
+
+void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w) {
+    
+    if (w.rows() == 0)
+        return;
+    
+    sexpat_cov_func->setParameters(w);
+    const_cov_fun->setParameters(w);
+    
+    lik_gaussian->setParameters(w);
 }
 } /* namespace gpr */
