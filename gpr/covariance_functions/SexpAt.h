@@ -14,6 +14,7 @@
 #include "../../data_types/Field.h"
 #include "../../data_types/Coord.h"
 #include "../prior/PriorParameters.h"
+#include <cmath>
 
 namespace gpr {
 
@@ -80,7 +81,7 @@ public:
     void trcov(Coord& x, Field<double>& C);
 
     /**
-     * \brief Evaluates training variance vector.
+     * \brief Evaluate training variance vector.
      *
      * Function takes in covariance function of a Gaussian process GPCF and matrix
      * TX that contains training inputs. Returns variance vector C. Every element
@@ -92,7 +93,7 @@ public:
     void trvar(Coord& x, Field<double>& C);
 
     /**
-     * \brief Evaluates gradient of covariance function with respect to the
+     * \brief Evaluate gradient of covariance function with respect to the
      *        parameters.
      *
      * The function takes a covariance function structure GPCF, a matrix X of input
@@ -224,21 +225,36 @@ public:
             std::vector<Field<double> >& DKff);
 
     inline void setMagnSigma2(double value) {
+        
         magnSigma2 = value;
     }
 
     inline Field<double>& getLengthScaleRef() {
+        
         return lengthScale;
     }
 
     inline void setLengthScale(double value) {
+        
         lengthScale.set(value);
     }
 
     inline void setConfInfo(ConfInfo& value) {
+        
         conf_info = value;
     }
 
+    /**
+     * \brief Set  parameters of \e this covariance function  using the provided vector.
+     * @param w Vector of parameters
+     */
+    inline void setParameters(const Eigen::VectorXd& w) {
+        
+        magnSigma2 = std::exp(w(0));
+        for(Index_t n = 0; n < lengthScale.getSize(); ++n)
+            lengthScale[n] = std::exp(w(n));
+    }
+    
     void clear() {
 
         initialized = false;

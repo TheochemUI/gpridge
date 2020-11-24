@@ -12,6 +12,9 @@ struct p {
     Field<double> constSigma2;
 };
 
+/**
+ * \brief Constant  covariance function.
+ */
 class gpcf_constant {
 public:
     /**
@@ -267,6 +270,15 @@ public:
         p_struct.constSigma2.resize(_p_struct.getSize());
 
         p_struct.constSigma2 = _p_struct;
+    }
+    
+    /**
+     * \brief Set  parameters of \e this covariance function using the provided vector.
+     * @param w Vector of parameters
+     */
+    inline void setParameters(const Eigen::VectorXd& w) {
+        
+        constSigma2 = std::exp(w(0));
     }
 
 private:

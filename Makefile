@@ -18,23 +18,23 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
-    tests/backend/MatrixTest.cpp \
-    tests/backend/VectorTest.cpp \
-    tests/data_types/FieldTest.cpp \
-    tests/gpr/auxiliary/DistanceTest.cpp \
-    tests/gpr/auxiliary/GPDimerTest.cpp \
-    tests/gpr/auxiliary/GradientTest.cpp \
-    tests/gpr/auxiliary/SetupTest.cpp \
-    tests/gpr/covariance_functions/SexpAtTest.cpp \
-    tests/gpr/dimer/LBFGSTest.cpp \
-    tests/gpr/observation_models/LikGaussianTest.cpp \
-    tests/gpr/ml/GaussianProcessRegressionTest.cpp \
-    tests/gpr/prior/PriorGaussianTest.cpp \
-    tests/gpr/prior/PriorLogUnifTest.cpp \
-    tests/gpr/prior/PriorSqrttTest.cpp \
-    tests/gpr/prior/PriorTTest.cpp \
+	tests/backend/MatrixTest.cpp \
+	tests/backend/VectorTest.cpp \
+	tests/data_types/FieldTest.cpp \
+	tests/gpr/auxiliary/DistanceTest.cpp \
+	tests/gpr/auxiliary/GPDimerTest.cpp \
+	tests/gpr/auxiliary/GradientTest.cpp \
+	tests/gpr/auxiliary/SetupTest.cpp \
+	tests/gpr/covariance_functions/SexpAtTest.cpp \
+	tests/gpr/dimer/LBFGSTest.cpp \
+	tests/gpr/observation_models/LikGaussianTest.cpp \
+	tests/gpr/ml/GaussianProcessRegressionTest.cpp \
+	tests/gpr/prior/PriorGaussianTest.cpp \
+	tests/gpr/prior/PriorLogUnifTest.cpp \
+	tests/gpr/prior/PriorSqrttTest.cpp \
+	tests/gpr/prior/PriorTTest.cpp \
 	tests/gpr/AtomicDimerTest.cpp \
-    tests/managers/io/FileManagerTest.cpp \
+	tests/managers/io/FileManagerTest.cpp \
 	backend/Matrix.cpp \
 	backend/Vector.cpp \
 	gpr/auxiliary/Distance.cpp \
@@ -45,6 +45,7 @@ SRCS := \
 	gpr/covariance_functions/SexpAt.cpp \
 	gpr/dimer/LBFGS.cpp \
 	gpr/ml/GaussianProcessRegression.cpp \
+	gpr/ml/SCG.cpp \
 	gpr/observation_models/LikGaussian.cpp \
 	gpr/prior/PriorGaussian.cpp \
 	gpr/prior/PriorLogUnif.cpp \
