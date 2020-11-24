@@ -252,7 +252,7 @@ public:
         
         magnSigma2 = std::exp(w(0));
         for(Index_t n = 0; n < lengthScale.getSize(); ++n)
-            lengthScale[n] = std::exp(w(n));
+            lengthScale[n] = std::exp(w(n + 1));
     }
     
     void clear() {

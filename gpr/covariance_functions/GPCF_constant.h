@@ -278,7 +278,8 @@ public:
      */
     inline void setParameters(const Eigen::VectorXd& w) {
         
-        constSigma2 = std::exp(w(0));
+        // FIXME: this function does nothing in MATLAB code (see gpcf_constant_unpak)
+//        constSigma2 = std::exp(w(0));
     }
 
 private:
