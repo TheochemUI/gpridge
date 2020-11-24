@@ -233,7 +233,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(const Eigen::VectorXd&
                                                           const Eigen::VectorXd& y,
                                                           EnergyAndGradient& energy_and_gradient) {
 
-    setParameters(w);
+//    setParameters(w);
     
     *energy_and_gradient.energy = evaluateEnergy(w, x, y);
 
