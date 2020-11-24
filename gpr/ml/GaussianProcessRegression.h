@@ -15,6 +15,7 @@
 #include "../observation_models/LikGaussian.h"
 #include <cmath>
 #include <Eigen/Dense>
+#include <set>
 
 namespace gpr {
 
@@ -89,6 +90,16 @@ private:
             const Eigen::VectorXd &ind_Ddim, const std::vector<double>& uDdim,
             CovFunc& sexpat_cov_func, Eigen::MatrixXd& Ktemp);
 
+    template <typename CovFunc>
+    void evaluate_covariance_function(const Eigen::MatrixXd &x1,
+                                      const Eigen::MatrixXd &x2,
+                                      const Eigen::VectorXd &ind_Ddim,
+                                      const std::vector<double> &uDdim,
+                                      const Eigen::VectorXd &ind_Ddim2,
+                                      const std::vector<double> &uDdim2,
+                                      CovFunc &cov_func,
+                                      Eigen::MatrixXd &Ktemp);
+
 public:
     /**
      * \brief Extracts coordinates from \e x using value \e ind from \e ind_Ddim.
@@ -119,11 +130,66 @@ public:
             bool transpose_field = false);
 
     /**
-     * \breif Removes column from the dense matrix.
+     * @brief Assigns \e field to \e matrix according to indices form \e ind_Ddim and \e ind_Ddim2.
+     *  NOTE: (TODO:) Created a second function for this operation due to the involvement of ind_Ddim2. This
+     * can easily be combined with the original funtion.
+     * 
+     * @param ind_Ddim 
+     * @param ind_Ddim2 
+     * @param row_val 
+     * @param col_val 
+     * @param field 
+     * @param matrix 
+     * @param transpose_field 
+     */
+    void assignBlockToMatrix_cov(const Eigen::VectorXd &ind_Ddim,
+                                 const Eigen::VectorXd &ind_Ddim2,
+                                 const Index_t row_val,
+                                 const Index_t col_val,
+                                 const Field<double> &field,
+                                 Eigen::MatrixXd &matrix,
+                                 bool transpose_field = false);
+
+    /**
+     * \brief Removes column from the dense matrix.
      * @param column Column index
      * @param matrtix Dense matrix
      */
     void removeColumn(const Index_t column_ind, Eigen::MatrixXd& matrix);
+
+    /**
+     * @brief Create and return a covariance matrix C
+     * 
+     * @param x1 
+     * @param x2 
+     * @param predcf 
+     * @param C
+     * @param sexpat_obj
+     * @param gpcf_obj 
+     */
+    void create_covariance_matrix(gpr::Coord &x1,
+                                  gpr::Coord &x2,
+                                  gpr::Coord &predcf,
+                                  gpr::Coord &C,
+                                  gpr::SexpAt &sexpat_obj,
+                                  gpr::gpcf_constant &gpcf_const_obj);
+
+    /**
+     * @brief Erases zeros from Eigen vector
+     * 
+     * @param _vector 
+     * @param result_vector 
+     */
+    void erase_zeros_Eigen_vector(Eigen::VectorXd& _vector, std::vector<double>& result_vector);
+
+
+    /**
+     * @brief Erases duplicates from a vector
+     * 
+     * @param _vector 
+     * @param result_vector 
+     */
+    void erase_duplicates(std::vector<double>& _vector, std::vector<double>& result_vector);
 
 private:
     double sigma2;

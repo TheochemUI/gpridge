@@ -366,7 +366,7 @@ public:
      *
      * @param reference_matrix
      */
-    void assignToEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix)
+    inline void assignToEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix)
     {
         reference_matrix.resize(this->getNi(), this->getNj());
 

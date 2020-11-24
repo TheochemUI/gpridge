@@ -8,6 +8,7 @@
 #include "./covariance_functions/SexpAt.h"
 #include "Eigen/Dense"
 #include <vector>
+#include <set>
 
 namespace gpr
 {
@@ -33,6 +34,24 @@ public:
                                   Coord &x2,
                                   Coord &predcf,
                                   Coord &C);
+
+    
+    /**
+     * @brief Erases zeros from Eigen vector
+     * 
+     * @param _vector 
+     * @param result_vector 
+     */
+    void erase_zeros_Eigen_vector(Eigen::VectorXd& _vector, Eigen::VectorXd& result_vector);
+
+
+    /**
+     * @brief Erases duplicates from a vector
+     * 
+     * @param _vector 
+     * @param result_vector 
+     */
+    void erase_duplicates(Eigen::VectorXd& _vector, Eigen::VectorXd& result_vector);
 
     /**
      * @brief Set the deriv for this class

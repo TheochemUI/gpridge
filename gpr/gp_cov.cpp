@@ -221,11 +221,60 @@ namespace gpr
                                           gpr::Coord &predcf,
                                           gpr::Coord &C)
     {
-        Index_t n = x1.getNi(), m = x1.getNj(), n1 = x2.getNi(), n2 = x2.getNj();
+        Index_t n = x1.getNi(), m = x1.getNj(), n1 = x2.getNi(), m1 = x2.getNj();
         
         C.resize(n,n1);
+        
+        Eigen::MatrixXd temp(n,n1), temp_x1(n,m), temp_x2(n1,m1);
+        Eigen::VectorXd ind_Ddim, ind_Ddim_derivs, 
+                        ind_Ddim2, ind_Ddim_derivs2,
+                        uDdim, uDdim2;
 
-        Eigen::MatrixXd temp(n,n1);
+        x1.assignToEigenMatrix(temp_x1);
+        x2.assignToEigenMatrix(temp_x2);
+
+        /* TODO: Assuming derivative observations are in use.
+         * In the matlab the following if condition is part of the code:
+         * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use    
+         */
+
+        ind_Ddim = temp_x1.col(this->deriv);
+        gp_cov::erase_zeros_Eigen_vector(ind_Ddim, ind_Ddim_derivs);
+        gp_cov::erase_duplicates(ind_Ddim_derivs, uDdim);
+        ind_Ddim2 = temp_x2.col(this->deriv);
+        gp_cov::erase_zeros_Eigen_vector(ind_Ddim2, ind_Ddim_derivs2);
+        gp_cov::erase_duplicates(ind_Ddim_derivs2, uDdim2);
+
+    }
+
+    void gp_cov::erase_zeros_Eigen_vector(Eigen::VectorXd& _vector, Eigen::VectorXd& result_vector)
+    {
+        /* TODO: Multiple loops are used to do this operation. Find the most optimum.  
+         */
+        std::vector<double> temp(_vector.size());
+        for(Index_t i = 0; i < _vector.size(); ++i)
+            temp[i] = _vector(i);
+
+        temp.erase(std::remove(temp.begin(),temp.end(),0), temp.end());
+        temp.shrink_to_fit();
+
+        result_vector.resize(temp.size());
+        for(Index_t i = 0; i < temp.size(); ++i)
+            result_vector(i) = temp[i];
+    }
+
+    void gp_cov::erase_duplicates(Eigen::VectorXd& _vector, Eigen::VectorXd& result_vector)
+    {
+        std::vector<double> temp(_vector.size());
+        std::set<double> s;
+
+        for(Index_t i = 0; i < _vector.size(); ++i)
+                s.insert(_vector(i));
+        temp.assign(s.begin(), s.end());        
+
+        result_vector.resize(s.size());
+        for(Index_t i = 0; i < s.size(); ++i)
+            result_vector(i) = temp[i];
     }
 
 } /* namespace gpr */
