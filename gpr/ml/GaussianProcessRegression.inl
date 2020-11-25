@@ -144,15 +144,17 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
     Field<double > C_temp;
     Field<Index_t> dims1, dims2;
     std::vector<Field<double > > Kdf(1), Kdf2(1);
- 
+
+    Eigen::VectorXd vec1 = ind_Ddim, vec2 = ind_Ddim2;
+    
     Ktemp.resize(x1.rows(), x2.rows());
     Ktemp.setZero();
     dims1.resize(1,1);
     dims2.resize(1,1);
 
     /* Map uses the same memory allocation as the vectors. */
-    Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(), ind_Ddim.size()),
-        ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
+    Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(vec1.data(), vec1.size()),
+        ind_Ddim2_copy(vec2.data(), vec2.size());
     
     GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
     GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
