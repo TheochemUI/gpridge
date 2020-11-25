@@ -91,7 +91,7 @@ private:
     double lambda_limit;
 };
 
-} /* namespace fmin */
+} /* namespace funcmin */
 
 #include "SCG.inl"
 
