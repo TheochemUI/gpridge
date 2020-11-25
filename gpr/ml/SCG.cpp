@@ -16,8 +16,8 @@ SCG::SCG() {
     check_derivative = false;
     report_level = 1;
     max_iter = 400;
-    tolerance_func = 1e-6;
-    tolerance_sol = 1e-6;
+    tolerance_func = 1e-4;
+    tolerance_sol = 1e-4;
     lambda_limit = 1e20;
 }
 

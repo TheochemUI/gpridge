@@ -22,7 +22,7 @@ void SCG::optimize(const Eigen::MatrixXd& x,
                    FuncName func_to_min,
                    ClassName& holder) {
     
-    double sigma0 = 1e-3;
+    double sigma0 = 1e-4;
     Index_t func_count=1;
     Index_t grad_count=1;
     double lambdamin = 1.0e-15;
@@ -33,28 +33,33 @@ void SCG::optimize(const Eigen::MatrixXd& x,
     Index_t nparams = (Index_t)w.rows();
     EnergyAndGradient energy_and_gradient;
     
-    Eigen::VectorXd gradnew, gradold;
+    Eigen::VectorXd grad, grad_new, g_new, grad_old;
+    Eigen::VectorXd g_plus;
     Eigen::VectorXd d;
     Eigen::VectorXd x_new, x_plus;
     
-    double delta = 0., gamma = 0., kappa = 0., lambda = 0., Delta = 0.;
+    double delta = 0., gamma = 0., kappa = 0., lambda = 10., Delta = 0.;
     double alpha = 0., mu = 0., beta = 0., sigma = 0.;
     
     double f_new = 0., f_old = 0., f_now = 0., f_val = 0.;       // FIXME: check data type
     double tmp = 0.;
-    Eigen::VectorXd grad, grad_new, g_new, grad_old;
-    Eigen::VectorXd g_plus;
+
     
     uint8_t exit_code = 0;
     
     // Initial function value and gradient
-    // [fold,gradold] = fun(x);
     energy_and_gradient.energy = &f_old;
     energy_and_gradient.gradient = &grad_old;
     (holder.*func_to_min)(w, x, y, energy_and_gradient);
     
+    grad_new = grad_old;
+    d = -grad_new;
+    
     // Main optimization loop
     while(iter_counter < max_iter) {
+        
+        if (report_level >= 1)
+            std::cout << "iteration: " << iter_counter << "\n";
         
         if (success) {
             mu = d.dot(grad_new);
@@ -76,7 +81,6 @@ void SCG::optimize(const Eigen::MatrixXd& x,
             
             sigma = sigma0 / sqrt(kappa);
             x_plus = w + sigma * d;
-            // [tmp,gplus] = fun(xplus);
             energy_and_gradient.energy = &tmp;
             energy_and_gradient.gradient = &g_plus;
             (holder.*func_to_min)(x_plus, x, y, energy_and_gradient);
@@ -84,7 +88,7 @@ void SCG::optimize(const Eigen::MatrixXd& x,
                    (isInfCoeff(g_plus) || isNanCoeff(g_plus))
                    && !std::isnan(f_old)
                    ) {
-                sigma = 2 * sigma;
+                sigma = 2. * sigma;
                 kappa = 0.25 * kappa;
                 x_plus = w + sigma * d;
                 // [tmp,gplus] = fun(xplus);
@@ -99,6 +103,7 @@ void SCG::optimize(const Eigen::MatrixXd& x,
         
         // Increase effective curvature and evaluate step size alpha
         delta = gamma + lambda * kappa;
+        
         if (delta <= 0.) {
             delta = lambda * kappa;
             lambda -= gamma / kappa;
@@ -108,7 +113,6 @@ void SCG::optimize(const Eigen::MatrixXd& x,
         
         // Calculate the comparison ratio
         x_new = w + alpha * d;
-        // [fnew,gnew] = fun(xnew);
         energy_and_gradient.energy = &f_new;
         energy_and_gradient.gradient = &g_new;
         (holder.*func_to_min)(x_new, x, y, energy_and_gradient);
@@ -116,9 +120,8 @@ void SCG::optimize(const Eigen::MatrixXd& x,
         ++grad_count;
         
         while (std::isinf(f_new) || std::isnan(f_new)) {
-            std::cout
-            << "Warning! Function value at xnew not finite or a number"
-            << "\n";
+            std::cout << "Warning! Function value at xnew not finite "
+                         "or a number" << "\n";
             
             lambda = std::min(4. * lambda, lambdamax);
             delta = gamma + lambda*kappa;
@@ -128,7 +131,6 @@ void SCG::optimize(const Eigen::MatrixXd& x,
             }
             alpha = -mu / delta;
             x_new = w + alpha * d;
-            // [fnew,gnew] = fun(xnew);
             energy_and_gradient.energy = &f_new;
             energy_and_gradient.gradient = &g_new;
             (holder.*func_to_min)(x_new, x, y, energy_and_gradient);
@@ -141,7 +143,7 @@ void SCG::optimize(const Eigen::MatrixXd& x,
         
         if (Delta >= 0) {
             success = 1;
-            nsuccess = nsuccess + 1;
+            ++nsuccess;
             w = x_new;
             f_now = f_new;
         }
@@ -191,19 +193,19 @@ void SCG::optimize(const Eigen::MatrixXd& x,
                 "parameter reached limit. Check that the analytic "
                 "gradients are correct!" << "\n";
             }
-            grad=grad_new;
-            f_val=f_new;
+            grad = grad_new;
+            f_val = f_new;
             break;
         }
         
         // Update search direction using Polak-Ribiere formula, or re-start
         // in direction of negative gradient after nparams steps.
         if (nsuccess == nparams) {
-            d = -gradnew;
+            d = -grad_new;
             nsuccess = 0;
         } else {
             if (success) {
-                beta = (grad_old - grad_new).dot(gradnew) / mu;
+                beta = (grad_old - grad_new).dot(grad_new) / mu;
                 d = beta * d - grad_new;
             }
         }
@@ -214,7 +216,7 @@ void SCG::optimize(const Eigen::MatrixXd& x,
     // If we get here, then we haven't terminated in the given number of
     // iterations.
     exit_code = 0;
-    if (report_level >= 1) {
+    if (report_level >= 1 && iter_counter == max_iter) {
         std::cout << "Maximum number of iterations has been exceeded." << "\n";
     }
     grad = grad_new;
