@@ -19,6 +19,7 @@ SCG::SCG() {
     tolerance_func = 1e-4;
     tolerance_sol = 1e-4;
     lambda_limit = 1e20;
+    lambda = 10.;
 }
 
 SCG::~SCG() { }

@@ -29,6 +29,7 @@ SRCS := \
 	tests/gpr/dimer/LBFGSTest.cpp \
 	tests/gpr/observation_models/LikGaussianTest.cpp \
 	tests/gpr/ml/GaussianProcessRegressionTest.cpp \
+	tests/gpr/ml/SCGTest.cpp \
 	tests/gpr/prior/PriorGaussianTest.cpp \
 	tests/gpr/prior/PriorLogUnifTest.cpp \
 	tests/gpr/prior/PriorSqrttTest.cpp \
