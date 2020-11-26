@@ -38,7 +38,7 @@ void SCG::optimize(const Eigen::MatrixXd& x,
     Eigen::VectorXd d;
     Eigen::VectorXd x_new, x_plus;
     
-    double delta = 0., gamma = 0., kappa = 0., lambda = 10., Delta = 0.;
+    double delta = 0., gamma = 0., kappa = 0., Delta = 0.;
     double alpha = 0., mu = 0., beta = 0., sigma = 0.;
     
     double f_new = 0., f_old = 0., f_now = 0., f_val = 0.;       // FIXME: check data type
