@@ -80,8 +80,8 @@ public:
             ++dimensions;
 
         // Check if the data should be resized at all
+        uint8_t size_check = 0;
         if (getDimensions() == dimensions) {
-            uint8_t size_check = 0;
             if (_ni == ni) {
                 ++size_check;
             }
@@ -91,10 +91,6 @@ public:
             if (_nk == nk) {
                 ++size_check;
             }
-            if (size_check == dimensions) {
-                if (flush) setZero();
-                return;
-            }
         }
 
         _ni = ni;
@@ -103,7 +99,12 @@ public:
         updateNiTimesNj();
         updateNjTimesNk();
         _dimensions = dimensions;
-
+        
+        if (size_check == dimensions) {
+            if (flush) setZero();
+            return;
+        }
+        
         data.resize(_ni * _nj * _nk);
 
         if (flush) setZero();
