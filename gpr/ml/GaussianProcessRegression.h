@@ -16,6 +16,7 @@
 #include <cmath>
 #include <Eigen/Dense>
 #include <set>
+#include <stdio.h>
 
 namespace gpr {
 
@@ -167,12 +168,12 @@ public:
      * @param sexpat_obj
      * @param gpcf_obj 
      */
-    void create_covariance_matrix(gpr::Coord &x1,
-                                  gpr::Coord &x2,
-                                  gpr::Coord &predcf,
-                                  gpr::Coord &C,
-                                  gpr::SexpAt &sexpat_obj,
-                                  gpr::gpcf_constant &gpcf_const_obj);
+    void cov(gpr::Coord &x1,
+             gpr::Coord &x2,
+             gpr::Coord &predcf,
+             gpr::Coord &C,
+             gpr::SexpAt &sexpat_obj,
+             gpr::gpcf_constant &gpcf_const_obj);
 
     /**
      * @brief Erases zeros from Eigen vector

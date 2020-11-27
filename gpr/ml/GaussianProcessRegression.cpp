@@ -14,6 +14,7 @@
 #include <iostream>
 #include <algorithm>
 #include <vector>
+#include <stdio.h>
 
 namespace gpr {
 
@@ -203,11 +204,13 @@ void GaussianProcessRegression::assignBlockToMatrix_cov(const Eigen::VectorXd &i
             {
                 if (ind_Ddim2(j) == col_val)
                 {
+                    printf("i_conter j_conter:%d\t%d\t%d\t%d\n", i_conter, j_conter, field.getNi(), field.getNj());
                     if (!transpose_field)
                         matrix(i, j) = field(i_conter, j_conter);
                     else
                         matrix(i, j) = field(j_conter, i_conter);
                     ++j_conter;
+                    printf("i_conter j_conter op_completed:%d\t%d\t%d\n", i_conter, j_conter, field.getSize());
                 }
             }
             ++i_conter;
@@ -257,12 +260,12 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
     }
 }
 
-void GaussianProcessRegression::create_covariance_matrix(gpr::Coord &x1,
-                                                         gpr::Coord &x2,
-                                                         gpr::Coord &predcf,
-                                                         gpr::Coord &C,
-                                                         gpr::SexpAt& sexpat_obj,
-                                                         gpr::gpcf_constant& gpcf_const_obj)
+void GaussianProcessRegression::cov(gpr::Coord &x1,
+                                    gpr::Coord &x2,
+                                    gpr::Coord &predcf,
+                                    gpr::Coord &C,
+                                    gpr::SexpAt &sexpat_obj,
+                                    gpr::gpcf_constant &gpcf_const_obj)
 {
 
     Index_t n = x1.getNi(), m = x1.getNj(), n1 = x2.getNi(), m1 = x2.getNj();
@@ -272,38 +275,51 @@ void GaussianProcessRegression::create_covariance_matrix(gpr::Coord &x1,
     Eigen::VectorXd ind_Ddim, ind_Ddim2;
     std::vector<double> uDdim, uDdim2;
 
+
     x1.assignToEigenMatrix(temp_x1);
     x2.assignToEigenMatrix(temp_x2);
     temp_C.setZero();
     Ktemp.setZero();
+
 
     /* TODO: Assuming derivative observations are in use.
      * In the matlab the following if condition is part of the code:
      * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use    
      */
 
-    ind_Ddim = temp_x1.col(this->deriv);
-    ind_Ddim2 = temp_x2.col(this->deriv);
+    printf("\nI am here\n");
+    ind_Ddim = temp_x1.col(this->deriv - 1);
+    ind_Ddim2 = temp_x2.col(this->deriv - 1);
+
+    printf("\nI am here 1\n");
 
     GaussianProcessRegression::extractIndicesFromMatrix(temp_x1, ind_Ddim, uDdim);
     GaussianProcessRegression::extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
+
+    printf("\nI am here 2\n");
 
     /* Evaluate all covariance matrices */
     if(deriv)
     {
         GaussianProcessRegression::evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2, uDdim2, sexpat_obj, Ktemp);
+        printf("\nI am here 3\n");
         temp_C = temp_C + Ktemp;
         GaussianProcessRegression::evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2, uDdim2, gpcf_const_obj, Ktemp);
+        printf("\nI am here 3.5\n");
         temp_C = temp_C + Ktemp;
     }
-    else {
+    else 
+    {
         /* Regular GP without derivative observations
          FIXME: This one is not used in CuH2 example */
         io::ErrorManager err;
         err << "Regular GP without derivative observations is not implemented\n";
     //    C = C + gpcf.fh.cov(gpcf, x1, x2);
     }
-   
+
+
+    C.assignFromEigenMatrix(temp_C);
+    printf("\nI am here 4\n");
 }
 
 } /* namespace gpr */

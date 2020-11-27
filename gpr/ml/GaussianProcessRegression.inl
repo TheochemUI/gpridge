@@ -140,6 +140,14 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
                                                              Eigen::MatrixXd &Ktemp)
 {
 
+    /* FIXME: For both sexpat and const functions the same matrices x1 and x2 and vectors ind_Ddim 
+     * and ind_Ddim2 are passed. Therefore, the coordinate extraction operation is redundant and 
+     * in a loop. Heavy optimization is possible here. Firstly with respect to memory creation and
+     * destruction and secondly optimizing for cache hits later. 
+     * 
+     * NOTE: This is a preliminary working implementation. Need to optimize.  
+     */
+
     Coord x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     Field<double > C_temp;
     Field<Index_t> dims1, dims2;
@@ -152,20 +160,27 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
     dims1.resize(1,1);
     dims2.resize(1,1);
 
+    
     /* Map uses the same memory allocation as the vectors. */
     Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(vec1.data(), vec1.size()),
         ind_Ddim2_copy(vec2.data(), vec2.size());
+
+    x1_loc_0.resize((ind_Ddim_copy == 0).count(), x1.cols());
+    x2_loc_0.resize((ind_Ddim2_copy == 0).count(), x2.cols());    
     
     GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
     GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
+
+    printf("Crossed this point 1: \n");
 
 
     // % Non-derivative observation non-derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0)
     {
         cov_func.cov(x1_loc_0, x2_loc_0, C_temp);
-        GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim,ind_Ddim2,0,0,C_temp,Ktemp);
+        GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
     }
+
 
     // % Non-derivative observation, derivative prediction
     if((ind_Ddim_copy == 0).count() > 0)
@@ -173,6 +188,7 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
         for(Index_t i = 0; i < uDdim2.size(); ++i)
         {
             dims2(0,0) = uDdim2[i];
+            x2_loc_1.resize((ind_Ddim2_copy == uDdim2[i]).count(), x2.cols());
             GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
             
             // Kdf = gpcf.fh.ginput4(gpcf, x2(ind_Ddim2==uDdim2(u2),:), x1(ind_Ddim==0,:), uDdim2(u2));
@@ -181,30 +197,41 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
             GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, 0, uDdim2[i], Kdf[0], Ktemp, true);
         }
     }
+    printf("Crossed this point 2: \n");
 
     // % Derivative observation non-derivative prediction
     if((ind_Ddim2_copy == 0).count() > 0)
     {
         for(Index_t i = 0; i < uDdim.size(); ++i)
         {
+            printf("Hello1\n");
             dims1(0,0) = uDdim[i];
+            x1_loc_1.resize((ind_Ddim_copy == uDdim[i]).count(), x1.cols());
             GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
             
+            printf("Hello2\n");
             // Kdf = gpcf.fh.ginput4(gpcf, x1(ind_Ddim==uDdim(u1),:), x2(ind_Ddim2==0,:), uDdim(u1));
             cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
+
+            printf("Hello3 %d %d %d %d\n", x1_loc_1.getNi(), x2_loc_0.getNi(), Kdf[0].getNi(), Kdf[0].getNj());
             // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim2==0) = Kdf{1};
             GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, uDdim[i], 0, Kdf[0], Ktemp);
+            printf("Hello4 %d %d %d\n", x1_loc_1.getNi(), x2_loc_0.getNi(), Kdf[0].getSize());
         }
     }
+
+    printf("Crossed this point 3: \n");
 
     // % Derivative observation, derivative prediction
     for(Index_t i = 0; i < uDdim.size(); ++i)
     {
         dims1(0,0) = uDdim[i];
+        x1_loc_1.resize((ind_Ddim_copy == uDdim[i]).count(), x1.cols());
         GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
         for(Index_t j = 0; j < uDdim2.size(); ++j)
         {
             dims2(0,0) = uDdim2[j];
+            x2_loc_1.resize((ind_Ddim2_copy == uDdim2[j]).count(), x2.cols());
             GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
             if(uDdim[i] == uDdim2[j])
             {
@@ -220,6 +247,9 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
             GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, uDdim[i], uDdim2[j], Kdf2[0], Ktemp);
         }
     }
+
+    printf("Crossed this point 4: \n");
+
     
 }
 }

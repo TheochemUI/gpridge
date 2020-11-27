@@ -380,6 +380,26 @@ public:
 
     }
 
+    /**
+     * @brief Assigns the 2D Eigen Matrix values to the current field
+     *
+     * @param reference_matrix
+     */
+    inline void assignFromEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix)
+    {
+#ifndef NDEBUG
+        assertMsg(this->getSize() == reference_matrix.size(),
+                  "The size of Eigen matrix and Field do not match");
+#endif
+        for (Index_t i = 0; i < this->getNi(); ++i)
+        {
+            for (Index_t j = 0; j < this->getNj(); ++j)
+            {
+                this->operator()(i, j) = reference_matrix(i, j);
+            }
+        }
+    }
+
     /* ************************************************************ */
     /* ******************* Assignment operators ******************* */
     /* ************************************************************ */
