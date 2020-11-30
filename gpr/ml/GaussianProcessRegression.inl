@@ -173,7 +173,7 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
     GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
     GaussianProcessRegression::extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
 
-    printf("Crossed this point 1: \n");
+    
 
 
     // % Non-derivative observation non-derivative prediction
@@ -199,30 +199,30 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
             GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, 0, uDdim2[i], Kdf[0], Ktemp, true);
         }
     }
-    printf("Crossed this point 2: \n");
+    
 
     // % Derivative observation non-derivative prediction
     if((ind_Ddim2_copy == 0).count() > 0)
     {
         for(Index_t i = 0; i < uDdim.size(); ++i)
         {
-            printf("Hello1\n");
+            
             dims1(0,0) = uDdim[i];
             x1_loc_1.resize((ind_Ddim_copy == uDdim[i]).count(), x1.cols());
             GaussianProcessRegression::extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
             
-            printf("Hello2\n");
+            
             // Kdf = gpcf.fh.ginput4(gpcf, x1(ind_Ddim==uDdim(u1),:), x2(ind_Ddim2==0,:), uDdim(u1));
             cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
 
-            printf("Hello3 %d %d %d %d\n", x1_loc_1.getNi(), x2_loc_0.getNi(), Kdf[0].getNi(), Kdf[0].getNj());
+            
             // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim2==0) = Kdf{1};
             GaussianProcessRegression::assignBlockToMatrix_cov(ind_Ddim, ind_Ddim2, uDdim[i], 0, Kdf[0], Ktemp);
-            printf("Hello4 %d %d %d\n", x1_loc_1.getNi(), x2_loc_0.getNi(), Kdf[0].getSize());
+            
         }
     }
 
-    printf("Crossed this point 3: \n");
+    
 
     // % Derivative observation, derivative prediction
     for(Index_t i = 0; i < uDdim.size(); ++i)
@@ -250,7 +250,7 @@ void GaussianProcessRegression::evaluate_covariance_function(const Eigen::Matrix
         }
     }
 
-    printf("Crossed this point 4: \n");
+    
 }
     
 

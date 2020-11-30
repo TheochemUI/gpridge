@@ -149,13 +149,11 @@ void gpcf_constant::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
     
     for(Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
-    printf("I am not breaking here temp size: ni: %d  nj: %d dims: %d \n", temp.getNi(), temp.getNj(), dims.getSize());
     
     for(Index_t i = 0; i < dims.getSize(); ++i) {
         DKff[i].resize(temp.getNi(), temp.getNj());
         DKff[i] = temp;
     }
-    printf("I am not breaking here 2 size: ni: %d  nj: %d dims: %d \n", DKff[0].getNi(), DKff[0].getNj(), dims.getSize());
 }
 
 void gpcf_constant::cov(Coord &x, Coord &x2, Field<double> &C) {
