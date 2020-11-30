@@ -6,9 +6,9 @@
  *     Company: SURFSara
  */
 
+#include "MatrixTest.h"
 #include <cmath>
 #include <limits>
-#include "MatrixTest.h"
 
 namespace tests {
 

@@ -9,8 +9,8 @@
 #ifndef TESTS_SETUPTEST_H_
 #define TESTS_SETUPTEST_H_
 
+#include "../../../gpr/auxiliary/Setup.h"
 #include <gtest/gtest.h>
-#include "../gpr/auxiliary/Setup.h"
 
 namespace tests {
 

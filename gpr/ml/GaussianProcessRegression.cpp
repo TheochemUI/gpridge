@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <vector>
 #include <stdio.h>
+#include <cfloat>
 
 namespace gpr {
 
@@ -26,6 +27,10 @@ GaussianProcessRegression::GaussianProcessRegression() {
     tol_X = 1e-4;
     optimization_alg = CG_opt;
     deriv = 1;
+
+    lik_gaussian = nullptr;
+    sexpat_cov_func = nullptr;
+    const_cov_fun = nullptr;
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() {
@@ -33,8 +38,8 @@ GaussianProcessRegression::~GaussianProcessRegression() {
 
 void GaussianProcessRegression::initialize() {
 
-    double constSigma2 = 0.;
-    double magnSigma2 = 0.;
+//    double constSigma2 = 0.;
+//    double magnSigma2 = 0.;
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
 
@@ -83,11 +88,10 @@ void GaussianProcessRegression::update() {
 //    pot_gp = @(R) potential_gp(R,gp,R_all2,a);
 }
 
-void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
-        SexpAt& sexpat_cov_func, gpcf_constant& const_cov_fun,
-        Eigen::MatrixXd& K) {
+void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
+        Eigen::MatrixXd &K) {
 
-    Index_t n = x.rows();
+    Index_t n = (Index_t)x.rows();
 //    Index_t m = x.cols();
 //    Index_t ncf = 2;            // number of covariance functions
     Eigen::VectorXd ind_Ddim;
@@ -105,9 +109,9 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
 
     // Apply all covariance functions
     if (deriv) {
-        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, const_cov_fun, Ktemp);
+        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *const_cov_fun, Ktemp);
         K = K + Ktemp;
-        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, sexpat_cov_func, Ktemp);
+        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func, Ktemp);
         K = K + Ktemp;
     }
     else {
@@ -128,7 +132,7 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
 //    C = C + gp.lik.fh.trcov(gp.lik, x1);
     Field<double> C;
     Coord x_coord;
-    x_coord.resize(x_loc.rows(), x_loc.cols());
+    x_coord.resize((Index_t)x_loc.rows(), (Index_t)x_loc.cols());
     for(Index_t i = 0; i < x_coord.getNi(); ++i) {
         for(Index_t j = 0; j < x_coord.getNj(); ++j) {
             x_coord(i, j) = x_loc(i, j);
@@ -221,8 +225,8 @@ void GaussianProcessRegression::assignBlockToMatrix_cov(const Eigen::VectorXd &i
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
         Eigen::MatrixXd &matrix) {
 
-    Index_t num_rows = matrix.rows();
-    Index_t num_cols = matrix.cols() - 1;
+    Index_t num_rows = (Index_t)matrix.rows();
+    Index_t num_cols = (Index_t)matrix.cols() - 1;
 
     if (column_ind < num_cols)
         matrix.block(0, column_ind, num_rows, num_cols - column_ind) =
@@ -260,12 +264,12 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
     }
 }
 
-void GaussianProcessRegression::cov(gpr::Coord &x1,
-                                    gpr::Coord &x2,
-                                    gpr::Coord &predcf,
-                                    gpr::Coord &C,
-                                    gpr::SexpAt &sexpat_obj,
-                                    gpr::gpcf_constant &gpcf_const_obj)
+void GaussianProcessRegression::cov(Coord &x1,
+                                    Coord &x2,
+                                    Coord &predcf,
+                                    Coord &C,
+                                    SexpAt &sexpat_obj,
+                                    gpcf_constant &gpcf_const_obj)
 {
 
     Index_t n = x1.getNi(), m = x1.getNj(), n1 = x2.getNi(), m1 = x2.getNj();
@@ -322,4 +326,143 @@ void GaussianProcessRegression::cov(gpr::Coord &x1,
     printf("\nI am here 4\n");
 }
 
+void GaussianProcessRegression::evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                                          const Eigen::MatrixXd& x,
+                                                          const Eigen::VectorXd& y,
+                                                          EnergyAndGradient& energy_and_gradient) {
+
+    setParameters(w);
+    
+    *energy_and_gradient.energy = evaluateEnergy(w, x, y);
+
+    if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
+        io::ErrorManager err;
+        err << "Energy field is empty!" << "\n";
+        energy_and_gradient.gradient->setZero();
+    }
+    else {
+        evaluateGradient(w, x, y, *energy_and_gradient.gradient);
+    }
+}
+
+double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd &w,
+                                                 const Eigen::MatrixXd &x,
+                                                 const Eigen::VectorXd &y) {
+
+    LikGaussian lik_gaussian;
+    Index_t n = (Index_t)x.rows();
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd L;
+    Eigen::VectorXd b;
+    Eigen::LLT<Eigen::MatrixXd> llt;
+    double zc = 0., edata = 0., eprior = 0.;
+    double eprior_tmp = 0.;
+    double energy = 0.;
+   
+    trcov(x, C);
+    llt.compute(C);
+    L = llt.matrixL();
+
+    // Test if the matrix is positive definite
+    if (llt.info() == Eigen::NumericalIssue) {
+        std::cout << "Warning! Matrix L is not positive definite" << "\n";
+        energy = 0.;
+    }
+    else {
+//        b = llt.solve(y);
+        // forward substitution
+        b = y;
+        for(Index_t i = 0; i < L.rows(); i++) {
+            double s = y(i);
+            for(Index_t j = 0; j < i; j++) {
+                s = s - L(i, j) * b[j];
+            }
+            b(i) = s / L(i, i);
+        }
+
+        zc = 0.;
+        for(Index_t n = 0; n < L.rows(); ++n) {
+            zc += log(L(n, n));
+        }
+        edata = 0.5 * n * log(2 * M_PI) + zc + 0.5 * b.dot(b);
+
+        // Evaluate the prior contribution to the error from covariance functions
+        const_cov_fun->lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        sexpat_cov_func->lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        // Evaluate the prior contribution to the error from Gaussian likelihood
+        lik_gaussian.lp(eprior_tmp);
+        eprior -= eprior_tmp;
+
+        energy = edata + eprior;
+    }
+
+    return energy;
+}
+
+void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd &w,
+                                                 const Eigen::MatrixXd &x,
+                                                 const Eigen::VectorXd &y,
+                                                 Eigen::VectorXd &gradient) {
+
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd invC;
+    Eigen::VectorXd b;
+    Eigen::VectorXd ind_Ddim;
+    std::vector<double> uDdim;
+    Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
+    Field<double> gdata;
+    Field<double> gprior;
+
+    ind_Ddim.resize(x.rows());
+    ind_Ddim.setZero();
+
+    trcov(x, C);
+
+    invC = C.inverse();
+    b = C.lu().solve(y);
+
+    std::cout.precision(14);
+    std::cout.setf(std::ios::scientific);
+
+    // Gradient with respect to covariance function parameters
+    extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
+
+    calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
+            *const_cov_fun, gdata, gprior);
+
+    calculateGradientWithCovFunc(x_loc, ind_Ddim, uDdim, b, invC,
+            *sexpat_cov_func, gdata, gprior);
+
+    // Gradient with respect to Gaussian likelihood function parameters
+    // Evaluate the gradient from Gaussian likelihood
+    Field<double> gprior_lik;
+    lik_gaussian->lpg(gprior_lik);
+
+    if (!gprior_lik.isEmpty()) {
+        gprior_lik *= -1.;
+        gprior.append(gprior_lik);
+    }
+
+    if (!gprior.isEmpty()) {
+        if (gradient.rows() != gprior.getSize())
+            gradient.resize(gprior.getSize());
+        for(Index_t n = 0; n < gradient.rows(); ++n)
+            gradient[n] = gdata[n] + gprior[n];
+    }
+}
+
+void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w) {
+    
+    if (w.rows() == 0)
+        return;
+    
+    sexpat_cov_func->setParameters(w);
+    const_cov_fun->setParameters(w);
+    
+    lik_gaussian->setParameters(w);
+}
 } /* namespace gpr */

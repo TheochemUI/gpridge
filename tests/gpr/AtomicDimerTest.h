@@ -9,8 +9,8 @@
 #ifndef TESTS_GPR_ATOMICDIMERTEST_H_
 #define TESTS_GPR_ATOMICDIMERTEST_H_
 
-#include <gtest/gtest.h>
 #include "../../gpr/AtomicDimer.h"
+#include <gtest/gtest.h>
 
 namespace tests {
 

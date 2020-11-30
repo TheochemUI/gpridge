@@ -24,7 +24,7 @@ TEST_F(FileManagerTest, ReadInputFile) {
 
     Parameters parameters;
 
-    io_manager.readInputFile("tests/input_test.txt", parameters);
+    io_manager.readInputFile("tests/managers/io/input_test.txt", parameters);
 
     EXPECT_EQ(parameters.i_dist.value, 1)
             << "Parameter 'i_dist' from the input file was not read correctly.";
@@ -75,8 +75,8 @@ TEST_F(FileManagerTest, ReadDataFile) {
                     {-0.612526, 0.055407, -0.624858, -0.001321, -0.413484, -0.448301}};
 
     for(std::pair<std::string, gpr::Field<double>*> elt : dict) {
-        for(size_t n = 0; n < elt.second->getNi(); ++n) {
-            for(size_t m = 0; m < elt.second->getNj(); ++m) {
+        for(Index_t n = 0; n < elt.second->getNi(); ++n) {
+            for(Index_t m = 0; m < elt.second->getNj(); ++m) {
                 double value = elt.second->operator()(n, m);
                 double ref_value = 0.;
                 if (elt.first == "orient_init") {

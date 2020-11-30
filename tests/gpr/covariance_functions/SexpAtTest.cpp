@@ -6,8 +6,8 @@
  *     Company: SURFSara
  */
 
-#include <cmath>
 #include "SexpAtTest.h"
+#include <cmath>
 
 namespace tests {
 

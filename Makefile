@@ -18,24 +18,24 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
+	tests/backend/MatrixTest.cpp \
+	tests/backend/VectorTest.cpp \
+	tests/data_types/FieldTest.cpp \
+	tests/gpr/auxiliary/DistanceTest.cpp \
+	tests/gpr/auxiliary/GPDimerTest.cpp \
+	tests/gpr/auxiliary/GradientTest.cpp \
+	tests/gpr/auxiliary/SetupTest.cpp \
+	tests/gpr/covariance_functions/SexpAtTest.cpp \
+	tests/gpr/dimer/LBFGSTest.cpp \
+	tests/gpr/observation_models/LikGaussianTest.cpp \
+	tests/gpr/ml/GaussianProcessRegressionTest.cpp \
+	tests/gpr/ml/SCGTest.cpp \
+	tests/gpr/prior/PriorGaussianTest.cpp \
+	tests/gpr/prior/PriorLogUnifTest.cpp \
+	tests/gpr/prior/PriorSqrttTest.cpp \
+	tests/gpr/prior/PriorTTest.cpp \
 	tests/gpr/AtomicDimerTest.cpp \
-	tests/LBFGSTest.cpp \
-	tests/LikGaussianTest.cpp \
-	tests/GradientTest.cpp \
-	tests/SexpAtTest.cpp \
-	tests/PriorGaussianTest.cpp \
-	tests/PriorLogUnifTest.cpp \
-	tests/PriorSqrttTest.cpp \
-	tests/PriorTTest.cpp \
-	tests/DistanceTest.cpp \
-	tests/FieldTest.cpp \
-	tests/FileManagerTest.cpp \
-   	tests/MatrixTest.cpp \
-	tests/SetupTest.cpp \
-	tests/GPDimerTest.cpp \
-	tests/VectorTest.cpp \
-	tests/GaussianProcessRegressionTest.cpp \
-	backend/Vector.cpp \
+	tests/managers/io/FileManagerTest.cpp \
 	backend/Matrix.cpp \
 	managers/io/FileManager.cpp \
 	gpr/AtomicDimer.cpp \
@@ -47,13 +47,24 @@ SRCS := \
 	gpr/observation_models/LikGaussian.cpp \
 	gpr/auxiliary/Setup.cpp \
 	gpr/auxiliary/GPDimer.cpp \
+	backend/Vector.cpp \
 	gpr/auxiliary/Distance.cpp \
+	gpr/auxiliary/GPDimer.cpp \
 	gpr/auxiliary/Gradient.cpp \
-	gpr/prior/PriorUnif.cpp \
-	gpr/prior/PriorLogUnif.cpp \
+	gpr/auxiliary/Setup.cpp \
+	gpr/covariance_functions/GPCF_constant.cpp \
+	gpr/covariance_functions/SexpAt.cpp \
+	gpr/dimer/LBFGS.cpp \
+	gpr/ml/GaussianProcessRegression.cpp \
+	gpr/ml/SCG.cpp \
+	gpr/observation_models/LikGaussian.cpp \
 	gpr/prior/PriorGaussian.cpp \
+	gpr/prior/PriorLogUnif.cpp \
 	gpr/prior/PriorSqrtt.cpp \
 	gpr/prior/PriorT.cpp \
+	gpr/prior/PriorUnif.cpp \
+	gpr/AtomicDimer.cpp \
+	managers/io/FileManager.cpp \
 	main.cpp
 
 # Filter of source files
@@ -73,16 +84,25 @@ $(OBJECTS): | obj
 # Create all necessary directories for the object files
 obj:
 	@mkdir -p $(OBJDIR)
-	@mkdir -p $(OBJDIR)/backend
-	@mkdir -p $(OBJDIR)/tests
+	@mkdir -p $(OBJDIR)/tests/backend
+	@mkdir -p $(OBJDIR)/tests/data_types
 	@mkdir -p $(OBJDIR)/tests/gpr
+	@mkdir -p $(OBJDIR)/tests/gpr/auxiliary
+	@mkdir -p $(OBJDIR)/tests/gpr/covariance_functions
+	@mkdir -p $(OBJDIR)/tests/gpr/dimer
+	@mkdir -p $(OBJDIR)/tests/gpr/ml
+	@mkdir -p $(OBJDIR)/tests/gpr/observation_models
+	@mkdir -p $(OBJDIR)/tests/gpr/prior
+	@mkdir -p $(OBJDIR)/tests/managers
+	@mkdir -p $(OBJDIR)/tests/managers/io
+	@mkdir -p $(OBJDIR)/backend
 	@mkdir -p $(OBJDIR)/gpr
 	@mkdir -p $(OBJDIR)/gpr/auxiliary
-	@mkdir -p $(OBJDIR)/gpr/dimer
-	@mkdir -p $(OBJDIR)/gpr/prior
 	@mkdir -p $(OBJDIR)/gpr/covariance_functions
-	@mkdir -p $(OBJDIR)/gpr/observation_models
+	@mkdir -p $(OBJDIR)/gpr/dimer
 	@mkdir -p $(OBJDIR)/gpr/ml
+	@mkdir -p $(OBJDIR)/gpr/observation_models
+	@mkdir -p $(OBJDIR)/gpr/prior
 	@mkdir -p $(OBJDIR)/managers
 	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '

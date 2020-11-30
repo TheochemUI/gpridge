@@ -5,11 +5,11 @@
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
+
+#include "SetupTest.h"
+#include "../../../gpr/Enums.h"
 #include <cmath>
 #include <limits>
-#include "SetupTest.h"
-#include "../gpr/Enums.h"
-
 namespace tests {
 
 SetupTest::SetupTest() {

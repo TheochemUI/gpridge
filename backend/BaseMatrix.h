@@ -51,7 +51,7 @@ public:
      * \brief Returns total number of elements.
      */
     inline Index_t getSize() const {
-        return data.size();
+        return (Index_t)data.size();
     }
 
     /**
