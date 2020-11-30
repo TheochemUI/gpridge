@@ -37,16 +37,6 @@ SRCS := \
 	tests/gpr/AtomicDimerTest.cpp \
 	tests/managers/io/FileManagerTest.cpp \
 	backend/Matrix.cpp \
-	managers/io/FileManager.cpp \
-	gpr/AtomicDimer.cpp \
-	gpr/ml/GaussianProcessRegression.cpp \
-	gpr/dimer/LBFGS.cpp \
-	gpr/covariance_functions/SexpAt.cpp \
-	gpr/covariance_functions/GPCF_constant.cpp \
-	gpr/gp_cov.cpp \
-	gpr/observation_models/LikGaussian.cpp \
-	gpr/auxiliary/Setup.cpp \
-	gpr/auxiliary/GPDimer.cpp \
 	backend/Vector.cpp \
 	gpr/auxiliary/Distance.cpp \
 	gpr/auxiliary/GPDimer.cpp \

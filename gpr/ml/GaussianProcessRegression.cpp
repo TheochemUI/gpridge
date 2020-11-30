@@ -208,13 +208,11 @@ void GaussianProcessRegression::assignBlockToMatrix_cov(const Eigen::VectorXd &i
             {
                 if (ind_Ddim2(j) == col_val)
                 {
-                    printf("i_conter j_conter:%d\t%d\t%d\t%d\n", i_conter, j_conter, field.getNi(), field.getNj());
                     if (!transpose_field)
                         matrix(i, j) = field(i_conter, j_conter);
                     else
                         matrix(i, j) = field(j_conter, i_conter);
                     ++j_conter;
-                    printf("i_conter j_conter op_completed:%d\t%d\t%d\n", i_conter, j_conter, field.getSize());
                 }
             }
             ++i_conter;
@@ -291,25 +289,20 @@ void GaussianProcessRegression::cov(Coord &x1,
      * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use    
      */
 
-    printf("\nI am here\n");
     ind_Ddim = temp_x1.col(this->deriv - 1);
     ind_Ddim2 = temp_x2.col(this->deriv - 1);
 
-    printf("\nI am here 1\n");
-
     GaussianProcessRegression::extractIndicesFromMatrix(temp_x1, ind_Ddim, uDdim);
     GaussianProcessRegression::extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
-
-    printf("\nI am here 2\n");
 
     /* Evaluate all covariance matrices */
     if(deriv)
     {
         GaussianProcessRegression::evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2, uDdim2, sexpat_obj, Ktemp);
-        printf("\nI am here 3\n");
+        
         temp_C = temp_C + Ktemp;
         GaussianProcessRegression::evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2, uDdim2, gpcf_const_obj, Ktemp);
-        printf("\nI am here 3.5\n");
+        
         temp_C = temp_C + Ktemp;
     }
     else 
@@ -320,10 +313,8 @@ void GaussianProcessRegression::cov(Coord &x1,
         err << "Regular GP without derivative observations is not implemented\n";
     //    C = C + gpcf.fh.cov(gpcf, x1, x2);
     }
-
-
     C.assignFromEigenMatrix(temp_C);
-    printf("\nI am here 4\n");
+    
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(const Eigen::VectorXd& w,
