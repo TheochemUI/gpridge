@@ -9,8 +9,8 @@
 #ifndef TESTS_FIELDTEST_H_
 #define TESTS_FIELDTEST_H_
 
+#include "../../../data_types/Field.h"
 #include <gtest/gtest.h>
-#include "../data_types/Field.h"
 
 namespace tests {
 

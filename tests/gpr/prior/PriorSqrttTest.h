@@ -9,9 +9,8 @@
 #ifndef TESTS_PRIORSQRTTTEST_H_
 #define TESTS_PRIORSQRTTTEST_H_
 
+#include "../../../gpr/prior/PriorSqrtt.h"
 #include <gtest/gtest.h>
-
-#include "../gpr/prior/PriorSqrtt.h"
 
 namespace tests {
 

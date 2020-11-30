@@ -9,9 +9,10 @@
 #ifndef STRUCTURES_STRUCTURES_H_
 #define STRUCTURES_STRUCTURES_H_
 
-#include <string>
 #include "../data_types/Field.h"
 #include "../data_types/Coord.h"
+#include <string>
+#include <Eigen/Dense>
 
 template <typename T>
 struct KeyValuePair {
@@ -47,6 +48,10 @@ struct Indices_2d {
 struct IterationsLimits {
     Index_t outer = 0;
     Index_t inner = 0;
+
+    void setZero() {
+        outer = inner = 0;
+    }
 };
 
 struct GPRSetup {
@@ -56,6 +61,11 @@ struct GPRSetup {
     double tol_X;
     uint8_t optimization_alg;
     Index_t deriv;
+};
+
+struct EnergyAndGradient {
+    double* energy;
+    Eigen::VectorXd* gradient;
 };
 
 /**

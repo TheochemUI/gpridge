@@ -81,8 +81,8 @@ public:
             ++dimensions;
 
         // Check if the data should be resized at all
+        uint8_t size_check = 0;
         if (getDimensions() == dimensions) {
-            uint8_t size_check = 0;
             if (_ni == ni) {
                 ++size_check;
             }
@@ -92,10 +92,6 @@ public:
             if (_nk == nk) {
                 ++size_check;
             }
-            if (size_check == dimensions) {
-                if (flush) setZero();
-                return;
-            }
         }
 
         _ni = ni;
@@ -104,7 +100,12 @@ public:
         updateNiTimesNj();
         updateNjTimesNk();
         _dimensions = dimensions;
-
+        
+        if (size_check == dimensions) {
+            if (flush) setZero();
+            return;
+        }
+        
         data.resize(_ni * _nj * _nk);
 
         if (flush) setZero();
@@ -125,7 +126,7 @@ public:
      */
     inline Index_t getSize() const {
 
-        return data.size();
+        return (Index_t)data.size();
     }
 
     /**
@@ -756,7 +757,7 @@ public:
                     ", other.getNj() = " + std::to_string(other.getNj()));
 #endif
 
-        Index_t data_orig_size = data.size();
+        Index_t data_orig_size = (Index_t)data.size();
 
         if (isEmpty()) {
             _nk = 1;
@@ -792,8 +793,8 @@ public:
                 ", other.getNi() = " + std::to_string(other.getNi()));
 #endif
 
-        Index_t data_orig_size = data.size();
-        Index_t start_pos_other = i * other.getNj();
+        Index_t data_orig_size = (Index_t)data.size();
+        Index_t start_pos_other = i * (Index_t)other.getNj();
 
         if (isEmpty()) {
             _nk = 1;
@@ -818,8 +819,8 @@ public:
     template <typename D>
     inline void appendVector(D& other) {
 
-        Index_t data_orig_size = data.size();
-        Index_t other_size = other.size();
+        Index_t data_orig_size = (Index_t)data.size();
+        Index_t other_size = (Index_t)other.size();
 
         incrementNi();
         if (_nj == 0) _nj = other_size;

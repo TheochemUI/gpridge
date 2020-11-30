@@ -9,8 +9,8 @@
 #ifndef TESTS_LIKGAUSSIANTEST_H_
 #define TESTS_LIKGAUSSIANTEST_H_
 
+#include "../../../gpr/observation_models/LikGaussian.h"
 #include <gtest/gtest.h>
-#include "../gpr/observation_models/LikGaussian.h"
 
 namespace tests {
 

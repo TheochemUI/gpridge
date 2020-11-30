@@ -9,9 +9,8 @@
 #ifndef TESTS_PRIORLOGUNIFTEST_H_
 #define TESTS_PRIORLOGUNIFTEST_H_
 
+#include "../../../gpr/prior/PriorLogUnif.h"
 #include <gtest/gtest.h>
-
-#include "../gpr/prior/PriorLogUnif.h"
 
 namespace tests {
 

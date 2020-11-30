@@ -9,9 +9,8 @@
 #ifndef TESTS_MATRIXTEST_H_
 #define TESTS_MATRIXTEST_H_
 
+#include "../../backend/Matrix.h"
 #include <gtest/gtest.h>
-
-#include "../backend/Matrix.h"
 
 namespace tests {
 
