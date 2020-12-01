@@ -122,7 +122,6 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
 //        K = K + gpcf.fh.trcov(gpcf, x1);
     }
 
-//    std::cout << K;
     // TODO: check
     // The following lines from the MATLAB code make no sense!
 //    n = size(K,1);
@@ -146,6 +145,59 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
     }
 }
 
+void GaussianProcessRegression::cov(const Coord &x1,
+                                    const Coord &x2,
+                                    Coord &C) {
+
+    Index_t n = x1.getNi();
+    Index_t m = x1.getNj();
+    Index_t n1 = x2.getNi();
+    Index_t m1 = x2.getNj();
+    Eigen::MatrixXd temp_C(n, n1), temp_x1(n, m), temp_x2(n1, m1), Ktemp;
+    Eigen::VectorXd ind_Ddim, ind_Ddim2;
+    std::vector<double> uDdim, uDdim2;
+    
+    C.resize(n, n1);
+
+    temp_x1 = x1.extractEigenMatrix();
+    temp_x2 = x2.extractEigenMatrix();
+    
+    temp_C.setZero();
+    Ktemp.setZero();
+
+
+    /* TODO: Assuming derivative observations are in use.
+     * In the matlab the following if condition is part of the code:
+     * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use
+     */
+
+    ind_Ddim = temp_x1.col(this->deriv - 1);
+    ind_Ddim2 = temp_x2.col(this->deriv - 1);
+
+    extractIndicesFromMatrix(temp_x1, ind_Ddim, uDdim);
+    extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
+
+    /* Evaluate all covariance matrices */
+    if (deriv) {
+        evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
+                                     ind_Ddim2, uDdim2, *sexpat_cov_func, Ktemp);
+        temp_C = temp_C + Ktemp;
+        
+        evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
+                                     ind_Ddim2, uDdim2, *const_cov_fun, Ktemp);
+        temp_C = temp_C + Ktemp;
+    }
+    else {
+        /* Regular GP without derivative observations
+         FIXME: This one is not used in CuH2 example */
+        io::ErrorManager err;
+        err << "Regular GP without derivative observations is not implemented\n";
+    //    C = C + gpcf.fh.cov(gpcf, x1, x2);
+    }
+    
+    C.assignFromEigenMatrix(temp_C);
+}
+
 void GaussianProcessRegression::extractCoordinatesByIndex(
         const Eigen::MatrixXd& x, const Eigen::VectorXd &ind_Ddim,
         const Index_t ind, Coord& x_loc) {
@@ -163,51 +215,18 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
 }
 
 void GaussianProcessRegression::assignBlockToMatrix(
-        const Eigen::VectorXd &ind_Ddim, const Index_t row_val,
-        const Index_t col_val, const Field<double>& field,
+        const Eigen::VectorXd &ind_Ddim1, const Eigen::VectorXd &ind_Ddim2,
+        const Index_t row_val, const Index_t col_val, const Field<double>& field,
         Eigen::MatrixXd& matrix, bool transpose_field) {
 
     // FIXME: this is a forehead approach to find and replace a block in
     // a matrix. Should be changed!
     Index_t i_conter = 0;
     for(Index_t i = 0; i < matrix.rows(); ++i) {
-        if (ind_Ddim(i) == row_val) {
+        if (ind_Ddim1(i) == row_val) {
             Index_t j_conter = 0;
             for(Index_t j = 0; j < matrix.cols(); ++j) {
-                if (ind_Ddim(j) == col_val) {
-                    if (!transpose_field)
-                        matrix(i, j) = field(i_conter, j_conter);
-                    else
-                        matrix(i, j) = field(j_conter, i_conter);
-                    ++j_conter;
-                }
-            }
-            ++i_conter;
-        }
-    }
-}
-
-void GaussianProcessRegression::assignBlockToMatrix_cov(const Eigen::VectorXd &ind_Ddim,
-                                                        const Eigen::VectorXd &ind_Ddim2,
-                                                        const Index_t row_val,
-                                                        const Index_t col_val,
-                                                        const Field<double> &field,
-                                                        Eigen::MatrixXd &matrix,
-                                                        bool transpose_field)
-{
-
-    // FIXME: this is a forehead approach to find and replace a block in
-    // a matrix. Should be changed!
-    Index_t i_conter = 0;
-    for (Index_t i = 0; i < matrix.rows(); ++i)
-    {
-        if (ind_Ddim(i) == row_val)
-        {
-            Index_t j_conter = 0;
-            for (Index_t j = 0; j < matrix.cols(); ++j)
-            {
-                if (ind_Ddim2(j) == col_val)
-                {
+                if (ind_Ddim2(j) == col_val) {
                     if (!transpose_field)
                         matrix(i, j) = field(i_conter, j_conter);
                     else
@@ -260,61 +279,6 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
         // take only the non-index columns
         removeColumn(deriv - 1, x);
     }
-}
-
-void GaussianProcessRegression::cov(Coord &x1,
-                                    Coord &x2,
-                                    Coord &predcf,
-                                    Coord &C,
-                                    SexpAt &sexpat_obj,
-                                    gpcf_constant &gpcf_const_obj)
-{
-
-    Index_t n = x1.getNi(), m = x1.getNj(), n1 = x2.getNi(), m1 = x2.getNj();
-    C.resize(n, n1);
-
-    Eigen::MatrixXd temp_C(n, n1), temp_x1(n, m), temp_x2(n1, m1), Ktemp;
-    Eigen::VectorXd ind_Ddim, ind_Ddim2;
-    std::vector<double> uDdim, uDdim2;
-
-
-    x1.assignToEigenMatrix(temp_x1);
-    x2.assignToEigenMatrix(temp_x2);
-    temp_C.setZero();
-    Ktemp.setZero();
-
-
-    /* TODO: Assuming derivative observations are in use.
-     * In the matlab the following if condition is part of the code:
-     * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use    
-     */
-
-    ind_Ddim = temp_x1.col(this->deriv - 1);
-    ind_Ddim2 = temp_x2.col(this->deriv - 1);
-
-    GaussianProcessRegression::extractIndicesFromMatrix(temp_x1, ind_Ddim, uDdim);
-    GaussianProcessRegression::extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
-
-    /* Evaluate all covariance matrices */
-    if(deriv)
-    {
-        GaussianProcessRegression::evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2, uDdim2, sexpat_obj, Ktemp);
-        
-        temp_C = temp_C + Ktemp;
-        GaussianProcessRegression::evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2, uDdim2, gpcf_const_obj, Ktemp);
-        
-        temp_C = temp_C + Ktemp;
-    }
-    else 
-    {
-        /* Regular GP without derivative observations
-         FIXME: This one is not used in CuH2 example */
-        io::ErrorManager err;
-        err << "Regular GP without derivative observations is not implemented\n";
-    //    C = C + gpcf.fh.cov(gpcf, x1, x2);
-    }
-    C.assignFromEigenMatrix(temp_C);
-    
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(const Eigen::VectorXd& w,

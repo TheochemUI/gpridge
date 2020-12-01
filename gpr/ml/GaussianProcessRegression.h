@@ -57,6 +57,24 @@ public:
     void trcov(const Eigen::MatrixXd& x,
                Eigen::MatrixXd& K);
 
+    /**
+     * \brief Evaluate covariance matrix between two input vectors.
+     *
+     * Function takes in Gaussian process GP and two matrixes TX and X that contain input vectors to GP.
+     * Returns covariance matrix C. Every element ij of C contains covariance between inputs i in TX and j
+     * in X. PREDCF is an optional array specifying the indexes of covariance functions, which are used for
+     * forming the matrix. If empty or not given, the matrix is formed with all functions.
+     *
+     * @param x1 First input vector
+     * @param x2 Second input vector
+     * @param C Covariance matrix
+     * @param sexpat_obj
+     * @param gpcf_obj
+     */
+    void cov(const Coord &x1,
+             const Coord &x2,
+             Coord &C);
+    
     inline void setDeriv(Index_t value) {
         
         deriv = value;
@@ -232,46 +250,27 @@ public:
                                    Coord& x_loc);
 
     /**
-     * \brief Assigns \e field to \e matrix according to indices form \e ind_Ddim.
+     * \brief Assigns \e field to \e matrix according to indices form \e ind_Ddim1 and \e ind_Ddim2.
      *
      * This function performs the following operation (in MATLAB form):
      * \f[ matrix(ind_Ddim == row_val, ind_Ddim == col_val) = field; \f]
      *
      * \note \e matrix should be pre-allocated
      *
-     * @param ind_Ddim
+     * @param ind_Ddim1
+     * @param ind_Ddim2
      * @param row_val
      * @param col_val
      * @param field
      * @param Ktemp
      */
-    void assignBlockToMatrix(const Eigen::VectorXd &ind_Ddim,
+    void assignBlockToMatrix(const Eigen::VectorXd &ind_Ddim1,
+                             const Eigen::VectorXd &ind_Ddim2,
                              const Index_t row_val,
                              const Index_t col_val,
                              const Field<double>& field,
                              Eigen::MatrixXd& matrix,
                              bool transpose_field = false);
-
-    /**
-     * @brief Assigns \e field to \e matrix according to indices form \e ind_Ddim and \e ind_Ddim2.
-     *  NOTE: (TODO:) Created a second function for this operation due to the involvement of ind_Ddim2. This
-     * can easily be combined with the original funtion.
-     * 
-     * @param ind_Ddim 
-     * @param ind_Ddim2 
-     * @param row_val 
-     * @param col_val 
-     * @param field 
-     * @param matrix 
-     * @param transpose_field 
-     */
-    void assignBlockToMatrix_cov(const Eigen::VectorXd &ind_Ddim,
-                                 const Eigen::VectorXd &ind_Ddim2,
-                                 const Index_t row_val,
-                                 const Index_t col_val,
-                                 const Field<double> &field,
-                                 Eigen::MatrixXd &matrix,
-                                 bool transpose_field = false);
 
     /**
      * \brief Removes column from the dense matrix.
@@ -283,23 +282,6 @@ public:
      */
     void removeColumn(const Index_t column_ind,
                       Eigen::MatrixXd& matrix);
-
-    /**
-     * @brief Create and return a covariance matrix C
-     * 
-     * @param x1 
-     * @param x2 
-     * @param predcf 
-     * @param C
-     * @param sexpat_obj
-     * @param gpcf_obj 
-     */
-    void cov(Coord &x1,
-             Coord &x2,
-             Coord &predcf,
-             Coord &C,
-             SexpAt &sexpat_obj,
-             gpcf_constant &gpcf_const_obj);
 
     /**
      * @brief Erases zeros from Eigen vector
