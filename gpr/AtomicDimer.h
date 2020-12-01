@@ -95,6 +95,14 @@ public:
         gpr_model = _gpr_model;
     }
 
+    /**
+     * \brief This auxiliary function calculates energy and gradient predictions
+     *        for given images 'R' according to a GP model specified by the
+     *        remaining input variables.
+     */
+    void calculatePotential(const Coord& R, const Coord& R_all2, Eigen::VectorXd& a,
+            Field<double>& E_R01_approx, Coord& G_R01_approx);
+    
 private:
     /**
      * \brief Clears all internal data.
@@ -159,14 +167,6 @@ private:
      * \brief Return total number of evaluations passed.
      */
     Index_t getNumEvaluations();
-
-    /**
-     * \brief This auxiliary function calculates energy and gradient predictions
-     *        for given images 'R' according to a GP model specified by the
-     *        remaining input variables.
-     */
-    void potential_gp(const Coord& R, const Coord& R_all2, Eigen::VectorXd& a,
-            Field<double>& E_R01_approx, Coord& G_R01_approx);
 
     void checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counter,
             const Index_t iter_limit);

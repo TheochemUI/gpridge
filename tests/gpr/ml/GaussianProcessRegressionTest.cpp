@@ -269,7 +269,7 @@ TEST_F(GaussianProcessRegressionTest, cov)
     gpr::Coord x1, x2;
     gpr::SexpAt sexpat_cov_func;
     gpr::gpcf_constant const_cov_fun;
-    gpr::Coord C;
+    Eigen::MatrixXd C;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
     GPRSetup gpr_parameters;
@@ -460,11 +460,11 @@ TEST_F(GaussianProcessRegressionTest, cov)
     
     gpr_model.cov(x1, x2, C);
 
-    EXPECT_EQ(C.getNi(), K_ref.rows())
+    EXPECT_EQ(C.rows(), K_ref.rows())
             << "Number of rows in the result matrix and the reference matrix "
                     "are not equal.";
 
-    EXPECT_EQ(C.getNj(), K_ref.cols())
+    EXPECT_EQ(C.cols(), K_ref.cols())
                 << "Number of columns in the result matrix and the reference matrix "
                         "are not equal.";
 
