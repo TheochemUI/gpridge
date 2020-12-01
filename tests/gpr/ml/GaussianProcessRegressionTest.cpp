@@ -266,7 +266,7 @@ TEST_F(GaussianProcessRegressionTest, trcov) {
 
 TEST_F(GaussianProcessRegressionTest, cov)
 {
-    gpr::Coord x1, x2, predcf;
+    gpr::Coord x1, x2;
     gpr::SexpAt sexpat_cov_func;
     gpr::gpcf_constant const_cov_fun;
     gpr::Coord C;
@@ -408,6 +408,8 @@ TEST_F(GaussianProcessRegressionTest, cov)
 
     const_cov_fun.setConstSigma2(1.);
 
+    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
+    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
     gpr_model.setLikGaussian(&lik_gaussian);
 
 // Reference   C data stored in K_ref:
@@ -455,8 +457,8 @@ TEST_F(GaussianProcessRegressionTest, cov)
     K_ref(11,6)  =    -7.35467778615552e-006;
     K_ref(12,6)  =     1.39734351791058e-003;
     K_ref(13,6)  =     1.39037366807882e-003;
-
-    gpr_model.cov(x1, x2, predcf, C, sexpat_cov_func, const_cov_fun);
+    
+    gpr_model.cov(x1, x2, C);
 
     EXPECT_EQ(C.getNi(), K_ref.rows())
             << "Number of rows in the result matrix and the reference matrix "

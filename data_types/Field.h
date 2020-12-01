@@ -363,22 +363,23 @@ public:
     /* ************************************************************ */
 
     /**
-     * @brief Assigns the field values to a 2D Eigen Matrix
-     *
-     * @param reference_matrix
+     * @brief Extracts dense matrix from \e this field.
      */
-    inline void assignToEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix)
-    {
-        reference_matrix.resize(this->getNi(), this->getNj());
+    inline Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic> extractEigenMatrix() const {
+        
+        // Assume that Eigen supports RVO
+        Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic> result;
+        
+        result.resize(this->getNi(), this->getNj());
 
         for(Index_t i = 0; i < this->getNi(); ++i)
         {
             for(Index_t j = 0; j < this->getNj(); ++j)
             {
-                reference_matrix(i,j) = this->operator()(i,j);
+                result(i,j) = this->operator()(i,j);
             }
         }
-
+        return result;
     }
 
     /**
@@ -386,8 +387,8 @@ public:
      *
      * @param reference_matrix
      */
-    inline void assignFromEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix)
-    {
+    inline void assignFromEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix) {
+        
 #ifndef NDEBUG
         assertMsg(this->getSize() == reference_matrix.size(),
                   "The size of Eigen matrix and Field do not match");
