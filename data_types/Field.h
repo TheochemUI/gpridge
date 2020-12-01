@@ -10,6 +10,7 @@
 #define BACKEND_FIELD_H_
 
 #include <vector>
+
 #include "../backend/Macros.h"
 #include "../managers/io/ErrorManager.h"
 #include "Eigen/Dense"
@@ -19,36 +20,40 @@ namespace gpr {
 template <typename T>
 class Field {
 public:
-    Field() :
-            _ni(0), _nj(0), _nk(0),
-            _ni_times_nj(0),
-            _nj_times_nk(0),
-            _dimensions(0) { }
+    Field()
+        : _ni(0),
+          _nj(0),
+          _nk(0),
+          _ni_times_nj(0),
+          _nj_times_nk(0),
+          _dimensions(0)
+    {
+    }
 
-    Field(Index_t ni) {
-
+    Field(Index_t ni)
+    {
         clear();
         resize(ni, 1, 1, true);
     }
 
-    Field(Index_t ni, Index_t nj) {
-
+    Field(Index_t ni, Index_t nj)
+    {
         clear();
         resize(ni, nj, 1, true);
     }
 
-    Field(Index_t ni, Index_t nj, Index_t nk) {
-
+    Field(Index_t ni, Index_t nj, Index_t nk)
+    {
         clear();
         resize(ni, nj, nk, true);
     }
 
-    Field(const Field<T>& other) {
-
+    Field(const Field<T>& other)
+    {
         clear();
         allocationCopy(other);
 
-        for(Index_t n = 0; n < other.getSize(); ++n)
+        for (Index_t n = 0; n < other.getSize(); ++n)
             data[n] = other[n];
     }
 
@@ -62,23 +67,25 @@ public:
      * @param flush If true, all elements will be set to zero.
      */
     inline void resize(const Index_t ni, const Index_t nj = 1,
-            const Index_t nk = 1, const bool flush = true) {
-
+                       const Index_t nk = 1, const bool flush = true)
+    {
 #ifndef NDEBUG
-        assertMsg(ni != 0,
-                "Number of elements in i-th direction cannot be equal to zero!");
-        assertMsg(nj != 0,
-                "Number of elements in j-th direction cannot be equal to zero!");
-        assertMsg(nk != 0,
-                "Number of elements in k-th direction cannot be equal to zero!");
+        assertMsg(
+            ni != 0,
+            "Number of elements in i-th direction cannot be equal to zero!");
+        assertMsg(
+            nj != 0,
+            "Number of elements in j-th direction cannot be equal to zero!");
+        assertMsg(
+            nk != 0,
+            "Number of elements in k-th direction cannot be equal to zero!");
 #endif
 
         uint8_t dimensions = countDimensions(ni, nj, nk);
 
         // Check if only 1 element should be allocated
         // and set dimensions to 1.
-        if (dimensions == 0)
-            ++dimensions;
+        if (dimensions == 0) ++dimensions;
 
         // Check if the data should be resized at all
         uint8_t size_check = 0;
@@ -100,12 +107,12 @@ public:
         updateNiTimesNj();
         updateNjTimesNk();
         _dimensions = dimensions;
-        
+
         if (size_check == dimensions) {
             if (flush) setZero();
             return;
         }
-        
+
         data.resize(_ni * _nj * _nk);
 
         if (flush) setZero();
@@ -115,8 +122,8 @@ public:
      * \brief Returns number of dimensions.
      * @return Number of dimensions.
      */
-    inline uint8_t getDimensions() const {
-
+    inline uint8_t getDimensions() const
+    {
         return _dimensions;
     }
 
@@ -124,8 +131,8 @@ public:
      * \brief Returns total number of elements.
      * @return Number of elements in the field.
      */
-    inline Index_t getSize() const {
-
+    inline Index_t getSize() const
+    {
         return (Index_t)data.size();
     }
 
@@ -133,31 +140,32 @@ public:
      * \brief Returns True if \e this field has no elements.
      * @return Result.
      */
-    inline bool isEmpty() const {
+    inline bool isEmpty() const
+    {
         return getSize() == 0 ? true : false;
     }
 
     /**
      * \brief Returns number of elements in i-th direction.
      */
-    inline Index_t getNi() const {
-
+    inline Index_t getNi() const
+    {
         return _ni;
     }
 
     /**
      * \brief Returns number of elements in j-th direction.
      */
-    inline Index_t getNj() const {
-
+    inline Index_t getNj() const
+    {
         return _nj;
     }
 
     /**
      * \brief Returns number of elements in k-th direction.
      */
-    inline Index_t getNk() const {
-
+    inline Index_t getNk() const
+    {
         return _nk;
     }
 
@@ -165,12 +173,12 @@ public:
      * \brief Returns raw pointer to the data.
      * @return Raw pointer to the data.
      */
-    inline T* getData() const {
-
+    inline T* getData() const
+    {
         return data.data();
     }
-    inline T* getData() {
-
+    inline T* getData()
+    {
         return data.data();
     }
 
@@ -178,17 +186,17 @@ public:
      * \brief Returns reference to the internal STL container.
      * @return Reference to the internal \e data object.
      */
-    inline std::vector<T>& getInternalVector() {
-
+    inline std::vector<T>& getInternalVector()
+    {
         return data;
     }
 
     /**
      * \brief Sets field to zero.
      */
-    inline void setZero() {
-
-        for(Index_t n = 0; n < getSize(); ++n) {
+    inline void setZero()
+    {
+        for (Index_t n = 0; n < getSize(); ++n) {
             operator[](n) = 0;
         }
     }
@@ -197,9 +205,9 @@ public:
      * \brief Sets a slice in i-th direction to zero.
      * @param i Index in the o-th direction.
      */
-    inline void setZero(const Index_t i) {
-
-        for(Index_t j = 0; j < getNj(); ++j) {
+    inline void setZero(const Index_t i)
+    {
+        for (Index_t j = 0; j < getNj(); ++j) {
             operator()(i, j) = 0;
         }
     }
@@ -208,9 +216,9 @@ public:
      * \brief Assigns \e value to all elements of the field.
      * @param value Reference value.
      */
-    inline void set(const T& value) {
-
-        for(Index_t n = 0; n < getSize(); ++n) {
+    inline void set(const T& value)
+    {
+        for (Index_t n = 0; n < getSize(); ++n) {
             operator[](n) = value;
         }
     }
@@ -220,40 +228,35 @@ public:
      * @param id Element index.
      * @return Reference to the element.
      */
-    inline const T& operator[](const Index_t id) const {
-
+    inline const T& operator[](const Index_t id) const
+    {
 #ifndef NDEBUG
-        assertMsg(id < getSize(),
-                "Out of range! id = " + std::to_string(id) + ", size = "
-                        + std::to_string(getSize()));
+        assertMsg(id < getSize(), "Out of range! id = " + std::to_string(id) +
+                                      ", size = " + std::to_string(getSize()));
 #endif
         return data[id];
     }
-    inline T& operator[](const Index_t id) {
-
-        return const_cast<T&>(
-                static_cast<const Field&>(*this).operator[](id));
+    inline T& operator[](const Index_t id)
+    {
+        return const_cast<T&>(static_cast<const Field&>(*this).operator[](id));
     }
-
 
     /**
      * \brief Returns reference to the value.
      * @param i Element index in i-th direction.
      * @return Reference to the element.
      */
-    inline const T& operator()(const Index_t i) const {
-
+    inline const T& operator()(const Index_t i) const
+    {
 #ifndef NDEBUG
-        assertMsg(i < _ni,
-                "Out of range! i = " + std::to_string(i) + ", _ni = "
-                        + std::to_string(_ni));
+        assertMsg(i < _ni, "Out of range! i = " + std::to_string(i) +
+                               ", _ni = " + std::to_string(_ni));
 #endif
         return data[i];
     }
-    inline T& operator()(const Index_t i) {
-
-        return const_cast<T&>(
-                static_cast<const Field&>(*this).operator()(i));
+    inline T& operator()(const Index_t i)
+    {
+        return const_cast<T&>(static_cast<const Field&>(*this).operator()(i));
     }
 
     /**
@@ -262,24 +265,20 @@ public:
      * @param j Element index in j-th direction.
      * @return Reference to the element.
      */
-    inline const T& operator()(const Index_t i,
-            const Index_t j) const {
-
+    inline const T& operator()(const Index_t i, const Index_t j) const
+    {
 #ifndef NDEBUG
-        assertMsg(i < _ni,
-                "Out of range! i = " + std::to_string(i) + ", _ni = "
-                        + std::to_string(_ni));
-        assertMsg(j < _nj,
-                "Out of range! j = " + std::to_string(j) + ", _nj = "
-                        + std::to_string(_nj));
+        assertMsg(i < _ni, "Out of range! i = " + std::to_string(i) +
+                               ", _ni = " + std::to_string(_ni));
+        assertMsg(j < _nj, "Out of range! j = " + std::to_string(j) +
+                               ", _nj = " + std::to_string(_nj));
 #endif
         return data[j + _nj * i];
     }
-    inline T& operator()(const Index_t i,
-            const Index_t j) {
-
+    inline T& operator()(const Index_t i, const Index_t j)
+    {
         return const_cast<T&>(
-                static_cast<const Field&>(*this).operator()(i, j));
+            static_cast<const Field&>(*this).operator()(i, j));
     }
 
     /**
@@ -289,27 +288,23 @@ public:
      * @param k Element index in k-th direction.
      * @return Reference to the element.
      */
-    inline const T& operator()(const Index_t i,
-            const Index_t j, const Index_t k) const {
-
+    inline const T& operator()(const Index_t i, const Index_t j,
+                               const Index_t k) const
+    {
 #ifndef NDEBUG
-        assertMsg(i < _ni,
-                "Out of range! i = " + std::to_string(i) + ", _ni = "
-                        + std::to_string(_ni));
-        assertMsg(j < _nj,
-                "Out of range! j = " + std::to_string(j) + ", _nj = "
-                        + std::to_string(_nj));
-        assertMsg(k < _nk,
-                "Out of range! k = " + std::to_string(k) + ", _nk = "
-                        + std::to_string(_nk));
+        assertMsg(i < _ni, "Out of range! i = " + std::to_string(i) +
+                               ", _ni = " + std::to_string(_ni));
+        assertMsg(j < _nj, "Out of range! j = " + std::to_string(j) +
+                               ", _nj = " + std::to_string(_nj));
+        assertMsg(k < _nk, "Out of range! k = " + std::to_string(k) +
+                               ", _nk = " + std::to_string(_nk));
 #endif
         return data[k + _nk * j + _nj_times_nk * i];
     }
-    inline T& operator()(const Index_t i,
-            const Index_t j, const Index_t k) {
-
+    inline T& operator()(const Index_t i, const Index_t j, const Index_t k)
+    {
         return const_cast<T&>(
-                static_cast<const Field&>(*this).operator()(i, j, k));
+            static_cast<const Field&>(*this).operator()(i, j, k));
     }
 
     /**
@@ -318,21 +313,20 @@ public:
      * @param i Index in i-th direction
      * @return Copy of elements from \e dimension.
      */
-    inline const std::vector<T> extract1D(const Index_t i) const {
-
+    inline const std::vector<T> extract1D(const Index_t i) const
+    {
 #ifndef NDEBUG
-        assertMsg(i < _ni,
-                "The specified data doesn't exist in the field!");
+        assertMsg(i < _ni, "The specified data doesn't exist in the field!");
 #endif
 
         std::vector<T> res(_nj);
         Index_t counter = _nj * i;
 
-        for(Index_t j = 0; j < _nj; ++j) {
+        for (Index_t j = 0; j < _nj; ++j) {
             res[j] = data[counter++];
         }
 
-        return res; //data[dimension];
+        return res;  // data[dimension];
     }
 
     /**
@@ -340,23 +334,21 @@ public:
      * @param i Index in i-th direction
      * @param other Reference vector.
      */
-    inline void assignToSlice(const Index_t i,
-            const std::vector<T>& other) {
-
+    inline void assignToSlice(const Index_t i, const std::vector<T>& other)
+    {
 #ifndef NDEBUG
-        assertMsg(i < _ni,
-                "The specified data doesn't exist in the field!");
-        assertMsg(_nj == other.size(),
-                "The reference vector has more/less elements than this field!");
+        assertMsg(i < _ni, "The specified data doesn't exist in the field!");
+        assertMsg(
+            _nj == other.size(),
+            "The reference vector has more/less elements than this field!");
 #endif
 
         Index_t counter = _nj * i;
 
-        for(Index_t j = 0; j < _nj; ++j) {
+        for (Index_t j = 0; j < _nj; ++j) {
             data[counter++] = other[j];
         }
     }
-
 
     /* ************************************************************ */
     /* ******************* Eigen based operations ***************** */
@@ -365,18 +357,17 @@ public:
     /**
      * \brief Extracts dense matrix from \e this field.
      */
-    inline Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic> extractEigenMatrix() const {
-        
+    inline Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> extractEigenMatrix()
+        const
+    {
         // Assume that Eigen supports RVO
-        Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic> result;
-        
+        Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> result;
+
         result.resize(this->getNi(), this->getNj());
 
-        for(Index_t i = 0; i < this->getNi(); ++i)
-        {
-            for(Index_t j = 0; j < this->getNj(); ++j)
-            {
-                result(i,j) = this->operator()(i,j);
+        for (Index_t i = 0; i < this->getNi(); ++i) {
+            for (Index_t j = 0; j < this->getNj(); ++j) {
+                result(i, j) = this->operator()(i, j);
             }
         }
         return result;
@@ -388,16 +379,14 @@ public:
      * @param reference_matrix Reference matrix
      */
     inline void assignFromEigenMatrix(
-          Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix) {
-        
+        Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic>& reference_matrix)
+    {
 #ifndef NDEBUG
         assertMsg(this->getSize() == reference_matrix.size(),
                   "The size of Eigen matrix and Field do not match");
 #endif
-        for (Index_t i = 0; i < this->getNi(); ++i)
-        {
-            for (Index_t j = 0; j < this->getNj(); ++j)
-            {
+        for (Index_t i = 0; i < this->getNi(); ++i) {
+            for (Index_t j = 0; j < this->getNj(); ++j) {
                 this->operator()(i, j) = reference_matrix(i, j);
             }
         }
@@ -410,15 +399,16 @@ public:
      * \brief Copies elements of the provided vector to elements of this field.
      * @param other Reference vector.
      */
-    inline void operator=(const std::vector<T>& other) {
-
+    inline void operator=(const std::vector<T>& other)
+    {
 #ifndef NDEBUG
-        assertMsg(_nj == other.size(),
-                "The reference vector has more/less elements than this field!");
+        assertMsg(
+            _nj == other.size(),
+            "The reference vector has more/less elements than this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
                 operator()(i, j) = other[j];
             }
         }
@@ -430,8 +420,8 @@ public:
      * @param other Reference field.
      * @return Reference to \e this field.
      */
-    inline Field<T>& operator=(const Field<T>& other) {
-
+    inline Field<T>& operator=(const Field<T>& other)
+    {
 #ifndef NDEBUG
 //        assertMsg(getDimensions() == other.getDimensions(),
 //                "A mismatch between dimensions of the reference "
@@ -444,10 +434,9 @@ public:
 
         if (other.getSize() == 0) {
             clear();
-        }
-        else {
+        } else {
             allocationCopy(other);
-            for(Index_t n = 0; n < getSize(); ++n)
+            for (Index_t n = 0; n < getSize(); ++n)
                 operator[](n) = other[n];
         }
         return *this;
@@ -457,16 +446,16 @@ public:
      * \brief Adds elements of the provided vector to all elements of the field.
      * @return Reference to \e this field.
      */
-    inline Field<T>& operator+=(const std::vector<T>& other) {
-
+    inline Field<T>& operator+=(const std::vector<T>& other)
+    {
 #ifndef NDEBUG
         assertMsg(_nj == other.size(),
-                "A mismatch between the size of the reference vector "
-                        "and this field!");
+                  "A mismatch between the size of the reference vector "
+                  "and this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
                 operator()(i, j) += other[j];
             }
         }
@@ -478,16 +467,16 @@ public:
      *        field.
      * @return Reference to \e this field.
      */
-    inline Field<T>& operator-=(const std::vector<T>& other) {
-
+    inline Field<T>& operator-=(const std::vector<T>& other)
+    {
 #ifndef NDEBUG
         assertMsg(_nj == other.size(),
-                "A mismatch between the size of the reference vector "
-                        "and this field!");
+                  "A mismatch between the size of the reference vector "
+                  "and this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
                 operator()(i, j) -= other[j];
             }
         }
@@ -499,17 +488,17 @@ public:
      * \note Fields should have same sizes.
      * @return Reference to \e this field.
      */
-    inline Field<T>& operator+=(const Field<T>& other) {
-
+    inline Field<T>& operator+=(const Field<T>& other)
+    {
 #ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
-                "A mismatch between the size of the reference field "
-                        "and this field!");
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
                     operator()(i, j, k) += other(i, j, k);
                 }
             }
@@ -522,11 +511,11 @@ public:
      * @param value Scaling factor.
      * @return Reference to \e this field.
      */
-    inline Field<T>& operator*=(const T value) {
-
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
+    inline Field<T>& operator*=(const T value)
+    {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
                     operator()(i, j, k) *= value;
                 }
             }
@@ -539,34 +528,35 @@ public:
      * @param value Division factor.
      * @return Reference to \e this field.
      */
-    inline Field<T>& operator/=(const T value) {
-
-        return operator *=(1 / value);
+    inline Field<T>& operator/=(const T value)
+    {
+        return operator*=(1 / value);
     }
 
     /* ************************************************************ */
     /* ****************** Mathematical operators ****************** */
     /* ************************************************************ */
     /**
-     * \brief Subtracts elements of \e other field form elements of \e this field.
+     * \brief Subtracts elements of \e other field form elements of \e this
+     * field.
      * @param other Reference field.
      */
-    inline Field<T> operator-(const Field<T>& other) const {
-
+    inline Field<T> operator-(const Field<T>& other) const
+    {
         Field<T> res;
 
         res.allocationCopy(*this);
 
 #ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
-                "A mismatch between the size of the reference field "
-                        "and this field!");
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator ()(i, j, k) - other(i, j, k);
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator()(i, j, k) - other(i, j, k);
                 }
             }
         }
@@ -578,22 +568,22 @@ public:
      * \brief Adds elements of \e other field to elements of \e this field.
      * @param other Reference field.
      */
-    inline Field<T> operator+(const Field<T>& other) const {
-
+    inline Field<T> operator+(const Field<T>& other) const
+    {
         Field<T> res;
 
         res.allocationCopy(*this);
 
 #ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
-                "A mismatch between the size of the reference field "
-                        "and this field!");
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator ()(i, j, k) + other(i, j, k);
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator()(i, j, k) + other(i, j, k);
                 }
             }
         }
@@ -602,25 +592,26 @@ public:
     }
 
     /**
-     * \brief Multiplies elements of \e this field by elements of \e other field.
+     * \brief Multiplies elements of \e this field by elements of \e other
+     * field.
      * @param other Reference field.
      */
-    inline Field<T> operator*(const Field<T>& other) const {
-
+    inline Field<T> operator*(const Field<T>& other) const
+    {
         Field<T> res;
 
         res.allocationCopy(*this);
 
 #ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
-                "A mismatch between the size of the reference field "
-                        "and this field!");
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
 #endif
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator ()(i, j, k) * other(i, j, k);
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
+                    res(i, j, k) = operator()(i, j, k) * other(i, j, k);
                 }
             }
         }
@@ -632,27 +623,26 @@ public:
      * \brief Divides elements of \e this field by elements of \e other field.
      * @param other Reference field.
      */
-    inline Field<T> operator/(const Field<T>& other) const {
-
+    inline Field<T> operator/(const Field<T>& other) const
+    {
         // No need to duplicate this functionality
         return operator*(1 / other);
     }
-
 
     /**
      * \brief Subtracts reference value from \e this field.
      * @param value Reference value.
      * @return Copy of the result field.
      */
-    inline Field<T> operator-(const T value) const {
-
+    inline Field<T> operator-(const T value) const
+    {
         Field<T> res;
 
         res.allocationCopy(*this);
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
                     res(i, j, k) = operator()(i, j, k) - value;
                 }
             }
@@ -666,15 +656,15 @@ public:
      * @param value Reference value.
      * @return Copy of the result field.
      */
-    inline Field<T> operator+(const T value) const {
-
+    inline Field<T> operator+(const T value) const
+    {
         Field<T> res;
 
         res.allocationCopy(*this);
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
                     res(i, j, k) = operator()(i, j, k) + value;
                 }
             }
@@ -688,15 +678,15 @@ public:
      * @param value Scaling factor.
      * @return Copy of scaled field.
      */
-    inline Field<T> operator*(const T value) const {
-
+    inline Field<T> operator*(const T value) const
+    {
         Field<T> res;
 
         res.allocationCopy(*this);
 
-        for(Index_t i = 0; i < _ni; ++i) {
-            for(Index_t j = 0; j < _nj; ++j) {
-                for(Index_t k = 0; k < _nk; ++k) {
+        for (Index_t i = 0; i < _ni; ++i) {
+            for (Index_t j = 0; j < _nj; ++j) {
+                for (Index_t k = 0; k < _nk; ++k) {
                     res(i, j, k) = operator()(i, j, k) * value;
                 }
             }
@@ -710,12 +700,11 @@ public:
      * @param value Scaling factor.
      * @return Copy of scaled field.
      */
-    inline Field<T> operator/(const T value) const {
-
+    inline Field<T> operator/(const T value) const
+    {
         // No need to duplicate this functionality
-                return operator*(1 / value);
+        return operator*(1 / value);
     }
-
 
     /* ************************************************************ */
     /* ************** Other mathematical operations *************** */
@@ -727,17 +716,17 @@ public:
      * @param other Reference field.
      * @return Result of dot product.
      */
-    inline T dot(const Field<T>& other) const {
-
+    inline T dot(const Field<T>& other) const
+    {
 #ifndef NDEBUG
         assertMsg(getSize() == other.getSize(),
-                "A mismatch between the size of the reference field "
-                        "and this field!");
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
 #endif
 
         T res;
         res = 0;
-        for(Index_t n = 0, end = getSize(); n < end; ++n) {
+        for (Index_t n = 0, end = getSize(); n < end; ++n) {
             res += operator[](n) * other[n];
         }
         return res;
@@ -747,15 +736,17 @@ public:
      * \brief Appends \e other field to \e this field.
      * @param other Reference field.
      */
-    inline void append(Field<T>& other) {
-
+    inline void append(Field<T>& other)
+    {
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
-                "Dimensions of the reference field cannot be zero!");
+                  "Dimensions of the reference field cannot be zero!");
         if (!isEmpty())
-            assertMsg(_nj == other.getNj(),
-                    "The reference field has wrong number of elements in j-th "
-                    "direction! _nj = " + std::to_string(_nj) +
+            assertMsg(
+                _nj == other.getNj(),
+                "The reference field has wrong number of elements in j-th "
+                "direction! _nj = " +
+                    std::to_string(_nj) +
                     ", other.getNj() = " + std::to_string(other.getNj()));
 #endif
 
@@ -771,7 +762,7 @@ public:
         data.resize(data_orig_size + other.getSize());
 
         copy(other.getData(), other.getData() + other.getSize(),
-                data.begin() + data_orig_size);
+             data.begin() + data_orig_size);
     }
 
     /**
@@ -779,20 +770,23 @@ public:
      * @param other Reference field.
      * @param i Index of the slice in i-th direction.
      */
-    inline void append(Field<T>& other, const Index_t i) {
-
+    inline void append(Field<T>& other, const Index_t i)
+    {
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
-                "Dimensions of the reference field cannot be zero!");
+                  "Dimensions of the reference field cannot be zero!");
         if (!isEmpty())
-            assertMsg(_nj == other.getNj(),
-                    "The reference field has wrong number of elements in j-th "
-                    "direction! _nj = " + std::to_string(_nj) +
+            assertMsg(
+                _nj == other.getNj(),
+                "The reference field has wrong number of elements in j-th "
+                "direction! _nj = " +
+                    std::to_string(_nj) +
                     ", other.getNj() = " + std::to_string(other.getNj()));
         assertMsg(i < other.getNi(),
-                "The specified index is greater than the field size! "
-                "i = " + std::to_string(i) +
-                ", other.getNi() = " + std::to_string(other.getNi()));
+                  "The specified index is greater than the field size! "
+                  "i = " +
+                      std::to_string(i) +
+                      ", other.getNi() = " + std::to_string(other.getNi()));
 #endif
 
         Index_t data_orig_size = (Index_t)data.size();
@@ -819,8 +813,8 @@ public:
      * @param other Reference field.
      */
     template <typename D>
-    inline void appendVector(D& other) {
-
+    inline void appendVector(D& other)
+    {
         Index_t data_orig_size = (Index_t)data.size();
         Index_t other_size = (Index_t)other.size();
 
@@ -831,7 +825,7 @@ public:
         data.resize(data_orig_size + other_size);
 
         copy(other.data(), other.data() + other_size,
-                data.begin() + data_orig_size);
+             data.begin() + data_orig_size);
     }
 
     /**
@@ -839,16 +833,16 @@ public:
      * \warning This operation is computationally expensive.
      * @param i Index in i-th direction.
      */
-    inline void deleteSlice(const Index_t i) {
-
-        if (isEmpty())
-            return;
+    inline void deleteSlice(const Index_t i)
+    {
+        if (isEmpty()) return;
 
 #ifndef NDEBUG
         assertMsg(i < getNi(),
-                "The specified index is greater than the field size! "
-                "i = " + std::to_string(i) +
-                ", getNi() = " + std::to_string(getNi()));
+                  "The specified index is greater than the field size! "
+                  "i = " +
+                      std::to_string(i) +
+                      ", getNi() = " + std::to_string(getNi()));
 #endif
         data.erase(data.begin() + i * getNj(),
                    data.begin() + (i + 1) * getNj());
@@ -860,19 +854,19 @@ public:
      * \warning This operation is computationally expensive.
      * @param j Index in j-th direction.
      */
-    inline void deleteSliceV(const Index_t j) {
-
-        if (isEmpty())
-            return;
+    inline void deleteSliceV(const Index_t j)
+    {
+        if (isEmpty()) return;
 
 #ifndef NDEBUG
         assertMsg(j < getNj(),
-                "The specified index is greater than the field size! "
-                "j = " + std::to_string(j) +
-                ", getNj() = " + std::to_string(getNj()));
+                  "The specified index is greater than the field size! "
+                  "j = " +
+                      std::to_string(j) +
+                      ", getNj() = " + std::to_string(getNj()));
 #endif
         Index_t pos = j + getNj() * (getNi() - 1);
-        for(int n = pos; n >= 0; n -= getNj()) {
+        for (int n = pos; n >= 0; n -= getNj()) {
             data.erase(data.begin() + n);
         }
         reduceNj();
@@ -881,8 +875,8 @@ public:
     /**
      * \brief Clean up the field.
      */
-    inline void clear() {
-
+    inline void clear()
+    {
         data.clear();
         _ni = _nj = _nk = 0;
         _dimensions = 0;
@@ -895,8 +889,8 @@ protected:
      * \brief Copy allocation pattern from the provided field.
      * @param other Reference field.
      */
-    inline void allocationCopy(const Field<T>& other) {
-
+    inline void allocationCopy(const Field<T>& other)
+    {
         if (other.isEmpty()) {
             clear();
             return;
@@ -905,9 +899,9 @@ protected:
     }
 
     inline uint8_t countDimensions(const Index_t ni, const Index_t nj,
-            const Index_t nk) {
-
-        uint8_t dimensions  = 0;
+                                   const Index_t nk)
+    {
+        uint8_t dimensions = 0;
         dimensions += ni != 1 ? 1 : 0;
         dimensions += nj != 1 ? 1 : 0;
         dimensions += nk != 1 ? 1 : 0;
@@ -915,43 +909,43 @@ protected:
         return dimensions;
     }
 
-    inline void updateNiTimesNj() {
-
+    inline void updateNiTimesNj()
+    {
         _ni_times_nj = _ni * _nj;
     }
 
-    inline void updateNjTimesNk() {
-
+    inline void updateNjTimesNk()
+    {
         _nj_times_nk = _nj * _nk;
     }
 
-    inline void incrementNi() {
-
+    inline void incrementNi()
+    {
         ++_ni;
         updateNiTimesNj();
     }
 
-    inline void reduceNi() {
-
+    inline void reduceNi()
+    {
         --_ni;
         updateNiTimesNj();
     }
 
-    inline void reduceNj() {
-
+    inline void reduceNj()
+    {
         --_nj;
         updateNiTimesNj();
     }
 
 protected:
-    std::vector<T> data;    //!< Stores ND field in a form of
-                            //!< adjacency list).
-    Index_t _ni;            //!< Number of elements in i-th direction.
-    Index_t _nj;            //!< Number of elements in j-th direction.
-    Index_t _nk;            //!< Number of elements in k-th direction.
-    Index_t _ni_times_nj;   //!< Multiplication of _ni and _nj.
-    Index_t _nj_times_nk;   //!< Multiplication of _nj and _nk.
-    uint8_t _dimensions;    //!< Number of dimensions (1, 2 or 3).
+    std::vector<T> data;   //!< Stores ND field in a form of
+                           //!< adjacency list).
+    Index_t _ni;           //!< Number of elements in i-th direction.
+    Index_t _nj;           //!< Number of elements in j-th direction.
+    Index_t _nk;           //!< Number of elements in k-th direction.
+    Index_t _ni_times_nj;  //!< Multiplication of _ni and _nj.
+    Index_t _nj_times_nk;  //!< Multiplication of _nj and _nk.
+    uint8_t _dimensions;   //!< Number of dimensions (1, 2 or 3).
 };
 
 } /* namespace gpr */

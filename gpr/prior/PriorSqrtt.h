@@ -9,9 +9,10 @@
 #ifndef GPR_PRIOR_PRIORSQRTT_H_
 #define GPR_PRIOR_PRIORSQRTT_H_
 
+#include <string>
+
 #include "../../data_types/Field.h"
 #include "PriorParameters.h"
-#include <string>
 
 namespace gpr {
 

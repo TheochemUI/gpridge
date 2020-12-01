@@ -7,28 +7,29 @@
  */
 
 #include "PriorLogUnif.h"
+
 #include <cmath>
 
 namespace gpr {
 
-double PriorLogUnif::lp(Field<double>& x) {
-
+double PriorLogUnif::lp(Field<double>& x)
+{
     double res = 0.;
 
     // log(1/x) log(|J|) of transformation
-    for(Index_t n = 0; n < x.getSize(); ++n) {
+    for (Index_t n = 0; n < x.getSize(); ++n) {
         res -= log(x[n]);
     }
 
     return res;
 }
 
-void PriorLogUnif::lpg(Field<double>& x, Field<double>& lpg) {
-
+void PriorLogUnif::lpg(Field<double>& x, Field<double>& lpg)
+{
     lpg.resize(x.getNi(), x.getNj());
 
     // gradient of log(|J|) of transformation
-    for(Index_t n = 0; n < x.getSize(); ++n) {
+    for (Index_t n = 0; n < x.getSize(); ++n) {
         lpg[n] = -1. / x[n];
     }
 }

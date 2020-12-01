@@ -9,8 +9,9 @@
 #ifndef TESTS_SEXPATTEST_H_
 #define TESTS_SEXPATTEST_H_
 
-#include "../../../gpr/covariance_functions/SexpAt.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/covariance_functions/SexpAt.h"
 
 namespace tests {
 

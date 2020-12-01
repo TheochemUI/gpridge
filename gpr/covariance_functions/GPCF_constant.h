@@ -1,11 +1,13 @@
 #ifndef GPR_GPCF_CONSTANT_H
 #define GPR_GPCF_CONSTANT_H
 
+#include <stdio.h>
+
+#include <vector>
+
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
-#include <vector>
-#include<stdio.h>
 
 namespace gpr {
 
@@ -63,9 +65,9 @@ public:
      * k(X,X) with respect to th (cell array with matrix elements). This is a
      * mandatory subfunction used in gradient computations.
      *
-     *    This function takes a covariance function structure GPCF, a matrix X of
-     * input vectors and returns DKff, the gradients of covariance matrix Kff =
-     * k(X,X2) with respect to th (cell array with matrix elements). This
+     *    This function takes a covariance function structure GPCF, a matrix X
+     * of input vectors and returns DKff, the gradients of covariance matrix Kff
+     * = k(X,X2) with respect to th (cell array with matrix elements). This
      * subfunction is needed when using sparse approximations (e.g. FIC).
      *
      *    DKff = GPCF_CONSTANT_CFG(GPCF, X, [], MASK)
@@ -106,7 +108,7 @@ public:
      * @param DKff
      */
     void cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
-            std::vector<Field<double>> &DKff);
+              std::vector<Field<double>> &DKff);
 
     /**
      * @brief
@@ -124,8 +126,8 @@ public:
      * m is the dimension of inputs. If ARD is used, then multiple
      * lengthScales. This subfunction is needed when using derivative
      * observations.
-     * NOTE: The functionality of this function seems to be modified in the MATLAB
-     * code, check code.
+     * NOTE: The functionality of this function seems to be modified in the
+     * MATLAB code, check code.
      *
      *
      *
@@ -136,7 +138,7 @@ public:
      * @param DKff
      */
     void cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
-            Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
+               Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
      * @brief
@@ -160,7 +162,7 @@ public:
      * @param DKff
      */
     void ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
-            std::vector<Field<double>> &DKff);
+                 std::vector<Field<double>> &DKff);
 
     /**
      * @brief  Evaluate gradient of covariance function with
@@ -184,7 +186,7 @@ public:
      * @param DKff
      */
     void ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
-            Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
+                 Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
      * @brief
@@ -210,7 +212,7 @@ public:
      * @param DKff
      */
     void ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
-            std::vector<Field<double>> &DKff);
+                 std::vector<Field<double>> &DKff);
 
     /**
      * @brief Evaluate covariance matrix between two input vectors
@@ -249,7 +251,8 @@ public:
      *
      * @param _constSigma2
      */
-    inline void setConstSigma2(const double _constSigma2) {
+    inline void setConstSigma2(const double _constSigma2)
+    {
         constSigma2 = _constSigma2;
     }
 
@@ -258,7 +261,8 @@ public:
      *
      * @param _constSigma2prior
      */
-    inline void setConstSigma2prior(const double _constSigma2prior) {
+    inline void setConstSigma2prior(const double _constSigma2prior)
+    {
         constSigma2prior = _constSigma2prior;
     }
 
@@ -267,20 +271,23 @@ public:
      *
      * @param _p_struct
      */
-    inline void setPStruct(const Field<double> &_p_struct) {
+    inline void setPStruct(const Field<double> &_p_struct)
+    {
         p_struct.constSigma2.resize(_p_struct.getSize());
 
         p_struct.constSigma2 = _p_struct;
     }
-    
+
     /**
-     * \brief Set  parameters of \e this covariance function using the provided vector.
+     * \brief Set  parameters of \e this covariance function using the provided
+     * vector.
      * @param w Vector of parameters
      */
-    inline void setParameters(const Eigen::VectorXd& w) {
-        
-        // FIXME: this function does nothing in MATLAB code (see gpcf_constant_unpak)
-//        constSigma2 = std::exp(w(0));
+    inline void setParameters(const Eigen::VectorXd &w)
+    {
+        // FIXME: this function does nothing in MATLAB code (see
+        // gpcf_constant_unpak)
+        //        constSigma2 = std::exp(w(0));
     }
 
 private:

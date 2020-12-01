@@ -10,6 +10,7 @@
 #define BACKEND_FIELD_BAK_H_
 
 #include <vector>
+
 #include "Macros.h"
 
 namespace gpr {
@@ -24,12 +25,12 @@ public:
      * \brief Allocates memory for a N-dimensional field.
      * @param elements Number of elements in each dimension.
      */
-    inline void resize(const std::vector<Index_t>& elements) {
-        if (elements.empty())
-            return;
+    inline void resize(const std::vector<Index_t>& elements)
+    {
+        if (elements.empty()) return;
 
         Index_t total_size = 1;
-        for(auto elt : elements) {
+        for (auto elt: elements) {
             total_size *= elt;
         }
 
@@ -43,7 +44,8 @@ public:
      * \brief Allocates memory for a 1-dimensional field.
      * @param elements Number of elements.
      */
-    inline void resize(Index_t elements) {
+    inline void resize(Index_t elements)
+    {
         resize(std::vector<Index_t>(1, elements));
     }
 
@@ -51,7 +53,8 @@ public:
      * \brief Allocates memory for a 2-dimensional field.
      * @param elements Number of elements.
      */
-    inline void resize(Index_t elements_1, Index_t elements_2) {
+    inline void resize(Index_t elements_1, Index_t elements_2)
+    {
         resize({elements_1, elements_2});
     }
 
@@ -59,7 +62,8 @@ public:
      * \brief Returns number of dimensions.
      * @return Number of dimensions.
      */
-    inline uint8_t getDimensions() {
+    inline uint8_t getDimensions()
+    {
         return dimentions.size();
     }
 
@@ -67,10 +71,12 @@ public:
      * \brief Returns total number of elements.
      * @return Number of elements in the field.
      */
-    inline Index_t getSize() {
+    inline Index_t getSize()
+    {
         return data.size();
     }
-    inline Index_t getSize() const {
+    inline Index_t getSize() const
+    {
         return data.size();
     }
 
@@ -79,12 +85,14 @@ public:
      * @param dimension The dimension ID (starts with 0).
      * @return Number of elements in the field.
      */
-    inline Index_t getSize(const Index_t dimension) {
+    inline Index_t getSize(const Index_t dimension)
+    {
         assert(((void)("The specified dimension doesn't exist in the field"),
                 dimension < dimentions.size()));
         return dimentions[dimension];
     }
-    inline Index_t getSize(const Index_t dimension) const {
+    inline Index_t getSize(const Index_t dimension) const
+    {
         assert(((void)("The specified dimension doesn't exist in the field"),
                 dimension < dimentions.size()));
         return dimentions[dimension];
@@ -94,14 +102,16 @@ public:
      * \brief Returns raw data.
      * @return Pointer to the raw data.
      */
-    inline T* getData() {
+    inline T* getData()
+    {
         return data.data();
     }
 
     /**
      * \brief Sets field to zero.
      */
-    inline void setZero() {
+    inline void setZero()
+    {
         std::fill(data.begin(), data.end(), (T)0);
     }
 
@@ -110,7 +120,8 @@ public:
      * @param id Index of the value.
      * @return Reference to the value.
      */
-    inline T& operator()(Index_t id) {
+    inline T& operator()(Index_t id)
+    {
         return data[id];
     }
 
@@ -120,13 +131,15 @@ public:
      * @param j Second index.
      * @return Reference to the value.
      */
-    inline T& operator()(Index_t i, Index_t j) {
+    inline T& operator()(Index_t i, Index_t j)
+    {
         return data[j + i * dimentions[0]];
     }
 
 private:
-    std::vector<T> data;                    //!< Stores field.
-    std::vector<Index_t> dimentions;        //!< Stores number of elements in each dimension;
+    std::vector<T> data;  //!< Stores field.
+    std::vector<Index_t>
+        dimentions;  //!< Stores number of elements in each dimension;
 };
 
 } /* namespace gpr */

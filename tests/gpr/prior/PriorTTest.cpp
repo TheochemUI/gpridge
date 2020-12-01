@@ -7,24 +7,24 @@
  */
 
 #include "PriorTTest.h"
+
 #include <cmath>
 
 namespace tests {
 
-PriorTTest::PriorTTest() {
-
-    threshold = 1e3 * DBL_EPSILON;   // The reference values in F_rot_ref
-                                     // are taken from the Matlab code.
-                                     // Due to difference in the precision
-                                     // between C++ and Matlab, we are
-                                     // scaling the threshold by 1e3.
+PriorTTest::PriorTTest()
+{
+    threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
+                                    // are taken from the Matlab code.
+                                    // Due to difference in the precision
+                                    // between C++ and Matlab, we are
+                                    // scaling the threshold by 1e3.
 }
 
-PriorTTest::~PriorTTest() {
-}
+PriorTTest::~PriorTTest() { }
 
-TEST_F(PriorTTest, lp) {
-
+TEST_F(PriorTTest, lp)
+{
     gpr::Field<double> x;
     double lp = 0.;
     double lp_ref = -931.433340379401e-003;
@@ -40,11 +40,11 @@ TEST_F(PriorTTest, lp) {
     lp = prior.lp(x);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
-            << "Value of `lp` is not equal to the expected one.";
+        << "Value of `lp` is not equal to the expected one.";
 }
 
-TEST_F(PriorTTest, lpg) {
-
+TEST_F(PriorTTest, lpg)
+{
     gpr::Field<double> x;
     gpr::Field<double> lpg;
     double lpg_ref = -7.28568485475866e-009;
@@ -60,7 +60,7 @@ TEST_F(PriorTTest, lpg) {
     prior.lpg(x, lpg);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref), threshold * 1e5)
-            << "Value of `lpg[0]` is not equal to the expected one.";
+        << "Value of `lpg[0]` is not equal to the expected one.";
 }
 
 } /* namespace tests */

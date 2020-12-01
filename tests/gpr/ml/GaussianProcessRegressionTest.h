@@ -9,8 +9,9 @@
 #ifndef TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 #define TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 
-#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 
 namespace tests {
 
@@ -21,7 +22,7 @@ public:
 
     gpr::GaussianProcessRegression gpr_model;
 
-    double threshold;   // Epsilon for comparison operators.
+    double threshold;  // Epsilon for comparison operators.
 };
 
 } /* namespace tests */

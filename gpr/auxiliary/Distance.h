@@ -10,11 +10,12 @@
 #define GPR_DISTANCE_H_
 
 #include <vector>
-#include "../../structures/Structures.h"
-#include "../../backend/Vector.h"
+
 #include "../../backend/Matrix.h"
-#include "../../data_types/Field.h"
+#include "../../backend/Vector.h"
 #include "../../data_types/Coord.h"
+#include "../../data_types/Field.h"
+#include "../../structures/Structures.h"
 
 namespace gpr {
 
@@ -34,19 +35,27 @@ public:
      * The input vectors x1 and x2 are assumed to be row vectors including the
      * coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param x1 Coordinates of the moving atoms in configurations C (n1 x 3*N_mov)
-     * @param x2 Coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)
-     * @param conf_info Structure array including information about the configurations necessary for the GP model
-     *                  - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     *                  - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     *                  - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
-     *                  - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+     * @param x1 Coordinates of the moving atoms in configurations C (n1 x
+     * 3*N_mov)
+     * @param x2 Coordinates of the moving atoms in configurations C' (n2 x
+     * 3*N_mov)
+     * @param conf_info Structure array including information about the
+     * configurations necessary for the GP model
+     *                  - conf_info.conf_fro: coordinates of active frozen atoms
+     * (N_fro x 3)
+     *                  - conf_info.atomtype_mov: atomtype indices for moving
+     * atoms (1 x N_mov)
+     *                  - conf_info.atomtype_fro: pairtype indices for active
+     * frozen atoms (1 x N_fro)
+     *                  - conf_info.pairtype: pairtype indices for pairs of
+     * atomtypes (n_at x n_at)
      *                  - conf_info.n_pt: number of active pairtypes
      *
-     * @param dist Matrix including the "distances" from configurations C to configurations C' (n1 x n2)
+     * @param dist Matrix including the "distances" from configurations C to
+     * configurations C' (n1 x n2)
      */
     void dist_max1Dlog(const Coord& x1, const Coord& x2,
-            const ConfInfo& conf_info, Field<double>& dist);
+                       const ConfInfo& conf_info, Field<double>& dist);
 
     /**
      * \brief Gives the distance between two atomic configurations as defined in
@@ -63,24 +72,28 @@ public:
      * The input vectors x1 and x2 are assumed to be row vectors including the
      * coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * The parameter 'conf_info' is a structure array including necessary information about the configurations:
-     * conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     * conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     * conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x N_fro)
-     * Atomtypes must be indexed as 1,2,...,n_at (may include also inactive atomtypes).
-     * conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
-     * conf_info.n_pt: number of active pairtypes
-     * Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive pairtypes are given index -1.
+     * The parameter 'conf_info' is a structure array including necessary
+     * information about the configurations: conf_info.conf_fro: coordinates of
+     * active frozen atoms (N_fro x 3) conf_info.atomtype_mov: atomtype indices
+     * for moving atoms (1 x N_mov) conf_info.atomtype_fro: atomtype indices for
+     * active frozen atoms (1 x N_fro) Atomtypes must be indexed as 1,2,...,n_at
+     * (may include also inactive atomtypes). conf_info.pairtype: pairtype
+     * indices for pairs of atomtypes (n_at x n_at) conf_info.n_pt: number of
+     * active pairtypes Active pairtypes are indexed as 0,1,2,...,n_pt-1.
+     * Inactive pairtypes are given index -1.
      *
-     * @param x1           coordinates of the moving atoms in configurations C (n1 x 3*N_mov)
-     * @param x2           coordinates of the moving atoms in configurations C' (n2 x 3*N_mov)
-     * @param conf_info    structure array including information about the configurations necessary for the GP model
+     * @param x1           coordinates of the moving atoms in configurations C
+     * (n1 x 3*N_mov)
+     * @param x2           coordinates of the moving atoms in configurations C'
+     * (n2 x 3*N_mov)
+     * @param conf_info    structure array including information about the
+     * configurations necessary for the GP model
      * @param lengthscale  lengthscales for different atom pair types (1 x n_pt)
-     * @param dist         matrix including the distances between configurations C and C' (n1 x n2)
+     * @param dist         matrix including the distances between configurations
+     * C and C' (n1 x n2)
      */
-    void dist_at(const Coord& x1, const Coord& x2,
-                 const ConfInfo& conf_info, const Field<double>& lengthscale,
-                 Field<double>& dist);
+    void dist_at(const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
+                 const Field<double>& lengthscale, Field<double>& dist);
 
     /**
      * \brief Similar to \e dist_at but calculates vector of distances for every
@@ -93,9 +106,9 @@ public:
      * @param dist
      */
     void dist_at_vec(const Coord& x1, const Coord& x2,
-                 const ConfInfo& conf_info, const Field<double>& lengthscale,
-                 std::vector<Field<double> >& dist);
-
+                     const ConfInfo& conf_info,
+                     const Field<double>& lengthscale,
+                     std::vector<Field<double> >& dist);
 
     /**
      * \brief Gives the distance from each moving atom to its nearest neighbour
@@ -104,18 +117,24 @@ public:
      * The input vectors in x are assumed to be row vectors including the
      * coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param x            coordinates of the moving atoms in configurations C (n x 3*N_mov)
-     * @param conf_info    structure array including information about the configurations necessary for the GP model
-     *                      - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     *                      - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     *                      - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
-     *                      - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+     * @param x            coordinates of the moving atoms in configurations C
+     * (n x 3*N_mov)
+     * @param conf_info    structure array including information about the
+     * configurations necessary for the GP model
+     *                      - conf_info.conf_fro: coordinates of active frozen
+     * atoms (N_fro x 3)
+     *                      - conf_info.atomtype_mov: atomtype indices for
+     * moving atoms (1 x N_mov)
+     *                      - conf_info.atomtype_fro: pairtype indices for
+     * active frozen atoms (1 x N_fro)
+     *                      - conf_info.pairtype: pairtype indices for pairs of
+     * atomtypes (n_at x n_at)
      *                      - conf_info.n_pt: number of active pairtypes
      *
-     * @param dist         matrix including the minimum interatomic distances for each moving atom in configurations C (n x N_mov)
+     * @param dist         matrix including the minimum interatomic distances
+     * for each moving atom in configurations C (n x N_mov)
      */
-    void mindist_interatomic(const Coord& x,
-                             const ConfInfo& conf_info,
+    void mindist_interatomic(const Coord& x, const ConfInfo& conf_info,
                              Field<double>& dist);
 
     /**
@@ -127,7 +146,7 @@ public:
      * @param dist
      */
     void dist_euclidean(const Coord& x, const Field<double>& metric,
-            Field<double>& dist);
+                        Field<double>& dist);
 };
 
 } /* namespace gpr */

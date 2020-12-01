@@ -9,8 +9,9 @@
 #ifndef TESTS_GPDIMERTEST_H_
 #define TESTS_GPDIMERTEST_H_
 
-#include "../../../gpr/auxiliary/GPDimer.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/auxiliary/GPDimer.h"
 
 namespace tests {
 
@@ -24,6 +25,6 @@ public:
     double threshold;
 };
 
-} /* namespace gpr */
+}  // namespace tests
 
 #endif /* TESTS_GPDIMERTEST_H_ */

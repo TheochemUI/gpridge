@@ -16,6 +16,7 @@ namespace gpr {
 
 class Coord : public Field<double> {
     typedef vector3_reg elt_type;
+
 public:
     Coord() : Field() { }
     virtual ~Coord() { }
@@ -25,8 +26,8 @@ public:
      * @param i Element index.
      * @return Reference to the element.
      */
-    inline elt_type at(const Index_t i) const {
-
+    inline elt_type at(const Index_t i) const
+    {
         return getVector(3 * i);
     }
 
@@ -36,9 +37,8 @@ public:
      * @param j Element index in j-th direction.
      * @return Reference to the element.
      */
-    inline elt_type at(const Index_t i,
-            const Index_t j) const {
-
+    inline elt_type at(const Index_t i, const Index_t j) const
+    {
         return getVector(3 * j + this->_nj * i);
     }
 
@@ -49,9 +49,8 @@ public:
      * @param k Element index in k-th direction.
      * @return Reference to the element.
      */
-    inline elt_type at(const Index_t i,
-            const Index_t j, const Index_t k) const {
-
+    inline elt_type at(const Index_t i, const Index_t j, const Index_t k) const
+    {
         return getVector(3 * k + this->_nk * j + this->_nj_times_nk * i);
     }
 
@@ -62,10 +61,10 @@ public:
      * @param j Index in i-th direction.
      * @param vec 3D vector.
      */
-    inline void set(const Index_t i, const Index_t j, const vector3_reg vec) {
-
+    inline void set(const Index_t i, const Index_t j, const vector3_reg vec)
+    {
         Index_t id = j * 3;
-        operator()(i, id    ) = vec.x;
+        operator()(i, id) = vec.x;
         operator()(i, id + 1) = vec.y;
         operator()(i, id + 2) = vec.z;
     }
@@ -76,28 +75,29 @@ public:
      * @param i Index in i-th direction.
      * @param vec 3D vector.
      */
-    inline void set(const Index_t i, const vector3_reg vec) {
-
+    inline void set(const Index_t i, const vector3_reg vec)
+    {
         Index_t id = i * 3;
-        operator()(id    ) = vec.x;
+        operator()(id) = vec.x;
         operator()(id + 1) = vec.y;
         operator()(id + 2) = vec.z;
     }
 
     /**
      * \brief Returns number of 3D points in the field.
-     * \warning This function retunst number of 3D points, not number of elements!
+     * \warning This function retunst number of 3D points, not number of
+     * elements!
      * @return Number of points.
      */
-    inline Index_t getNumPoints() const {
-
+    inline Index_t getNumPoints() const
+    {
         return (Index_t)(this->getSize() / 3);
     }
 
-//    inline void append(Field<double>& other) {
-//
-//        Field<double>::append(other);
-//    }
+    //    inline void append(Field<double>& other) {
+    //
+    //        Field<double>::append(other);
+    //    }
 
     /**
      * \brief Copies elements of the provided object of coordinates to elements
@@ -106,10 +106,10 @@ public:
      * @param other Reference coordinates.
      * @return Reference to \e this coordinates.
      */
-    inline Coord& operator=(const Coord& other) {
-
+    inline Coord& operator=(const Coord& other)
+    {
         this->allocationCopy(other);
-        for(Index_t n = 0; n < getSize(); ++n)
+        for (Index_t n = 0; n < getSize(); ++n)
             this->operator[](n) = other[n];
 
         return *this;
@@ -119,8 +119,8 @@ public:
      * \brief Copies elements of the provided vector to elements of this field.
      * @param other Reference vector.
      */
-    inline void operator=(const std::vector<double>& other) {
-
+    inline void operator=(const std::vector<double>& other)
+    {
         Field<double>::operator=(other);
     }
 
@@ -130,16 +130,16 @@ public:
      * @param other Reference field.
      * @return Reference to \e this field.
      */
-    inline Coord& operator=(const Field<double>& other) {
-
+    inline Coord& operator=(const Field<double>& other)
+    {
         Field<double>::operator=(other);
 
         return *this;
     }
 
-
 private:
-    inline elt_type getVector(Index_t id) const {
+    inline elt_type getVector(Index_t id) const
+    {
         return {this->data[id], this->data[id + 1], this->data[id + 2]};
     }
 };

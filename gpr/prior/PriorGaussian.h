@@ -9,9 +9,10 @@
 #ifndef GPR_PRIOR_PRIORGAUSSIAN_H_
 #define GPR_PRIOR_PRIORGAUSSIAN_H_
 
+#include <string>
+
 #include "../../data_types/Field.h"
 #include "PriorParameters.h"
-#include <string>
 
 namespace gpr {
 

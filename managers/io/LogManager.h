@@ -23,12 +23,13 @@ public:
      * @return Reference to \e this.
      */
     template <typename T>
-    inline LogManager& operator<<(const T &data) {
+    inline LogManager& operator<<(const T& data)
+    {
         // TODO: Implement logging into the file and/or stdout here
         std::clog << data;
         return *this;
     }
 };
-}
+}  // namespace io
 
 #endif /* MANAGERS_IO_LOGMANAGER_H_ */

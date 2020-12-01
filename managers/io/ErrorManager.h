@@ -24,7 +24,8 @@ public:
      * @return Reference to \e this.
      */
     template <typename T>
-    inline ErrorManager& operator<<(const T &data) {
+    inline ErrorManager& operator<<(const T& data)
+    {
         // TODO: Implement logging into the file and/or stdout here
         std::cerr << data;
         return *this;
@@ -35,14 +36,14 @@ public:
      * @param expression Assert.
      * @param message Message.
      */
-//    inline void assertMsg(const bool expression,
-//            const std::string& message) const {
-//
-//        if (!expression) {
-//            std::cerr << message << "\n";
-//            exit(1);
-//        }
-//    }
+    //    inline void assertMsg(const bool expression,
+    //            const std::string& message) const {
+    //
+    //        if (!expression) {
+    //            std::cerr << message << "\n";
+    //            exit(1);
+    //        }
+    //    }
 
     /**
      * \brief Prints error message and terminates the program.
@@ -53,19 +54,20 @@ public:
      * @param line Line number.
      */
     inline static void assertMsg(const bool expression,
-            const std::string& message,
-            const char* file, const char* func, const int line) {
-
+                                 const std::string& message, const char* file,
+                                 const char* func, const int line)
+    {
         if (!expression) {
             std::cerr << "[ " << file << "]::" << func << "::" << line << " "
-                    << message << "\n";
+                      << message << "\n";
             exit(1);
         }
     }
 };
-}
+}  // namespace io
 
-#define assertMsg(expression, msg) \
-    io::ErrorManager::assertMsg(expression, msg,  __FILE__, __FUNCTION__, __LINE__)
+#define assertMsg(expression, msg)                                       \
+    io::ErrorManager::assertMsg(expression, msg, __FILE__, __FUNCTION__, \
+                                __LINE__)
 
 #endif /* MANAGERS_IO_ERRORMANAGER_H_ */

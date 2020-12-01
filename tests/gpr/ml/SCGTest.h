@@ -8,8 +8,9 @@
 #ifndef SCGTest_h
 #define SCGTest_h
 
-#include "../../../gpr/ml/SCG.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/ml/SCG.h"
 
 namespace tests {
 
@@ -20,7 +21,7 @@ public:
 
     funcmin::SCG scg;
 
-    double threshold;   // Epsilon for comparison operators.
+    double threshold;  // Epsilon for comparison operators.
 };
 
 } /* namespace tests */

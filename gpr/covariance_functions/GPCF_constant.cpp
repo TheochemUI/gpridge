@@ -2,8 +2,8 @@
 
 namespace gpr {
 
-void gpcf_constant::lp(double &lp) {
-
+void gpcf_constant::lp(double &lp)
+{
     Field<double> constSigma2_loc;
 
     // FIXME: Check if constSigma2 is actually a field later.
@@ -22,21 +22,22 @@ void gpcf_constant::lp(double &lp) {
     }
 }
 
-void gpcf_constant::lpg(Field<double> &lpg) {
-
+void gpcf_constant::lpg(Field<double> &lpg)
+{
     lpg.clear();
     /*
      *	TODO: This part is not here yet. Need to figure out where
      *"gpp.constSigma2.fh.lpg" points to in the matlab code. if
-     *~isempty(gpcf.p.constSigma2) lpgs = gpp.constSigma2.fh.lpg(gpcf.constSigma2,
-     *gpp.constSigma2); lpg = [lpg lpgs(1).*gpcf.constSigma2+1 lpgs(2:end)]; end
+     *~isempty(gpcf.p.constSigma2) lpgs =
+     *gpp.constSigma2.fh.lpg(gpcf.constSigma2, gpp.constSigma2); lpg = [lpg
+     *lpgs(1).*gpcf.constSigma2+1 lpgs(2:end)]; end
      */
     if (!this->p_struct.constSigma2.isEmpty()) {
     }
 }
 
-void gpcf_constant::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff) {
-
+void gpcf_constant::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
+{
     Field<double> temp;
 
     if (x2.isEmpty()) x2 = x;
@@ -61,8 +62,8 @@ void gpcf_constant::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff) {
 }
 
 void gpcf_constant::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
-        std::vector<Field<double>> &DKff) {
-
+                         std::vector<Field<double>> &DKff)
+{
     Field<double> temp;
 
     // For CuH2 case this if condition is never satisified.
@@ -70,10 +71,10 @@ void gpcf_constant::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
         DKff.resize(dims.getSize());
         temp.resize(x.getNi(), x2.getNi());
 
-        for(Index_t i = 0; i < temp.getSize(); ++i)
+        for (Index_t i = 0; i < temp.getSize(); ++i)
             temp[i] = 0.;
 
-        for(Index_t i = 0; i < dims.getSize(); ++i) {
+        for (Index_t i = 0; i < dims.getSize(); ++i) {
             DKff[i].resize(temp.getNi(), temp.getNj());
             DKff[i] = temp;
         }
@@ -81,8 +82,9 @@ void gpcf_constant::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
 }
 
 void gpcf_constant::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
-        Field<Index_t> &dims2, std::vector<Field<double>> &DKff) {
-
+                          Field<Index_t> &dims2,
+                          std::vector<Field<double>> &DKff)
+{
     Field<double> temp;
 
     // For CuH2 case this if condition is never satisified.
@@ -90,14 +92,14 @@ void gpcf_constant::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
         DKff.resize(dims1.getSize());
         temp.resize(x.getNi(), x2.getNi());
 
-        for(Index_t i = 0; i < temp.getSize(); ++i)
+        for (Index_t i = 0; i < temp.getSize(); ++i)
             temp[i] = 0.;
 
         /*
-         * NOTE: In the MATLAB code DKff[i] is simply assigned to be a scalar and
-         * equal to 0.
+         * NOTE: In the MATLAB code DKff[i] is simply assigned to be a scalar
+         * and equal to 0.
          */
-        for(Index_t i = 0; i < dims1.getSize(); ++i) {
+        for (Index_t i = 0; i < dims1.getSize(); ++i) {
             DKff[i].resize(temp.getNi(), temp.getNj());
             DKff[i] = temp;
         }
@@ -105,79 +107,79 @@ void gpcf_constant::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
 }
 
 void gpcf_constant::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
-        std::vector<Field<double>> &DKff) {
-
+                            std::vector<Field<double>> &DKff)
+{
     Field<double> temp;
 
     DKff.resize(dims.getSize());
     temp.resize(x.getNi(), x2.getNi());
 
-    for(Index_t i = 0; i < temp.getSize(); ++i)
+    for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
 
-    for(Index_t i = 0; i < dims.getSize(); ++i) {
+    for (Index_t i = 0; i < dims.getSize(); ++i) {
         DKff[i].resize(temp.getNi(), temp.getNj());
         DKff[i] = temp;
     }
 }
 
 void gpcf_constant::ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
-        Field<Index_t> &dims2, std::vector<Field<double>> &DKff) {
-
+                            Field<Index_t> &dims2,
+                            std::vector<Field<double>> &DKff)
+{
     Field<double> temp;
 
     DKff.resize(dims1.getSize() * dims2.getSize());
     temp.resize(x.getNi(), x2.getNi());
 
-    for(Index_t i = 0; i < temp.getSize(); ++i)
+    for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
 
-    for(Index_t i = 0; i < (dims1.getSize() * dims2.getSize()); ++i) {
+    for (Index_t i = 0; i < (dims1.getSize() * dims2.getSize()); ++i) {
         DKff[i].resize(temp.getNi(), temp.getNj());
         DKff[i] = temp;
     }
 }
 
 void gpcf_constant::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
-        std::vector<Field<double>> &DKff) {
-
+                            std::vector<Field<double>> &DKff)
+{
     Field<double> temp;
 
     DKff.resize(dims.getSize());
     temp.resize(x.getNi(), x2.getNi());
 
-    
-    for(Index_t i = 0; i < temp.getSize(); ++i)
+    for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
-    
-    for(Index_t i = 0; i < dims.getSize(); ++i) {
+
+    for (Index_t i = 0; i < dims.getSize(); ++i) {
         DKff[i].resize(temp.getNi(), temp.getNj());
         DKff[i] = temp;
     }
 }
 
-void gpcf_constant::cov(Coord &x, Coord &x2, Field<double> &C) {
-
+void gpcf_constant::cov(Coord &x, Coord &x2, Field<double> &C)
+{
     Field<double> temp;
     temp.resize(x.getNi(), x2.getNi());
     C.resize(x.getNi(), x2.getNi());
 
-    for(Index_t i = 0; i < temp.getSize(); ++i)
+    for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = this->constSigma2;
 
     C = temp;
 }
 
-void gpcf_constant::trcov(Coord &x, Field<double> &C) {
-
+void gpcf_constant::trcov(Coord &x, Field<double> &C)
+{
     Field<double> temp;
     temp.resize(x.getNi(), x.getNi());
     C.resize(x.getNi(), x.getNi());
 
-    for(Index_t i = 0; i < temp.getSize(); ++i)
+    for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = this->constSigma2;
 
     C = temp;
 }
 
-} // namespace gpr
+}  // namespace gpr

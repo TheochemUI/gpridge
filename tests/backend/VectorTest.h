@@ -9,8 +9,9 @@
 #ifndef TESTS_VECTORTEST_H_
 #define TESTS_VECTORTEST_H_
 
-#include "../../../backend/Vector.h"
 #include <gtest/gtest.h>
+
+#include "../../../backend/Vector.h"
 
 namespace tests {
 

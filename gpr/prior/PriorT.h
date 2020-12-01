@@ -9,10 +9,10 @@
 #ifndef GPR_PRIOR_PRIORT_H_
 #define GPR_PRIOR_PRIORT_H_
 
-#include "../../data_types/Field.h"
-#include "PriorParameters.h"
 #include <string>
 
+#include "../../data_types/Field.h"
+#include "PriorParameters.h"
 
 namespace gpr {
 

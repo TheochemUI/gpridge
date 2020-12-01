@@ -10,9 +10,10 @@
 #define GPR_GPDIMER_H_
 
 #include <vector>
-#include "../../structures/Structures.h"
-#include "../../data_types/Field.h"
+
 #include "../../data_types/Coord.h"
+#include "../../data_types/Field.h"
+#include "../../structures/Structures.h"
 
 namespace gpr {
 
@@ -34,22 +35,33 @@ public:
      * \e conf_info_inactive.atomtype_fro. If the new frozen atom activates new
      * pairtypes, also \e conf_info.pairtype and \e conf_info.n_pt are updated.
      *
-     * @param R_new       Coordinates of moving atoms in the new observations (N_obs x 3*N_mov)
-     * @param actdist_fro Activation distance for moving+frozen atom pairs (inf when all active)
+     * @param R_new       Coordinates of moving atoms in the new observations
+     * (N_obs x 3*N_mov)
+     * @param actdist_fro Activation distance for moving+frozen atom pairs (inf
+     * when all active)
      *
-     * @param conf_info   Structure array including information about the configurations necessary for the GP model
-     *                    - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     *                    - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     *                    - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
-     *                    - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+     * @param conf_info   Structure array including information about the
+     * configurations necessary for the GP model
+     *                    - conf_info.conf_fro: coordinates of active frozen
+     * atoms (N_fro x 3)
+     *                    - conf_info.atomtype_mov: atomtype indices for moving
+     * atoms (1 x N_mov)
+     *                    - conf_info.atomtype_fro: pairtype indices for active
+     * frozen atoms (1 x N_fro)
+     *                    - conf_info.pairtype: pairtype indices for pairs of
+     * atomtypes (n_at x n_at)
      *                    - conf_info.n_pt: number of active pairtypes
-     * @param conf_info_inactive Structure array including information about inactive frozen atoms
-     *                           - conf_info_inactive.conf_ifro: coordinates of inactive frozen atoms (N_ifro x 3)
-     *                           - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen atoms (1 x N_ifro)
+     * @param conf_info_inactive Structure array including information about
+     * inactive frozen atoms
+     *                           - conf_info_inactive.conf_ifro: coordinates of
+     * inactive frozen atoms (N_ifro x 3)
+     *                           - conf_info_inactive.atomtype_ifro: atomtype
+     * indices for inactive frozen atoms (1 x N_ifro)
      * @param new_act            1 if new active frozen atoms included, 0 if not
      */
     void update_active_fro(const Coord& R_new, const Index_t actdist_fro,
-            ConfInfo& conf_info, ConfInfo& conf_info_inactive, uint8_t &new_act);
+                           ConfInfo& conf_info, ConfInfo& conf_info_inactive,
+                           uint8_t& new_act);
 
     /**
      * \brief Subtracts energy level.
@@ -64,9 +76,9 @@ public:
      * @param G_R       Gradients.
      */
     void subtract_Elevel(const Coord& R, const Field<double>& E_level,
-            const Coord& conf, const Field<Index_t>& conf_atom,
-            const vector3_reg& box, Field<double>& E_R, Coord& G_R);
-
+                         const Coord& conf, const Field<Index_t>& conf_atom,
+                         const vector3_reg& box, Field<double>& E_R,
+                         Coord& G_R);
 };
 
 } /* namespace gpr */

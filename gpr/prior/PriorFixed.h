@@ -29,10 +29,11 @@ public:
      * @param p An empty field.
      */
     template <typename T>
-    void fixed(T& p) {
-
+    void fixed(T& p)
+    {
         // TODO: make sure that structure `p` has method `clear()!
-        // TODO: most probably this logic can be removed and the method `clear()`
+        // TODO: most probably this logic can be removed and the method
+        // `clear()`
         //       can be called directly from the structure.
         p.clear();
     }

@@ -11,16 +11,19 @@
 
 namespace io {
 
-inline std::vector<std::string> FileManager::splitString(const std::string &str, std::string _regex) {
+inline std::vector<std::string> FileManager::splitString(const std::string &str,
+                                                         std::string _regex)
+{
     std::regex re(_regex);
     std::sregex_token_iterator re_it(str.begin(), str.end(), re, -1);
     return std::vector<std::string>(re_it, std::sregex_token_iterator());
 }
 
 template <typename T>
-void FileManager::convertStringToValue(std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters) {
-
+void FileManager::convertStringToValue(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    KeyValuePair<T> &parameters)
+{
     if (input_data.find(parameters.key) != input_data.end()) {
         if (typeid(parameters.value) == typeid(int))
             parameters.value = std::atoi(input_data[parameters.key][0].c_str());
@@ -30,34 +33,39 @@ void FileManager::convertStringToValue(std::map<std::string, std::vector<std::st
 }
 
 template <typename T>
-void FileManager::convertStringToString(std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters) {
-
+void FileManager::convertStringToString(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    KeyValuePair<T> &parameters)
+{
     if (input_data.find(parameters.key) != input_data.end()) {
         parameters.value = input_data[parameters.key][0];
     }
 }
 
 template <typename T>
-void FileManager::convertStringToValueArray(std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters) {
-
+void FileManager::convertStringToValueArray(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    KeyValuePair<T> &parameters)
+{
     if (input_data.find(parameters.key) != input_data.end()) {
-        for(size_t n = 0; n < input_data[parameters.key].size(); ++n) {
+        for (size_t n = 0; n < input_data[parameters.key].size(); ++n) {
             if (typeid(parameters.value[0]) == typeid(int))
-                parameters.value[n] = std::atoi(input_data[parameters.key][n].c_str());
+                parameters.value[n] =
+                    std::atoi(input_data[parameters.key][n].c_str());
             if (typeid(parameters.value[0]) == typeid(double))
-                parameters.value[n] = std::atof(input_data[parameters.key][n].c_str());
+                parameters.value[n] =
+                    std::atof(input_data[parameters.key][n].c_str());
         }
     }
 }
 
 template <typename T>
-void FileManager::convertStringToStringArray(std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters) {
-
+void FileManager::convertStringToStringArray(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    KeyValuePair<T> &parameters)
+{
     if (input_data.find(parameters.key) != input_data.end()) {
-        for(size_t n = 0; n < input_data[parameters.key].size(); ++n) {
+        for (size_t n = 0; n < input_data[parameters.key].size(); ++n) {
             parameters.value[n] = input_data[parameters.key][n];
         }
     }
@@ -65,22 +73,20 @@ void FileManager::convertStringToStringArray(std::map<std::string, std::vector<s
 
 template <typename T>
 void FileManager::readDataFile(const std::string file_name,
-        std::map<std::string, gpr::Field<T>*> &data) {
-
+                               std::map<std::string, gpr::Field<T> *> &data)
+{
     std::ifstream is;
     std::string line;
     char split_char = ' ';
 
     is.open(file_name.c_str(), std::ios::in);
 
-    assert((
-            (void)("Input file cannot be opened"), is.is_open()
-            ));
+    assert(((void)("Input file cannot be opened"), is.is_open()));
 
     // Read the file by data sets:
     //  first - field name and dimensions
     //  second - values
-    while(std::getline(is, line)) {
+    while (std::getline(is, line)) {
         if (!line.empty()) {
             std::vector<std::string> split_line;
             std::string key = "";
@@ -90,7 +96,7 @@ void FileManager::readDataFile(const std::string file_name,
             key = split_line[0];
 
             if (data.find(key) != data.end()) {
-                gpr::Field<T>* field = data[key];
+                gpr::Field<T> *field = data[key];
                 Index_t counter_i = 0;
                 Index_t counter_j = 0;
                 Index_t num_elts_i = std::atoi(split_line[1].c_str());
@@ -101,19 +107,17 @@ void FileManager::readDataFile(const std::string file_name,
                 // Get values
                 std::getline(is, line);
 
-                assert((
-                        (void)("Cannot read values from the data file"),
-                        !line.empty()
-                        ));
+                assert(((void)("Cannot read values from the data file"),
+                        !line.empty()));
 
                 split_line.clear();
                 split_line = splitString(line, std::string(1, split_char));
 
                 counter_i = 0;
                 counter_j = 0;
-                for(std::string value : split_line) {
-                    field->operator ()(counter_i, counter_j) = std::atof(
-                            value.c_str());
+                for (std::string value: split_line) {
+                    field->operator()(counter_i, counter_j) =
+                        std::atof(value.c_str());
                     ++counter_j;
                     if (counter_j == num_elts_j) {
                         ++counter_i;
@@ -127,15 +131,15 @@ void FileManager::readDataFile(const std::string file_name,
     is.close();
 
     // Print if needed
-//    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
-//        std::cout << elt.first << "\n";
-//        for(Index_t n = 0; n < elt.second->getDimensions(); ++n)
-//            for(Index_t m = 0; m < elt.second->getSize(n); ++m)
-//                std::cout << elt.second->operator()(n, m) << " ";
-//        std::cout << "\n";
-//    }
+    //    for(std::pair<std::string, gpr::Field<T>*> elt : data) {
+    //        std::cout << elt.first << "\n";
+    //        for(Index_t n = 0; n < elt.second->getDimensions(); ++n)
+    //            for(Index_t m = 0; m < elt.second->getSize(n); ++m)
+    //                std::cout << elt.second->operator()(n, m) << " ";
+    //        std::cout << "\n";
+    //    }
 }
 
-}
+}  // namespace io
 
 #endif /* MANAGERS_IO_FILEMANAGER_INL_ */

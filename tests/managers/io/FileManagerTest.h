@@ -9,12 +9,13 @@
 #ifndef TESTS_FILEMANAGERTEST_H_
 #define TESTS_FILEMANAGERTEST_H_
 
-#include "../../../managers/io/FileManager.h"
 #include <gtest/gtest.h>
+
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
-class FileManagerTest : public ::testing::Test{
+class FileManagerTest : public ::testing::Test {
 protected:
     FileManagerTest();
     virtual ~FileManagerTest();

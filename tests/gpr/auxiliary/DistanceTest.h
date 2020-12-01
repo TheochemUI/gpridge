@@ -9,8 +9,9 @@
 #ifndef TESTS_DISTANCETEST_H_
 #define TESTS_DISTANCETEST_H_
 
-#include "../../../gpr/auxiliary/Distance.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/auxiliary/Distance.h"
 
 namespace tests {
 
@@ -21,7 +22,7 @@ public:
 
     gpr::Distance distance;
 
-    double threshold;   // Epsilon for comparison operators.
+    double threshold;  // Epsilon for comparison operators.
 };
 
 } /* namespace tests */
