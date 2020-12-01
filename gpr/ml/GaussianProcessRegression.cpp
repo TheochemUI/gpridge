@@ -145,15 +145,15 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd &x,
     }
 }
 
-void GaussianProcessRegression::cov(const Coord &x1,
-                                    const Coord &x2,
-                                    Coord &C) {
+void GaussianProcessRegression::cov(const Coord& x1,
+                                    const Coord& x2,
+                                    Eigen::MatrixXd& C) {
 
     Index_t n = x1.getNi();
     Index_t m = x1.getNj();
     Index_t n1 = x2.getNi();
     Index_t m1 = x2.getNj();
-    Eigen::MatrixXd temp_C(n, n1), temp_x1(n, m), temp_x2(n1, m1), Ktemp;
+    Eigen::MatrixXd temp_x1(n, m), temp_x2(n1, m1), Ktemp;
     Eigen::VectorXd ind_Ddim, ind_Ddim2;
     std::vector<double> uDdim, uDdim2;
     
@@ -162,7 +162,7 @@ void GaussianProcessRegression::cov(const Coord &x1,
     temp_x1 = x1.extractEigenMatrix();
     temp_x2 = x2.extractEigenMatrix();
     
-    temp_C.setZero();
+    C.setZero();
     Ktemp.setZero();
 
 
@@ -181,11 +181,11 @@ void GaussianProcessRegression::cov(const Coord &x1,
     if (deriv) {
         evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
                                      ind_Ddim2, uDdim2, *sexpat_cov_func, Ktemp);
-        temp_C = temp_C + Ktemp;
+        C += Ktemp;
         
         evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
                                      ind_Ddim2, uDdim2, *const_cov_fun, Ktemp);
-        temp_C = temp_C + Ktemp;
+        C += Ktemp;
     }
     else {
         /* Regular GP without derivative observations
@@ -194,8 +194,6 @@ void GaussianProcessRegression::cov(const Coord &x1,
         err << "Regular GP without derivative observations is not implemented\n";
     //    C = C + gpcf.fh.cov(gpcf, x1, x2);
     }
-    
-    C.assignFromEigenMatrix(temp_C);
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(

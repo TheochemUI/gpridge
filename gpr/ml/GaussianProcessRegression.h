@@ -52,7 +52,7 @@ public:
      * covariance functions.
      *
      * @param x Training input vectors to GP
-     * @param C Noisy covariance matrix for observations y
+     * @param K Noisy covariance matrix for observations y
      */
     void trcov(const Eigen::MatrixXd& x,
                Eigen::MatrixXd& K);
@@ -68,12 +68,10 @@ public:
      * @param x1 First input vector
      * @param x2 Second input vector
      * @param C Covariance matrix
-     * @param sexpat_obj
-     * @param gpcf_obj
      */
-    void cov(const Coord &x1,
-             const Coord &x2,
-             Coord &C);
+    void cov(const Coord& x1,
+             const Coord& x2,
+             Eigen::MatrixXd& C);
     
     inline void setDeriv(Index_t value) {
         
