@@ -7,10 +7,11 @@
  */
 
 #include <gtest/gtest.h>
+
 #include "gpr/AtomicDimer.h"
 
-int main(int argc, char **argv) {
-
+int main(int argc, char **argv)
+{
     int error = 0;
 
     ::testing::InitGoogleTest(&argc, argv);

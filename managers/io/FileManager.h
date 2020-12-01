@@ -9,13 +9,13 @@
 #ifndef MANAGERS_IO_FILEMANAGER_H_
 #define MANAGERS_IO_FILEMANAGER_H_
 
-#include <regex>
-#include <vector>
-#include <map>
-#include <string>
-#include <iostream>
-#include <fstream>
 #include <cassert>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <regex>
+#include <string>
+#include <vector>
 
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
@@ -28,9 +28,10 @@ public:
     virtual ~FileManager();
 
     /**
-     * \brief Reads data from the input file and populates structure of \e parameters.
-     * The input file may have empty lines and in-line comments that should start with "%"
-     * character. The values should be assigned to variable using the assignment operator "=".
+     * \brief Reads data from the input file and populates structure of \e
+     * parameters. The input file may have empty lines and in-line comments that
+     * should start with "%" character. The values should be assigned to
+     * variable using the assignment operator "=".
      * @param file_name Name of the input file.
      * @param parameters Structure of parameters
      */
@@ -46,7 +47,7 @@ public:
      */
     template <typename T>
     void readDataFile(const std::string file_name,
-            std::map<std::string, gpr::Field<T>*> &data);
+                      std::map<std::string, gpr::Field<T> *> &data);
 
 private:
     /**
@@ -55,63 +56,66 @@ private:
      * @param _regex Regular expression.
      * @return Vector of strings.
      */
-    inline std::vector<std::string> splitString(const std::string &str, const std::string _regex);
+    inline std::vector<std::string> splitString(const std::string &str,
+                                                const std::string _regex);
 
     /**
      * \brief Converts string to a scalar value.
-     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
-     * access the corresponding value and assign it to the scalar \e parameters.value.
-     * The conversion is performed only if the \e parameters.key is registered in the \e input_data
-     * map.
+     * Method looks for a key \e parameters.key in the \e input_data map and
+     * uses this key to access the corresponding value and assign it to the
+     * scalar \e parameters.value. The conversion is performed only if the \e
+     * parameters.key is registered in the \e input_data map.
      * @param input_data Map of strings.
      * @param parameters Pair of string key and a scalar value.
      */
     template <typename T>
     void convertStringToValue(
-            std::map<std::string, std::vector<std::string> > &input_data,
-            KeyValuePair<T> &parameters);
+        std::map<std::string, std::vector<std::string> > &input_data,
+        KeyValuePair<T> &parameters);
 
     /**
      * \brief Converts string to a string value.
-     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
-     * access the corresponding value and assign it to the scalar \e parameters.value.
-     * The conversion is performed only if the \e parameters.key is registered in the \e input_data
-     * map.
+     * Method looks for a key \e parameters.key in the \e input_data map and
+     * uses this key to access the corresponding value and assign it to the
+     * scalar \e parameters.value. The conversion is performed only if the \e
+     * parameters.key is registered in the \e input_data map.
      * @param input_data Map of strings.
      * @param parameters Pair of string key and a string value.
      */
     template <typename T>
     void convertStringToString(
-            std::map<std::string, std::vector<std::string> > &input_data,
-            KeyValuePair<T> &parameters);
+        std::map<std::string, std::vector<std::string> > &input_data,
+        KeyValuePair<T> &parameters);
 
     /**
      * \brief Converts an array of strings to an array of values.
-     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
-     * access the corresponding array of scalar values. The found array is converted to
-     * \e parameters.value. The conversion is performed only if the \e parameters.key is registered
-     * in the \e input_data map.
+     * Method looks for a key \e parameters.key in the \e input_data map and
+     * uses this key to access the corresponding array of scalar values. The
+     * found array is converted to \e parameters.value. The conversion is
+     * performed only if the \e parameters.key is registered in the \e
+     * input_data map.
      * @param input_data Map of strings.
      * @param parameters Pair of string key and array.
      */
     template <typename T>
     void convertStringToValueArray(
-            std::map<std::string, std::vector<std::string> > &input_data,
-            KeyValuePair<T> &parameters);
+        std::map<std::string, std::vector<std::string> > &input_data,
+        KeyValuePair<T> &parameters);
 
     /**
      * \brief Converts an array of strings to an array of values.
-     * Method looks for a key \e parameters.key in the \e input_data map and uses this key to
-     * access the corresponding array of scalar values. The found array is converted to
-     * \e parameters.value. The conversion is performed only if the \e parameters.key is registered
-     * in the \e input_data map.
+     * Method looks for a key \e parameters.key in the \e input_data map and
+     * uses this key to access the corresponding array of scalar values. The
+     * found array is converted to \e parameters.value. The conversion is
+     * performed only if the \e parameters.key is registered in the \e
+     * input_data map.
      * @param input_data Map of strings.
      * @param parameters Pair of string key and array of strings.
      */
     template <typename T>
     void convertStringToStringArray(
-            std::map<std::string, std::vector<std::string> > &input_data,
-            KeyValuePair<T> &parameters);
+        std::map<std::string, std::vector<std::string> > &input_data,
+        KeyValuePair<T> &parameters);
 };
 
 } /* namespace io */

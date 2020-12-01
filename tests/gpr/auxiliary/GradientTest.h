@@ -9,8 +9,9 @@
 #ifndef TESTS_GRADIENTTEST_H_
 #define TESTS_GRADIENTTEST_H_
 
-#include "../../../gpr/auxiliary/Gradient.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/auxiliary/Gradient.h"
 
 namespace tests {
 

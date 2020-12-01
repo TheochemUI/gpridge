@@ -9,8 +9,9 @@
 #ifndef TESTS_LBFGSTEST_H_
 #define TESTS_LBFGSTEST_H_
 
-#include "../../../gpr/dimer/LBFGS.h"
 #include <gtest/gtest.h>
+
+#include "../../../gpr/dimer/LBFGS.h"
 
 namespace tests {
 
@@ -24,6 +25,6 @@ public:
     double threshold;
 };
 
-} /* namespace gpr */
+}  // namespace tests
 
 #endif /* TESTS_LBFGSTEST_H_ */

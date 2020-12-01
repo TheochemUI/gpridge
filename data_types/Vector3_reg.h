@@ -1,45 +1,47 @@
-/* ****************************************************************************** *
- * MIT License                                                                    *
+/* ******************************************************************************
+ * * MIT License *
  *                                                                                *
- * Copyright (c) 2018 Maxim Masterov                                              *
+ * Copyright (c) 2018 Maxim Masterov *
  *                                                                                *
- * Permission is hereby granted, free of charge, to any person obtaining a copy   *
- * of this software and associated documentation files (the "Software"), to deal  *
- * in the Software without restriction, including without limitation the rights   *
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell      *
- * copies of the Software, and to permit persons to whom the Software is          *
- * furnished to do so, subject to the following conditions:                       *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * * of this software and associated documentation files (the "Software"), to
+ * deal  * in the Software without restriction, including without limitation the
+ * rights   * to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell      * copies of the Software, and to permit persons to whom the
+ * Software is          * furnished to do so, subject to the following
+ * conditions:                       *
  *                                                                                *
- * The above copyright notice and this permission notice shall be included in all *
- * copies or substantial portions of the Software.                                *
+ * The above copyright notice and this permission notice shall be included in
+ * all * copies or substantial portions of the Software. *
  *                                                                                *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR     *
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,       *
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE    *
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER         *
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,  *
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE  *
- * SOFTWARE.                                                                      *
- * ****************************************************************************** */
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR *
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, *
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE *
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER *
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE  * SOFTWARE. *
+ * ******************************************************************************
+ */
 
 #ifndef VECTOR3REG_H_
 #define VECTOR3REG_H_
 
-#include <iostream>
 #include <smmintrin.h>
 #include <x86intrin.h>
-#include <iostream>
+
 #include <cmath>
+#include <iostream>
 
 #ifdef __GNUG__
 #ifndef _MM_ALIGN32
-#define _MM_ALIGN32 __attribute__ ((aligned (32)))
+#define _MM_ALIGN32 __attribute__((aligned(32)))
 #endif
 #ifndef _MM_ALIGN16
-#define _MM_ALIGN16 __attribute__ ((aligned (16)))
+#define _MM_ALIGN16 __attribute__((aligned(16)))
 #endif
-#define MUSTINLINE //__attribute__((always_inline))
-#define _aligned_malloc(x,y) malloc(x)
+#define MUSTINLINE  //__attribute__((always_inline))
+#define _aligned_malloc(x, y) malloc(x)
 #define _aligned_free(x) free(x)
 #else
 #define MUSTINLINE __forceinline
@@ -51,8 +53,8 @@
 
 /*!
  * \class vector3
- * \brief Regular class for 3d vector representation with double precision floating points
- * Class contains main methods for operating with 3d vectors.
+ * \brief Regular class for 3d vector representation with double precision
+ * floating points Class contains main methods for operating with 3d vectors.
  */
 #ifdef USE_FLOAT_VECTOR
 #define _ALIGN_SIZE _MM_ALIGN16
@@ -60,7 +62,6 @@
 #define _ALIGN_SIZE _MM_ALIGN32
 #endif
 class _ALIGN_SIZE vector3_reg {
-
 public:
 #ifdef USE_FLOAT_VECTOR
     typedef float elt_type;
@@ -69,12 +70,14 @@ public:
 #endif
 
     union {
-        struct _ALIGN_SIZE { elt_type x, y, z; };
+        struct _ALIGN_SIZE {
+            elt_type x, y, z;
+        };
         elt_type data[3];
     };
 
 private:
-    uint8_t been_inserted;      //!< Used in comma initializer
+    uint8_t been_inserted;  //!< Used in comma initializer
 
 public:
     /*!
@@ -85,21 +88,26 @@ public:
     /*!
      * \brief Assign constructor
      */
-    MUSTINLINE vector3_reg(elt_type _x, elt_type _y, elt_type _z) :
-        x(_x), y(_y), z(_z), been_inserted(0)  { }
+    MUSTINLINE vector3_reg(elt_type _x, elt_type _y, elt_type _z)
+        : x(_x), y(_y), z(_z), been_inserted(0)
+    {
+    }
 
     /*!
      * \brief Copy constructor
      */
-    MUSTINLINE vector3_reg(const vector3_reg &other) :
-        x(other.x), y(other.y), z(other.z), been_inserted(0) { }
+    MUSTINLINE vector3_reg(const vector3_reg &other)
+        : x(other.x), y(other.y), z(other.z), been_inserted(0)
+    {
+    }
 
     /*!
      * \brief Addition operator
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator+ (const vector3_reg &other) const {
+    MUSTINLINE vector3_reg operator+(const vector3_reg &other) const
+    {
         return {x + other.x, y + other.y, z + other.z};
     }
 
@@ -108,7 +116,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator- (const vector3_reg &other) const {
+    MUSTINLINE vector3_reg operator-(const vector3_reg &other) const
+    {
         return {x - other.x, y - other.y, z - other.z};
     }
 
@@ -117,7 +126,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator* (const vector3_reg &other) const {
+    MUSTINLINE vector3_reg operator*(const vector3_reg &other) const
+    {
         return {x * other.x, y * other.y, z * other.z};
     }
 
@@ -126,7 +136,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator/ (const vector3_reg &other) const {
+    MUSTINLINE vector3_reg operator/(const vector3_reg &other) const
+    {
         return {x / other.x, y / other.y, z / other.z};
     }
 
@@ -135,7 +146,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg& operator+= (const vector3_reg &other) {
+    MUSTINLINE vector3_reg &operator+=(const vector3_reg &other)
+    {
         x += other.x;
         y += other.y;
         z += other.z;
@@ -147,7 +159,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg& operator-= (const vector3_reg &other) {
+    MUSTINLINE vector3_reg &operator-=(const vector3_reg &other)
+    {
         x -= other.x;
         y -= other.y;
         z -= other.z;
@@ -159,7 +172,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg& operator*= (const vector3_reg &other) {
+    MUSTINLINE vector3_reg &operator*=(const vector3_reg &other)
+    {
         x *= other.x;
         y *= other.y;
         z *= other.z;
@@ -171,7 +185,8 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg& operator/= (const vector3_reg &other) {
+    MUSTINLINE vector3_reg &operator/=(const vector3_reg &other)
+    {
         x /= other.x;
         y /= other.y;
         z /= other.z;
@@ -183,7 +198,8 @@ public:
      * @param value value
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator+ (elt_type value) const {
+    MUSTINLINE vector3_reg operator+(elt_type value) const
+    {
         return {x + value, y + value, z + value};
     }
 
@@ -192,19 +208,24 @@ public:
      * @param value value
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator- (elt_type value) const {
+    MUSTINLINE vector3_reg operator-(elt_type value) const
+    {
         return {x - value, y - value, z - value};
     }
 
     /*!
-     * \brief Multiplication of all coordinates of \e this vector by scalar value
+     * \brief Multiplication of all coordinates of \e this vector by scalar
+     * value
      * @param value value
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator* (elt_type value) const {
+    MUSTINLINE vector3_reg operator*(elt_type value) const
+    {
         return {x * value, y * value, z * value};
     }
-    friend MUSTINLINE vector3_reg operator*(elt_type value, const vector3_reg &rhs)  {
+    friend MUSTINLINE vector3_reg operator*(elt_type value,
+                                            const vector3_reg &rhs)
+    {
         return rhs * value;
     }
 
@@ -213,7 +234,8 @@ public:
      * @param value value
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg operator/ (elt_type value) const {
+    MUSTINLINE vector3_reg operator/(elt_type value) const
+    {
         return {x / value, y / value, z / value};
     }
 
@@ -223,7 +245,8 @@ public:
      * @param value value
      * @return Reference to \e this vector
      */
-    MUSTINLINE vector3_reg& operator+= (elt_type value) {
+    MUSTINLINE vector3_reg &operator+=(elt_type value)
+    {
         x += value;
         y += value;
         z += value;
@@ -236,7 +259,8 @@ public:
      * @param value value
      * @return Reference to \e this vector
      */
-    MUSTINLINE vector3_reg& operator-= (elt_type value) {
+    MUSTINLINE vector3_reg &operator-=(elt_type value)
+    {
         x -= value;
         y -= value;
         z -= value;
@@ -249,7 +273,8 @@ public:
      * @param value value
      * @return Reference to \e this vector
      */
-    MUSTINLINE vector3_reg& operator*= (elt_type value) {
+    MUSTINLINE vector3_reg &operator*=(elt_type value)
+    {
         x *= value;
         y *= value;
         z *= value;
@@ -262,7 +287,8 @@ public:
      * @param value value
      * @return Reference to \e this vector
      */
-    MUSTINLINE vector3_reg& operator/= (elt_type value) {
+    MUSTINLINE vector3_reg &operator/=(elt_type value)
+    {
         x /= value;
         y /= value;
         z /= value;
@@ -275,7 +301,8 @@ public:
      * @param value Scalar value
      * @return Reference to \e this vector
      */
-    MUSTINLINE vector3_reg& operator= (elt_type value) {
+    MUSTINLINE vector3_reg &operator=(elt_type value)
+    {
         x = value;
         y = value;
         z = value;
@@ -288,7 +315,8 @@ public:
      * @param other Other vector
      * @return Reference to \e this vector
      */
-    MUSTINLINE vector3_reg& operator= (const vector3_reg &other) {
+    MUSTINLINE vector3_reg &operator=(const vector3_reg &other)
+    {
         x = other.x;
         y = other.y;
         z = other.z;
@@ -302,7 +330,8 @@ public:
      * @param _y Coordinate
      * @param _z Coordinate
      */
-    MUSTINLINE void set(elt_type _x, elt_type _y, elt_type _z) {
+    MUSTINLINE void set(elt_type _x, elt_type _y, elt_type _z)
+    {
         x = _x;
         y = _y;
         z = _z;
@@ -313,10 +342,11 @@ public:
      * @param other Other vector
      * @return Result of \e this type
      */
-    MUSTINLINE vector3_reg cross(const vector3_reg &other) const {
-        return {this->y * other.z - this->z*other.y,
-                this->z * other.x - this->x*other.z,
-                this->x * other.y - this->y*other.x};
+    MUSTINLINE vector3_reg cross(const vector3_reg &other) const
+    {
+        return {this->y * other.z - this->z * other.y,
+                this->z * other.x - this->x * other.z,
+                this->x * other.y - this->y * other.x};
     }
 
     /*!
@@ -324,34 +354,38 @@ public:
      * @param other Other vector
      * @return Result as a scalar
      */
-    MUSTINLINE elt_type dot(const vector3_reg &other) const {
-        return x*other.x + y*other.y + z*other.z;
+    MUSTINLINE elt_type dot(const vector3_reg &other) const
+    {
+        return x * other.x + y * other.y + z * other.z;
     }
 
     /*!
      * \brief Length (absolute value) of \e this vector
      * @return Result as a scalar
      */
-    MUSTINLINE elt_type length() const {
-        return sqrt(x*x + y*y + z*z);
+    MUSTINLINE elt_type length() const
+    {
+        return sqrt(x * x + y * y + z * z);
     }
 
     /*!
      * \brief Reciprocal length (absolute value) of \e this vector
      * @return Result as a scalar
      */
-    MUSTINLINE elt_type rlength() const {
-        return 1./length();
+    MUSTINLINE elt_type rlength() const
+    {
+        return 1. / length();
     }
 
     /*!
      * \brief Normalization of \e this vector
      * @return Vector scaled to unit length
      */
-    MUSTINLINE vector3_reg normalize() const {
+    MUSTINLINE vector3_reg normalize() const
+    {
         vector3_reg v(x, y, z);
         elt_type abs = length();
-//      v = *this;
+        //      v = *this;
         v.x /= abs;
         v.y /= abs;
         v.z /= abs;
@@ -362,7 +396,8 @@ public:
      * \brief Sum of all elements
      * @return Sum of all elements
      */
-    MUSTINLINE elt_type pack() const {
+    MUSTINLINE elt_type pack() const
+    {
         return x + y + z;
     }
 
@@ -372,8 +407,10 @@ public:
      * @param v Vector to be printed
      * @return Reference to the stream
      */
-    friend MUSTINLINE std::ostream &operator<< (std::ostream& os, const vector3_reg &v) {
-        os << v.x << ' ' << v.y << ' ' << v.z;// << ' ';
+    friend MUSTINLINE std::ostream &operator<<(std::ostream &os,
+                                               const vector3_reg &v)
+    {
+        os << v.x << ' ' << v.y << ' ' << v.z;  // << ' ';
         return os;
     }
 
@@ -383,7 +420,9 @@ public:
      * @param v Vector to be used
      * @return Reference to the stream
      */
-    friend MUSTINLINE std::istream &operator>> (std::istream  &input, vector3_reg &v) {
+    friend MUSTINLINE std::istream &operator>>(std::istream &input,
+                                               vector3_reg &v)
+    {
         input >> v.x >> v.y >> v.z;
         return input;
     }
@@ -391,7 +430,8 @@ public:
     /*!
      * \brief Allows to initialize vector in convenient way through operator<<
      */
-    MUSTINLINE vector3_reg& operator<< (const elt_type &value) {
+    MUSTINLINE vector3_reg &operator<<(const elt_type &value)
+    {
         x = value;
         been_inserted = 1;
         return *this;
@@ -399,26 +439,29 @@ public:
 
     /*!
      * \brief Inserts \e value in the vector
-     * \warning There should be no more than 3 values passed into the vector using comma initializer. Otherwise
-     * an error will be printed out
+     * \warning There should be no more than 3 values passed into the vector
+     * using comma initializer. Otherwise an error will be printed out
      */
-    MUSTINLINE vector3_reg& operator, (const elt_type &value) {
+    MUSTINLINE vector3_reg &operator,(const elt_type &value)
+    {
         if (been_inserted == 0) {
-            std::cerr << "Error! Bad use of comma initializer. Do not mess up the code! "
-                "Assign values to vector using operator<<..." << std::endl;
+            std::cerr << "Error! Bad use of comma initializer. Do not mess up "
+                         "the code! "
+                         "Assign values to vector using operator<<..."
+                      << std::endl;
             return *this;
         }
         if (been_inserted == 1) {
             y = value;
             ++been_inserted;
-        }
-        else if (been_inserted == 2) {
+        } else if (been_inserted == 2) {
             z = value;
             ++been_inserted;
-        }
-        else
-            std::cerr << "Error! Too many arguments have been passed to comma initializer "
-                "(see operator<<, vector3_reg)..." << std::endl;
+        } else
+            std::cerr << "Error! Too many arguments have been passed to comma "
+                         "initializer "
+                         "(see operator<<, vector3_reg)..."
+                      << std::endl;
         return *this;
     }
 };

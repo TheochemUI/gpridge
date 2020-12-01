@@ -9,11 +9,12 @@
 #ifndef GPR_OBSERVATION_MODELS_LIKGAUSSIAN_H_
 #define GPR_OBSERVATION_MODELS_LIKGAUSSIAN_H_
 
-#include "../../data_types/Field.h"
-#include "../../data_types/Coord.h"
-#include "../prior/PriorParameters.h"
 #include <Eigen/Dense>
 #include <cmath>
+
+#include "../../data_types/Coord.h"
+#include "../../data_types/Field.h"
+#include "../prior/PriorParameters.h"
 
 namespace gpr {
 
@@ -28,14 +29,14 @@ public:
     /**
      * \breif Evaluate the log prior of covariance function parameters.
      *
-     * This function returns \f[ log(p(th)) \f], where th collects the parameters.
-     * This function is needed when there are likelihood parameters.
+     * This function returns \f[ log(p(th)) \f], where th collects the
+     * parameters. This function is needed when there are likelihood parameters.
      *
      * @param prior_parameters_gaussian
      * @param prior_parameters_sqrtt
      * @param lp
      */
-    void lp(double &lp);
+    void lp(double& lp);
 
     /**
      * \brief Evaluate gradient of the log prior with respect to the parameters.
@@ -62,24 +63,28 @@ public:
      * \brief Set sigma2 value.
      * @param value
      */
-    void setSigma2(const double value) {
+    void setSigma2(const double value)
+    {
         sigma2 = value;
     }
 
-    void setPriorParametersGaussian(const PriorParameters& prior) {
+    void setPriorParametersGaussian(const PriorParameters& prior)
+    {
         prior_parameters_gaussian.setParameters(prior);
     }
 
-    void setPriorParametersSqrtt(const PriorParameters& prior) {
+    void setPriorParametersSqrtt(const PriorParameters& prior)
+    {
         prior_parameters_sqrtt.setParameters(prior);
     }
 
-    inline void setParameters(const Eigen::VectorXd& w) {
-        
-        // FIXME: this function does nothing in MATLAB code (see lik_gaussian_unpak)
-//        sigma2 = std::exp(w(0));
+    inline void setParameters(const Eigen::VectorXd& w)
+    {
+        // FIXME: this function does nothing in MATLAB code (see
+        // lik_gaussian_unpak)
+        //        sigma2 = std::exp(w(0));
     }
-    
+
 private:
     double sigma2;
     PriorParameters prior_parameters_gaussian;

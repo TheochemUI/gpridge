@@ -9,10 +9,11 @@
 #ifndef STRUCTURES_STRUCTURES_H_
 #define STRUCTURES_STRUCTURES_H_
 
-#include "../data_types/Field.h"
-#include "../data_types/Coord.h"
-#include <string>
 #include <Eigen/Dense>
+#include <string>
+
+#include "../data_types/Coord.h"
+#include "../data_types/Field.h"
 
 template <typename T>
 struct KeyValuePair {
@@ -49,7 +50,8 @@ struct IterationsLimits {
     Index_t outer = 0;
     Index_t inner = 0;
 
-    void setZero() {
+    void setZero()
+    {
         outer = inner = 0;
     }
 };
@@ -101,7 +103,7 @@ struct Parameters {
     /**
      * Coordinates of the middle point of the initial dimer (1 x D).
      */
-    KeyValuePair<double[3]>  R_init = {"R_init", {0., 0., 0.}};
+    KeyValuePair<double[3]> R_init = {"R_init", {0., 0., 0.}};
 
     /**
      * Energy at the middle point of the initial dimer (if not empty, 'R_init'
@@ -150,7 +152,8 @@ struct Parameters {
     /**
      * Final convergence threshold for 'maxF_R', which is the maximum component
      * of the force acting on the middle point of the dimer (i.e., the algorithm
-     * is stopped when all components of the accurate force are below 'T_dimer').
+     * is stopped when all components of the accurate force are below
+     * 'T_dimer').
      */
     KeyValuePair<double> T_dimer = {"T_dimer", 0.};
 
@@ -162,7 +165,8 @@ struct Parameters {
 
     /**
      * Convergence threshold for rotation angle in the initial rotations (the
-     * dimer is not rotated when the estimated rotation angle is less than this).
+     * dimer is not rotated when the estimated rotation angle is less than
+     * this).
      */
     KeyValuePair<double> T_anglerot_init = {"T_anglerot_init", 0.};
 
@@ -189,10 +193,10 @@ struct Parameters {
     KeyValuePair<int> num_iter_rot_gp = {"num_iter_rot_gp", 0};
 
     /**
-     * If this option is set on (> 0), the convergence threshold for a relaxation
-     * phase is 1/'divisor_T_dimer_gp' of the smallest accurate 'maxF_R' obtained
-     * so far, but not less than 1/10 of 'T_dimer' (otherwise the GP convergence
-     * threshold is always 1/10 of 'T_dimer').
+     * If this option is set on (> 0), the convergence threshold for a
+     * relaxation phase is 1/'divisor_T_dimer_gp' of the smallest accurate
+     * 'maxF_R' obtained so far, but not less than 1/10 of 'T_dimer' (otherwise
+     * the GP convergence threshold is always 1/10 of 'T_dimer').
      */
     KeyValuePair<int> divisor_T_dimer_gp = {"divisor_T_dimer_gp", 0};
 
@@ -208,7 +212,7 @@ struct Parameters {
      * "nearest" observed data point (the relaxation phase is stopped if
      * 'ratio_at_limit' is reached for any image).
      */
-    KeyValuePair<double> ratio_at_limit = {"ratio_at_limit",  0.};
+    KeyValuePair<double> ratio_at_limit = {"ratio_at_limit", 0.};
 
     /**
      * Number of outer iterations started from the initial location 'R_init'
@@ -218,9 +222,10 @@ struct Parameters {
     KeyValuePair<int> num_bigiter_initloc = {"num_bigiter_initloc", 0};
 
     /**
-     * Number of outer iterations where the hyperparameter optimization is started
-     * from values initialized based on the range of the current data (after that,
-     * the optimization is started from the values of the previous round).
+     * Number of outer iterations where the hyperparameter optimization is
+     * started from values initialized based on the range of the current data
+     * (after that, the optimization is started from the values of the previous
+     * round).
      */
     KeyValuePair<int> num_bigiter_initparam = {"num_bigiter_initparam", 0};
 
@@ -262,8 +267,10 @@ struct Parameters {
      * for the GP model
      *  - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
      *  - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     *  - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x N_fro)
-     *  - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x n_at)
+     *  - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x
+     * N_fro)
+     *  - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x
+     * n_at)
      *  - conf_info.n_pt: number of active pairtypes
      */
     KeyValuePair<std::string*> conf_info = {"conf_info", nullptr};
@@ -275,109 +282,93 @@ struct Parameters {
      *  - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen
      *                                      atoms (1 x N_ifro)
      */
-    KeyValuePair<std::string*> conf_info_inactive = {"conf_info_inactive", nullptr};
+    KeyValuePair<std::string*> conf_info_inactive = {"conf_info_inactive",
+                                                     nullptr};
 
     /**
      * \brief Prints the content of the structure.
      */
-    void print() {
-        std::cout << i_dist.key << " : "
-                  << i_dist.value << "\n";
-        std::cout << i_run.key << " : "
-                  << i_run.value << "\n";
-        std::cout << dist_sp.key << " : "
-                  << dist_sp.value[0] << " " << dist_sp.value[1] << " "
-                  << dist_sp.value[2] << " " << dist_sp.value[3] <<"\n";
-        std::cout << actdist_fro.key << " : "
-                  << actdist_fro.value << "\n";
-        std::cout << dimer_sep.key << " : "
-                  << dimer_sep.value << "\n";
-        std::cout << method_rot.key << " : "
-                  << method_rot.value << "\n";
-        std::cout << method_trans.key << " : "
-                  << method_trans.value << "\n";
-        std::cout << param_trans.key << " : "
-                  << param_trans.value[0] << " "
+    void print()
+    {
+        std::cout << i_dist.key << " : " << i_dist.value << "\n";
+        std::cout << i_run.key << " : " << i_run.value << "\n";
+        std::cout << dist_sp.key << " : " << dist_sp.value[0] << " "
+                  << dist_sp.value[1] << " " << dist_sp.value[2] << " "
+                  << dist_sp.value[3] << "\n";
+        std::cout << actdist_fro.key << " : " << actdist_fro.value << "\n";
+        std::cout << dimer_sep.key << " : " << dimer_sep.value << "\n";
+        std::cout << method_rot.key << " : " << method_rot.value << "\n";
+        std::cout << method_trans.key << " : " << method_trans.value << "\n";
+        std::cout << param_trans.key << " : " << param_trans.value[0] << " "
                   << param_trans.value[1] << "\n";
-        std::cout << eval_image1.key << " : "
-                  << eval_image1.value << "\n";
-        std::cout << T_dimer.key << " : "
-                  << T_dimer.value << "\n";
-        std::cout << initrot_nogp.key << " : "
-                  << initrot_nogp.value << "\n";
-        std::cout << T_anglerot_init.key << " : "
-                  << T_anglerot_init.value << "\n";
-        std::cout << num_iter_initrot.key << " : "
-                  << num_iter_initrot.value << "\n";
-        std::cout << inittrans_nogp.key << " : "
-                  << inittrans_nogp.value << "\n";
-        std::cout << T_anglerot_gp.key << " : "
-                  << T_anglerot_gp.value << "\n";
-        std::cout << num_iter_rot_gp.key << " : "
-                  << num_iter_rot_gp.value << "\n";
-        std::cout << divisor_T_dimer_gp.key << " : "
-                  << divisor_T_dimer_gp.value << "\n";
-        std::cout << disp_max.key << " : "
-                  << disp_max.value << "\n";
-        std::cout << ratio_at_limit.key << " : "
-                  << ratio_at_limit.value << "\n";
-        std::cout << num_bigiter.key << " : "
-                  << num_bigiter.value << "\n";
-        std::cout << num_iter.key << " : "
-                  << num_iter.value << "\n";
-        std::cout << islarge_num_iter.key << " : "
-                  << islarge_num_iter.value << "\n";
-        std::cout << load_file.key << " : "
-                  << load_file.value << "\n";
-        std::cout << save_file.key << " : "
-                  << save_file.value << "\n";
-
+        std::cout << eval_image1.key << " : " << eval_image1.value << "\n";
+        std::cout << T_dimer.key << " : " << T_dimer.value << "\n";
+        std::cout << initrot_nogp.key << " : " << initrot_nogp.value << "\n";
+        std::cout << T_anglerot_init.key << " : " << T_anglerot_init.value
+                  << "\n";
+        std::cout << num_iter_initrot.key << " : " << num_iter_initrot.value
+                  << "\n";
+        std::cout << inittrans_nogp.key << " : " << inittrans_nogp.value
+                  << "\n";
+        std::cout << T_anglerot_gp.key << " : " << T_anglerot_gp.value << "\n";
+        std::cout << num_iter_rot_gp.key << " : " << num_iter_rot_gp.value
+                  << "\n";
+        std::cout << divisor_T_dimer_gp.key << " : " << divisor_T_dimer_gp.value
+                  << "\n";
+        std::cout << disp_max.key << " : " << disp_max.value << "\n";
+        std::cout << ratio_at_limit.key << " : " << ratio_at_limit.value
+                  << "\n";
+        std::cout << num_bigiter.key << " : " << num_bigiter.value << "\n";
+        std::cout << num_iter.key << " : " << num_iter.value << "\n";
+        std::cout << islarge_num_iter.key << " : " << islarge_num_iter.value
+                  << "\n";
+        std::cout << load_file.key << " : " << load_file.value << "\n";
+        std::cout << save_file.key << " : " << save_file.value << "\n";
     }
 };
 
 struct Rotinfo {
-    gpr::Coord F_rot_old;                   //!< Rotational force of the
-                                            //!< previous rotation iteration (= 0)
-    gpr::Coord F_modrot_old;                //!< Modified rotational force of the
-                                            //!< previous rotation iteration (= 0)
-    gpr::Coord orient_rot_oldplane;         //!< Unit vector perpendicular to 'orient'
-                                            //!< within the rotation plane of the
-                                            //!< previous rotation iteration (= 0)
-    Index_t cgiter_rot;                     //!< Number of conjugated rotation
-                                            //!< iterations
-    Index_t num_cgiter_rot;                 //!< Maximum number of conjugated rotation
-                                            //!< iterations before resetting the
-                                            //!< conjugate directions (= D)
-    gpr::Field<double> deltaR_mem;          //!< Change of orientation in m previous
-                                            //!< rotation iterations (in L-BFGS) (= [])
-    gpr::Field<double> deltaF_mem;          //!< Change of rotational force in m
-                                            //!< previous rotation iterations excluding
-                                            //!< the last one (in L-BFGS) (= [])
-    Index_t num_lbfgsiter_rot;              //!< Maximum number of previous rotation
-                                            //!< iterations kept in memory (in L-BFGS)
-                                            //!< (= D)
+    gpr::Coord F_rot_old;            //!< Rotational force of the
+                                     //!< previous rotation iteration (= 0)
+    gpr::Coord F_modrot_old;         //!< Modified rotational force of the
+                                     //!< previous rotation iteration (= 0)
+    gpr::Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
+                                     //!< within the rotation plane of the
+                                     //!< previous rotation iteration (= 0)
+    Index_t cgiter_rot;              //!< Number of conjugated rotation
+                                     //!< iterations
+    Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
+                                     //!< iterations before resetting the
+                                     //!< conjugate directions (= D)
+    gpr::Field<double> deltaR_mem;   //!< Change of orientation in m previous
+                                     //!< rotation iterations (in L-BFGS) (= [])
+    gpr::Field<double> deltaF_mem;   //!< Change of rotational force in m
+                                     //!< previous rotation iterations excluding
+                                     //!< the last one (in L-BFGS) (= [])
+    Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
+                                     //!< iterations kept in memory (in L-BFGS)
+                                     //!< (= D)
 };
 
 struct ConfInfo {
-    gpr::Coord conf_fro;                    //!< Coordinates of active frozen atoms
-                                            //!< (N_fro x 3)
-    gpr::Field<Index_t> atomtype_mov;       //!< Atomtype indices for moving atoms
-                                            //!< (1 x N_mov)
-    gpr::Field<Index_t> atomtype_fro;       //!< Pairtype indices for active frozen
-                                            //!< atoms (1 x N_fro)
-    gpr::Field<int> pairtype;               //!< Pairtype indices for pairs of
-                                            //!< atomtypes (n_at x n_at).
-                                            //!< Active pairtypes are indexed as
-                                            //!< 0,1,2,...,n_pt-1. Inactive
-                                            //!< pairtypes are given index -1.
-    Index_t n_pt;                           //!< Number of active pairtypes
-
+    gpr::Coord conf_fro;               //!< Coordinates of active frozen atoms
+                                       //!< (N_fro x 3)
+    gpr::Field<Index_t> atomtype_mov;  //!< Atomtype indices for moving atoms
+                                       //!< (1 x N_mov)
+    gpr::Field<Index_t> atomtype_fro;  //!< Pairtype indices for active frozen
+                                       //!< atoms (1 x N_fro)
+    gpr::Field<int> pairtype;          //!< Pairtype indices for pairs of
+                                       //!< atomtypes (n_at x n_at).
+                                       //!< Active pairtypes are indexed as
+                                       //!< 0,1,2,...,n_pt-1. Inactive
+                                       //!< pairtypes are given index -1.
+    Index_t n_pt;                      //!< Number of active pairtypes
 
     /**
      * \brief Clear the content of the structure.
      */
-    void clear() {
-
+    void clear()
+    {
         conf_fro.clear();
         atomtype_mov.clear();
         atomtype_fro.clear();
@@ -386,20 +377,20 @@ struct ConfInfo {
 };
 
 struct TransInfo {
-    gpr::Coord F_trans_old;    //!< Translational force of the previous
-                                            //!< translation iteration (1 x D)
-    gpr::Coord deltaR_mem;     //!< Change of location in m previous
-                                            //!< translation iterations (m x D)
-    gpr::Coord deltaF_mem;     //!< Change of translational force in
-                                            //!< m previous translation iterations
-                                            //!< excluding the last one ((m-1) x D)
-    Index_t num_lbfgsiter_trans;            //!< Maximum number of previous
-                                            //!< translation iterations kept in
-                                            //!< memory
+    gpr::Coord F_trans_old;       //!< Translational force of the previous
+                                  //!< translation iteration (1 x D)
+    gpr::Coord deltaR_mem;        //!< Change of location in m previous
+                                  //!< translation iterations (m x D)
+    gpr::Coord deltaF_mem;        //!< Change of translational force in
+                                  //!< m previous translation iterations
+                                  //!< excluding the last one ((m-1) x D)
+    Index_t num_lbfgsiter_trans;  //!< Maximum number of previous
+                                  //!< translation iterations kept in
+                                  //!< memory
 };
 
 struct p {
-  gpr::Field<double> constSigma2;
+    gpr::Field<double> constSigma2;
 };
 
 #endif /* STRUCTURES_STRUCTURES_H_ */

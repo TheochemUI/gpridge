@@ -7,24 +7,24 @@
  */
 
 #include "PriorGaussianTest.h"
+
 #include <cmath>
 
 namespace tests {
 
-PriorGaussianTest::PriorGaussianTest() {
-
-    threshold = 1e3 * DBL_EPSILON;   // The reference values in F_rot_ref
-                                     // are taken from the Matlab code.
-                                     // Due to difference in the precision
-                                     // between C++ and Matlab, we are
-                                     // scaling the threshold by 1e3.
+PriorGaussianTest::PriorGaussianTest()
+{
+    threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
+                                    // are taken from the Matlab code.
+                                    // Due to difference in the precision
+                                    // between C++ and Matlab, we are
+                                    // scaling the threshold by 1e3.
 }
 
-PriorGaussianTest::~PriorGaussianTest() {
-}
+PriorGaussianTest::~PriorGaussianTest() { }
 
-TEST_F(PriorGaussianTest, lp) {
-
+TEST_F(PriorGaussianTest, lp)
+{
     gpr::Field<double> x;
     double lp = 0.;
     double lp_ref = -1.83787785664716e+000;
@@ -41,11 +41,11 @@ TEST_F(PriorGaussianTest, lp) {
     lp = prior.lp(x);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
-            << "Value of `lp` is not equal to the expected one.";
+        << "Value of `lp` is not equal to the expected one.";
 }
 
-TEST_F(PriorGaussianTest, lpg) {
-
+TEST_F(PriorGaussianTest, lpg)
+{
     gpr::Field<double> x;
     gpr::Field<double> lpg;
     double lpg_ref[2] = {-888.953211438594e-006, -888.953211438594e-006};
@@ -62,9 +62,9 @@ TEST_F(PriorGaussianTest, lpg) {
     prior.lpg(x, lpg);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold)
-            << "Value of `lpg[0]` is not equal to the expected one.";
+        << "Value of `lpg[0]` is not equal to the expected one.";
     EXPECT_LE(fabs(lpg[1] - lpg_ref[1]), threshold)
-            << "Value of `lpg[1]` is not equal to the expected one.";
+        << "Value of `lpg[1]` is not equal to the expected one.";
 }
 
 } /* namespace tests */

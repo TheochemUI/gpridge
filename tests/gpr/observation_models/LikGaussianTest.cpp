@@ -10,8 +10,8 @@
 
 namespace tests {
 
-LikGaussianTest::LikGaussianTest() {
-
+LikGaussianTest::LikGaussianTest()
+{
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
                                     // are taken from the Matlab code.
                                     // Due to difference in the precision
@@ -21,8 +21,8 @@ LikGaussianTest::LikGaussianTest() {
 
 LikGaussianTest::~LikGaussianTest() { }
 
-TEST_F(LikGaussianTest, trcov) {
-
+TEST_F(LikGaussianTest, trcov)
+{
     gpr::LikGaussian lik_gaussian;
     gpr::Coord x;
     gpr::Field<double> C;
@@ -34,15 +34,14 @@ TEST_F(LikGaussianTest, trcov) {
 
     lik_gaussian.trcov(x, C);
 
-    for(Index_t i = 0; i < C.getNi(); ++i) {
-        for(Index_t j = 0; j < C.getNj(); ++j) {
+    for (Index_t i = 0; i < C.getNi(); ++i) {
+        for (Index_t j = 0; j < C.getNj(); ++j) {
             if (i == j) {
                 EXPECT_LE(fabs(C(i, j) - sigma2), threshold)
-                        << "Value of `C` is not equal to the expected one.";
-            }
-            else {
+                    << "Value of `C` is not equal to the expected one.";
+            } else {
                 EXPECT_LE(fabs(C(i, j)), threshold)
-                        << "Value of `C` is not equal to the expected one.";
+                    << "Value of `C` is not equal to the expected one.";
             }
         }
     }

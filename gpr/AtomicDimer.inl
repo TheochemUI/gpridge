@@ -11,7 +11,6 @@
 
 namespace gpr {
 
-
 }
 
 #endif /* GPR_ATOMICDIMER_INL_ */

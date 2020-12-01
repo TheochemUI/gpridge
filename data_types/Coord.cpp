@@ -8,14 +8,14 @@
 //
 //#include "Coord.h"
 //
-//namespace gpr {
+// namespace gpr {
 //
-//Coord::Coord() {
+// Coord::Coord() {
 //    // TODO Auto-generated constructor stub
 //
 //}
 //
-//Coord::~Coord() {
+// Coord::~Coord() {
 //    // TODO Auto-generated destructor stub
 //}
 //

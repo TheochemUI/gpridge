@@ -7,12 +7,13 @@
  */
 
 #include "SCG.h"
+
 #include "../../data_types/Coord.h"
 
 namespace funcmin {
 
-SCG::SCG() {
-    
+SCG::SCG()
+{
     check_derivative = false;
     report_level = 1;
     max_iter = 400;
@@ -24,39 +25,36 @@ SCG::SCG() {
 
 SCG::~SCG() { }
 
-double SCG::findMaxAbsValue(const Eigen::VectorXd& vec) {
-    
+double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
+{
     double res = 0.;
-    
-    for(Index_t n = 0; n < vec.rows(); ++n) {
+
+    for (Index_t n = 0; n < vec.rows(); ++n) {
         double abs_val = fabs(vec(n));
         if (abs_val > res) {
             res = abs_val;
         }
     }
-    
+
     return res;
 }
 
-
-bool SCG::isNanCoeff(const Eigen::VectorXd& vec) {
-    
-    for(Index_t n = 0; n < vec.rows(); ++n) {
-        if (std::isnan(vec(n)))
-            return true;
+bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
+{
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        if (std::isnan(vec(n))) return true;
     }
-    
+
     return false;
 }
 
-bool SCG::isInfCoeff(const Eigen::VectorXd& vec) {
-    
-    for(Index_t n = 0; n < vec.rows(); ++n) {
-        if (std::isinf(vec(n)))
-            return true;
+bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
+{
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        if (std::isinf(vec(n))) return true;
     }
-    
+
     return false;
 }
 
-} /* namespace fmin */
+}  // namespace funcmin

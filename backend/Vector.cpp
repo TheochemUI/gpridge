@@ -10,12 +10,12 @@
 
 namespace math {
 
-//Vector::Vector() {
+// Vector::Vector() {
 //	// TODO Auto-generated constructor stub
 //
 //}
 //
-//Vector::~Vector() {
+// Vector::~Vector() {
 //	// TODO Auto-generated destructor stub
 //}
 

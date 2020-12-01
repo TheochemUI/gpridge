@@ -7,24 +7,24 @@
  */
 
 #include "PriorSqrttTest.h"
+
 #include <cmath>
 
 namespace tests {
 
-PriorSqrttTest::PriorSqrttTest() {
-
-    threshold = 1e3 * DBL_EPSILON;   // The reference values in F_rot_ref
-                                     // are taken from the Matlab code.
-                                     // Due to difference in the precision
-                                     // between C++ and Matlab, we are
-                                     // scaling the threshold by 1e3.
+PriorSqrttTest::PriorSqrttTest()
+{
+    threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
+                                    // are taken from the Matlab code.
+                                    // Due to difference in the precision
+                                    // between C++ and Matlab, we are
+                                    // scaling the threshold by 1e3.
 }
 
-PriorSqrttTest::~PriorSqrttTest() {
-}
+PriorSqrttTest::~PriorSqrttTest() { }
 
-TEST_F(PriorSqrttTest, lp) {
-
+TEST_F(PriorSqrttTest, lp)
+{
     gpr::Field<double> x;
     double lp = 0.;
     double lp_ref = 7.76849175391677e+000;
@@ -40,11 +40,11 @@ TEST_F(PriorSqrttTest, lp) {
     lp = prior.lp(x);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
-            << "Value of `lp` is not equal to the expected one.";
+        << "Value of `lp` is not equal to the expected one.";
 }
 
-TEST_F(PriorSqrttTest, lpg) {
-
+TEST_F(PriorSqrttTest, lpg)
+{
     gpr::Field<double> x;
     gpr::Field<double> lpg;
     double lpg_ref = -72.0591151402986e+006;
@@ -60,7 +60,7 @@ TEST_F(PriorSqrttTest, lpg) {
     prior.lpg(x, lpg);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref), threshold * 1e5)
-            << "Value of `lpg[0]` is not equal to the expected one.";
+        << "Value of `lpg[0]` is not equal to the expected one.";
 }
 
-} /* namespace gpr */
+}  // namespace tests

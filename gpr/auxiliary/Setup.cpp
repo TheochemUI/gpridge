@@ -7,26 +7,26 @@
  */
 
 #include "Setup.h"
-#include "../Enums.h"
-#include <iostream>
-#include <fstream>
-#include <cfloat>
+
 #include <Eigen/Dense>
 #include <algorithm>
-#include <set>
+#include <cfloat>
 #include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <set>
+
+#include "../Enums.h"
 
 namespace gpr {
 
-Setup::Setup() {
-}
+Setup::Setup() { }
 
-Setup::~Setup() {
-}
+Setup::~Setup() { }
 
 void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
-        double& E) {
-
+                 double& E)
+{
     std::string con_file_name = "tmp.con";
     std::string forces_file_name = "forces.out";
     std::string energy_file_name = "energy.out";
@@ -40,38 +40,44 @@ void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
      * of the Cu coordinates
      */
     os.open(con_file_name.c_str(), std::ios::out);
-    assert((
-            (void)("Output file cannot be opened"), os.is_open()
-            ));
+    assert(((void)("Output file cannot be opened"), os.is_open()));
 
-    os << "Random Number Seed" << "\n";
-    os << "Time" << "\n";
+    os << "Random Number Seed"
+       << "\n";
+    os << "Time"
+       << "\n";
 
     os << celldim << "\n";
 
     // FIXME: should not be hard-coded, or there should be a comment
-    os << "90.0000000000000000 90.0000000000000000 90.0000000000000000" << "\n";
-    os << "0 0" << "\n";
+    os << "90.0000000000000000 90.0000000000000000 90.0000000000000000"
+       << "\n";
+    os << "0 0"
+       << "\n";
 
     os << R.getNumPoints() << " " << 0 << " " << 1 << "\n";
     os << 2 << "\n";
-    assert((
-            (void)("The number of points in vector R is too small"), R.getSize() >= 2
-            ));
+    assert(((void)("The number of points in vector R is too small"),
+            R.getSize() >= 2));
     os << R.getNumPoints() - 2 << " " << 2 << "\n";
-    os << "63.5459999999999994 1.00792999999999999" << "\n";
+    os << "63.5459999999999994 1.00792999999999999"
+       << "\n";
 
     os.setf(std::ios::fixed);
     os.precision(14);
-    os << "Cu" << "\n";
-    os << "Components of Type 1" << "\n";
-    for(Index_t n = 0; n < R.getNumPoints() - 2; ++n) {
+    os << "Cu"
+       << "\n";
+    os << "Components of Type 1"
+       << "\n";
+    for (Index_t n = 0; n < R.getNumPoints() - 2; ++n) {
         os << R.at(0, n) << " " << 0 << " " << n << "\n";
     }
 
-    os << "H" << "\n";
-    os << "Components of Type 2" << "\n";
-    for(Index_t n = R.getNumPoints() - 2; n < R.getNumPoints(); ++n) {
+    os << "H"
+       << "\n";
+    os << "Components of Type 2"
+       << "\n";
+    for (Index_t n = R.getNumPoints() - 2; n < R.getNumPoints(); ++n) {
         os << R.at(0, n) << " " << 0 << " " << n << "\n";
     }
 
@@ -87,7 +93,7 @@ void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
     Index_t dummy_id;
     vector3_reg dummy_vec;
     F.resize(R.getNi(), R.getNj());
-    for(Index_t n = 0; n < F.getNumPoints(); ++n) {
+    for (Index_t n = 0; n < F.getNumPoints(); ++n) {
         is >> dummy_id >> dummy_vec.x >> dummy_vec.y >> dummy_vec.z;
         F.set(0, n, dummy_vec);
     }
@@ -102,8 +108,8 @@ void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
 void Setup::update_conf(const Coord& unfreezed_atoms,
                         const Coord& atoms_coords_old,
                         const Field<Index_t>& freezed_atoms,
-                        Coord& coord_atom_new) {
-
+                        Coord& coord_atom_new)
+{
     Index_t counter = 0;
 
     // FIXME: no need to make deep copy, keeping the allocation pattern should
@@ -112,9 +118,9 @@ void Setup::update_conf(const Coord& unfreezed_atoms,
 
     // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored
     // in a single matrix with 4 columns
-    for(Index_t n = 0; n < freezed_atoms.getSize(); ++n) {
+    for (Index_t n = 0; n < freezed_atoms.getSize(); ++n) {
         if (freezed_atoms[n] <= DBL_EPSILON) {
-            coord_atom_new[3 * n    ] = unfreezed_atoms[3 * counter    ];
+            coord_atom_new[3 * n] = unfreezed_atoms[3 * counter];
             coord_atom_new[3 * n + 1] = unfreezed_atoms[3 * counter + 1];
             coord_atom_new[3 * n + 2] = unfreezed_atoms[3 * counter + 2];
             ++counter;
@@ -124,8 +130,8 @@ void Setup::update_conf(const Coord& unfreezed_atoms,
 
 void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
                   const Field<Index_t>& freezed_atoms, const vector3_reg& box,
-                  Field<double>& E, Coord& G) {
-
+                  Field<double>& E, Coord& G)
+{
     Index_t num_im = R.getNi();
     Index_t dim = R.getNj();
     Coord coord_atom_new;
@@ -135,7 +141,7 @@ void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
     E.resize(num_im, 1);
     G.resize(num_im, dim);
 
-    for(Index_t n = 0; n < num_im; ++n) {
+    for (Index_t n = 0; n < num_im; ++n) {
         update_conf(R, atoms_coords, freezed_atoms, coord_atom_new);
 
         CuH2(coord_atom_new, box, G_local, E_local);
@@ -143,7 +149,7 @@ void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
         E(n, 0) = E_local;
 
         Index_t counter = 0;
-        for(Index_t m = 0; m < freezed_atoms.getSize(); ++m) {
+        for (Index_t m = 0; m < freezed_atoms.getSize(); ++m) {
             if (freezed_atoms[m] <= DBL_EPSILON) {
                 G.set(n, counter++, G_local.at(n, m));
             }
@@ -151,18 +157,18 @@ void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
         G *= -1.;
 
         // FIXME: check if transposition and reshaping is actually needed
-//        Gi = reshape(Gi',1,size(Gi,1)*3);
-//        G(i,:) = Gi;
+        //        Gi = reshape(Gi',1,size(Gi,1)*3);
+        //        G(i,:) = Gi;
     }
 }
 
-void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t &n_pt,
-            Field<int>& pairtype) {
-
+void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t& n_pt,
+                             Field<int>& pairtype)
+{
     Index_t N_mov = atomtype_mov.getSize();
-    for(Index_t i = 0; i < N_mov - 1; ++i) {
+    for (Index_t i = 0; i < N_mov - 1; ++i) {
         Index_t at_i = atomtype_mov(0, i);
-        for(Index_t j = i + 1; j < N_mov; ++j) {
+        for (Index_t j = i + 1; j < N_mov; ++j) {
             Index_t at_j = atomtype_mov(0, j);
             if (pairtype(at_i, at_j) == EMPTY) {
                 ++n_pt;

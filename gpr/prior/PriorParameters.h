@@ -13,59 +13,66 @@
 
 namespace gpr {
 class PriorParameters {
-
 public:
-    PriorParameters() {
+    PriorParameters()
+    {
         clear();
     }
 
-    void clear() {
+    void clear()
+    {
         mu = s2 = nu = 0.;
-//        mu.clear();
-//        s2.clear();
-//        nu.clear();
+        //        mu.clear();
+        //        s2.clear();
+        //        nu.clear();
     }
 
-    double getMu() const {
+    double getMu() const
+    {
         return mu;
     }
 
-    double getS2() const {
+    double getS2() const
+    {
         return s2;
     }
 
-    double getNu() const {
+    double getNu() const
+    {
         return nu;
     }
 
-    void setMu(double value) {
+    void setMu(double value)
+    {
         mu = value;
     }
 
-    void setS2(double value) {
+    void setS2(double value)
+    {
         s2 = value;
     }
 
-    void setNu(double value) {
+    void setNu(double value)
+    {
         nu = value;
     }
 
-    void setParameters(const PriorParameters& other) {
+    void setParameters(const PriorParameters& other)
+    {
         mu = other.getMu();
         s2 = other.getS2();
         nu = other.getNu();
     }
 
 protected:
-    double mu;       // location [0]
-    double s2;       // scale squared (variance) [1]
-    double nu;       // degrees of freedom
-//    gpr::Field<double> mu;       // location [0]
-//    gpr::Field<double> s2;       // scale squared (variance) [1]
-//    gpr::Field<double> nu;       // degrees of freedom
+    double mu;  // location [0]
+    double s2;  // scale squared (variance) [1]
+    double nu;  // degrees of freedom
+    //    gpr::Field<double> mu;       // location [0]
+    //    gpr::Field<double> s2;       // scale squared (variance) [1]
+    //    gpr::Field<double> nu;       // degrees of freedom
 };
 
-}
-
+}  // namespace gpr
 
 #endif /* GPR_PRIOR_PRIORPARAMETERS_H_ */
