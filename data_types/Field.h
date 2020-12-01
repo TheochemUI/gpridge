@@ -363,7 +363,7 @@ public:
     /* ************************************************************ */
 
     /**
-     * @brief Extracts dense matrix from \e this field.
+     * \brief Extracts dense matrix from \e this field.
      */
     inline Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic> extractEigenMatrix() const {
         
@@ -383,11 +383,12 @@ public:
     }
 
     /**
-     * @brief Assigns the 2D Eigen Matrix values to the current field
+     * \brief Assigns the 2D Eigen Matrix values to the current field.
      *
-     * @param reference_matrix
+     * @param reference_matrix Reference matrix
      */
-    inline void assignFromEigenMatrix(Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix) {
+    inline void assignFromEigenMatrix(
+          Eigen::Matrix<T,Eigen::Dynamic,Eigen::Dynamic>& reference_matrix) {
         
 #ifndef NDEBUG
         assertMsg(this->getSize() == reference_matrix.size(),

@@ -188,9 +188,9 @@ private:
      *  we have z_i=E_i, that is, expected value for ith case.
      *
      * @param w
-     * @param x
-     * @param y
-     * @param energy
+     * @param x Input vectors
+     * @param y Matrix of targets
+     * @param energy Energy
      */
     // i.e. gp_e
     double evaluateEnergy(const Eigen::VectorXd& w,
@@ -255,12 +255,13 @@ public:
      *
      * \note \e matrix should be pre-allocated
      *
-     * @param ind_Ddim1
-     * @param ind_Ddim2
-     * @param row_val
-     * @param col_val
-     * @param field
-     * @param Ktemp
+     * @param ind_Ddim1 Vector of dimensions used in rows
+     * @param ind_Ddim2 Vector of dimensions used in columns
+     * @param row_val Index of row
+     * @param col_val Index of column
+     * @param field Reference field
+     * @param matrix Reference matrix
+     * @param transpose_field True if the field should be transposed
      */
     void assignBlockToMatrix(const Eigen::VectorXd &ind_Ddim1,
                              const Eigen::VectorXd &ind_Ddim2,
@@ -272,31 +273,11 @@ public:
 
     /**
      * \brief Removes column from the dense matrix.
-     * @param column Column index
-     * @param matrtix Dense matrix
-     * \breif Removes column from the dense matrix.
      * @param column_ind Column index
      * @param matrix Dense matrix
      */
     void removeColumn(const Index_t column_ind,
                       Eigen::MatrixXd& matrix);
-
-    /**
-     * @brief Erases zeros from Eigen vector
-     * 
-     * @param _vector 
-     * @param result_vector 
-     */
-    void erase_zeros_Eigen_vector(Eigen::VectorXd& _vector, std::vector<double>& result_vector);
-
-
-    /**
-     * @brief Erases duplicates from a vector
-     * 
-     * @param _vector 
-     * @param result_vector 
-     */
-    void erase_duplicates(std::vector<double>& _vector, std::vector<double>& result_vector);
 
 private:
     double sigma2;
