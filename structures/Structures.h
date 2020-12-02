@@ -394,6 +394,17 @@ struct TransInfo {
     double V_old;
     double zeroV;
     Index_t cgiter_trans;
+
+    void clean()
+    {
+        F_trans_old.clear();
+        F_modtrans_old.clear();
+        deltaR_mem.clear();
+        deltaF_mem.clear();
+        V_old = 0;
+        zeroV = 0;
+        cgiter_trans = 0;
+    }
 };
 
 struct p {
