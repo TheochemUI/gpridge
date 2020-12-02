@@ -377,8 +377,11 @@ struct ConfInfo {
 };
 
 struct TransInfo {
-    gpr::Coord F_trans_old;       //!< Translational force of the previous
-                                  //!< translation iteration (1 x D)
+    gpr::Coord F_trans_old;  //!< Translational force of the previous
+                             //!< translation iteration (1 x D)
+
+    gpr::Coord F_modtrans_old;
+
     gpr::Coord deltaR_mem;        //!< Change of location in m previous
                                   //!< translation iterations (m x D)
     gpr::Coord deltaF_mem;        //!< Change of translational force in
@@ -387,6 +390,10 @@ struct TransInfo {
     Index_t num_lbfgsiter_trans;  //!< Maximum number of previous
                                   //!< translation iterations kept in
                                   //!< memory
+
+    double V_old;
+    double zeroV;
+    Index_t cgiter_trans;
 };
 
 struct p {

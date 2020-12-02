@@ -161,7 +161,8 @@ private:
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
-    void limitTranslation();
+    void limitTranslation(const Coord& R, const ConfInfo& conf_info,
+                          const Index_t iter, Coord& R_new);
 
     /**
      * \brief Return \e true if final convergence is reached.
@@ -180,7 +181,9 @@ private:
     /**
      * \brief Return \e true if inter atomic distance is too big.
      */
-    bool isInterAtomicDistanceTooBig();
+    bool isInterAtomicDistanceTooBig(const Coord& x1, const Coord& x2,
+                                     const ConfInfo& conf_info,
+                                     Index_t& num_es1);
 
     /**
      * \brief Return total number of evaluations passed.
@@ -195,49 +198,104 @@ private:
     Field<Index_t> freezed_atoms;
     vector3_reg cell_dimensions;
 
-    Coord orient;  //!< unit vector along the direction of the final dimer
+    /**
+     * Unit vector along the direction of the final dimer
+     */
+    Coord orient;
 
-    Coord R;            //!< coordinates of the middle point of the final dimer
-    Field<double> E_R;  //!< energy at the middle point of the final dimer
-    Coord G_R;          //!< gradient at the middle point of the final dimer
+    /**
+     * Coordinates of the middle point of the final dimer
+     */
+    Coord R;
 
-    Coord R1;            //!< coordinates of the image 1 of the final dimer
-    Field<double> E_R1;  //!< energy at the image 1 of the final dimer
-    Coord G_R1;          //!< gradient at the image 1 of the final dimer
+    /**
+     * Energy at the middle point of the final dimer
+     */
+    Field<double> E_R;
 
-    std::vector<Coord>
-        R_all;  //!< coordinates of all observation points (N_obs x D)
-    std::vector<Field<double> >
-        E_all;  //!< energies for all observation points (N_obs x 1)
-    std::vector<Coord>
-        G_all;  //!< gradients for all observation points (N_obs x D)
+    /**
+     * Gradient at the middle point of the final dimer
+     */
+    Coord G_R;
 
-    Field<double> E_zero_level;  //!< zero level of biased potential
+    /**
+     * Coordinates of the image 1 of the final dimer
+     */
+    Coord R1;
+
+    /**
+     * Energy at the image 1 of the final dimer
+     */
+    Field<double> E_R1;
+
+    /**
+     * Gradient at the image 1 of the final dimer
+     */
+    Coord G_R1;
+
+    /**
+     * Coordinates of all observation points (N_obs x D)
+     */
+    std::vector<Coord> R_all;
+
+    /**
+     * Energies for all observation points (N_obs x 1)
+     */
+    std::vector<Field<double> > E_all;
+
+    /**
+     * Gradients for all observation points (N_obs x D)
+     */
+    std::vector<Coord> G_all;
+
+    std::vector<Field<double> > E_all_init;
+
+    /**
+     * Zero level of biased potential
+     */
+    Field<double> E_zero_level;
 
     //    GaussianProcessRegression gp; // the final GP model
 
-    double
-        T_dimer;  //!< final convergence threshold for 'maxF_R', which is the
-                  //!< maximum component of the force acting on the middle
-                  //!< point of the dimer (i.e., the algorithm is stopped when
-                  //!< all components of the accurate force are below 'T_dimer')
+    /**
+     * Final convergence threshold for 'maxF_R', which is the maximum component
+     * of the force acting on the middle point of the dimer (i.e., the algorithm
+     * is stopped when all components of the accurate force are below 'T_dimer')
+     */
+    double T_dimer;
 
-    double
-        T_anglerot_init;  //!< convergence threshold for rotation angle in the
-                          //!< initial rotations (the dimer is not rotated when
-                          //!< the estimated rotation angle is less than this)
+    /**
+     * Convergence threshold for rotation angle in the initial rotations (the
+     * dimer is not rotated when the estimated rotation angle is less than this)
+     */
+    double T_anglerot_init;
 
-    double T_anglerot_gp;  //!< convergence threshold for rotation angle during
-                           //!< a relaxation phase
+    /**
+     * Convergence threshold for rotation angle during
+     * a relaxation phase
+     */
+    double T_anglerot_gp;
 
-    double dimer_sep;  //!< dimer separation (distance from the middle point of
-                       //!< the dimer to the two images)
+    /**
+     * Dimer separation (distance from the middle point of the dimer to the two
+     * images)
+     */
+    double dimer_sep;
 
     IterationsLimits max_iter_init_rot;
     IterationsLimits max_iter_new_pairs;
     IterationsLimits max_iter_relax_rot;
 
     GaussianProcessRegression* gpr_model;
+
+    /**
+     * Limit for the ratio (< 1) of inter-atomic distances between image and its
+     * "nearest" observed data point (the relaxation phase is stopped if
+     * 'ratio_at_limit' is reached for any image)
+     */
+    double ratio_at_limit;
+
+    TransInfo trans_info;
 
     //    %%%%%   obs_at                 total numbers of inner iterations
     //    before new observations were taken
