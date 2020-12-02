@@ -9,8 +9,11 @@
 #include "AtomicDimer.h"
 
 #include <Eigen/Cholesky>
+#include <cmath>
+#include <limits>
 
 #include "Enums.h"
+#include "auxiliary/Distance.h"
 #include "auxiliary/GPDimer.h"
 #include "auxiliary/Setup.h"
 #include "dimer/LBFGS.h"
@@ -307,10 +310,11 @@ void AtomicDimer::updateActiveFrozenAtoms()
     //    end
 }
 
-void AtomicDimer::limitTranslation()
+void AtomicDimer::limitTranslation(const Coord& R, const ConfInfo& conf_info,
+                                   const Index_t iter, Coord& R_new)
 {
     //    % limit the move if any atom-wise step length is larger than 99 % of
-    //    0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance
+    //    % 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance
     //    steplength = sqrt(sum((R_new-R).^2,2));
     //    steplength_atomwise =
     //    sqrt((R_new(1,1:3:end)-R(1,1:3:end)).^2+(R_new(1,2:3:end)-R(1,2:3:end)).^2+(R_new(1,3:3:end)-R(1,3:3:end)).^2);
@@ -329,23 +333,102 @@ void AtomicDimer::limitTranslation()
     //        transinfo.deltaR_mem = [];
     //        transinfo.deltaF_mem = [];
     //    end
+
+    Distance distance;
+    Field<double> R_diff;
+    Field<double> dist;
+    double steplength = 0.;
+    Field<double> steplength_atomwise;
+    double tmp = 0.;
+    double step_coeff = 0.;
+    Field<double> steplength_atomwise_limit = 0;
+
+    R_diff = R_new - R;
+
+    steplength = R_diff.dot(R_diff);
+
+    // atom-wise step lengths
+    steplength_atomwise.resize(R.getNi(), R.getNj() / 3);
+    for (Index_t i = 0; i < R_new.getNi(); ++i) {
+        for (Index_t j = 0; j < R_new.getNj(); j += 3) {
+            double x = R_new(i, j) - R(i, j);
+            double y = R_new(i, j + 1) - R(i, j + 1);
+            double z = R_new(i, j + 2) - R(i, j + 2);
+            steplength_atomwise[j / 3] += sqrt(x * x + y * y + z * z);
+        }
+    }
+
+    distance.mindist_interatomic(R, conf_info, dist);
+    steplength_atomwise_limit.resize(dist.getSize());
+    tmp = 0.5 * (1. - ratio_at_limit);
+    for (Index_t n = 0; n < steplength_atomwise_limit.getSize(); ++n) {
+        steplength_atomwise_limit[n] = tmp * dist[n];
+    }
+
+    bool steplength_is_larger_than_limit = false;
+    for (Index_t n = 0; n < steplength_atomwise_limit.getSize(); ++n) {
+        if (steplength_atomwise[n] > 0.99 * steplength_atomwise_limit[n]) {
+            steplength_is_larger_than_limit = true;
+            break;
+        }
+    }
+
+    if (steplength_is_larger_than_limit) {
+        step_coeff = std::numeric_limits<double>::max();
+        for (Index_t n = 0; n < steplength_atomwise_limit.getSize(); ++n) {
+            tmp = steplength_atomwise_limit[n] / steplength_atomwise[n];
+            if (tmp < step_coeff) { step_coeff = tmp; }
+        }
+
+        std::cout << "Warning: the step length of inner iteration " << iter
+                  << " limited.\n";
+
+        R_new = R + (R_new - R) * step_coeff;
+
+        trans_info.F_trans_old.clear();
+        trans_info.F_modtrans_old.clear();
+        trans_info.deltaR_mem.clear();
+        trans_info.deltaF_mem.clear();
+        trans_info.V_old = 0;
+        trans_info.zeroV = 1;
+        trans_info.cgiter_trans = 0;
+    }
 }
 
-bool AtomicDimer::isInterAtomicDistanceTooBig()
+bool AtomicDimer::isInterAtomicDistanceTooBig(const Coord& x1, const Coord& x2,
+                                              const ConfInfo& conf_info,
+                                              Index_t& num_es1)
 {
     //    disp1D_nearest = min(dist_max1Dlog(R_new,R_all,conf_info));
     //    if disp1D_nearest > abs(log(ratio_at_limit))
     //        fprintf('Stopped the relaxation phase after %g inner iterations:
     //        inter-atomic distance changes too much compared to "nearest"
-    //        observed data point.\n', iter) num_es1 = num_es1 + 1; break;
+    //        observed data point.\n', iter)
+    //        num_es1 = num_es1 + 1;
+    //        break;
     //    end
 
-    return false;
+    bool res = false;
+    gpr::Distance distance;
+    Field<double> dist;
+
+    distance.dist_max1Dlog(x1, x2, conf_info, dist);
+
+    // TODO: check if 'dist' can actually have more than 1 element.
+    for (Index_t n = 0; n < dist.getSize(); ++n) {
+        if (dist[n] > fabs(log(ratio_at_limit))) {
+            num_es1 = num_es1 + 1;
+            res = true;
+        }
+    }
+
+    return res;
 }
 
 Index_t AtomicDimer::getNumEvaluations()
 {
-    return 0;  // size(E_all, 1) - N_obs_init;
+    // size(E_all,1)-N_obs_init
+    return (Index_t)(E_all.size() - E_all_init.size());
 }
 
 void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
@@ -360,6 +443,8 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
 void AtomicDimer::atomic_GP_dimer()
 {
     //    GaussianProcessRegression gpr;
+    Coord R_new;
+    ConfInfo conf_info;
 
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
     evaluateAccurateEnergyAndForceAtMidPoind();
@@ -445,9 +530,10 @@ void AtomicDimer::atomic_GP_dimer()
 
             updateActiveFrozenAtoms();
 
-            limitTranslation();
+            //            limitTranslation();
 
-            if (isInterAtomicDistanceTooBig()) {
+            //            if (isInterAtomicDistanceTooBig())
+            {
                 std::cout
                     << "Stopped the relaxation phase after " << inner_iter
                     << " inner iterations: inter-atomic distance changes too"
