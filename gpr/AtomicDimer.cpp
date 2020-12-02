@@ -385,13 +385,8 @@ void AtomicDimer::limitTranslation(const Coord& R, const ConfInfo& conf_info,
 
         R_new = R + (R_new - R) * step_coeff;
 
-        trans_info.F_trans_old.clear();
-        trans_info.F_modtrans_old.clear();
-        trans_info.deltaR_mem.clear();
-        trans_info.deltaF_mem.clear();
-        trans_info.V_old = 0;
+        trans_info.clean();
         trans_info.zeroV = 1;
-        trans_info.cgiter_trans = 0;
     }
 }
 
