@@ -61,9 +61,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
             for (Index_t j = 0; j < Ktemp.cols(); ++j) {
                 // block by block
                 if (i > 0 && i < Kff.getNi()) {
-                    if (j > 0 && j < Kff.getNj()) {
-                        Ktemp(i, j) = Kff(i, j);
-                    }
+                    if (j > 0 && j < Kff.getNj()) { Ktemp(i, j) = Kff(i, j); }
                     if (j >= Kff.getNj() && j < Ktemp.cols()) {
                         Ktemp(i, j) = Kdf[0](j - Kff.getNj(), i);
                     }
