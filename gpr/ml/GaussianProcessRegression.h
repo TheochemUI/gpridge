@@ -114,6 +114,16 @@ public:
         const_cov_fun = _const_cov_fun;
     }
 
+    inline SexpAt* getSexpAtCovarianceFunction()
+    {
+        return sexpat_cov_func;
+    }
+
+    inline gpcf_constant* getConstantCovarianceFunction()
+    {
+        return const_cov_fun;
+    }
+
     void extractIndicesFromMatrix(Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim,
                                   std::vector<double>& uDdim);
 
@@ -124,6 +134,28 @@ public:
      * of training inputs and vector Y of training targets.
      */
     void optimize();
+
+    /**
+     * \brief Calculate normal  cumulative distribution function.
+     *
+     * This function calculates the normal inverse function defined as:
+     * \f[
+     * x = F^{-1} (p | \mu, \sigma) = \{ x : F(x | \mu, \sigma) = p\}
+     * \f]
+     * where
+     * \f[
+     * p = F(x | \mu, \sigma)
+     *      = \frac{1}{\sigma \sqrt{2 \pi}}
+     *          \int_{-\infty}^{x}
+     *              \exp \left( \frac{-(t - \mu)^2}{2 \sigma^2} \right) dt
+     * \f]
+     */
+    double calculateNormalCDF(const double x, double const mu,
+                              const double sigma)
+    {
+        double x_loc = (x - mu) / sigma;
+        return 0.5 * erfc(-x_loc * M_SQRT1_2);
+    }
 
     /**
      * \brief Evaluate the energy function (un-normalized negative marginal log
