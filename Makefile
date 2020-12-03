@@ -38,6 +38,7 @@ SRCS := \
 	tests/managers/io/FileManagerTest.cpp \
 	backend/Matrix.cpp \
 	backend/Vector.cpp \
+	backend/DistributionFunctions.cpp \
 	gpr/auxiliary/Distance.cpp \
 	gpr/auxiliary/GPDimer.cpp \
 	gpr/auxiliary/Gradient.cpp \

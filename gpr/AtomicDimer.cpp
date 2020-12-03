@@ -12,6 +12,7 @@
 #include <cmath>
 #include <limits>
 
+#include "../backend/DistibutionFunctions.h"
 #include "Enums.h"
 #include "auxiliary/Distance.h"
 #include "auxiliary/GPDimer.h"
@@ -244,34 +245,42 @@ void AtomicDimer::calculatePotential(const Coord& R, const Coord& R_all2,
     }
 }
 
-void AtomicDimer::translateDimer()
+void AtomicDimer::translateDimer(const Coord& G_R01_approx,
+                                 const Field<double>& param_trans, Coord& R_new,
+                                 Coord& R_obs, Field<double>& E_obs,
+                                 Field<double>& G_obs)
 {
-    //    LBFGS lbfgs_dimer;
-    //    double curv = 0.;
-    //    Coord G_R01_approx_negative;
-    //
-    //    G_R01_approx_negative.resize(1, G_R01_approx.getNj());
-    //
-    //    for(Index_t j = 0; j < G_R01_approx.getNj(); ++j) {
-    //        curv = (G_R01_approx(1, j) - G_R01_approx(0, j)) * orient(0, j);
-    //        G_R01_approx_negative(0, j) = -G_R01_approx(0, j);
-    //    }
-    //    curv /= dimer_sep;
-    //
-    //    lbfgs_dimer.translateDimer(R, orient, G_R01_approx_negative, curv,
-    //    param_trans, transinfo,
-    //            R_new, R_obs, E_obs, G_obs);
+    LBFGS lbfgs_dimer;
+    double curv = 0.;
+    Coord G_R01_approx_negative;
+
+    G_R01_approx_negative.resize(1, G_R01_approx.getNj());
+
+    for (Index_t j = 0; j < G_R01_approx.getNj(); ++j) {
+        curv = (G_R01_approx(1, j) - G_R01_approx(0, j)) * orient(0, j);
+        G_R01_approx_negative(0, j) = -G_R01_approx(0, j);
+    }
+    curv /= dimer_sep;
+
+    lbfgs_dimer.translateDimer(R, orient, G_R01_approx_negative, curv,
+                               param_trans, trans_info, R_new, R_obs, E_obs,
+                               G_obs);
 
     //    Curv = (-G01(1,:)+G01(2,:))*orient'/dimer_sep;
     //    [R_new,~,~,~,transinfo] =
     //    method_trans(R,orient,-G01(1,:),Curv,param_trans,transinfo);
 }
 
-void AtomicDimer::updateActiveFrozenAtoms()
+void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
+                                          const Coord& R_all_loc,
+                                          const Coord& R_new,
+                                          const Index_t actdist_fro,
+                                          ConfInfo& conf_info,
+                                          ConfInfo& conf_info_inactive)
 {
     //    if actdist_fro < inf
     //        % check if new active frozen atoms and update 'conf_info' and
-    //        'conf_info_inactive' [conf_info,conf_info_inactive,new_act] =
+    //        % 'conf_info_inactive' [conf_info,conf_info_inactive,new_act] =
     //        update_active_fro(conf_info,conf_info_inactive,[R_new;R_obs],actdist_fro);
     //        % if new active frozen atoms, update the GP model and reoptimize
     //        hyperparameters if new_act > 0
@@ -308,6 +317,119 @@ void AtomicDimer::updateActiveFrozenAtoms()
     //            transinfo.deltaF_mem = [];
     //        end
     //    end
+
+    // FIXME: R_all_loc should be replaced with R_all!!!
+    Eigen::MatrixXd R_all2;
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd L;
+    Eigen::MatrixXd L_transp;
+    Eigen::VectorXd a;
+    Eigen::VectorXd tmp;
+    Eigen::LLT<Eigen::MatrixXd> llt;
+
+    if (isfinite(actdist_fro)) {
+        Distance distance;
+        GP_Dimer gp_dimer;
+        uint8_t new_act;
+
+        gp_dimer.update_active_fro(R_new, actdist_fro, conf_info,
+                                   conf_info_inactive, new_act);
+
+        if (new_act > 0) {
+            Field<double> dummy;
+            Field<double> dist;
+            double range_x = 0.;
+
+            dummy.resize(1, 1);
+            dummy[0] = 1.;
+
+            std::cout << "More frozen atoms activated. Now "
+                      << conf_info.conf_fro.getNi() << " active and "
+                      << conf_info_inactive.conf_fro.getNi()
+                      << " inactive frozen atoms.\n";
+
+            gpr_model->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+            distance.dist_at(R_all_loc, R_all_loc, conf_info, dummy, dist);
+            for (Index_t n = 0; n < dist.getSize(); ++n) {
+                if (dist[n] > range_x) range_x = dist[n];
+            }
+            gpr_model->getSexpAtCovarianceFunction()->setLengthScale(
+                std::max(1., range_x * range_x / 9.));
+
+            if (bigiter + 1 <= num_bigiter_initparam ||
+                conf_info.n_pt > gpr_model->getSexpAtCovarianceFunction()
+                                     ->getLengthScaleRef()
+                                     .getNj()) {
+                // gp.cf{2}.lengthScale =
+                // repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
+                math::DistributionFunctions distrib_func;
+                double norm_inv =
+                    distrib_func.normalCDFInverse(0.75, 0., range_x / 3.);
+
+                gpr_model->getSexpAtCovarianceFunction()
+                    ->getLengthScaleRef()
+                    .resize(conf_info.n_pt);
+                gpr_model->getSexpAtCovarianceFunction()
+                    ->getLengthScaleRef()
+                    .set(norm_inv);
+            }
+
+            //            // R_all2 =
+            //            [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+            //
+            //            // gp =
+            //            gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
+            //            gpr_model->optimize();
+            //
+            //            // [~, C] = gp_trcov(gp, R_all2);
+            //            gpr_model->trcov(R_all2, C);
+            //
+            //            // L = chol(C,'lower');
+            ////            L = C.llt().matrixL();
+            //            llt.compute(C);
+            //            L = llt.matrixL();
+            //            L_transp = L.transpose();
+            //
+            //            // FIXME: find better way to evaluate "a" (e.g. use
+            //            in-place transpose)
+            //            // a = L'\(L\[E_all;G_all(:)]);
+            //            tmp.resize(E_all.getSize() + G_all.getSize());
+            //            Index_t counter = 0;
+            //            for(Index_t n = 0; n < E_all.getSize(); ++n) {
+            //                tmp[counter++] = E_all[n];
+            //            }
+            //            for(Index_t n = 0; n < G_all.getSize(); ++n) {
+            //                tmp[counter++] = G_all[n];
+            //            }
+            //            // forward substitution
+            //            // L\[E_all;G_all(:)]
+            //            Eigen::VectorXd b = tmp;
+            //            for (Index_t i = 0; i < L.rows(); i++) {
+            //                double s = tmp(i);
+            //                for (Index_t j = 0; j < i; j++) {
+            //                    s = s - L(i, j) * b[j];
+            //                }
+            //                b(i) = s / L(i, i);
+            //            }
+            //            // L'\(L\[E_all;G_all(:)]);
+            //            a = b;
+            //            for (Index_t i = 0; i < L.rows(); i++) {
+            //                double s = a(i);
+            //                for (Index_t j = 0; j < i; j++) {
+            //                    s = s - L(i, j) * b[j];
+            //                }
+            //                b(i) = s / L(i, i);
+            //            }
+            //
+            //            // pot_gp = @(R) potential_gp(R,gp,R_all2,a);
+            //            calculatePotential(R, R_all2, a, E_R01_approx,
+            //            G_R01_approx);
+
+            rot_info.clear();
+            trans_info.clean();
+            trans_info.zeroV = 1.;
+        }
+    }
 }
 
 void AtomicDimer::limitTranslation(const Coord& R, const ConfInfo& conf_info,
@@ -521,13 +643,13 @@ void AtomicDimer::atomic_GP_dimer()
                 rotateDimer(T_anglerot_gp, terminate_loop);
             }
 
-            translateDimer();
+            // translateDimer();
 
-            updateActiveFrozenAtoms();
+            // updateActiveFrozenAtoms();
 
-            //            limitTranslation();
+            // limitTranslation();
 
-            //            if (isInterAtomicDistanceTooBig())
+            // if (isInterAtomicDistanceTooBig())
             {
                 std::cout
                     << "Stopped the relaxation phase after " << inner_iter

@@ -348,6 +348,18 @@ struct Rotinfo {
     Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
                                      //!< iterations kept in memory (in L-BFGS)
                                      //!< (= D)
+
+    void clear()
+    {
+        F_rot_old.clear();
+        F_modrot_old.clear();
+        orient_rot_oldplane.clear();
+        cgiter_rot = 0;
+        num_cgiter_rot = 0;
+        deltaR_mem.clear();
+        deltaF_mem.clear();
+        num_lbfgsiter_rot = 0;
+    }
 };
 
 struct ConfInfo {

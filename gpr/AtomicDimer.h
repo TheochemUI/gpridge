@@ -148,12 +148,18 @@ private:
     /**
      * \brief Translate the dimer.
      */
-    void translateDimer();
+    void translateDimer(const Coord& G_R01_approx,
+                        const Field<double>& param_trans, Coord& R_new,
+                        Coord& R_obs, Field<double>& E_obs,
+                        Field<double>& G_obs);
 
     /**
      * \brief Update active frozen atoms.
      */
-    void updateActiveFrozenAtoms();
+    void updateActiveFrozenAtoms(const Index_t bigiter, const Coord& R_all_loc,
+                                 const Coord& R_new, const Index_t actdist_fro,
+                                 ConfInfo& conf_info,
+                                 ConfInfo& conf_info_inactive);
 
     /**
      * \brief Limit translation of the atom.
@@ -295,7 +301,21 @@ private:
      */
     double ratio_at_limit;
 
+    Rotinfo rot_info;
     TransInfo trans_info;
+
+    /**
+     * Activation distance for moving+frozen atom pairs (inf if all active)
+     */
+    double actdist_fro;
+
+    /**
+     * Number of outer iterations where the hyperparameter optimization is
+     * started from values initialized based on the range of the current data
+     * (after that, the optimization is started from the values of the previous
+     * round)
+     */
+    Index_t num_bigiter_initparam;
 
     //    %%%%%   obs_at                 total numbers of inner iterations
     //    before new observations were taken
