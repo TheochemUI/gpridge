@@ -20,6 +20,7 @@
 #include "../covariance_functions/GPCF_constant.h"
 #include "../covariance_functions/SexpAt.h"
 #include "../observation_models/LikGaussian.h"
+#include "SCG.h"
 
 namespace gpr {
 
@@ -30,7 +31,8 @@ public:
 
     void initialize();
 
-    void update(const Coord& R_all);
+    void update(const Coord& R_all, const Field<double>& E_all,
+                const ConfInfo& conf_info);
 
     /**
      * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
@@ -128,14 +130,6 @@ public:
                                   std::vector<double>& uDdim);
 
     /**
-     * \brief Optimize paramaters of a Gaussian process
-     *
-     * This function optimizes the parameters of a GP structure given matrix X
-     * of training inputs and vector Y of training targets.
-     */
-    void optimize();
-
-    /**
      * \brief Evaluate the energy function (un-normalized negative marginal log
      * posterior) and its gradient.
      *
@@ -166,6 +160,25 @@ public:
     void calculateCovarianceMatrix(const Eigen::MatrixXd& R_all,
                                    const Field<double>& E_all,
                                    const Coord& G_all);
+
+    /**
+     * \brief Optimize paramaters of a Gaussian process
+     *
+     * This function optimizes the parameters of a GP structure given matrix X
+     * of training inputs and vector Y of training targets.
+     */
+    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+                  Eigen::VectorXd& w)
+    {
+        // FIXME: implement proper call to SCG->optimize();
+        // FIXME: add check for the type of minimization algorithm
+        // FIXME: add setup of the minimization algorithm
+        funcmin::SCG scg;
+
+        scg.optimize(x, y, w,
+                     &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                     *this);
+    }
 
 private:
     /**
