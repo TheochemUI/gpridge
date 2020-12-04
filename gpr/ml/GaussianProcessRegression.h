@@ -30,7 +30,7 @@ public:
 
     void initialize();
 
-    void update();
+    void update(const Coord& R_all);
 
     /**
      * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
@@ -136,28 +136,6 @@ public:
     void optimize();
 
     /**
-     * \brief Calculate normal  cumulative distribution function.
-     *
-     * This function calculates the normal inverse function defined as:
-     * \f[
-     * x = F^{-1} (p | \mu, \sigma) = \{ x : F(x | \mu, \sigma) = p\}
-     * \f]
-     * where
-     * \f[
-     * p = F(x | \mu, \sigma)
-     *      = \frac{1}{\sigma \sqrt{2 \pi}}
-     *          \int_{-\infty}^{x}
-     *              \exp \left( \frac{-(t - \mu)^2}{2 \sigma^2} \right) dt
-     * \f]
-     */
-    double calculateNormalCDF(const double x, double const mu,
-                              const double sigma)
-    {
-        double x_loc = (x - mu) / sigma;
-        return 0.5 * erfc(-x_loc * M_SQRT1_2);
-    }
-
-    /**
      * \brief Evaluate the energy function (un-normalized negative marginal log
      * posterior) and its gradient.
      *
@@ -177,6 +155,17 @@ public:
                                    const Eigen::MatrixXd& x,
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient);
+
+    /**
+     * \brief Calculate covariance matrix.
+     * This function mimics the following steps from the MATLAB code:
+     *   [~, C] = gp_trcov(gp, R_all);
+     *   L = chol(C,'lower');
+     *   a = L'\(L\[E_all;G_all(:)]);
+     */
+    void calculateCovarianceMatrix(const Eigen::MatrixXd& R_all,
+                                   const Field<double>& E_all,
+                                   const Coord& G_all);
 
 private:
     /**
@@ -252,6 +241,7 @@ private:
                                  CovFunc& sexpat_cov_func,
                                  Eigen::MatrixXd& Ktemp);
 
+    // FIXME: rename!
     template <typename CovFunc>
     void evaluate_covariance_function(
         const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2,

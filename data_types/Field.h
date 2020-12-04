@@ -9,6 +9,7 @@
 #ifndef BACKEND_FIELD_H_
 #define BACKEND_FIELD_H_
 
+#include <algorithm>
 #include <vector>
 
 #include "../backend/Macros.h"
@@ -90,15 +91,9 @@ public:
         // Check if the data should be resized at all
         uint8_t size_check = 0;
         if (getDimensions() == dimensions) {
-            if (_ni == ni) {
-                ++size_check;
-            }
-            if (_nj == nj) {
-                ++size_check;
-            }
-            if (_nk == nk) {
-                ++size_check;
-            }
+            if (_ni == ni) { ++size_check; }
+            if (_nj == nj) { ++size_check; }
+            if (_nk == nk) { ++size_check; }
         }
 
         _ni = ni;
@@ -742,12 +737,12 @@ public:
         assertMsg(other.getDimensions() != 0,
                   "Dimensions of the reference field cannot be zero!");
         if (!isEmpty())
-            assertMsg(
-                _nj == other.getNj(),
-                "The reference field has wrong number of elements in j-th "
-                "direction! _nj = " +
-                    std::to_string(_nj) +
-                    ", other.getNj() = " + std::to_string(other.getNj()));
+            assertMsg(_nj == other.getNj(),
+                      "The reference field has incompatible number of elements "
+                      "in j-th "
+                      "direction! _nj = " +
+                          std::to_string(_nj) +
+                          ", other.getNj() = " + std::to_string(other.getNj()));
 #endif
 
         Index_t data_orig_size = (Index_t)data.size();
@@ -761,8 +756,8 @@ public:
         _ni += other.getNi();
         data.resize(data_orig_size + other.getSize());
 
-        copy(other.getData(), other.getData() + other.getSize(),
-             data.begin() + data_orig_size);
+        std::copy(other.getData(), other.getData() + other.getSize(),
+                  data.begin() + data_orig_size);
     }
 
     /**
@@ -776,12 +771,12 @@ public:
         assertMsg(other.getDimensions() != 0,
                   "Dimensions of the reference field cannot be zero!");
         if (!isEmpty())
-            assertMsg(
-                _nj == other.getNj(),
-                "The reference field has wrong number of elements in j-th "
-                "direction! _nj = " +
-                    std::to_string(_nj) +
-                    ", other.getNj() = " + std::to_string(other.getNj()));
+            assertMsg(_nj == other.getNj(),
+                      "The reference field has incompatible number of elements "
+                      "in j-th "
+                      "direction! _nj = " +
+                          std::to_string(_nj) +
+                          ", other.getNj() = " + std::to_string(other.getNj()));
         assertMsg(i < other.getNi(),
                   "The specified index is greater than the field size! "
                   "i = " +

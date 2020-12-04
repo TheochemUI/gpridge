@@ -75,7 +75,7 @@ public:
     /**
      * \brief Return coordinates of all observation points.
      */
-    inline std::vector<Coord> getMidPointCoordForAllObservationPoints()
+    inline Coord& getMidPointCoordForAllObservationPointsRef()
     {
         return R_all;
     }
@@ -83,7 +83,7 @@ public:
     /**
      * \brief Return energies for all observation points.
      */
-    inline std::vector<Field<double> >& getEnergyForAllObservationPoints()
+    inline Field<double>& getEnergyForAllObservationPointsRef()
     {
         return E_all;
     }
@@ -91,7 +91,7 @@ public:
     /**
      * \brief Return gradients for all observation points.
      */
-    inline std::vector<Coord>& getGradientForAllObservationPoints()
+    inline Coord& getGradientForAllObservationPointsRef()
     {
         return G_all;
     }
@@ -242,19 +242,19 @@ private:
     /**
      * Coordinates of all observation points (N_obs x D)
      */
-    std::vector<Coord> R_all;
+    Coord R_all;
 
     /**
      * Energies for all observation points (N_obs x 1)
      */
-    std::vector<Field<double> > E_all;
+    Field<double> E_all;
 
     /**
      * Gradients for all observation points (N_obs x D)
      */
-    std::vector<Coord> G_all;
+    Coord G_all;
 
-    std::vector<Field<double> > E_all_init;
+    Field<double> E_all_init;
 
     /**
      * Zero level of biased potential

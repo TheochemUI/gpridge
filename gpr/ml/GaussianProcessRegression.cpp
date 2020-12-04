@@ -19,6 +19,7 @@
 #include "../../managers/io/ErrorManager.h"
 #include "../../structures/Structures.h"
 #include "../Enums.h"
+#include "../auxiliary/AdditionalFunctionality.h"
 
 namespace gpr {
 
@@ -69,10 +70,12 @@ void GaussianProcessRegression::initialize()
     //    optimf = @fminscg;
 }
 
-void GaussianProcessRegression::update()
+void GaussianProcessRegression::update(const Coord& R_all)
 {
-    // That's how it should look like, based on MATLAB script
+    aux::AuxiliaryFunctionality aux_func;
+    Coord R_all2;
 
+    // That's how it should look like, based on MATLAB script
     //    mean_y = mean(E_all);
     //    range_y = max(E_all)-min(E_all);
     //    range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
@@ -86,13 +89,19 @@ void GaussianProcessRegression::update()
     //
     //    R_all2 =
     //    [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
+
     //
     //    gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
+    //    optimize();
     //
     //    param_gp = [param_gp;exp(gp_pak(gp))]
+
     //    [~, C] = gp_trcov(gp, R_all2);
     //    L = chol(C,'lower');
     //    a = L'\(L\[E_all;G_all(:)]);
+    //    calculateCovarianceMatrix(R_all, E_all, G_all);
+
     //    pot_gp = @(R) potential_gp(R,gp,R_all2,a);
 }
 
@@ -327,16 +336,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                   << "\n";
         energy = 0.;
     } else {
-        //        b = llt.solve(y);
-        // forward substitution
-        b = y;
-        for (Index_t i = 0; i < L.rows(); i++) {
-            double s = y(i);
-            for (Index_t j = 0; j < i; j++) {
-                s = s - L(i, j) * b[j];
-            }
-            b(i) = s / L(i, i);
-        }
+        b = L.triangularView<Eigen::Lower>().solve(y);
 
         zc = 0.;
         for (Index_t n = 0; n < L.rows(); ++n) {
@@ -422,5 +422,44 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     const_cov_fun->setParameters(w);
 
     lik_gaussian->setParameters(w);
+}
+
+void GaussianProcessRegression::calculateCovarianceMatrix(
+    const Eigen::MatrixXd& R_all, const Field<double>& E_all,
+    const Coord& G_all)
+{
+    // This function mimics the following MATLAB code
+    // [~, C] = gp_trcov(gp, R_all2);
+    // L = chol(C,'lower');
+    // a = L'\(L\[E_all;G_all(:)]);
+
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd L;
+    Eigen::VectorXd a;
+    Eigen::VectorXd b;
+    Eigen::VectorXd tmp;
+    Eigen::LLT<Eigen::MatrixXd> llt;
+    Index_t counter = 0;
+
+    // [~, C] = gp_trcov(gp, R_all2);
+    trcov(R_all, C);
+
+    // L = chol(C,'lower');
+    llt.compute(C);
+    L = llt.matrixL();
+
+    // assemble: [E_all;G_all(:)]
+    counter = 0;
+    tmp.resize(E_all.getSize() + G_all.getSize());
+    for (Index_t n = 0; n < E_all.getSize(); ++n) {
+        tmp[counter++] = E_all[n];
+    }
+    for (Index_t n = 0; n < G_all.getSize(); ++n) {
+        tmp[counter++] = G_all[n];
+    }
+
+    // a = L'\(L\[E_all;G_all(:)]);
+    b = L.triangularView<Eigen::Lower>().solve(tmp);
+    a = L.transpose().triangularView<Eigen::Upper>().solve(b);
 }
 } /* namespace gpr */
