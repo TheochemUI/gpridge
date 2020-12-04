@@ -14,6 +14,7 @@
 
 #include "../backend/DistibutionFunctions.h"
 #include "Enums.h"
+#include "auxiliary/AdditionalFunctionality.h"
 #include "auxiliary/Distance.h"
 #include "auxiliary/GPDimer.h"
 #include "auxiliary/Setup.h"
@@ -75,9 +76,9 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoind()
     E_R.setZero();
 
     // Assemble coordinates, energy and gradients of all observation points
-    R_all.push_back(R);
-    E_all.push_back(E_R);
-    G_all.push_back(G_R);
+    R_all.append(R);
+    E_all.append(E_R);
+    G_all.append(G_R);
 
     //    pot_biased = @(R) subtract_Elevel(pot_general,R,Elevel); % define
     //    biased potential with zero level at 'Elevel'
@@ -97,9 +98,9 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(Coord& location,
     gp_dimer.subtract_Elevel(location, E_zero_level, atoms_coords,
                              freezed_atoms, cell_dimensions, energy, gradient);
 
-    R_all.push_back(location);
-    E_all.push_back(energy);
-    G_all.push_back(gradient);
+    R_all.append(location);
+    E_all.append(energy);
+    G_all.append(gradient);
 }
 
 bool AtomicDimer::isFinalConvergenceReached()
@@ -208,20 +209,10 @@ void AtomicDimer::calculatePotential(const Coord& R, const Coord& R_all2,
     Eigen::MatrixXd KK;
     Eigen::VectorXd EG_R;
     Index_t counter = 0;
+    aux::AuxiliaryFunctionality aux_func;
 
-    R_mod.resize(R.getNi() * (R.getNj() + 1), R.getNj() + 1);
-
-    for (Index_t i = 0; i < R_mod.getNi(); ++i) {
-        for (Index_t j = 0; j < R_mod.getNj() - 1; ++j) {
-            R_mod(i, j) = R(i % N_im, j);
-        }
-    }
-
-    counter = 0;
-    for (Index_t i = 0; i < R_mod.getNi(); ++i) {
-        R_mod(i, R_mod.getNj() - 1) = counter;
-        if (i % N_im) ++counter;
-    }
+    // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R, R_mod);
 
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
@@ -326,6 +317,7 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
     Eigen::VectorXd a;
     Eigen::VectorXd tmp;
     Eigen::LLT<Eigen::MatrixXd> llt;
+    aux::AuxiliaryFunctionality aux_func;
 
     if (std::isfinite(actdist_fro)) {
         Distance distance;
@@ -374,54 +366,19 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
                     .set(norm_inv);
             }
 
-            //            // R_all2 =
-            //            [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-            //
-            //            // gp =
-            //            gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
+            // R_all2 =
+            // [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+            //            aux_func.assembleMatrixOfRepetitiveCoordinates(R_all,
+            //            R_all2);
+
+            // gp =
+            // gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
             //            gpr_model->optimize();
-            //
-            //            // [~, C] = gp_trcov(gp, R_all2);
-            //            gpr_model->trcov(R_all2, C);
-            //
-            //            // L = chol(C,'lower');
-            ////            L = C.llt().matrixL();
-            //            llt.compute(C);
-            //            L = llt.matrixL();
-            //            L_transp = L.transpose();
-            //
-            //            // FIXME: find better way to evaluate "a" (e.g. use
-            //            in-place transpose)
-            //            // a = L'\(L\[E_all;G_all(:)]);
-            //            tmp.resize(E_all.getSize() + G_all.getSize());
-            //            Index_t counter = 0;
-            //            for(Index_t n = 0; n < E_all.getSize(); ++n) {
-            //                tmp[counter++] = E_all[n];
-            //            }
-            //            for(Index_t n = 0; n < G_all.getSize(); ++n) {
-            //                tmp[counter++] = G_all[n];
-            //            }
-            //            // forward substitution
-            //            // L\[E_all;G_all(:)]
-            //            Eigen::VectorXd b = tmp;
-            //            for (Index_t i = 0; i < L.rows(); i++) {
-            //                double s = tmp(i);
-            //                for (Index_t j = 0; j < i; j++) {
-            //                    s = s - L(i, j) * b[j];
-            //                }
-            //                b(i) = s / L(i, i);
-            //            }
-            //            // L'\(L\[E_all;G_all(:)]);
-            //            a = b;
-            //            for (Index_t i = 0; i < L.rows(); i++) {
-            //                double s = a(i);
-            //                for (Index_t j = 0; j < i; j++) {
-            //                    s = s - L(i, j) * b[j];
-            //                }
-            //                b(i) = s / L(i, i);
-            //            }
-            //
-            //            // pot_gp = @(R) potential_gp(R,gp,R_all2,a);
+
+            //            gpr_model->calculateCovarianceMatrix(R_all2, E_all,
+            //            G_all);
+
+            // pot_gp = @(R) potential_gp(R,gp,R_all2,a);
             //            calculatePotential(R, R_all2, a, E_R01_approx,
             //            G_R01_approx);
 
@@ -545,7 +502,7 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const Coord& x1, const Coord& x2,
 Index_t AtomicDimer::getNumEvaluations()
 {
     // size(E_all,1)-N_obs_init
-    return (Index_t)(E_all.size() - E_all_init.size());
+    return (Index_t)(E_all.getNi() - E_all_init.getNi());
 }
 
 void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
@@ -588,7 +545,7 @@ void AtomicDimer::atomic_GP_dimer()
     for (Index_t outer_iter = 0; outer_iter < max_iter_init_rot.outer;
          ++outer_iter) {
         // 5.a) Update the GP model based on the energy and force evaluations
-        gpr_model->update();
+        gpr_model->update(R_all);
 
         // 5.b) Rotate the dimer until rotational convergence using the GP
         // approximation
@@ -620,7 +577,7 @@ void AtomicDimer::atomic_GP_dimer()
     for (Index_t outer_iter = 0; outer_iter < max_iter_new_pairs.outer;
          ++outer_iter) {
         // 6.a) Update the GP model based on the energy and force evaluations.
-        gpr_model->update();
+        gpr_model->update(R_all);
 
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence
