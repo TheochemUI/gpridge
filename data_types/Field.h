@@ -186,6 +186,11 @@ public:
         return data;
     }
 
+    inline const std::vector<T>& getInternalVector() const
+    {
+        return data;
+    }
+
     /**
      * \brief Sets field to zero.
      */

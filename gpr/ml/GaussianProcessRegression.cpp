@@ -13,13 +13,16 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <iostream>
 #include <vector>
 
+#include "../../backend/DistibutionFunctions.h"
 #include "../../managers/io/ErrorManager.h"
 #include "../../structures/Structures.h"
 #include "../Enums.h"
 #include "../auxiliary/AdditionalFunctionality.h"
+#include "../auxiliary/Distance.h"
 
 namespace gpr {
 
@@ -70,39 +73,81 @@ void GaussianProcessRegression::initialize()
     //    optimf = @fminscg;
 }
 
-void GaussianProcessRegression::update(const Coord& R_all)
+void GaussianProcessRegression::update(const Coord& R_all,
+                                       const Field<double>& E_all,
+                                       const ConfInfo& conf_info)
 {
+    math::DistributionFunctions distr_func;
     aux::AuxiliaryFunctionality aux_func;
     Coord R_all2;
 
     // That's how it should look like, based on MATLAB script
-    //    mean_y = mean(E_all);
-    //    range_y = max(E_all)-min(E_all);
-    //    range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
-    //    gp.cf{1}.constSigma2 = max(1,mean_y^2);
-    //    gp.cf{2}.p.magnSigma2.s2 = max(1,(range_y/3)^2);
-    //    gp.cf{2}.p.lengthScale.s2 = max(1,(range_x/3)^2);
-    //
-    //    gp.cf{2}.magnSigma2 = norminv(0.75,0,range_y/3)^2;
-    //    gp.cf{2}.lengthScale =
-    //    repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
-    //
-    //    R_all2 =
-    //    [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+    // mean_y = mean(E_all);
+    Field<double> mean_y;
+    mean_y.resize(1, E_all.getNj());
+    for (Index_t i = 0; i < mean_y.getNj(); ++i) {
+        double tmp = 0.;
+        for (Index_t j = 0; j < E_all.getNi(); ++j) {
+            tmp += E_all(i, j);
+        }
+        mean_y[i] = tmp / E_all.getNi();
+    }
+
+    // range_y = max(E_all)-min(E_all);
+    double range_y = *(std::max_element(E_all.getInternalVector().begin(),
+                                        E_all.getInternalVector().end()));
+
+    // range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
+    Distance distance;
+    Field<double> dist;
+    Field<double> dummy(1, 1);
+    dummy.set(1);
+    distance.dist_at(R_all, R_all, conf_info, dummy, dist);
+    double range_x = *(std::max_element(dist.getInternalVector().begin(),
+                                        dist.getInternalVector().end()));
+
+    // gp.cf{1}.constSigma2 = max(1,mean_y^2);
+    // FIXME: the following line should actually consider mean_y as an array
+    // FIXME: currently, we assume that E_all has only 1 element in "j-th"
+    // direction, thus, mean_y is always a scalar!
+    const_cov_fun->setConstSigma2(std::max(1., mean_y[0] * mean_y[0]));
+
+    // gp.cf{2}.p.magnSigma2.s2 = max(1,(range_y/3)^2);
+    // FIXME: this one actually should be assigned to a "prior"
+    double max_range = std::max(1., (range_y / 3.) * (range_y / 3.));
+    sexpat_cov_func->setMagnSigma2(max_range);
+
+    // gp.cf{2}.p.lengthScale.s2 = max(1,(range_x/3)^2);
+    sexpat_cov_func->setLengthScale(max_range);
+
+    // gp.cf{2}.magnSigma2 = norminv(0.75,0,range_y/3)^2;
+    double norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
+    sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
+
+    // gp.cf{2}.lengthScale =
+    // repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
+    norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
+    aux_func.repmat(1, conf_info.n_pt, norm_inv,
+                    sexpat_cov_func->getLengthScaleRef());
+
+    // R_all2 =
+    // [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
 
-    //
-    //    gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
-    //    optimize();
-    //
-    //    param_gp = [param_gp;exp(gp_pak(gp))]
+    // gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
+    // FIXME: make a proper call:
+    // optimize();
 
-    //    [~, C] = gp_trcov(gp, R_all2);
-    //    L = chol(C,'lower');
-    //    a = L'\(L\[E_all;G_all(:)]);
-    //    calculateCovarianceMatrix(R_all, E_all, G_all);
+    // FIXME: check what does it do:
+    // param_gp = [param_gp;exp(gp_pak(gp))]
 
-    //    pot_gp = @(R) potential_gp(R,gp,R_all2,a);
+    // [~, C] = gp_trcov(gp, R_all2);
+    // L = chol(C,'lower');
+    // a = L'\(L\[E_all;G_all(:)]);
+    // FIXME: make a proper call:
+    // calculateCovarianceMatrix(R_all, E_all, G_all);
+
+    // pot_gp = @(R) potential_gp(R,gp,R_all2,a);
 }
 
 void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,

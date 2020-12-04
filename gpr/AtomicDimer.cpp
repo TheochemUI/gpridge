@@ -545,7 +545,7 @@ void AtomicDimer::atomic_GP_dimer()
     for (Index_t outer_iter = 0; outer_iter < max_iter_init_rot.outer;
          ++outer_iter) {
         // 5.a) Update the GP model based on the energy and force evaluations
-        gpr_model->update(R_all);
+        // gpr_model->update(R_all);
 
         // 5.b) Rotate the dimer until rotational convergence using the GP
         // approximation
@@ -577,7 +577,7 @@ void AtomicDimer::atomic_GP_dimer()
     for (Index_t outer_iter = 0; outer_iter < max_iter_new_pairs.outer;
          ++outer_iter) {
         // 6.a) Update the GP model based on the energy and force evaluations.
-        gpr_model->update(R_all);
+        // gpr_model->update(R_all);
 
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence

@@ -46,6 +46,18 @@ public:
             if (i % N_im) ++counter;
         }
     }
+
+    /**
+     * \brief Simple replica of the repmat from MATLAB
+     * \b repmat(ref_value, Ni, Nj)
+     */
+    template <typename D, template <typename> class T>
+    inline void repmat(const Index_t Ni, const Index_t Nj, const D value,
+                       T<D>& field)
+    {
+        field.resize(Ni, Nj);
+        field.set(value);
+    }
 };
 }  // namespace aux
 
