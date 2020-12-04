@@ -327,7 +327,7 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
     Eigen::VectorXd tmp;
     Eigen::LLT<Eigen::MatrixXd> llt;
 
-    if (isfinite(actdist_fro)) {
+    if (std::isfinite(actdist_fro)) {
         Distance distance;
         GP_Dimer gp_dimer;
         uint8_t new_act;
