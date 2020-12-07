@@ -6,7 +6,7 @@
  *     Company: SURFSara
  */
 
-#include "SexpAtTest.h"
+#include "SexpatCFTest.h"
 
 #include <cmath>
 
