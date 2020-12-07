@@ -30,8 +30,8 @@ TEST_F(AtomicDimerTest, calculatePotential)
     gpr::Coord G_R01_approx;
     gpr::GaussianProcessRegression gpr_model;
     gpr::LikGaussian lik_gaussian;
-    gpr::SexpAt sexpat_cov_func;
-    gpr::gpcf_constant const_cov_func;
+    gpr::SexpatCF sexpat_cov_func;
+    gpr::ConstantCF const_cov_func;
     gpr::Coord conf_fro;
     ConfInfo conf_info;
     gpr::Field<double> E_R01_ref;

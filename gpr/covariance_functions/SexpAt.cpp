@@ -19,17 +19,17 @@
 
 namespace gpr {
 
-SexpAt::SexpAt()
+SexpatCF::SexpatCF()
 {
     clear();
 }
 
-SexpAt::~SexpAt()
+SexpatCF::~SexpatCF()
 {
     clear();
 }
 
-void SexpAt::lp(double& lp)
+void SexpatCF::lp(double& lp)
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -55,7 +55,7 @@ void SexpAt::lp(double& lp)
     lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
 }
 
-void SexpAt::lpg(Field<double>& lpg)
+void SexpatCF::lpg(Field<double>& lpg)
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -85,7 +85,7 @@ void SexpAt::lpg(Field<double>& lpg)
     }
 }
 
-void SexpAt::cov(const Coord& x1, Coord& x2, Field<double>& C)
+void SexpatCF::cov(const Coord& x1, Coord& x2, Field<double>& C)
 {
     // Based on equation (2.3)
     if (x2.isEmpty()) x2 = x1;
@@ -104,12 +104,12 @@ void SexpAt::cov(const Coord& x1, Coord& x2, Field<double>& C)
     }
 }
 
-void SexpAt::trcov(Coord& x, Field<double>& C)
+void SexpatCF::trcov(Coord& x, Field<double>& C)
 {
     cov(x, x, C);
 }
 
-void SexpAt::trvar(Coord& x, Field<double>& C)
+void SexpatCF::trvar(Coord& x, Field<double>& C)
 {
     //    [n, m] =size(x);
     //    C = ones(n, 1).*gpcf.magnSigma2;
@@ -123,12 +123,12 @@ void SexpAt::trvar(Coord& x, Field<double>& C)
     }
 }
 
-void SexpAt::truncateValue(double& value)
+void SexpatCF::truncateValue(double& value)
 {
     if (fabs(value) <= DBL_EPSILON) value = 0.;
 }
 
-void SexpAt::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff)
+void SexpatCF::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     io::ErrorManager err;
@@ -184,7 +184,7 @@ void SexpAt::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff)
     }
 }
 
-void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+void SexpatCF::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                   std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
@@ -235,7 +235,7 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     }
 }
 
-void SexpAt::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+void SexpatCF::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                    Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
@@ -289,7 +289,7 @@ void SexpAt::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
     }
 }
 
-void SexpAt::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+void SexpatCF::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                      std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
@@ -328,7 +328,7 @@ void SexpAt::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     }
 }
 
-void SexpAt::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                      Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
@@ -374,7 +374,7 @@ void SexpAt::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
     }
 }
 
-void SexpAt::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+void SexpatCF::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                      std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;

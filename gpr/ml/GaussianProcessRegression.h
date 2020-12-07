@@ -104,22 +104,22 @@ public:
         return lik_gaussian;
     }
 
-    inline void setSexpAtCovarianceFunction(SexpAt* _sexpat_cov_func)
+    inline void setSexpAtCovarianceFunction(SexpatCF* _sexpat_cov_func)
     {
         sexpat_cov_func = _sexpat_cov_func;
     }
 
-    inline void setConstantCovarianceFunction(gpcf_constant* _const_cov_fun)
+    inline void setConstantCovarianceFunction(ConstantCF* _const_cov_fun)
     {
         const_cov_fun = _const_cov_fun;
     }
 
-    inline SexpAt* getSexpAtCovarianceFunction()
+    inline SexpatCF* getSexpAtCovarianceFunction()
     {
         return sexpat_cov_func;
     }
 
-    inline gpcf_constant* getConstantCovarianceFunction()
+    inline ConstantCF* getConstantCovarianceFunction()
     {
         return const_cov_fun;
     }
@@ -310,8 +310,8 @@ private:
     Index_t deriv;
 
     LikGaussian* lik_gaussian;
-    SexpAt* sexpat_cov_func;
-    gpcf_constant* const_cov_fun;
+    SexpatCF* sexpat_cov_func;
+    ConstantCF* const_cov_fun;
 };
 
 } /* namespace gpr */

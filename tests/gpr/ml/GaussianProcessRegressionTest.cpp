@@ -29,8 +29,8 @@ GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 TEST_F(GaussianProcessRegressionTest, trcov)
 {
     Eigen::MatrixXd x;
-    gpr::SexpAt sexpat_cov_func;
-    gpr::gpcf_constant const_cov_fun;
+    gpr::SexpatCF sexpat_cov_func;
+    gpr::ConstantCF const_cov_fun;
     Eigen::MatrixXd K;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
@@ -476,8 +476,8 @@ TEST_F(GaussianProcessRegressionTest, trcov)
 TEST_F(GaussianProcessRegressionTest, cov)
 {
     gpr::Coord x1, x2;
-    gpr::SexpAt sexpat_cov_func;
-    gpr::gpcf_constant const_cov_fun;
+    gpr::SexpatCF sexpat_cov_func;
+    gpr::ConstantCF const_cov_fun;
     Eigen::MatrixXd C;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
@@ -880,8 +880,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     Eigen::MatrixXd x;
     Eigen::VectorXd y;
     Eigen::VectorXd w;
-    gpr::SexpAt sexpat_cov_func;
-    gpr::gpcf_constant const_cov_fun;
+    gpr::SexpatCF sexpat_cov_func;
+    gpr::ConstantCF const_cov_fun;
     Eigen::MatrixXd K;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;

@@ -22,10 +22,10 @@ namespace gpr {
 /**
  * \brief Squared exponential covariance function.
  */
-class SexpAt {
+class SexpatCF {
 public:
-    SexpAt();
-    virtual ~SexpAt();
+    SexpatCF();
+    virtual ~SexpatCF();
 
     /**
      * \brief Evaluate the log prior density of the parameters.

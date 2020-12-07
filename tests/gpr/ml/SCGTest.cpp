@@ -29,8 +29,8 @@ TEST_F(SCGTest, optimization)
     Eigen::VectorXd y(14);
     Eigen::MatrixXd x(14, 7);
     Eigen::VectorXd w_ref(3);
-    gpr::SexpAt sexpat_cov_func;
-    gpr::gpcf_constant const_cov_fun;
+    gpr::SexpatCF sexpat_cov_func;
+    gpr::ConstantCF const_cov_fun;
     ConfInfo conf_info;
     gpr::LikGaussian lik_gaussian;
     gpr::PriorParameters parameters;
