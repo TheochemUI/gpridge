@@ -25,7 +25,7 @@ SRCS := \
 	tests/gpr/auxiliary/GPDimerTest.cpp \
 	tests/gpr/auxiliary/GradientTest.cpp \
 	tests/gpr/auxiliary/SetupTest.cpp \
-	tests/gpr/covariance_functions/SexpAtTest.cpp \
+	tests/gpr/covariance_functions/SexpatCFTest.cpp \
 	tests/gpr/dimer/LBFGSTest.cpp \
 	tests/gpr/observation_models/LikGaussianTest.cpp \
 	tests/gpr/ml/GaussianProcessRegressionTest.cpp \
@@ -43,8 +43,8 @@ SRCS := \
 	gpr/auxiliary/GPDimer.cpp \
 	gpr/auxiliary/Gradient.cpp \
 	gpr/auxiliary/Setup.cpp \
-	gpr/covariance_functions/GPCF_constant.cpp \
-	gpr/covariance_functions/SexpAt.cpp \
+	gpr/covariance_functions/ConstantCF.cpp \
+	gpr/covariance_functions/SexpatCF.cpp \
 	gpr/dimer/LBFGS.cpp \
 	gpr/ml/GaussianProcessRegression.cpp \
 	gpr/ml/SCG.cpp \
