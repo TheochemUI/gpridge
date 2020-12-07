@@ -11,7 +11,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../gpr/covariance_functions/SexpAt.h"
+#include "../../../gpr/covariance_functions/SexpatCF.h"
 
 namespace tests {
 
