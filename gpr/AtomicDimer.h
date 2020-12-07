@@ -17,7 +17,7 @@
 #include "covariance_functions/SexpAt.h"
 #include "ml/GaussianProcessRegression.h"
 
-namespace gpr {
+namespace atmd {
 
 class AtomicDimer {
 public:
@@ -43,15 +43,15 @@ public:
     /**
      * \brief Return unit vector along the direction of the final dimer.
      */
-    inline Coord& getOrientation()
+    inline gpr::Coord& getOrientation()
     {
         return orient;
     }
 
     /**
-     * \brief Return coordinates of the middle point of the final dimer.
+     * \brief Return gpr::Coordinates of the middle point of the final dimer.
      */
-    inline Coord& getMidPointCoord()
+    inline gpr::Coord& getMidPointCoord()
     {
         return R;
     }
@@ -59,7 +59,7 @@ public:
     /**
      * \brief Return energy at the middle point of the final dimer.
      */
-    inline Field<double>& getEnergy()
+    inline gpr::Field<double>& getEnergy()
     {
         return E_R;
     }
@@ -67,15 +67,15 @@ public:
     /**
      * \brief Return gradient at the middle point of the final dimer.
      */
-    inline Coord& getGradient()
+    inline gpr::Coord& getGradient()
     {
         return G_R;
     }
 
     /**
-     * \brief Return coordinates of all observation points.
+     * \brief Return gpr::Coordinates of all observation points.
      */
-    inline Coord& getMidPointCoordForAllObservationPointsRef()
+    inline gpr::Coord& getMidPointCoordForAllObservationPointsRef()
     {
         return R_all;
     }
@@ -83,7 +83,7 @@ public:
     /**
      * \brief Return energies for all observation points.
      */
-    inline Field<double>& getEnergyForAllObservationPointsRef()
+    inline gpr::Field<double>& getEnergyForAllObservationPointsRef()
     {
         return E_all;
     }
@@ -91,7 +91,7 @@ public:
     /**
      * \brief Return gradients for all observation points.
      */
-    inline Coord& getGradientForAllObservationPointsRef()
+    inline gpr::Coord& getGradientForAllObservationPointsRef()
     {
         return G_all;
     }
@@ -100,7 +100,7 @@ public:
      * \brief Set GPR model.
      * @param _gpr_model Pointer tot he GPR model
      */
-    void setGPRModel(GaussianProcessRegression* _gpr_model)
+    void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
     {
         gpr_model = _gpr_model;
     }
@@ -110,16 +110,16 @@ public:
      *        for given images 'R' according to a GP model specified by the
      *        remaining input variables.
      *
-     * @param R Coordinates of the images
-     * @param R_all2  Coordinates of training data points (includes an
+     * @param R gpr::Coordinates of the images
+     * @param R_all2  gpr::Coordinates of training data points (includes an
      * additional index to specify derivative observations)
      * @param a Precalculated auxiliary variable
      * @param E_R01_approx Energy for the images
      * @param G_R01_approx Gradient for the images
      */
-    void calculatePotential(const Coord& R, const Coord& R_all2,
-                            Eigen::VectorXd& a, Field<double>& E_R01_approx,
-                            Coord& G_R01_approx);
+    void calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all2,
+                            Eigen::VectorXd& a, gpr::Field<double>& E_R01_approx,
+                            gpr::Coord& G_R01_approx);
 
 private:
     /**
@@ -135,8 +135,8 @@ private:
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForce(Coord& location, Field<double>& energy,
-                                        Coord& gradient);
+    void evaluateAccurateEnergyAndForce(gpr::Coord& location, gpr::Field<double>& energy,
+                                        gpr::Coord& gradient);
 
     void updateLocationOfImage1();
 
@@ -148,16 +148,16 @@ private:
     /**
      * \brief Translate the dimer.
      */
-    void translateDimer(const Coord& G_R01_approx,
-                        const Field<double>& param_trans, Coord& R_new,
-                        Coord& R_obs, Field<double>& E_obs,
-                        Field<double>& G_obs);
+    void translateDimer(const gpr::Coord& G_R01_approx,
+                        const gpr::Field<double>& param_trans, gpr::Coord& R_new,
+                        gpr::Coord& R_obs, gpr::Field<double>& E_obs,
+                        gpr::Field<double>& G_obs);
 
     /**
      * \brief Update active frozen atoms.
      */
-    void updateActiveFrozenAtoms(const Index_t bigiter, const Coord& R_all_loc,
-                                 const Coord& R_new, const Index_t actdist_fro,
+    void updateActiveFrozenAtoms(const Index_t bigiter, const gpr::Coord& R_all_loc,
+                                 const gpr::Coord& R_new, const Index_t actdist_fro,
                                  ConfInfo& conf_info,
                                  ConfInfo& conf_info_inactive);
 
@@ -167,8 +167,8 @@ private:
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
-    void limitTranslation(const Coord& R, const ConfInfo& conf_info,
-                          const Index_t iter, Coord& R_new);
+    void limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
+                          const Index_t iter, gpr::Coord& R_new);
 
     /**
      * \brief Return \e true if final convergence is reached.
@@ -187,7 +187,7 @@ private:
     /**
      * \brief Return \e true if inter atomic distance is too big.
      */
-    bool isInterAtomicDistanceTooBig(const Coord& x1, const Coord& x2,
+    bool isInterAtomicDistanceTooBig(const gpr::Coord& x1, const gpr::Coord& x2,
                                      const ConfInfo& conf_info,
                                      Index_t& num_es1);
 
@@ -200,66 +200,66 @@ private:
                                               const Index_t iter_limit);
 
 private:
-    Coord atoms_coords;
-    Field<Index_t> freezed_atoms;
+    gpr::Coord atoms_coords;
+    gpr::Field<Index_t> freezed_atoms;
     vector3_reg cell_dimensions;
 
     /**
      * Unit vector along the direction of the final dimer
      */
-    Coord orient;
+    gpr::Coord orient;
 
     /**
-     * Coordinates of the middle point of the final dimer
+     * gpr::Coordinates of the middle point of the final dimer
      */
-    Coord R;
+    gpr::Coord R;
 
     /**
      * Energy at the middle point of the final dimer
      */
-    Field<double> E_R;
+    gpr::Field<double> E_R;
 
     /**
      * Gradient at the middle point of the final dimer
      */
-    Coord G_R;
+    gpr::Coord G_R;
 
     /**
-     * Coordinates of the image 1 of the final dimer
+     * gpr::Coordinates of the image 1 of the final dimer
      */
-    Coord R1;
+    gpr::Coord R1;
 
     /**
      * Energy at the image 1 of the final dimer
      */
-    Field<double> E_R1;
+    gpr::Field<double> E_R1;
 
     /**
      * Gradient at the image 1 of the final dimer
      */
-    Coord G_R1;
+    gpr::Coord G_R1;
 
     /**
-     * Coordinates of all observation points (N_obs x D)
+     * gpr::Coordinates of all observation points (N_obs x D)
      */
-    Coord R_all;
+    gpr::Coord R_all;
 
     /**
      * Energies for all observation points (N_obs x 1)
      */
-    Field<double> E_all;
+    gpr::Field<double> E_all;
 
     /**
      * Gradients for all observation points (N_obs x D)
      */
-    Coord G_all;
+    gpr::Coord G_all;
 
-    Field<double> E_all_init;
+    gpr::Field<double> E_all_init;
 
     /**
      * Zero level of biased potential
      */
-    Field<double> E_zero_level;
+    gpr::Field<double> E_zero_level;
 
     //    GaussianProcessRegression gp; // the final GP model
 
@@ -292,7 +292,7 @@ private:
     IterationsLimits max_iter_new_pairs;
     IterationsLimits max_iter_relax_rot;
 
-    GaussianProcessRegression* gpr_model;
+    gpr::GaussianProcessRegression* gpr_model;
 
     /**
      * Limit for the ratio (< 1) of inter-atomic distances between image and its

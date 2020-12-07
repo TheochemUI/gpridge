@@ -27,7 +27,6 @@ SetupTest::~SetupTest() { }
 
 TEST_F(SetupTest, UpdateConf)
 {
-    gpr::Setup setup;
     gpr::Coord unfreezed_atoms;
     gpr::Coord coord_atoms_old;
     gpr::Field<Index_t> conf_atom;

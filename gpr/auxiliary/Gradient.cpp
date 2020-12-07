@@ -10,7 +10,7 @@
 
 #include "../Enums.h"
 
-namespace gpr {
+namespace aux {
 
 double Gradient::calculateDerivative(const double lengtScale2_rec,
                                      const double val1, const double val2)
@@ -18,12 +18,12 @@ double Gradient::calculateDerivative(const double lengtScale2_rec,
     return -4. * lengtScale2_rec * val1 * val2;
 }
 
-void Gradient::resizeDerivativeFields(const Coord& x1, const Coord& x2,
+void Gradient::resizeDerivativeFields(const gpr::Coord& x1, const gpr::Coord& x2,
                                       const ConfInfo& conf_info,
                                       const uint8_t calc_options,
                                       const uint8_t field_type,
-                                      Field<double>& D,
-                                      std::vector<Field<double> >& D_pt)
+                                      gpr::Field<double>& D,
+                                      std::vector<gpr::Field<double> >& D_pt)
 {
     D.resize(x1.getNi(), x2.getNi());
     if (calc_options & field_type) {
@@ -35,8 +35,8 @@ void Gradient::resizeDerivativeFields(const Coord& x1, const Coord& x2,
 void Gradient::evaluateValueInDerivativeField(
     const Pair<Index_t>& at, const uint8_t calc_options,
     const uint8_t field_type, const double lengtScale2_rec, const Index_t pt,
-    const double val1, const double val2, Field<double>& D,
-    std::vector<Field<double> >& D_pt)
+    const double val1, const double val2, gpr::Field<double>& D,
+    std::vector<gpr::Field<double> >& D_pt)
 {
     if (calc_options & field_type) {
         double deriv_ij = calculateDerivative(lengtScale2_rec, val1, val2);
@@ -51,18 +51,18 @@ void Gradient::evaluateValueInDerivativeField(
 
 void Gradient::pushBackDerivativeField(const uint8_t calc_options,
                                        const uint8_t field_type,
-                                       Field<double>& D,
-                                       std::vector<Field<double> >& D_vec)
+                                       gpr::Field<double>& D,
+                                       std::vector<gpr::Field<double> >& D_vec)
 {
     if (calc_options & field_type) D_vec.push_back(D);
 }
 
 void Gradient::calculateGradientBetweenMovingAtoms(
-    const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-    const Field<double>& lengthScale, const Index_t direction_x1,
+    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Field<double>& lengthScale, const Index_t direction_x1,
     const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
-    Derivatives<Field<double>*> derivatives,
-    Derivatives<std::vector<Field<double> > >& derivatives_pt)
+    Derivatives<gpr::Field<double>*> derivatives,
+    Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
@@ -103,11 +103,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 }
 
 void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
-    const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-    const Field<double>& lengthScale, const Index_t direction_x1,
+    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Field<double>& lengthScale, const Index_t direction_x1,
     const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
-    Derivatives<Field<double>*> derivatives,
-    Derivatives<std::vector<Field<double> > >& derivatives_pt)
+    Derivatives<gpr::Field<double>*> derivatives,
+    Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
@@ -151,15 +151,15 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
 }
 
 void Gradient::calculateDerivativesSameDim(
-    const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-    const Field<double>& lengthScale, const Field<Index_t>& dims,
+    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims,
     uint8_t calc_options,
-    Derivatives<std::vector<Field<double> > >& derivatives,
-    Derivatives<std::vector<Field<double> > >& derivatives_pt)
+    Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+    Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
-    Field<double> D1;
-    Field<double> D2;
-    Field<double> D12;
+    gpr::Field<double> D1;
+    gpr::Field<double> D2;
+    gpr::Field<double> D12;
     Index_t N_mov = conf_info.atomtype_mov.getNj();
     Index_t N_fro = conf_info.atomtype_fro.getNj();
 
@@ -211,17 +211,17 @@ void Gradient::calculateDerivativesSameDim(
     }
 }
 
-// void Gradient::calculateDerivativesDiffDim(const Coord& x1, const Coord& x2,
-//            const ConfInfo& conf_info, const Field<double>& lengthScale,
-//            const Field<Index_t>& dims1, const Field<Index_t>& dims2,
+// void Gradient::calculateDerivativesDiffDim(const gpr::Coord& x1, const gpr::Coord& x2,
+//            const ConfInfo& conf_info, const gpr::Field<double>& lengthScale,
+//            const gpr::Field<Index_t>& dims1, const gpr::Field<Index_t>& dims2,
 //            uint8_t calc_options,
-//            Derivatives<std::vector<Field<double> > >& derivatives,
-//            Derivatives<std::vector<Field<double> > >& derivatives_pt) {
+//            Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+//            Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt) {
 //
-//    Field<double> D1;
-//    Field<double> D2;
-//    Field<double> D12;
-//    Field<double> s2;
+//    gpr::Field<double> D1;
+//    gpr::Field<double> D2;
+//    gpr::Field<double> D12;
+//    gpr::Field<double> s2;
 //    Index_t n1 = x1.getNi();
 //    Index_t n2 = x2.getNi();
 //    Index_t N_mov = conf_info.atomtype_mov.getNj();
@@ -407,17 +407,17 @@ void Gradient::calculateDerivativesSameDim(
 //}
 
 void Gradient::calculateDerivativesDiffDim(
-    const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-    const Field<double>& lengthScale, const Field<Index_t>& dims1,
-    const Field<Index_t>& dims2, const uint8_t calc_options,
+    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims1,
+    const gpr::Field<Index_t>& dims2, const uint8_t calc_options,
     const uint8_t direction_x2,
-    Derivatives<std::vector<Field<double> > >& derivatives,
-    Derivatives<std::vector<Field<double> > >& derivatives_pt)
+    Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+    Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
-    Field<double> D1;
-    Field<double> D2;
-    Field<double> D12;
-    Field<double> s2;
+    gpr::Field<double> D1;
+    gpr::Field<double> D2;
+    gpr::Field<double> D12;
+    gpr::Field<double> s2;
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
     Index_t N_mov = conf_info.atomtype_mov.getNj();

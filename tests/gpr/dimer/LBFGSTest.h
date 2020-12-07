@@ -20,7 +20,7 @@ public:
     LBFGSTest();
     virtual ~LBFGSTest();
 
-    gpr::LBFGS dimer;
+    dimer::LBFGS dimer;
 
     double threshold;
 };

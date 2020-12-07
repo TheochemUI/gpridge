@@ -10,14 +10,16 @@
 
 #include "gpr/AtomicDimer.h"
 
-#include "backend/DistibutionFunctions.h"
-
 int main(int argc, char **argv)
 {
     int error = 0;
     
     ::testing::InitGoogleTest(&argc, argv);
     error = RUN_ALL_TESTS();
+    
+    atmd::AtomicDimer atomic_dimer;
+    
+    
 
     return error;
 }

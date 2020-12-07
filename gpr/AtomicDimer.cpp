@@ -22,7 +22,7 @@
 #include "ml/GaussianProcessRegression.h"
 #include "observation_models/LikGaussian.h"
 
-namespace gpr {
+namespace atmd {
 
 AtomicDimer::AtomicDimer()
 {
@@ -75,7 +75,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoind()
     E_zero_level = E_R;
     E_R.setZero();
 
-    // Assemble coordinates, energy and gradients of all observation points
+    // Assemble gpr::Coordinates, energy and gradients of all observation points
     R_all.append(R);
     E_all.append(E_R);
     G_all.append(G_R);
@@ -89,11 +89,11 @@ void AtomicDimer::updateLocationOfImage1()
     R1 = R + orient * dimer_sep;
 }
 
-void AtomicDimer::evaluateAccurateEnergyAndForce(Coord& location,
-                                                 Field<double>& energy,
-                                                 Coord& gradient)
+void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Coord& location,
+                                                 gpr::Field<double>& energy,
+                                                 gpr::Coord& gradient)
 {
-    GP_Dimer gp_dimer;
+    aux::GP_Dimer gp_dimer;
 
     gp_dimer.subtract_Elevel(location, E_zero_level, atoms_coords,
                              freezed_atoms, cell_dimensions, energy, gradient);
@@ -130,9 +130,9 @@ bool AtomicDimer::isRotationalConvergenceReached()
     //        size(E_all,1)-N_obs_init); break;
     //    end
 
-    Coord F_rot;
-    LBFGS lbfgs_dimer;
-    Coord G_loc;
+    gpr::Coord F_rot;
+    dimer::LBFGS lbfgs_dimer;
+    gpr::Coord G_loc;
 
     G_loc.resize(2, G_R.getNj());
     G_loc.assignToSlice(0, G_R.getInternalVector());
@@ -151,29 +151,29 @@ bool AtomicDimer::isRotationalConvergenceReached()
 
 void AtomicDimer::rotateDimer(const double T_anglerot, bool terminate_loop)
 {
-    LBFGS lbfgs_dimer;
+    dimer::LBFGS lbfgs_dimer;
 
-    Coord R01_approx;            // approximated coordinates of the middle
+    gpr::Coord R01_approx;            // approximated gpr::Coordinates of the middle
                                  // point and the image 1
-    Field<double> E_R01_approx;  // approximated energy at the middle point
+    gpr::Field<double> E_R01_approx;  // approximated energy at the middle point
                                  // and the image 1 of the final dimer
-    Coord G_R01_approx;          // approximated gradient at the middle point
+    gpr::Coord G_R01_approx;          // approximated gradient at the middle point
                                  // and the image 1 of the final dimer
 
-    Coord R_obs;            // observed coordinates of the middle
+    gpr::Coord R_obs;            // observed gpr::Coordinates of the middle
                             // point and the image 1
-    Field<double> E_R_obs;  // observed energy at the middle point
+    gpr::Field<double> E_R_obs;  // observed energy at the middle point
                             // and the image 1 of the final dimer
-    Coord G_R_obs;          // observed gradient at the middle point
+    gpr::Coord G_R_obs;          // observed gradient at the middle point
                             // and the image 1 of the final dimer
 
     double curv_dummy = 0;        // dummy variable
     double curv_estim_dummy = 0;  // dummy variable
     Rotinfo rot_info;
 
-    Coord orient_old;
+    gpr::Coord orient_old;
     Eigen::VectorXd a;
-    Coord R_all2;
+    gpr::Coord R_all2;
 
     terminate_loop = false;
 
@@ -199,13 +199,13 @@ void AtomicDimer::rotateDimer(const double T_anglerot, bool terminate_loop)
         terminate_loop = true;
 }
 
-void AtomicDimer::calculatePotential(const Coord& R, const Coord& R_all2,
+void AtomicDimer::calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all2,
                                      Eigen::VectorXd& a,
-                                     Field<double>& E_R01_approx,
-                                     Coord& G_R01_approx)
+                                     gpr::Field<double>& E_R01_approx,
+                                     gpr::Coord& G_R01_approx)
 {
     Index_t N_im = R.getNi();
-    Coord R_mod;
+    gpr::Coord R_mod;
     Eigen::MatrixXd KK;
     Eigen::VectorXd EG_R;
     Index_t counter = 0;
@@ -236,14 +236,14 @@ void AtomicDimer::calculatePotential(const Coord& R, const Coord& R_all2,
     }
 }
 
-void AtomicDimer::translateDimer(const Coord& G_R01_approx,
-                                 const Field<double>& param_trans, Coord& R_new,
-                                 Coord& R_obs, Field<double>& E_obs,
-                                 Field<double>& G_obs)
+void AtomicDimer::translateDimer(const gpr::Coord& G_R01_approx,
+                                 const gpr::Field<double>& param_trans, gpr::Coord& R_new,
+                                 gpr::Coord& R_obs, gpr::Field<double>& E_obs,
+                                 gpr::Field<double>& G_obs)
 {
-    LBFGS lbfgs_dimer;
+    dimer::LBFGS lbfgs_dimer;
     double curv = 0.;
-    Coord G_R01_approx_negative;
+    gpr::Coord G_R01_approx_negative;
 
     G_R01_approx_negative.resize(1, G_R01_approx.getNj());
 
@@ -263,8 +263,8 @@ void AtomicDimer::translateDimer(const Coord& G_R01_approx,
 }
 
 void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
-                                          const Coord& R_all_loc,
-                                          const Coord& R_new,
+                                          const gpr::Coord& R_all_loc,
+                                          const gpr::Coord& R_new,
                                           const Index_t actdist_fro,
                                           ConfInfo& conf_info,
                                           ConfInfo& conf_info_inactive)
@@ -320,16 +320,16 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
     aux::AuxiliaryFunctionality aux_func;
 
     if (std::isfinite(actdist_fro)) {
-        Distance distance;
-        GP_Dimer gp_dimer;
+        aux::Distance distance;
+        aux::GP_Dimer gp_dimer;
         uint8_t new_act;
 
         gp_dimer.update_active_fro(R_new, actdist_fro, conf_info,
                                    conf_info_inactive, new_act);
 
         if (new_act > 0) {
-            Field<double> dummy;
-            Field<double> dist;
+            gpr::Field<double> dummy;
+            gpr::Field<double> dist;
             double range_x = 0.;
 
             dummy.resize(1, 1);
@@ -368,7 +368,7 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
 
             // R_all2 =
             // [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-            //            aux_func.assembleMatrixOfRepetitiveCoordinates(R_all,
+            //            aux_func.assembleMatrixOfRepetitivegpr::Coordinates(R_all,
             //            R_all2);
 
             // gp =
@@ -389,8 +389,8 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
     }
 }
 
-void AtomicDimer::limitTranslation(const Coord& R, const ConfInfo& conf_info,
-                                   const Index_t iter, Coord& R_new)
+void AtomicDimer::limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
+                                   const Index_t iter, gpr::Coord& R_new)
 {
     //    % limit the move if any atom-wise step length is larger than 99 % of
     //    % 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance
@@ -413,14 +413,14 @@ void AtomicDimer::limitTranslation(const Coord& R, const ConfInfo& conf_info,
     //        transinfo.deltaF_mem = [];
     //    end
 
-    Distance distance;
-    Field<double> R_diff;
-    Field<double> dist;
+    aux::Distance distance;
+    gpr::Field<double> R_diff;
+    gpr::Field<double> dist;
     double steplength = 0.;
-    Field<double> steplength_atomwise;
+    gpr::Field<double> steplength_atomwise;
     double tmp = 0.;
     double step_coeff = 0.;
-    Field<double> steplength_atomwise_limit = 0;
+    gpr::Field<double> steplength_atomwise_limit = 0;
 
     R_diff = R_new - R;
 
@@ -469,7 +469,7 @@ void AtomicDimer::limitTranslation(const Coord& R, const ConfInfo& conf_info,
     }
 }
 
-bool AtomicDimer::isInterAtomicDistanceTooBig(const Coord& x1, const Coord& x2,
+bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& x1, const gpr::Coord& x2,
                                               const ConfInfo& conf_info,
                                               Index_t& num_es1)
 {
@@ -483,8 +483,8 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const Coord& x1, const Coord& x2,
     //    end
 
     bool res = false;
-    gpr::Distance distance;
-    Field<double> dist;
+    aux::Distance distance;
+    gpr::Field<double> dist;
 
     distance.dist_max1Dlog(x1, x2, conf_info, dist);
 
@@ -517,7 +517,7 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
 void AtomicDimer::atomic_GP_dimer()
 {
     //    GaussianProcessRegression gpr;
-    Coord R_new;
+    gpr::Coord R_new;
     ConfInfo conf_info;
 
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0

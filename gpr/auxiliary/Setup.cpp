@@ -18,13 +18,13 @@
 
 #include "../Enums.h"
 
-namespace gpr {
+namespace atmd {
 
 Setup::Setup() { }
 
 Setup::~Setup() { }
 
-void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
+void Setup::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Coord& F,
                  double& E)
 {
     std::string con_file_name = "tmp.con";
@@ -37,7 +37,7 @@ void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
     /*
      * THIS BLOCK WRITES PROPER INPUT (.con) FOR THE POTENTIAL
      * note: rueit only works if two H atoms are included and placed at the end
-     * of the Cu coordinates
+     * of the Cu gpr::Coordinates
      */
     os.open(con_file_name.c_str(), std::ios::out);
     assert(((void)("Output file cannot be opened"), os.is_open()));
@@ -105,18 +105,18 @@ void Setup::CuH2(const Coord& R, const vector3_reg& celldim, Coord& F,
     is.close();
 }
 
-void Setup::update_conf(const Coord& unfreezed_atoms,
-                        const Coord& atoms_coords_old,
-                        const Field<Index_t>& freezed_atoms,
-                        Coord& coord_atom_new)
+void Setup::update_conf(const gpr::Coord& unfreezed_atoms,
+                        const gpr::Coord& coord_atom_old,
+                        const gpr::Field<Index_t>& freezed_atoms,
+                        gpr::Coord& coord_atom_new)
 {
     Index_t counter = 0;
 
     // FIXME: no need to make deep copy, keeping the allocation pattern should
     // be enough.
-    coord_atom_new = atoms_coords_old;
+    coord_atom_new = coord_atom_old;
 
-    // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored
+    // Note, in the MATLAB version `conf_atom` and `gpr::Coord_atom_old` are stored
     // in a single matrix with 4 columns
     for (Index_t n = 0; n < freezed_atoms.getSize(); ++n) {
         if (freezed_atoms[n] <= DBL_EPSILON) {
@@ -128,14 +128,14 @@ void Setup::update_conf(const Coord& unfreezed_atoms,
     }
 }
 
-void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
-                  const Field<Index_t>& freezed_atoms, const vector3_reg& box,
-                  Field<double>& E, Coord& G)
+void Setup::ECuH2(const gpr::Coord& R, const gpr::Coord& atoms_coords,
+                  const gpr::Field<Index_t>& freezed_atoms, const vector3_reg& box,
+                  gpr::Field<double>& E, gpr::Coord& G)
 {
     Index_t num_im = R.getNi();
     Index_t dim = R.getNj();
-    Coord coord_atom_new;
-    Coord G_local;
+    gpr::Coord coord_atom_new;
+    gpr::Coord G_local;
     double E_local = 0.;
 
     E.resize(num_im, 1);
@@ -157,13 +157,13 @@ void Setup::ECuH2(const Coord& R, const Coord& atoms_coords,
         G *= -1.;
 
         // FIXME: check if transposition and reshaping is actually needed
-        //        Gi = reshape(Gi',1,size(Gi,1)*3);
-        //        G(i,:) = Gi;
+        // Gi = reshape(Gi',1,size(Gi,1)*3);
+        // G(i,:) = Gi;
     }
 }
 
-void Setup::set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t& n_pt,
-                             Field<int>& pairtype)
+void Setup::set_pairtype_mov(const gpr::Field<Index_t>& atomtype_mov, Index_t& n_pt,
+                             gpr::Field<int>& pairtype)
 {
     Index_t N_mov = atomtype_mov.getSize();
     for (Index_t i = 0; i < N_mov - 1; ++i) {

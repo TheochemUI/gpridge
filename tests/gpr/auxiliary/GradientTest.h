@@ -20,7 +20,7 @@ public:
     GradientTest();
     virtual ~GradientTest();
 
-    gpr::Gradient gradient;
+    aux::Gradient gradient;
 
     double threshold;
 };

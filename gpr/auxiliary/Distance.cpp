@@ -10,14 +10,14 @@
 
 #include <cfloat>
 
-namespace gpr {
+namespace aux {
 
 Distance::Distance() { }
 
 Distance::~Distance() { }
 
-void Distance::dist_max1Dlog(const Coord& x1, const Coord& x2,
-                             const ConfInfo& conf_info, Field<double>& dist)
+void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
+                             const ConfInfo& conf_info, gpr::Field<double>& dist)
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
@@ -62,15 +62,15 @@ void Distance::dist_max1Dlog(const Coord& x1, const Coord& x2,
     }
 }
 
-void Distance::dist_at(const Coord& x1, const Coord& x2,
+void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const ConfInfo& conf_info,
-                       const Field<double>& lengthscale, Field<double>& dist)
+                       const gpr::Field<double>& lengthscale, gpr::Field<double>& dist)
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
     Index_t N_mov = conf_info.atomtype_mov.getSize();
     Index_t N_fro = conf_info.atomtype_fro.getSize();
-    Field<double> s2;
+    gpr::Field<double> s2;
     Index_t size_s2 = lengthscale.getSize();
 
     dist.resize(n1, n2);
@@ -136,16 +136,16 @@ void Distance::dist_at(const Coord& x1, const Coord& x2,
     }
 }
 
-void Distance::dist_at_vec(const Coord& x1, const Coord& x2,
+void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const ConfInfo& conf_info,
-                           const Field<double>& lengthscale,
-                           std::vector<Field<double> >& dist)
+                           const gpr::Field<double>& lengthscale,
+                           std::vector<gpr::Field<double> >& dist)
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
     Index_t N_mov = conf_info.atomtype_mov.getSize();
     Index_t N_fro = conf_info.atomtype_fro.getSize();
-    Field<double> s2;
+    gpr::Field<double> s2;
     Index_t size_s2 = lengthscale.getSize();
 
     dist.resize(conf_info.n_pt);
@@ -215,8 +215,8 @@ void Distance::dist_at_vec(const Coord& x1, const Coord& x2,
     //    }
 }
 
-void Distance::mindist_interatomic(const Coord& x, const ConfInfo& conf_info,
-                                   Field<double>& dist)
+void Distance::mindist_interatomic(const gpr::Coord& x, const ConfInfo& conf_info,
+                                   gpr::Field<double>& dist)
 {
     Index_t n1 = x.getNi();
     Index_t N_mov = x.getSize() / 3;
@@ -256,8 +256,8 @@ void Distance::mindist_interatomic(const Coord& x, const ConfInfo& conf_info,
     }
 }
 
-void Distance::dist_euclidean(const Coord& x, const Field<double>& metric,
-                              Field<double>& dist)
+void Distance::dist_euclidean(const gpr::Coord& x, const gpr::Field<double>& metric,
+                              gpr::Field<double>& dist)
 {
     // FIXME: for now it reproduces the behavior of the matlab function.
     //        Should be changed!

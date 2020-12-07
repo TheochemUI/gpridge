@@ -9,7 +9,7 @@
 #ifndef GPR_ATOMICDIMER_INL_
 #define GPR_ATOMICDIMER_INL_
 
-namespace gpr {
+namespace atmd {
 
 }
 

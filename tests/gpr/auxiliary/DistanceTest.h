@@ -20,7 +20,7 @@ public:
     DistanceTest();
     virtual ~DistanceTest();
 
-    gpr::Distance distance;
+    aux::Distance distance;
 
     double threshold;  // Epsilon for comparison operators.
 };

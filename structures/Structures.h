@@ -65,6 +65,41 @@ struct GPRSetup {
     Index_t deriv;
 };
 
+/**
+ * \brief Settings for the optimization algorithm.
+ */
+struct OptimizationAlgorithmSettings {
+    bool check_derivative;
+    uint8_t report_level;
+    Index_t max_iter;
+    double tolerance_func;
+    double tolerance_sol;
+    double lambda_limit;
+    double lambda;
+    
+    OptimizationAlgorithmSettings()
+    {
+        setDefault();
+    }
+    
+    ~OptimizationAlgorithmSettings()
+    {
+        setDefault();
+    }
+    
+    void setDefault()
+    {
+        check_derivative = false;
+        report_level = 1;
+        max_iter = 400;
+        tolerance_func = 1e-4;
+        tolerance_sol = 1e-4;
+        lambda_limit = 1e20;
+        lambda = 10.;
+    }
+};
+
+
 struct EnergyAndGradient {
     double* energy;
     Eigen::VectorXd* gradient;

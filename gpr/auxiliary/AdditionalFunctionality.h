@@ -17,12 +17,14 @@ public:
     virtual ~AuxiliaryFunctionality() { }
 
     /**
-     * \brief Assemble matrix with repetitive rows based of provided set of
-     * coordinates \e R. This function mimics the following MATAB code: \b
+     * \brief Assemble matrix with repetitive rows based on provided set of coordinates \e R.
+     *
+     * This function mimics the following MATAB code: \b
      * [N_im,D] = size(R) \b [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
      * The last column in the new matrix consists of integer indices.
-     * \note The new matrix will have size(R, 2) + 1 columns, and (size(R, 2) +
-     * 1) * size(R, 1)  rows.
+     *
+     * \note The new matrix will have size(R, 2) + 1 columns, and (size(R, 2) + 1) * size(R, 1)  rows.
+     *
      * @param R Original set of coordinates
      * @param R_mod Matrix assembled based on \e R
      */
@@ -48,7 +50,7 @@ public:
     }
 
     /**
-     * \brief Simple replica of the repmat from MATLAB
+     * \brief Simple replica of the repmat from MATLAB.
      * \b repmat(ref_value, Ni, Nj)
      */
     template <typename D, template <typename> class T>

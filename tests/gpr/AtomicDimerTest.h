@@ -20,7 +20,7 @@ public:
     AtomicDimerTest();
     virtual ~AtomicDimerTest();
 
-    gpr::AtomicDimer dimer;
+    atmd::AtomicDimer dimer;
 
     double threshold;  // Epsilon for comparison operators.
 };
