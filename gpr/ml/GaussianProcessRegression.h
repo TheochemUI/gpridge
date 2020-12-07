@@ -17,8 +17,8 @@
 
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
-#include "../covariance_functions/GPCF_constant.h"
-#include "../covariance_functions/SexpAt.h"
+#include "../covariance_functions/ConstantCF.h"
+#include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "SCG.h"
 
