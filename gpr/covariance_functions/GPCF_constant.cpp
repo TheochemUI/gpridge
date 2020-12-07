@@ -2,14 +2,14 @@
 
 namespace gpr {
 
-void gpcf_constant::lp(double &lp)
+void ConstantCF::lp(double &lp)
 {
     Field<double> constSigma2_loc;
 
     // FIXME: Check if constSigma2 is actually a field later.
 
     constSigma2_loc.resize(1, 1);
-    constSigma2_loc(0, 0) = gpcf_constant::constSigma2;
+    constSigma2_loc(0, 0) = ConstantCF::constSigma2;
     /*
      *	TODO: This part is not here yet. Need to figure out where
      *"gpp.constSigma2.fh.lp" points to in matlab code. if
@@ -22,7 +22,7 @@ void gpcf_constant::lp(double &lp)
     }
 }
 
-void gpcf_constant::lpg(Field<double> &lpg)
+void ConstantCF::lpg(Field<double> &lpg)
 {
     lpg.clear();
     /*
@@ -36,7 +36,7 @@ void gpcf_constant::lpg(Field<double> &lpg)
     }
 }
 
-void gpcf_constant::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
+void ConstantCF::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
 
@@ -61,7 +61,7 @@ void gpcf_constant::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
     }
 }
 
-void gpcf_constant::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
                          std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
@@ -81,7 +81,7 @@ void gpcf_constant::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void gpcf_constant::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
+void ConstantCF::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
                           Field<Index_t> &dims2,
                           std::vector<Field<double>> &DKff)
 {
@@ -106,7 +106,7 @@ void gpcf_constant::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
     }
 }
 
-void gpcf_constant::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
                             std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
@@ -123,7 +123,7 @@ void gpcf_constant::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void gpcf_constant::ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
+void ConstantCF::ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
                             Field<Index_t> &dims2,
                             std::vector<Field<double>> &DKff)
 {
@@ -141,7 +141,7 @@ void gpcf_constant::ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
     }
 }
 
-void gpcf_constant::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
                             std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
@@ -158,7 +158,7 @@ void gpcf_constant::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void gpcf_constant::cov(Coord &x, Coord &x2, Field<double> &C)
+void ConstantCF::cov(Coord &x, Coord &x2, Field<double> &C)
 {
     Field<double> temp;
     temp.resize(x.getNi(), x2.getNi());
@@ -170,7 +170,7 @@ void gpcf_constant::cov(Coord &x, Coord &x2, Field<double> &C)
     C = temp;
 }
 
-void gpcf_constant::trcov(Coord &x, Field<double> &C)
+void ConstantCF::trcov(Coord &x, Field<double> &C)
 {
     Field<double> temp;
     temp.resize(x.getNi(), x.getNi());

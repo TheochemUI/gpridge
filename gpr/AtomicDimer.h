@@ -37,8 +37,10 @@ public:
      * After each relaxation phase, the energy and gradient are acquired at
      * the middle point of the dimer, and the GP hyperparameters are
      * reoptimized.
+     *
      */
-    void atomic_GP_dimer();
+    // FIXME: This function replicates behavior of atomic_GP_dimer from MATLAB
+    void execute();
 
     /**
      * \brief Return unit vector along the direction of the final dimer.

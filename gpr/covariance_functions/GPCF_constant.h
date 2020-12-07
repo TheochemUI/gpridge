@@ -18,8 +18,11 @@ struct p {
 /**
  * \brief Constant  covariance function.
  */
-class gpcf_constant {
+class ConstantCF {
 public:
+    ConstantCF() { }
+    ~ConstantCF() { }
+    
     /**
      * @brief  Evaluate the log prior of covariance function parameters
      *	LP = GPCF_CONSTANT_LP(GPCF) takes a covariance function

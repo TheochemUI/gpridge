@@ -514,7 +514,7 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
     }
 }
 
-void AtomicDimer::atomic_GP_dimer()
+void AtomicDimer::execute()
 {
     //    GaussianProcessRegression gpr;
     gpr::Coord R_new;

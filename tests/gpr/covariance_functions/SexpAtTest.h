@@ -20,7 +20,7 @@ protected:
     SexpAtTest();
     ~SexpAtTest();
 
-    gpr::SexpAt sexpat;
+    gpr::SexpatCF sexpat;
 
     double threshold;
 };
