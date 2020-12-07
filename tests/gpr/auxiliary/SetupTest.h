@@ -20,7 +20,7 @@ protected:
     SetupTest();
     virtual ~SetupTest();
 
-    gpr::Setup setup;
+    atmd::Setup setup;
 
     double threshold;
 };

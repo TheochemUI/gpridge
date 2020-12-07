@@ -15,7 +15,7 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
-namespace gpr {
+namespace aux {
 
 class GP_Dimer {
 public:
@@ -59,7 +59,7 @@ public:
      * indices for inactive frozen atoms (1 x N_ifro)
      * @param new_act            1 if new active frozen atoms included, 0 if not
      */
-    void update_active_fro(const Coord& R_new, const Index_t actdist_fro,
+    void update_active_fro(const gpr::Coord& R_new, const Index_t actdist_fro,
                            ConfInfo& conf_info, ConfInfo& conf_info_inactive,
                            uint8_t& new_act);
 
@@ -75,10 +75,10 @@ public:
      * @param E_R       Modified energies.
      * @param G_R       Gradients.
      */
-    void subtract_Elevel(const Coord& R, const Field<double>& E_level,
-                         const Coord& conf, const Field<Index_t>& conf_atom,
-                         const vector3_reg& box, Field<double>& E_R,
-                         Coord& G_R);
+    void subtract_Elevel(const gpr::Coord& R, const gpr::Field<double>& E_level,
+                         const gpr::Coord& conf, const gpr::Field<Index_t>& conf_atom,
+                         const vector3_reg& box, gpr::Field<double>& E_R,
+                         gpr::Coord& G_R);
 };
 
 } /* namespace gpr */

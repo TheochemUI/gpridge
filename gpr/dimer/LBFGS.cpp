@@ -10,27 +10,27 @@
 
 #include "../Enums.h"
 
-namespace gpr {
+namespace dimer {
 
 LBFGS::LBFGS() { }
 
 LBFGS::~LBFGS() { }
 
-void LBFGS::copyVector3dTo1d(const Coord& vector3d, Eigen::VectorXd& vector1d)
+void LBFGS::copyVector3dTo1d(const gpr::Coord& vector3d, Eigen::VectorXd& vector1d)
 {
     for (Index_t n = 0; n < vector3d.getSize(); ++n) {
         vector1d(n) = vector3d[n];
     }
 }
 
-void LBFGS::copyVector1dTo3d(const Eigen::VectorXd& vector1d, Coord& vector3d)
+void LBFGS::copyVector1dTo3d(const Eigen::VectorXd& vector1d, gpr::Coord& vector3d)
 {
     for (Index_t n = 0; n < vector3d.getSize(); ++n) {
         vector3d[n] = vector1d(n);
     }
 }
 
-void LBFGS::extractSlice(const Coord& vector3d, const Index_t row,
+void LBFGS::extractSlice(const gpr::Coord& vector3d, const Index_t row,
                          Eigen::VectorXd& vector1d)
 {
     for (Index_t n = 0; n < vector1d.rows(); ++n) {
@@ -38,11 +38,11 @@ void LBFGS::extractSlice(const Coord& vector3d, const Index_t row,
     }
 }
 
-void LBFGS::translateDimer(const Coord& R, const Coord& orient,
-                           const Coord& F_R, const double curv,
-                           const Field<double>& param_trans,
-                           TransInfo& transinfo, Coord& R_new, Coord& R_obs,
-                           Field<double>& E_obs, Field<double>& G_obs)
+void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
+                           const gpr::Coord& F_R, const double curv,
+                           const gpr::Field<double>& param_trans,
+                           TransInfo& transinfo, gpr::Coord& R_new, gpr::Coord& R_obs,
+                           gpr::Field<double>& E_obs, gpr::Field<double>& G_obs)
 {
     Index_t D = R.getNj();
     double steplength_convex = param_trans(0, 0);
@@ -160,15 +160,15 @@ void LBFGS::translateDimer(const Coord& R, const Coord& orient,
     G_obs.setZero();
 }
 
-void LBFGS::rotateDimer(const Coord& R, const Coord& orient, const Coord& G01,
+void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
                         const uint8_t potential, const double dimer_sep,
                         const double T_anglerot, const double estim_Curv,
-                        Rotinfo& rotinfo, Coord& orient_new, double& Curv,
-                        Coord& R_obs, Field<double>& E_obs, Coord& G_obs)
+                        Rotinfo& rotinfo, gpr::Coord& orient_new, double& Curv,
+                        gpr::Coord& R_obs, gpr::Field<double>& E_obs, gpr::Coord& G_obs)
 {
     Index_t num_lbfgsiter_rot;
     Index_t m = rotinfo.deltaR_mem.getNi();
-    Coord F_rot;
+    gpr::Coord F_rot;
 
     num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
 
@@ -243,7 +243,7 @@ void LBFGS::rotateDimer(const Coord& R, const Coord& orient, const Coord& G01,
 
     orient_rot /= orient_rot.norm();
 
-    Coord F_rot_oriented;
+    gpr::Coord F_rot_oriented;
     F_rot_oriented.resize(1, (Index_t)orient_rot.rows());
 
     tmp = 0.;
@@ -254,8 +254,8 @@ void LBFGS::rotateDimer(const Coord& R, const Coord& orient, const Coord& G01,
         F_rot_oriented[n] = tmp * orient_rot[n];
     }
 
-    Coord dummy_G1;              // We need these dummy objects only to make
-    Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
+    gpr::Coord dummy_G1;              // We need these dummy objects only to make
+    gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
     rotateDimer_low(R, orient, G01, F_rot_oriented, potential, dimer_sep,
                     T_anglerot, estim_Curv, 0, orient_new, dummy_orient_rot_new,
                     Curv, dummy_G1, R_obs, E_obs, G_obs);
@@ -279,14 +279,14 @@ void LBFGS::rotateDimer(const Coord& R, const Coord& orient, const Coord& G01,
     rotinfo.F_rot_old = F_rot;
 }
 
-void LBFGS::rotateDimer_low(const Coord& R, const Coord& orient,
-                            const Coord& G01, const Coord& F_rot,
+void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
+                            const gpr::Coord& G01, const gpr::Coord& F_rot,
                             const uint8_t potential, const double dimer_sep,
                             const double T_anglerot, const double estim_Curv,
-                            const double estim_G1, Coord& orient_new,
-                            Coord& orient_rot_new, double& Curv, Coord& G1,
-                            Coord& R1_dtheta, Field<double>& E1_dtheta,
-                            Coord& G1_dtheta)
+                            const double estim_G1, gpr::Coord& orient_new,
+                            gpr::Coord& orient_rot_new, double& Curv, gpr::Coord& G1,
+                            gpr::Coord& R1_dtheta, gpr::Field<double>& E1_dtheta,
+                            gpr::Coord& G1_dtheta)
 {
     double F_0 = 0.;
     double C_0 = 0.;
@@ -303,19 +303,19 @@ void LBFGS::rotateDimer_low(const Coord& R, const Coord& orient,
 
     if (dtheta < T_anglerot) {
         orient_new = orient;
-        orient_rot_new.Field<double>::set(0.);
+        orient_rot_new.gpr::Field<double>::set(0.);
         Curv = 0.;
         G1.clear();
         R1_dtheta.clear();
         E1_dtheta.clear();
         G1_dtheta.clear();
     } else {
-        Coord orient_rot;
-        Coord orient_dtheta;
-        Coord orient_rot_dtheta;
-        Coord F_rot_dtheta;
+        gpr::Coord orient_rot;
+        gpr::Coord orient_dtheta;
+        gpr::Coord orient_rot_dtheta;
+        gpr::Coord F_rot_dtheta;
         double F_dtheta;
-        Coord tmp_G;
+        gpr::Coord tmp_G;
         double a1;
         double b1;
         double angle_rot;
@@ -423,13 +423,13 @@ void LBFGS::rotateDimer_low(const Coord& R, const Coord& orient,
     }
 }
 
-void LBFGS::rotateForce(const Coord& G01, const Coord& orient,
-                        const double dimer_sep, Coord& F_rot)
+void LBFGS::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
+                        const double dimer_sep, gpr::Coord& F_rot)
 {
-    Field<double> F1(1, G01.getNj());
-    Field<double> F2(1, G01.getNj());
-    Field<double> F1_rot(1, G01.getNj());
-    Field<double> F2_rot(1, G01.getNj());
+    gpr::Field<double> F1(1, G01.getNj());
+    gpr::Field<double> F2(1, G01.getNj());
+    gpr::Field<double> F1_rot(1, G01.getNj());
+    gpr::Field<double> F2_rot(1, G01.getNj());
     double tmp = 0.;
 
     F_rot.resize(1, G01.getNj());

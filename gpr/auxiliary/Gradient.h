@@ -17,7 +17,7 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
-namespace gpr {
+namespace aux {
 
 class Gradient {
 public:
@@ -34,8 +34,8 @@ public:
      * pairtypes.
      * @param derivatives Pair with the result.
      *
-     * @param x1 Matrix of coordinates
-     * @param x2 Matrix of coordinates
+     * @param x1 Matrix of gpr::Coordinates
+     * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param lengthScale Length-scale
      * @param dims Dimensions for x1 and x2 (???)
@@ -45,19 +45,19 @@ public:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateDerivativesSameDim(
-        const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-        const Field<double>& lengthScale, const Field<Index_t>& dims,
+        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims,
         uint8_t calc_options,
-        Derivatives<std::vector<Field<double> > >& derivatives,
-        Derivatives<std::vector<Field<double> > >& derivatives_pt);
+        Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+        Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
      * \brief Evaluate gradient of covariance function, of which has been taken
      * partial derivatives with respect to both input variables x and x2 with
      * respect to parameters (if specified).
      *
-     * @param x1 Matrix of coordinates
-     * @param x2 Matrix of coordinates
+     * @param x1 Matrix of gpr::Coordinates
+     * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param lengthScale Length-scale
      * @param dims1 Dimensions for x1 (???)
@@ -69,12 +69,12 @@ public:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateDerivativesDiffDim(
-        const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-        const Field<double>& lengthScale, const Field<Index_t>& dims1,
-        const Field<Index_t>& dims2, const uint8_t calc_options,
+        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims1,
+        const gpr::Field<Index_t>& dims2, const uint8_t calc_options,
         const uint8_t direction_x2,
-        Derivatives<std::vector<Field<double> > >& derivatives,
-        Derivatives<std::vector<Field<double> > >& derivatives_pt);
+        Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+        Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
 private:
     /**
@@ -115,14 +115,14 @@ private:
                                         const uint8_t field_type,
                                         const double lengtScale2_rec,
                                         const Index_t pt, const double val1,
-                                        const double val2, Field<double>& D,
-                                        std::vector<Field<double> >& D_pt);
+                                        const double val2, gpr::Field<double>& D,
+                                        std::vector<gpr::Field<double> >& D_pt);
 
     /**
      * \brief Calculate gradient between moving atoms
      *
-     * @param x1 Matrix of coordinates
-     * @param x2 Matrix of coordinates
+     * @param x1 Matrix of gpr::Coordinates
+     * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param lengthScale Length-scale
      * @param direction_x1 Direction of the derivative for the \e x1 field
@@ -133,17 +133,17 @@ private:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateGradientBetweenMovingAtoms(
-        const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-        const Field<double>& lengthScale, const Index_t direction_x1,
+        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Field<double>& lengthScale, const Index_t direction_x1,
         const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
-        Derivatives<Field<double>*> derivatives,
-        Derivatives<std::vector<Field<double> > >& derivatives_pt);
+        Derivatives<gpr::Field<double>*> derivatives,
+        Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
      * \brief Calculates gradient between moving and frozen atoms
      *
-     * @param x1 Matrix of coordinates
-     * @param x2 Matrix of coordinates
+     * @param x1 Matrix of gpr::Coordinates
+     * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param lengthScale Length-scale
      * @param direction_x1 Direction of the derivative for the \e x1 field
@@ -154,28 +154,28 @@ private:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateGradientBetweenMovingAndFrozenAtoms(
-        const Coord& x1, const Coord& x2, const ConfInfo& conf_info,
-        const Field<double>& lengthScale, const Index_t direction_x1,
+        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Field<double>& lengthScale, const Index_t direction_x1,
         const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
-        Derivatives<Field<double>*> derivatives,
-        Derivatives<std::vector<Field<double> > >& derivatives_pt);
+        Derivatives<gpr::Field<double>*> derivatives,
+        Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
      * \brief Resize derivative field and filed of pairtype derivatives.
      *
-     * @param x1 Matrix of coordinates
-     * @param x2 Matrix of coordinates
+     * @param x1 Matrix of gpr::Coordinates
+     * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
      * @param calc_options General type of the options to be calculated
      * @param field_type Type of the field to be allocated (D1, D2, D12)
      * @param D Allocated field of derivatives
      * @param D_pt Allocated field of pairtype derivatives
      */
-    void resizeDerivativeFields(const Coord& x1, const Coord& x2,
+    void resizeDerivativeFields(const gpr::Coord& x1, const gpr::Coord& x2,
                                 const ConfInfo& conf_info,
                                 const uint8_t calc_options,
-                                const uint8_t field_type, Field<double>& D,
-                                std::vector<Field<double> >& D_pt);
+                                const uint8_t field_type, gpr::Field<double>& D,
+                                std::vector<gpr::Field<double> >& D_pt);
 
     /**
      * \brief Appends field \e D to vector of fields \e D_vec.
@@ -186,8 +186,8 @@ private:
      * @param D_vec Vector of fields of derivatives
      */
     void pushBackDerivativeField(const uint8_t calc_options,
-                                 const uint8_t field_type, Field<double>& D,
-                                 std::vector<Field<double> >& D_vec);
+                                 const uint8_t field_type, gpr::Field<double>& D,
+                                 std::vector<gpr::Field<double> >& D_vec);
 };
 
 } /* namespace gpr */

@@ -19,26 +19,26 @@
 #include "../Enums.h"
 #include "Setup.h"
 
-namespace gpr {
+namespace aux {
 
 GP_Dimer::GP_Dimer() { }
 
 GP_Dimer::~GP_Dimer() { }
 
-void GP_Dimer::subtract_Elevel(const Coord& R, const Field<double>& E_level,
-                               const Coord& conf,
-                               const Field<Index_t>& conf_atom,
-                               const vector3_reg& box, Field<double>& E_R,
-                               Coord& G_R)
+void GP_Dimer::subtract_Elevel(const gpr::Coord& R, const gpr::Field<double>& E_level,
+                               const gpr::Coord& conf,
+                               const gpr::Field<Index_t>& conf_atom,
+                               const vector3_reg& box, gpr::Field<double>& E_R,
+                               gpr::Coord& G_R)
 {
-    Setup setup;
+    atmd::Setup setup;
 
     E_R.resize(E_level.getNi(), E_level.getNj(), E_level.getNk());
     setup.ECuH2(R, conf, conf_atom, box, E_R, G_R);
     E_R = E_R - E_level;
 }
 
-void GP_Dimer::update_active_fro(const Coord& R_new, const Index_t actdist_fro,
+void GP_Dimer::update_active_fro(const gpr::Coord& R_new, const Index_t actdist_fro,
                                  ConfInfo& conf_info,
                                  ConfInfo& conf_info_inactive, uint8_t& new_act)
 {

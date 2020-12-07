@@ -30,8 +30,6 @@ GaussianProcessRegression::GaussianProcessRegression()
 {
     sigma2 = 1e-8;
     jitter_sigma2 = 0.;
-    tol_fun = 1e-4;
-    tol_X = 1e-4;
     optimization_alg = CG_opt;
     deriv = 1;
 
@@ -51,8 +49,6 @@ void GaussianProcessRegression::initialize()
 
     sigma2 = 1e-8;
     jitter_sigma2 = 0.;
-    tol_fun = 1e-4;
-    tol_X = 1e-4;
     optimization_alg = CG_opt;
 
     std::cout << conf_info.conf_fro.getNi() << " active and "
@@ -60,17 +56,27 @@ void GaussianProcessRegression::initialize()
               << " inactive frozen atoms "
                  " in the beginning.\n";
 
-    //    cfc = gpcf_constant('constSigma2_prior',prior_fixed);
-    //    [conf_info,conf_info_inactive,~] =
-    //    update_active_fro(conf_info,conf_info_inactive,R_all,actdist_fro);
-    //    fprintf('%g active and %g inactive frozen atoms in the beginning.\n',
-    //    size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
-    //    cfat = gpcf_sexpat('magnSigma2_prior', prior_sqrtt('nu',20),
-    //    'lengthScale_prior', prior_gaussian(), 'conf_info', conf_info); lik =
-    //    lik_gaussian('sigma2', 1e-8, 'sigma2_prior', prior_fixed); gp =
-    //    gp_set('cf',{cfc,cfat}, 'lik', lik, 'deriv', D+1, 'jitterSigma2', 0);
-    //    opt = optimset('TolFun', 1e-4, 'TolX', 1e-4, 'display', 'off');
-    //    optimf = @fminscg;
+    // TODO: add proper initialization of GPR and all dependencies
+    
+    // cfc = gpcf_constant('constSigma2_prior',prior_fixed);
+    
+    // [conf_info,conf_info_inactive,~] =
+    // update_active_fro(conf_info,conf_info_inactive,R_all,actdist_fro);
+    
+    // fprintf('%g active and %g inactive frozen atoms in the beginning.\n',
+    // size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
+    
+    // cfat = gpcf_sexpat('magnSigma2_prior', prior_sqrtt('nu',20),
+    // 'lengthScale_prior', prior_gaussian(), 'conf_info', conf_info);
+    
+    // lik = lik_gaussian('sigma2', 1e-8, 'sigma2_prior', prior_fixed);
+    
+    // gp =
+    // gp_set('cf',{cfc,cfat}, 'lik', lik, 'deriv', D+1, 'jitterSigma2', 0);
+    
+    // opt = optimset('TolFun', 1e-4, 'TolX', 1e-4, 'display', 'off');
+    
+    // optimf = @fminscg;
 }
 
 void GaussianProcessRegression::update(const Coord& R_all,
@@ -98,7 +104,7 @@ void GaussianProcessRegression::update(const Coord& R_all,
                                         E_all.getInternalVector().end()));
 
     // range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
-    Distance distance;
+    aux::Distance distance;
     Field<double> dist;
     Field<double> dummy(1, 1);
     dummy.set(1);

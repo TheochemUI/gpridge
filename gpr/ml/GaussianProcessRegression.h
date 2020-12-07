@@ -90,8 +90,6 @@ public:
     {
         sigma2 = parameters.sigma2;
         jitter_sigma2 = parameters.jitter_sigma2;
-        tol_fun = parameters.tol_fun;
-        tol_X = parameters.tol_X;
         optimization_alg = parameters.optimization_alg;
         deriv = parameters.deriv;
     }
@@ -221,7 +219,7 @@ private:
      * @param w
      * @param x Input vectors
      * @param y Matrix of targets
-     * @param energy Energy
+     * @return Energy
      */
     // i.e. gp_e
     double evaluateEnergy(const Eigen::VectorXd& w, const Eigen::MatrixXd& x,
@@ -308,8 +306,6 @@ public:
 private:
     double sigma2;
     double jitter_sigma2;
-    double tol_fun;
-    double tol_X;
     uint8_t optimization_alg;
     Index_t deriv;
 

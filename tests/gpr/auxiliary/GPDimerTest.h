@@ -20,7 +20,7 @@ public:
     GPDimerTest();
     virtual ~GPDimerTest();
 
-    gpr::GP_Dimer gp_dimer;
+    aux::GP_Dimer gp_dimer;
 
     double threshold;
 };

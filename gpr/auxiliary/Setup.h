@@ -15,7 +15,7 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
-namespace gpr {
+namespace atmd {
 
 /**
  * \brief Sets up the problem
@@ -29,10 +29,10 @@ public:
      * \brief Gives the potential energy and its gradient vector as a function
      *        of the atomic configuration.
      *
-     * Each row of 'R' represents one configuration including the coordinates of
+     * Each row of 'R' represents one configuration including the gpr::Coordinates of
      * the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param R         Coordinates of the middle point of the dimer (1 x D).
+     * @param R         gpr::Coordinates of the middle point of the dimer (1 x D).
      * @param conf      Full configuration of the system (i.e. both constrained
      *                  and unconstrained atoms).
      * @param conf_atom The configuration of the atomic system
@@ -41,27 +41,27 @@ public:
      * @param E         Energies.
      * @param G         Gradients.
      */
-    void ECuH2(const Coord& R, const Coord& conf,
-               const Field<Index_t>& conf_atom, const vector3_reg& box,
-               Field<double>& E, Coord& G);
+    void ECuH2(const gpr::Coord& R, const gpr::Coord& conf,
+               const gpr::Field<Index_t>& conf_atom, const vector3_reg& box,
+               gpr::Field<double>& E, gpr::Coord& G);
 
     // called from ECuH2.m
-    void CuH2(const Coord& R, const vector3_reg& celldim, Coord& F, double& E);
+    void CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Coord& F, double& E);
 
     /**
-     * \brief Updates an atomic configuration with new coordinates for the
+     * \brief Updates an atomic configuration with new gpr::Coordinates for the
      * unfreezed atoms.
      *
-     * @param unfreezed_atoms The new coordinates of the unfreezed atoms as one
+     * @param unfreezed_atoms The new gpr::Coordinates of the unfreezed atoms as one
      * vector
-     * @param coord_atom_old  The old coordinates of all atoms.
+     * @param coord_atom_old  The old gpr::Coordinates of all atoms.
      * @param conf_atom       The old configuration of the atomic system
      *                        (includes the information if atoms are freezed or
      * not)
-     * @param coord_atom_new  The new coordinates of all atoms.
+     * @param coord_atom_new  The new gpr::Coordinates of all atoms.
      */
-    void update_conf(const Coord& unfreezed_atoms, const Coord& coord_atom_old,
-                     const Field<Index_t>& conf_atom, Coord& coord_atom_new);
+    void update_conf(const gpr::Coord& unfreezed_atoms, const gpr::Coord& coord_atom_old,
+                     const gpr::Field<Index_t>& conf_atom, gpr::Coord& coord_atom_new);
 
     /**
      * \brief Sets pairtype indices for moving+moving atom pairs and
@@ -76,8 +76,8 @@ public:
      * @param n_pt         Number of active pairtypes before and after the
      * update
      */
-    void set_pairtype_mov(const Field<Index_t>& atomtype_mov, Index_t& n_pt,
-                          Field<int>& pairtype);
+    void set_pairtype_mov(const gpr::Field<Index_t>& atomtype_mov, Index_t& n_pt,
+                          gpr::Field<int>& pairtype);
 };
 
 } /* namespace gpr */

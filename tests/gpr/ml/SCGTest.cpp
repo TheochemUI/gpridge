@@ -35,12 +35,7 @@ TEST_F(SCGTest, optimization)
     gpr::LikGaussian lik_gaussian;
     gpr::PriorParameters parameters;
     GPRSetup gpr_parameters;
-
-    uint8_t report_level = 0;
-    Index_t max_iter = 400;
-    double lambda_limit = 1e20;
-    double function_tolerance = 1e-4;
-    double solution_tolerance = 1e-4;
+    OptimizationAlgorithmSettings settings;
 
     sexpat_cov_func.getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
@@ -290,20 +285,22 @@ TEST_F(SCGTest, optimization)
     gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
     gpr_model.setConstantCovarianceFunction(&const_cov_fun);
 
-    // Setup solver
-    scg.setCheckForDerivative(false);
-    scg.setLambdaLimit(lambda_limit);
-    scg.setMaxIterations(max_iter);
-    scg.setToleranceForFunction(function_tolerance);
-    scg.setToleranceForSolution(solution_tolerance);
-    scg.setReportLevel(report_level);
+    // Set up solver
+    settings.check_derivative = false;
+    settings.lambda_limit = 1e20;
+    settings.max_iter = 400;
+    settings.tolerance_func = 1e-4;
+    settings.tolerance_sol = 1e-4;
+    settings.report_level = 0;
+    
+    scg.setAlgorithmSettings(settings);
 
     scg.optimize(x, y, w,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  gpr_model);
 
     for (Index_t n = 0; n < w_ref.rows(); ++n)
-        EXPECT_LE(std::fabs(w(0) - w_ref(0)), function_tolerance)
+        EXPECT_LE(std::fabs(w(0) - w_ref(0)), settings.tolerance_func)
             << "Components of the result vector are not "
                "equal to the expected ones.";
 }

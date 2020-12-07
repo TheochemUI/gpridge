@@ -90,7 +90,7 @@ void SexpAt::cov(const Coord& x1, Coord& x2, Field<double>& C)
     // Based on equation (2.3)
     if (x2.isEmpty()) x2 = x1;
 
-    Distance dist_calculator;
+    aux::Distance dist_calculator;
     Field<double> dist_field;
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist_field);
@@ -130,7 +130,7 @@ void SexpAt::truncateValue(double& value)
 
 void SexpAt::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff)
 {
-    Distance dist_calculator;
+    aux::Distance dist_calculator;
     io::ErrorManager err;
     Field<double> dist;
     std::vector<Field<double> > dist_pt;
@@ -188,8 +188,8 @@ void SexpAt::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                   std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
-    Distance dist_calculator;
-    Gradient grad_calculator;
+    aux::Distance dist_calculator;
+    aux::Gradient grad_calculator;
     Field<double> dist;
     std::vector<Field<double> > dist_pt;
     std::vector<Field<double> > DK_pt;
@@ -239,8 +239,8 @@ void SexpAt::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                    Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
-    Distance dist_calculator;
-    Gradient grad_calculator;
+    aux::Distance dist_calculator;
+    aux::Gradient grad_calculator;
     Field<double> dist;
     std::vector<Field<double> > dist_pt;
     std::vector<Field<double> > DK_pt;
@@ -292,8 +292,8 @@ void SexpAt::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
 void SexpAt::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                      std::vector<Field<double> >& DKff)
 {
-    Distance dist_calculator;
-    Gradient grad_calculator;
+    aux::Distance dist_calculator;
+    aux::Gradient grad_calculator;
     Field<double> dist;
     Derivatives<std::vector<Field<double> > > derivatives;
     Derivatives<std::vector<Field<double> > > derivatives_pt;
@@ -331,8 +331,8 @@ void SexpAt::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
 void SexpAt::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                      Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
-    Distance dist_calculator;
-    Gradient grad_calculator;
+    aux::Distance dist_calculator;
+    aux::Gradient grad_calculator;
     Field<double> dist;
     Derivatives<std::vector<Field<double> > > derivatives;
     Derivatives<std::vector<Field<double> > > derivatives_pt;  // dummy object
@@ -377,8 +377,8 @@ void SexpAt::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
 void SexpAt::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                      std::vector<Field<double> >& DKff)
 {
-    Distance dist_calculator;
-    Gradient grad_calculator;
+    aux::Distance dist_calculator;
+    aux::Gradient grad_calculator;
     Field<double> dist;
     Derivatives<std::vector<Field<double> > > derivatives;
     Derivatives<std::vector<Field<double> > > derivatives_pt;

@@ -54,8 +54,8 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     d = -grad_new;
 
     // Main optimization loop
-    while (iter_counter < max_iter) {
-        if (report_level >= 1)
+    while (iter_counter < settings.max_iter) {
+        if (settings.report_level >= 1)
             std::cout << "iteration: " << iter_counter << "\n";
 
         if (success) {
@@ -68,7 +68,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
             kappa = d.dot(d);
 
             if (kappa < DBL_EPSILON) {
-                if (report_level >= 2) {
+                if (settings.report_level >= 2) {
                     std::cout << "Gradient smaller than machine precission"
                               << "\n";
                 }
@@ -97,11 +97,11 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         }
 
         // Increase effective curvature and evaluate step size alpha
-        delta = gamma + lambda * kappa;
+        delta = gamma + settings.lambda * kappa;
 
         if (delta <= 0.) {
-            delta = lambda * kappa;
-            lambda -= gamma / kappa;
+            delta = settings.lambda * kappa;
+            settings.lambda -= gamma / kappa;
         }
 
         alpha = -mu / delta;
@@ -119,11 +119,11 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
                          "or a number"
                       << "\n";
 
-            lambda = std::min(4. * lambda, lambdamax);
-            delta = gamma + lambda * kappa;
+            settings.lambda = std::min(4. * settings.lambda, lambdamax);
+            delta = gamma + settings.lambda * kappa;
             if (delta <= 0) {
-                delta = lambda * kappa;
-                lambda = lambda - gamma / kappa;
+                delta = settings.lambda * kappa;
+                settings.lambda = settings.lambda - gamma / kappa;
             }
             alpha = -mu / delta;
             x_new = w + alpha * d;
@@ -148,11 +148,11 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         }
 
         if (success) {
-            if (findMaxAbsValue(d * alpha) < tolerance_sol) {
+            if (findMaxAbsValue(d * alpha) < settings.tolerance_sol) {
                 f_val = f_new;
                 exit_code = 2;
                 break;
-            } else if (std::fabs(f_new - f_old) < tolerance_func) {
+            } else if (std::fabs(f_new - f_old) < settings.tolerance_func) {
                 f_val = f_new;
                 exit_code = 3;
                 break;
@@ -175,16 +175,16 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
 
         // Adjust lambda according to comparison ratio.
         if (Delta < 0.25) {
-            lambda = std::min(4.0 * lambda, lambdamax);
+            settings.lambda = std::min(4.0 * settings.lambda, lambdamax);
         }
         if (Delta > 0.75) {
-            lambda = std::max(0.5 * lambda, lambdamin);
+            settings.lambda = std::max(0.5 * settings.lambda, lambdamin);
         }
 
         // If scale parameter is at its limit, stop optimization
-        if (lambda >= lambda_limit) {
+        if (settings.lambda >= settings.lambda_limit) {
             exit_code = 0;
-            if (report_level >= 1) {
+            if (settings.report_level >= 1) {
                 std::cout << "Warning: Optimization stopped because lambda "
                              "parameter reached limit. Check that the analytic "
                              "gradients are correct!"
@@ -213,13 +213,13 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     // If we get here, then we haven't terminated in the given number of
     // iterations.
     exit_code = 0;
-    if (report_level >= 1 && iter_counter == max_iter) {
+    if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
         std::cout << "Maximum number of iterations has been exceeded."
                   << "\n";
     }
     grad = grad_new;
     f_val = f_new;
-    if (report_level >= 2) {
+    if (settings.report_level >= 2) {
         std::cout << "Func-count " << func_count << ". Final f(x)=" << f_val
                   << "."
                   << "\n";
