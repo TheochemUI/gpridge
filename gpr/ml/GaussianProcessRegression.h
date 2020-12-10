@@ -78,55 +78,9 @@ public:
      * @param x2 Second input vector
      * @param C Covariance matrix
      */
-    void evaluateCovarianceMatrix(const Coord& x1, const Coord& x2, Eigen::MatrixXd& C);
-
-    inline void setDeriv(Index_t value)
-    {
-        deriv = value;
-    }
-
-    inline void setJitterSigma2(Index_t value)
-    {
-        jitter_sigma2 = value;
-    }
-
-    inline void setParameters(const GPRSetup& parameters)
-    {
-        sigma2 = parameters.sigma2;
-        jitter_sigma2 = parameters.jitter_sigma2;
-        optimization_alg = parameters.optimization_alg;
-        deriv = parameters.deriv;
-    }
-
-//    inline void setLikGaussian(LikGaussian* _lik_gaussian)
-//    {
-//        lik_gaussian = _lik_gaussian;
-//    }
-
-//    inline void setSexpAtCovarianceFunction(SexpatCF* _sexpat_cov_func)
-//    {
-//        sexpat_cov_func = _sexpat_cov_func;
-//    }
-//
-//    inline void setConstantCovarianceFunction(ConstantCF* _const_cov_fun)
-//    {
-//        const_cov_fun = _const_cov_fun;
-//    }
-
-    inline LikGaussian* getLikGaussian()
-    {
-        return lik_gaussian;
-    }
-    
-    inline SexpatCF* getSexpAtCovarianceFunction()
-    {
-        return sexpat_cov_func;
-    }
-
-    inline ConstantCF* getConstantCovarianceFunction()
-    {
-        return const_cov_fun;
-    }
+    void evaluateCovarianceMatrix(const Eigen::MatrixXd& x1,
+                                  const Eigen::MatrixXd& x2,
+                                  Eigen::MatrixXd& C);
 
     void extractIndicesFromMatrix(Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim,
                                   std::vector<double>& uDdim);
@@ -159,9 +113,10 @@ public:
      *   L = chol(C,'lower');
      *   a = L'\(L\[E_all;G_all(:)]);
      */
-    void calculateCovarianceMatrix(const Eigen::MatrixXd& R_all,
+    void prepareAuxiliaryVector(const Eigen::MatrixXd& R_all,
                                    const Field<double>& E_all,
-                                   const Coord& G_all);
+                                   const Coord& G_all,
+                                   Eigen::VectorXd& a);
 
     /**
      * \brief Optimize paramaters of a Gaussian process
@@ -177,17 +132,6 @@ public:
         // FIXME: add setup of the minimization algorithm
         funcmin::SCG scg;
 
-        // FIXME: all!
-//        R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-//        aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
-//
-//        gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
-//
-//        [~, C] = gp_trcov(gp, R_all2);
-//        L = chol(C,'lower');
-//        a = L'\(L\[E_all;G_all(:)]);
-//        pot_gp = @(R) potential_gp(R,gp,R_all2,a);
-        
         scg.optimize(x, y, w,
                      &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                      *this);
@@ -195,20 +139,57 @@ public:
 
     /**
      * \brief Calculate potential within GPR model.
+     *
+     * This auxiliary function calculates energy and gradient predictions for given images \e R according
+     * to a GPR model.
+     *
+     * @param R Coordinates of the images
+     * @param R_all Coordinates of training data points
+     * @param E_all Energy of training data points
+     * @param G_all Gradient of training data points
+     * @param E_R01_approx Energy for the images
+     * @param G_R01_approx Gradient for the images
      */
-    void calculatePotential() {
-        // FIXME: all!
-//        R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-//        aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
-//
-//        gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
-//
-//        [~, C] = gp_trcov(gp, R_all2);
-//        L = chol(C,'lower');
-//        a = L'\(L\[E_all;G_all(:)]);
-        
-        // NOTE: C is a truncated covariance!
+    void calculatePotential(const gpr::Coord& R,
+                            const gpr::Coord& R_all,
+                            const gpr::Field<double>& E_all,
+                            const gpr::Coord& G_all,
+                            gpr::Field<double>& E_R01_approx,
+                            gpr::Coord& G_R01_approx);
+    
+    inline void setDeriv(Index_t value)
+    {
+        deriv = value;
     }
+
+    inline void setJitterSigma2(Index_t value)
+    {
+        jitter_sigma2 = value;
+    }
+
+    inline void setParameters(const GPRSetup& parameters)
+    {
+        sigma2 = parameters.sigma2;
+        jitter_sigma2 = parameters.jitter_sigma2;
+        optimization_alg = parameters.optimization_alg;
+        deriv = parameters.deriv;
+    }
+
+    inline LikGaussian* getLikGaussian()
+    {
+        return lik_gaussian;
+    }
+    
+    inline SexpatCF* getSexpAtCovarianceFunction()
+    {
+        return sexpat_cov_func;
+    }
+
+    inline ConstantCF* getConstantCovarianceFunction()
+    {
+        return const_cov_fun;
+    }
+    
 private:
     /**
      * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.

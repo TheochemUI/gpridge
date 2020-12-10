@@ -208,47 +208,10 @@ void AtomicDimer::rotateDimer(const double T_anglerot, bool terminate_loop)
 
     if (!R_obs.isEmpty()) {
         R01_approx = R + orient * dimer_sep;
-        calculatePotential(R01_approx, R_all2, a, E_R01_approx, G_R01_approx);
+        gpr_model->calculatePotential(R01_approx, R_all2, E_all, G_all, E_R01_approx, G_R01_approx);
         if (acos(orient.dot(orient_old)) < T_anglerot) terminate_loop = true;
     } else
         terminate_loop = true;
-}
-
-void AtomicDimer::calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all2,
-                                     Eigen::VectorXd& a,
-                                     gpr::Field<double>& E_R01_approx,
-                                     gpr::Coord& G_R01_approx)
-{
-    Index_t N_im = R.getNi();
-    gpr::Coord R_mod;
-    Eigen::MatrixXd KK;
-    Eigen::VectorXd EG_R;
-    Index_t counter = 0;
-    aux::AuxiliaryFunctionality aux_func;
-
-    // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
-    aux_func.assembleMatrixOfRepetitiveCoordinates(R, R_mod);
-
-    // KK =
-    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
-    gpr_model->evaluateCovarianceMatrix(R_all2, R_mod, KK);
-
-    // EG_R = KK'*a;
-    EG_R = KK.transpose() * a;
-
-    // E_R = EG_R(1:N_im,1);
-    E_R01_approx.resize(1, N_im);
-    for (Index_t n = 0; n < N_im; ++n)
-        E_R01_approx[n] = EG_R(n);
-
-    // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
-    counter = N_im;
-    G_R01_approx.resize(N_im, R.getNj());
-    for (Index_t j = 0; j < G_R01_approx.getNj(); ++j) {
-        for (Index_t i = 0; i < G_R01_approx.getNi(); ++i) {
-            G_R01_approx(i, j) = EG_R(counter++);
-        }
-    }
 }
 
 void AtomicDimer::translateDimer(const gpr::Coord& G_R01_approx,
