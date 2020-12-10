@@ -442,7 +442,7 @@ struct TransInfo {
     double zeroV;
     Index_t cgiter_trans;
 
-    void clean()
+    void clear()
     {
         F_trans_old.clear();
         F_modtrans_old.clear();

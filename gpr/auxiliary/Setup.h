@@ -77,7 +77,7 @@ public:
      * update
      */
     void set_pairtype_mov(const gpr::Field<Index_t>& atomtype_mov, Index_t& n_pt,
-                          gpr::Field<int>& pairtype);
+                          gpr::Field<int>& pairtype);    
 };
 
 } /* namespace gpr */

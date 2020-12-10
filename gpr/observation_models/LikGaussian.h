@@ -25,7 +25,7 @@ class LikGaussian {
 public:
     LikGaussian() : sigma2(0.) { }
     virtual ~LikGaussian() { }
-
+    
     /**
      * \breif Evaluate the log prior of covariance function parameters.
      *

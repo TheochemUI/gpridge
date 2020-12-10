@@ -29,17 +29,14 @@ GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 TEST_F(GaussianProcessRegressionTest, trcov)
 {
     Eigen::MatrixXd x;
-    gpr::SexpatCF sexpat_cov_func;
-    gpr::ConstantCF const_cov_fun;
     Eigen::MatrixXd K;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
     GPRSetup gpr_parameters;
-    gpr::LikGaussian lik_gaussian;
 
     x.resize(14, 7);
 
-    sexpat_cov_func.getLengthScaleRef().resize(1, 2);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
@@ -240,13 +237,12 @@ TEST_F(GaussianProcessRegressionTest, trcov)
 
     conf_info.n_pt = 2;
 
-    sexpat_cov_func.setMagnSigma2(6.93874748072254e-009);
-    sexpat_cov_func.setLengthScale(888.953211438594e-006);
-    sexpat_cov_func.setConfInfo(conf_info);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
+    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
+    gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
-    const_cov_fun.setConstSigma2(1.);
+    gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
 
-    gpr_model.setLikGaussian(&lik_gaussian);
 
     K_ref(0, 0) = 1.00000000693875e+000;
     K_ref(0, 1) = 1.00000000000035e+000;
@@ -451,8 +447,6 @@ TEST_F(GaussianProcessRegressionTest, trcov)
     K_ref(13, 12) = -353.647229150352e-009;
     K_ref(13, 13) = 1.53586679260570e-003;
 
-    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
-    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
     gpr_model.trcov(x, K);
 
     EXPECT_EQ(K.rows(), K_ref.rows())
@@ -476,18 +470,15 @@ TEST_F(GaussianProcessRegressionTest, trcov)
 TEST_F(GaussianProcessRegressionTest, cov)
 {
     gpr::Coord x1, x2;
-    gpr::SexpatCF sexpat_cov_func;
-    gpr::ConstantCF const_cov_fun;
     Eigen::MatrixXd C;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
     GPRSetup gpr_parameters;
-    gpr::LikGaussian lik_gaussian;
 
     x1.resize(14, 7);
     x2.resize(7, 7);
 
-    sexpat_cov_func.getLengthScaleRef().resize(1, 2);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
@@ -742,16 +733,13 @@ TEST_F(GaussianProcessRegressionTest, cov)
 
     conf_info.n_pt = 2;
 
-    sexpat_cov_func.setMagnSigma2(8.17015647431529e-006);
-    sexpat_cov_func.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
-    sexpat_cov_func.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
-    sexpat_cov_func.setConfInfo(conf_info);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
-    const_cov_fun.setConstSigma2(1.);
+    gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
 
-    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
-    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
-    gpr_model.setLikGaussian(&lik_gaussian);
 
     // Reference   C data stored in K_ref:
     K_ref(0, 0) = 1.00000812573093e+000;
@@ -880,12 +868,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     Eigen::MatrixXd x;
     Eigen::VectorXd y;
     Eigen::VectorXd w;
-    gpr::SexpatCF sexpat_cov_func;
-    gpr::ConstantCF const_cov_fun;
     Eigen::MatrixXd K;
     ConfInfo conf_info;
     Eigen::MatrixXd K_ref;
-    gpr::LikGaussian lik_gaussian;
     gpr::PriorParameters parameters;
     double energy;
     Eigen::VectorXd gradient;
@@ -901,7 +886,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     energy_and_gradient.energy = &energy;
     energy_and_gradient.gradient = &gradient;
 
-    sexpat_cov_func.getLengthScaleRef().resize(1, 2);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
@@ -1119,34 +1104,23 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     conf_info.n_pt = 2;
 
-    sexpat_cov_func.setMagnSigma2(6.93874748072254e-009);
-    sexpat_cov_func.setLengthScale(888.953211438594e-006);
-    sexpat_cov_func.setConfInfo(conf_info);
-
-    const_cov_fun.setConstSigma2(1.);
-
-    lik_gaussian.setSigma2(10.0000000000000e-009);
+    gpr_model.getLikGaussian()->setSigma2(10.0000000000000e-009);
 
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
+    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
+    gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
-    sexpat_cov_func.setPriorParametersGaussian(parameters);
-    sexpat_cov_func.setPriorParametersSqrtt(parameters);
-
-    const_cov_fun.setConstSigma2(1.);
-    const_cov_fun.setConstSigma2prior(1.);
-    gpr::Field<double> p_struct;
-    //    p_struct.resize(1, 1);
-    //    p_struct(0, 0) = 1.;
-    //    const_cov_fun.setPStruct(p_struct);
-
-    gpr_model.setLikGaussian(&lik_gaussian);
+    gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
+    gpr_model.getConstantCovarianceFunction()->setConstSigma2prior(1.);
+    
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
-    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
-    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
 
     gpr_model.evaluateEnergyAndGradient(w, x, y, energy_and_gradient);
 

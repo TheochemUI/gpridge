@@ -35,6 +35,14 @@ public:
                 const ConfInfo& conf_info);
 
     /**
+     * \brief Set up default parameters.
+     *
+     * This function allocates memory for the private pointers and calls for \b setUpDefault() method
+     * on each pointer.
+     */
+    void setUpDefault();
+    
+    /**
      * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
      *
      * K = GP_TRCOV(GP, TX, PREDCF) takes in Gaussian process GP and
@@ -94,26 +102,26 @@ public:
         deriv = parameters.deriv;
     }
 
-    inline void setLikGaussian(LikGaussian* _lik_gaussian)
-    {
-        lik_gaussian = _lik_gaussian;
-    }
+//    inline void setLikGaussian(LikGaussian* _lik_gaussian)
+//    {
+//        lik_gaussian = _lik_gaussian;
+//    }
+
+//    inline void setSexpAtCovarianceFunction(SexpatCF* _sexpat_cov_func)
+//    {
+//        sexpat_cov_func = _sexpat_cov_func;
+//    }
+//
+//    inline void setConstantCovarianceFunction(ConstantCF* _const_cov_fun)
+//    {
+//        const_cov_fun = _const_cov_fun;
+//    }
 
     inline LikGaussian* getLikGaussian()
     {
         return lik_gaussian;
     }
-
-    inline void setSexpAtCovarianceFunction(SexpatCF* _sexpat_cov_func)
-    {
-        sexpat_cov_func = _sexpat_cov_func;
-    }
-
-    inline void setConstantCovarianceFunction(ConstantCF* _const_cov_fun)
-    {
-        const_cov_fun = _const_cov_fun;
-    }
-
+    
     inline SexpatCF* getSexpAtCovarianceFunction()
     {
         return sexpat_cov_func;
