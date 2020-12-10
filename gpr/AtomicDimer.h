@@ -100,7 +100,7 @@ public:
 
     /**
      * \brief Set GPR model.
-     * @param _gpr_model Pointer tot he GPR model
+     * @param _gpr_model Pointer to the GPR model
      */
     void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
     {
@@ -120,7 +120,8 @@ public:
      * @param G_R01_approx Gradient for the images
      */
     void calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all2,
-                            Eigen::VectorXd& a, gpr::Field<double>& E_R01_approx,
+                            Eigen::VectorXd& a,
+                            gpr::Field<double>& E_R01_approx,
                             gpr::Coord& G_R01_approx);
 
 private:
@@ -137,7 +138,8 @@ private:
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForce(gpr::Coord& location, gpr::Field<double>& energy,
+    void evaluateAccurateEnergyAndForce(gpr::Coord& location,
+                                        gpr::Field<double>& energy,
                                         gpr::Coord& gradient);
 
     void updateLocationOfImage1();
@@ -151,16 +153,17 @@ private:
      * \brief Translate the dimer.
      */
     void translateDimer(const gpr::Coord& G_R01_approx,
-                        const gpr::Field<double>& param_trans, gpr::Coord& R_new,
-                        gpr::Coord& R_obs, gpr::Field<double>& E_obs,
-                        gpr::Field<double>& G_obs);
+                        const gpr::Field<double>& param_trans,
+                        gpr::Coord& R_new, gpr::Coord& R_obs,
+                        gpr::Field<double>& E_obs, gpr::Field<double>& G_obs);
 
     /**
      * \brief Update active frozen atoms.
      */
-    void updateActiveFrozenAtoms(const Index_t bigiter, const gpr::Coord& R_all_loc,
-                                 const gpr::Coord& R_new, const Index_t actdist_fro,
-                                 ConfInfo& conf_info,
+    void updateActiveFrozenAtoms(const Index_t bigiter,
+                                 const gpr::Coord& R_all_loc,
+                                 const gpr::Coord& R_new,
+                                 const Index_t actdist_fro, ConfInfo& conf_info,
                                  ConfInfo& conf_info_inactive);
 
     /**
@@ -344,7 +347,7 @@ private:
     //    raw distance stopping criterion
 };
 
-} /* namespace gpr */
+}  // namespace atmd
 
 #include "AtomicDimer.inl"
 

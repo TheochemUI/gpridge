@@ -88,7 +88,7 @@ void FileManager::readInputFile(const std::string file_name,
                 }
             }
 
-            // The resulting string should contain exactly tow elements,
+            // The resulting string should contain exactly two elements,
             // otherwise something went wrong
             assert(((void)("Something went wrong when parsing the input file"),
                     split_line.size() == 2));
