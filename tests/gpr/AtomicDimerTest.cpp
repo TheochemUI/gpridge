@@ -29,9 +29,9 @@ TEST_F(AtomicDimerTest, calculatePotential)
     gpr::Field<double> E_R01_approx;
     gpr::Coord G_R01_approx;
     gpr::GaussianProcessRegression gpr_model;
-    gpr::LikGaussian lik_gaussian;
-    gpr::SexpatCF sexpat_cov_func;
-    gpr::ConstantCF const_cov_func;
+//    gpr::LikGaussian lik_gaussian;
+//    gpr::SexpatCF sexpat_cov_func;
+//    gpr::ConstantCF const_cov_func;
     gpr::Coord conf_fro;
     ConfInfo conf_info;
     gpr::Field<double> E_R01_ref;
@@ -267,23 +267,33 @@ TEST_F(AtomicDimerTest, calculatePotential)
 
     conf_info.n_pt = 2;
 
-    lik_gaussian.setSigma2(10.0000000000000e-009);
+//    lik_gaussian.setSigma2(10.0000000000000e-009);
 
-    const_cov_func.setConstSigma2(1.);
+//    const_cov_func.setConstSigma2(1.);
+//
+//    sexpat_cov_func.getLengthScaleRef().resize(1, 2);
+//    sexpat_cov_func.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+//    sexpat_cov_func.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+//    sexpat_cov_func.setMagnSigma2(8.17015647431529e-006);
+//    sexpat_cov_func.setConfInfo(conf_info);
 
-    sexpat_cov_func.getLengthScaleRef().resize(1, 2);
-    sexpat_cov_func.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
-    sexpat_cov_func.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
-    sexpat_cov_func.setMagnSigma2(8.17015647431529e-006);
-    sexpat_cov_func.setConfInfo(conf_info);
+//    gpr_model.setLikGaussian(&lik_gaussian);
+//    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
+//    gpr_model.setConstantCovarianceFunction(&const_cov_func);
+//    dimer.setGPRModel(&gpr_model);
+    
+    dimer.getGPRModel()->getLikGaussian()->setSigma2(10.0000000000000e-009);
+    
+    dimer.getGPRModel()->getConstantCovarianceFunction()->setConstSigma2(1.);
 
-    gpr_model.setLikGaussian(&lik_gaussian);
-    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
-    gpr_model.setConstantCovarianceFunction(&const_cov_func);
-    gpr_model.setDeriv(7);
-    gpr_model.setJitterSigma2(0.);
-
-    dimer.setGPRModel(&gpr_model);
+    dimer.getGPRModel()->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
+    dimer.getGPRModel()->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    dimer.getGPRModel()->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    dimer.getGPRModel()->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
+    dimer.getGPRModel()->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    
+    dimer.getGPRModel()->setDeriv(7);
+    dimer.getGPRModel()->setJitterSigma2(0.);
 
     E_R01_ref(0, 0) = -704.595901167195e-009;
     E_R01_ref(0, 1) = 371.203048873380e-006;

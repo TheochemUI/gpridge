@@ -26,7 +26,7 @@ class SexpatCF {
 public:
     SexpatCF();
     virtual ~SexpatCF();
-
+   
     /**
      * \brief Evaluate the log prior density of the parameters.
      *
