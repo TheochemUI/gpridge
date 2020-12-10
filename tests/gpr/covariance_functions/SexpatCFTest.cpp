@@ -1245,7 +1245,7 @@ TEST_F(SexpAtTest, sexpat_cov)
     C_ref[2] = 2.06010387765538e-006;
     C_ref[3] = 2.09859544785255e-006;
 
-    sexpat.cov(x1, x2, C);
+    sexpat.evaluateCovarianceMatrix(x1, x2, C);
 
     for (Index_t n = 0; n < C_ref.getSize(); ++n) {
         EXPECT_LE(fabs(C[n] - C_ref[n]), threshold)

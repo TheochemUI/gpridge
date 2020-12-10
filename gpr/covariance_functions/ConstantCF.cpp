@@ -158,23 +158,11 @@ void ConstantCF::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void ConstantCF::cov(Coord &x, Coord &x2, Field<double> &C)
+void ConstantCF::evaluateCovarianceMatrix(Coord &x1, Coord &x2, Field<double> &C)
 {
     Field<double> temp;
-    temp.resize(x.getNi(), x2.getNi());
-    C.resize(x.getNi(), x2.getNi());
-
-    for (Index_t i = 0; i < temp.getSize(); ++i)
-        temp[i] = this->constSigma2;
-
-    C = temp;
-}
-
-void ConstantCF::trcov(Coord &x, Field<double> &C)
-{
-    Field<double> temp;
-    temp.resize(x.getNi(), x.getNi());
-    C.resize(x.getNi(), x.getNi());
+    temp.resize(x1.getNi(), x2.getNi());
+    C.resize(x1.getNi(), x2.getNi());
 
     for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = this->constSigma2;

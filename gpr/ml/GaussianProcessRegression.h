@@ -31,7 +31,11 @@ public:
 
     void initialize();
 
-    void update(const Coord& R_all, const Field<double>& E_all,
+    /**
+     * \brief Set up hyperparameters for GPR.
+     */
+    // used to be update()
+    void setHyperparameters(const Coord& R_all, const Field<double>& E_all,
                 const ConfInfo& conf_info);
 
     /**
@@ -45,17 +49,8 @@ public:
     /**
      * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
      *
-     * K = GP_TRCOV(GP, TX, PREDCF) takes in Gaussian process GP and
-     * matrix TX that contains training input vectors to GP. Returns
-     * (noiseless) covariance matrix K for latent values, which is
-     * formed as a sum of the covariance matrices from covariance
-     * functions in gp.cf array. Every element ij of K contains
-     * covariance between inputs i and j in TX. PREDCF is an array
-     * specifying the indexes of covariance functions, which are used
-     * for forming the matrix. If not given, the matrix is formed
-     * with all functions.
-     *
-     * Returns the noisy covariance matrix C for observations y, which is sum of
+     * The function takes in matrix \e x that contains training input vectors to GPR.
+     * Returns the noisy covariance matrix \e cov_matrix for observations y, which is sum of
      * noisless covariance matrix and diagonal term, for example, from Gaussian
      * noise.
      *
@@ -64,9 +59,10 @@ public:
      * with all covariance functions.
      *
      * @param x Training input vectors to GP
-     * @param K Noisy covariance matrix for observations y
+     * @param cov_matrix Noisy covariance matrix for observations y
      */
-    void trcov(const Eigen::MatrixXd& x, Eigen::MatrixXd& K);
+    // used to be trcov
+    void evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x, Eigen::MatrixXd& cov_matrix);
 
     /**
      * \brief Evaluate covariance matrix between two input vectors.
@@ -82,7 +78,7 @@ public:
      * @param x2 Second input vector
      * @param C Covariance matrix
      */
-    void cov(const Coord& x1, const Coord& x2, Eigen::MatrixXd& C);
+    void evaluateCovarianceMatrix(const Coord& x1, const Coord& x2, Eigen::MatrixXd& C);
 
     inline void setDeriv(Index_t value)
     {
@@ -181,11 +177,38 @@ public:
         // FIXME: add setup of the minimization algorithm
         funcmin::SCG scg;
 
+        // FIXME: all!
+//        R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+//        aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
+//
+//        gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
+//
+//        [~, C] = gp_trcov(gp, R_all2);
+//        L = chol(C,'lower');
+//        a = L'\(L\[E_all;G_all(:)]);
+//        pot_gp = @(R) potential_gp(R,gp,R_all2,a);
+        
         scg.optimize(x, y, w,
                      &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                      *this);
     }
 
+    /**
+     * \brief Calculate potential within GPR model.
+     */
+    void calculatePotential() {
+        // FIXME: all!
+//        R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+//        aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
+//
+//        gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
+//
+//        [~, C] = gp_trcov(gp, R_all2);
+//        L = chol(C,'lower');
+//        a = L'\(L\[E_all;G_all(:)]);
+        
+        // NOTE: C is a truncated covariance!
+    }
 private:
     /**
      * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
@@ -253,6 +276,9 @@ private:
                                       CovFunc& cov_func, Field<double>& gdata,
                                       Field<double>& gprior);
 
+    /**
+     * \brief 
+     */
     template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,
                                  const Eigen::VectorXd& ind_Ddim,

@@ -22,7 +22,7 @@ SRCS := \
 	tests/backend/VectorTest.cpp \
 	tests/data_types/FieldTest.cpp \
 	tests/gpr/auxiliary/DistanceTest.cpp \
-	tests/gpr/auxiliary/GPDimerTest.cpp \
+	tests/gpr/auxiliary/ProblemSetUpTest.cpp \
 	tests/gpr/auxiliary/GradientTest.cpp \
 	tests/gpr/auxiliary/SetupTest.cpp \
 	tests/gpr/covariance_functions/SexpatCFTest.cpp \
@@ -40,7 +40,7 @@ SRCS := \
 	backend/Vector.cpp \
 	backend/DistributionFunctions.cpp \
 	gpr/auxiliary/Distance.cpp \
-	gpr/auxiliary/GPDimer.cpp \
+	gpr/auxiliary/ProblemSetUp.cpp \
 	gpr/auxiliary/Gradient.cpp \
 	gpr/auxiliary/Setup.cpp \
 	gpr/covariance_functions/ConstantCF.cpp \

@@ -16,7 +16,7 @@
 #include "Enums.h"
 #include "auxiliary/AdditionalFunctionality.h"
 #include "auxiliary/Distance.h"
-#include "auxiliary/GPDimer.h"
+#include "auxiliary/ProblemSetUp.h"
 #include "auxiliary/Setup.h"
 #include "dimer/LBFGS.h"
 #include "ml/GaussianProcessRegression.h"
@@ -60,10 +60,9 @@ void AtomicDimer::clear()
     E_all.clear();
     G_all.clear();
     E_zero_level.clear();
-
-    T_dimer = 0.;
-    T_anglerot_init = 0.;
-    T_anglerot_gp = 0.;
+    stop_citeria_dimer.clear();
+    stop_citeria_gpr.clear();
+    
     dimer_sep = 0.;
 
     max_iter_init_rot.setZero();
@@ -109,10 +108,10 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Coord& location,
                                                  gpr::Field<double>& energy,
                                                  gpr::Coord& gradient)
 {
-    aux::GP_Dimer gp_dimer;
+    aux::ProblemSetUp setup;
 
-    gp_dimer.subtract_Elevel(location, E_zero_level, atoms_coords,
-                             freezed_atoms, cell_dimensions, energy, gradient);
+    setup.cutOffEnergy(location, E_zero_level, atoms_coords,
+                       freezed_atoms, cell_dimensions, energy, gradient);
 
     R_all.append(location);
     E_all.append(energy);
@@ -128,7 +127,7 @@ bool AtomicDimer::isFinalConvergenceReached()
         if (abs_valuse > max_value) max_value = abs_valuse;
     }
 
-    if (max_value < T_dimer) return true;
+    if (max_value < stop_citeria_dimer.force) return true;
 
     return false;
 }
@@ -160,7 +159,7 @@ bool AtomicDimer::isRotationalConvergenceReached()
     double C_0 = (G_R1 - G_R).dot(orient) / dimer_sep;
     double dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
 
-    if (dtheta < T_anglerot_init) return true;
+    if (dtheta < stop_citeria_dimer.angle_rotation) return true;
 
     return false;
 }
@@ -232,7 +231,7 @@ void AtomicDimer::calculatePotential(const gpr::Coord& R, const gpr::Coord& R_al
 
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
-    gpr_model->cov(R_all2, R_mod, KK);
+    gpr_model->evaluateCovarianceMatrix(R_all2, R_mod, KK);
 
     // EG_R = KK'*a;
     EG_R = KK.transpose() * a;
@@ -337,13 +336,14 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
 
     if (std::isfinite(actdist_fro)) {
         aux::Distance distance;
-        aux::GP_Dimer gp_dimer;
-        uint8_t new_act;
+        aux::ProblemSetUp setup;
+        bool atomes_were_updated;
 
-        gp_dimer.update_active_fro(R_new, actdist_fro, conf_info,
-                                   conf_info_inactive, new_act);
+        atomes_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
+                                                        conf_info,
+                                                        conf_info_inactive);
 
-        if (new_act > 0) {
+        if (atomes_were_updated) {
             gpr::Field<double> dummy;
             gpr::Field<double> dist;
             double range_x = 0.;
@@ -546,17 +546,23 @@ void AtomicDimer::execute()
         return;
     }
 
+    // TODO: call for methods from SetUpProblem class
+    // 1) initializeEnergy()
+    // 2) cutOffEnergy()
+    // 3) ...
     gpr_model->initialize();
 
-    // 3) Evaluate accurate energy E1 and force F1 at R1 (not
+    // 3) Evaluate energy E1 and force F1 at R1 (not
     //    invoked in MATLAB)
     updateLocationOfImage1();
     evaluateAccurateEnergyAndForce(R1, E_R1, G_R1);
-
+    
     // 4) Check rotational convergence using accurate forces F0 and F1 (not
     //    invoked in MATLAB)
     //    checkRotationalConvergence();
 
+    // if gpr goes first, then call the following loop (step 5).
+    // otherwise, just call for a dimer method
     // 5) Repeat initial rotations until rotational convergence
     for (Index_t outer_iter = 0; outer_iter < max_iter_init_rot.outer;
          ++outer_iter) {
@@ -570,7 +576,7 @@ void AtomicDimer::execute()
         for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
              ++inner_iter) {
             bool terminate_loop = false;
-            rotateDimer(T_anglerot_init, terminate_loop);
+            rotateDimer(stop_citeria_dimer.angle_rotation, terminate_loop);
             if (terminate_loop) break;
         }
         checkIfMaxIterReachedAndPrintWarning(inner_iter,
@@ -613,7 +619,7 @@ void AtomicDimer::execute()
             for (Index_t inner_iter_rot = 0;
                  inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
                 bool terminate_loop = false;
-                rotateDimer(T_anglerot_gp, terminate_loop);
+                rotateDimer(stop_citeria_gpr.angle_rotation, terminate_loop);
             }
 
             // translateDimer();

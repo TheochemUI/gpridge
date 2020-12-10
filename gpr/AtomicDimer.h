@@ -222,38 +222,42 @@ private:
     gpr::Field<Index_t> freezed_atoms;
     vector3_reg cell_dimensions;
 
+    //
+    // TODO: rename all gradients to forces!
+    //
+    
     /**
-     * Unit vector along the direction of the final dimer
+     * Unit vector along the direction
      */
     gpr::Coord orient;
 
     /**
-     * gpr::Coordinates of the middle point of the final dimer
+     * Coordinates of the middle point
      */
     gpr::Coord R;
 
     /**
-     * Energy at the middle point of the final dimer
+     * Energy at the middle point
      */
     gpr::Field<double> E_R;
 
     /**
-     * Gradient at the middle point of the final dimer
+     * Gradient at the middle point
      */
     gpr::Coord G_R;
 
     /**
-     * gpr::Coordinates of the image 1 of the final dimer
+     * Coordinates of the image 1
      */
     gpr::Coord R1;
 
     /**
-     * Energy at the image 1 of the final dimer
+     * Energy at the image 1
      */
     gpr::Field<double> E_R1;
 
     /**
-     * Gradient at the image 1 of the final dimer
+     * Gradient at the image 1
      */
     gpr::Coord G_R1;
 
@@ -279,26 +283,12 @@ private:
      */
     gpr::Field<double> E_zero_level;
 
-    //    GaussianProcessRegression gp; // the final GP model
-
-    /**
-     * Final convergence threshold for 'maxF_R', which is the maximum component
-     * of the force acting on the middle point of the dimer (i.e., the algorithm
-     * is stopped when all components of the accurate force are below 'T_dimer')
-     */
-    double T_dimer;
-
-    /**
-     * Convergence threshold for rotation angle in the initial rotations (the
-     * dimer is not rotated when the estimated rotation angle is less than this)
-     */
-    double T_anglerot_init;
-
-    /**
-     * Convergence threshold for rotation angle during
-     * a relaxation phase
-     */
-    double T_anglerot_gp;
+    StopCriteriaForDimer stop_citeria_dimer;
+    StopCriteriaForDimer stop_citeria_gpr;
+    // moved to structure StopCriteriaForDimer
+//    double T_dimer;
+//    double T_anglerot_init;
+//    double T_anglerot_gp;
 
     /**
      * Dimer separation (distance from the middle point of the dimer to the two
