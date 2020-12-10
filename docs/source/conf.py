@@ -26,7 +26,7 @@ import sphinx_bootstrap_theme
 # -- Project information -----------------------------------------------------
 
 project = "GPR Dimer"
-copyright = "2020, Rohit Goswami"
+copyright = "2020, GPR-Dimer Developers"
 author = "Rohit Goswami"
 
 # The full version, including alpha/beta/rc tags
