@@ -42,12 +42,13 @@ public:
      * The method reads data file written in ASCII format. The values of \e data
      * should point to fields that supposed to be populated. The keys in \e data
      * should have names of fields from the data file.
+     * \note Template \e T should be of type \e Coord or \e Field.
      * @param file_name Name of the data file.
      * @param data Map of fields names and pointers to the fields objects.
      */
     template <typename T>
     void readDataFile(const std::string file_name,
-                      std::map<std::string, gpr::Field<T> *> &data);
+                      std::map<std::string, T*> &data);
 
 private:
     /**

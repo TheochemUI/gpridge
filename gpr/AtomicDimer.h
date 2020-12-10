@@ -21,6 +21,9 @@ namespace atmd {
 
 class AtomicDimer {
 public:
+    /**
+     * \brief Default constructor.
+     */
     AtomicDimer();
     virtual ~AtomicDimer();
 
@@ -42,6 +45,11 @@ public:
     // FIXME: This function replicates behavior of atomic_GP_dimer from MATLAB
     void execute();
 
+    /**
+     * \brief Sets up the dafault properties for all internal algorithms
+     */
+    void setUpDefault();
+    
     /**
      * \brief Return unit vector along the direction of the final dimer.
      */
@@ -102,9 +110,17 @@ public:
      * \brief Set GPR model.
      * @param _gpr_model Pointer to the GPR model
      */
-    void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
+//    inline void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
+//    {
+//        gpr_model = _gpr_model;
+//    }
+    
+    /**
+     * \brief Get GPR model.
+     */
+    inline gpr::GaussianProcessRegression* getGPRModel()
     {
-        gpr_model = _gpr_model;
+        return gpr_model;
     }
 
     /**
