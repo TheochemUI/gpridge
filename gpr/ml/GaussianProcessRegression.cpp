@@ -156,7 +156,7 @@ void GaussianProcessRegression::setHyperparameters(const Coord& R_all,
     // gp.cf{2}.lengthScale =
     // repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
     norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
-    aux_func.repmat(1, conf_info.n_pt, norm_inv,
+    aux_func.repmatConst(1, conf_info.n_pt, norm_inv,
                     sexpat_cov_func->getLengthScaleRef());
 
     // R_all2 =
@@ -244,21 +244,22 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
     }
 }
 
-void GaussianProcessRegression::evaluateCovarianceMatrix(const Coord& x1, const Coord& x2,
-                                    Eigen::MatrixXd& C)
+void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& x1,
+                                                         const Eigen::MatrixXd& x2,
+                                                         Eigen::MatrixXd& C)
 {
-    Index_t n = x1.getNi();
-    Index_t m = x1.getNj();
-    Index_t n1 = x2.getNi();
-    Index_t m1 = x2.getNj();
+    Index_t n = (Index_t)x1.rows();
+    Index_t m = (Index_t)x1.cols();
+    Index_t n1 = (Index_t)x2.rows();
+    Index_t m1 = (Index_t)x2.cols();
     Eigen::MatrixXd temp_x1(n, m), temp_x2(n1, m1), Ktemp;
     Eigen::VectorXd ind_Ddim, ind_Ddim2;
     std::vector<double> uDdim, uDdim2;
 
     C.resize(n, n1);
 
-    temp_x1 = x1.extractEigenMatrix();
-    temp_x2 = x2.extractEigenMatrix();
+    temp_x1 = x1; //.extractEigenMatrix();
+    temp_x2 = x2; //.extractEigenMatrix();
 
     C.setZero();
     Ktemp.setZero();
@@ -526,9 +527,9 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
 }
 
-void GaussianProcessRegression::calculateCovarianceMatrix(
+void GaussianProcessRegression::prepareAuxiliaryVector(
     const Eigen::MatrixXd& R_all, const Field<double>& E_all,
-    const Coord& G_all)
+    const Coord& G_all, Eigen::VectorXd& a)
 {
     // This function mimics the following MATLAB code
     // [~, C] = gp_trcov(gp, R_all2);
@@ -537,7 +538,6 @@ void GaussianProcessRegression::calculateCovarianceMatrix(
 
     Eigen::MatrixXd C;
     Eigen::MatrixXd L;
-    Eigen::VectorXd a;
     Eigen::VectorXd b;
     Eigen::VectorXd tmp;
     Eigen::LLT<Eigen::MatrixXd> llt;
@@ -545,7 +545,7 @@ void GaussianProcessRegression::calculateCovarianceMatrix(
 
     // [~, C] = gp_trcov(gp, R_all2);
     evaluateTrainingCovarianceMatrix(R_all, C);
-
+    
     // L = chol(C,'lower');
     llt.compute(C);
     L = llt.matrixL();
@@ -563,5 +563,53 @@ void GaussianProcessRegression::calculateCovarianceMatrix(
     // a = L'\(L\[E_all;G_all(:)]);
     b = L.triangularView<Eigen::Lower>().solve(tmp);
     a = L.transpose().triangularView<Eigen::Upper>().solve(b);
+}
+
+void GaussianProcessRegression::calculatePotential(const gpr::Coord& R,
+                        const gpr::Coord& R_all,
+                        const gpr::Field<double>& E_all,
+                        const gpr::Coord& G_all,
+                        gpr::Field<double>& E_R01_approx,
+                        gpr::Coord& G_R01_approx)
+{
+    // NOTE: C is a truncated covariance!
+    
+    Index_t N_im = R.getNi();
+    Eigen::MatrixXd R_mod;
+    Eigen::MatrixXd R_all2;
+    Eigen::MatrixXd KK;
+    Eigen::VectorXd EG_R;
+    Eigen::VectorXd a;
+    Index_t counter = 0;
+    aux::AuxiliaryFunctionality aux_func;
+    
+    // R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_mod);
+
+    prepareAuxiliaryVector(R_all2, E_all, G_all, a);
+
+    // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R, R_mod);
+
+    // KK =
+    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
+    evaluateCovarianceMatrix(R_all2, R_mod, KK);
+
+    // EG_R = KK'*a;
+    EG_R = KK.transpose() * a;
+
+    // E_R = EG_R(1:N_im,1);
+    E_R01_approx.resize(1, N_im);
+    for (Index_t n = 0; n < N_im; ++n)
+        E_R01_approx[n] = EG_R(n);
+
+    // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
+    counter = N_im;
+    G_R01_approx.resize(N_im, R.getNj());
+    for (Index_t j = 0; j < G_R01_approx.getNj(); ++j) {
+        for (Index_t i = 0; i < G_R01_approx.getNi(); ++i) {
+            G_R01_approx(i, j) = EG_R(counter++);
+        }
+    }
 }
 } /* namespace gpr */

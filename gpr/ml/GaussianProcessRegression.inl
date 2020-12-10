@@ -41,7 +41,6 @@ void GaussianProcessRegression::applyCovarianceFunction(
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
         extractCoordinatesByIndex(x, ind_Ddim, 1, x_loc_1);
 
-//        cov_func.trcov(x_loc_0, Kff);
         cov_func.evaluateCovarianceMatrix(x_loc_0, x_loc_0, Kff);
         cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
         cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
@@ -86,7 +85,6 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
         // the block of covariance matrix
-//        cov_func.trcov(x_loc_0, tmp_cov);
         cov_func.evaluateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
 
         // FIXME: pointless copy. Data types in `trcov` should be
@@ -169,7 +167,6 @@ void GaussianProcessRegression::evaluate_covariance_function(
 
     // % Non-derivative observation non-derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
-//        cov_func.cov(x1_loc_0, x2_loc_0, C_temp);
         cov_func.evaluateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
         assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
     }

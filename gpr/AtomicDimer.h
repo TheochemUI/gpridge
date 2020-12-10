@@ -123,22 +123,6 @@ public:
         return gpr_model;
     }
 
-    /**
-     * \brief This auxiliary function calculates energy and gradient predictions
-     *        for given images 'R' according to a GP model specified by the
-     *        remaining input variables.
-     *
-     * @param R gpr::Coordinates of the images
-     * @param R_all2  gpr::Coordinates of training data points (includes an
-     * additional index to specify derivative observations)
-     * @param a Precalculated auxiliary variable
-     * @param E_R01_approx Energy for the images
-     * @param G_R01_approx Gradient for the images
-     */
-    void calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all2,
-                            Eigen::VectorXd& a, gpr::Field<double>& E_R01_approx,
-                            gpr::Coord& G_R01_approx);
-
 private:
     /**
      * \brief Clears all internal data.
