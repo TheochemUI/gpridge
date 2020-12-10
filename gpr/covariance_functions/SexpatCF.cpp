@@ -85,7 +85,7 @@ void SexpatCF::lpg(Field<double>& lpg)
     }
 }
 
-void SexpatCF::cov(const Coord& x1, Coord& x2, Field<double>& C)
+void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C)
 {
     // Based on equation (2.3)
     if (x2.isEmpty()) x2 = x1;
@@ -102,11 +102,6 @@ void SexpatCF::cov(const Coord& x1, Coord& x2, Field<double>& C)
         C[n] = magnSigma2 * exp(-dist_field[n] * dist_field[n] * 0.5);
         truncateValue(C[n]);
     }
-}
-
-void SexpatCF::trcov(Coord& x, Field<double>& C)
-{
-    cov(x, x, C);
 }
 
 void SexpatCF::trvar(Coord& x, Field<double>& C)
@@ -362,8 +357,6 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                 DK[m] = -0.5 * magnSigma2 * expdist * derivatives.D12[n][m];
                 DK2[m] = 0.25 * magnSigma2 * expdist * derivatives.D1[n][m] *
                          derivatives.D2[n][m];
-
-                //                std::cout << derivatives.D2[n][m] << " ";
                 DK[m] += DK2[m];
             }
             //            std::cout << "\n";

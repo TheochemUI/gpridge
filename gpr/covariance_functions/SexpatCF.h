@@ -65,22 +65,25 @@ public:
      * example in prediction and energy computations.
      * @param x1 ???
      * @param x2 ???
-     * @param C  ???
+     * @param C Covariance matrix
      */
-    void cov(const Coord& x1, Coord& x2, Field<double>& C);
+    // used to be cov()
+    // FIXME: rename in it in the ConstantCF class
+    void evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
 
-    /**
-     * \brief Evaluate training covariance matrix of inputs.
-     *
-     * Function takes in covariance function of a Gaussian process GP and matrix
-     * TX that contains training input vectors. Returns covariance matrix C.
-     * Every element ij of C contains covariance between inputs i and j in TX.
-     * This is a mandatory subfunction used for example in prediction and energy
-     * computations.
-     * @param x ???
-     * @param C ???
-     */
-    void trcov(Coord& x, Field<double>& C);
+    // FIXME: this function is redundant, we can use cov (evaluateCovarianceMatrix) function
+//    /**
+//     * \brief Evaluate training covariance matrix of inputs.
+//     *
+//     * Function takes in covariance function of a Gaussian process GP and matrix
+//     * TX that contains training input vectors. Returns covariance matrix C.
+//     * Every element ij of C contains covariance between inputs i and j in TX.
+//     * This is a mandatory subfunction used for example in prediction and energy
+//     * computations.
+//     * @param x ???
+//     * @param C ???
+//     */
+//    void trcov(Coord& x, Field<double>& C);
 
     /**
      * \brief Evaluate training variance vector.
@@ -169,29 +172,21 @@ public:
     void cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
+    // FIXME: ginput2, ginput3, ginput4 should be merged!
     /**
-     * \brief Evaluate gradient of covariance function with respect to both
-     * input variables x1 and x2 (in same dimension).
+     * \brief Calculates covariances between the derivatives
      *
-     * This function takes a covariance function structure GPCF, a matrix X of
-     * input vectors and returns DKff, the gradients of twice derivatived
-     * covariance matrix K(df,df) = dk(X1,X2)/dX1dX2 (cell array with matrix
-     * elements). Input variable's dimensions are expected to be same. The
-     * function returns also DKff1 and DKff2 which are parts of DKff and needed
-     * with CFDG2. DKff = DKff1 - DKff2. This subfunction is needed when using
-     * derivative observations.
-     *
-     * @param x1
-     * @param x2
+     * @param x1 Matrix of coordinates
+     * @param x2 Matrix of coordinates
      * @param dims
-     * @param DKff
+     * @param DKff Covariances between the derivatives
      */
     void ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                  std::vector<Field<double> >& DKff);
 
     /**
      * \brief Evaluate gradient of covariance function with respect to both
-     * input variables x and x2 (in different dimensions).
+     * input variables x1 and x2 (in different dimensions).
      *
      * This function takes a covariance function structure GPCF, a matrix X of
      * input vectors and returns DKff, the gradients of twice derivatived
@@ -217,13 +212,12 @@ public:
      * Returns DKff, the gradients of covariance matrix Kff = k(X,X2) with
      * respect to dimensions DIMS of X.
      *
-     * @param prior_parameters_gaussian
-     * @param prior_parameters_sqrtt
      * @param x1
      * @param x2
      * @param dims
      * @param DKff
      */
+    // TODO: check if x1 is always equal to x2!
     void ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                  std::vector<Field<double> >& DKff);
 

@@ -458,4 +458,25 @@ struct p {
     gpr::Field<double> constSigma2;
 };
 
+/**
+ * \brief Stores stop criteria for dimer method (e.g. LBFGS).
+ */
+struct StopCriteriaForDimer {
+    /**
+     * \brief Final convergence threshold.
+     */
+    double force;
+    
+    /**
+     * \brief Convergence threshold for rotation angle.
+     */
+    // used to be 2, also: T_anglerot_gp
+    double angle_rotation;
+    
+    void clear()
+    {
+        force = angle_rotation = 0.;
+    }
+};
+
 #endif /* STRUCTURES_STRUCTURES_H_ */

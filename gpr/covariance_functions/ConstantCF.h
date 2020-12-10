@@ -231,23 +231,7 @@ public:
      * @param x2
      * @param C
      */
-    void cov(Coord &x, Coord &x2, Field<double> &C);
-
-    /**
-     * @brief Evaluate training variance vector
-     *
-     *    C = GP_CONSTANT_TRVAR(GPCF, TX) takes in covariance function
-     *    of a Gaussian process GPCF and matrix TX that contains
-     *    training inputs. Returns variance vector C. Every
-     *    element i of C contains variance of input i in TX. This is
-     *    a mandatory subfunction used for example in prediction and
-     *    energy computations.
-     *
-     *
-     * @param x
-     * @param C
-     */
-    void trcov(Coord &x, Field<double> &C);
+    void evaluateCovarianceMatrix(Coord &x, Coord &x2, Field<double> &C);
 
     /**
      * @brief Set the constSigma2

@@ -1,12 +1,12 @@
 /*
- * GPDimer.cpp
+ * ProblemSetUpimer.cpp
  *
  *  Created on: 24 Sep 2020
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
 
-#include "GPDimer.h"
+#include "ProblemSetUp.h"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -21,52 +21,59 @@
 
 namespace aux {
 
-GP_Dimer::GP_Dimer() { }
+ProblemSetUp::ProblemSetUp() { }
 
-GP_Dimer::~GP_Dimer() { }
+ProblemSetUp::~ProblemSetUp() { }
 
-void GP_Dimer::subtract_Elevel(const gpr::Coord& R, const gpr::Field<double>& E_level,
+// FIXME: change arguments' names (see header)
+void ProblemSetUp::cutOffEnergy(const gpr::Coord& R, const gpr::Field<double>& E_level,
                                const gpr::Coord& conf,
                                const gpr::Field<Index_t>& conf_atom,
                                const vector3_reg& box, gpr::Field<double>& E_R,
                                gpr::Coord& G_R)
 {
-    atmd::Setup setup;
-
-    E_R.resize(E_level.getNi(), E_level.getNj(), E_level.getNk());
-    setup.ECuH2(R, conf, conf_atom, box, E_R, G_R);
+    // used to call "initializeEnergyAndGradient()"
     E_R = E_R - E_level;
 }
 
-void GP_Dimer::update_active_fro(const gpr::Coord& R_new, const Index_t actdist_fro,
-                                 ConfInfo& conf_info,
-                                 ConfInfo& conf_info_inactive, uint8_t& new_act)
+void ProblemSetUp::initializeEnergyAndGradient(const gpr::Coord& R, const gpr::Field<double>& E_reference,
+                      const gpr::Coord& conf, const gpr::Field<Index_t>& conf_atom,
+                      const vector3_reg& system_size, gpr::Field<double>& E_R,
+                      gpr::Coord& G_R)
+{
+    atmd::Setup setup;
+
+    E_R.resize(E_reference.getNi(), E_reference.getNj(), E_reference.getNk());
+    setup.ECuH2(R, conf, conf_atom, system_size, E_R, G_R);
+}
+
+bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
+                         ConfInfo& conf_info, ConfInfo& conf_info_inactive)
 {
     std::vector<Index_t> atomtype_active_fro_new(
         conf_info_inactive.conf_fro.getNi(), 0);
     std::vector<Index_t> to_be_removed(conf_info_inactive.conf_fro.getNi(), 0);
     Index_t last_elt = 0;
-
-    new_act = 0;
+    bool was_executed = false;
 
     if (conf_info_inactive.conf_fro.getNi() > 0) {
         if (actdist_fro < UINT_MAX) {
             // Activate inactive frozen atoms within the radius of 'actdist_fro'
             // from some moving atom
-            for (Index_t i = 0; i < R_new.getNi(); ++i) {
+            for (Index_t i = 0; i < R.getNi(); ++i) {
                 for (Index_t n = 0; n < conf_info_inactive.conf_fro.getNi();
                      ++n) {
                     vector3_reg conf_ifro =
                         conf_info_inactive.conf_fro.at(n, 0);
-                    std::vector<double> dist_ifro_i(R_new.getNumPoints());
+                    std::vector<double> dist_ifro_i(R.getNumPoints());
                     int active_fro_new_i = EMPTY;
 
                     // Subtract all coordinates
-                    for (Index_t m = 0; m < R_new.getNj(); m += 3) {
+                    for (Index_t m = 0; m < R.getNj(); m += 3) {
                         vector3_reg tmp;
-                        tmp.x = conf_ifro.x - R_new(i, m);
-                        tmp.y = conf_ifro.y - R_new(i, m + 1);
-                        tmp.z = conf_ifro.z - R_new(i, m + 2);
+                        tmp.x = conf_ifro.x - R(i, m);
+                        tmp.y = conf_ifro.y - R(i, m + 1);
+                        tmp.z = conf_ifro.z - R(i, m + 2);
                         dist_ifro_i[m / 3] = tmp.length();
                     }
 
@@ -78,7 +85,7 @@ void GP_Dimer::update_active_fro(const gpr::Coord& R_new, const Index_t actdist_
                     }
 
                     if (active_fro_new_i != EMPTY) {
-                        new_act = 1;
+                        was_executed = true;
 
                         conf_info.conf_fro.append(conf_info_inactive.conf_fro,
                                                   active_fro_new_i);
@@ -113,7 +120,7 @@ void GP_Dimer::update_active_fro(const gpr::Coord& R_new, const Index_t actdist_
             conf_info.atomtype_fro = atomtype_active_fro_new;
         } else {
             // Activate all inactive frozen atoms
-            new_act = 1;
+            was_executed = true;
 
             conf_info.conf_fro.append(conf_info_inactive.conf_fro);
             conf_info.atomtype_fro.append(conf_info_inactive.atomtype_fro);
@@ -133,7 +140,7 @@ void GP_Dimer::update_active_fro(const gpr::Coord& R_new, const Index_t actdist_
                                     atomtype_active_fro_new.end());
         atomtype_active_fro_new.erase(last_fro, atomtype_active_fro_new.end());
 
-        if (new_act > 0) {
+        if (was_executed) {
             // Get unique indices from `conf_info.atomtype_mov`.
             std::set<Index_t> unique_atomtype_mov(
                 conf_info.atomtype_mov.getInternalVector().begin(),
@@ -150,5 +157,7 @@ void GP_Dimer::update_active_fro(const gpr::Coord& R_new, const Index_t actdist_
             }
         }
     }
+    
+    return was_executed;
 }
 } /* namespace gpr */

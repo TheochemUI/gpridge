@@ -1,12 +1,12 @@
 /*
- * GPDimerTest.cpp
+ * ProblemSetUpTest.cpp
  *
  *  Created on: 24 Sep 2020
  *      Author: Maxim Masterov
  *     Company: SURFSara
  */
 
-#include "GPDimerTest.h"
+#include "ProblemSetUpTest.h"
 
 #include <cmath>
 #include <limits>
@@ -15,7 +15,7 @@
 
 namespace tests {
 
-GPDimerTest::GPDimerTest()
+ProblemSetUpTest::ProblemSetUpTest()
 {
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
                                     // are taken from the Matlab code.
@@ -24,13 +24,13 @@ GPDimerTest::GPDimerTest()
                                     // scaling the threshold by 1e3.
 }
 
-GPDimerTest::~GPDimerTest() { }
+ProblemSetUpTest::~ProblemSetUpTest() { }
 
-TEST_F(GPDimerTest, UpdateActiveFro)
+TEST_F(ProblemSetUpTest, UpdateActiveFro)
 {
     gpr::Coord R_new;
     Index_t actdist_fro;
-    uint8_t new_act;
+    bool atoms_were_changed;
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
     gpr::Coord conf_fro_ref;
@@ -871,10 +871,10 @@ TEST_F(GPDimerTest, UpdateActiveFro)
     conf_fro_ref.set(
         189, 0, {14.706200000000001, 20.797979999999999, 0.639400000000000});
 
-    gp_dimer.update_active_fro(R_new, actdist_fro, conf_info,
-                               conf_info_inactive, new_act);
+    atoms_were_changed = setup.activateFrozenAtoms(R_new, actdist_fro, conf_info,
+                                 conf_info_inactive);
 
-    EXPECT_EQ(new_act, 1) << "Variable `new_act` is not equal to 1.";
+    EXPECT_EQ(atoms_were_changed, true) << "Variable `atoms_were_changed` is not equal to 'true'.";
 
     EXPECT_EQ(conf_info.pairtype(0, 0), 0) << "Wrong value of pairtype(0, 0).";
     EXPECT_EQ(conf_info.pairtype(0, 1), 1) << "Wrong value of pairtype(0, 1).";
@@ -913,7 +913,7 @@ TEST_F(GPDimerTest, UpdateActiveFro)
     }
 }
 
-TEST_F(GPDimerTest, SubtractElevel)
+TEST_F(ProblemSetUpTest, cutOffEnergy)
 {
     gpr::Coord R;
     gpr::Field<double> E_R;
@@ -1611,7 +1611,8 @@ TEST_F(GPDimerTest, SubtractElevel)
     G_R_ref(0, 4) = 20.8628464314946e-003;
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
-    gp_dimer.subtract_Elevel(R, E_level, conf, conf_atom, box, E_R, G_R);
+    setup.initializeEnergyAndGradient(R, E_level, conf, conf_atom, box, E_R, G_R);
+    setup.cutOffEnergy(R, E_level, conf, conf_atom, box, E_R, G_R);
 
     EXPECT_LE(std::fabs(E_R(0, 0) - E_R_ref(0, 0)), 10 * threshold)
         << "Energy value is greater than the expected one.";

@@ -447,7 +447,7 @@ TEST_F(GaussianProcessRegressionTest, trcov)
     K_ref(13, 12) = -353.647229150352e-009;
     K_ref(13, 13) = 1.53586679260570e-003;
 
-    gpr_model.trcov(x, K);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, K);
 
     EXPECT_EQ(K.rows(), K_ref.rows())
         << "Number of rows in the result matrix and the reference matrix "
@@ -843,7 +843,7 @@ TEST_F(GaussianProcessRegressionTest, cov)
     K_ref(12, 6) = 1.39734351791058e-003;
     K_ref(13, 6) = 1.39037366807882e-003;
 
-    gpr_model.cov(x1, x2, C);
+    gpr_model.evaluateCovarianceMatrix(x1, x2, C);
 
     EXPECT_EQ(C.rows(), K_ref.rows())
         << "Number of rows in the result matrix and the reference matrix "

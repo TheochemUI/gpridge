@@ -93,7 +93,9 @@ void GaussianProcessRegression::initialize()
     // optimf = @fminscg;
 }
 
-void GaussianProcessRegression::update(const Coord& R_all,
+// used to be update
+// calculation for R_all2 should be moved out
+void GaussianProcessRegression::setHyperparameters(const Coord& R_all,
                                        const Field<double>& E_all,
                                        const ConfInfo& conf_info)
 {
@@ -159,7 +161,7 @@ void GaussianProcessRegression::update(const Coord& R_all,
 
     // R_all2 =
     // [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
+//    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
 
     // gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
     // FIXME: make a proper call:
@@ -177,14 +179,14 @@ void GaussianProcessRegression::update(const Coord& R_all,
     // pot_gp = @(R) potential_gp(R,gp,R_all2,a);
 }
 
-void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
-                                      Eigen::MatrixXd& K)
+void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x,
+                                                                 Eigen::MatrixXd& K)
 {
     Index_t n = (Index_t)x.rows();
     //    Index_t m = x.cols();
-    //    Index_t ncf = 2;            // number of covariance functions
+    //    Index_t ncf = 2;              // number of covariance functions
     Eigen::VectorXd ind_Ddim;
-    std::vector<double> uDdim;
+    std::vector<double> uDdim;          // unique derivatives' dimensions
     Eigen::MatrixXd Ktemp;
     Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
 
@@ -200,6 +202,7 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
     if (deriv) {
         applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *const_cov_fun, Ktemp);
         K = K + Ktemp;
+        
         applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func,
                                 Ktemp);
         K = K + Ktemp;
@@ -241,7 +244,7 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
     }
 }
 
-void GaussianProcessRegression::cov(const Coord& x1, const Coord& x2,
+void GaussianProcessRegression::evaluateCovarianceMatrix(const Coord& x1, const Coord& x2,
                                     Eigen::MatrixXd& C)
 {
     Index_t n = x1.getNi();
@@ -405,7 +408,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
     double eprior_tmp = 0.;
     double energy = 0.;
 
-    trcov(x, C);
+    evaluateTrainingCovarianceMatrix(x, C);
     llt.compute(C);
     L = llt.matrixL();
 
@@ -465,7 +468,7 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
     ind_Ddim.resize(x.rows());
     ind_Ddim.setZero();
 
-    trcov(x, C);
+    evaluateTrainingCovarianceMatrix(x, C);
 
     invC = C.inverse();
     b = C.lu().solve(y);
@@ -541,7 +544,7 @@ void GaussianProcessRegression::calculateCovarianceMatrix(
     Index_t counter = 0;
 
     // [~, C] = gp_trcov(gp, R_all2);
-    trcov(R_all, C);
+    evaluateTrainingCovarianceMatrix(R_all, C);
 
     // L = chol(C,'lower');
     llt.compute(C);
