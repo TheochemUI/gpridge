@@ -30,9 +30,19 @@ AtomicDimer::AtomicDimer()
 
     cell_dimensions = {15.3455999999999992, 21.7020000000000017,
                        100.0000000000000000};
+    
+    gpr_model = new gpr::GaussianProcessRegression();
 }
 
-AtomicDimer::~AtomicDimer() { }
+AtomicDimer::~AtomicDimer()
+{
+    if (gpr_model != nullptr) {
+        delete gpr_model;
+        gpr_model = nullptr;
+    }
+    
+    clear();
+}
 
 void AtomicDimer::clear()
 {
@@ -59,6 +69,12 @@ void AtomicDimer::clear()
     max_iter_init_rot.setZero();
     max_iter_new_pairs.setZero();
     max_iter_relax_rot.setZero();
+
+    ratio_at_limit = 0;
+    rot_info.clear();
+    trans_info.clear();
+    actdist_fro = 0.;
+    num_bigiter_initparam = 0;
 
     gpr_model = nullptr;
 }
@@ -383,7 +399,7 @@ void AtomicDimer::updateActiveFrozenAtoms(const Index_t bigiter,
             //            G_R01_approx);
 
             rot_info.clear();
-            trans_info.clean();
+            trans_info.clear();
             trans_info.zeroV = 1.;
         }
     }
@@ -464,7 +480,7 @@ void AtomicDimer::limitTranslation(const gpr::Coord& R, const ConfInfo& conf_inf
 
         R_new = R + (R_new - R) * step_coeff;
 
-        trans_info.clean();
+        trans_info.clear();
         trans_info.zeroV = 1;
     }
 }

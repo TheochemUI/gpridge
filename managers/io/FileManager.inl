@@ -73,7 +73,7 @@ void FileManager::convertStringToStringArray(
 
 template <typename T>
 void FileManager::readDataFile(const std::string file_name,
-                               std::map<std::string, gpr::Field<T> *> &data)
+                               std::map<std::string, T*> &data)
 {
     std::ifstream is;
     std::string line;
@@ -96,7 +96,7 @@ void FileManager::readDataFile(const std::string file_name,
             key = split_line[0];
 
             if (data.find(key) != data.end()) {
-                gpr::Field<T> *field = data[key];
+                T *field = data[key];
                 Index_t counter_i = 0;
                 Index_t counter_j = 0;
                 Index_t num_elts_i = std::atoi(split_line[1].c_str());

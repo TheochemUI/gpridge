@@ -29,15 +29,12 @@ TEST_F(SCGTest, optimization)
     Eigen::VectorXd y(14);
     Eigen::MatrixXd x(14, 7);
     Eigen::VectorXd w_ref(3);
-    gpr::SexpatCF sexpat_cov_func;
-    gpr::ConstantCF const_cov_fun;
     ConfInfo conf_info;
-    gpr::LikGaussian lik_gaussian;
     gpr::PriorParameters parameters;
     GPRSetup gpr_parameters;
     OptimizationAlgorithmSettings settings;
 
-    sexpat_cov_func.getLengthScaleRef().resize(1, 2);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
@@ -256,35 +253,25 @@ TEST_F(SCGTest, optimization)
 
     conf_info.n_pt = 2;
 
-    sexpat_cov_func.setMagnSigma2(6.93874748072254e-009);
-    sexpat_cov_func.setLengthScale(888.953211438594e-006);
-    sexpat_cov_func.setConfInfo(conf_info);
-
-    const_cov_fun.setConstSigma2(1.);
-
-    lik_gaussian.setSigma2(10.0000000000000e-009);
+    gpr_model.getLikGaussian()->setSigma2(10.0000000000000e-009);
 
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
 
-    sexpat_cov_func.setPriorParametersGaussian(parameters);
-    sexpat_cov_func.setPriorParametersSqrtt(parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
+    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
+    gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
-    const_cov_fun.setConstSigma2(1.);
-    const_cov_fun.setConstSigma2prior(1.);
-    gpr::Field<double> p_struct;
-    //    p_struct.resize(1, 1);
-    //    p_struct(0, 0) = 1.;
-    //    const_cov_fun.setPStruct(p_struct);
+    gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
+    gpr_model.getConstantCovarianceFunction()->setConstSigma2prior(1.);
 
-    gpr_model.setLikGaussian(&lik_gaussian);
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
-    gpr_model.setSexpAtCovarianceFunction(&sexpat_cov_func);
-    gpr_model.setConstantCovarianceFunction(&const_cov_fun);
-
+    
     // Set up solver
     settings.check_derivative = false;
     settings.lambda_limit = 1e20;

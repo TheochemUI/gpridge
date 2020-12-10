@@ -33,12 +33,26 @@ GaussianProcessRegression::GaussianProcessRegression()
     optimization_alg = CG_opt;
     deriv = 1;
 
-    lik_gaussian = nullptr;
-    sexpat_cov_func = nullptr;
-    const_cov_fun = nullptr;
+    lik_gaussian = new LikGaussian;
+    const_cov_fun = new ConstantCF;
+    sexpat_cov_func = new SexpatCF;
 }
 
-GaussianProcessRegression::~GaussianProcessRegression() { }
+GaussianProcessRegression::~GaussianProcessRegression()
+{
+    if (lik_gaussian != nullptr) {
+        delete lik_gaussian;
+        lik_gaussian = nullptr;
+    }
+    if (const_cov_fun != nullptr) {
+        delete const_cov_fun;
+        const_cov_fun = nullptr;
+    }
+    if (sexpat_cov_func != nullptr) {
+        delete sexpat_cov_func;
+        sexpat_cov_func = nullptr;
+    }
+}
 
 void GaussianProcessRegression::initialize()
 {
@@ -112,6 +126,13 @@ void GaussianProcessRegression::update(const Coord& R_all,
     double range_x = *(std::max_element(dist.getInternalVector().begin(),
                                         dist.getInternalVector().end()));
 
+#ifndef NDEBUG
+    assertMsg(const_cov_fun != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+    assertMsg(sexpat_cov_func != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+#endif
+    
     // gp.cf{1}.constSigma2 = max(1,mean_y^2);
     // FIXME: the following line should actually consider mean_y as an array
     // FIXME: currently, we assume that E_all has only 1 element in "j-th"
@@ -206,7 +227,13 @@ void GaussianProcessRegression::trcov(const Eigen::MatrixXd& x,
             x_coord(i, j) = x_loc(i, j);
         }
     }
+    
+#ifndef NDEBUG
+    assertMsg(lik_gaussian != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+#endif
     lik_gaussian->trcov(x_coord, C);
+    
     for (Index_t i = 0; i < C.getNi(); ++i) {
         for (Index_t j = 0; j < C.getNj(); ++j) {
             K(i, j) += C(i, j);
@@ -367,6 +394,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                                                  const Eigen::MatrixXd& x,
                                                  const Eigen::VectorXd& y)
 {
+    // FIXME: shouldn't it be a private pointer?
     LikGaussian lik_gaussian;
     Index_t n = (Index_t)x.rows();
     Eigen::MatrixXd C;
@@ -397,6 +425,13 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
 
         // Evaluate the prior contribution to the error from covariance
         // functions
+#ifndef NDEBUG
+    assertMsg(const_cov_fun != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+    assertMsg(sexpat_cov_func != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+#endif
+        
         const_cov_fun->lp(eprior_tmp);
         eprior -= eprior_tmp;
 
@@ -450,6 +485,11 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
     Field<double> gprior_lik;
+    
+#ifndef NDEBUG
+    assertMsg(lik_gaussian != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+#endif
     lik_gaussian->lpg(gprior_lik);
 
     if (!gprior_lik.isEmpty()) {
@@ -469,9 +509,17 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
 
+#ifndef NDEBUG
+    assertMsg(sexpat_cov_func != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+    assertMsg(const_cov_fun != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+    assertMsg(lik_gaussian != nullptr,
+              "Object of Gausian likelyhood is not allocated!");
+#endif
+    
     sexpat_cov_func->setParameters(w);
     const_cov_fun->setParameters(w);
-
     lik_gaussian->setParameters(w);
 }
 
