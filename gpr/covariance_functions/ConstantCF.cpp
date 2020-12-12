@@ -2,7 +2,7 @@
 
 namespace gpr {
 
-void ConstantCF::lp(double &lp)
+void ConstantCF::evaluateLogPrior(double &lp)
 {
     Field<double> constSigma2_loc;
 
@@ -22,7 +22,7 @@ void ConstantCF::lp(double &lp)
     }
 }
 
-void ConstantCF::lpg(Field<double> &lpg)
+void ConstantCF::evaluateLogPriorGradient(Field<double> &lpg)
 {
     lpg.clear();
     /*
@@ -36,7 +36,7 @@ void ConstantCF::lpg(Field<double> &lpg)
     }
 }
 
-void ConstantCF::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
+void ConstantCF::evaluateGradOfCovMatrix(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
 
@@ -61,7 +61,7 @@ void ConstantCF::cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
     }
 }
 
-void ConstantCF::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::evaluateGradOfCovMatrixWithDerivatives(Coord &x, Coord &x2, Field<Index_t> &dims,
                          std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
@@ -81,7 +81,7 @@ void ConstantCF::cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void ConstantCF::cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
+void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(Coord &x, Coord &x2, Field<Index_t> &dims1,
                           Field<Index_t> &dims2,
                           std::vector<Field<double>> &DKff)
 {

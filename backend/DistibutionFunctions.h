@@ -43,14 +43,15 @@ public:
     {
         return mu + sigma * M_SQRT2 * erfinv(2. * p - 1.);
     }
-    
+
     /**
      * \brief Inverse error function
-     * NOTE: this implementation is taken from http://libit.sourceforge.net/math_8c-source.html
+     * NOTE: this implementation is taken from
+     * http://libit.sourceforge.net/math_8c-source.html
      * FIXME: check for other implementations
      * @param x Value for evaluation
      */
     double erfinv(double x);
 };
-}
+}  // namespace math
 #endif /* DistibutionFunctions_h */

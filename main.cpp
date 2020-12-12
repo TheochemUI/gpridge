@@ -8,13 +8,13 @@
 
 #include <gtest/gtest.h>
 
-#include "managers/io/FileManager.h"
 #include "gpr/AtomicDimer.h"
-#include "gpr/ml/GaussianProcessRegression.h"
-#include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/covariance_functions/ConstantCF.h"
+#include "gpr/covariance_functions/SexpatCF.h"
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "managers/io/FileManager.h"
 
-//void setUpProblem()
+// void setUpProblem()
 //{
 //    typedef gpr::Field<double> FieldDbl;
 //
@@ -46,21 +46,21 @@
 int main(int argc, char **argv)
 {
     int error = 0;
-    
+
     ::testing::InitGoogleTest(&argc, argv);
     error = RUN_ALL_TESTS();
-    
-//    // Declare main objects
-//    atmd::AtomicDimer atomic_dimer;
-//
-//    // Set up the problem
-//    // Define (default) properties of the internal algorithms
-//    // TODO: just make a separate class to initialize everything
-////    atomic_dimer.setUpDefault();
-//    
-//    
-//    // Execute the dimer method with GPR
-//    atomic_dimer.execute();
+    //
+    //    // Declare main objects
+    //    atmd::AtomicDimer atomic_dimer;
+    //
+    //    // Set up the problem
+    //    // Define (default) properties of the internal algorithms
+    //    // TODO: just make a separate class to initialize everything
+    ////    atomic_dimer.setUpDefault();
+    //
+    //
+    //    // Execute the dimer method with GPR
+    //    atomic_dimer.execute();
 
     return error;
 }

@@ -48,7 +48,7 @@ public:
      */
     template <typename T>
     void readDataFile(const std::string file_name,
-                      std::map<std::string, T*> &data);
+                      std::map<std::string, T *> &data);
 
 private:
     /**

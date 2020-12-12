@@ -436,10 +436,10 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
               "Object of Gausian likelyhood is not allocated!");
 #endif
         
-        const_cov_fun->lp(eprior_tmp);
+        const_cov_fun->evaluateLogPrior(eprior_tmp);
         eprior -= eprior_tmp;
 
-        sexpat_cov_func->lp(eprior_tmp);
+        sexpat_cov_func->evaluateLogPrior(eprior_tmp);
         eprior -= eprior_tmp;
 
         // Evaluate the prior contribution to the error from Gaussian likelihood

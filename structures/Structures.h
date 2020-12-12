@@ -76,17 +76,17 @@ struct OptimizationAlgorithmSettings {
     double tolerance_sol;
     double lambda_limit;
     double lambda;
-    
+
     OptimizationAlgorithmSettings()
     {
         setDefault();
     }
-    
+
     ~OptimizationAlgorithmSettings()
     {
         setDefault();
     }
-    
+
     void setDefault()
     {
         check_derivative = false;
@@ -98,7 +98,6 @@ struct OptimizationAlgorithmSettings {
         lambda = 10.;
     }
 };
-
 
 struct EnergyAndGradient {
     double* energy;
@@ -466,13 +465,13 @@ struct StopCriteriaForDimer {
      * \brief Final convergence threshold.
      */
     double force;
-    
+
     /**
      * \brief Convergence threshold for rotation angle.
      */
     // used to be 2, also: T_anglerot_gp
     double angle_rotation;
-    
+
     void clear()
     {
         force = angle_rotation = 0.;

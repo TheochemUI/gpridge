@@ -26,7 +26,7 @@ class SexpatCF {
 public:
     SexpatCF();
     virtual ~SexpatCF();
-   
+
     /**
      * \brief Evaluate the log prior density of the parameters.
      *
@@ -41,7 +41,8 @@ public:
      * W -> w = exp(W). See Gelman et al. (2013), Bayesian Data Analysis,
      * third edition, p. 21.
      */
-    void lp(double& lp);
+    // lp()
+    void evaluateLogPrior(double& lp);
 
     /**
      * \brief Evaluate the gradient of the log prior density of the parameters
@@ -53,7 +54,7 @@ public:
      *
      * @param lpg
      */
-    void lpg(Field<double>& lpg);
+    void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
      * \brief Evaluate covariance matrix between two input vectors.
@@ -71,19 +72,24 @@ public:
     // FIXME: rename in it in the ConstantCF class
     void evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
 
-    // FIXME: this function is redundant, we can use cov (evaluateCovarianceMatrix) function
-//    /**
-//     * \brief Evaluate training covariance matrix of inputs.
-//     *
-//     * Function takes in covariance function of a Gaussian process GP and matrix
-//     * TX that contains training input vectors. Returns covariance matrix C.
-//     * Every element ij of C contains covariance between inputs i and j in TX.
-//     * This is a mandatory subfunction used for example in prediction and energy
-//     * computations.
-//     * @param x ???
-//     * @param C ???
-//     */
-//    void trcov(Coord& x, Field<double>& C);
+    // FIXME: this function is redundant, we can use cov
+    // (evaluateCovarianceMatrix) function
+    //    /**
+    //     * \brief Evaluate training covariance matrix of inputs.
+    //     *
+    //     * Function takes in covariance function of a Gaussian process GP and
+    //     matrix
+    //     * TX that contains training input vectors. Returns covariance matrix
+    //     C.
+    //     * Every element ij of C contains covariance between inputs i and j in
+    //     TX.
+    //     * This is a mandatory subfunction used for example in prediction and
+    //     energy
+    //     * computations.
+    //     * @param x ???
+    //     * @param C ???
+    //     */
+    //    void trcov(Coord& x, Field<double>& C);
 
     /**
      * \brief Evaluate training variance vector.
@@ -95,7 +101,7 @@ public:
      * @param x ???
      * @param C ???
      */
-    void trvar(Coord& x, Field<double>& C);
+    void evaluateTrainingCovarianceMatrix(Coord& x, Field<double>& C);
 
     /**
      * \brief Evaluate gradient of covariance function with respect to the
@@ -113,7 +119,9 @@ public:
      * @param
      * @param
      */
-    void cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff);
+    // used to be cfg
+    void evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
+                                 std::vector<Field<double> >& DKff);
 
     /**
      * \brief Evaluate gradient of covariance function, of which has been taken
@@ -144,8 +152,10 @@ public:
      * @param
      * @param
      */
-    void cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
-              std::vector<Field<double> >& DKff);
+    // cfdg()
+    void evaluateGradOfCovMatrixWithDerivatives(
+        const Coord& x1, Coord& x2, Field<Index_t>& dims,
+        std::vector<Field<double> >& DKff);
 
     /**
      * \brief Evaluate gradient of covariance function, of which has been taken
@@ -169,8 +179,10 @@ public:
      * @param dims2
      * @param DKff
      */
-    void cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
-               Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
+    // cfdg2()
+    void evaluateGradOfCovMatrixWithDerivatives2(
+        const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+        Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     // FIXME: ginput2, ginput3, ginput4 should be merged!
     /**
