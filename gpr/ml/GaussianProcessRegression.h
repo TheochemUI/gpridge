@@ -36,23 +36,23 @@ public:
      */
     // used to be update()
     void setHyperparameters(const Coord& R_all, const Field<double>& E_all,
-                const ConfInfo& conf_info);
+                            const ConfInfo& conf_info);
 
     /**
      * \brief Set up default parameters.
      *
-     * This function allocates memory for the private pointers and calls for \b setUpDefault() method
-     * on each pointer.
+     * This function allocates memory for the private pointers and calls for \b
+     * setUpDefault() method on each pointer.
      */
     void setUpDefault();
-    
+
     /**
      * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
      *
-     * The function takes in matrix \e x that contains training input vectors to GPR.
-     * Returns the noisy covariance matrix \e cov_matrix for observations y, which is sum of
-     * noisless covariance matrix and diagonal term, for example, from Gaussian
-     * noise.
+     * The function takes in matrix \e x that contains training input vectors to
+     * GPR. Returns the noisy covariance matrix \e cov_matrix for observations
+     * y, which is sum of noisless covariance matrix and diagonal term, for
+     * example, from Gaussian noise.
      *
      * Every element ij of noisless covariance matrix contains covariance
      * between inputs i and j in \e x. The noisless covariance matrix is formed
@@ -62,7 +62,8 @@ public:
      * @param cov_matrix Noisy covariance matrix for observations y
      */
     // used to be trcov
-    void evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x, Eigen::MatrixXd& cov_matrix);
+    void evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x,
+                                          Eigen::MatrixXd& cov_matrix);
 
     /**
      * \brief Evaluate covariance matrix between two input vectors.
@@ -114,9 +115,8 @@ public:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void prepareAuxiliaryVector(const Eigen::MatrixXd& R_all,
-                                   const Field<double>& E_all,
-                                   const Coord& G_all,
-                                   Eigen::VectorXd& a);
+                                const Field<double>& E_all, const Coord& G_all,
+                                Eigen::VectorXd& a);
 
     /**
      * \brief Optimize paramaters of a Gaussian process
@@ -140,8 +140,8 @@ public:
     /**
      * \brief Calculate potential within GPR model.
      *
-     * This auxiliary function calculates energy and gradient predictions for given images \e R according
-     * to a GPR model.
+     * This auxiliary function calculates energy and gradient predictions for
+     * given images \e R according to a GPR model.
      *
      * @param R Coordinates of the images
      * @param R_all Coordinates of training data points
@@ -150,13 +150,12 @@ public:
      * @param E_R01_approx Energy for the images
      * @param G_R01_approx Gradient for the images
      */
-    void calculatePotential(const gpr::Coord& R,
-                            const gpr::Coord& R_all,
+    void calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all,
                             const gpr::Field<double>& E_all,
                             const gpr::Coord& G_all,
                             gpr::Field<double>& E_R01_approx,
                             gpr::Coord& G_R01_approx);
-    
+
     inline void setDeriv(Index_t value)
     {
         deriv = value;
@@ -179,7 +178,7 @@ public:
     {
         return lik_gaussian;
     }
-    
+
     inline SexpatCF* getSexpAtCovarianceFunction()
     {
         return sexpat_cov_func;
@@ -189,7 +188,7 @@ public:
     {
         return const_cov_fun;
     }
-    
+
 private:
     /**
      * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
@@ -258,7 +257,7 @@ private:
                                       Field<double>& gprior);
 
     /**
-     * \brief 
+     * \brief
      */
     template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,

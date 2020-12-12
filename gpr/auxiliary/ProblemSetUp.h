@@ -67,20 +67,24 @@ public:
      * @param G_R Gradients.
      */
     // used to be subtract_Elevel
-    void cutOffEnergy(const gpr::Coord& R, const gpr::Field<double>& E_reference,
-                         const gpr::Coord& conf, const gpr::Field<Index_t>& conf_atom,
-                         const vector3_reg& system_size, gpr::Field<double>& E_R,
-                         gpr::Coord& G_R);
-    
+    void cutOffEnergy(const gpr::Coord& R,
+                      const gpr::Field<double>& E_reference,
+                      const gpr::Coord& conf,
+                      const gpr::Field<Index_t>& conf_atom,
+                      const vector3_reg& system_size, gpr::Field<double>& E_R,
+                      gpr::Coord& G_R);
+
     /**
      * \brief Initialize energy and gradient.
      */
-    void initializeEnergyAndGradient(const gpr::Coord& R, const gpr::Field<double>& E_reference,
-                          const gpr::Coord& conf, const gpr::Field<Index_t>& conf_atom,
-                          const vector3_reg& system_size, gpr::Field<double>& E_R,
-                          gpr::Coord& G_R);
+    void initializeEnergyAndGradient(const gpr::Coord& R,
+                                     const gpr::Field<double>& E_reference,
+                                     const gpr::Coord& conf,
+                                     const gpr::Field<Index_t>& conf_atom,
+                                     const vector3_reg& system_size,
+                                     gpr::Field<double>& E_R, gpr::Coord& G_R);
 };
 
-} /* namespace gpr */
+}  // namespace aux
 
 #endif /* GPR_GPDIMER_H_ */

@@ -110,13 +110,11 @@ private:
      * @param D Field of derivatives
      * @param D_pt Field of pairtype derivatives
      */
-    void evaluateValueInDerivativeField(const Pair<Index_t>& at,
-                                        const uint8_t calc_options,
-                                        const uint8_t field_type,
-                                        const double lengtScale2_rec,
-                                        const Index_t pt, const double val1,
-                                        const double val2, gpr::Field<double>& D,
-                                        std::vector<gpr::Field<double> >& D_pt);
+    void evaluateValueInDerivativeField(
+        const Pair<Index_t>& at, const uint8_t calc_options,
+        const uint8_t field_type, const double lengtScale2_rec,
+        const Index_t pt, const double val1, const double val2,
+        gpr::Field<double>& D, std::vector<gpr::Field<double> >& D_pt);
 
     /**
      * \brief Calculate gradient between moving atoms
@@ -186,10 +184,11 @@ private:
      * @param D_vec Vector of fields of derivatives
      */
     void pushBackDerivativeField(const uint8_t calc_options,
-                                 const uint8_t field_type, gpr::Field<double>& D,
+                                 const uint8_t field_type,
+                                 gpr::Field<double>& D,
                                  std::vector<gpr::Field<double> >& D_vec);
 };
 
-} /* namespace gpr */
+}  // namespace aux
 
 #endif /* GPR_GRADIENT_H_ */

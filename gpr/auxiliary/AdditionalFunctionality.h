@@ -17,16 +17,19 @@ public:
     virtual ~AuxiliaryFunctionality() { }
 
     /**
-     * \brief Assemble Eigen matrix with repetitive rows based on provided set of coordinates \e R.
+     * \brief Assemble Eigen matrix with repetitive rows based on provided set
+     * of coordinates \e R.
      *
      * This function mimics the following MATAB code:
      * \code{.m}
      * [N_im,D] = size(R);
      * matrix = [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)];
      * \endcode
-     * The last column in the resulting \e matrix consists of repetitive integer indices.
+     * The last column in the resulting \e matrix consists of repetitive integer
+     * indices.
      *
-     * \note The resulting \e matrix will have size [(size(R, 2) + 1) * size(R, 1); size(R, 2) + 1].
+     * \note The resulting \e matrix will have size [(size(R, 2) + 1) * size(R,
+     * 1); size(R, 2) + 1].
      *
      * @param coord Original set of coordinates
      * @param matrix Matrix assembled using \e coord

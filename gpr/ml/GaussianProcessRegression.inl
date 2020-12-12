@@ -254,11 +254,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 
-    cov_func.lpg(gprior_cf);
+    cov_func.evaluateLogPriorGradient(gprior_cf);
     gprior_cf *= -1.;
 
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
-    cov_func.cfg(x_loc_0, x_loc_0, DKffa);
+    cov_func.evaluateGradOfCovMatrix(x_loc_0, x_loc_0, DKffa);
 
     if (DKffa.size() != 0) {
         gdata.resize((Index_t)DKffa.size());
@@ -278,8 +278,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
             // the blocks on the left side, below Kff
-            cov_func.cfdg(x_loc_1, x_loc_0, dims1, Kdf);
-            cov_func.cfdg2(x_loc_1, x_loc_1, dims1, dims1, D);
+            cov_func.evaluateGradOfCovMatrixWithDerivatives(x_loc_1, x_loc_0, dims1, Kdf);
+            cov_func.evaluateGradOfCovMatrixWithDerivatives2(x_loc_1, x_loc_1, dims1, dims1, D);
 
             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==0) = Kdf{inp};
@@ -298,7 +298,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                 dims2(0, 0) = uDdim[m];
                 extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
-                cov_func.cfdg2(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                cov_func.evaluateGradOfCovMatrixWithDerivatives2(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                     // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==uDdim2(u2)) =
