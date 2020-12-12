@@ -556,8 +556,10 @@ void GaussianProcessRegression::prepareAuxiliaryVector(
     for (Index_t n = 0; n < E_all.getSize(); ++n) {
         tmp[counter++] = E_all[n];
     }
-    for (Index_t n = 0; n < G_all.getSize(); ++n) {
-        tmp[counter++] = G_all[n];
+    for (Index_t j = 0; j < G_all.getNj(); ++j) {
+        for (Index_t i = 0; i < G_all.getNi(); ++i) {
+            tmp[counter++] = G_all(i, j);
+        }
     }
 
     // a = L'\(L\[E_all;G_all(:)]);
