@@ -26,7 +26,7 @@ TEST_F(FileManagerTest, ReadInputFile)
 {
     Parameters parameters;
 
-    io_manager.readInputFile("tests/managers/io/input_test.txt", parameters);
+    io_manager.readInputFile("input/input.dat", parameters);
 
     EXPECT_EQ(parameters.i_dist.value, 1)
         << "Parameter 'i_dist' from the input file was not read correctly.";
@@ -40,7 +40,7 @@ TEST_F(FileManagerTest, ReadInputFile)
     EXPECT_LE(std::fabs(parameters.dist_sp.value[3] - 3.), DBL_EPSILON)
         << "Parameter 'dist_sp[3]' from the input file was not read correctly.";
 
-    EXPECT_EQ(parameters.method_rot.value, "@rot_iter_lbfgs")
+    EXPECT_EQ(parameters.method_rot.value, "LBFGS_alg")
         << "Parameter 'method_rot' from the input file was not read correctly.";
 
     EXPECT_LE(std::fabs(parameters.ratio_at_limit.value - 0.666666666666667),

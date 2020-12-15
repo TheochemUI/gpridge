@@ -117,7 +117,7 @@ struct Parameters {
     /**
      * Activation distance for moving+frozen atom pairs (inf if all active).
      */
-    KeyValuePair<int> actdist_fro = {"actdist_fro", 05};
+    KeyValuePair<int> actdist_fro = {"actdist_fro", 5};
 
     /**
      * Coordinates of the initial data points (N_obs x D).
