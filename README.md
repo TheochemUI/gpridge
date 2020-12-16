@@ -83,3 +83,64 @@ poetry shell
 make html
 darkhttpd build/html
 ```
+
+# EON Setup
+
+1. Get EON
+
+```bash
+svn co http://theory.cm.utexas.edu/svn/eon
+cd eon
+```
+
+2. Make the server; we will use a `virtualenv` (no dependencies so `poetry` is unnecessary)
+
+```bash
+pyenv shell 3.8.6
+python setup.py install
+```
+
+3. Make the client
+
+```bash
+cd client
+sed -i 's/lpython3.7m/lpython3/g' Makefile
+make -j$(nproc)
+```
+
+4. Setup paths / move things around
+
+```bash
+mv eonclient ../bin
+cd ../bin
+export PYTHONPATH=$HOME/Git/SVN/eon:$PYTHONPATH
+chmod +x eon
+```
+
+5. Setup an example (platinum)
+
+```bash
+# Still in bin
+cp ../examples/akmc-pt/config.ini ../examples/akmc-pt/pos.con .
+# RUN!
+./eon && ./eon
+cat states/0/search_results.txt
+```
+
+- Note that we run at-least twice to get any results
+- The goal is to reduce `sad-fcs`
+
+## Practical Steps
+
+Having run through the example above, we will now disregard the server all-together, and focus instead on the client.
+
+```bash
+# Still w.r.t bin
+cd jobs/scratch/0_2
+export PYTHONPATH=$HOME/Git/SVN/eon:$PYTHONPATH
+export PATH=$PATH:$HOME/Git/SVN/eon/bin
+eonclient
+cat results.dat
+```
+
+- We need to reduce `force_calls_saddle` evaluations
