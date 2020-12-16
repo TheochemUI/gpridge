@@ -168,7 +168,7 @@ public:
      * \brief Returns raw pointer to the data.
      * @return Raw pointer to the data.
      */
-    inline T* getData() const
+    inline const T* getData() const
     {
         return data.data();
     }
@@ -736,7 +736,7 @@ public:
      * \brief Appends \e other field to \e this field.
      * @param other Reference field.
      */
-    inline void append(Field<T>& other)
+    inline void append(const Field<T>& other)
     {
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
@@ -770,7 +770,7 @@ public:
      * @param other Reference field.
      * @param i Index of the slice in i-th direction.
      */
-    inline void append(Field<T>& other, const Index_t i)
+    inline void append(const Field<T>& other, const Index_t i)
     {
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,

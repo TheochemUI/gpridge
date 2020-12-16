@@ -104,3 +104,6 @@ islarge_num_iter = 1
 
 load_file = none % start normally from beginning
 save_file = none % no saves after each outer iteration
+
+% Dimensions of th ecomputational cell
+cell_dimensions = [15.3455999999999992, 21.7020000000000017, 100.0000000000000000]

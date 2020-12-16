@@ -320,6 +320,11 @@ struct Parameters {
                                                      nullptr};
 
     /**
+     * Dimensions of the computational domain.
+     */
+    KeyValuePair<double[3]> cell_dimensions = {"cell_dimensions",
+                                               {0., 0., 0.}};
+    /**
      * \brief Prints the content of the structure.
      */
     void print()
@@ -358,6 +363,10 @@ struct Parameters {
                   << "\n";
         std::cout << load_file.key << " : " << load_file.value << "\n";
         std::cout << save_file.key << " : " << save_file.value << "\n";
+        
+        std::cout << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
+                  << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << " "
+                  << cell_dimensions.value[3] << "\n";
     }
 };
 
@@ -464,17 +473,40 @@ struct StopCriteriaForDimer {
     /**
      * \brief Final convergence threshold.
      */
-    double force;
+    double force = 0.;
 
     /**
      * \brief Convergence threshold for rotation angle.
      */
     // used to be 2, also: T_anglerot_gp
-    double angle_rotation;
+    double angle_rotation = 0.;
 
     void clear()
     {
         force = angle_rotation = 0.;
+    }
+};
+
+struct Observation {
+    gpr::Coord R;
+    gpr::Field<double> E;
+    gpr::Coord G;
+    
+    void clear()
+    {
+        R.clear();
+        E.clear();
+        G.clear();
+    }
+    
+    /**
+     * \brief Appends elements from \e other to correspoinding elemnets of \e this.
+     */
+    void append(const Observation& other)
+    {
+        R.append(other.R);
+        E.append(other.E);
+        G.append(other.G);
     }
 };
 
