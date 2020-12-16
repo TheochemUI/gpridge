@@ -17,7 +17,7 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "managers/io/FileManager.h"
 
-void setUpProblem()
+void setUpProblem(atmd::AtomicDimer &atomic_dimer)
 {
     typedef gpr::Field<double> FieldDbl;
 
@@ -26,7 +26,6 @@ void setUpProblem()
     
     io::FileManager fm;
     
-    atmd::Setup setup;
     aux::ProblemSetUp problem_setup;
     
     gpr::Coord R_all_init;  // no initial data points
@@ -105,7 +104,7 @@ void setUpProblem()
     // 'conf_info.n_pt': number of active pairtypes
     conf_info.n_pt = 0;
     // Set pairtype indices for moving+moving atom pairs (and update number of active pairtypes):
-    setup.set_pairtype_mov(conf_info.atomtype_mov, conf_info.n_pt, conf_info.pairtype);
+    problem_setup.set_pairtype_mov(conf_info.atomtype_mov, conf_info.n_pt, conf_info.pairtype);
     
     // 'conf_info_inactive' is a structure including information about inactive frozen atoms:
     // 'conf_info_inactive.conf_ifro': coordinates of inactive frozen atoms (N_ifro x 3)
@@ -125,35 +124,7 @@ void setUpProblem()
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       conf_info, conf_info_inactive);
     
-    
-    // Some extra parameters.
-    // TODO: These steps should be moved to the initializator of the AmoticDimer class
-    uint8_t method_rot;
-    uint8_t method_trans;
-    StopCriteriaForDimer stop_citeria_dimer;
-    StopCriteriaForDimer stop_citeria_gpr;
-    IterationsLimits max_iter_init_rot;
-    IterationsLimits max_iter_new_pairs;
-    IterationsLimits max_iter_relax_rot;
-    
-    if (parameters.method_rot.value == "LBFGS_alg")
-        method_rot = LBFGS_alg;
-    if (parameters.method_trans.value == "LBFGS_alg")
-        method_trans = LBFGS_alg;
-    
-    stop_citeria_dimer.force = parameters.T_dimer.value;
-    stop_citeria_dimer.angle_rotation = parameters.T_anglerot_init.value;
-    
-    stop_citeria_gpr.angle_rotation = parameters.T_anglerot_gp.value;
-    
-    max_iter_init_rot.outer = parameters.num_iter_initrot.value;
-    max_iter_init_rot.inner = parameters.num_iter.value;
-    
-    max_iter_new_pairs.outer = parameters.num_bigiter.value;
-    max_iter_new_pairs.inner = parameters.num_iter.value;
-    
-    max_iter_relax_rot.outer = 1;
-    max_iter_relax_rot.inner = parameters.num_iter_rot_gp.value;
+//    atomic_dimer.initialize(parameters);
 }
 
 int main(int argc, char **argv)
@@ -170,7 +141,7 @@ int main(int argc, char **argv)
     // Define (default) properties of the internal algorithms
     // TODO: just make a separate class to initialize everything
     //    atomic_dimer.setUpDefault();
-//    setUpProblem();
+    setUpProblem(atomic_dimer);
 
 
     // Execute the dimer method with GPR

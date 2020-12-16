@@ -27,6 +27,11 @@ public:
     AtomicDimer();
     virtual ~AtomicDimer();
 
+    void initialize(const Parameters& parameters,
+                    const Observation& initial_data,
+                    const Observation& middle_point,
+                    const gpr::Coord& initial_orientation);
+    
     /**
      * \brief This function uses the atomic GP-dimer method to converge to a
      * saddle point, starting from somewhere inside the convergence area.
@@ -63,7 +68,7 @@ public:
      */
     inline gpr::Coord& getMidPointCoord()
     {
-        return R;
+        return middle_point.R;
     }
 
     /**
@@ -71,7 +76,7 @@ public:
      */
     inline gpr::Field<double>& getEnergy()
     {
-        return E_R;
+        return middle_point.E;
     }
 
     /**
@@ -79,7 +84,7 @@ public:
      */
     inline gpr::Coord& getGradient()
     {
-        return G_R;
+        return middle_point.G;
     }
 
     /**
@@ -87,7 +92,7 @@ public:
      */
     inline gpr::Coord& getMidPointCoordForAllObservationPointsRef()
     {
-        return R_all;
+        return all_obs.R;
     }
 
     /**
@@ -95,7 +100,7 @@ public:
      */
     inline gpr::Field<double>& getEnergyForAllObservationPointsRef()
     {
-        return E_all;
+        return all_obs.E;
     }
 
     /**
@@ -103,7 +108,7 @@ public:
      */
     inline gpr::Coord& getGradientForAllObservationPointsRef()
     {
-        return G_all;
+        return all_obs.G;
     }
 
     /**
@@ -137,9 +142,7 @@ private:
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForce(gpr::Coord& location,
-                                        gpr::Field<double>& energy,
-                                        gpr::Coord& gradient);
+    void evaluateAccurateEnergyAndForce(Observation& obs);
 
     void updateLocationOfImage1();
 
@@ -218,49 +221,19 @@ private:
     gpr::Coord orient;
 
     /**
-     * Coordinates of the middle point
+     * Coordinates, energy and gradient at the middle point
      */
-    gpr::Coord R;
+    Observation middle_point;
 
     /**
-     * Energy at the middle point
+     * Coordinates, energy and gradient at the image 1
      */
-    gpr::Field<double> E_R;
+    Observation image1;
 
     /**
-     * Gradient at the middle point
+     * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
-    gpr::Coord G_R;
-
-    /**
-     * Coordinates of the image 1
-     */
-    gpr::Coord R1;
-
-    /**
-     * Energy at the image 1
-     */
-    gpr::Field<double> E_R1;
-
-    /**
-     * Gradient at the image 1
-     */
-    gpr::Coord G_R1;
-
-    /**
-     * gpr::Coordinates of all observation points (N_obs x D)
-     */
-    gpr::Coord R_all;
-
-    /**
-     * Energies for all observation points (N_obs x 1)
-     */
-    gpr::Field<double> E_all;
-
-    /**
-     * Gradients for all observation points (N_obs x D)
-     */
-    gpr::Coord G_all;
+    Observation all_obs;
 
     gpr::Field<double> E_all_init;
 
@@ -311,6 +284,9 @@ private:
      */
     Index_t num_bigiter_initparam;
 
+    uint8_t method_rot;
+    uint8_t method_trans;
+    
     //    %%%%%   obs_at                 total numbers of inner iterations
     //    before new observations were taken
     //    %%%%%   E_R_acc                accurate energy of the middle point of
