@@ -14,7 +14,8 @@ void AtomicDimer::initialize(const Parameters& parameters,
                              const Observation& init_observations,
                              const Observation& init_middle_point,
                              const gpr::Coord& init_orientation,
-                             const ConfInfo& conf_info)
+                             const ConfInfo& init_conf_info,
+                             const AtomsConfiguration& init_atom_config)
 {
     if (parameters.method_rot.value == "LBFGS_alg")
         method_rot = LBFGS_alg;
@@ -60,8 +61,15 @@ void AtomicDimer::initialize(const Parameters& parameters,
 //    Rotinfo rot_info;
 //    TransInfo trans_info;
 //    Index_t num_bigiter_initparam;
+    conf_info.atomtype_fro = init_conf_info.atomtype_fro;
+    conf_info.atomtype_mov = init_conf_info.atomtype_mov;
+    conf_info.conf_fro = init_conf_info.conf_fro;
+    conf_info.pairtype = init_conf_info.pairtype;
+    conf_info.n_pt = init_conf_info.n_pt;
     
     gpr_model->initialize(parameters, conf_info);
+    
+    atom_config = init_atom_config;
 }
 
 }

@@ -94,10 +94,44 @@ public:
         return (Index_t)(this->getSize() / 3);
     }
 
-    //    inline void append(Field<double>& other) {
-    //
-    //        Field<double>::append(other);
-    //    }
+    /**
+     * \brief Append \e vector to the end of the current data.
+     */
+    inline void appendVector3d(const vector3_reg& vector)
+    {
+        Index_t old_nj = this->getNj();
+        Field<double> tmp;
+        Index_t ni = this->getNi() > 0 ? this->getNi() : 1;
+        Index_t nj = this->getNj() + 3;
+        
+        tmp = *this;
+        
+        this->resize(ni, nj);
+
+        // Copy old field as it was (block)
+        for(Index_t i = 0; i < tmp.getNi(); ++i) {
+            for(Index_t j = 0; j < tmp.getNj(); ++j) {
+                this->operator()(i, j) = tmp(i, j);
+            }
+        }
+        
+        // Append the new data
+        for(Index_t i = 0; i < ni; ++i) {
+            set(i, old_nj / 3, vector);
+        }
+        
+        tmp.clear();
+    }
+    
+    /**
+     * \brief Delete 3 points from the vertical slice \e i .
+     */
+    inline void deleteSliceVAt(const Index_t j)
+    {
+        this->deleteSliceV(3 * j + 2);
+        this->deleteSliceV(3 * j + 1);
+        this->deleteSliceV(3 * j);
+    }
 
     /**
      * \brief Copies elements of the provided object of coordinates to elements

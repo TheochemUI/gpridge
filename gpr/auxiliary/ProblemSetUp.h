@@ -88,7 +88,8 @@ public:
      * @param cell_dimensions Cell dimension.
      * @param observation Coordinates, energy and gradients of the middle point of the dimer (1 x D).
      */
-    void ECuH2(const AtomsConfiguration& atoms_config,
+    // used to be ECuH2()
+    void generalPotential(const AtomsConfiguration& atoms_config,
                const vector3_reg& cell_dimensions, Observation& mid_point);
 
     /**

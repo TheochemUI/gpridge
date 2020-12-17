@@ -118,28 +118,26 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     // 'conf_info_inactive' is a structure including information about inactive frozen atoms:
     // 'conf_info_inactive.conf_ifro': coordinates of inactive frozen atoms (N_ifro x 3)
     // In the beginning, list all frozen atoms as inactive:
-    conf_info_inactive.conf_fro.resize(number_of_Cu, 3);
-    for(Index_t i = 0; i < conf_info_inactive.conf_fro.getNi(); ++i) {
-        for(Index_t j = 0; j < conf_info_inactive.conf_fro.getNj(); ++j) {
-            conf_info_inactive.conf_fro(i, j) = conf(i, j);
-        }
+    conf_info_inactive.conf_fro.resize(1, 3 * number_of_Cu);
+    for(Index_t i = 0; i < number_of_Cu; ++i) {
+        conf_info_inactive.conf_fro.set(0, i, {conf(i, 0), conf(i, 1), conf(i, 2)});
     }
     
     // 'conf_info_inactive.atomtype_ifro': atomtype indices for inactive frozen atoms (1 x N_ifro)
     conf_info_inactive.atomtype_fro.resize(1, conf_info_inactive.conf_fro.getNi());
     conf_info_inactive.atomtype_fro.set(1); // Cu atoms
 
-    
     // Activate frozen atoms within activation distance:
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       conf_info, conf_info_inactive);
-
+    
     init_observations.clear();
     init_middle_point.clear();
     init_middle_point.R = R_init;
     
+    std::cout << conf_info.conf_fro.getNi() << " " << conf_info.conf_fro.getNj() << "\n";
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
-                            orient_init, conf_info);
+                            orient_init, conf_info, atoms_config);
 }
 
 int main(int argc, char **argv)
@@ -149,18 +147,18 @@ int main(int argc, char **argv)
     ::testing::InitGoogleTest(&argc, argv);
     error = RUN_ALL_TESTS();
 
-//    // Declare main objects
-//    atmd::AtomicDimer atomic_dimer;
-//
-//    // Set up the problem
-//    // Define (default) properties of the internal algorithms
-//    // TODO: just make a separate class to initialize everything
-//    //    atomic_dimer.setUpDefault();
+    // Declare main objects
+    atmd::AtomicDimer atomic_dimer;
+
+    // Set up the problem
+    // Define (default) properties of the internal algorithms
+    // TODO: just make a separate class to initialize everything
+    //    atomic_dimer.setUpDefault();
 //    setUpProblem(atomic_dimer);
 //
 //
 //    // Execute the dimer method with GPR
-////    atomic_dimer.execute();
+//    atomic_dimer.execute();
 
     return error;
 }

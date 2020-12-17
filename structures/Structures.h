@@ -617,6 +617,18 @@ struct Observation {
         E.append(other.E);
         G.append(other.G);
     }
+    
+    // for debugging
+    void printSizes() {
+        std::cout << "R size: " << R.getSize() << "\n";
+        std::cout << "R (_ni, _nj): " << R.getNi() << " " << R.getNj() << "\n\n";
+        
+        std::cout << "E size: " << E.getSize() << "\n";
+        std::cout << "E (_ni, _nj): " << E.getNi() << " " << E.getNj() << "\n\n";
+        
+        std::cout << "G size: " << G.getSize() << "\n";
+        std::cout << "G (_ni, _nj): " << G.getNi() << " " << G.getNj() << "\n\n";
+    }
 };
 
 #endif /* STRUCTURES_STRUCTURES_H_ */

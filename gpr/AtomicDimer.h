@@ -31,7 +31,8 @@ public:
                     const Observation& initial_data,
                     const Observation& middle_point,
                     const gpr::Coord& initial_orientation,
-                    const ConfInfo& conf_info);
+                    const ConfInfo& conf_info,
+                    const AtomsConfiguration& init_atom_config);
     
     /**
      * \brief This function uses the atomic GP-dimer method to converge to a
@@ -145,7 +146,7 @@ private:
      */
     void evaluateAccurateEnergyAndForce(Observation& obs);
 
-    void updateLocationOfImage1(Observation& middle_point);
+    void updateLocationOfImage1(const gpr::Coord orient, Observation& middle_point);
 
     /**
      * \brief Rotate the dimer.
@@ -192,7 +193,8 @@ private:
     /**
      * \brief Return \e true if rotational convergence is reached.
      */
-    bool isRotationalConvergenceReached(Observation& middle_point);
+    bool isRotationalConvergenceReached(const gpr::Coord& orient,
+                                        Observation& middle_point);
 
     /**
      * \brief Return \e true if inter atomic distance is too big.
@@ -211,6 +213,7 @@ private:
 
 private:
     AtomsConfiguration atom_config;
+    ConfInfo conf_info;
     
     /**
      * Dimensions of the computational box.
@@ -266,8 +269,13 @@ private:
      */
     double dimer_sep;
 
+    /**
+     * Maximum number of initial rotations (0 if initial rotations skipped)
+     */
     IterationsLimits max_iter_init_rot;
+    
     IterationsLimits max_iter_new_pairs;
+    
     IterationsLimits max_iter_relax_rot;
 
     gpr::GaussianProcessRegression* gpr_model;
