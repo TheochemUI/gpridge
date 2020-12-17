@@ -55,6 +55,7 @@ SRCS := \
 	gpr/prior/PriorT.cpp \
 	gpr/prior/PriorUnif.cpp \
 	gpr/AtomicDimer.cpp \
+	gpr/AtomicDimerInit.cpp \
 	managers/io/FileManager.cpp \
 	main.cpp
 

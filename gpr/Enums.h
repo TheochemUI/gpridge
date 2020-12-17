@@ -23,10 +23,8 @@ enum OptionsForGradCalculation {
 
 enum Directions { x = 0, y = 1, z = 2 };
 
-enum OptimizationAlgorithms { CG_opt };
+enum OptimizationAlgorithms { SCG_opt };
 
-enum DimerAlgorithm {
-    LBFGS_alg
-};
+enum DimerAlgorithm { LBFGS_alg };
 
 #endif /* GPR_ENUMS_H_ */
