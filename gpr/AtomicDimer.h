@@ -30,7 +30,8 @@ public:
     void initialize(const Parameters& parameters,
                     const Observation& initial_data,
                     const Observation& middle_point,
-                    const gpr::Coord& initial_orientation);
+                    const gpr::Coord& initial_orientation,
+                    const ConfInfo& conf_info);
     
     /**
      * \brief This function uses the atomic GP-dimer method to converge to a
@@ -58,34 +59,34 @@ public:
     /**
      * \brief Return unit vector along the direction of the final dimer.
      */
-    inline gpr::Coord& getOrientation()
+    inline gpr::Coord& getInitialOrientation()
     {
-        return orient;
+        return orient_init;
     }
 
-    /**
-     * \brief Return gpr::Coordinates of the middle point of the final dimer.
-     */
-    inline gpr::Coord& getMidPointCoord()
-    {
-        return middle_point.R;
-    }
-
-    /**
-     * \brief Return energy at the middle point of the final dimer.
-     */
-    inline gpr::Field<double>& getEnergy()
-    {
-        return middle_point.E;
-    }
-
-    /**
-     * \brief Return gradient at the middle point of the final dimer.
-     */
-    inline gpr::Coord& getGradient()
-    {
-        return middle_point.G;
-    }
+//    /**
+//     * \brief Return gpr::Coordinates of the middle point of the final dimer.
+//     */
+//    inline gpr::Coord& getMidPointCoord()
+//    {
+//        return middle_point.R;
+//    }
+//
+//    /**
+//     * \brief Return energy at the middle point of the final dimer.
+//     */
+//    inline gpr::Field<double>& getEnergy()
+//    {
+//        return middle_point.E;
+//    }
+//
+//    /**
+//     * \brief Return gradient at the middle point of the final dimer.
+//     */
+//    inline gpr::Coord& getGradient()
+//    {
+//        return middle_point.G;
+//    }
 
     /**
      * \brief Return gpr::Coordinates of all observation points.
@@ -137,19 +138,20 @@ private:
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtMidPoind();
+    void evaluateAccurateEnergyAndForceAtMidPoind(Observation& middle_point);
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
     void evaluateAccurateEnergyAndForce(Observation& obs);
 
-    void updateLocationOfImage1();
+    void updateLocationOfImage1(Observation& middle_point);
 
     /**
      * \brief Rotate the dimer.
      */
-    void rotateDimer(const double T_anglerot, bool terminate_loop);
+    void rotateDimer(const double T_anglerot, bool terminate_loop,
+                     Observation& middle_point);
 
     /**
      * \brief Translate the dimer.
@@ -157,7 +159,8 @@ private:
     void translateDimer(const gpr::Coord& G_R01_approx,
                         const gpr::Field<double>& param_trans,
                         gpr::Coord& R_new, gpr::Coord& R_obs,
-                        gpr::Field<double>& E_obs, gpr::Field<double>& G_obs);
+                        gpr::Field<double>& E_obs, gpr::Field<double>& G_obs,
+                        Observation& middle_point);
 
     /**
      * \brief Update active frozen atoms.
@@ -184,12 +187,12 @@ private:
      * middle point of the dimer and returns \e true if the value is less than
      * \e T_dimer.
      */
-    bool isFinalConvergenceReached();
+    bool isFinalConvergenceReached(Observation& middle_point);
 
     /**
      * \brief Return \e true if rotational convergence is reached.
      */
-    bool isRotationalConvergenceReached();
+    bool isRotationalConvergenceReached(Observation& middle_point);
 
     /**
      * \brief Return \e true if inter atomic distance is too big.
@@ -207,8 +210,11 @@ private:
                                               const Index_t iter_limit);
 
 private:
-    gpr::Coord atoms_coords;
-    gpr::Field<Index_t> freezed_atoms;
+    AtomsConfiguration atom_config;
+    
+    /**
+     * Dimensions of the computational box.
+     */
     vector3_reg cell_dimensions;
 
     //
@@ -216,14 +222,19 @@ private:
     //
 
     /**
-     * Unit vector along the direction
+     * Unit vector along the initial direction
      */
-    gpr::Coord orient;
+    gpr::Coord orient_init;
 
     /**
-     * Coordinates, energy and gradient at the middle point
+     * Initila coordinates, energy and gradient at the middle point
      */
-    Observation middle_point;
+    Observation middle_point_init;
+    
+//    /**
+//     * Coordinates, energy and gradient at the middle point
+//     */
+//    Observation middle_point;
 
     /**
      * Coordinates, energy and gradient at the image 1

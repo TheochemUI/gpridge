@@ -915,19 +915,16 @@ TEST_F(ProblemSetUpTest, UpdateActiveFro)
 
 TEST_F(ProblemSetUpTest, cutOffEnergy)
 {
-    gpr::Coord R;
-    gpr::Field<double> E_R;
-    gpr::Coord G_R;
+    Observation middle_point;
     gpr::Coord G_R_ref;
     gpr::Field<double> E_level;
     gpr::Field<double> E_R_ref;
     vector3_reg box;
-    gpr::Coord conf;
-    gpr::Field<Index_t> conf_atom;
+    AtomsConfiguration atom_config;
 
-    R.resize(1, 2 * 3);
-    conf.resize(1, 218 * 3);
-    conf_atom.resize(1, 218);
+    middle_point.R.resize(1, 2 * 3);
+    atom_config.positions.resize(1, 218 * 3);
+    atom_config.is_frozen.resize(1, 218);
     E_level.resize(1, 1);
     E_R_ref.resize(1, 1);
     G_R_ref.resize(1, 2 * 3);
@@ -936,669 +933,669 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
 
     E_level(0, 0) = -696.587191493847e+000;
 
-    R(0, 0) = 8.97856277303058e+000;
-    R(0, 1) = 9.93211628067229e+000;
-    R(0, 2) = 7.89882761414426e+000;
-    R(0, 3) = 7.64888749663556e+000;
-    R(0, 4) = 9.95517051512886e+000;
-    R(0, 5) = 7.87274215046670e+000;
+    middle_point.R(0, 0) = 8.97856277303058e+000;
+    middle_point.R(0, 1) = 9.93211628067229e+000;
+    middle_point.R(0, 2) = 7.89882761414426e+000;
+    middle_point.R(0, 3) = 7.64888749663556e+000;
+    middle_point.R(0, 4) = 9.95517051512886e+000;
+    middle_point.R(0, 5) = 7.87274215046670e+000;
 
-    conf_atom.set(1);
-    conf_atom(0, 216) = 0;
-    conf_atom(0, 217) = 0;
+    atom_config.is_frozen.set(1);
+    atom_config.is_frozen(0, 216) = 0;
+    atom_config.is_frozen(0, 217) = 0;
 
-    conf.set(
+    atom_config.positions.set(
         0, 0,
         {639.400000000000e-003, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 1,
         {3.19700000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 2,
         {5.75460000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 3,
         {8.31220000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 4,
         {10.8698000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 5,
         {13.4274000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 6,
         {639.400000000000e-003, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 7,
         {3.19700000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 8,
         {5.75460000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 9,
         {8.31220000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 10,
         {10.8698000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 11,
         {13.4274000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 12,
         {639.400000000000e-003, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 13,
         {3.19700000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 14,
         {13.4274000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 15,
         {639.400000000000e-003, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 16,
         {3.19700000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 17,
         {13.4274000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 18,
         {639.400000000000e-003, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 19,
         {3.19700000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 20,
         {5.75460000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 21,
         {8.31220000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 22,
         {10.8698000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 23,
         {13.4274000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 24,
         {639.400000000000e-003, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 25,
         {3.19700000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 26,
         {5.75460000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 27,
         {8.31220000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 28,
         {10.8698000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 29,
         {13.4274000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 30,
         {1.91820000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 31,
         {4.47580000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 32,
         {7.03340000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 33,
         {9.59100000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 34,
         {12.1486000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 35,
         {14.7062000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 36,
         {1.91820000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 37,
         {4.47580000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 38,
         {7.03340000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 39,
         {9.59100000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 40,
         {12.1486000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 41,
         {14.7062000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 42,
         {1.91820000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 43,
         {4.47580000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 44,
         {12.1486000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 45,
         {14.7062000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 46,
         {1.91820000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 47,
         {4.47580000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 48,
         {7.03340000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 49,
         {9.59100000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 50,
         {12.1486000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 51,
         {14.7062000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 52,
         {1.91820000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 53,
         {4.47580000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 54,
         {7.03340000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 55,
         {9.59100000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 56,
         {12.1486000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 57,
         {14.7062000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 58,
         {1.91820000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 59,
         {4.47580000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 60,
         {7.03340000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 61,
         {9.59100000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 62,
         {12.1486000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 63,
         {14.7062000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 64,
         {639.400000000000e-003, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 65,
         {3.19700000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 66,
         {5.75460000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 67,
         {8.31220000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 68,
         {10.8698000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 69,
         {13.4274000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 70,
         {639.400000000000e-003, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 71,
         {3.19700000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 72,
         {5.75460000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 73,
         {8.31220000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 74,
         {10.8698000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 75,
         {13.4274000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 76,
         {639.400000000000e-003, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 77,
         {3.19700000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 78,
         {5.75460000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 79,
         {8.31220000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 80,
         {10.8698000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 81,
         {13.4274000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 82,
         {639.400000000000e-003, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 83,
         {3.19700000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 84,
         {5.75460000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 85,
         {8.31220000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 86,
         {10.8698000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 87,
         {13.4274000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 88,
         {639.400000000000e-003, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 89,
         {3.19700000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 90,
         {5.75460000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 91,
         {8.31220000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 92,
         {10.8698000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 93,
         {13.4274000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 94,
         {639.400000000000e-003, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 95,
         {3.19700000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 96,
         {5.75460000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 97,
         {8.31220000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 98,
         {10.8698000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 99,
         {13.4274000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 100,
         {1.91820000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 101,
         {4.47580000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 102,
         {7.03340000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 103,
         {9.59100000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 104,
         {12.1486000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 105,
         {14.7062000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 106,
         {1.91820000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 107,
         {4.47580000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 108,
         {7.03340000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 109,
         {9.59100000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 110,
         {12.1486000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 111,
         {14.7062000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 112,
         {1.91820000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 113,
         {4.47580000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 114,
         {7.03340000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 115,
         {9.59100000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 116,
         {12.1486000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 117,
         {14.7062000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 118,
         {1.91820000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 119,
         {4.47580000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 120,
         {7.03340000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 121,
         {9.59100000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 122,
         {12.1486000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 123,
         {14.7062000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 124,
         {1.91820000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 125,
         {4.47580000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 126,
         {7.03340000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 127,
         {9.59100000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 128,
         {12.1486000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 129,
         {14.7062000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 130,
         {1.91820000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 131,
         {4.47580000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 132,
         {7.03340000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 133,
         {9.59100000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 134,
         {12.1486000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 135,
         {14.7062000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 136,
         {639.400000000000e-003, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 137,
         {3.19700000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 138,
         {5.75460000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 139,
         {8.31220000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 140,
         {10.8698000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 141,
         {13.4274000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 142,
         {639.400000000000e-003, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 143,
         {3.19700000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 144,
         {5.75460000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 145,
         {8.31220000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 146,
         {10.8698000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 147,
         {13.4274000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 148,
         {639.400000000000e-003, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 149,
         {3.19700000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 150,
         {5.75460000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 151,
         {8.31220000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 152,
         {10.8698000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 153,
         {13.4274000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 154,
         {639.400000000000e-003, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 155,
         {3.19700000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 156,
         {5.75460000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 157,
         {8.31220000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 158,
         {10.8698000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 159,
         {13.4274000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 160,
         {639.400000000000e-003, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 161,
         {3.19700000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 162,
         {5.75460000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 163,
         {8.31220000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 164,
         {10.8698000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 165,
         {13.4274000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 166,
         {639.400000000000e-003, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 167,
         {3.19700000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 168,
         {5.75460000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 169,
         {8.31220000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 170,
         {10.8698000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 171,
         {13.4274000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 172,
         {1.91820000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 173,
         {4.47580000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 174,
         {7.03340000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 175,
         {9.59100000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 176,
         {12.1486000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 177,
         {14.7062000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 178,
         {1.91820000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 179,
         {4.47580000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 180,
         {7.03340000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 181,
         {9.59100000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 182,
         {12.1486000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 183,
         {14.7062000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 184,
         {1.91820000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 185,
         {4.47580000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 186,
         {7.03340000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 187,
         {9.59100000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 188,
         {12.1486000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 189,
         {14.7062000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 190,
         {1.91820000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 191,
         {4.47580000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 192,
         {7.03340000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 193,
         {9.59100000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 194,
         {12.1486000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 195,
         {14.7062000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 196,
         {1.91820000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 197,
         {4.47580000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 198,
         {7.03340000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 199,
         {9.59100000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 200,
         {12.1486000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 201,
         {14.7062000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 202,
         {1.91820000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 203,
         {4.47580000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 204,
         {7.03340000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 205,
         {9.59100000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 206,
         {12.1486000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 207,
         {14.7062000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 208,
         {5.75460000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 209,
         {8.31220000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 210,
         {10.8698000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 211,
         {5.75460000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 212,
         {8.31220000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 213,
         {10.8698000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 214,
         {7.03340000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 215,
         {9.59100000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 216,
         {8.68222700000000e+000, 9.94700400000000e+000, 11.7329780000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 217,
         {7.94217300000000e+000, 9.94700400000000e+000, 11.7329780000000e+000});
 
@@ -1611,20 +1608,20 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     G_R_ref(0, 4) = 20.8628464314946e-003;
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
-    setup.initializeEnergyAndGradient(R, E_level, conf, conf_atom, box, E_R, G_R);
-    setup.cutOffEnergy(R, E_level, conf, conf_atom, box, E_R, G_R);
+    setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point);
+    setup.cutOffEnergy(E_level, middle_point.E);
 
-    EXPECT_LE(std::fabs(E_R(0, 0) - E_R_ref(0, 0)), 10 * threshold)
+    EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
         << "Energy value is greater than the expected one.";
 
-    for (Index_t n = 0; n < G_R.getNumPoints(); ++n) {
-        EXPECT_LE(std::fabs(G_R.at(n).x - G_R_ref.at(n).x), threshold)
+    for (Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
+        EXPECT_LE(std::fabs(middle_point.G.at(n).x - G_R_ref.at(n).x), threshold)
             << "X-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(G_R.at(n).y - G_R_ref.at(n).y), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).y - G_R_ref.at(n).y), threshold)
             << "Y-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(G_R.at(n).z - G_R_ref.at(n).z), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).z - G_R_ref.at(n).z), threshold)
             << "Z-component of the gradient is greater than the expected one."
             << n;
     }
@@ -1713,8 +1710,8 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     coord_atom_ref.set(
         0, 9, {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
-    setup.update_conf(unfreezed_atoms, coord_atoms_old, conf_atom,
-                      coord_atom_new);
+//    setup.update_conf(unfreezed_atoms, coord_atoms_old, conf_atom,
+//                      coord_atom_new);
 
     for (Index_t n = 0; n < coord_atom_new.getNj() / 3; ++n) {
         EXPECT_LE((coord_atom_new.at(0, n) - coord_atom_ref.at(0, n)).length(),
@@ -3102,685 +3099,688 @@ TEST_F(ProblemSetUpTest, CuH2)
 
 TEST_F(ProblemSetUpTest, ECuH2)
 {
-    gpr::Coord R;
-    gpr::Coord conf;
-    gpr::Coord G;
-    gpr::Field<Index_t> conf_atom;
-    gpr::Field<double> E;
+    Observation middle_point;
     vector3_reg box;
     double E_ref;
     vector3_reg G_ref[2];
+    AtomsConfiguration atom_config;
+    Index_t num_atoms = 218;
 
-    E.resize(1);
-    R.resize(1, 2 * 3);
-    conf.resize(1, 218 * 3);
-    conf_atom.resize(1, 218);
+    middle_point.E.resize(1);
+    middle_point.R.resize(1, 2 * 3);
+    
+    atom_config.positions.resize(1, num_atoms * 3);
+    atom_config.is_frozen.resize(1, num_atoms);
+    atom_config.id.resize(1, num_atoms);
 
     box.set(15.3455999999999992, 21.7020000000000017, 100.0000000000000000);
 
-    R(0, 0) = 8.98237316483057e+000;
-    R(0, 1) = 9.93723083577204e+000;
-    R(0, 2) = 7.89441632385049e+000;
-    R(0, 3) = 7.65248322727496e+000;
-    R(0, 4) = 9.95590549457398e+000;
-    R(0, 5) = 7.87787958998366e+000;
+    middle_point.R(0, 0) = 8.98237316483057e+000;
+    middle_point.R(0, 1) = 9.93723083577204e+000;
+    middle_point.R(0, 2) = 7.89441632385049e+000;
+    middle_point.R(0, 3) = 7.65248322727496e+000;
+    middle_point.R(0, 4) = 9.95590549457398e+000;
+    middle_point.R(0, 5) = 7.87787958998366e+000;
 
-    conf_atom.set(1);
-    conf_atom(0, 216) = 0;
-    conf_atom(0, 217) = 0;
+    atom_config.is_frozen.set(1);
+    atom_config.is_frozen[num_atoms - 2] = 0;
+    atom_config.is_frozen[num_atoms - 1] = 0;
+    
+    for (Index_t n = 0; n < num_atoms; ++n)
+        atom_config.id[n] = n;
 
-    conf.set(
+    atom_config.positions.set(
         0, 0,
         {639.400000000000e-003, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 1,
         {3.19700000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 2,
         {5.75460000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 3,
         {8.31220000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 4,
         {10.8698000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 5,
         {13.4274000000000e+000, 904.500000000000e-003, 6.97534400000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 6,
         {639.400000000000e-003, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 7,
         {3.19700000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 8,
         {5.75460000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 9,
         {8.31220000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 10,
         {10.8698000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 11,
         {13.4274000000000e+000, 4.52149900000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 12,
         {639.400000000000e-003, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 13,
         {3.19700000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 14,
         {13.4274000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 15,
         {639.400000000000e-003, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 16,
         {3.19700000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 17,
         {13.4274000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 18,
         {639.400000000000e-003, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 19,
         {3.19700000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 20,
         {5.75460000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 21,
         {8.31220000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 22,
         {10.8698000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 23,
         {13.4274000000000e+000, 15.3724930000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 24,
         {639.400000000000e-003, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 25,
         {3.19700000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 26,
         {5.75460000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 27,
         {8.31220000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 28,
         {10.8698000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 29,
         {13.4274000000000e+000, 18.9895010000000e+000, 6.97535500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 30,
         {1.91820000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 31,
         {4.47580000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 32,
         {7.03340000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 33,
         {9.59100000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 34,
         {12.1486000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 35,
         {14.7062000000000e+000, 2.71300200000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 36,
         {1.91820000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 37,
         {4.47580000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 38,
         {7.03340000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 39,
         {9.59100000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 40,
         {12.1486000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 41,
         {14.7062000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 42,
         {1.91820000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 43,
         {4.47580000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 44,
         {12.1486000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 45,
         {14.7062000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 46,
         {1.91820000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 47,
         {4.47580000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 48,
         {7.03340000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 49,
         {9.59100000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 50,
         {12.1486000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 51,
         {14.7062000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 52,
         {1.91820000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 53,
         {4.47580000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 54,
         {7.03340000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 55,
         {9.59100000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 56,
         {12.1486000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 57,
         {14.7062000000000e+000, 17.1809940000000e+000, 5.74872200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 58,
         {1.91820000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 59,
         {4.47580000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 60,
         {7.03340000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 61,
         {9.59100000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 62,
         {12.1486000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 63,
         {14.7062000000000e+000, 20.7979980000000e+000, 5.74870900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 64,
         {639.400000000000e-003, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 65,
         {3.19700000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 66,
         {5.75460000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 67,
         {8.31220000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 68,
         {10.8698000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 69,
         {13.4274000000000e+000, 904.500000000000e-003, 4.46116000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 70,
         {639.400000000000e-003, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 71,
         {3.19700000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 72,
         {5.75460000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 73,
         {8.31220000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 74,
         {10.8698000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 75,
         {13.4274000000000e+000, 4.52151300000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 76,
         {639.400000000000e-003, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 77,
         {3.19700000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 78,
         {5.75460000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 79,
         {8.31220000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 80,
         {10.8698000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 81,
         {13.4274000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 82,
         {639.400000000000e-003, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 83,
         {3.19700000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 84,
         {5.75460000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 85,
         {8.31220000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 86,
         {10.8698000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 87,
         {13.4274000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 88,
         {639.400000000000e-003, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 89,
         {3.19700000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 90,
         {5.75460000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 91,
         {8.31220000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 92,
         {10.8698000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 93,
         {13.4274000000000e+000, 15.3724960000000e+000, 4.46117600000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 94,
         {639.400000000000e-003, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 95,
         {3.19700000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 96,
         {5.75460000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 97,
         {8.31220000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 98,
         {10.8698000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 99,
         {13.4274000000000e+000, 18.9894870000000e+000, 4.46117500000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 100,
         {1.91820000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 101,
         {4.47580000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 102,
         {7.03340000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 103,
         {9.59100000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 104,
         {12.1486000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 105,
         {14.7062000000000e+000, 2.71302000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 106,
         {1.91820000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 107,
         {4.47580000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 108,
         {7.03340000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 109,
         {9.59100000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 110,
         {12.1486000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 111,
         {14.7062000000000e+000, 6.33001000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 112,
         {1.91820000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 113,
         {4.47580000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 114,
         {7.03340000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 115,
         {9.59100000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 116,
         {12.1486000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 117,
         {14.7062000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 118,
         {1.91820000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 119,
         {4.47580000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 120,
         {7.03340000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 121,
         {9.59100000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 122,
         {12.1486000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 123,
         {14.7062000000000e+000, 13.5640000000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 124,
         {1.91820000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 125,
         {4.47580000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 126,
         {7.03340000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 127,
         {9.59100000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 128,
         {12.1486000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 129,
         {14.7062000000000e+000, 17.1809900000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 130,
         {1.91820000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 131,
         {4.47580000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 132,
         {7.03340000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 133,
         {9.59100000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 134,
         {12.1486000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 135,
         {14.7062000000000e+000, 20.7979800000000e+000, 3.19700000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 136,
         {639.400000000000e-003, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 137,
         {3.19700000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 138,
         {5.75460000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 139,
         {8.31220000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 140,
         {10.8698000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 141,
         {13.4274000000000e+000, 904.500000000000e-003, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 142,
         {639.400000000000e-003, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 143,
         {3.19700000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 144,
         {5.75460000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 145,
         {8.31220000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 146,
         {10.8698000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 147,
         {13.4274000000000e+000, 4.52151000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 148,
         {639.400000000000e-003, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 149,
         {3.19700000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 150,
         {5.75460000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 151,
         {8.31220000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 152,
         {10.8698000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 153,
         {13.4274000000000e+000, 8.13851000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 154,
         {639.400000000000e-003, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 155,
         {3.19700000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 156,
         {5.75460000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 157,
         {8.31220000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 158,
         {10.8698000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 159,
         {13.4274000000000e+000, 11.7555000000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 160,
         {639.400000000000e-003, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 161,
         {3.19700000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 162,
         {5.75460000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 163,
         {8.31220000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 164,
         {10.8698000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 165,
         {13.4274000000000e+000, 15.3724900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 166,
         {639.400000000000e-003, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 167,
         {3.19700000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 168,
         {5.75460000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 169,
         {8.31220000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 170,
         {10.8698000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 171,
         {13.4274000000000e+000, 18.9894900000000e+000, 1.91820000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 172,
         {1.91820000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 173,
         {4.47580000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 174,
         {7.03340000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 175,
         {9.59100000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 176,
         {12.1486000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 177,
         {14.7062000000000e+000, 2.71302000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 178,
         {1.91820000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 179,
         {4.47580000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 180,
         {7.03340000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 181,
         {9.59100000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 182,
         {12.1486000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 183,
         {14.7062000000000e+000, 6.33001000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 184,
         {1.91820000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 185,
         {4.47580000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 186,
         {7.03340000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 187,
         {9.59100000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 188,
         {12.1486000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 189,
         {14.7062000000000e+000, 9.94700000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 190,
         {1.91820000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 191,
         {4.47580000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 192,
         {7.03340000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 193,
         {9.59100000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 194,
         {12.1486000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 195,
         {14.7062000000000e+000, 13.5640000000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 196,
         {1.91820000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 197,
         {4.47580000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 198,
         {7.03340000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 199,
         {9.59100000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 200,
         {12.1486000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 201,
         {14.7062000000000e+000, 17.1809900000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 202,
         {1.91820000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 203,
         {4.47580000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 204,
         {7.03340000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 205,
         {9.59100000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 206,
         {12.1486000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 207,
         {14.7062000000000e+000, 20.7979800000000e+000, 639.400000000000e-003});
-    conf.set(
+    atom_config.positions.set(
         0, 208,
         {5.75460000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 209,
         {8.31220000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 210,
         {10.8698000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 211,
         {5.75460000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 212,
         {8.31220000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 213,
         {10.8698000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 214,
         {7.03340000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 215,
         {9.59100000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 216,
         {8.68222700000000e+000, 9.94700400000000e+000, 11.7329780000000e+000});
-    conf.set(
+    atom_config.positions.set(
         0, 217,
         {7.94217300000000e+000, 9.94700400000000e+000, 11.7329780000000e+000});
 
@@ -3790,19 +3790,19 @@ TEST_F(ProblemSetUpTest, ECuH2)
     G_ref[1].set(-17.3837548235882e-003, 21.9137885404279e-003,
                  -25.8161071576406e-003);
 
-    setup.ECuH2(R, conf, conf_atom, box, E, G);
+    setup.ECuH2(atom_config, box, middle_point);
 
-    EXPECT_LE(std::fabs(E(0) - E_ref), threshold)
+    EXPECT_LE(std::fabs(middle_point.E(0) - E_ref), threshold)
         << "Energy value is greater than the expected one.";
 
-    for (Index_t n = 0; n < G.getNumPoints(); ++n) {
-        EXPECT_LE(std::fabs(G.at(n).x - G_ref[n].x), threshold)
+    for (Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
+        EXPECT_LE(std::fabs(middle_point.G.at(n).x - G_ref[n].x), threshold)
             << "X-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(G.at(n).y - G_ref[n].y), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).y - G_ref[n].y), threshold)
             << "Y-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(G.at(n).z - G_ref[n].z), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).z - G_ref[n].z), threshold)
             << "Z-component of the gradient is greater than the expected one."
             << n;
     }

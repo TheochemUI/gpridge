@@ -248,7 +248,7 @@ public:
         lengthScale.set(value);
     }
 
-    inline void setConfInfo(ConfInfo& value)
+    inline void setConfInfo(const ConfInfo& value)
     {
         conf_info = value;
     }

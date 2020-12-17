@@ -27,31 +27,32 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     io::FileManager fm;
     
     aux::ProblemSetUp problem_setup;
-    
     gpr::Coord R_all_init;  // no initial data points
     FieldDbl E_all_init;    // no initial data
     gpr::Coord G_all_init;  // no initial data
     gpr::Coord R_init;
     FieldDbl E_init;
     gpr::Coord G_init;
-    gpr::Coord orient_init, orient_start;
+    gpr::Coord orient_init, orient_init_tmp, orient_start;
     gpr::Coord R_sp, R;
-    
-    Index_t D = 0;
-    Index_t N_mov = 0;
-    
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
     FieldDbl conf;
-    
     Parameters parameters;
-
+    Index_t D = 0;
+    Index_t N_mov = 0;
+    Observation init_observations;
+    Observation init_middle_point;
+    Index_t number_of_H2 = 2;
+    Index_t number_of_Cu = 216;
+    gpr::Field<Index_t> conf_atom;
+    AtomsConfiguration atoms_config;
+    
+    // Read input parameters
     fm.readInputFile("input/input.dat", parameters);
     
-//    parameters.print();
-    
     // Read the initial orientation from the input file
-    dict_coord["orient_init"] = &orient_init;
+    dict_coord["orient_init"] = &orient_init_tmp;
     dict_coord["orient_start"] = &orient_start;
     fm.readDataFile("input/orients_CuH2.dat", dict_coord);
     dict_coord.clear();
@@ -67,6 +68,9 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     fm.readDataFile("input/CuH2-idpp8.dat", dict_field);
     dict_field.clear();
     
+    // Set up a structure with configuration of all atoms
+    atoms_config.assignFromField(conf);
+    
     // Define the initial middle point of the dimer
     // Initial middle point not observed
     R_init.resize(1, R_sp.getNj());
@@ -79,7 +83,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     
     // Define the initial orientation of the dimer (unit vector along the
     // direction of the dimer)
-    orient_init.append(orient_start, parameters.i_run.value);
+    orient_init.append(orient_init_tmp, parameters.i_run.value);
     
     // Misc
     D = R_init.getNj(); // number of dimensions
@@ -106,15 +110,21 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     // Set pairtype indices for moving+moving atom pairs (and update number of active pairtypes):
     problem_setup.set_pairtype_mov(conf_info.atomtype_mov, conf_info.n_pt, conf_info.pairtype);
     
+    conf_atom.resize(1, number_of_Cu + number_of_H2);
+    for(Index_t i = 0; i < conf.getNi(); ++i) {
+        conf_atom[i] = conf(i, 4);
+    }
+    
     // 'conf_info_inactive' is a structure including information about inactive frozen atoms:
     // 'conf_info_inactive.conf_ifro': coordinates of inactive frozen atoms (N_ifro x 3)
     // In the beginning, list all frozen atoms as inactive:
-    conf_info_inactive.conf_fro.resize(216, 3);
+    conf_info_inactive.conf_fro.resize(number_of_Cu, 3);
     for(Index_t i = 0; i < conf_info_inactive.conf_fro.getNi(); ++i) {
         for(Index_t j = 0; j < conf_info_inactive.conf_fro.getNj(); ++j) {
             conf_info_inactive.conf_fro(i, j) = conf(i, j);
         }
     }
+    
     // 'conf_info_inactive.atomtype_ifro': atomtype indices for inactive frozen atoms (1 x N_ifro)
     conf_info_inactive.atomtype_fro.resize(1, conf_info_inactive.conf_fro.getNi());
     conf_info_inactive.atomtype_fro.set(1); // Cu atoms
@@ -123,8 +133,13 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     // Activate frozen atoms within activation distance:
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       conf_info, conf_info_inactive);
+
+    init_observations.clear();
+    init_middle_point.clear();
+    init_middle_point.R = R_init;
     
-//    atomic_dimer.initialize(parameters);
+    atomic_dimer.initialize(parameters, init_observations, init_middle_point,
+                            orient_init, conf_info);
 }
 
 int main(int argc, char **argv)
@@ -134,18 +149,18 @@ int main(int argc, char **argv)
     ::testing::InitGoogleTest(&argc, argv);
     error = RUN_ALL_TESTS();
 
-    // Declare main objects
-    atmd::AtomicDimer atomic_dimer;
-
-    // Set up the problem
-    // Define (default) properties of the internal algorithms
-    // TODO: just make a separate class to initialize everything
-    //    atomic_dimer.setUpDefault();
-    setUpProblem(atomic_dimer);
-
-
-    // Execute the dimer method with GPR
-//    atomic_dimer.execute();
+//    // Declare main objects
+//    atmd::AtomicDimer atomic_dimer;
+//
+//    // Set up the problem
+//    // Define (default) properties of the internal algorithms
+//    // TODO: just make a separate class to initialize everything
+//    //    atomic_dimer.setUpDefault();
+//    setUpProblem(atomic_dimer);
+//
+//
+//    // Execute the dimer method with GPR
+////    atomic_dimer.execute();
 
     return error;
 }

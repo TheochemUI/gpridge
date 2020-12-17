@@ -13,18 +13,9 @@ namespace atmd {
 void AtomicDimer::initialize(const Parameters& parameters,
                              const Observation& init_observations,
                              const Observation& init_middle_point,
-                             const gpr::Coord& init_orientation)
+                             const gpr::Coord& init_orientation,
+                             const ConfInfo& conf_info)
 {
-    // Some extra parameters.
-    // TODO: These steps should be moved to the initializator of the AmoticDimer class
-//    uint8_t method_rot;
-//    uint8_t method_trans;
-//    StopCriteriaForDimer stop_citeria_dimer;
-//    StopCriteriaForDimer stop_citeria_gpr;
-//    IterationsLimits max_iter_init_rot;
-//    IterationsLimits max_iter_new_pairs;
-//    IterationsLimits max_iter_relax_rot;
-    
     if (parameters.method_rot.value == "LBFGS_alg")
         method_rot = LBFGS_alg;
     if (parameters.method_trans.value == "LBFGS_alg")
@@ -56,10 +47,10 @@ void AtomicDimer::initialize(const Parameters& parameters,
                         parameters.cell_dimensions.value[1],
                         parameters.cell_dimensions.value[2]);
 
+    orient_init = init_orientation;
     
-    orient = init_orientation;
-    
-    middle_point = init_middle_point;
+    middle_point_init = init_middle_point;
+//    middle_point = init_middle_point;
     all_obs = init_observations;
     
 //    gpr::Field<double> E_all_init;
@@ -70,8 +61,7 @@ void AtomicDimer::initialize(const Parameters& parameters,
 //    TransInfo trans_info;
 //    Index_t num_bigiter_initparam;
     
-    // TODO: initialize GPR model here
-//    gpr::GaussianProcessRegression* gpr_model;
+    gpr_model->initialize(parameters, conf_info);
 }
 
 }

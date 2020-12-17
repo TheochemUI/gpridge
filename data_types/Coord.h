@@ -137,7 +137,29 @@ public:
         return *this;
     }
 
+    /**
+     * \brief Normalize row \e i.
+     *
+     * This function calculates the norm or row \e i and divides all elements in the row by the calculated
+     * norm.
+     */
+    // FIXME: add unit test
+    inline void normalizeRow(const Index_t i)
+    {
+        double norm = 0.;
+        for(Index_t j = 0; j < this->getNumPoints(); ++j) {
+            norm += this->at(i, j).dot(this->at(i, j));
+        }
+        norm = sqrt(norm);
+        for(Index_t j = 0; j < this->getNumPoints(); ++j) {
+            this->operator()(i, j) /= norm;
+        }
+    }
+    
 private:
+    /**
+     * \brief Returns a 3d vector from the index \e id.
+     */
     inline elt_type getVector(Index_t id) const
     {
         return {this->data[id], this->data[id + 1], this->data[id + 2]};
