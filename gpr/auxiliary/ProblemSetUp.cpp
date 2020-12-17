@@ -29,7 +29,8 @@ ProblemSetUp::~ProblemSetUp() { }
 void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Field<double>& E_R)
 {
     // used to call "initializeEnergyAndGradient()"
-    E_R = E_R - E_reference;
+    if (E_R.getSize() != 0)
+        E_R = E_R - E_reference;
 }
 
 void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
@@ -38,27 +39,28 @@ void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_refer
                                                Observation& middle_point)
 {
     middle_point.E.resize(E_reference.getNi(), E_reference.getNj(), E_reference.getNk());
-    ECuH2(atoms_config, system_size, middle_point);
+    generalPotential(atoms_config, system_size, middle_point);
 }
 
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
                          ConfInfo& conf_info, ConfInfo& conf_info_inactive)
 {
+    // update_active_fro()
     std::vector<Index_t> atomtype_active_fro_new(
-        conf_info_inactive.conf_fro.getNi(), 0);
-    std::vector<Index_t> to_be_removed(conf_info_inactive.conf_fro.getNi(), 0);
+        conf_info_inactive.conf_fro.getNj(), 0);    // Atomtypes of new active frozen atoms
+    bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
+    std::vector<Index_t> to_be_removed(conf_info_inactive.conf_fro.getNj(), 0);
     Index_t last_elt = 0;
-    bool was_executed = false;
-
-    if (conf_info_inactive.conf_fro.getNi() > 0) {
+    
+    if (conf_info_inactive.conf_fro.getNj() > 0) {
         if (actdist_fro < UINT_MAX) {
             // Activate inactive frozen atoms within the radius of 'actdist_fro'
             // from some moving atom
             for (Index_t i = 0; i < R.getNi(); ++i) {
-                for (Index_t n = 0; n < conf_info_inactive.conf_fro.getNi();
+                for (Index_t n = 0; n < conf_info_inactive.conf_fro.getNj() / 3;
                      ++n) {
                     vector3_reg conf_ifro =
-                        conf_info_inactive.conf_fro.at(n, 0);
+                        conf_info_inactive.conf_fro.at(0, n);
                     std::vector<double> dist_ifro_i(R.getNumPoints());
                     int active_fro_new_i = EMPTY;
 
@@ -79,11 +81,11 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                     }
 
                     if (active_fro_new_i != EMPTY) {
-                        was_executed = true;
+                        new_active_atoms = true;
 
-                        conf_info.conf_fro.append(conf_info_inactive.conf_fro,
-                                                  active_fro_new_i);
-
+                        conf_info.conf_fro.appendVector3d(
+                          conf_info_inactive.conf_fro.at(0, active_fro_new_i));
+  
                         atomtype_active_fro_new[last_elt] =
                             conf_info_inactive.atomtype_fro[active_fro_new_i];
 
@@ -99,22 +101,26 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                     }
                 }
             }
-
+            
             // Remove redundant elements
             for (int n = last_elt - 1; n >= 0; --n) {
-                conf_info_inactive.conf_fro.deleteSlice(to_be_removed[n]);
+                conf_info_inactive.conf_fro.deleteSliceVAt(to_be_removed[n]);
                 conf_info_inactive.atomtype_fro.deleteSliceV(to_be_removed[n]);
             }
-
+            
             atomtype_active_fro_new.erase(
                 atomtype_active_fro_new.begin() + last_elt,
                 atomtype_active_fro_new.end());
             conf_info.atomtype_fro.resize(
                 1, (Index_t)atomtype_active_fro_new.size());
             conf_info.atomtype_fro = atomtype_active_fro_new;
-        } else {
+            
+            for(Index_t n = 0; n < conf_info_inactive.conf_fro.getNumPoints(); ++n)
+                std::cout << conf_info_inactive.conf_fro.at(0, n) << "\n";
+        }
+        else {
             // Activate all inactive frozen atoms
-            was_executed = true;
+            new_active_atoms = true;
 
             conf_info.conf_fro.append(conf_info_inactive.conf_fro);
             conf_info.atomtype_fro.append(conf_info_inactive.atomtype_fro);
@@ -134,7 +140,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                                     atomtype_active_fro_new.end());
         atomtype_active_fro_new.erase(last_fro, atomtype_active_fro_new.end());
 
-        if (was_executed) {
+        if (new_active_atoms) {
             // Get unique indices from `conf_info.atomtype_mov`.
             std::set<Index_t> unique_atomtype_mov(
                 conf_info.atomtype_mov.getInternalVector().begin(),
@@ -152,7 +158,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
         }
     }
     
-    return was_executed;
+    return new_active_atoms;
 }
 
 void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Coord& F,
@@ -236,7 +242,7 @@ void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Co
     is.close();
 }
 
-void ProblemSetUp::ECuH2(const AtomsConfiguration& atoms_config,
+void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
                          const vector3_reg& cell_dimensions,
                          Observation& middle_point)
 {
