@@ -28,7 +28,7 @@ TEST_F(FileManagerTest, ReadInputFile)
 
     io_manager.readInputFile("input/input.dat", parameters);
 
-    EXPECT_EQ(parameters.i_dist.value, 1)
+    EXPECT_EQ(parameters.i_dist.value, 0)
         << "Parameter 'i_dist' from the input file was not read correctly.";
 
     EXPECT_LE(std::fabs(parameters.dist_sp.value[0] - 0.02), DBL_EPSILON)

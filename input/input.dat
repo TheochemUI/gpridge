@@ -1,7 +1,7 @@
 % An example of the input file
 
-i_dist = 1
-i_run = 1
+i_dist = 0
+i_run = 0
 
 dist_sp = [0.02, 0.3, 1.0, 3.0]
 
@@ -41,7 +41,8 @@ initrot_nogp = 0
 T_anglerot_init = 0.0873
 
 % 'num_iter_initrot' defines the maximum number of initial rotations (0 if initial rotations skipped).
-num_iter_initrot = 0
+% FIXME: this value should be evaluated in the code!
+num_iter_initrot = 6 % because we have 6 DoFs
 
 % 'inittrans_nogp' is an indicator if an initial test translation step is taken without GP (1)
 % or if GP is used right after initial rotations (0).
@@ -107,3 +108,34 @@ save_file = none % no saves after each outer iteration
 
 % Dimensions of th ecomputational cell
 cell_dimensions = [15.3455999999999992, 21.7020000000000017, 100.0000000000000000]
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%   GPR parameters   %%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+gp_sigma2 = 1e-8
+jitter_sigma2 = 0
+optimization_alg = SCG_opt
+
+% Noise variance
+sigma2 = 10.0000000000000e-009
+
+% For SexpAt covariance function
+magnSigma2 = 0
+
+% For constant covariance function
+constSigma2 = 0
+
+prior_mu = 0
+prior_nu = 20
+prior_s2 = 1
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%    Optimization    %%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+check_derivative = false
+report_level = 1
+max_iter = 400
+tolerance_func = 1e-4
+tolerance_sol = 1e-4
+lambda_limit = 1e20
+lambda = 10.

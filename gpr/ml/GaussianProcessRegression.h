@@ -15,6 +15,7 @@
 #include <cmath>
 #include <set>
 
+#include "../auxiliary/AdditionalFunctionality.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 #include "../covariance_functions/ConstantCF.h"
@@ -29,13 +30,19 @@ public:
     GaussianProcessRegression();
     virtual ~GaussianProcessRegression();
 
-    void initialize();
+    /**
+     * \brief Initialize GPR class.
+     *
+     * @param conf_info Information about the configurations necessary for the GPR model
+     * @param parameters Structure of parameters
+     */
+    void initialize(const Parameters& parameters, const ConfInfo& conf_info);
 
     /**
      * \brief Set up hyperparameters for GPR.
      */
     // used to be update()
-    void setHyperparameters(const Coord& R_all, const Field<double>& E_all,
+    void setHyperparameters(const Observation& all_obs,
                             const ConfInfo& conf_info);
 
     /**
@@ -124,17 +131,28 @@ public:
      * This function optimizes the parameters of a GP structure given matrix X
      * of training inputs and vector Y of training targets.
      */
-    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-                  Eigen::VectorXd& w)
+//    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+//                  Eigen::VectorXd& w)
+    void optimize(Observation& observation)
     {
         // FIXME: implement proper call to SCG->optimize();
         // FIXME: add check for the type of minimization algorithm
         // FIXME: add setup of the minimization algorithm
+        aux::AuxiliaryFunctionality aux_func;
         funcmin::SCG scg;
-
-        scg.optimize(x, y, w,
-                     &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                     *this);
+        Eigen::MatrixXd R_matrix;
+        Eigen::VectorXd energy_and_gradient;
+        
+        aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix);
+        
+        aux_func.assembleVectorFromEnergyAndGradient(observation, energy_and_gradient);
+        
+        std::cout << R_matrix.rows() << " " << R_matrix.cols() << "\n";
+        std::cout << energy_and_gradient.rows() << "\n";
+        
+//        scg.optimize(R_matrix, energy_and_gradient, w,
+//                     &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+//                     *this);
     }
 
     /**

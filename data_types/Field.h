@@ -81,32 +81,13 @@ public:
             nk != 0,
             "Number of elements in k-th direction cannot be equal to zero!");
 #endif
-
-        uint8_t dimensions = countDimensions(ni, nj, nk);
-
-        // Check if only 1 element should be allocated
-        // and set dimensions to 1.
-        if (dimensions == 0) ++dimensions;
-
-        // Check if the data should be resized at all
-        uint8_t size_check = 0;
-        if (getDimensions() == dimensions) {
-            if (_ni == ni) { ++size_check; }
-            if (_nj == nj) { ++size_check; }
-            if (_nk == nk) { ++size_check; }
-        }
-
+        
         _ni = ni;
         _nj = nj;
         _nk = nk;
         updateNiTimesNj();
         updateNjTimesNk();
-        _dimensions = dimensions;
-
-        if (size_check == dimensions) {
-            if (flush) setZero();
-            return;
-        }
+        _dimensions = countDimensions(ni, nj, nk);
 
         data.resize(_ni * _nj * _nk);
 
@@ -768,7 +749,7 @@ public:
     /**
      * \brief Appends slice \e i from the \e other field to \e this field.
      * @param other Reference field.
-     * @param i Index of the slice in i-th direction.
+     * @param i Index of the slice of \e other in i-th direction.
      */
     inline void append(const Field<T>& other, const Index_t i)
     {
@@ -850,7 +831,7 @@ public:
     }
 
     /**
-     * \brief Deletes indicated slice in vertical direction.
+     * \brief Delete indicated slice in vertical direction.
      * \warning This operation is computationally expensive.
      * @param j Index in j-th direction.
      */
@@ -871,7 +852,38 @@ public:
         }
         reduceNj();
     }
+    
+    inline T getMaxAbsElt() const
+    {
+        T max_abs = (T)0;
+        for (Index_t n = 0; n < getSize(); ++n) {
+            T abs = std::fabs(operator[](n));
+            if (abs > max_abs) {
+                max_abs = abs;
+            }
+        }
+        return max_abs;
+    }
+    
+    inline T getMean() const
+    {
+        T res = (T)0;
+        for(Index_t n = 0; n < getSize(); ++n) {
+            res += operator[](n);
+        }
+        return res / getSize();
+    }
+    
+    inline T getMaxElt() const
+    {
+        return *(std::max_element(data.begin(), data.end()));
+    }
 
+    inline T getMinElt() const
+    {
+        return *(std::min_element(data.begin(), data.end()));
+    }
+    
     /**
      * \brief Clean up the field.
      */
@@ -884,6 +896,18 @@ public:
         _nj_times_nk = 0;
     }
 
+    // For debugging
+    void print() {
+        std::cout << "\n";
+        for(Index_t i = 0; i < getNi(); ++i) {
+            for(Index_t j = 0; j < getNj(); ++j) {
+                std::cout << operator()(i, j) << " ";
+            }
+            std::cout << "\n";
+        }
+        std::cout << "\n";
+    }
+    
 protected:
     /**
      * \brief Copy allocation pattern from the provided field.
@@ -906,6 +930,9 @@ protected:
         dimensions += nj != 1 ? 1 : 0;
         dimensions += nk != 1 ? 1 : 0;
 
+        if (ni == nj && nj == nk && nk == 1)
+            dimensions = 1;
+        
         return dimensions;
     }
 
