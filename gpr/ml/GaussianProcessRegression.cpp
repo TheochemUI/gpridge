@@ -496,9 +496,9 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
 }
 
-void GaussianProcessRegression::prepareAuxiliaryVector(
-    const Eigen::MatrixXd& R_all, const Field<double>& E_all,
-    const Coord& G_all, Eigen::VectorXd& a)
+void GaussianProcessRegression::prepareAuxiliaryVector(const Eigen::MatrixXd& R_matrix,
+                                                       const Eigen::VectorXd& energy_and_gradient,
+                                                       Eigen::VectorXd& a)
 {
     // This function mimics the following MATLAB code
     // [~, C] = gp_trcov(gp, R_all2);
@@ -508,31 +508,17 @@ void GaussianProcessRegression::prepareAuxiliaryVector(
     Eigen::MatrixXd C;
     Eigen::MatrixXd L;
     Eigen::VectorXd b;
-    Eigen::VectorXd tmp;
     Eigen::LLT<Eigen::MatrixXd> llt;
-    Index_t counter = 0;
 
     // [~, C] = gp_trcov(gp, R_all2);
-    evaluateTrainingCovarianceMatrix(R_all, C);
+    evaluateTrainingCovarianceMatrix(R_matrix, C);
     
     // L = chol(C,'lower');
     llt.compute(C);
     L = llt.matrixL();
 
-    // assemble: [E_all;G_all(:)]
-    counter = 0;
-    tmp.resize(E_all.getSize() + G_all.getSize());
-    for (Index_t n = 0; n < E_all.getSize(); ++n) {
-        tmp[counter++] = E_all[n];
-    }
-    for (Index_t j = 0; j < G_all.getNj(); ++j) {
-        for (Index_t i = 0; i < G_all.getNi(); ++i) {
-            tmp[counter++] = G_all(i, j);
-        }
-    }
-
     // a = L'\(L\[E_all;G_all(:)]);
-    b = L.triangularView<Eigen::Lower>().solve(tmp);
+    b = L.triangularView<Eigen::Lower>().solve(energy_and_gradient);
     a = L.transpose().triangularView<Eigen::Upper>().solve(b);
 }
 
@@ -543,24 +529,26 @@ void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
     
     Index_t N_im = image1.R.getNi();
     Eigen::MatrixXd R_mod;
-    Eigen::MatrixXd R_all2;
+    Eigen::MatrixXd R_matrix;
     Eigen::MatrixXd KK;
     Eigen::VectorXd EG_R;
     Eigen::VectorXd a;
+    Eigen::VectorXd energy_and_gradient;
     Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
     
     // R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-    aux_func.assembleMatrixOfRepetitiveCoordinates(all_obs.R, R_all2);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(all_obs.R, R_matrix);
+    aux_func.assembleVectorFromEnergyAndGradient(all_obs, energy_and_gradient);
     
-    prepareAuxiliaryVector(R_all2, all_obs.E, all_obs.G, a);
+    prepareAuxiliaryVector(R_matrix, energy_and_gradient, a);
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod);
 
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
-    evaluateCovarianceMatrix(R_all2, R_mod, KK);
+    evaluateCovarianceMatrix(R_matrix, R_mod, KK);
 
     // EG_R = KK'*a;
     EG_R = KK.transpose() * a;
