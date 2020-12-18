@@ -248,7 +248,7 @@ public:
         lengthScale.set(value);
     }
 
-    inline void setConfInfo(ConfInfo& value)
+    inline void setConfInfo(const ConfInfo& value)
     {
         conf_info = value;
     }
@@ -265,7 +265,7 @@ public:
             lengthScale[n] = std::exp(w(n + 1));
     }
 
-    void clear()
+    inline void clear()
     {
         initialized = false;
         magnSigma2 = 0.;
@@ -273,16 +273,27 @@ public:
         conf_info.clear();
     }
 
-    void setPriorParametersGaussian(const PriorParameters& prior)
+    inline void setPriorParametersGaussian(const PriorParameters& prior)
     {
         prior_parameters_gaussian.setParameters(prior);
     }
 
-    void setPriorParametersSqrtt(const PriorParameters& prior)
+    inline void setPriorParametersSqrtt(const PriorParameters& prior)
     {
         prior_parameters_sqrtt.setParameters(prior);
     }
 
+    inline PriorParameters getPriorParametersGaussian()
+    {
+        return prior_parameters_gaussian;
+    }
+
+    inline PriorParameters getPriorParametersSqrtt()
+    {
+        return prior_parameters_sqrtt;
+    }
+
+    
 private:
     void truncateValue(double& value);
 

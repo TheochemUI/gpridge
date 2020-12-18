@@ -8,6 +8,7 @@
 #ifndef AdditionalFunctionality_h
 #define AdditionalFunctionality_h
 
+#include "../../structures/Structures.h"
 #include "../../data_types/Coord.h"
 
 namespace aux {
@@ -55,6 +56,23 @@ public:
         }
     }
 
+    inline void assembleVectorFromEnergyAndGradient(const Observation& observation,
+                                                    Eigen::VectorXd& vector)
+    {
+        Index_t counter = 0;
+        
+        vector.resize(observation.E.getSize() + observation.G.getSize());
+        
+        for (Index_t n = 0; n < observation.E.getSize(); ++n)
+            vector(counter++) = observation.E[n];
+        
+        for (Index_t j = 0; j < observation.G.getNj(); ++j) {
+            for (Index_t i = 0; i < observation.G.getNi(); ++i) {
+                vector(counter++) = observation.G(i, j);
+            }
+        }
+    }
+    
     /**
      * \brief Simple replica of the repmat from MATLAB.
      * \b repmat(ref_value, Ni, Nj)

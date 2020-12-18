@@ -67,22 +67,15 @@ public:
      * @param G_R Gradients.
      */
     // used to be subtract_Elevel
-    void cutOffEnergy(const gpr::Coord& R,
-                      const gpr::Field<double>& E_reference,
-                      const gpr::Coord& conf,
-                      const gpr::Field<Index_t>& conf_atom,
-                      const vector3_reg& system_size, gpr::Field<double>& E_R,
-                      gpr::Coord& G_R);
+    void cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Field<double>& E_R);
 
     /**
      * \brief Initialize energy and gradient.
      */
-    void initializeEnergyAndGradient(const gpr::Coord& R,
-                                     const gpr::Field<double>& E_reference,
-                                     const gpr::Coord& conf,
-                                     const gpr::Field<Index_t>& conf_atom,
+    void initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
+                                     const AtomsConfiguration& atoms_config,
                                      const vector3_reg& system_size,
-                                     gpr::Field<double>& E_R, gpr::Coord& G_R);
+                                     Observation& middle_point);
     
     /**
      * \brief Gives the potential energy and its gradient vector as a function
@@ -91,39 +84,30 @@ public:
      * Each row of 'R' represents one configuration including the
      * gpr::Coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param R         gpr::Coordinates of the middle point of the dimer (1 x
-     * D).
-     * @param conf      Full configuration of the system (i.e. both constrained
-     *                  and unconstrained atoms).
-     * @param conf_atom The configuration of the atomic system
-     *                  (includes the information if atoms are freezed or not).
-     * @param box       Cell dimension.
-     * @param E         Energies.
-     * @param G         Gradients.
+     * @param atoms_config Full configuration of the system (i.e. both constrained and unconstrained atoms).
+     * @param cell_dimensions Cell dimension.
+     * @param observation Coordinates, energy and gradients of the middle point of the dimer (1 x D).
      */
-    void ECuH2(const gpr::Coord& R, const gpr::Coord& conf,
-               const gpr::Field<Index_t>& conf_atom, const vector3_reg& box,
-               gpr::Field<double>& E, gpr::Coord& G);
+    // used to be ECuH2()
+    void generalPotential(const AtomsConfiguration& atoms_config,
+               const vector3_reg& cell_dimensions, Observation& mid_point);
 
-    // called from ECuH2.m
+    /**
+     * \brief
+     * This is an auxiliary function. It's called from ECuH2.
+     */
     void CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Coord& F,
               double& E);
     
     /**
-     * \brief Updates an atomic configuration with new gpr::Coordinates for the
-     * unfreezed atoms.
+     * \brief Update an atomic configuration with new coordinates for the unfreezed atoms.
      *
-     * @param unfreezed_atoms The new gpr::Coordinates of the unfreezed atoms as
-     * one vector
-     * @param coord_atom_old  The old gpr::Coordinates of all atoms.
-     * @param conf_atom       The old configuration of the atomic system
-     *                        (includes the information if atoms are freezed or
-     * not)
-     * @param coord_atom_new  The new gpr::Coordinates of all atoms.
+     * @param unfreezed_atoms The coordinates of the unfreezed atoms
+     * @param atoms_config The initial configuration of atoms.
+     * @param coord_atom_new  The new coordinates of all atoms.
      */
     void update_conf(const gpr::Coord& unfreezed_atoms,
-                     const gpr::Coord& coord_atom_old,
-                     const gpr::Field<Index_t>& conf_atom,
+                     const AtomsConfiguration& atoms_config,
                      gpr::Coord& coord_atom_new);
     
     /**

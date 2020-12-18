@@ -30,8 +30,8 @@ GaussianProcessRegression::GaussianProcessRegression()
 {
     sigma2 = 1e-8;
     jitter_sigma2 = 0.;
-    optimization_alg = CG_opt;
-    deriv = 1;
+    optimization_alg = SCG_opt;
+//    deriv = 1;
 
     lik_gaussian = new LikGaussian;
     const_cov_fun = new ConstantCF;
@@ -54,111 +54,100 @@ GaussianProcessRegression::~GaussianProcessRegression()
     }
 }
 
-void GaussianProcessRegression::initialize()
+void GaussianProcessRegression::initialize(const Parameters& parameters,
+                                           const ConfInfo& conf_info)
 {
-    //    double constSigma2 = 0.;
-    //    double magnSigma2 = 0.;
-    ConfInfo conf_info;
-    ConfInfo conf_info_inactive;
+    // Index_t deriv;  SHOULD be calculated on a fly!
+    
+    PriorParameters prior_parameters_gaussian;
+    PriorParameters prior_parameters_sqrtt;
+    
+    sigma2 = parameters.gp_sigma2.value;
+    jitter_sigma2 = parameters.jitter_sigma2.value;
+    
+    if (parameters.optimization_alg.value == "SCG_opt") {
+        optimization_alg = SCG_opt;
+    }
+    // Add "else if" here for yet another algorithm
+    else {
+        optimization_alg = SCG_opt;
+    }
 
-    sigma2 = 1e-8;
-    jitter_sigma2 = 0.;
-    optimization_alg = CG_opt;
+    // Initialize Gaussian likelyhood
+    prior_parameters_gaussian.setMu(parameters.prior_mu.value);
+    prior_parameters_gaussian.setNu(parameters.prior_nu.value);
+    prior_parameters_gaussian.setS2(parameters.prior_s2.value);
+    lik_gaussian->setSigma2(parameters.sigma2.value);
+    
+    // Initialize constant covariance function
+//    Field<double> lengthScale; <----- ? is it calculated or is in initial data?
 
-    std::cout << conf_info.conf_fro.getNi() << " active and "
-              << conf_info_inactive.conf_fro.getNi()
-              << " inactive frozen atoms "
-                 " in the beginning.\n";
-
-    // TODO: add proper initialization of GPR and all dependencies
+    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
+    sexpat_cov_func->setConfInfo(conf_info);
+    sexpat_cov_func->setPriorParametersSqrtt(prior_parameters_sqrtt);
+    sexpat_cov_func->setPriorParametersGaussian(prior_parameters_gaussian);
     
-    // cfc = gpcf_constant('constSigma2_prior',prior_fixed);
-    
-    // [conf_info,conf_info_inactive,~] =
-    // update_active_fro(conf_info,conf_info_inactive,R_all,actdist_fro);
-    
-    // fprintf('%g active and %g inactive frozen atoms in the beginning.\n',
-    // size(conf_info.conf_fro,1), size(conf_info_inactive.conf_ifro,1));
-    
-    // cfat = gpcf_sexpat('magnSigma2_prior', prior_sqrtt('nu',20),
-    // 'lengthScale_prior', prior_gaussian(), 'conf_info', conf_info);
-    
-    // lik = lik_gaussian('sigma2', 1e-8, 'sigma2_prior', prior_fixed);
-    
-    // gp =
-    // gp_set('cf',{cfc,cfat}, 'lik', lik, 'deriv', D+1, 'jitterSigma2', 0);
-    
-    // opt = optimset('TolFun', 1e-4, 'TolX', 1e-4, 'display', 'off');
-    
-    // optimf = @fminscg;
+    // Initialize squared exponential covariance function
+    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
+    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
 }
 
-// used to be update
+// used to be update()
 // calculation for R_all2 should be moved out
-void GaussianProcessRegression::setHyperparameters(const Coord& R_all,
-                                       const Field<double>& E_all,
+void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
                                        const ConfInfo& conf_info)
 {
+    aux::Distance distance;
+    Field<double> dist;
+    Field<double> dummy(1, 1);
+    double mean_y;
+    double range_x;
+    double range_y;
+    double norm_inv;
+    PriorParameters prior_parameters;
+    
     math::DistributionFunctions distr_func;
     aux::AuxiliaryFunctionality aux_func;
     Coord R_all2;
 
-    // That's how it should look like, based on MATLAB script
-    // mean_y = mean(E_all);
-    Field<double> mean_y;
-    mean_y.resize(1, E_all.getNj());
-    for (Index_t i = 0; i < mean_y.getNj(); ++i) {
-        double tmp = 0.;
-        for (Index_t j = 0; j < E_all.getNi(); ++j) {
-            tmp += E_all(i, j);
-        }
-        mean_y[i] = tmp / E_all.getNi();
-    }
-
-    // range_y = max(E_all)-min(E_all);
-    double range_y = *(std::max_element(E_all.getInternalVector().begin(),
-                                        E_all.getInternalVector().end()));
-
+    mean_y = all_obs.E.getMean();
+    range_y = all_obs.E.getMaxElt() - all_obs.E.getMinElt();
+    
+    std::cout << all_obs.R.getNi() << " " << all_obs.R.getNj() << "\n";
+    std::cout << conf_info.atomtype_fro.getNi() << " " << conf_info.atomtype_fro.getNj() << "\n";
+    std::cout << conf_info.atomtype_mov.getNi() << " " << conf_info.atomtype_mov.getNj() << "\n";
+    std::cout << conf_info.pairtype.getNi() << " " << conf_info.pairtype.getNj() << "\n";
+    std::cout << conf_info.conf_fro.getNi() << " " << conf_info.conf_fro.getNj() << "\n";
+    std::cout << conf_info.n_pt << "\n";
     // range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
-    aux::Distance distance;
-    Field<double> dist;
-    Field<double> dummy(1, 1);
     dummy.set(1);
-    distance.dist_at(R_all, R_all, conf_info, dummy, dist);
-    double range_x = *(std::max_element(dist.getInternalVector().begin(),
-                                        dist.getInternalVector().end()));
+    distance.dist_at(all_obs.R, all_obs.R, conf_info, dummy, dist);
+    range_x = dist.getMaxElt();
 
 #ifndef NDEBUG
     assertMsg(const_cov_fun != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of constant covariance function is not allocated!");
     assertMsg(sexpat_cov_func != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of sexpAt covariance function is not allocated!");
 #endif
     
-    // gp.cf{1}.constSigma2 = max(1,mean_y^2);
-    // FIXME: the following line should actually consider mean_y as an array
-    // FIXME: currently, we assume that E_all has only 1 element in "j-th"
-    // direction, thus, mean_y is always a scalar!
-    const_cov_fun->setConstSigma2(std::max(1., mean_y[0] * mean_y[0]));
+    const_cov_fun->setConstSigma2(std::max(1., mean_y * mean_y));
 
-    // gp.cf{2}.p.magnSigma2.s2 = max(1,(range_y/3)^2);
-    // FIXME: this one actually should be assigned to a "prior"
-    double max_range = std::max(1., (range_y / 3.) * (range_y / 3.));
-    sexpat_cov_func->setMagnSigma2(max_range);
-
-    // gp.cf{2}.p.lengthScale.s2 = max(1,(range_x/3)^2);
-    sexpat_cov_func->setLengthScale(max_range);
-
-    // gp.cf{2}.magnSigma2 = norminv(0.75,0,range_y/3)^2;
-    double norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
+    norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
     sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
 
-    // gp.cf{2}.lengthScale =
-    // repmat(norminv(0.75,0,range_x/3),1,conf_info.n_pt);
     norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
     aux_func.repmatConst(1, conf_info.n_pt, norm_inv,
                     sexpat_cov_func->getLengthScaleRef());
 
+    prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
+    prior_parameters.setS2(std::max(1., (range_y / 3.) * (range_y / 3.)));
+    sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+
+    prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
+    prior_parameters.setS2(std::max(1., (range_x / 3.) * (range_x / 3.)));
+    sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+    
     // R_all2 =
     // [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
 //    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
@@ -199,21 +188,12 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
     extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
 
     // Apply all covariance functions
-    if (deriv) {
-        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *const_cov_fun, Ktemp);
-        K = K + Ktemp;
-        
-        applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func,
-                                Ktemp);
-        K = K + Ktemp;
-    } else {
-        // Regular GP without derivative observations
-        // FIXME: This one is not used in CuH2 example
-        io::ErrorManager err;
-        err << "Regular GP without derivative observations is not "
-               "implemented\n";
-        //        K = K + gpcf.fh.trcov(gpcf, x1);
-    }
+    applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *const_cov_fun, Ktemp);
+    K = K + Ktemp;
+    
+    applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func,
+                            Ktemp);
+    K = K + Ktemp;
 
     // TODO: check
     // The following lines from the MATLAB code make no sense!
@@ -276,23 +256,14 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& 
     extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
 
     /* Evaluate all covariance matrices */
-    if (deriv) {
-        evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
-                                     ind_Ddim2, uDdim2, *sexpat_cov_func,
-                                     Ktemp);
-        C += Ktemp;
+    evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
+                                 ind_Ddim2, uDdim2, *sexpat_cov_func,
+                                 Ktemp);
+    C += Ktemp;
 
-        evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
-                                     ind_Ddim2, uDdim2, *const_cov_fun, Ktemp);
-        C += Ktemp;
-    } else {
-        /* Regular GP without derivative observations
-         FIXME: This one is not used in CuH2 example */
-        io::ErrorManager err;
-        err << "Regular GP without derivative observations is not "
-               "implemented\n";
-        //    C = C + gpcf.fh.cov(gpcf, x1, x2);
-    }
+    evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
+                                 ind_Ddim2, uDdim2, *const_cov_fun, Ktemp);
+    C += Ktemp;
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
