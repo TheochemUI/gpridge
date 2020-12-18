@@ -14,7 +14,7 @@ namespace gpr {
 template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
     const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
-    const std::vector<double>& uDdim, CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
+    const Eigen::VectorXd& uDdim, CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
 {
     Field<double> Kff;
     std::vector<Field<double> > Kdf;
@@ -130,8 +130,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
 template <typename CovFunc>
 void GaussianProcessRegression::evaluate_covariance_function(
     const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2,
-    const Eigen::VectorXd& ind_Ddim, const std::vector<double>& uDdim,
-    const Eigen::VectorXd& ind_Ddim2, const std::vector<double>& uDdim2,
+    const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+    const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
 {
     /* FIXME: For both sexpat and const functions the same matrices x1 and x2
@@ -236,7 +236,7 @@ void GaussianProcessRegression::evaluate_covariance_function(
 template <typename CovFunc>
 void GaussianProcessRegression::calculateGradientWithCovFunc(
     const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
-    const std::vector<double>& uDdim, const Eigen::VectorXd& b,
+    const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
     const Eigen::MatrixXd& invC, CovFunc& cov_func, Field<double>& gdata,
     Field<double>& gprior)
 {

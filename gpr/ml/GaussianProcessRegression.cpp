@@ -186,7 +186,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
     //    Index_t m = x.cols();
     //    Index_t ncf = 2;              // number of covariance functions
     Eigen::VectorXd ind_Ddim;
-    std::vector<double> uDdim;          // unique derivatives' dimensions
+    Eigen::VectorXd uDdim;          // unique derivatives' dimensions
     Eigen::MatrixXd Ktemp;
     Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
 
@@ -254,7 +254,7 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& 
     Index_t m1 = (Index_t)x2.cols();
     Eigen::MatrixXd temp_x1(n, m), temp_x2(n1, m1), Ktemp;
     Eigen::VectorXd ind_Ddim, ind_Ddim2;
-    std::vector<double> uDdim, uDdim2;
+    Eigen::VectorXd uDdim, uDdim2;
 
     C.resize(n, n1);
 
@@ -350,30 +350,37 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
 }
 
 void GaussianProcessRegression::extractIndicesFromMatrix(
-    Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim, std::vector<double>& uDdim)
+    Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim, Eigen::VectorXd& uDdim)
 {
+    std::vector<double> uDdim1;
     if (deriv) {
         //        ind_Ddim = x_loc(Eigen::all, deriv - 1);
-        for (Index_t n = 0; n < ind_Ddim.rows(); ++n)
-            ind_Ddim(n) = x(n, deriv - 1);
 
-        uDdim.resize(ind_Ddim.rows());
-        for (Index_t n = 0; n < uDdim.size(); ++n)
-            uDdim[n] = ind_Ddim[n];
+        // for (Index_t n = 0; n < ind_Ddim.rows(); ++n)
+        //     ind_Ddim(n) = x(n, deriv - 1);
+        //  NOTE: This for loop reduced to one line of code.
+        ind_Ddim = x.col(this->deriv - 1);
 
+        uDdim1.insert(uDdim1.begin(), ind_Ddim.data(), ind_Ddim.data()+ind_Ddim.size());
+        // uDdim.resize(ind_Ddim.rows());
+        // for (Index_t n = 0; n < uDdim.size(); ++n)
+        //     uDdim[n] = ind_Ddim[n];
+        
         // erase all non positive values
         // FIXME: optimize
-        auto it = std::remove_if(uDdim.begin(), uDdim.end(),
+        auto it = std::remove_if(uDdim1.begin(), uDdim1.end(),
                                  [](const double value) { return value <= 0; });
-        uDdim.erase(it, uDdim.end());
+        uDdim1.erase(it, uDdim1.end());
 
         // erase all duplicates and sort
-        sort(uDdim.begin(), uDdim.end());
-        uDdim.erase(unique(uDdim.begin(), uDdim.end()), uDdim.end());
+        sort(uDdim1.begin(), uDdim1.end());
+        uDdim1.erase(unique(uDdim1.begin(), uDdim1.end()), uDdim1.end());
 
         // take only the non-index columns
         removeColumn(deriv - 1, x);
     }
+    Eigen::Map<Eigen::VectorXd> map(uDdim1.data(), uDdim1.size());
+    uDdim = map;
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
@@ -461,7 +468,7 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
     Eigen::MatrixXd invC;
     Eigen::VectorXd b;
     Eigen::VectorXd ind_Ddim;
-    std::vector<double> uDdim;
+    Eigen::VectorXd uDdim;
     Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
     Field<double> gdata;
     Field<double> gprior;
