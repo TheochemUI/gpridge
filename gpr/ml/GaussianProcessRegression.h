@@ -144,15 +144,12 @@ public:
         Eigen::VectorXd energy_and_gradient;
         
         aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix);
-        
-        aux_func.assembleVectorFromEnergyAndGradient(observation, energy_and_gradient);
-        
-        std::cout << R_matrix.rows() << " " << R_matrix.cols() << "\n";
-        std::cout << energy_and_gradient.rows() << "\n";
-        
+
 //        scg.optimize(R_matrix, energy_and_gradient, w,
 //                     &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
 //                     *this);
+        
+        aux_func.assembleVectorFromEnergyAndGradient(observation, energy_and_gradient);
     }
 
     /**

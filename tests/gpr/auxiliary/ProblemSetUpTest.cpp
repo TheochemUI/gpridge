@@ -488,7 +488,7 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     conf_info.pairtype.set(EMPTY);
     conf_info.pairtype(0, 0) = 0;
 
-    conf_info.n_pt = 0;
+    conf_info.n_pt = 1;
 
     conf_fro_ref.set(0,0,
                      {0.639400000000000, 0.904500000000000, 6.975344000000000});
@@ -1737,7 +1737,7 @@ TEST_F(ProblemSetUpTest, SetPairTypeMov)
 
     EXPECT_EQ(n_pt, 1) << "Value of n_pt is not equal to one.";
 
-    EXPECT_EQ(pairtype(0, 0), 1)
+    EXPECT_EQ(pairtype(0, 0), 0)
         << "Value of pairtype(0, 0) is not equal to one.";
     EXPECT_EQ(pairtype(0, 1), EMPTY)
         << "Value of pairtype(0, 1) is not equal to zero.";
