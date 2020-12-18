@@ -91,7 +91,7 @@ public:
                                   Eigen::MatrixXd& C);
 
     void extractIndicesFromMatrix(Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim,
-                                  std::vector<double>& uDdim);
+                                  Eigen::VectorXd& uDdim);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative marginal log
@@ -237,7 +237,7 @@ private:
     template <typename CovFunc>
     void calculateGradientWithCovFunc(const Eigen::MatrixXd& x,
                                       const Eigen::VectorXd& ind_Ddim,
-                                      const std::vector<double>& uDdim,
+                                      const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& b,
                                       const Eigen::MatrixXd& invC,
                                       CovFunc& cov_func, Field<double>& gdata,
@@ -249,7 +249,7 @@ private:
     template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,
                                  const Eigen::VectorXd& ind_Ddim,
-                                 const std::vector<double>& uDdim,
+                                 const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func,
                                  Eigen::MatrixXd& Ktemp);
 
@@ -257,8 +257,8 @@ private:
     template <typename CovFunc>
     void evaluate_covariance_function(
         const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2,
-        const Eigen::VectorXd& ind_Ddim, const std::vector<double>& uDdim,
-        const Eigen::VectorXd& ind_Ddim2, const std::vector<double>& uDdim2,
+        const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+        const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, Eigen::MatrixXd& Ktemp);
 
 public:
