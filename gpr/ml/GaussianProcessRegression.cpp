@@ -91,7 +91,8 @@ void GaussianProcessRegression::initialize(const Parameters& parameters,
 // used to be update()
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
-                                       const ConfInfo& conf_info)
+                                                   const ConfInfo& conf_info,
+                                                   const bool update_sexpat_param)
 {
     aux::Distance distance;
     Field<double> dist;
@@ -137,25 +138,6 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
     prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
     prior_parameters.setS2(std::max(1., (range_x / 3.) * (range_x / 3.)));
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
-    
-    // R_all2 =
-    // [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-//    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_all2);
-
-    // gp = gp_optim(gp,R_all2,[E_all;G_all(:)],'opt',opt,'optimf',optimf);
-    // FIXME: make a proper call:
-    // optimize();
-
-    // FIXME: check what does it do:
-    // param_gp = [param_gp;exp(gp_pak(gp))]
-
-    // [~, C] = gp_trcov(gp, R_all2);
-    // L = chol(C,'lower');
-    // a = L'\(L\[E_all;G_all(:)]);
-    // FIXME: make a proper call:
-    // calculateCovarianceMatrix(R_all, E_all, G_all);
-
-    // pot_gp = @(R) potential_gp(R,gp,R_all2,a);
 }
 
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x,

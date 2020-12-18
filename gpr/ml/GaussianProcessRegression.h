@@ -41,9 +41,9 @@ public:
     /**
      * \brief Set up hyperparameters for GPR.
      */
-    // used to be update()
     void setHyperparameters(const Observation& all_obs,
-                            const ConfInfo& conf_info);
+                            const ConfInfo& conf_info,
+                            const bool update_sexpat_param = true);
 
     /**
      * \brief Set up default parameters.

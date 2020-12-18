@@ -26,6 +26,7 @@ void AtomicDimer::initialize(const Parameters& parameters,
     stop_citeria_dimer.angle_rotation = parameters.T_anglerot_init.value;
     
     stop_citeria_gpr.angle_rotation = parameters.T_anglerot_gp.value;
+    divisor_stop_criteria_gpr = parameters.divisor_T_dimer_gp.value;
     
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
     max_iter_init_rot.inner = parameters.num_iter.value;
@@ -35,6 +36,11 @@ void AtomicDimer::initialize(const Parameters& parameters,
     
     max_iter_relax_rot.outer = 1;
     max_iter_relax_rot.inner = parameters.num_iter_rot_gp.value;
+    
+    if (parameters.islarge_num_iter.value == 1)
+        assume_many_iterations = true;
+    else
+        assume_many_iterations = false;
     
     dimer_sep = parameters.dimer_sep.value;
     ratio_at_limit = parameters.ratio_at_limit.value;
