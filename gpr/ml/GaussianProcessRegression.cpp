@@ -340,7 +340,7 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
 
     // take only the non-index columns
     removeColumn(deriv - 1, x);
-    
+
     Eigen::Map<Eigen::VectorXd> map(uDdim1.data(), uDdim1.size());
     uDdim = map;
 }
