@@ -88,7 +88,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
             s2(0, n) = ref_s2;
         }
     }
-
+    
     // Distances between moving atoms
     if (N_mov > 1) {
         for (Index_t j = 0; j < N_mov - 1; ++j) {

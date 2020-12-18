@@ -114,9 +114,6 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
             conf_info.atomtype_fro.resize(
                 1, (Index_t)atomtype_active_fro_new.size());
             conf_info.atomtype_fro = atomtype_active_fro_new;
-            
-            for(Index_t n = 0; n < conf_info_inactive.conf_fro.getNumPoints(); ++n)
-                std::cout << conf_info_inactive.conf_fro.at(0, n) << "\n";
         }
         else {
             // Activate all inactive frozen atoms
@@ -146,12 +143,13 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                 conf_info.atomtype_mov.getInternalVector().begin(),
                 conf_info.atomtype_mov.getInternalVector().end());
 
+            // TODO: check! this looks like set_pairtype_mov()
             for (auto& at_i: unique_atomtype_mov) {
                 for (auto& at_j: atomtype_active_fro_new) {
                     if (conf_info.pairtype(at_i, at_j) == EMPTY) {
                         ++conf_info.n_pt;
-                        conf_info.pairtype(at_i, at_j) = conf_info.n_pt;
-                        conf_info.pairtype(at_j, at_i) = conf_info.n_pt;
+                        conf_info.pairtype(at_i, at_j) = conf_info.n_pt + EMPTY;
+                        conf_info.pairtype(at_j, at_i) = conf_info.n_pt + EMPTY;
                     }
                 }
             }
@@ -310,8 +308,8 @@ void ProblemSetUp::set_pairtype_mov(const gpr::Field<Index_t>& atomtype_mov, Ind
             Index_t at_j = atomtype_mov(0, j);
             if (pairtype(at_i, at_j) == EMPTY) {
                 ++n_pt;
-                pairtype(at_i, at_j) = n_pt;
-                pairtype(at_j, at_i) = n_pt;
+                pairtype(at_i, at_j) = n_pt + EMPTY;
+                pairtype(at_j, at_i) = n_pt + EMPTY;
             }
         }
     }

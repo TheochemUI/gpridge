@@ -908,6 +908,14 @@ public:
         std::cout << "\n";
     }
     
+    // For debugging
+    void printSizes()
+    {
+        std::cout << "getSize() = " << getSize() << "\n";
+        std::cout << "getNi() = " << getNi() << "\n";
+        std::cout << "getNj() = " << getNj() << "\n";
+    }
+    
 protected:
     /**
      * \brief Copy allocation pattern from the provided field.

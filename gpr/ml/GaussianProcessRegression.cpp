@@ -112,13 +112,7 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
 
     mean_y = all_obs.E.getMean();
     range_y = all_obs.E.getMaxElt() - all_obs.E.getMinElt();
-    
-    std::cout << all_obs.R.getNi() << " " << all_obs.R.getNj() << "\n";
-    std::cout << conf_info.atomtype_fro.getNi() << " " << conf_info.atomtype_fro.getNj() << "\n";
-    std::cout << conf_info.atomtype_mov.getNi() << " " << conf_info.atomtype_mov.getNj() << "\n";
-    std::cout << conf_info.pairtype.getNi() << " " << conf_info.pairtype.getNj() << "\n";
-    std::cout << conf_info.conf_fro.getNi() << " " << conf_info.conf_fro.getNj() << "\n";
-    std::cout << conf_info.n_pt << "\n";
+
     // range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
     dummy.set(1);
     distance.dist_at(all_obs.R, all_obs.R, conf_info, dummy, dist);
