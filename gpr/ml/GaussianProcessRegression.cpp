@@ -350,9 +350,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
     setParameters(w);
-    
+
     *energy_and_gradient.energy = evaluateEnergy(w, x, y);
-   
+    
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
         err << "Energy field is empty!"
@@ -442,9 +442,6 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
 
     invC = C.inverse();
     b = C.lu().solve(y);
-
-    std::cout.precision(14);
-    std::cout.setf(std::ios::scientific);
 
     // Gradient with respect to covariance function parameters
     extractIndicesFromMatrix(x_loc, ind_Ddim, uDdim);
@@ -545,18 +542,18 @@ void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod);
-
+    
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, KK);
 
     // EG_R = KK'*a;
     EG_R = KK.transpose() * a;
-
+    
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);
     for (Index_t n = 0; n < N_im; ++n)
-    image1.E[n] = EG_R(n);
+        image1.E[n] = EG_R(n);
 
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
     counter = N_im;

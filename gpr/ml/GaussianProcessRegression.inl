@@ -11,6 +11,21 @@
 
 namespace gpr {
 
+inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(const Eigen::VectorXd& ind_Ddim)
+{
+    Index_t counter = 1;
+    Index_t first_elt = ind_Ddim(0);
+    
+    for(Index_t n = 1; n < ind_Ddim.rows(); ++n) {
+        if (ind_Ddim(n) == first_elt)
+            ++counter;
+        else
+            break;
+    }
+    
+    return counter;
+}
+
 template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
     const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
@@ -22,18 +37,18 @@ void GaussianProcessRegression::applyCovarianceFunction(
     std::vector<Field<double> > D;
     Field<Index_t> dims1, dims2;
     Coord x_loc_0, x_loc_1, x_loc_2;
-
-    // FIXME: check, currently we assume that ind_Ddim has pair of indices
-    x_loc_0.resize(2, (Index_t)x.cols());
-    x_loc_1.resize(2, (Index_t)x.cols());
-    x_loc_2.resize(2, (Index_t)x.cols());
+    Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
+    
+    x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols());
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 
     // One dimensional input
     if (x.cols() < 2) {
-        // FIXME: this part is not executed in CuH2 case
+        // FIXME: this part is not not tested, because it is not executed in CuH2 case!
 
         // FIXME: is it correct?
         dims1(0, 0) = 0;
@@ -245,11 +260,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     std::vector<Eigen::MatrixXd> DKffc;
     Field<Index_t> dims1, dims2;
     Field<double> gprior_cf;
-
+    Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
+    
     // FIXME: check, currently we assume that ind_Ddim has pair of indices
-    x_loc_0.resize(2, (Index_t)x.cols());
-    x_loc_1.resize(2, (Index_t)x.cols());
-    x_loc_2.resize(2, (Index_t)x.cols());
+    x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols());
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);

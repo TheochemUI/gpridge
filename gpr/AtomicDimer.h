@@ -139,28 +139,33 @@ private:
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtMidPoind(Observation& middle_point);
+    void evaluateAccurateEnergyAndForceAtMidPoind(Observation& obs);
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
     void evaluateAccurateEnergyAndForce(Observation& obs);
 
-    void updateLocationOfImage1(const gpr::Coord orient, Observation& middle_point);
+    void updateLocation(const gpr::Coord orient,
+                        const gpr::Coord& middle_point,
+                        gpr::Coord& new_point);
 
     /**
      * \brief Rotate the dimer.
      */
-    void rotateDimer(const double T_anglerot, bool terminate_loop,
-                     Observation& middle_point);
+    bool rotateDimer(const double stop_criteria,
+                     gpr::Coord& orient,
+                     Rotinfo& rot_info,
+                     Observation& middle_point,
+                     Observation& approx_obs);
 
     /**
      * \brief Translate the dimer.
      */
     void translateDimer(const gpr::Coord& G_R01_approx,
                         const gpr::Field<double>& param_trans,
-                        gpr::Coord& R_new, gpr::Coord& R_obs,
-                        gpr::Field<double>& E_obs, gpr::Field<double>& G_obs,
+                        TransInfo& transinfo,
+                        gpr::Coord& R_new, Observation& observed,
                         Observation& middle_point);
 
     /**
@@ -169,7 +174,10 @@ private:
     void updateActiveFrozenAtoms(const Index_t bigiter,
                                  const gpr::Coord& R_all_loc,
                                  const gpr::Coord& R_new,
-                                 const Index_t actdist_fro, ConfInfo& conf_info,
+                                 const Index_t actdist_fro,
+                                 Rotinfo& rot_info,
+                                 TransInfo& trans_info,
+                                 ConfInfo& conf_info,
                                  ConfInfo& conf_info_inactive);
 
     /**
@@ -179,7 +187,7 @@ private:
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
     void limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
-                          const Index_t iter, gpr::Coord& R_new);
+                          const Index_t iter, TransInfo& trans_info, gpr::Coord& R_new);
 
     /**
      * \brief Return \e true if final convergence is reached.
@@ -211,6 +219,9 @@ private:
     void checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counter,
                                               const Index_t iter_limit);
 
+    bool checkRotationalConvergence(const gpr::Coord& orient,
+                                    const gpr::Coord& orient_old,
+                                    const double stop_criteria);
 private:
     AtomsConfiguration atom_config;
     ConfInfo conf_info;
@@ -249,6 +260,10 @@ private:
      */
     Observation all_obs;
 
+    /**
+     * \brief Reference energy level
+     */
+    // FIXME: the reference energy level should be a scalar, not field!
     gpr::Field<double> E_all_init;
 
     /**
@@ -286,9 +301,6 @@ private:
      * 'ratio_at_limit' is reached for any image)
      */
     double ratio_at_limit;
-
-    Rotinfo rot_info;
-    TransInfo trans_info;
 
     /**
      * Activation distance for moving+frozen atom pairs (inf if all active)

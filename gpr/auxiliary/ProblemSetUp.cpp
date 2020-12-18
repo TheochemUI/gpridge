@@ -256,7 +256,6 @@ void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
 
     for (Index_t n = 0; n < num_im; ++n) {
         update_conf(middle_point.R, atoms_config, coord_atom_new);
-
         CuH2(coord_atom_new, cell_dimensions, G_local, E_local);
 
         middle_point.E(n, 0) = E_local;

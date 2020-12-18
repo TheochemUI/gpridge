@@ -228,9 +228,7 @@ TEST_F(LBFGSTest, RotateDimer)
     Rotinfo rotinfo;
     gpr::Coord orient_new;
     double Curv;
-    gpr::Coord R_obs;
-    gpr::Field<double> E_obs;
-    gpr::Coord G_obs;
+    Observation observation;
 
     R.resize(1, 2 * 3);
     orient.resize(1, 2 * 3);
@@ -327,27 +325,26 @@ TEST_F(LBFGSTest, RotateDimer)
     //        }
 
     dimer.rotateDimer(R, orient, G01, potential, dimer_sep, T_anglerot,
-                      estim_Curv, rotinfo, orient_new, Curv, R_obs, E_obs,
-                      G_obs);
+                      estim_Curv, rotinfo, orient_new, Curv, observation);
 
     EXPECT_LE(std::fabs(Curv - Curv_ref), 10 * threshold)
         << "Curvature is not equal to the expected one.";
 
-    EXPECT_LE(std::fabs(E_obs(0, 0) - E_obs_ref), 10 * threshold)
+    EXPECT_LE(std::fabs(observation.E(0, 0) - E_obs_ref), 10 * threshold)
         << "Energy is not equal to the expected one.";
 
     for (Index_t n = 0; n < orient_new.getSize(); ++n) {
         EXPECT_LE(std::fabs(orient_new[n] - orient_new_ref[n]), threshold)
             << "Orientation field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < R_obs.getSize(); ++n) {
-        EXPECT_LE(std::fabs(R_obs[n] - R_obs_ref[n]), threshold)
+    for (Index_t n = 0; n < observation.R.getSize(); ++n) {
+        EXPECT_LE(std::fabs(observation.R[n] - R_obs_ref[n]), threshold)
             << "Coordinates of the new observed location are not equal to the "
                "expected one."
             << n;
     }
-    for (Index_t n = 0; n < G_obs.getSize(); ++n) {
-        EXPECT_LE(std::fabs(G_obs[n] - G_obs_ref[n]), threshold)
+    for (Index_t n = 0; n < observation.G.getSize(); ++n) {
+        EXPECT_LE(std::fabs(observation.G[n] - G_obs_ref[n]), threshold)
             << "Gradient field is not equal to the expected one." << n;
     }
     for (Index_t n = 0; n < rotinfo.F_rot_old.getSize(); ++n) {
