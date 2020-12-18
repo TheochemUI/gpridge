@@ -117,13 +117,13 @@ jitter_sigma2 = 0
 optimization_alg = SCG_opt
 
 % Noise variance
-sigma2 = 10.0000000000000e-009
+sigma2 = 1e-8
 
-% For SexpAt covariance function
-magnSigma2 = 0
+% For SexpAt covariance function (calculated on a fly)
+% magnSigma2 = 6.93874748072254e-009
 
-% For constant covariance function
-constSigma2 = 0
+% For constant covariance function (calculated on a fly)
+% constSigma2 = 0
 
 prior_mu = 0
 prior_nu = 20

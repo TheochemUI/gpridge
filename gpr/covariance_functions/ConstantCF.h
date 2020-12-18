@@ -283,6 +283,26 @@ public:
         // gpcf_constant_unpak)
         //        constSigma2 = std::exp(w(0));
     }
+    
+    inline double getConstSigma2()
+    {
+        return constSigma2;
+    }
+
+    inline double getConstSigma2prior()
+    {
+        return constSigma2prior;
+    }
+    
+    
+    /**
+     * \brief Combine parameters of the covariance function into one Eigen vector.
+     */
+    inline Eigen::VectorXd combineParameters()
+    {
+        Eigen::VectorXd res;
+        return res;
+    }
 
 private:
     bool initialized;

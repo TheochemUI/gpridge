@@ -49,10 +49,10 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     energy_and_gradient.energy = &f_old;
     energy_and_gradient.gradient = &grad_old;
     (holder.*func_to_min)(w, x, y, energy_and_gradient);
-
+    
     grad_new = grad_old;
     d = -grad_new;
-
+    
     // Main optimization loop
     while (iter_counter < settings.max_iter) {
         if (settings.report_level >= 1)

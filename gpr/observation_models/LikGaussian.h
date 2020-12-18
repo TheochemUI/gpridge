@@ -84,6 +84,14 @@ public:
         // lik_gaussian_unpak)
         //        sigma2 = std::exp(w(0));
     }
+    
+    /**
+     * \brief Combine parameters of the gaussian likelyhood into one Eigen vector.
+     */
+    inline Eigen::VectorXd combineParameters() {
+        Eigen::VectorXd res;
+        return res;
+    }
 
 private:
     double sigma2;

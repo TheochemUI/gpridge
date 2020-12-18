@@ -145,7 +145,6 @@ TEST_F(GaussianProcessRegressionTest, trcov)
     x(13, 6) = 6.00000000000000e+000;
 
     gpr_parameters.jitter_sigma2 = 0.;
-    gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
 
     conf_info.conf_fro.set(
@@ -641,7 +640,6 @@ TEST_F(GaussianProcessRegressionTest, cov)
     x2(6, 6) = 6.00000000000000e+000;
 
     gpr_parameters.jitter_sigma2 = 0.;
-    gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
 
     conf_info.conf_fro.set(
@@ -1119,7 +1117,6 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     gpr_model.getConstantCovarianceFunction()->setConstSigma2prior(1.);
     
     gpr_parameters.jitter_sigma2 = 0.;
-    gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
 
     gpr_model.evaluateEnergyAndGradient(w, x, y, energy_and_gradient);
@@ -1150,144 +1147,76 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
 TEST_F(GaussianProcessRegressionTest, calculatePotential)
 {
-    gpr::Coord R;
-    gpr::Coord R_all2;
-    Eigen::VectorXd a;
-    gpr::Field<double> E_R01_approx;
-    gpr::Coord G_R01_approx;
+    Observation observation_image1;
+    Observation observation_all;
+    Observation observation_ref;
     gpr::GaussianProcessRegression gpr_model;
-    gpr::Field<double> E_all;
-    gpr::Coord G_all;
     gpr::Coord conf_fro;
     ConfInfo conf_info;
-    gpr::Field<double> E_R01_ref;
-    gpr::Coord G_R01_ref;
 
-    R.resize(2, 6);
-    R_all2.resize(14, 7);
-    a.resize(14);
+    observation_all.R.resize(2, 6);
+    observation_all.E.resize(1, 2);
+    observation_all.G.resize(2, 6);
+    
+    observation_image1.R.resize(2, 6);
+    observation_image1.E.clear();
+    observation_image1.G.clear();
+    
+    observation_ref.E.resize(1, 2);
+    observation_ref.G.resize(2, 6);
+    
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    E_R01_ref.resize(1, 2);
-    G_R01_ref.resize(2, 6);
+    observation_all.R(0, 0);
+    
+    observation_all.R(0, 0) = 8.98237316483057e+000;
+    observation_all.R(0, 1) = 9.93723083577204e+000;
+    observation_all.R(0, 2) = 7.89441632385049e+000;
+    observation_all.R(0, 3) = 7.65248322727496e+000;
+    observation_all.R(0, 4) = 9.95590549457398e+000;
+    observation_all.R(0, 5) = 7.87787958998366e+000;
+    
+    observation_all.R(1, 0) = 8.97856277303058e+000;
+    observation_all.R(1, 1) = 9.93211628067229e+000;
+    observation_all.R(1, 2) = 7.89882761414426e+000;
+    observation_all.R(1, 3) = 7.64888749663556e+000;
+    observation_all.R(1, 4) = 9.95517051512886e+000;
+    observation_all.R(1, 5) = 7.87274215046670e+000;
 
-    R(0, 0) = 8.98237316483057e+000;
-    R(0, 1) = 9.93723083577204e+000;
-    R(0, 2) = 7.89441632385049e+000;
-    R(0, 3) = 7.65248322727496e+000;
-    R(0, 4) = 9.95590549457398e+000;
-    R(0, 5) = 7.87787958998366e+000;
+    observation_all.E(0, 0) = 0.00000000000000e+000;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    
+    observation_all.G(0, 0) =  22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) =  18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) =  21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    
 
-    R(1, 0) = 8.97856277303058e+000;
-    R(1, 1) = 9.93211628067229e+000;
-    R(1, 2) = 7.89882761414426e+000;
-    R(1, 3) = 7.64888749663556e+000;
-    R(1, 4) = 9.95517051512886e+000;
-    R(1, 5) = 7.87274215046670e+000;
+    observation_all.G(1, 0) =  21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) =  28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) =  20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
 
-    R_all2(0, 0) = 8.98237316483057e+000;
-    R_all2(0, 1) = 9.93723083577204e+000;
-    R_all2(0, 2) = 7.89441632385049e+000;
-    R_all2(1, 0) = 8.97856277303058e+000;
-    R_all2(1, 1) = 9.93211628067229e+000;
-    R_all2(1, 2) = 7.89882761414426e+000;
-    R_all2(2, 0) = 8.98237316483057e+000;
-    R_all2(2, 1) = 9.93723083577204e+000;
-    R_all2(2, 2) = 7.89441632385049e+000;
-    R_all2(3, 0) = 8.97856277303058e+000;
-    R_all2(3, 1) = 9.93211628067229e+000;
-    R_all2(3, 2) = 7.89882761414426e+000;
-    R_all2(4, 0) = 8.98237316483057e+000;
-    R_all2(4, 1) = 9.93723083577204e+000;
-    R_all2(4, 2) = 7.89441632385049e+000;
-    R_all2(5, 0) = 8.97856277303058e+000;
-    R_all2(5, 1) = 9.93211628067229e+000;
-    R_all2(5, 2) = 7.89882761414426e+000;
-    R_all2(6, 0) = 8.98237316483057e+000;
-    R_all2(6, 1) = 9.93723083577204e+000;
-    R_all2(6, 2) = 7.89441632385049e+000;
-    R_all2(7, 0) = 8.97856277303058e+000;
-    R_all2(7, 1) = 9.93211628067229e+000;
-    R_all2(7, 2) = 7.89882761414426e+000;
-    R_all2(8, 0) = 8.98237316483057e+000;
-    R_all2(8, 1) = 9.93723083577204e+000;
-    R_all2(8, 2) = 7.89441632385049e+000;
-    R_all2(9, 0) = 8.97856277303058e+000;
-    R_all2(9, 1) = 9.93211628067229e+000;
-    R_all2(9, 2) = 7.89882761414426e+000;
-    R_all2(10, 0) = 8.98237316483057e+000;
-    R_all2(10, 1) = 9.93723083577204e+000;
-    R_all2(10, 2) = 7.89441632385049e+000;
-    R_all2(11, 0) = 8.97856277303058e+000;
-    R_all2(11, 1) = 9.93211628067229e+000;
-    R_all2(11, 2) = 7.89882761414426e+000;
-    R_all2(12, 0) = 8.98237316483057e+000;
-    R_all2(12, 1) = 9.93723083577204e+000;
-    R_all2(12, 2) = 7.89441632385049e+000;
-    R_all2(13, 0) = 8.97856277303058e+000;
-    R_all2(13, 1) = 9.93211628067229e+000;
-    R_all2(13, 2) = 7.89882761414426e+000;
+    observation_image1.R(0, 0) = 8.98237316483057e+000;
+    observation_image1.R(0, 1) = 9.93723083577204e+000;
+    observation_image1.R(0, 2) = 7.89441632385049e+000;
+    observation_image1.R(0, 3) = 7.65248322727496e+000;
+    observation_image1.R(0, 4) = 9.95590549457398e+000;
+    observation_image1.R(0, 5) = 7.87787958998366e+000;
 
-    R_all2(0, 3) = 7.65248322727496e+000;
-    R_all2(0, 4) = 9.95590549457398e+000;
-    R_all2(0, 5) = 7.87787958998366e+000;
-    R_all2(1, 3) = 7.64888749663556e+000;
-    R_all2(1, 4) = 9.95517051512886e+000;
-    R_all2(1, 5) = 7.87274215046670e+000;
-    R_all2(2, 3) = 7.65248322727496e+000;
-    R_all2(2, 4) = 9.95590549457398e+000;
-    R_all2(2, 5) = 7.87787958998366e+000;
-    R_all2(3, 3) = 7.64888749663556e+000;
-    R_all2(3, 4) = 9.95517051512886e+000;
-    R_all2(3, 5) = 7.87274215046670e+000;
-    R_all2(4, 3) = 7.65248322727496e+000;
-    R_all2(4, 4) = 9.95590549457398e+000;
-    R_all2(4, 5) = 7.87787958998366e+000;
-    R_all2(5, 3) = 7.64888749663556e+000;
-    R_all2(5, 4) = 9.95517051512886e+000;
-    R_all2(5, 5) = 7.87274215046670e+000;
-    R_all2(6, 3) = 7.65248322727496e+000;
-    R_all2(6, 4) = 9.95590549457398e+000;
-    R_all2(6, 5) = 7.87787958998366e+000;
-    R_all2(7, 3) = 7.64888749663556e+000;
-    R_all2(7, 4) = 9.95517051512886e+000;
-    R_all2(7, 5) = 7.87274215046670e+000;
-    R_all2(8, 3) = 7.65248322727496e+000;
-    R_all2(8, 4) = 9.95590549457398e+000;
-    R_all2(8, 5) = 7.87787958998366e+000;
-    R_all2(9, 3) = 7.64888749663556e+000;
-    R_all2(9, 4) = 9.95517051512886e+000;
-    R_all2(9, 5) = 7.87274215046670e+000;
-    R_all2(10, 3) = 7.65248322727496e+000;
-    R_all2(10, 4) = 9.95590549457398e+000;
-    R_all2(10, 5) = 7.87787958998366e+000;
-    R_all2(11, 3) = 7.64888749663556e+000;
-    R_all2(11, 4) = 9.95517051512886e+000;
-    R_all2(11, 5) = 7.87274215046670e+000;
-    R_all2(12, 3) = 7.65248322727496e+000;
-    R_all2(12, 4) = 9.95590549457398e+000;
-    R_all2(12, 5) = 7.87787958998366e+000;
-    R_all2(13, 3) = 7.64888749663556e+000;
-    R_all2(13, 4) = 9.95517051512886e+000;
-    R_all2(13, 5) = 7.87274215046670e+000;
-
-    R_all2(0, 6) = 0.00000000000000e+000;
-    R_all2(1, 6) = 0.00000000000000e+000;
-    R_all2(2, 6) = 1.00000000000000e+000;
-    R_all2(3, 6) = 1.00000000000000e+000;
-    R_all2(4, 6) = 2.00000000000000e+000;
-    R_all2(5, 6) = 2.00000000000000e+000;
-    R_all2(6, 6) = 3.00000000000000e+000;
-    R_all2(7, 6) = 3.00000000000000e+000;
-    R_all2(8, 6) = 4.00000000000000e+000;
-    R_all2(9, 6) = 4.00000000000000e+000;
-    R_all2(10, 6) = 5.00000000000000e+000;
-    R_all2(11, 6) = 5.00000000000000e+000;
-    R_all2(12, 6) = 6.00000000000000e+000;
-    R_all2(13, 6) = 6.00000000000000e+000;
+    observation_image1.R(1, 0) = 8.97856277303058e+000;
+    observation_image1.R(1, 1) = 9.93211628067229e+000;
+    observation_image1.R(1, 2) = 7.89882761414426e+000;
+    observation_image1.R(1, 3) = 7.64888749663556e+000;
+    observation_image1.R(1, 4) = 9.95517051512886e+000;
+    observation_image1.R(1, 5) = 7.87274215046670e+000;
 
     conf_info.conf_fro.set(
         0, 0,
@@ -1388,47 +1317,47 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
-    gpr_model.setDeriv(7);
+//    gpr_model.setDeriv(7);
     gpr_model.setJitterSigma2(0.);
 
-    E_R01_ref(0, 0) = -704.595901167195e-009;
-    E_R01_ref(0, 1) = 371.203048873380e-006;
+    observation_ref.E(0, 0) = -704.595901167195e-009;
+    observation_ref.E(0, 1) = 371.203048873380e-006;
 
-    G_R01_ref(0, 0) = 22.2187412441741e-003;
-    G_R01_ref(0, 1) = -22.2419538432585e-003;
-    G_R01_ref(0, 2) = 18.5375109120299e-003;
-    G_R01_ref(0, 3) = -17.3807794897030e-003;
-    G_R01_ref(0, 4) = 21.9136490152291e-003;
-    G_R01_ref(0, 5) = -25.8188654019664e-003;
+    observation_ref.G(0, 0) = 22.2187412441741e-003;
+    observation_ref.G(0, 1) = -22.2419538432585e-003;
+    observation_ref.G(0, 2) = 18.5375109120299e-003;
+    observation_ref.G(0, 3) = -17.3807794897030e-003;
+    observation_ref.G(0, 4) = 21.9136490152291e-003;
+    observation_ref.G(0, 5) = -25.8188654019664e-003;
 
-    G_R01_ref(1, 0) = 21.4437403317027e-003;
-    G_R01_ref(1, 1) = -33.1212926208074e-003;
-    G_R01_ref(1, 2) = 28.3134580120646e-003;
-    G_R01_ref(1, 3) = -15.8057733045760e-003;
-    G_R01_ref(1, 4) = 20.8628503344299e-003;
-    G_R01_ref(1, 5) = -38.3221119846374e-003;
+    observation_ref.G(1, 0) = 21.4437403317027e-003;
+    observation_ref.G(1, 1) = -33.1212926208074e-003;
+    observation_ref.G(1, 2) = 28.3134580120646e-003;
+    observation_ref.G(1, 3) = -15.8057733045760e-003;
+    observation_ref.G(1, 4) = 20.8628503344299e-003;
+    observation_ref.G(1, 5) = -38.3221119846374e-003;
 
-//    gpr_model.calculatePotential(R, R_all2, E_all, G_all, E_R01_approx, G_R01_approx);
-    return;
-    EXPECT_EQ(E_R01_approx.getNi(), E_R01_ref.getNi())
+    gpr_model.calculatePotential(observation_all, observation_image1);
+
+    EXPECT_EQ(observation_image1.E.getNi(), observation_ref.E.getNi())
         << "Number of rows in the field of energy is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(E_R01_approx.getNj(), E_R01_ref.getNj())
+    EXPECT_EQ(observation_image1.E.getNj(), observation_ref.E.getNj())
         << "Number of columns in the field of energy is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(G_R01_approx.getNi(), G_R01_ref.getNi())
+    EXPECT_EQ(observation_image1.G.getNi(), observation_ref.G.getNi())
         << "Number of rows in the field of gradients is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(G_R01_approx.getNj(), G_R01_ref.getNj())
+    EXPECT_EQ(observation_image1.G.getNj(), observation_ref.G.getNj())
         << "Number of columns in the field of gradients is not equal to the "
            "expected one.";
 
-    for (Index_t i = 0; i < E_R01_approx.getNi(); ++i) {
-        for (Index_t j = 0; j < E_R01_approx.getNj(); ++j) {
-            EXPECT_LE(std::fabs(E_R01_approx(i, j) - E_R01_ref(i, j)),
+    for (Index_t i = 0; i < observation_image1.E.getNi(); ++i) {
+        for (Index_t j = 0; j < observation_image1.E.getNj(); ++j) {
+            EXPECT_LE(std::fabs(observation_image1.E(i, j) - observation_ref.E(i, j)),
                       threshold)
                 << "Element (" << i << ", " << j
                 << ") in the field of energy "
@@ -1436,9 +1365,9 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
         }
     }
 
-    for (Index_t i = 0; i < G_R01_approx.getNi(); ++i) {
-        for (Index_t j = 0; j < G_R01_approx.getNj(); ++j) {
-            EXPECT_LE(std::fabs(G_R01_approx(i, j) - G_R01_ref(i, j)),
+    for (Index_t i = 0; i < observation_image1.G.getNi(); ++i) {
+        for (Index_t j = 0; j < observation_image1.G.getNj(); ++j) {
+            EXPECT_LE(std::fabs(observation_image1.G(i, j) - observation_ref.G(i, j)),
                       threshold)
                 << "Element (" << i << ", " << j
                 << ") in the field of gradients "
@@ -1644,7 +1573,7 @@ TEST_F(GaussianProcessRegressionTest, prepareAuxiliaryVector)
     gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
     
-    gpr_model.setDeriv(7);
+//    gpr_model.setDeriv(7);
     gpr_model.setJitterSigma2(0.);
 
     gpr_model.prepareAuxiliaryVector(R_all2, E_all, G_all, a);

@@ -62,7 +62,6 @@ struct GPRSetup {
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
-    Index_t deriv;
 };
 
 /**
@@ -340,15 +339,16 @@ struct Parameters {
      */
     KeyValuePair<double> sigma2 = {"sigma2", 0.};
     
-    /**
-     * SexpAt covariance.
-     */
-    KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
-    
-    /**
-     * Constant covariance.
-     */
-    KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
+    // (calculated on a fly):
+//    /**
+//     * SexpAt covariance.
+//     */
+//    KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
+//
+//    /**
+//     * Constant covariance.
+//     */
+//    KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
     
     /**
      * Prior parameters
@@ -416,8 +416,8 @@ struct Parameters {
         std::cout << optimization_alg.key << " : " << optimization_alg.value << "\n";
         
         std::cout << sigma2.key << " : " << sigma2.value << "\n";
-        std::cout << magnSigma2.key << " : " << magnSigma2.value << "\n";
-        std::cout << constSigma2.key << " : " << constSigma2.value << "\n";
+//        std::cout << magnSigma2.key << " : " << magnSigma2.value << "\n";
+//        std::cout << constSigma2.key << " : " << constSigma2.value << "\n";
         
         std::cout << prior_mu.key << " : " << prior_mu.value << "\n";
         std::cout << prior_nu.key << " : " << prior_nu.value << "\n";
