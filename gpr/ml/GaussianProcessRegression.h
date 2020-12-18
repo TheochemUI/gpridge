@@ -122,7 +122,7 @@ public:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void prepareAuxiliaryVector(const Eigen::MatrixXd& R_all,
-                                const Field<double>& E_all, const Coord& G_all,
+                                const Eigen::VectorXd& energy_and_gradient,
                                 Eigen::VectorXd& a);
 
     /**
