@@ -269,7 +269,6 @@ TEST_F(SCGTest, optimization)
     gpr_model.getConstantCovarianceFunction()->setConstSigma2prior(1.);
 
     gpr_parameters.jitter_sigma2 = 0.;
-    gpr_parameters.deriv = 7;
     gpr_model.setParameters(gpr_parameters);
     
     // Set up solver

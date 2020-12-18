@@ -131,26 +131,7 @@ public:
      * This function optimizes the parameters of a GP structure given matrix X
      * of training inputs and vector Y of training targets.
      */
-//    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-//                  Eigen::VectorXd& w)
-    void optimize(Observation& observation)
-    {
-        // FIXME: implement proper call to SCG->optimize();
-        // FIXME: add check for the type of minimization algorithm
-        // FIXME: add setup of the minimization algorithm
-        aux::AuxiliaryFunctionality aux_func;
-        funcmin::SCG scg;
-        Eigen::MatrixXd R_matrix;
-        Eigen::VectorXd energy_and_gradient;
-        
-        aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix);
-
-//        scg.optimize(R_matrix, energy_and_gradient, w,
-//                     &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-//                     *this);
-        
-        aux_func.assembleVectorFromEnergyAndGradient(observation, energy_and_gradient);
-    }
+    void optimize(Observation& observation);
 
     /**
      * \brief Calculate potential within GPR model.
@@ -165,16 +146,8 @@ public:
      * @param E_R01_approx Energy for the images
      * @param G_R01_approx Gradient for the images
      */
-    void calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all,
-                            const gpr::Field<double>& E_all,
-                            const gpr::Coord& G_all,
-                            gpr::Field<double>& E_R01_approx,
-                            gpr::Coord& G_R01_approx);
-
-    inline void setDeriv(Index_t value)
-    {
-        deriv = value;
-    }
+    void calculatePotential(const Observation& all_obs,
+                            Observation& image1);
 
     inline void setJitterSigma2(Index_t value)
     {
@@ -186,7 +159,6 @@ public:
         sigma2 = parameters.sigma2;
         jitter_sigma2 = parameters.jitter_sigma2;
         optimization_alg = parameters.optimization_alg;
-        deriv = parameters.deriv;
     }
 
     inline LikGaussian* getLikGaussian()
@@ -336,7 +308,6 @@ private:
     double sigma2;
     double jitter_sigma2;
     uint8_t optimization_alg;
-    Index_t deriv;
 
     LikGaussian* lik_gaussian;
     SexpatCF* sexpat_cov_func;

@@ -159,47 +159,38 @@ void AtomicDimer::rotateDimer(const double T_anglerot, bool terminate_loop, Obse
 {
     dimer::LBFGS lbfgs_dimer;
 
-    gpr::Coord R01_approx;            // approximated gpr::Coordinates of the middle
-                                 // point and the image 1
-    gpr::Field<double> E_R01_approx;  // approximated energy at the middle point
-                                 // and the image 1 of the final dimer
-    gpr::Coord G_R01_approx;          // approximated gradient at the middle point
-                                 // and the image 1 of the final dimer
-
-    gpr::Coord R_obs;            // observed gpr::Coordinates of the middle
-                            // point and the image 1
-    gpr::Field<double> E_R_obs;  // observed energy at the middle point
-                            // and the image 1 of the final dimer
-    gpr::Coord G_R_obs;          // observed gradient at the middle point
-                            // and the image 1 of the final dimer
-
+    Observation approx;     // approximated coordinates, energy and gradient of
+                            // the middle point and the image 1
+    Observation observed;   // observed coordinates, energy and gradient of the
+                            // middle point and the image 1
     double curv_dummy = 0;        // dummy variable
     double curv_estim_dummy = 0;  // dummy variable
     Rotinfo rot_info;
 
     gpr::Coord orient_old;
     Eigen::VectorXd a;
-    gpr::Coord R_all2;
+    gpr::Coord R_all2;      // FIXME: this one is not used, why?
 
     terminate_loop = false;
 
     // TODO: fill in rot_info
 
-    R01_approx.resize(1, middle_point.R.getNj());
-    E_R01_approx.resize(1, middle_point.E.getNj());
-    G_R01_approx.resize(1, middle_point.G.getNj());
+    approx.R.resize(1, middle_point.R.getNj());
+    approx.E.resize(1, middle_point.E.getNj());
+    approx.G.resize(1, middle_point.G.getNj());
 
     // if necessary, rotate the dimer and re-calculate approximated energy and
     // gradient at image 1
     orient_old = orient_init;
 
-    lbfgs_dimer.rotateDimer(middle_point.R, orient_old, G_R01_approx, POTENTIAL_GP,
+    lbfgs_dimer.rotateDimer(middle_point.R, orient_old, approx.G, POTENTIAL_GP,
                             dimer_sep, T_anglerot, curv_estim_dummy, rot_info,
-                            orient_init, curv_dummy, R_obs, E_R_obs, G_R_obs);
+                            orient_init, curv_dummy, observed.R, observed.E,
+                            observed.G);
 
-    if (!R_obs.isEmpty()) {
-        R01_approx = middle_point.R + orient_init * dimer_sep;
-        gpr_model->calculatePotential(R01_approx, R_all2, all_obs.E, all_obs.G, E_R01_approx, G_R01_approx);
+    if (!observed.R.isEmpty()) {
+        approx.R = middle_point.R + orient_init * dimer_sep;
+        gpr_model->calculatePotential(all_obs, approx);
         if (acos(orient_init.dot(orient_old)) < T_anglerot) terminate_loop = true;
     } else
         terminate_loop = true;

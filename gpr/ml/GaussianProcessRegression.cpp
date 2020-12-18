@@ -31,7 +31,6 @@ GaussianProcessRegression::GaussianProcessRegression()
     sigma2 = 1e-8;
     jitter_sigma2 = 0.;
     optimization_alg = SCG_opt;
-//    deriv = 1;
 
     lik_gaussian = new LikGaussian;
     const_cov_fun = new ConstantCF;
@@ -57,10 +56,7 @@ GaussianProcessRegression::~GaussianProcessRegression()
 void GaussianProcessRegression::initialize(const Parameters& parameters,
                                            const ConfInfo& conf_info)
 {
-    // Index_t deriv;  SHOULD be calculated on a fly!
-    
-    PriorParameters prior_parameters_gaussian;
-    PriorParameters prior_parameters_sqrtt;
+    PriorParameters prior_parameters;
     
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
@@ -74,22 +70,22 @@ void GaussianProcessRegression::initialize(const Parameters& parameters,
     }
 
     // Initialize Gaussian likelyhood
-    prior_parameters_gaussian.setMu(parameters.prior_mu.value);
-    prior_parameters_gaussian.setNu(parameters.prior_nu.value);
-    prior_parameters_gaussian.setS2(parameters.prior_s2.value);
+    prior_parameters.setMu(parameters.prior_mu.value);
+    prior_parameters.setNu(parameters.prior_nu.value);
+    prior_parameters.setS2(parameters.prior_s2.value);
     lik_gaussian->setSigma2(parameters.sigma2.value);
     
     // Initialize constant covariance function
 //    Field<double> lengthScale; <----- ? is it calculated or is in initial data?
 
-    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
+//    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
     sexpat_cov_func->setConfInfo(conf_info);
-    sexpat_cov_func->setPriorParametersSqrtt(prior_parameters_sqrtt);
-    sexpat_cov_func->setPriorParametersGaussian(prior_parameters_gaussian);
+    sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+    sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
     
-    // Initialize squared exponential covariance function
-    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
-    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
+//    // Initialize constant covariance function
+//    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
+//    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
 }
 
 // used to be update()
@@ -171,7 +167,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
     Eigen::VectorXd ind_Ddim;
     std::vector<double> uDdim;          // unique derivatives' dimensions
     Eigen::MatrixXd Ktemp;
-    Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
+    Eigen::MatrixXd x_loc = x;          // FIXME: this copy is unnecessary
 
     K.resize(n, n);
     ind_Ddim.resize(n);
@@ -229,6 +225,7 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& 
     Eigen::MatrixXd temp_x1(n, m), temp_x2(n1, m1), Ktemp;
     Eigen::VectorXd ind_Ddim, ind_Ddim2;
     std::vector<double> uDdim, uDdim2;
+    Index_t deriv = (Index_t)x2.cols();
 
     C.resize(n, n1);
 
@@ -243,8 +240,8 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& 
      * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use
      */
 
-    ind_Ddim = temp_x1.col(this->deriv - 1);
-    ind_Ddim2 = temp_x2.col(this->deriv - 1);
+    ind_Ddim = temp_x1.col(deriv - 1);
+    ind_Ddim2 = temp_x2.col(deriv - 1);
 
     extractIndicesFromMatrix(temp_x1, ind_Ddim, uDdim);
     extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
@@ -317,6 +314,7 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
 void GaussianProcessRegression::extractIndicesFromMatrix(
     Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim, std::vector<double>& uDdim)
 {
+    Index_t deriv = (Index_t)x.cols();
     //        ind_Ddim = x_loc(Eigen::all, deriv - 1);
     for (Index_t n = 0; n < ind_Ddim.rows(); ++n)
         ind_Ddim(n) = x(n, deriv - 1);
@@ -344,9 +342,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
     setParameters(w);
-
+    
     *energy_and_gradient.energy = evaluateEnergy(w, x, y);
-
+   
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
         err << "Energy field is empty!"
@@ -530,16 +528,12 @@ void GaussianProcessRegression::prepareAuxiliaryVector(
     a = L.transpose().triangularView<Eigen::Upper>().solve(b);
 }
 
-void GaussianProcessRegression::calculatePotential(const gpr::Coord& R,
-                        const gpr::Coord& R_all,
-                        const gpr::Field<double>& E_all,
-                        const gpr::Coord& G_all,
-                        gpr::Field<double>& E_R01_approx,
-                        gpr::Coord& G_R01_approx)
+void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
+                        Observation& image1)
 {
     // NOTE: C is a truncated covariance!
     
-    Index_t N_im = R.getNi();
+    Index_t N_im = image1.R.getNi();
     Eigen::MatrixXd R_mod;
     Eigen::MatrixXd R_all2;
     Eigen::MatrixXd KK;
@@ -549,12 +543,12 @@ void GaussianProcessRegression::calculatePotential(const gpr::Coord& R,
     aux::AuxiliaryFunctionality aux_func;
     
     // R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-    aux_func.assembleMatrixOfRepetitiveCoordinates(R_all, R_mod);
-
-    prepareAuxiliaryVector(R_all2, E_all, G_all, a);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(all_obs.R, R_all2);
+    
+    prepareAuxiliaryVector(R_all2, all_obs.E, all_obs.G, a);
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
-    aux_func.assembleMatrixOfRepetitiveCoordinates(R, R_mod);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod);
 
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
@@ -564,17 +558,42 @@ void GaussianProcessRegression::calculatePotential(const gpr::Coord& R,
     EG_R = KK.transpose() * a;
 
     // E_R = EG_R(1:N_im,1);
-    E_R01_approx.resize(1, N_im);
+    image1.E.resize(1, N_im);
     for (Index_t n = 0; n < N_im; ++n)
-        E_R01_approx[n] = EG_R(n);
+    image1.E[n] = EG_R(n);
 
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
     counter = N_im;
-    G_R01_approx.resize(N_im, R.getNj());
-    for (Index_t j = 0; j < G_R01_approx.getNj(); ++j) {
-        for (Index_t i = 0; i < G_R01_approx.getNi(); ++i) {
-            G_R01_approx(i, j) = EG_R(counter++);
+    image1.G.resize(N_im, image1.R.getNj());
+    for (Index_t j = 0; j < image1.G.getNj(); ++j) {
+        for (Index_t i = 0; i < image1.G.getNi(); ++i) {
+            image1.G(i, j) = EG_R(counter++);
         }
     }
 }
+
+void GaussianProcessRegression::optimize(Observation& observation)
+{
+    // FIXME: add check for the type of minimization algorithm
+    aux::AuxiliaryFunctionality aux_func;
+    funcmin::SCG scg;
+    Eigen::MatrixXd R_matrix;
+    Eigen::VectorXd energy_and_gradient;    // combined energy and gradient
+    Eigen::VectorXd parameters_cf;          // assembled parameters of covariance
+                                            // functions and likelyhood
+    
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix);
+    aux_func.assembleVectorFromEnergyAndGradient(observation, energy_and_gradient);
+    
+    // The order is taken from gp_pak.m from MATLAB.
+    // Note that only sexpat_cov_func actually return some meaningful data
+    // parameters_cf = const_cov_fun->combineParameters();
+    parameters_cf = sexpat_cov_func->combineParameters();
+    // parameters_cf = lik_gaussian->combineParameters();
+
+    scg.optimize(R_matrix, energy_and_gradient, parameters_cf,
+                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                 *this);
+}
+
 } /* namespace gpr */

@@ -238,11 +238,6 @@ public:
         magnSigma2 = value;
     }
 
-    inline Field<double>& getLengthScaleRef()
-    {
-        return lengthScale;
-    }
-
     inline void setLengthScale(double value)
     {
         lengthScale.set(value);
@@ -265,6 +260,16 @@ public:
             lengthScale[n] = std::exp(w(n + 1));
     }
 
+    inline double getMagnSigma2()
+    {
+        return magnSigma2;
+    }
+    
+    inline Field<double>& getLengthScaleRef()
+    {
+        return lengthScale;
+    }
+    
     inline void clear()
     {
         initialized = false;
@@ -293,6 +298,21 @@ public:
         return prior_parameters_sqrtt;
     }
 
+    /**
+     * \brief Combine parameters of the covariance function into one Eigen vector.
+     */
+    inline Eigen::VectorXd combineParameters()
+    {
+        Eigen::VectorXd res(1 + lengthScale.getSize());
+
+        res(0) = log(magnSigma2);
+
+        for (Index_t n = 0; n <  lengthScale.getSize(); ++n)
+            res(n + 1) = log(lengthScale[n]);
+
+        // TODO: check if parameters or prior functions should also be appended
+        return res;
+    }
     
 private:
     void truncateValue(double& value);
