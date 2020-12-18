@@ -120,11 +120,13 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(Observation& obs)
     all_obs.append(obs);
 }
 
-bool AtomicDimer::isFinalConvergenceReached(Observation& middle_point)
+bool AtomicDimer::isFinalConvergenceReached(Observation& middle_point,
+                                            const double stop_criteria)
 {
+    // TODO: check if the implementation is fine. In matlab it is done as `max(abs(G_R))`
     double max_value = middle_point.G.getMaxAbsElt();
 
-    if (max_value < stop_citeria_dimer.force) return true;
+    if (max_value < stop_criteria) return true;
 
     return false;
 }
@@ -500,8 +502,44 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
     }
 }
 
-void checkRotationalConvergence() {
-    
+//void isRelaxationalConvergenceReached(const Observation& middle_point) {
+////    E_R_gp = [E_R_gp,E01(1,1)];
+////    maxF_R = max(abs(G01(1,:)));
+////    maxF_R_gp = [maxF_R_gp,maxF_R];
+//
+//    // TODO: check if the implementation is fine. In matlab it is done as `max(abs(G_R))`
+//    double max_value = middle_point.G.getMaxAbsElt();
+//
+//    if (max_value < stop_citeria_dimer.force) return true;
+//
+//    return false;
+//}
+
+void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
+                                  const gpr::Coord& orient_latest_conv,
+                                  const gpr::Coord& orient_init_gpr,
+                                  gpr::Coord& R_previous,
+                                  gpr::Coord& orient_previous,
+                                  Observation& middle_point,
+                                  gpr::Coord& orient)
+{
+    if (assume_many_iterations || R_previous.isEmpty()) {
+        if (!R_latest_conv.isEmpty()) {
+            middle_point.R = R_latest_conv;
+            orient = orient_latest_conv;
+            std::cout << "Started relaxation phase from the latest converged dimer.\n";
+        } else {
+            middle_point.R = middle_point_init.R;
+            orient = orient_init_gpr;
+            std::cout << "Started relaxation phase from the initial location.\n";
+        }
+    } else {
+        middle_point.R = R_previous;
+        orient = orient_previous;
+        std::cout << "Started relaxation phase where the previous one stopped.\n";
+        R_previous.clear();
+        orient_previous.clear();
+    }
 }
 
 void AtomicDimer::execute()
@@ -531,7 +569,8 @@ void AtomicDimer::execute()
     double maxF_R_acc = 0.;     // Accurate maximum component of the force acting
                                 // on the middle point of the dimer for each outer
                                 // iteration
-    double angle_rotation_rp = std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
+    double stop_citeria_gpr_init = std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
+    double stop_dimer_gp = 0.;
     
     orient_init.normalizeRow(0);
     middle_point.R = middle_point_init.R;
@@ -541,18 +580,12 @@ void AtomicDimer::execute()
     evaluateAccurateEnergyAndForceAtMidPoind(middle_point);
 
     // 2) Check final convergence using accurate force F0
-    if (isFinalConvergenceReached(middle_point)) {
+    if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
         std::cout << "Final convergence obtained in the beginning ("
                   << getNumEvaluations() << " image evaluations).\n";
         return;
     }
 
-//    // TODO: call for methods from SetUpProblem class
-//    // 1) initializeEnergy()
-//    // 2) cutOffEnergy()
-//    // 3) ...
-//    gpr_model->initialize(); // already called in the initialize() method
-    
     if (max_iter_init_rot.outer > 0) {
         // 3) Evaluate energy E1 and force F1 at R1
         updateLocation(orient, middle_point.R, image1.R);
@@ -561,7 +594,7 @@ void AtomicDimer::execute()
         // if gpr goes first, then call the following loop (step 5).
         // otherwise, just call for a dimer method
         // 5) Repeat initial rotations until rotational convergence
-        for (Index_t outer_iter = 0; outer_iter < max_iter_init_rot.outer;
+        for (Index_t outer_iter = 0; outer_iter < 2;//max_iter_init_rot.outer;
              ++outer_iter) {
             // 5.d) Check rotational convergence using accurate forces F0 and F1 (not
             //    invoked in MATLAB)
@@ -576,7 +609,7 @@ void AtomicDimer::execute()
             gpr_model->setHyperparameters(all_obs, conf_info);
             
             gpr_model->optimize(all_obs);
-            
+           
             // Define the initial dimer orientation for the inner iteration loop
             orient_old = orient;
             orient = orient_init;
@@ -598,7 +631,7 @@ void AtomicDimer::execute()
             Index_t inner_iter;
             for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
                  ++inner_iter) {
-                bool terminate_loop = rotateDimer(stop_citeria_gpr.angle_rotation,
+                bool terminate_loop = rotateDimer(stop_citeria_gpr_init,
                                                   orient, rot_info,
                                                   middle_point, approx_obs);
                 if (terminate_loop) break;
@@ -606,7 +639,7 @@ void AtomicDimer::execute()
             
             if (inner_iter == 0) {
                 std::cout << "Rotated the initial dimer in " << outer_iter << " outer iterations (total number of image evaluations: " << getNumEvaluations() << ").\n";
-                std::cout << "WARNING: Dimer orientation converged on the GP surface (stop criteria = " << stop_citeria_gpr.angle_rotation << "), but not on the true PES (stop criteria = " << stop_citeria_dimer.angle_rotation << ").\n";
+                std::cout << "WARNING: Dimer orientation converged on the GP surface (stop criteria = " << stop_citeria_gpr_init << "), but not on the true PES (stop criteria = " << stop_citeria_dimer.angle_rotation << ").\n";
                 break;
             }
             else {
@@ -643,34 +676,109 @@ void AtomicDimer::execute()
         std::cout << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }
 
+    // Fields used only in the relaxation phase
+    gpr::Coord R_previous;
+    gpr::Coord R_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Field<double> E_R_gp;
+    std::vector<double> maxF_R_gp;
+    
     // 6) Repeat GPR iterations until final convergence
     for (Index_t outer_iter = 0; outer_iter < max_iter_new_pairs.outer;
          ++outer_iter) {
-//        // 6.a) Update the GP model based on the energy and force evaluations.
-//        // gpr_model->update(R_all);
-//
-//        // 6.b) Rotate and translate the dimer until early stopping or
-//        // convergence
-//        //      using the GP approximation of the energy gradient.
-//        for (Index_t inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
-//             ++inner_iter) {
-//            // Calculate approximated energy and gradient at the middle point
-//            // and image 1 of the dimer
-//
-//            // Stop the relaxation phase if converged
-//
-//            // Stop the relaxation phase if maximum number of inner iterations
-//            // reached
-//
-//            // if necessary, rotate the dimer and re-calculate approximated
-//            // energy and gradient at image 1
-//            for (Index_t inner_iter_rot = 0;
-//                 inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
-//                bool terminate_loop = false;
-//                rotateDimer(stop_citeria_gpr.angle_rotation, terminate_loop);
-//            }
-//
-//            // translateDimer();
+        // 6.a) Update the GP model based on the energy and force evaluations.
+        bool update_sexpat_param = false;
+        if (outer_iter < 1 ||
+            conf_info.n_pt > gpr_model->getSexpAtCovarianceFunction()->getLengthScaleRef().getNj()) {
+            update_sexpat_param = true;
+        }
+        gpr_model->setHyperparameters(all_obs, conf_info, update_sexpat_param);
+        
+        gpr_model->optimize(all_obs);
+        
+        // Ddefine the convergence threshold for the relaxation phase
+        if (divisor_stop_criteria_gpr > 0) {
+            // If this option is set on, the GP convergence threshold is
+            // 1/'divisor_stop_criteria_gpr' of the smallest accurate 'maxF_R'
+            // obtained so far, but not less than 1/10 of the final threshold
+            stop_dimer_gp = std::max(
+                                middle_point.G.getMaxAbsElt() / divisor_stop_criteria_gpr,
+                                stop_citeria_dimer.force * 0.1
+                                );
+        } else {
+            // otherwise the GP convergence threshold is always 1/10 of the final threshold
+            stop_dimer_gp = stop_citeria_dimer.force * 0.1;
+        }
+        
+        // Define the initial dimer for the relaxation phase
+        middle_point.R = middle_point_init.R;
+        orient = orient_init_gpr;
+        
+        // Define the start path for the relaxation phase
+        defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
+                        R_previous, orient_previous, middle_point, orient);
+
+        rot_info.clear();
+        rot_info.num_cgiter_rot = middle_point.R.getNj();
+        rot_info.num_lbfgsiter_rot = middle_point.R.getNj();
+        
+        trans_info.clear();
+        trans_info.zeroV = 1;
+        trans_info.num_cgiter_trans = middle_point.R.getNj();
+        trans_info.num_lbfgsiter_trans = middle_point.R.getNj();
+        
+        // 6.b) Rotate and translate the dimer until early stopping or
+        // convergence
+        //      using the GP approximation of the energy gradient.
+        for (Index_t inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
+             ++inner_iter) {
+            // Calculate approximated energy and gradient at the middle point
+            // and image 1 of the dimer
+            approx_obs.R = middle_point.R;
+            updateLocation(orient, middle_point.R, temp);
+            approx_obs.R.append(temp);
+            gpr_model->calculatePotential(all_obs, approx_obs);
+
+            
+            // Stop the relaxation phase if converged
+            if (isFinalConvergenceReached(approx_obs, stop_citeria_gpr.force)) {
+                R_latest_conv = middle_point.R;
+                orient_latest_conv = orient;
+                std::cout << "Stopped relaxation phase: converged after " << inner_iter
+                            << " inner iterations.\n";
+                break;
+            }
+
+            E_R_gp.append(approx_obs.E);
+            maxF_R_gp.push_back(middle_point.G.getMaxAbsElt());
+            
+            // Stop the relaxation phase if maximum number of inner iterations
+            // reached
+            if (inner_iter == max_iter_new_pairs.inner - 1) {
+                if (!assume_many_iterations) {
+                    R_previous = middle_point.R;
+                    orient_previous = orient;
+                }
+                std::cout << "Stopped relaxation phase: maximum number of inner iterations "
+                            << inner_iter << " reached.\n";
+                num_esmax = num_esmax + 1;
+                break;
+            }
+
+            // if necessary, rotate the dimer and re-calculate approximated
+            // energy and gradient at image 1
+            for (Index_t inner_iter_rot = 0;
+                 inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
+                bool terminate_loop = rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
+                            middle_point, approx_obs);
+                
+                if (terminate_loop) break;
+            }
+            rot_info.deltaR_mem.clear();
+            rot_info.deltaF_mem.clear();
+
+//            translateDimer(approx_obs.G, param_trans, trans_info, R_new, Observation &observed, middle_point);
 //
 //            // updateActiveFrozenAtoms();
 //
@@ -683,7 +791,7 @@ void AtomicDimer::execute()
 //                    << " inner iterations: inter-atomic distance changes too"
 //                       " much compared to 'nearest' observed data point.\n";
 //            }
-//        }
+        }
 //
 //        // 6.c) Evaluate accurate energy E0 and force F0 at R0.
 //        evaluateAccurateEnergyAndForce(middle_point);

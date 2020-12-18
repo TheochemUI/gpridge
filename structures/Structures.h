@@ -433,41 +433,6 @@ struct Parameters {
     }
 };
 
-struct Rotinfo {
-    gpr::Coord F_rot_old;            //!< Rotational force of the
-                                     //!< previous rotation iteration (= 0)
-    gpr::Coord F_modrot_old;         //!< Modified rotational force of the
-                                     //!< previous rotation iteration (= 0)
-    gpr::Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
-                                     //!< within the rotation plane of the
-                                     //!< previous rotation iteration (= 0)
-    Index_t cgiter_rot;              //!< Number of conjugated rotation
-                                     //!< iterations
-    Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
-                                     //!< iterations before resetting the
-                                     //!< conjugate directions (= D)
-    gpr::Field<double> deltaR_mem;   //!< Change of orientation in m previous
-                                     //!< rotation iterations (in L-BFGS) (= [])
-    gpr::Field<double> deltaF_mem;   //!< Change of rotational force in m
-                                     //!< previous rotation iterations excluding
-                                     //!< the last one (in L-BFGS) (= [])
-    Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
-                                     //!< iterations kept in memory (in L-BFGS)
-                                     //!< (= D)
-
-    void clear()
-    {
-        F_rot_old.clear();
-        F_modrot_old.clear();
-        orient_rot_oldplane.clear();
-        cgiter_rot = 0;
-        num_cgiter_rot = 0;
-        deltaR_mem.clear();
-        deltaF_mem.clear();
-        num_lbfgsiter_rot = 0;
-    }
-};
-
 struct ConfInfo {
     gpr::Coord conf_fro;               //!< Coordinates of active frozen atoms
                                        //!< (N_fro x 3)
@@ -540,6 +505,41 @@ struct AtomsConfiguration {
     }
 };
 
+struct Rotinfo {
+    gpr::Coord F_rot_old;            //!< Rotational force of the
+                                     //!< previous rotation iteration (= 0)
+    gpr::Coord F_modrot_old;         //!< Modified rotational force of the
+                                     //!< previous rotation iteration (= 0)
+    gpr::Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
+                                     //!< within the rotation plane of the
+                                     //!< previous rotation iteration (= 0)
+    Index_t cgiter_rot;              //!< Number of conjugated rotation
+                                     //!< iterations
+    Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
+                                     //!< iterations before resetting the
+                                     //!< conjugate directions (= D)
+    gpr::Field<double> deltaR_mem;   //!< Change of orientation in m previous
+                                     //!< rotation iterations (in L-BFGS) (= [])
+    gpr::Field<double> deltaF_mem;   //!< Change of rotational force in m
+                                     //!< previous rotation iterations excluding
+                                     //!< the last one (in L-BFGS) (= [])
+    Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
+                                     //!< iterations kept in memory (in L-BFGS)
+                                     //!< (= D)
+
+    void clear()
+    {
+        F_rot_old.clear();
+        F_modrot_old.clear();
+        orient_rot_oldplane.clear();
+        cgiter_rot = 0;
+        num_cgiter_rot = 0;
+        deltaR_mem.clear();
+        deltaF_mem.clear();
+        num_lbfgsiter_rot = 0;
+    }
+};
+
 struct TransInfo {
     gpr::Coord F_trans_old;  //!< Translational force of the previous
                              //!< translation iteration (1 x D)
@@ -551,6 +551,9 @@ struct TransInfo {
     gpr::Coord deltaF_mem;        //!< Change of translational force in
                                   //!< m previous translation iterations
                                   //!< excluding the last one ((m-1) x D)
+    Index_t num_cgiter_trans;     //!< Maximum number of conjugated rotation
+                                  //!< iterations before resetting the
+                                  //!< conjugate directions (= D)
     Index_t num_lbfgsiter_trans;  //!< Maximum number of previous
                                   //!< translation iterations kept in
                                   //!< memory
@@ -589,7 +592,7 @@ struct StopCriteriaForDimer {
      */
     // used to be 2, also: T_anglerot_gp
     double angle_rotation = 0.;
-
+    
     void clear()
     {
         force = angle_rotation = 0.;

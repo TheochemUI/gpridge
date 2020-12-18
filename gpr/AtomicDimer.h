@@ -196,7 +196,8 @@ private:
      * middle point of the dimer and returns \e true if the value is less than
      * \e T_dimer.
      */
-    bool isFinalConvergenceReached(Observation& middle_point);
+    bool isFinalConvergenceReached(Observation& middle_point,
+                                   const double stop_criteria);
 
     /**
      * \brief Return \e true if rotational convergence is reached.
@@ -222,6 +223,17 @@ private:
     bool checkRotationalConvergence(const gpr::Coord& orient,
                                     const gpr::Coord& orient_old,
                                     const double stop_criteria);
+    /**
+     * \breif Define the start path for the relaxation phase
+     */
+    void defineStartPath(const gpr::Coord& R_latest_conv,
+                         const gpr::Coord& orient_latest_conv,
+                         const gpr::Coord& orient_init_gpr,
+                         gpr::Coord& R_previous,
+                         gpr::Coord& orient_previous,
+                         Observation& middle_point,
+                         gpr::Coord& orient);
+    
 private:
     AtomsConfiguration atom_config;
     ConfInfo conf_info;
@@ -273,10 +285,7 @@ private:
 
     StopCriteriaForDimer stop_citeria_dimer;
     StopCriteriaForDimer stop_citeria_gpr;
-    // moved to structure StopCriteriaForDimer
-    //    double T_dimer;
-    //    double T_anglerot_init;
-    //    double T_anglerot_gp;
+    double divisor_stop_criteria_gpr;
 
     /**
      * Dimer separation (distance from the middle point of the dimer to the two
@@ -292,6 +301,8 @@ private:
     IterationsLimits max_iter_new_pairs;
     
     IterationsLimits max_iter_relax_rot;
+    
+    bool assume_many_iterations;
 
     gpr::GaussianProcessRegression* gpr_model;
 
@@ -317,30 +328,6 @@ private:
 
     uint8_t method_rot;
     uint8_t method_trans;
-    
-    //    %%%%%   obs_at                 total numbers of inner iterations
-    //    before new observations were taken
-    //    %%%%%   E_R_acc                accurate energy of the middle point of
-    //    the dimer for each outer iteration
-    //    %%%%%   E_R_gp                 approximated energy of the middle point
-    //    of the dimer for each inner iteration
-    //    %%%%%   maxF_R_acc             accurate maximum component of force
-    //    acting on the middle point of the dimer for each outer iteration
-    //    %%%%%   maxF_R_gp              approximated maximum component of force
-    //    acting on the middle point of the dimer for each inner iteration
-    //    %%%%%   param_gp_initrot       optimized GP hyperparameters for each
-    //    outer iteration during initial rotations
-    //    %%%%%   param_gp               optimized GP hyperparameters for each
-    //    outer iteration
-    //    %%%%%   obs_initrot            number of observations required for
-    //    initial rotations
-    //    %%%%%   obs_total              number of total observations
-    //    %%%%%   num_esmax              number of outer iterations stopped by
-    //    maximum inner iteration limit
-    //    %%%%%   num_es1                number of outer iterations stopped by
-    //    inter-atomic stopping criterion
-    //    %%%%%   num_es2                number of outer iterations stopeed by
-    //    raw distance stopping criterion
 };
 
 }  // namespace atmd
