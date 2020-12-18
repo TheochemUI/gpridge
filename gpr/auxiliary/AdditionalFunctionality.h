@@ -52,7 +52,7 @@ public:
         Index_t counter = 0;
         for (Index_t i = 0; i < matrix.rows(); ++i) {
             matrix(i, matrix.cols() - 1) = counter;
-            if (i % N_im) ++counter;
+            if (((i + 1) % N_im) == 0 || N_im == 1) ++counter;
         }
     }
 

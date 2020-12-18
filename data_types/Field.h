@@ -897,7 +897,8 @@ public:
     }
 
     // For debugging
-    void print() {
+    void print() const
+    {
         std::cout << "\n";
         for(Index_t i = 0; i < getNi(); ++i) {
             for(Index_t j = 0; j < getNj(); ++j) {
@@ -909,7 +910,7 @@ public:
     }
     
     // For debugging
-    void printSizes()
+    void printSizes() const
     {
         std::cout << "getSize() = " << getSize() << "\n";
         std::cout << "getNi() = " << getNi() << "\n";

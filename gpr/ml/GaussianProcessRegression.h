@@ -139,12 +139,8 @@ public:
      * This auxiliary function calculates energy and gradient predictions for
      * given images \e R according to a GPR model.
      *
-     * @param R Coordinates of the images
-     * @param R_all Coordinates of training data points
-     * @param E_all Energy of training data points
-     * @param G_all Gradient of training data points
-     * @param E_R01_approx Energy for the images
-     * @param G_R01_approx Gradient for the images
+     * @param all_obs All observations
+     * @param image1 Observation at image 1
      */
     void calculatePotential(const Observation& all_obs,
                             Observation& image1);
@@ -185,10 +181,10 @@ private:
      * the gradient G of the energy function (gp_e). Each row of X corresponds
      * to one input vector and each row of Y corresponds to one target vector.
      *
-     * @param w
-     * @param x
-     * @param y
-     * @param gradient
+     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param x Matrix of coordinates
+     * @param y Vector of energy and gradients
+     * @param gradient Calculated new gradient
      */
     // i.e. gp_g
     void evaluateGradient(const Eigen::VectorXd& w, const Eigen::MatrixXd& x,
@@ -214,10 +210,10 @@ private:
      *  Some likelihoods may use this. For example, in case of Poisson
      * likelihood we have z_i=E_i, that is, expected value for ith case.
      *
-     * @param w
-     * @param x Input vectors
-     * @param y Matrix of targets
-     * @return Energy
+     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param x Matrix of coordinates
+     * @param y Vector of energy and gradients
+     * @return Energy Calculated new energy
      */
     // i.e. gp_e
     double evaluateEnergy(const Eigen::VectorXd& w, const Eigen::MatrixXd& x,
@@ -244,7 +240,7 @@ private:
                                       Field<double>& gprior);
 
     /**
-     * \brief
+     *
      */
     template <typename CovFunc>
     void applyCovarianceFunction(const Eigen::MatrixXd& x,
@@ -298,12 +294,17 @@ public:
                              bool transpose_field = false);
 
     /**
-     * \brief Removes column from the dense matrix.
+     * \brief Remove column from the dense matrix.
      * @param column_ind Column index
      * @param matrix Dense matrix
      */
     void removeColumn(const Index_t column_ind, Eigen::MatrixXd& matrix);
 
+    /**
+     * \brief Count number of the first repetitive indices in \e ind_Ddim .
+     */
+    inline Index_t getNumberOfRepetitiveIndices(const Eigen::VectorXd& ind_Ddim);
+    
 private:
     double sigma2;
     double jitter_sigma2;

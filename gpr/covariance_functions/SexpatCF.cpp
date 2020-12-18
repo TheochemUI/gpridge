@@ -360,7 +360,6 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                          derivatives.D2[n][m];
                 DK[m] += DK2[m];
             }
-            //            std::cout << "\n";
 
             DKff.push_back(DK);
             ++n;

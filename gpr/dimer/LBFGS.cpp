@@ -164,13 +164,11 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
                         const uint8_t potential, const double dimer_sep,
                         const double T_anglerot, const double estim_Curv,
                         Rotinfo& rotinfo, gpr::Coord& orient_new, double& Curv,
-                        gpr::Coord& R_obs, gpr::Field<double>& E_obs, gpr::Coord& G_obs)
+                        Observation& observation)
 {
-    Index_t num_lbfgsiter_rot;
+    Index_t num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
     Index_t m = rotinfo.deltaR_mem.getNi();
     gpr::Coord F_rot;
-
-    num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
 
     rotateForce(G01, orient, dimer_sep, F_rot);
 
@@ -219,7 +217,7 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     } else {
         scaling = 0.01;
     }
-
+    
     r = q * scaling;
 
     for (Index_t k = 0; k < m; ++k) {
@@ -258,19 +256,24 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
     rotateDimer_low(R, orient, G01, F_rot_oriented, potential, dimer_sep,
                     T_anglerot, estim_Curv, 0, orient_new, dummy_orient_rot_new,
-                    Curv, dummy_G1, R_obs, E_obs, G_obs);
+                    Curv, dummy_G1, observation.R, observation.E, observation.G);
 
-    if (R_obs.isEmpty()) {
+    if (observation.R.isEmpty()) {
         F_rot.clear();
         rotinfo.deltaR_mem.clear();
         rotinfo.deltaF_mem.clear();
     } else {
-        rotinfo.deltaR_mem.resize(rotinfo.deltaR_mem.getNi() + 1,
-                                  rotinfo.deltaR_mem.getNj(), 1, false);
-        for (Index_t i = rotinfo.deltaR_mem.getNi() - 1;
-             i < rotinfo.deltaR_mem.getNi(); ++i)
-            for (Index_t j = 0; j < rotinfo.deltaR_mem.getNj(); ++j)
-                rotinfo.deltaR_mem(i, j) = orient_new(0, j) - orient(0, j);
+        if (!rotinfo.deltaR_mem.isEmpty()) {
+            rotinfo.deltaR_mem.resize(rotinfo.deltaR_mem.getNi() + 1,
+                                      rotinfo.deltaR_mem.getNj(), 1, false);
+            for (Index_t i = rotinfo.deltaR_mem.getNi() - 1;
+                 i < rotinfo.deltaR_mem.getNi(); ++i)
+                for (Index_t j = 0; j < rotinfo.deltaR_mem.getNj(); ++j)
+                    rotinfo.deltaR_mem(i, j) = orient_new(0, j) - orient(0, j);
+        }
+        else {
+            rotinfo.deltaR_mem = orient_new - orient;
+        }
         if (m >= num_lbfgsiter_rot) {
             rotinfo.deltaR_mem.deleteSlice(0);
             rotinfo.deltaF_mem.deleteSlice(0);

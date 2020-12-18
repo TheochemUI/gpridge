@@ -106,8 +106,8 @@ public:
                      const gpr::Coord& G01, const uint8_t potential,
                      const double dimer_sep, const double T_anglerot,
                      const double estim_Curv, Rotinfo& rotinfo,
-                     gpr::Coord& orient_new, double& Curv, gpr::Coord& R_obs,
-                     gpr::Field<double>& E_obs, gpr::Coord& G_obs);
+                     gpr::Coord& orient_new, double& Curv,
+                     Observation& observation);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').
