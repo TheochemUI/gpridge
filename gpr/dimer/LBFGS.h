@@ -52,18 +52,14 @@ public:
      *                     - transinfo.num_lbfgsiter_trans: maximum number of
      * previous translation iterations kept in memory
      *
-     * @param  R_new      gpr::Coordinates of the new middle point of the dimer
+     * @param  R_new Coordinates of the new middle point of the dimer
      *                    (1 x D)
-     * @param  R_obs      gpr::Coordinates of the new observed location (1 x D)
-     * @param  E_obs      Energy at the new observed location
-     * @param  G_obs      Gradient at the new observe location (1 x D)
+     * @param  observed Coordinates, energy and gradient of the new observed location (1 x D)
      */
     void translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                         const gpr::Coord& F_R, const double curv,
-                        const gpr::Field<double>& param_trans,
-                        TransInfo& transinfo, gpr::Coord& R_new,
-                        gpr::Coord& R_obs, gpr::Field<double>& E_obs,
-                        gpr::Field<double>& G_obs);
+                        const TransitionParameters& param_trans,
+                        TransInfo& transinfo, gpr::Coord& R_new);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').

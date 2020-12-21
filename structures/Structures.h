@@ -457,6 +457,15 @@ struct ConfInfo {
         atomtype_fro.clear();
         n_pt = 0;
     }
+    
+    void copy(const ConfInfo& other)
+    {
+        atomtype_fro = other.atomtype_fro;
+        atomtype_mov = other.atomtype_mov;
+        conf_fro = other.conf_fro;
+        pairtype = other.pairtype;
+        n_pt = other.n_pt;
+    }
 };
 
 /**
@@ -529,14 +538,19 @@ struct Rotinfo {
 
     void clear()
     {
-        F_rot_old.clear();
-        F_modrot_old.clear();
-        orient_rot_oldplane.clear();
+        clearOld();
         cgiter_rot = 0;
         num_cgiter_rot = 0;
         deltaR_mem.clear();
         deltaF_mem.clear();
         num_lbfgsiter_rot = 0;
+    }
+    
+    void clearOld()
+    {
+        F_rot_old.clear();
+        F_modrot_old.clear();
+        orient_rot_oldplane.clear();
     }
     
     // For debugging
@@ -597,6 +611,11 @@ struct TransInfo {
         zeroV = 0;
         cgiter_trans = 0;
     }
+};
+
+struct TransitionParameters{
+    double step_length;
+    double max_step_length;
 };
 
 struct p {

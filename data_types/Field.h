@@ -801,12 +801,27 @@ public:
 
         incrementNi();
         if (_nj == 0) _nj = other_size;
+        if (_nk == 0) _nk = 1;
         if (_dimensions == 0) countDimensions(_ni, _nj, _nk);
 
         data.resize(data_orig_size + other_size);
 
         copy(other.data(), other.data() + other_size,
              data.begin() + data_orig_size);
+    }
+    
+    /**
+     * \brief Appends \e value to the end of \e this field in i-th direction.
+     * @param value Reference value.
+     */
+    inline void appendScalarAsSlice(T& value)
+    {
+        Index_t ni_orig = getNi();
+
+        resize(ni_orig + 1, getNj(), 1, false);
+
+        for(Index_t j = 0; j < getNj(); ++j)
+        operator()(ni_orig, j) = value;
     }
 
     /**
@@ -858,6 +873,26 @@ public:
         T max_abs = (T)0;
         for (Index_t n = 0; n < getSize(); ++n) {
             T abs = std::fabs(operator[](n));
+            if (abs > max_abs) {
+                max_abs = abs;
+            }
+        }
+        return max_abs;
+    }
+    
+    inline T getMaxAbsEltInSlice(const Index_t i) const
+    {
+#ifndef NDEBUG
+        assertMsg(i < getNi(),
+                  "The specified index is greater than the field size! "
+                  "i = " +
+                      std::to_string(i) +
+                      ", getNi() = " + std::to_string(getNi()));
+#endif
+        
+        T max_abs = (T)0;
+        for (Index_t j = 0; j < getNj(); ++j) {
+            T abs = std::fabs(operator()(i, j));
             if (abs > max_abs) {
                 max_abs = abs;
             }

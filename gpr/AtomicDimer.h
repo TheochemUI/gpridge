@@ -32,6 +32,7 @@ public:
                     const Observation& middle_point,
                     const gpr::Coord& initial_orientation,
                     const ConfInfo& conf_info,
+                    const ConfInfo& init_conf_info_inactive,
                     const AtomsConfiguration& init_atom_config);
     
     /**
@@ -162,19 +163,17 @@ private:
     /**
      * \brief Translate the dimer.
      */
-    void translateDimer(const gpr::Coord& G_R01_approx,
-                        const gpr::Field<double>& param_trans,
-                        TransInfo& transinfo,
-                        gpr::Coord& R_new, Observation& observed,
-                        Observation& middle_point);
+    void translateDimer(const Observation& middle_point,
+                        const gpr::Coord& orient,
+                        const Observation& approx_obs,
+                        TransInfo& trans_info,
+                        gpr::Coord& R_new);
 
     /**
      * \brief Update active frozen atoms.
+     * @return True if new atoms are activated
      */
-    void updateActiveFrozenAtoms(const Index_t bigiter,
-                                 const gpr::Coord& R_all_loc,
-                                 const gpr::Coord& R_new,
-                                 const Index_t actdist_fro,
+    bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
                                  Rotinfo& rot_info,
                                  TransInfo& trans_info,
                                  ConfInfo& conf_info,
@@ -186,8 +185,8 @@ private:
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
-    void limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
-                          const Index_t iter, TransInfo& trans_info, gpr::Coord& R_new);
+    bool limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
+                          TransInfo& trans_info, gpr::Coord& R_new);
 
     /**
      * \brief Return \e true if final convergence is reached.
@@ -196,7 +195,7 @@ private:
      * middle point of the dimer and returns \e true if the value is less than
      * \e T_dimer.
      */
-    bool isFinalConvergenceReached(Observation& middle_point,
+    bool isFinalConvergenceReached(const Observation& middle_point,
                                    const double stop_criteria);
 
     /**
@@ -208,7 +207,8 @@ private:
     /**
      * \brief Return \e true if inter atomic distance is too big.
      */
-    bool isInterAtomicDistanceTooBig(const gpr::Coord& x1, const gpr::Coord& x2,
+    bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                     const gpr::Coord& R_all,
                                      const ConfInfo& conf_info,
                                      Index_t& num_es1);
 
@@ -238,6 +238,7 @@ private:
 private:
     AtomsConfiguration atom_config;
     ConfInfo conf_info;
+    ConfInfo conf_info_inactive;
     
     /**
      * Dimensions of the computational box.
@@ -329,6 +330,11 @@ private:
 
     uint8_t method_rot;
     uint8_t method_trans;
+    
+    /**
+     * Pparameters of the translation method.
+     */
+    TransitionParameters transition_param;
 };
 
 }  // namespace atmd

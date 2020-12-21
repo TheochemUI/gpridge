@@ -43,7 +43,9 @@ public:
      */
     void setHyperparameters(const Observation& all_obs,
                             const ConfInfo& conf_info,
-                            const bool update_sexpat_param = true);
+                            const bool update_sexpat_param = true,
+                            const bool update_sigma_param = true,
+                            const bool update_sqrt_prior_param = true);
 
     /**
      * \brief Set up default parameters.

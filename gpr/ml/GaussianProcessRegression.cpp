@@ -92,7 +92,9 @@ void GaussianProcessRegression::initialize(const Parameters& parameters,
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
                                                    const ConfInfo& conf_info,
-                                                   const bool update_sexpat_param)
+                                                   const bool update_sexpat_param,
+                                                   const bool update_sigma_param,
+                                                   const bool update_sqrt_prior_param)
 {
     aux::Distance distance;
     Field<double> dist;
@@ -122,18 +124,25 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
               "Object of sexpAt covariance function is not allocated!");
 #endif
     
-    const_cov_fun->setConstSigma2(std::max(1., mean_y * mean_y));
+    if (update_sigma_param)
+        const_cov_fun->setConstSigma2(std::max(1., mean_y * mean_y));
 
-    norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
-    sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
+    if (update_sexpat_param) {
+        if (update_sigma_param) {
+            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
+            sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
+        }
 
-    norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
-    aux_func.repmatConst(1, conf_info.n_pt, norm_inv,
-                    sexpat_cov_func->getLengthScaleRef());
-
-    prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
-    prior_parameters.setS2(std::max(1., (range_y / 3.) * (range_y / 3.)));
-    sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+        norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
+        aux_func.repmatConst(1, conf_info.n_pt, norm_inv,
+                        sexpat_cov_func->getLengthScaleRef());
+    }
+    
+    if (update_sqrt_prior_param) {
+        prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
+        prior_parameters.setS2(std::max(1., (range_y / 3.) * (range_y / 3.)));
+        sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+    }
 
     prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
     prior_parameters.setS2(std::max(1., (range_x / 3.) * (range_x / 3.)));

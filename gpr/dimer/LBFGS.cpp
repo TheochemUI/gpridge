@@ -18,6 +18,11 @@ LBFGS::~LBFGS() { }
 
 void LBFGS::copyVector3dTo1d(const gpr::Coord& vector3d, Eigen::VectorXd& vector1d)
 {
+//#ifndef NDEBUG
+//    assertMsg(vector1d.rows() != 0, "Error! Eigen vector is not allocated!");
+//#endif
+    vector1d.resize(vector3d.getSize());
+    
     for (Index_t n = 0; n < vector3d.getSize(); ++n) {
         vector1d(n) = vector3d[n];
     }
@@ -25,6 +30,11 @@ void LBFGS::copyVector3dTo1d(const gpr::Coord& vector3d, Eigen::VectorXd& vector
 
 void LBFGS::copyVector1dTo3d(const Eigen::VectorXd& vector1d, gpr::Coord& vector3d)
 {
+//#ifndef NDEBUG
+//    assertMsg(vector3d.getSize() != 0, "Error! gpr::Coord vector is not allocated!");
+//#endif
+    vector3d.resize(1, (Index_t)vector1d.rows());
+    
     for (Index_t n = 0; n < vector3d.getSize(); ++n) {
         vector3d[n] = vector1d(n);
     }
@@ -33,6 +43,10 @@ void LBFGS::copyVector1dTo3d(const Eigen::VectorXd& vector1d, gpr::Coord& vector
 void LBFGS::extractSlice(const gpr::Coord& vector3d, const Index_t row,
                          Eigen::VectorXd& vector1d)
 {
+//#ifndef NDEBUG
+//    assertMsg(vector1d.rows() != 0, "Error! Eigen vector is not allocated!");
+//#endif
+    
     for (Index_t n = 0; n < vector1d.rows(); ++n) {
         vector1d(n) = vector3d(row, n);
     }
@@ -40,13 +54,10 @@ void LBFGS::extractSlice(const gpr::Coord& vector3d, const Index_t row,
 
 void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                            const gpr::Coord& F_R, const double curv,
-                           const gpr::Field<double>& param_trans,
-                           TransInfo& transinfo, gpr::Coord& R_new, gpr::Coord& R_obs,
-                           gpr::Field<double>& E_obs, gpr::Field<double>& G_obs)
+                           const TransitionParameters& param_trans,
+                           TransInfo& transinfo, gpr::Coord& R_new)
 {
     Index_t D = R.getNj();
-    double steplength_convex = param_trans(0, 0);
-    double max_steplength = param_trans(0, 1);
     Index_t m = transinfo.deltaR_mem.getNi();
 
     // FIXME: reduce number of duplicated vectors
@@ -61,6 +72,8 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
     copyVector3dTo1d(transinfo.F_trans_old, F_trans_old);
     copyVector3dTo1d(orient, orient_copy);
 
+    R_new.clear();
+    
     if (curv < 0.) {
         Eigen::VectorXd q(D);
         Eigen::VectorXd a_mem(m);
@@ -118,8 +131,8 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
 
         steplength = r.norm();
 
-        if (steplength > max_steplength) {
-            r = r * max_steplength / steplength;
+        if (steplength > param_trans.max_step_length) {
+            r = r * param_trans.max_step_length / steplength;
             transinfo.F_trans_old.setZero();
             transinfo.deltaR_mem.setZero();
             transinfo.deltaF_mem.setZero();
@@ -147,7 +160,7 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
 
         F_trans = -orient_copy * F_R_copy.dot(orient_copy);
         orient_search = F_trans / F_trans.norm();
-        R_copy += orient_search * steplength_convex;
+        R_copy += orient_search * param_trans.step_length;
 
         copyVector1dTo3d(R_copy, R_new);
 
@@ -155,9 +168,6 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
         transinfo.deltaR_mem.setZero();
         transinfo.deltaF_mem.setZero();
     }
-    R_obs.setZero();
-    E_obs.setZero();
-    G_obs.setZero();
 }
 
 void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
