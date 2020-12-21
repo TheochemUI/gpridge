@@ -15,6 +15,7 @@ void AtomicDimer::initialize(const Parameters& parameters,
                              const Observation& init_middle_point,
                              const gpr::Coord& init_orientation,
                              const ConfInfo& init_conf_info,
+                             const ConfInfo& init_conf_info_inactive,
                              const AtomsConfiguration& init_atom_config)
 {
     if (parameters.method_rot.value == "LBFGS_alg")
@@ -26,6 +27,7 @@ void AtomicDimer::initialize(const Parameters& parameters,
     stop_citeria_dimer.angle_rotation = parameters.T_anglerot_init.value;
     
     stop_citeria_gpr.angle_rotation = parameters.T_anglerot_gp.value;
+    stop_citeria_gpr.force = parameters.T_dimer.value;
     divisor_stop_criteria_gpr = parameters.divisor_T_dimer_gp.value;
     
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
@@ -57,25 +59,17 @@ void AtomicDimer::initialize(const Parameters& parameters,
     orient_init = init_orientation;
     
     middle_point_init = init_middle_point;
-//    middle_point = init_middle_point;
     all_obs = init_observations;
     
-//    gpr::Field<double> E_all_init;
-//    gpr::Field<double> E_zero_level;
-
-
-//    Rotinfo rot_info;
-//    TransInfo trans_info;
-//    Index_t num_bigiter_initparam;
-    conf_info.atomtype_fro = init_conf_info.atomtype_fro;
-    conf_info.atomtype_mov = init_conf_info.atomtype_mov;
-    conf_info.conf_fro = init_conf_info.conf_fro;
-    conf_info.pairtype = init_conf_info.pairtype;
-    conf_info.n_pt = init_conf_info.n_pt;
+    conf_info.copy(init_conf_info);
+    conf_info_inactive.copy(init_conf_info_inactive);
     
     gpr_model->initialize(parameters, conf_info);
     
     atom_config = init_atom_config;
+    
+    transition_param.step_length = parameters.param_trans.value[0];
+    transition_param.max_step_length = parameters.param_trans.value[1];
 }
 
 }

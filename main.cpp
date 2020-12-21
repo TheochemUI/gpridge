@@ -136,7 +136,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     init_middle_point.R = R_init;
     
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
-                            orient_init, conf_info, atoms_config);
+                            orient_init, conf_info, conf_info_inactive, atoms_config);
 }
 
 int main(int argc, char **argv)

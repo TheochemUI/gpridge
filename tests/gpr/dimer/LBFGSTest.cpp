@@ -365,19 +365,15 @@ TEST_F(LBFGSTest, TranslateDimer)
     gpr::Coord orient;
     gpr::Coord F_R;
     double curv;
-    gpr::Field<double> param_trans;
     TransInfo transinfo;
     gpr::Coord R_new;
-    gpr::Coord R_obs;
-    gpr::Field<double> E_obs;
-    gpr::Field<double> G_obs;
     gpr::Coord R_new_ref;
+    TransitionParameters translation_param;
 
     R_new_ref.resize(1, 3 * 2);
     R.resize(1, 3 * 2);
     orient.resize(1, 3 * 2);
     F_R.resize(1, 3 * 2);
-    param_trans.resize(1, 2);
     transinfo.F_trans_old.resize(1, 3 * 2);
     transinfo.deltaR_mem.resize(1, 3 * 2);
 
@@ -394,8 +390,8 @@ TEST_F(LBFGSTest, TranslateDimer)
 
     curv = -5.156535441726833;
 
-    param_trans(0, 0) = 0.1;
-    param_trans(0, 1) = 0.1;
+    translation_param.step_length = 0.1;
+    translation_param.max_step_length = 0.1;
 
     transinfo.F_trans_old.set(
         0, 0, {0.016573148052742, 0.021299000761832, -0.032405928631147});
@@ -415,11 +411,13 @@ TEST_F(LBFGSTest, TranslateDimer)
     R_new_ref.set(0, 1,
                   {7.648053020353811, 9.947018098632240, 7.884341447664946});
 
-    dimer.translateDimer(R, orient, F_R, curv, param_trans, transinfo, R_new,
-                         R_obs, E_obs, G_obs);
+    dimer.translateDimer(R, orient, F_R, curv, translation_param, transinfo, R_new);
 
+    EXPECT_EQ(R_new.getSize(), 6)
+        << "Number of elements in the field is not equal to the expected one.";
+    
     for (Index_t n = 0; n < R_new.getSize(); ++n) {
-        EXPECT_LE(fabs(R_new[n] - R_new_ref[n]), DBL_EPSILON)
+        EXPECT_LE(fabs(R_new[n] - R_new_ref[n]), DBL_EPSILON * 1e3)
             << "Elements of the field are not equal to the expected ones.";
     }
 }
