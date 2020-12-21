@@ -18,9 +18,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v2
-        with:
-          ssh-key: ${{ secrets.SUBMODULE_PRIVATE }}
-          submodules: "recursive"
+# Let's keep this file in a working condition :)        
+#         with:
+#           ssh-key: ${{ secrets.SUBMODULE_PRIVATE }}
+#           submodules: "recursive"
       - name: update
         if: startsWith(matrix.os, 'ubuntu')
         run: |
