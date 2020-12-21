@@ -1,3 +1,6 @@
 [submodule "googletest"]
 	path = googletest
 	url = https://github.com/google/googletest/
+[submodule "eon"]
+	path = eon
+	url = git@github.com:HaoZeke/EONgit.git
