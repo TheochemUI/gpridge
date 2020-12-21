@@ -174,9 +174,10 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
     // if necessary, rotate the dimer and re-calculate approximated energy and
     // gradient at image 1
     orient_old = orient;
-    
+
     lbfgs_dimer.rotateDimer(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                            dimer_sep, stop_criteria, curv_estim_dummy, rot_info,
+                            dimer_sep, stop_criteria, curv_estim_dummy, all_obs,
+                            gpr_model, rot_info,
                             orient, curv_dummy, observed);
     
     if (!observed.R.isEmpty()) {
@@ -200,7 +201,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
             approx_obs.G(1, j) = reduced_obs.G(0, j);
         }
         approx_obs.E(0, 1) = reduced_obs.E(0, 0);
-
+            
         terminate_loop = checkRotationalConvergence(orient, orient_old, stop_criteria);
     } else {
         terminate_loop = true;
@@ -594,7 +595,7 @@ void AtomicDimer::execute()
         // if gpr goes first, then call the following loop (step 5).
         // otherwise, just call for a dimer method
         // 5) Repeat initial rotations until rotational convergence
-        for (Index_t outer_iter = 0; outer_iter < 2;//max_iter_init_rot.outer;
+        for (Index_t outer_iter = 0; outer_iter < 1;//max_iter_init_rot.outer;
              ++outer_iter) {
             // 5.d) Check rotational convergence using accurate forces F0 and F1 (not
             //    invoked in MATLAB)
@@ -636,6 +637,8 @@ void AtomicDimer::execute()
                                                   middle_point, approx_obs);
                 if (terminate_loop) break;
             }
+            // -0.5380   -0.1356    0.0118   -0.8306   -0.0332    0.0314
+//            orient.print();
             
             if (inner_iter == 0) {
                 std::cout << "Rotated the initial dimer in " << outer_iter << " outer iterations (total number of image evaluations: " << getNumEvaluations() << ").\n";
@@ -654,11 +657,12 @@ void AtomicDimer::execute()
                 // 5.c) Evaluate accurate energy E1 and force F1 at R1.
                 updateLocation(orient, middle_point.R, image1.R);
                 evaluateAccurateEnergyAndForce(image1);
+
+                std::cout.precision(5);
                 
-//                std::cout.precision(4);
-//                image1.R.print();
-//                image1.E.print();
-//                image1.G.print();
+                image1.R.print();
+                image1.E.print();
+                image1.G.print();
 //                break;
             }
             // checkIfMaxIterReachedAndPrintWarning(inner_iter,
@@ -667,7 +671,9 @@ void AtomicDimer::execute()
         }
         std::cout << "done here!" << "\n";
     }
-
+    
+    exit(0);
+    
     orient_init_gpr = orient;
     
     if (all_obs.R.getNi() < 2) {

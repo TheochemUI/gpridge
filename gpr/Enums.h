@@ -9,7 +9,11 @@
 #ifndef GPR_ENUMS_H_
 #define GPR_ENUMS_H_
 
-enum Potentials { POTENTIAL_GP };
+enum Potentials {
+    POTENTIAL_GP,
+    POTENTIAL_TEST1,
+    POTENTIAL_TEST2
+};
 
 enum OptionsForGradCalculation {
     D1 = 0b00000001,

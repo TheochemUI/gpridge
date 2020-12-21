@@ -163,6 +163,8 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
 void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
                         const uint8_t potential, const double dimer_sep,
                         const double T_anglerot, const double estim_Curv,
+                        const Observation& all_obs,
+                        gpr::GaussianProcessRegression* gpr_model,
                         Rotinfo& rotinfo, gpr::Coord& orient_new, double& Curv,
                         Observation& observation)
 {
@@ -255,9 +257,9 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     gpr::Coord dummy_G1;              // We need these dummy objects only to make
     gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
     rotateDimer_low(R, orient, G01, F_rot_oriented, potential, dimer_sep,
-                    T_anglerot, estim_Curv, 0, orient_new, dummy_orient_rot_new,
-                    Curv, dummy_G1, observation.R, observation.E, observation.G);
-
+                    T_anglerot, estim_Curv, 0, all_obs, gpr_model, orient_new,
+                    dummy_orient_rot_new, Curv, dummy_G1, observation);
+    
     if (observation.R.isEmpty()) {
         F_rot.clear();
         rotinfo.deltaR_mem.clear();
@@ -286,11 +288,14 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
                             const gpr::Coord& G01, const gpr::Coord& F_rot,
                             const uint8_t potential, const double dimer_sep,
                             const double T_anglerot, const double estim_Curv,
-                            const double estim_G1, gpr::Coord& orient_new,
+                            const double estim_G1,
+                            const Observation& all_obs,
+                            gpr::GaussianProcessRegression* gpr_model,
+                            gpr::Coord& orient_new,
                             gpr::Coord& orient_rot_new, double& Curv, gpr::Coord& G1,
-                            gpr::Coord& R1_dtheta, gpr::Field<double>& E1_dtheta,
-                            gpr::Coord& G1_dtheta)
+                            Observation& dtheta_obs)
 {
+    io::ErrorManager err;
     double F_0 = 0.;
     double C_0 = 0.;
     double dtheta = 0.;
@@ -309,9 +314,9 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
         orient_rot_new.gpr::Field<double>::set(0.);
         Curv = 0.;
         G1.clear();
-        R1_dtheta.clear();
-        E1_dtheta.clear();
-        G1_dtheta.clear();
+        dtheta_obs.R.clear();
+        dtheta_obs.E.clear();
+        dtheta_obs.G.clear();
     } else {
         gpr::Coord orient_rot;
         gpr::Coord orient_dtheta;
@@ -324,7 +329,7 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
         double angle_rot;
 
         orient_rot.resize(F_rot.getNi(), F_rot.getNj());
-        R1_dtheta.resize(R.getNi(), R.getNj());
+        dtheta_obs.R.resize(R.getNi(), R.getNj());
 
         for (Index_t n = 0; n < orient_rot.getSize(); ++n)
             orient_rot[n] = F_rot[n] / F_0;
@@ -337,50 +342,56 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
         orient_rot_dtheta *= -sin(dtheta);
         orient_rot_dtheta += orient_rot * cos(dtheta);
 
-        R1_dtheta = R;
-        R1_dtheta += orient_dtheta * dimer_sep;
+        dtheta_obs.R = R;
+        dtheta_obs.R += orient_dtheta * dimer_sep;
 
         // FIXME: here we should call for `potential_gp`. Something like this
         // should work:
         switch (potential) {
             case POTENTIAL_GP:
-                //                            [int]      [out]      [out]
-                //                potential(R1_dtheta, E1_dtheta, G1_dtheta);
-
-                // FIXME: For now, values are hard-coded:
-                E1_dtheta.resize(1, 1);
-                G1_dtheta.resize(1, 2 * 3);
-
-                E1_dtheta(0, 0) = 268.422097239501e-006;
-
-                G1_dtheta(0, 0) = 21.4263025463240e-003;
-                G1_dtheta(0, 1) = -30.4813824740716e-003;
-                G1_dtheta(0, 2) = 26.0833530773849e-003;
-                G1_dtheta(0, 3) = -16.2806875633080e-003;
-                G1_dtheta(0, 4) = 21.0852193621926e-003;
-                G1_dtheta(0, 5) = -35.3650094447835e-003;
+                gpr_model->calculatePotential(all_obs, dtheta_obs);
                 break;
 
+            case POTENTIAL_TEST1:
+                dtheta_obs.E.resize(1, 1);
+                dtheta_obs.G.resize(1, 2 * 3);
+
+                dtheta_obs.E(0, 0) = 140.981934401792e-006;
+
+                dtheta_obs.G(0, 0) = 22.0169292639464e-003;
+                dtheta_obs.G(0, 1) = -25.3799869163130e-003;
+                dtheta_obs.G(0, 2) = 20.4383773983493e-003;
+                dtheta_obs.G(0, 3) = -17.5501833843735e-003;
+                dtheta_obs.G(0, 4) = 21.9491835909580e-003;
+                dtheta_obs.G(0, 5) = -28.6553826196841e-003;
+                    
+                break;
+                
+            case POTENTIAL_TEST2:
+                dtheta_obs.E.resize(1, 1);
+                dtheta_obs.G.resize(1, 2 * 3);
+
+                dtheta_obs.E(0, 0) = 268.422097239501e-006;
+
+                dtheta_obs.G(0, 0) = 21.4263025463240e-003;
+                dtheta_obs.G(0, 1) = -30.4813824740716e-003;
+                dtheta_obs.G(0, 2) = 26.0833530773849e-003;
+                dtheta_obs.G(0, 3) = -16.2806875633080e-003;
+                dtheta_obs.G(0, 4) = 21.0852193621926e-003;
+                dtheta_obs.G(0, 5) = -35.3650094447835e-003;
+                    
+                break;
+                
             // This case is used to test the "rot_iter_lbfgs" method
             default:
-                // FIXME: For now, values are hard-coded:
-                E1_dtheta.resize(1, 1);
-                G1_dtheta.resize(1, 2 * 3);
-
-                E1_dtheta(0, 0) = 140.981934401792e-006;
-
-                G1_dtheta(0, 0) = 22.0169292639464e-003;
-                G1_dtheta(0, 1) = -25.3799869163130e-003;
-                G1_dtheta(0, 2) = 20.4383773983493e-003;
-                G1_dtheta(0, 3) = -17.5501833843735e-003;
-                G1_dtheta(0, 4) = 21.9491835909580e-003;
-                G1_dtheta(0, 5) = -28.6553826196841e-003;
+                err << "Error! The type of the potential is unknown!";
+                
                 break;
         }
 
         tmp_G = G01;
         for (Index_t j = 0; j < tmp_G.getNj(); ++j)
-            tmp_G(1, j) = G1_dtheta(0, j);
+            tmp_G(1, j) = dtheta_obs.G(0, j);
 
         rotateForce(tmp_G, orient_dtheta, dimer_sep, F_rot_dtheta);
 
@@ -396,7 +407,6 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
         orient_new *= cos(angle_rot);
         orient_new += orient_rot * sin(angle_rot);
         orient_new /= sqrt(orient_new.dot(orient_new));
-        ;
 
         orient_rot_new = orient;
         orient_rot_new *= -sin(angle_rot);
@@ -418,7 +428,7 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
             G1.resize(1, G01.getNj());
 
             for (Index_t j = 0; j < G1.getNj(); ++j) {
-                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * G1_dtheta(0, j) +
+                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * dtheta_obs.G(0, j) +
                            tmp_3 * G01(0, j);
             }
         } else
