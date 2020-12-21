@@ -53,10 +53,13 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     grad_new = grad_old;
     d = -grad_new;
     
+    if (settings.report_level >= 1)
+        std::cout << "\n";
+        
     // Main optimization loop
     while (iter_counter < settings.max_iter) {
         if (settings.report_level >= 1)
-            std::cout << "iteration: " << iter_counter << "\n";
+            std::cout << " Iteration: " << iter_counter << "\n";
 
         if (success) {
             mu = d.dot(grad_new);
@@ -69,7 +72,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
 
             if (kappa < DBL_EPSILON) {
                 if (settings.report_level >= 2) {
-                    std::cout << "Gradient smaller than machine precission"
+                    std::cout << " Gradient smaller than machine precission"
                               << "\n";
                 }
                 exit_code = 1;
@@ -115,7 +118,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         ++grad_count;
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
-            std::cout << "Warning! Function value at xnew not finite "
+            std::cout << " Warning! Function value at xnew not finite "
                          "or a number"
                       << "\n";
 
@@ -185,7 +188,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         if (settings.lambda >= settings.lambda_limit) {
             exit_code = 0;
             if (settings.report_level >= 1) {
-                std::cout << "Warning: Optimization stopped because lambda "
+                std::cout << " Warning: Optimization stopped because lambda "
                              "parameter reached limit. Check that the analytic "
                              "gradients are correct!"
                           << "\n";
@@ -214,16 +217,19 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     // iterations.
     exit_code = 0;
     if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
-        std::cout << "Maximum number of iterations has been exceeded."
+        std::cout << " Maximum number of iterations has been exceeded."
                   << "\n";
     }
     grad = grad_new;
     f_val = f_new;
     if (settings.report_level >= 2) {
-        std::cout << "Func-count " << func_count << ". Final f(x)=" << f_val
+        std::cout << " Func-count " << func_count << ". Final f(x)=" << f_val
                   << "."
                   << "\n";
     }
+    
+    if (settings.report_level >= 1)
+        std::cout << "\n";
 }
 }  // namespace funcmin
 #endif /* SCG_h */

@@ -148,7 +148,7 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
     double C_0 = (image1.G - middle_point.G).dot(orient) / dimer_sep;
     double dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
     
-    if (dtheta < stop_citeria_dimer.angle_rotation)
+    if (dtheta <= stop_citeria_dimer.angle_rotation)
         is_convergence_rached = true;
     else
         is_convergence_rached = false;
@@ -495,11 +495,11 @@ Index_t AtomicDimer::getNumEvaluations()
 }
 
 void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
-    const Index_t iter_counter, const Index_t iter_limit)
+    const Index_t iter_counter, const Index_t iter_limit, const std::string& message)
 {
     if (iter_counter == iter_limit - 1) {
-        std::cout << "WARNING: Maximum number of inner iterations "
-                  << iter_counter << " reached during initial rotations.\n";
+        std::cout << "WARNING: Maximum number of iterations "
+                  << iter_counter << " was reached during the " << message << ".\n";
     }
 }
 
@@ -592,10 +592,9 @@ void AtomicDimer::execute()
         updateLocation(orient, middle_point.R, image1.R);
         evaluateAccurateEnergyAndForce(image1);
 
-        // if gpr goes first, then call the following loop (step 5).
-        // otherwise, just call for a dimer method
         // 5) Repeat initial rotations until rotational convergence
-        for (Index_t outer_iter = 0; outer_iter < 1;//max_iter_init_rot.outer;
+        Index_t outer_iter;
+        for (outer_iter = 0; outer_iter < max_iter_init_rot.outer;
              ++outer_iter) {
             // 5.d) Check rotational convergence using accurate forces F0 and F1 (not
             //    invoked in MATLAB)
@@ -604,6 +603,7 @@ void AtomicDimer::execute()
                           << " outer"
                              " iterations (total number of image evaluations: "
                           << getNumEvaluations() << ").\n";
+                break;
             }
             
             // 5.a) Update the GP model based on the energy and force evaluations
@@ -627,8 +627,7 @@ void AtomicDimer::execute()
             rot_info.num_lbfgsiter_rot = middle_point.R.getNj();
             
             // 5.b) Rotate the dimer until rotational convergence using the GP
-            // approximation
-            //      of the energy gradient.
+            // approximation of the energy gradient.
             Index_t inner_iter;
             for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
                  ++inner_iter) {
@@ -637,8 +636,10 @@ void AtomicDimer::execute()
                                                   middle_point, approx_obs);
                 if (terminate_loop) break;
             }
-            // -0.5380   -0.1356    0.0118   -0.8306   -0.0332    0.0314
-//            orient.print();
+            checkIfMaxIterReachedAndPrintWarning(inner_iter,
+                                                 max_iter_init_rot.inner,
+                                                 "dimer rotation");
+            
             
             if (inner_iter == 0) {
                 std::cout << "Rotated the initial dimer in " << outer_iter << " outer iterations (total number of image evaluations: " << getNumEvaluations() << ").\n";
@@ -657,21 +658,21 @@ void AtomicDimer::execute()
                 // 5.c) Evaluate accurate energy E1 and force F1 at R1.
                 updateLocation(orient, middle_point.R, image1.R);
                 evaluateAccurateEnergyAndForce(image1);
-
-                std::cout.precision(5);
-                
-                image1.R.print();
-                image1.E.print();
-                image1.G.print();
-//                break;
             }
-            // checkIfMaxIterReachedAndPrintWarning(inner_iter,
-            //                                      max_iter_init_rot.inner);
-            std::cout << "outer_iter: " << outer_iter << "\n";
+
+            std::cout << "Initial rotation step: " << outer_iter << "\n";
         }
-        std::cout << "done here!" << "\n";
+        checkIfMaxIterReachedAndPrintWarning(outer_iter,
+                                             max_iter_init_rot.outer,
+                                             "initial rotations");
     }
+
     
+//    std::cout.precision(5);
+//
+//    image1.R.print();
+//    image1.E.print();
+//    image1.G.print();
     exit(0);
     
     orient_init_gpr = orient;
@@ -691,7 +692,8 @@ void AtomicDimer::execute()
     std::vector<double> maxF_R_gp;
     
     // 6) Repeat GPR iterations until final convergence
-    for (Index_t outer_iter = 0; outer_iter < max_iter_new_pairs.outer;
+    Index_t outer_iter;
+    for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer;
          ++outer_iter) {
         // 6.a) Update the GP model based on the energy and force evaluations.
         bool update_sexpat_param = false;
@@ -737,7 +739,8 @@ void AtomicDimer::execute()
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence
         //      using the GP approximation of the energy gradient.
-        for (Index_t inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
+        Index_t inner_iter;
+        for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
              ++inner_iter) {
             // Calculate approximated energy and gradient at the middle point
             // and image 1 of the dimer

@@ -218,7 +218,8 @@ private:
     Index_t getNumEvaluations();
 
     void checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counter,
-                                              const Index_t iter_limit);
+                                              const Index_t iter_limit,
+                                              const std::string& message);
 
     bool checkRotationalConvergence(const gpr::Coord& orient,
                                     const gpr::Coord& orient_old,
