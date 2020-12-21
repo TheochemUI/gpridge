@@ -15,6 +15,7 @@
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
+#include "../ml/GaussianProcessRegression.h"
 
 namespace dimer {
 
@@ -105,7 +106,10 @@ public:
     void rotateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                      const gpr::Coord& G01, const uint8_t potential,
                      const double dimer_sep, const double T_anglerot,
-                     const double estim_Curv, Rotinfo& rotinfo,
+                     const double estim_Curv,
+                     const Observation& all_obs,
+                     gpr::GaussianProcessRegression* gpr_model,
+                     Rotinfo& rotinfo,
                      gpr::Coord& orient_new, double& Curv,
                      Observation& observation);
 
@@ -153,10 +157,12 @@ public:
                          const gpr::Coord& G01, const gpr::Coord& F_rot,
                          const uint8_t potential, const double dimer_sep,
                          const double T_anglerot, const double estim_Curv,
-                         const double estim_G1, gpr::Coord& orient_new,
+                         const double estim_G1,
+                         const Observation& all_obs,
+                         gpr::GaussianProcessRegression* gpr_model,
+                         gpr::Coord& orient_new,
                          gpr::Coord& orient_rot_new, double& Curv,
-                         gpr::Coord& G1, gpr::Coord& R1_dtheta,
-                         gpr::Field<double>& E1_dtheta, gpr::Coord& G1_dtheta);
+                         gpr::Coord& G1, Observation& dtheta_obs);
 
     /**
      * \brief An auxiliary function for the dimer method ('dimer.m').

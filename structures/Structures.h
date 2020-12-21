@@ -538,6 +538,31 @@ struct Rotinfo {
         deltaF_mem.clear();
         num_lbfgsiter_rot = 0;
     }
+    
+    // For debugging
+    void print()
+    {
+        std::cout << "F_rot_old: \n";
+        F_rot_old.print();
+        
+        std::cout << "F_modrot_old: \n";
+        F_modrot_old.print();
+        
+        std::cout << "orient_rot_oldplane: \n";
+        orient_rot_oldplane.print();
+        
+        std::cout << "cgiter_rot: " << cgiter_rot << "\n";
+        
+        std::cout << "num_cgiter_rot: " << num_cgiter_rot << "\n";
+        
+        std::cout << "deltaR_mem: \n";
+        deltaR_mem.print();
+        
+        std::cout << "deltaF_mem: \n";
+        deltaF_mem.print();
+        
+        std::cout << "num_lbfgsiter_rot: " << num_lbfgsiter_rot << "\n";
+    }
 };
 
 struct TransInfo {

@@ -73,7 +73,7 @@ TEST_F(LBFGSTest, RotateDimerLow)
     double dimer_sep;
 
     gpr::Coord R;
-    uint8_t potential = POTENTIAL_GP;
+    uint8_t potential = POTENTIAL_TEST2;
     double T_anglerot = 0.;
     double estim_Curv = 1;
     double estim_G1 = 1;
@@ -81,9 +81,8 @@ TEST_F(LBFGSTest, RotateDimerLow)
     gpr::Coord orient_rot_new;
     double Curv;
     gpr::Coord G1;
-    gpr::Coord R1_dtheta;
-    gpr::Field<double> E1_dtheta;
-    gpr::Coord G1_dtheta;
+    Observation dtheta_obs;
+    Observation all_obs;
 
     gpr::Coord orient_new_ref;
     gpr::Coord orient_rot_new_ref;
@@ -182,9 +181,8 @@ TEST_F(LBFGSTest, RotateDimerLow)
     G1_dtheta_ref(0, 5) = -35.3650094447835e-003;
 
     dimer.rotateDimer_low(R, orient, G01, F_rot, potential, dimer_sep,
-                          T_anglerot, estim_Curv, estim_G1, orient_new,
-                          orient_rot_new, Curv, G1, R1_dtheta, E1_dtheta,
-                          G1_dtheta);
+                          T_anglerot, estim_Curv, estim_G1, all_obs, nullptr,
+                          orient_new, orient_rot_new, Curv, G1, dtheta_obs);
 
     EXPECT_LE(std::fabs(Curv - Curv_ref), 10 * threshold)
         << "Curvature is not equal to the expected one.";
@@ -207,11 +205,11 @@ TEST_F(LBFGSTest, RotateDimerLow)
             << "Gradient field is not equal to the expected one." << n;
     }
     for (Index_t n = 0; n < R1_dtheta_ref.getSize(); ++n) {
-        EXPECT_LE(std::fabs(R1_dtheta[n] - R1_dtheta_ref[n]), threshold)
+        EXPECT_LE(std::fabs(dtheta_obs.R[n] - R1_dtheta_ref[n]), threshold)
             << "Position field is not equal to the expected one." << n;
     }
     for (Index_t n = 0; n < G1_dtheta_ref.getSize(); ++n) {
-        EXPECT_LE(std::fabs(G1_dtheta[n] - G1_dtheta_ref[n]), threshold)
+        EXPECT_LE(std::fabs(dtheta_obs.G[n] - G1_dtheta_ref[n]), threshold)
             << "Rotated gradient field is not equal to the expected one." << n;
     }
 }
@@ -221,7 +219,7 @@ TEST_F(LBFGSTest, RotateDimer)
     gpr::Coord R;
     gpr::Coord orient;
     gpr::Coord G01;
-    uint8_t potential = 255;  // just to trigger the "default" case
+    uint8_t potential = POTENTIAL_TEST1;
     double dimer_sep;
     double T_anglerot;
     double estim_Curv;
@@ -229,6 +227,7 @@ TEST_F(LBFGSTest, RotateDimer)
     gpr::Coord orient_new;
     double Curv;
     Observation observation;
+    Observation all_obs;
 
     R.resize(1, 2 * 3);
     orient.resize(1, 2 * 3);
@@ -318,14 +317,8 @@ TEST_F(LBFGSTest, RotateDimer)
                               518.477295861675e-003, 1.43478961558612e+000,
                               48.8709630066548e-003, -872.059019543121e-003};
 
-    //        std::cout << "\n\n";
-    //        for(Index_t n = 0; n < rotinfo.deltaR_mem.getSize(); ++n) {
-    //            std::cout << rotinfo.deltaR_mem[n] - rotinfo_deltaR_mem_ref[n]
-    //            << "\n";
-    //        }
-
     dimer.rotateDimer(R, orient, G01, potential, dimer_sep, T_anglerot,
-                      estim_Curv, rotinfo, orient_new, Curv, observation);
+                      estim_Curv, all_obs, nullptr, rotinfo, orient_new, Curv, observation);
 
     EXPECT_LE(std::fabs(Curv - Curv_ref), 10 * threshold)
         << "Curvature is not equal to the expected one.";
