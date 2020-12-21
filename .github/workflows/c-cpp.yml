@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v2
         with:
-          ssh-key: $( cat eonKey/gh_actions )
+          ssh-key: ${{ secrets.SUBMODULE_PRIVATE }}
           submodules: "recursive"
       - name: update
         if: startsWith(matrix.os, 'ubuntu')
