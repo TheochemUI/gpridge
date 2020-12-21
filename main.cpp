@@ -143,20 +143,20 @@ int main(int argc, char **argv)
 {
     int error = 0;
 
-//    ::testing::InitGoogleTest(&argc, argv);
-//    error = RUN_ALL_TESTS();
+    ::testing::InitGoogleTest(&argc, argv);
+    error = RUN_ALL_TESTS();
 
-    // Declare main objects
-    atmd::AtomicDimer atomic_dimer;
-
-    // Set up the problem
-    // Define (default) properties of the internal algorithms
-    // TODO: just make a separate class to initialize everything
-    //    atomic_dimer.setUpDefault();
-    setUpProblem(atomic_dimer);
-
-    // Execute the dimer method with GPR
-    atomic_dimer.execute();
+//    // Declare main objects
+//    atmd::AtomicDimer atomic_dimer;
+//
+//    // Set up the problem
+//    // Define (default) properties of the internal algorithms
+//    // TODO: just make a separate class to initialize everything
+//    //    atomic_dimer.setUpDefault();
+//    setUpProblem(atomic_dimer);
+//
+//    // Execute the dimer method with GPR
+//    atomic_dimer.execute();
 
     return error;
 }
