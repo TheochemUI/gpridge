@@ -18,9 +18,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v2
+      - uses: jwsi/submodule-checkout@v1
         with:
-          ssh-key: ${{ secrets.SUBMODULE_PRIVATE }}
-          submodules: "recursive"
+          ssh-key: "${{ secrets.SUBMODULE_PRIVATE }}"
       - name: update
         if: startsWith(matrix.os, 'ubuntu')
         run: |
