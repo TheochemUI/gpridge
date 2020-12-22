@@ -18,9 +18,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v2
-      - uses: jwsi/submodule-checkout@v1
-        with:
-          ssh-key: "${{ secrets.SUBMODULE_PRIVATE }}"
+      - name: get_subm
+        env:
+          SSHK: ${{ secrets.SUBMODULE_PRIVATE }}
+        run: |
+          rm -rf googletest && mkdir -p $HOME/.ssh
+          echo "$SSHK" > $HOME/.ssh/ssh.key
+          chmod 600 $HOME/.ssh/ssh.key
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/ssh.key"
+          git submodule update --init --recursive
       - name: update
         if: startsWith(matrix.os, 'ubuntu')
         run: |
@@ -32,11 +38,6 @@ jobs:
         run: |
           $CXX --version
           gfortran --version
-      - name: get_gtests
-        run: |
-          rm -rf googletest
-          git submodule init
-          git submodule update
       - name: make_gtests
         env:
           CXX: ${{ matrix.cpp-version }}
