@@ -15,9 +15,9 @@
 #include <cmath>
 #include <set>
 
-#include "../auxiliary/AdditionalFunctionality.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
+#include "../auxiliary/AdditionalFunctionality.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
@@ -33,7 +33,8 @@ public:
     /**
      * \brief Initialize GPR class.
      *
-     * @param conf_info Information about the configurations necessary for the GPR model
+     * @param conf_info Information about the configurations necessary for the
+     * GPR model
      * @param parameters Structure of parameters
      */
     void initialize(const Parameters& parameters, const ConfInfo& conf_info);
@@ -66,6 +67,9 @@ public:
      * Every element ij of noisless covariance matrix contains covariance
      * between inputs i and j in \e x. The noisless covariance matrix is formed
      * with all covariance functions.
+     *
+     * This is essentially the application of the kernel function to the
+     * training points
      *
      * @param x Training input vectors to GP
      * @param cov_matrix Noisy covariance matrix for observations y
@@ -122,7 +126,11 @@ public:
      *   [~, C] = gp_trcov(gp, R_all);
      *   L = chol(C,'lower');
      *   a = L'\(L\[E_all;G_all(:)]);
+     * These form the first three lines of Algo 2.1 of Rasmussen and Williams
+     * and calculates the predictive mean. Should be refactored into a function
+     * and called by evaluateEnergy in the training phase
      */
+    // FIXME: Refactor for better modularity
     void prepareAuxiliaryVector(const Eigen::MatrixXd& R_all,
                                 const Eigen::VectorXd& energy_and_gradient,
                                 Eigen::VectorXd& a);
@@ -144,8 +152,7 @@ public:
      * @param all_obs All observations
      * @param image1 Observation at image 1
      */
-    void calculatePotential(const Observation& all_obs,
-                            Observation& image1);
+    void calculatePotential(const Observation& all_obs, Observation& image1);
 
     inline void setJitterSigma2(Index_t value)
     {
@@ -183,7 +190,8 @@ private:
      * the gradient G of the energy function (gp_e). Each row of X corresponds
      * to one input vector and each row of Y corresponds to one target vector.
      *
-     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param w Vector of combined parameters from covariance functions and
+     * likelyhood
      * @param x Matrix of coordinates
      * @param y Vector of energy and gradients
      * @param gradient Calculated new gradient
@@ -196,7 +204,7 @@ private:
      * \brief Evaluate the energy function (un-normalized negative log marginal
      * posterior)
      *
-     * This fuinction takes a Gaussian process structure GP together with a
+     * This function takes a Gaussian process structure GP together with a
      * matrix X of input vectors and a matrix Y of targets, and evaluates the
      * energy function E. Each row of X corresponds to one input vector and each
      * row of Y corresponds to one target vector.
@@ -207,17 +215,23 @@ private:
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
      *
+     * Note that this implements Algo 2.1 of Rasmussen and Williams but the
+     * variance is not computed, and the mean is not returned, so only the log
+     * marginal liklihood is caclulated and used directly to predict.
+     *
      * OPTIONS is optional parameter-value pair
      *  z - optional observed quantity in triplet (x_i,y_i,z_i)
      *  Some likelihoods may use this. For example, in case of Poisson
      * likelihood we have z_i=E_i, that is, expected value for ith case.
      *
-     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param w Vector of combined parameters from covariance functions and
+     * likelyhood
      * @param x Matrix of coordinates
      * @param y Vector of energy and gradients
      * @return Energy Calculated new energy
      */
     // i.e. gp_e
+    // FIXME: Consider breaking into a train and predict phase instead
     double evaluateEnergy(const Eigen::VectorXd& w, const Eigen::MatrixXd& x,
                           const Eigen::VectorXd& y);
 
@@ -305,8 +319,9 @@ public:
     /**
      * \brief Count number of the first repetitive indices in \e ind_Ddim .
      */
-    inline Index_t getNumberOfRepetitiveIndices(const Eigen::VectorXd& ind_Ddim);
-    
+    inline Index_t getNumberOfRepetitiveIndices(
+        const Eigen::VectorXd& ind_Ddim);
+
 private:
     double sigma2;
     double jitter_sigma2;
