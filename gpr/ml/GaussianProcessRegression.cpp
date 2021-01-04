@@ -57,10 +57,10 @@ void GaussianProcessRegression::initialize(const Parameters& parameters,
                                            const ConfInfo& conf_info)
 {
     PriorParameters prior_parameters;
-    
+
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
-    
+
     if (parameters.optimization_alg.value == "SCG_opt") {
         optimization_alg = SCG_opt;
     }
@@ -69,32 +69,32 @@ void GaussianProcessRegression::initialize(const Parameters& parameters,
         optimization_alg = SCG_opt;
     }
 
-    // Initialize Gaussian likelyhood
+    // Initialize Gaussian likelihood
     prior_parameters.setMu(parameters.prior_mu.value);
     prior_parameters.setNu(parameters.prior_nu.value);
     prior_parameters.setS2(parameters.prior_s2.value);
     lik_gaussian->setSigma2(parameters.sigma2.value);
-    
-    // Initialize constant covariance function
-//    Field<double> lengthScale; <----- ? is it calculated or is in initial data?
 
-//    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
+    // Initialize constant covariance function
+    //    Field<double> lengthScale; <----- ? is it calculated or is in initial
+    //    data?
+
+    //    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
     sexpat_cov_func->setConfInfo(conf_info);
     sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
-    
-//    // Initialize constant covariance function
-//    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
-//    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
+
+    //    // Initialize constant covariance function
+    //    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
+    //    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
 }
 
 // used to be update()
 // calculation for R_all2 should be moved out
-void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
-                                                   const ConfInfo& conf_info,
-                                                   const bool update_sexpat_param,
-                                                   const bool update_sigma_param,
-                                                   const bool update_sqrt_prior_param)
+void GaussianProcessRegression::setHyperparameters(
+    const Observation& all_obs, const ConfInfo& conf_info,
+    const bool update_sexpat_param, const bool update_sigma_param,
+    const bool update_sqrt_prior_param)
 {
     aux::Distance distance;
     Field<double> dist;
@@ -104,7 +104,7 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
     double range_y;
     double norm_inv;
     PriorParameters prior_parameters;
-    
+
     math::DistributionFunctions distr_func;
     aux::AuxiliaryFunctionality aux_func;
     Coord R_all2;
@@ -123,7 +123,7 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
     assertMsg(sexpat_cov_func != nullptr,
               "Object of sexpAt covariance function is not allocated!");
 #endif
-    
+
     if (update_sigma_param)
         const_cov_fun->setConstSigma2(std::max(1., mean_y * mean_y));
 
@@ -135,9 +135,9 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
 
         norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
         aux_func.repmatConst(1, conf_info.n_pt, norm_inv,
-                        sexpat_cov_func->getLengthScaleRef());
+                             sexpat_cov_func->getLengthScaleRef());
     }
-    
+
     if (update_sqrt_prior_param) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
         prior_parameters.setS2(std::max(1., (range_y / 3.) * (range_y / 3.)));
@@ -149,16 +149,16 @@ void GaussianProcessRegression::setHyperparameters(const Observation& all_obs,
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
 }
 
-void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x,
-                                                                 Eigen::MatrixXd& K)
+void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
+    const Eigen::MatrixXd& x, Eigen::MatrixXd& K)
 {
     Index_t n = (Index_t)x.rows();
     //    Index_t m = x.cols();
     //    Index_t ncf = 2;              // number of covariance functions
     Eigen::VectorXd ind_Ddim;
-    Eigen::VectorXd uDdim;          // unique derivatives' dimensions
+    Eigen::VectorXd uDdim;  // unique derivatives' dimensions
     Eigen::MatrixXd Ktemp;
-    Eigen::MatrixXd x_loc = x;          // FIXME: this copy is unnecessary
+    Eigen::MatrixXd x_loc = x;  // FIXME: this copy is unnecessary
 
     K.resize(n, n);
     ind_Ddim.resize(n);
@@ -171,9 +171,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
     // Apply all covariance functions
     applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *const_cov_fun, Ktemp);
     K = K + Ktemp;
-    
-    applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func,
-                            Ktemp);
+
+    applyCovarianceFunction(x_loc, ind_Ddim, uDdim, *sexpat_cov_func, Ktemp);
     K = K + Ktemp;
 
     // TODO: check
@@ -191,13 +190,13 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
             x_coord(i, j) = x_loc(i, j);
         }
     }
-    
+
 #ifndef NDEBUG
     assertMsg(lik_gaussian != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of Gausian likelihood is not allocated!");
 #endif
     lik_gaussian->trcov(x_coord, C);
-    
+
     for (Index_t i = 0; i < C.getNi(); ++i) {
         for (Index_t j = 0; j < C.getNj(); ++j) {
             K(i, j) += C(i, j);
@@ -205,9 +204,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(const Eigen::Ma
     }
 }
 
-void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& x1,
-                                                         const Eigen::MatrixXd& x2,
-                                                         Eigen::MatrixXd& C)
+void GaussianProcessRegression::evaluateCovarianceMatrix(
+    const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2, Eigen::MatrixXd& C)
 {
     Index_t n = (Index_t)x1.rows();
     Index_t m = (Index_t)x1.cols();
@@ -220,8 +218,8 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& 
 
     C.resize(n, n1);
 
-    temp_x1 = x1; //.extractEigenMatrix();
-    temp_x2 = x2; //.extractEigenMatrix();
+    temp_x1 = x1;  //.extractEigenMatrix();
+    temp_x2 = x2;  //.extractEigenMatrix();
 
     C.setZero();
     Ktemp.setZero();
@@ -238,13 +236,12 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(const Eigen::MatrixXd& 
     extractIndicesFromMatrix(temp_x2, ind_Ddim2, uDdim2);
 
     /* Evaluate all covariance matrices */
-    evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
-                                 ind_Ddim2, uDdim2, *sexpat_cov_func,
-                                 Ktemp);
+    evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2,
+                                 uDdim2, *sexpat_cov_func, Ktemp);
     C += Ktemp;
 
-    evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim,
-                                 ind_Ddim2, uDdim2, *const_cov_fun, Ktemp);
+    evaluate_covariance_function(temp_x1, temp_x2, ind_Ddim, uDdim, ind_Ddim2,
+                                 uDdim2, *const_cov_fun, Ktemp);
     C += Ktemp;
 }
 
@@ -314,11 +311,12 @@ void GaussianProcessRegression::extractIndicesFromMatrix(
     //  NOTE: This for loop reduced to one line of code.
     ind_Ddim = x.col(deriv - 1);
 
-    uDdim1.insert(uDdim1.begin(), ind_Ddim.data(), ind_Ddim.data()+ind_Ddim.size());
+    uDdim1.insert(uDdim1.begin(), ind_Ddim.data(),
+                  ind_Ddim.data() + ind_Ddim.size());
     // uDdim.resize(ind_Ddim.rows());
     // for (Index_t n = 0; n < uDdim.size(); ++n)
     //     uDdim[n] = ind_Ddim[n];
-    
+
     // erase all non positive values
     // FIXME: optimize
     auto it = std::remove_if(uDdim1.begin(), uDdim1.end(),
@@ -343,7 +341,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     setParameters(w);
 
     *energy_and_gradient.energy = evaluateEnergy(w, x, y);
-    
+
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
         err << "Energy field is empty!"
@@ -379,23 +377,25 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                   << "\n";
         energy = 0.;
     } else {
-        b = L.triangularView<Eigen::Lower>().solve(y);
+        b = L.triangularView<Eigen::Lower>().solve(
+            y);  // Line 2+3 of Algo 2.1 in Rasmussen and Williams
 
         zc = 0.;
         for (Index_t n = 0; n < L.rows(); ++n) {
             zc += log(L(n, n));
         }
-        edata = 0.5 * n * log(2 * M_PI) + zc + 0.5 * b.dot(b);
+        edata = 0.5 * n * log(2 * M_PI) + zc +
+                0.5 * b.dot(b);  // Line 7, zc should be negative
 
         // Evaluate the prior contribution to the error from covariance
         // functions
 #ifndef NDEBUG
-    assertMsg(const_cov_fun != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
-    assertMsg(sexpat_cov_func != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+        assertMsg(const_cov_fun != nullptr,
+                  "Object of Gausian likelihood is not allocated!");
+        assertMsg(sexpat_cov_func != nullptr,
+                  "Object of Gausian likelihood is not allocated!");
 #endif
-        
+
         const_cov_fun->evaluateLogPrior(eprior_tmp);
         eprior -= eprior_tmp;
 
@@ -446,10 +446,10 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
     Field<double> gprior_lik;
-    
+
 #ifndef NDEBUG
     assertMsg(lik_gaussian != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of Gausian likelihood is not allocated!");
 #endif
     lik_gaussian->lpg(gprior_lik);
 
@@ -472,22 +472,23 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 
 #ifndef NDEBUG
     assertMsg(sexpat_cov_func != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of Gausian likelihood is not allocated!");
     assertMsg(const_cov_fun != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of Gausian likelihood is not allocated!");
     assertMsg(lik_gaussian != nullptr,
-              "Object of Gausian likelyhood is not allocated!");
+              "Object of Gausian likelihood is not allocated!");
 #endif
-    
+
     sexpat_cov_func->setParameters(w);
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
 }
 
-void GaussianProcessRegression::prepareAuxiliaryVector(const Eigen::MatrixXd& R_matrix,
-                                                       const Eigen::VectorXd& energy_and_gradient,
-                                                       Eigen::VectorXd& a)
+void GaussianProcessRegression::prepareAuxiliaryVector(
+    const Eigen::MatrixXd& R_matrix, const Eigen::VectorXd& energy_and_gradient,
+    Eigen::VectorXd& a)
 {
+    // FIXME: Refactor to reduce usage
     // This function mimics the following MATLAB code
     // [~, C] = gp_trcov(gp, R_all2);
     // L = chol(C,'lower');
@@ -499,22 +500,24 @@ void GaussianProcessRegression::prepareAuxiliaryVector(const Eigen::MatrixXd& R_
     Eigen::LLT<Eigen::MatrixXd> llt;
 
     // [~, C] = gp_trcov(gp, R_all2);
-    evaluateTrainingCovarianceMatrix(R_matrix, C);
-    
+    evaluateTrainingCovarianceMatrix(R_matrix,
+                                     C);  // Input preparation, do not reuse
+
     // L = chol(C,'lower');
     llt.compute(C);
     L = llt.matrixL();
 
     // a = L'\(L\[E_all;G_all(:)]);
     b = L.triangularView<Eigen::Lower>().solve(energy_and_gradient);
-    a = L.transpose().triangularView<Eigen::Upper>().solve(b);
+    a = L.transpose().triangularView<Eigen::Upper>().solve(
+        b);  // Posterior mean prediction w.r.t energy
 }
 
 void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
-                        Observation& image1)
+                                                   Observation& image1)
 {
     // NOTE: C is a truncated covariance!
-    
+
     Index_t N_im = image1.R.getNi();
     Eigen::MatrixXd R_mod;
     Eigen::MatrixXd R_matrix;
@@ -524,23 +527,23 @@ void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
     Eigen::VectorXd energy_and_gradient;
     Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
-    
+
     // R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(all_obs.R, R_matrix);
     aux_func.assembleVectorFromEnergyAndGradient(all_obs, energy_and_gradient);
-    
+
     prepareAuxiliaryVector(R_matrix, energy_and_gradient, a);
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod);
-    
+
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, KK);
 
     // EG_R = KK'*a;
     EG_R = KK.transpose() * a;
-    
+
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);
     for (Index_t n = 0; n < N_im; ++n)
@@ -562,13 +565,14 @@ void GaussianProcessRegression::optimize(Observation& observation)
     aux::AuxiliaryFunctionality aux_func;
     funcmin::SCG scg;
     Eigen::MatrixXd R_matrix;
-    Eigen::VectorXd energy_and_gradient;    // combined energy and gradient
-    Eigen::VectorXd parameters_cf;          // assembled parameters of covariance
-                                            // functions and likelyhood
-    
+    Eigen::VectorXd energy_and_gradient;  // combined energy and gradient
+    Eigen::VectorXd parameters_cf;        // assembled parameters of covariance
+                                          // functions and likelihood
+
     aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix);
-    aux_func.assembleVectorFromEnergyAndGradient(observation, energy_and_gradient);
-    
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                 energy_and_gradient);
+
     // The order is taken from gp_pak.m from MATLAB.
     // Note that only sexpat_cov_func actually return some meaningful data
     // parameters_cf = const_cov_fun->combineParameters();
