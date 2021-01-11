@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/covariance_functions/SexpatCF.h"
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
@@ -21,8 +22,11 @@ protected:
     ~SexpAtTest();
 
     gpr::SexpatCF sexpat;
-
+    io::FileManager io_manager;
+    gpr::Coord x1, x2;
+    ConfInfo conf_info;
     double threshold;
+    
 };
 
 } /* namespace tests */
