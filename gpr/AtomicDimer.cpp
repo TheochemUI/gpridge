@@ -709,6 +709,10 @@ void AtomicDimer::execute()
         std::cout << "Maximum number of outer iterations ("
                     << max_iter_new_pairs.outer << ") reached.\n";
     }
+    
+    middle_point_final.R = middle_point.R;
+    middle_point_final.E = middle_point.E;
+    middle_point_final.G = middle_point.G;
 }
 
 } /* namespace gpr */
