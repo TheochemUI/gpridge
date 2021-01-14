@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
@@ -21,6 +22,7 @@ public:
     virtual ~ProblemSetUpTest();
 
     aux::ProblemSetUp setup;
+    io::FileManager io_manager;
 
     double threshold;
 };

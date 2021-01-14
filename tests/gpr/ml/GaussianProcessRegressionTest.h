@@ -9,9 +9,11 @@
 #ifndef TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 #define TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 
+#include <Eigen/Dense>
 #include <gtest/gtest.h>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
@@ -21,7 +23,11 @@ public:
     virtual ~GaussianProcessRegressionTest();
 
     gpr::GaussianProcessRegression gpr_model;
-
+    Eigen::MatrixXd x1;
+    Eigen::MatrixXd x2;
+    ConfInfo conf_info;
+    io::FileManager io_manager;
+    
     double threshold;  // Epsilon for comparison operators.
 };
 

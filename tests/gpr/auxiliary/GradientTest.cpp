@@ -19,6 +19,24 @@ GradientTest::GradientTest()
                                     // Due to difference in the precision
                                     // between C++ and Matlab, we are
                                     // scaling the threshold by 1e3.
+    
+    conf_info.conf_fro.resize(1, 26 * 3);
+    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atomtype_mov.resize(1, 2);
+    conf_info.pairtype.resize(2, 2);
+    
+    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/ConfigurationFrozen.dat",
+                                 conf_info.conf_fro.getInternalVector());
+   
+    conf_info.atomtype_mov.set(0);
+    conf_info.atomtype_fro.set(1);
+
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = EMPTY;
+
+    conf_info.n_pt = 2;
 }
 
 GradientTest::~GradientTest() { }
@@ -26,7 +44,6 @@ GradientTest::~GradientTest() { }
 TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
 {
     gpr::Coord x1, x2;
-    ConfInfo conf_info;
     gpr::Field<Index_t> dims1, dims2;
     Derivatives<std::vector<gpr::Field<double> > > derivatives;
     Derivatives<std::vector<gpr::Field<double> > > derivatives_pt;
@@ -45,11 +62,6 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     dims2.resize(1, 1);
 
     lengthScale.resize(1, 2);
-
-    conf_info.conf_fro.resize(1, 26 * 3);
-    conf_info.atomtype_fro.resize(1, 26);
-    conf_info.atomtype_mov.resize(1, 2);
-    conf_info.pairtype.resize(2, 2);
 
     derivatives_ref.D1.resize(1);
     derivatives_ref.D2.resize(1);
@@ -97,95 +109,6 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     x2(1, 3) = 7.64888749663556e+000;
     x2(1, 4) = 9.95517051512886e+000;
     x2(1, 5) = 7.87274215046670e+000;
-
-    conf_info.conf_fro.set(
-        0, 0,
-        {3.19700000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf_info.conf_fro.set(
-        0, 1,
-        {13.4274000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf_info.conf_fro.set(
-        0, 2,
-        {3.19700000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf_info.conf_fro.set(
-        0, 3,
-        {13.4274000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf_info.conf_fro.set(
-        0, 4,
-        {7.03340000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf_info.conf_fro.set(
-        0, 5,
-        {9.59100000000000e+000, 6.33000600000000e+000, 5.74872200000000e+000});
-    conf_info.conf_fro.set(
-        0, 6,
-        {4.47580000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf_info.conf_fro.set(
-        0, 7,
-        {12.1486000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf_info.conf_fro.set(
-        0, 8,
-        {7.03340000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf_info.conf_fro.set(
-        0, 9,
-        {9.59100000000000e+000, 13.5639970000000e+000, 5.74871700000000e+000});
-    conf_info.conf_fro.set(
-        0, 10,
-        {5.75460000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf_info.conf_fro.set(
-        0, 11,
-        {8.31220000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf_info.conf_fro.set(
-        0, 12,
-        {10.8698000000000e+000, 8.13850400000000e+000, 4.46117600000000e+000});
-    conf_info.conf_fro.set(
-        0, 13,
-        {5.75460000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf_info.conf_fro.set(
-        0, 14,
-        {8.31220000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf_info.conf_fro.set(
-        0, 15,
-        {10.8698000000000e+000, 11.7555000000000e+000, 4.46117200000000e+000});
-    conf_info.conf_fro.set(
-        0, 16,
-        {7.03340000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf_info.conf_fro.set(
-        0, 17,
-        {9.59100000000000e+000, 9.94700000000000e+000, 3.19700000000000e+000});
-    conf_info.conf_fro.set(
-        0, 18,
-        {5.75460000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf_info.conf_fro.set(
-        0, 19,
-        {8.31220000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf_info.conf_fro.set(
-        0, 20,
-        {10.8698000000000e+000, 8.13850700000000e+000, 6.97536000000000e+000});
-    conf_info.conf_fro.set(
-        0, 21,
-        {5.75460000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf_info.conf_fro.set(
-        0, 22,
-        {8.31220000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf_info.conf_fro.set(
-        0, 23,
-        {10.8698000000000e+000, 11.7555000000000e+000, 6.97535900000000e+000});
-    conf_info.conf_fro.set(
-        0, 24,
-        {7.03340000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-    conf_info.conf_fro.set(
-        0, 25,
-        {9.59100000000000e+000, 9.94700300000000e+000, 5.74871700000000e+000});
-
-    conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_fro.set(1);
-
-    conf_info.pairtype(0, 0) = 0;
-    conf_info.pairtype(0, 1) = 1;
-    conf_info.pairtype(1, 0) = 1;
-    conf_info.pairtype(1, 1) = EMPTY;
-
-    conf_info.n_pt = 2;
 
     dims1(0, 0) = 1;
     dims2(0, 0) = 4;
