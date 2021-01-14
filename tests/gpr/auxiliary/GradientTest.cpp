@@ -19,15 +19,16 @@ GradientTest::GradientTest()
                                     // Due to difference in the precision
                                     // between C++ and Matlab, we are
                                     // scaling the threshold by 1e3.
-    
+
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
-    
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/ConfigurationFrozen.dat",
-                                 conf_info.conf_fro.getInternalVector());
-   
+
+    io_manager.readFromPlainFile(
+        "tests/gpr/auxiliary/ref/ConfigurationFrozen.dat",
+        conf_info.conf_fro.getInternalVector());
+
     conf_info.atomtype_mov.set(0);
     conf_info.atomtype_fro.set(1);
 

@@ -9,8 +9,9 @@
 #ifndef TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 #define TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_
 
-#include <Eigen/Dense>
 #include <gtest/gtest.h>
+
+#include <Eigen/Dense>
 
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/FileManager.h"
@@ -27,7 +28,7 @@ public:
     Eigen::MatrixXd x2;
     ConfInfo conf_info;
     io::FileManager io_manager;
-    
+
     double threshold;  // Epsilon for comparison operators.
 };
 

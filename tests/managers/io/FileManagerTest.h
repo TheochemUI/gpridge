@@ -19,7 +19,7 @@ class FileManagerTest : public ::testing::Test {
 protected:
     FileManagerTest();
     virtual ~FileManagerTest();
-    
+
     io::FileManager io_manager;
 };
 

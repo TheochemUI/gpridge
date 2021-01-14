@@ -318,7 +318,8 @@ TEST_F(LBFGSTest, RotateDimer)
                               48.8709630066548e-003, -872.059019543121e-003};
 
     dimer.rotateDimer(R, orient, G01, potential, dimer_sep, T_anglerot,
-                      estim_Curv, all_obs, nullptr, rotinfo, orient_new, Curv, observation);
+                      estim_Curv, all_obs, nullptr, rotinfo, orient_new, Curv,
+                      observation);
 
     EXPECT_LE(std::fabs(Curv - Curv_ref), 10 * threshold)
         << "Curvature is not equal to the expected one.";
@@ -411,11 +412,12 @@ TEST_F(LBFGSTest, TranslateDimer)
     R_new_ref.set(0, 1,
                   {7.648053020353811, 9.947018098632240, 7.884341447664946});
 
-    dimer.translateDimer(R, orient, F_R, curv, translation_param, transinfo, R_new);
+    dimer.translateDimer(R, orient, F_R, curv, translation_param, transinfo,
+                         R_new);
 
     EXPECT_EQ(R_new.getSize(), 6)
         << "Number of elements in the field is not equal to the expected one.";
-    
+
     for (Index_t n = 0; n < R_new.getSize(); ++n) {
         EXPECT_LE(fabs(R_new[n] - R_new_ref[n]), DBL_EPSILON * 1e3)
             << "Elements of the field are not equal to the expected ones.";

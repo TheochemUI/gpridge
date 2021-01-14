@@ -25,6 +25,4 @@ SetupTest::SetupTest()
 
 SetupTest::~SetupTest() { }
 
-
-
 } /* namespace tests */

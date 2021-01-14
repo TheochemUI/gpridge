@@ -69,10 +69,10 @@ TEST_F(SCGTest, optimization)
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
                                  tmp.getInternalVector());
     x = tmp.extractEigenMatrix();
-    
+
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
                                  conf_info.conf_fro.getInternalVector());
-    
+
     conf_info.atomtype_mov.set(0);
     conf_info.atomtype_fro.set(1);
 
@@ -89,10 +89,14 @@ TEST_F(SCGTest, optimization)
     parameters.setS2(1.);
     parameters.setNu(20.);
 
-    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(parameters);
-    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(parameters);
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
-    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(
+        parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(
+        parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+        6.93874748072254e-009);
+    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(
+        888.953211438594e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
@@ -100,7 +104,7 @@ TEST_F(SCGTest, optimization)
 
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_model.setParameters(gpr_parameters);
-    
+
     // Set up solver
     settings.check_derivative = false;
     settings.lambda_limit = 1e20;
@@ -108,7 +112,7 @@ TEST_F(SCGTest, optimization)
     settings.tolerance_func = 1e-4;
     settings.tolerance_sol = 1e-4;
     settings.report_level = 0;
-    
+
     scg.setAlgorithmSettings(settings);
 
     scg.optimize(x, y, w,

@@ -21,16 +21,16 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
                                     // Due to difference in the precision
                                     // between C++ and Matlab, we are
                                     // scaling the threshold by 1e3.
-    
+
     gpr::Field<double> tmp_vec;
-    
+
     x1.resize(14, 7);
     x2.resize(7, 7);
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
-    
+
     tmp_vec.resize((Index_t)x1.rows(), (Index_t)x1.cols());
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
                                  tmp_vec.getInternalVector());
@@ -40,10 +40,10 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX2.dat",
                                  tmp_vec.getInternalVector());
     x2 = tmp_vec.extractEigenMatrix();
-    
+
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
                                  conf_info.conf_fro.getInternalVector());
-   
+
     conf_info.atomtype_mov.set(0);
     conf_info.atomtype_fro.set(1);
 
@@ -70,14 +70,17 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_model.setParameters(gpr_parameters);
 
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
-    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+        6.93874748072254e-009);
+    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(
+        888.953211438594e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
 
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/ReferenceKevalTrCovMatrix.dat",
-                                 K_ref.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/gpr/ml/ref/ReferenceKevalTrCovMatrix.dat",
+        K_ref.getInternalVector());
 
     gpr_model.evaluateTrainingCovarianceMatrix(x1, K);
 
@@ -118,7 +121,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
                                  conf_info.conf_fro.getInternalVector());
-   
+
     conf_info.atomtype_mov.set(0);
     conf_info.atomtype_fro.set(1);
 
@@ -129,13 +132,15 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     conf_info.n_pt = 2;
 
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+        8.17015647431529e-006);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
-
 
     // Reference C data stored in K_ref:
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ReferenceKevalCovMatrix.dat",
@@ -210,15 +215,19 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
-    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(parameters);
-    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(parameters);
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
-    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(
+        parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(
+        parameters);
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+        6.93874748072254e-009);
+    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(
+        888.953211438594e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
     gpr_model.getConstantCovarianceFunction()->setConstSigma2prior(1.);
-    
+
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_model.setParameters(gpr_parameters);
 
@@ -258,23 +267,23 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     observation_all.R.resize(2, 6);
     observation_all.E.resize(1, 2);
     observation_all.G.resize(2, 6);
-    
+
     observation_image1.R.resize(2, 6);
     observation_image1.E.clear();
     observation_image1.G.clear();
-    
+
     observation_ref.E.resize(1, 2);
     observation_ref.G.resize(2, 6);
 
     observation_all.R(0, 0);
-    
+
     observation_all.R(0, 0) = 8.98237316483057e+000;
     observation_all.R(0, 1) = 9.93723083577204e+000;
     observation_all.R(0, 2) = 7.89441632385049e+000;
     observation_all.R(0, 3) = 7.65248322727496e+000;
     observation_all.R(0, 4) = 9.95590549457398e+000;
     observation_all.R(0, 5) = 7.87787958998366e+000;
-    
+
     observation_all.R(1, 0) = 8.97856277303058e+000;
     observation_all.R(1, 1) = 9.93211628067229e+000;
     observation_all.R(1, 2) = 7.89882761414426e+000;
@@ -284,20 +293,19 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 
     observation_all.E(0, 0) = 0.00000000000000e+000;
     observation_all.E(0, 1) = 370.498489473903e-006;
-    
-    observation_all.G(0, 0) =  22.2174753484639e-003;
-    observation_all.G(0, 1) = -22.2402530044595e-003;
-    observation_all.G(0, 2) =  18.5353722102027e-003;
-    observation_all.G(0, 3) = -17.3837548235882e-003;
-    observation_all.G(0, 4) =  21.9137885404279e-003;
-    observation_all.G(0, 5) = -25.8161071576406e-003;
-    
 
-    observation_all.G(1, 0) =  21.4452456338877e-003;
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+
+    observation_all.G(1, 0) = 21.4452456338877e-003;
     observation_all.G(1, 1) = -33.1231900862804e-003;
-    observation_all.G(1, 2) =  28.3157675762483e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
     observation_all.G(1, 3) = -15.8030003032378e-003;
-    observation_all.G(1, 4) =  20.8628464314946e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
     observation_all.G(1, 5) = -38.3251019392285e-003;
 
     observation_image1.R(0, 0) = 8.98237316483057e+000;
@@ -319,9 +327,12 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
 
     gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+        8.17015647431529e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     gpr_model.setJitterSigma2(0.);
@@ -363,8 +374,9 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 
     for (Index_t i = 0; i < observation_image1.E.getNi(); ++i) {
         for (Index_t j = 0; j < observation_image1.E.getNj(); ++j) {
-            EXPECT_LE(std::fabs(observation_image1.E(i, j) - observation_ref.E(i, j)),
-                      threshold)
+            EXPECT_LE(
+                std::fabs(observation_image1.E(i, j) - observation_ref.E(i, j)),
+                threshold)
                 << "Element (" << i << ", " << j
                 << ") in the field of energy "
                    "is not equal to the expected one.";
@@ -373,8 +385,9 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 
     for (Index_t i = 0; i < observation_image1.G.getNi(); ++i) {
         for (Index_t j = 0; j < observation_image1.G.getNj(); ++j) {
-            EXPECT_LE(std::fabs(observation_image1.G(i, j) - observation_ref.G(i, j)),
-                      threshold)
+            EXPECT_LE(
+                std::fabs(observation_image1.G(i, j) - observation_ref.G(i, j)),
+                threshold)
                 << "Element (" << i << ", " << j
                 << ") in the field of gradients "
                    "is not equal to the expected one.";
@@ -389,7 +402,7 @@ TEST_F(GaussianProcessRegressionTest, prepareAuxiliaryVector)
     Observation obs_all;
     Eigen::VectorXd energy_and_gradient;
     aux::AuxiliaryFunctionality aux_func;
-    
+
     Eigen::VectorXd a;
     gpr::Coord conf_fro;
     Eigen::VectorXd a_ref;
@@ -404,20 +417,21 @@ TEST_F(GaussianProcessRegressionTest, prepareAuxiliaryVector)
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/InputMatrixRprepAuxVector.dat",
-                                 tmp.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/gpr/ml/ref/InputMatrixRprepAuxVector.dat",
+        tmp.getInternalVector());
     R_matrix = tmp.extractEigenMatrix();
-    
+
     obs_all.E(0, 0) = 0.00000000000000e+000;
     obs_all.E(0, 1) = 370.498489473903e-006;
-    
+
     obs_all.G(0, 0) = 22.2174753484639e-003;
     obs_all.G(0, 1) = -22.2402530044595e-003;
     obs_all.G(0, 2) = 18.5353722102027e-003;
     obs_all.G(0, 3) = -17.3837548235882e-003;
     obs_all.G(0, 4) = 21.9137885404279e-003;
     obs_all.G(0, 5) = -25.8161071576406e-003;
-    
+
     obs_all.G(1, 0) = 21.4452456338877e-003;
     obs_all.G(1, 1) = -33.1231900862804e-003;
     obs_all.G(1, 2) = 28.3157675762483e-003;
@@ -425,24 +439,24 @@ TEST_F(GaussianProcessRegressionTest, prepareAuxiliaryVector)
     obs_all.G(1, 4) = 20.8628464314946e-003;
     obs_all.G(1, 5) = -38.3251019392285e-003;
 
-    a_ref(0) =  70.4595903686042e+000;
+    a_ref(0) = 70.4595903686042e+000;
     a_ref(1) = -70.4559397222489e+000;
     a_ref(2) = -126.589571024787e+000;
-    a_ref(3) =  150.530218499774e+000;
-    a_ref(4) =  170.083879912637e+000;
+    a_ref(3) = 150.530218499774e+000;
+    a_ref(4) = 170.083879912637e+000;
     a_ref(5) = -189.746547307559e+000;
     a_ref(6) = -213.870182712076e+000;
-    a_ref(7) =  230.956418369173e+000;
+    a_ref(7) = 230.956418369173e+000;
     a_ref(8) = -297.533388526113e+000;
-    a_ref(9) =  277.300133822936e+000;
+    a_ref(9) = 277.300133822936e+000;
     a_ref(10) = 13.9525198853451e+000;
     a_ref(11) = -390.293526144286e-003;
-    a_ref(12) =  275.824432578006e+000;
+    a_ref(12) = 275.824432578006e+000;
     a_ref(13) = -298.995459107190e+000;
-    
+
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
                                  conf_info.conf_fro.getInternalVector());
-   
+
     conf_info.atomtype_mov.set(0);
     conf_info.atomtype_fro.set(1);
 
@@ -454,30 +468,33 @@ TEST_F(GaussianProcessRegressionTest, prepareAuxiliaryVector)
     conf_info.n_pt = 2;
 
     gpr_model.getLikGaussian()->setSigma2(10.0000000000000e-009);
-    
+
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
 
     gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+        8.17015647431529e-006);
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
-    
-//    gpr_model.setDeriv(7);
+
+    //    gpr_model.setDeriv(7);
     gpr_model.setJitterSigma2(0.);
 
     aux_func.assembleVectorFromEnergyAndGradient(obs_all, energy_and_gradient);
-    
+
     gpr_model.prepareAuxiliaryVector(R_matrix, energy_and_gradient, a);
-    
+
     EXPECT_EQ(a.rows(), a_ref.rows())
         << "Number of rows in the 'a' vector is not equal to the "
            "expected one.";
 
     for (Index_t n = 0; n < a.rows(); ++n) {
-        EXPECT_LE(std::fabs(a(n) - a_ref(n)),
-                  threshold * 1e6)
-            << "Element (" << n << ") in the field of energy "
+        EXPECT_LE(std::fabs(a(n) - a_ref(n)), threshold * 1e6)
+            << "Element (" << n
+            << ") in the field of energy "
                "is not equal to the expected one.";
     }
 }
