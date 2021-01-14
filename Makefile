@@ -18,8 +18,6 @@ EXE_NAME := gpr.out
 
 # List of source files
 SRCS := \
-	tests/backend/MatrixTest.cpp \
-	tests/backend/VectorTest.cpp \
 	tests/data_types/FieldTest.cpp \
 	tests/gpr/auxiliary/DistanceTest.cpp \
 	tests/gpr/auxiliary/ProblemSetUpTest.cpp \
@@ -36,8 +34,6 @@ SRCS := \
 	tests/gpr/prior/PriorTTest.cpp \
 	tests/gpr/AtomicDimerTest.cpp \
 	tests/managers/io/FileManagerTest.cpp \
-	backend/Matrix.cpp \
-	backend/Vector.cpp \
 	backend/DistributionFunctions.cpp \
 	gpr/auxiliary/Distance.cpp \
 	gpr/auxiliary/ProblemSetUp.cpp \
