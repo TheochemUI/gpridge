@@ -66,30 +66,21 @@ public:
         return orient_init;
     }
 
-//    /**
-//     * \brief Return gpr::Coordinates of the middle point of the final dimer.
-//     */
-//    inline gpr::Coord& getMidPointCoord()
-//    {
-//        return middle_point.R;
-//    }
-//
-//    /**
-//     * \brief Return energy at the middle point of the final dimer.
-//     */
-//    inline gpr::Field<double>& getEnergy()
-//    {
-//        return middle_point.E;
-//    }
-//
-//    /**
-//     * \brief Return gradient at the middle point of the final dimer.
-//     */
-//    inline gpr::Coord& getGradient()
-//    {
-//        return middle_point.G;
-//    }
-
+    /**
+     * \brief Return final force at the middle point.
+     */
+    Eigen::VectorXd getFinalForceAtMidPoint();
+    
+    /**
+     * \brief Return final coordinates of the middle point.
+     */
+    inline Eigen::VectorXd getFinalCoordOfMidPoint();
+    
+    /**
+     * \brief Return final energy.
+     */
+    inline double getFinalEnergy();
+    
     /**
      * \brief Return gpr::Coordinates of all observation points.
      */
@@ -273,6 +264,8 @@ private:
      * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
     Observation all_obs;
+    
+    Observation middle_point_final;
 
     /**
      * \brief Reference energy level
