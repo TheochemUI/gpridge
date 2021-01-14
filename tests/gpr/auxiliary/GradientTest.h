@@ -24,7 +24,7 @@ public:
     aux::Gradient gradient;
     ConfInfo conf_info;
     io::FileManager io_manager;
-    
+
     double threshold;
 };
 

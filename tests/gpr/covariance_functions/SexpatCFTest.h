@@ -26,7 +26,6 @@ protected:
     gpr::Coord x1, x2;
     ConfInfo conf_info;
     double threshold;
-    
 };
 
 } /* namespace tests */

@@ -19,14 +19,14 @@ SexpAtTest::SexpAtTest()
                                     // Due to difference in the precision
                                     // between C++ and Matlab, we are
                                     // scaling the threshold by 1e3.
-    
+
     x1.resize(2, 2 * 3);
     x2.resize(2, 2 * 3);
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
-    
+
     x1(0, 0) = 8.98237316483057e+000;
     x1(0, 1) = 9.93723083577204e+000;
     x1(0, 2) = 7.89441632385049e+000;
@@ -54,10 +54,11 @@ SexpAtTest::SexpAtTest()
     x2(1, 3) = 7.64888749663556e+000;
     x2(1, 4) = 9.95517051512886e+000;
     x2(1, 5) = 7.87274215046670e+000;
-    
-    io_manager.readFromPlainFile("tests/gpr/covariance_functions/ref/ConfigurationFrozen.dat",
-                                 conf_info.conf_fro.getInternalVector());
-    
+
+    io_manager.readFromPlainFile(
+        "tests/gpr/covariance_functions/ref/ConfigurationFrozen.dat",
+        conf_info.conf_fro.getInternalVector());
+
     conf_info.atomtype_mov.set(0);
     conf_info.atomtype_fro.set(1);
 
@@ -300,7 +301,7 @@ TEST_F(SexpAtTest, sexpat_ginput3)
     gpr::Field<Index_t> dims1, dims2;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
-    
+
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 

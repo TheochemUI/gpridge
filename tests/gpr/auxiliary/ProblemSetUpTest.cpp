@@ -54,16 +54,19 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     conf_info.pairtype(0, 0) = 0;
     conf_info.n_pt = 1;
 
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/ConfigurationInactiveFrozen.dat",
-                                 conf_info_inactive.conf_fro.getInternalVector());
-    
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/ReferenceConfigurationFrozen.dat",
-                                 conf_fro_ref.getInternalVector());
-    
-    atoms_were_changed = setup.activateFrozenAtoms(R_new, actdist_fro, conf_info,
-                                 conf_info_inactive);
+    io_manager.readFromPlainFile(
+        "tests/gpr/auxiliary/ref/ConfigurationInactiveFrozen.dat",
+        conf_info_inactive.conf_fro.getInternalVector());
 
-    EXPECT_EQ(atoms_were_changed, true) << "Variable `atoms_were_changed` is not equal to 'true'.";
+    io_manager.readFromPlainFile(
+        "tests/gpr/auxiliary/ref/ReferenceConfigurationFrozen.dat",
+        conf_fro_ref.getInternalVector());
+
+    atoms_were_changed = setup.activateFrozenAtoms(
+        R_new, actdist_fro, conf_info, conf_info_inactive);
+
+    EXPECT_EQ(atoms_were_changed, true)
+        << "Variable `atoms_were_changed` is not equal to 'true'.";
 
     EXPECT_EQ(conf_info.pairtype(0, 0), 0) << "Wrong value of pairtype(0, 0).";
     EXPECT_EQ(conf_info.pairtype(0, 1), 1) << "Wrong value of pairtype(0, 1).";
@@ -133,8 +136,9 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     atom_config.is_frozen(0, 216) = 0;
     atom_config.is_frozen(0, 217) = 0;
 
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
-                                 atom_config.positions.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
+        atom_config.positions.getInternalVector());
 
     E_R_ref(0, 0) = 370.498489473903e-006;
 
@@ -152,13 +156,16 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
         << "Energy value is greater than the expected one.";
 
     for (Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
-        EXPECT_LE(std::fabs(middle_point.G.at(n).x - G_R_ref.at(n).x), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).x - G_R_ref.at(n).x),
+                  threshold)
             << "X-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(middle_point.G.at(n).y - G_R_ref.at(n).y), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).y - G_R_ref.at(n).y),
+                  threshold)
             << "Y-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(middle_point.G.at(n).z - G_R_ref.at(n).z), threshold)
+        EXPECT_LE(std::fabs(middle_point.G.at(n).z - G_R_ref.at(n).z),
+                  threshold)
             << "Z-component of the gradient is greater than the expected one."
             << n;
     }
@@ -167,8 +174,8 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
 TEST_F(ProblemSetUpTest, UpdateConf)
 {
     gpr::Coord unfreezed_atoms;
-//    gpr::Coord coord_atoms_old;
-//    gpr::Field<Index_t> conf_atom;
+    //    gpr::Coord coord_atoms_old;
+    //    gpr::Field<Index_t> conf_atom;
     AtomsConfiguration atoms_config;
     gpr::Coord coord_atom_new;
     gpr::Coord coord_atom_ref;
@@ -185,26 +192,26 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     unfreezed_atoms.set(
         0, 1, {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
-    atoms_config.positions.set(0, 0,
-                        {5.7546000000000, 8.1385070000000, 6.9753600000000});
-    atoms_config.positions.set(0, 1,
-                        {8.3122000000000, 8.1385070000000, 6.9753600000000});
-    atoms_config.positions.set(0, 2,
-                        {10.869800000000, 8.1385070000000, 6.9753600000000});
-    atoms_config.positions.set(0, 3,
-                        {5.7546000000000, 11.755500000000, 6.9753590000000});
-    atoms_config.positions.set(0, 4,
-                        {8.3122000000000, 11.755500000000, 6.9753590000000});
-    atoms_config.positions.set(0, 5,
-                        {10.869800000000, 11.755500000000, 6.9753590000000});
-    atoms_config.positions.set(0, 6,
-                        {7.0334000000000, 9.9470030000000, 5.7487170000000});
-    atoms_config.positions.set(0, 7,
-                        {9.5910000000000, 9.9470030000000, 5.7487170000000});
-    atoms_config.positions.set(0, 8,
-                        {8.6822270000000, 9.9470040000000, 11.732978000000});
-    atoms_config.positions.set(0, 9,
-                        {7.9421730000000, 9.9470040000000, 11.732978000000});
+    atoms_config.positions.set(
+        0, 0, {5.7546000000000, 8.1385070000000, 6.9753600000000});
+    atoms_config.positions.set(
+        0, 1, {8.3122000000000, 8.1385070000000, 6.9753600000000});
+    atoms_config.positions.set(
+        0, 2, {10.869800000000, 8.1385070000000, 6.9753600000000});
+    atoms_config.positions.set(
+        0, 3, {5.7546000000000, 11.755500000000, 6.9753590000000});
+    atoms_config.positions.set(
+        0, 4, {8.3122000000000, 11.755500000000, 6.9753590000000});
+    atoms_config.positions.set(
+        0, 5, {10.869800000000, 11.755500000000, 6.9753590000000});
+    atoms_config.positions.set(
+        0, 6, {7.0334000000000, 9.9470030000000, 5.7487170000000});
+    atoms_config.positions.set(
+        0, 7, {9.5910000000000, 9.9470030000000, 5.7487170000000});
+    atoms_config.positions.set(
+        0, 8, {8.6822270000000, 9.9470040000000, 11.732978000000});
+    atoms_config.positions.set(
+        0, 9, {7.9421730000000, 9.9470040000000, 11.732978000000});
 
     atoms_config.is_frozen(0, 0) = 1;
     atoms_config.is_frozen(0, 1) = 1;
@@ -339,7 +346,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
 
     middle_point.E.resize(1);
     middle_point.R.resize(1, 2 * 3);
-    
+
     atom_config.positions.resize(1, num_atoms * 3);
     atom_config.is_frozen.resize(1, num_atoms);
     atom_config.id.resize(1, num_atoms);
@@ -356,13 +363,14 @@ TEST_F(ProblemSetUpTest, generalPotential)
     atom_config.is_frozen.set(1);
     atom_config.is_frozen[num_atoms - 2] = 0;
     atom_config.is_frozen[num_atoms - 1] = 0;
-    
+
     for (Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;
 
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
-                                 atom_config.positions.getInternalVector());
-    
+    io_manager.readFromPlainFile(
+        "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
+        atom_config.positions.getInternalVector());
+
     E_ref = -696.58719149384660;
     G_ref[0].set(22.2174753484639e-003, -22.2402530044595e-003,
                  18.5353722102027e-003);

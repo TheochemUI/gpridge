@@ -66,13 +66,13 @@ TEST_F(FileManagerTest, ReadDataFile)
     io_manager.readDataFile("input/orients_CuH2.dat", dict);
 
     // Reference values
-    if (!io_manager.readFromPlainFile("tests/managers/io/ref/ReferenceOrientInit.dat",
-                                 orient_init_ref)) {
+    if (!io_manager.readFromPlainFile(
+            "tests/managers/io/ref/ReferenceOrientInit.dat", orient_init_ref)) {
         return;
     }
-    
-    if (!io_manager.readFromPlainFile("tests/managers/io/ref/ReferenceStartInit.dat",
-                                 orient_start_ref)) {
+
+    if (!io_manager.readFromPlainFile(
+            "tests/managers/io/ref/ReferenceStartInit.dat", orient_start_ref)) {
         return;
     }
 
@@ -82,7 +82,7 @@ TEST_F(FileManagerTest, ReadDataFile)
             for (Index_t m = 0; m < elt.second->getNj(); ++m) {
                 double value = elt.second->operator()(n, m);
                 double ref_value = 0.;
-                
+
                 if (elt.first == "orient_init") {
                     ref_value = orient_init_ref[counter];
                 }
@@ -90,7 +90,7 @@ TEST_F(FileManagerTest, ReadDataFile)
                     ref_value = orient_start_ref[counter];
                 }
                 ++counter;
-                
+
                 EXPECT_LE(std::fabs(value - ref_value), DBL_EPSILON)
                     << "Field " << elt.first
                     << " was not read correctly from "
