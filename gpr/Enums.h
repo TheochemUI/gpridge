@@ -9,7 +9,11 @@
 #ifndef GPR_ENUMS_H_
 #define GPR_ENUMS_H_
 
-enum Potentials { POTENTIAL_GP };
+enum Potentials {
+    POTENTIAL_GP,
+    POTENTIAL_TEST1,
+    POTENTIAL_TEST2
+};
 
 enum OptionsForGradCalculation {
     D1 = 0b00000001,
@@ -23,6 +27,8 @@ enum OptionsForGradCalculation {
 
 enum Directions { x = 0, y = 1, z = 2 };
 
-enum OptimizationAlgorithms { CG_opt };
+enum OptimizationAlgorithms { SCG_opt };
+
+enum DimerAlgorithm { LBFGS_alg };
 
 #endif /* GPR_ENUMS_H_ */

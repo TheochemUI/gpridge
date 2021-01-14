@@ -27,6 +27,14 @@ public:
     AtomicDimer();
     virtual ~AtomicDimer();
 
+    void initialize(const Parameters& parameters,
+                    const Observation& initial_data,
+                    const Observation& middle_point,
+                    const gpr::Coord& initial_orientation,
+                    const ConfInfo& conf_info,
+                    const ConfInfo& init_conf_info_inactive,
+                    const AtomsConfiguration& init_atom_config);
+    
     /**
      * \brief This function uses the atomic GP-dimer method to converge to a
      * saddle point, starting from somewhere inside the convergence area.
@@ -49,45 +57,45 @@ public:
      * \brief Sets up the dafault properties for all internal algorithms
      */
     void setUpDefault();
-    
+
     /**
      * \brief Return unit vector along the direction of the final dimer.
      */
-    inline gpr::Coord& getOrientation()
+    inline gpr::Coord& getInitialOrientation()
     {
-        return orient;
+        return orient_init;
     }
 
-    /**
-     * \brief Return gpr::Coordinates of the middle point of the final dimer.
-     */
-    inline gpr::Coord& getMidPointCoord()
-    {
-        return R;
-    }
-
-    /**
-     * \brief Return energy at the middle point of the final dimer.
-     */
-    inline gpr::Field<double>& getEnergy()
-    {
-        return E_R;
-    }
-
-    /**
-     * \brief Return gradient at the middle point of the final dimer.
-     */
-    inline gpr::Coord& getGradient()
-    {
-        return G_R;
-    }
+//    /**
+//     * \brief Return gpr::Coordinates of the middle point of the final dimer.
+//     */
+//    inline gpr::Coord& getMidPointCoord()
+//    {
+//        return middle_point.R;
+//    }
+//
+//    /**
+//     * \brief Return energy at the middle point of the final dimer.
+//     */
+//    inline gpr::Field<double>& getEnergy()
+//    {
+//        return middle_point.E;
+//    }
+//
+//    /**
+//     * \brief Return gradient at the middle point of the final dimer.
+//     */
+//    inline gpr::Coord& getGradient()
+//    {
+//        return middle_point.G;
+//    }
 
     /**
      * \brief Return gpr::Coordinates of all observation points.
      */
     inline gpr::Coord& getMidPointCoordForAllObservationPointsRef()
     {
-        return R_all;
+        return all_obs.R;
     }
 
     /**
@@ -95,7 +103,7 @@ public:
      */
     inline gpr::Field<double>& getEnergyForAllObservationPointsRef()
     {
-        return E_all;
+        return all_obs.E;
     }
 
     /**
@@ -103,18 +111,18 @@ public:
      */
     inline gpr::Coord& getGradientForAllObservationPointsRef()
     {
-        return G_all;
+        return all_obs.G;
     }
 
     /**
      * \brief Set GPR model.
      * @param _gpr_model Pointer to the GPR model
      */
-//    inline void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
-//    {
-//        gpr_model = _gpr_model;
-//    }
-    
+    //    inline void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
+    //    {
+    //        gpr_model = _gpr_model;
+    //    }
+
     /**
      * \brief Get GPR model.
      */
@@ -122,23 +130,6 @@ public:
     {
         return gpr_model;
     }
-
-    /**
-     * \brief This auxiliary function calculates energy and gradient predictions
-     *        for given images 'R' according to a GP model specified by the
-     *        remaining input variables.
-     *
-     * @param R gpr::Coordinates of the images
-     * @param R_all2  gpr::Coordinates of training data points (includes an
-     * additional index to specify derivative observations)
-     * @param a Precalculated auxiliary variable
-     * @param E_R01_approx Energy for the images
-     * @param G_R01_approx Gradient for the images
-     */
-    void calculatePotential(const gpr::Coord& R, const gpr::Coord& R_all2,
-                            Eigen::VectorXd& a,
-                            gpr::Field<double>& E_R01_approx,
-                            gpr::Coord& G_R01_approx);
 
 private:
     /**
@@ -149,37 +140,43 @@ private:
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtMidPoind();
+    void evaluateAccurateEnergyAndForceAtMidPoind(Observation& obs);
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForce(gpr::Coord& location,
-                                        gpr::Field<double>& energy,
-                                        gpr::Coord& gradient);
+    void evaluateAccurateEnergyAndForce(Observation& obs);
 
-    void updateLocationOfImage1();
+    void updateLocation(const gpr::Coord orient,
+                        const gpr::Coord& middle_point,
+                        gpr::Coord& new_point);
 
     /**
      * \brief Rotate the dimer.
      */
-    void rotateDimer(const double T_anglerot, bool terminate_loop);
+    bool rotateDimer(const double stop_criteria,
+                     gpr::Coord& orient,
+                     Rotinfo& rot_info,
+                     Observation& middle_point,
+                     Observation& approx_obs);
 
     /**
      * \brief Translate the dimer.
      */
-    void translateDimer(const gpr::Coord& G_R01_approx,
-                        const gpr::Field<double>& param_trans,
-                        gpr::Coord& R_new, gpr::Coord& R_obs,
-                        gpr::Field<double>& E_obs, gpr::Field<double>& G_obs);
+    void translateDimer(const Observation& middle_point,
+                        const gpr::Coord& orient,
+                        const Observation& approx_obs,
+                        TransInfo& trans_info,
+                        gpr::Coord& R_new);
 
     /**
      * \brief Update active frozen atoms.
+     * @return True if new atoms are activated
      */
-    void updateActiveFrozenAtoms(const Index_t bigiter,
-                                 const gpr::Coord& R_all_loc,
-                                 const gpr::Coord& R_new,
-                                 const Index_t actdist_fro, ConfInfo& conf_info,
+    bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
+                                 Rotinfo& rot_info,
+                                 TransInfo& trans_info,
+                                 ConfInfo& conf_info,
                                  ConfInfo& conf_info_inactive);
 
     /**
@@ -188,8 +185,8 @@ private:
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
-    void limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
-                          const Index_t iter, gpr::Coord& R_new);
+    bool limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
+                          TransInfo& trans_info, gpr::Coord& R_new);
 
     /**
      * \brief Return \e true if final convergence is reached.
@@ -198,17 +195,20 @@ private:
      * middle point of the dimer and returns \e true if the value is less than
      * \e T_dimer.
      */
-    bool isFinalConvergenceReached();
+    bool isFinalConvergenceReached(const Observation& middle_point,
+                                   const double stop_criteria);
 
     /**
      * \brief Return \e true if rotational convergence is reached.
      */
-    bool isRotationalConvergenceReached();
+    bool isRotationalConvergenceReached(const gpr::Coord& orient,
+                                        Observation& middle_point);
 
     /**
      * \brief Return \e true if inter atomic distance is too big.
      */
-    bool isInterAtomicDistanceTooBig(const gpr::Coord& x1, const gpr::Coord& x2,
+    bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                     const gpr::Coord& R_all,
                                      const ConfInfo& conf_info,
                                      Index_t& num_es1);
 
@@ -218,63 +218,66 @@ private:
     Index_t getNumEvaluations();
 
     void checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counter,
-                                              const Index_t iter_limit);
+                                              const Index_t iter_limit,
+                                              const std::string& message);
 
+    bool checkRotationalConvergence(const gpr::Coord& orient,
+                                    const gpr::Coord& orient_old,
+                                    const double stop_criteria);
+    /**
+     * \breif Define the start path for the relaxation phase
+     */
+    void defineStartPath(const gpr::Coord& R_latest_conv,
+                         const gpr::Coord& orient_latest_conv,
+                         const gpr::Coord& orient_init_gpr,
+                         gpr::Coord& R_previous,
+                         gpr::Coord& orient_previous,
+                         Observation& middle_point,
+                         gpr::Coord& orient);
+    
 private:
-    gpr::Coord atoms_coords;
-    gpr::Field<Index_t> freezed_atoms;
+    AtomsConfiguration atom_config;
+    ConfInfo conf_info;
+    ConfInfo conf_info_inactive;
+    
+    /**
+     * Dimensions of the computational box.
+     */
     vector3_reg cell_dimensions;
 
-    /**
-     * Unit vector along the direction of the final dimer
-     */
-    gpr::Coord orient;
+    //
+    // TODO: rename all gradients to forces!
+    //
 
     /**
-     * gpr::Coordinates of the middle point of the final dimer
+     * Unit vector along the initial direction
      */
-    gpr::Coord R;
+    gpr::Coord orient_init;
 
     /**
-     * Energy at the middle point of the final dimer
+     * Initila coordinates, energy and gradient at the middle point
      */
-    gpr::Field<double> E_R;
+    Observation middle_point_init;
+    
+//    /**
+//     * Coordinates, energy and gradient at the middle point
+//     */
+//    Observation middle_point;
 
     /**
-     * Gradient at the middle point of the final dimer
+     * Coordinates, energy and gradient at the image 1
      */
-    gpr::Coord G_R;
+    Observation image1;
 
     /**
-     * gpr::Coordinates of the image 1 of the final dimer
+     * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
-    gpr::Coord R1;
+    Observation all_obs;
 
     /**
-     * Energy at the image 1 of the final dimer
+     * \brief Reference energy level
      */
-    gpr::Field<double> E_R1;
-
-    /**
-     * Gradient at the image 1 of the final dimer
-     */
-    gpr::Coord G_R1;
-
-    /**
-     * gpr::Coordinates of all observation points (N_obs x D)
-     */
-    gpr::Coord R_all;
-
-    /**
-     * Energies for all observation points (N_obs x 1)
-     */
-    gpr::Field<double> E_all;
-
-    /**
-     * Gradients for all observation points (N_obs x D)
-     */
-    gpr::Coord G_all;
-
+    // FIXME: the reference energy level should be a scalar, not field!
     gpr::Field<double> E_all_init;
 
     /**
@@ -282,26 +285,9 @@ private:
      */
     gpr::Field<double> E_zero_level;
 
-    //    GaussianProcessRegression gp; // the final GP model
-
-    /**
-     * Final convergence threshold for 'maxF_R', which is the maximum component
-     * of the force acting on the middle point of the dimer (i.e., the algorithm
-     * is stopped when all components of the accurate force are below 'T_dimer')
-     */
-    double T_dimer;
-
-    /**
-     * Convergence threshold for rotation angle in the initial rotations (the
-     * dimer is not rotated when the estimated rotation angle is less than this)
-     */
-    double T_anglerot_init;
-
-    /**
-     * Convergence threshold for rotation angle during
-     * a relaxation phase
-     */
-    double T_anglerot_gp;
+    StopCriteriaForDimer stop_citeria_dimer;
+    StopCriteriaForDimer stop_citeria_gpr;
+    double divisor_stop_criteria_gpr;
 
     /**
      * Dimer separation (distance from the middle point of the dimer to the two
@@ -309,9 +295,16 @@ private:
      */
     double dimer_sep;
 
+    /**
+     * Maximum number of initial rotations (0 if initial rotations skipped)
+     */
     IterationsLimits max_iter_init_rot;
+    
     IterationsLimits max_iter_new_pairs;
+    
     IterationsLimits max_iter_relax_rot;
+    
+    bool assume_many_iterations;
 
     gpr::GaussianProcessRegression* gpr_model;
 
@@ -321,9 +314,6 @@ private:
      * 'ratio_at_limit' is reached for any image)
      */
     double ratio_at_limit;
-
-    Rotinfo rot_info;
-    TransInfo trans_info;
 
     /**
      * Activation distance for moving+frozen atom pairs (inf if all active)
@@ -338,29 +328,13 @@ private:
      */
     Index_t num_bigiter_initparam;
 
-    //    %%%%%   obs_at                 total numbers of inner iterations
-    //    before new observations were taken
-    //    %%%%%   E_R_acc                accurate energy of the middle point of
-    //    the dimer for each outer iteration
-    //    %%%%%   E_R_gp                 approximated energy of the middle point
-    //    of the dimer for each inner iteration
-    //    %%%%%   maxF_R_acc             accurate maximum component of force
-    //    acting on the middle point of the dimer for each outer iteration
-    //    %%%%%   maxF_R_gp              approximated maximum component of force
-    //    acting on the middle point of the dimer for each inner iteration
-    //    %%%%%   param_gp_initrot       optimized GP hyperparameters for each
-    //    outer iteration during initial rotations
-    //    %%%%%   param_gp               optimized GP hyperparameters for each
-    //    outer iteration
-    //    %%%%%   obs_initrot            number of observations required for
-    //    initial rotations
-    //    %%%%%   obs_total              number of total observations
-    //    %%%%%   num_esmax              number of outer iterations stopped by
-    //    maximum inner iteration limit
-    //    %%%%%   num_es1                number of outer iterations stopped by
-    //    inter-atomic stopping criterion
-    //    %%%%%   num_es2                number of outer iterations stopeed by
-    //    raw distance stopping criterion
+    uint8_t method_rot;
+    uint8_t method_trans;
+    
+    /**
+     * Pparameters of the translation method.
+     */
+    TransitionParameters transition_param;
 };
 
 }  // namespace atmd

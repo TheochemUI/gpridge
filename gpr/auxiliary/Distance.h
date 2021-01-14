@@ -11,8 +11,6 @@
 
 #include <vector>
 
-#include "../../backend/Matrix.h"
-#include "../../backend/Vector.h"
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
@@ -41,8 +39,8 @@ public:
      * 3*N_mov)
      * @param conf_info Structure array including information about the
      * configurations necessary for the GP model
-     *                  - conf_info.conf_fro: gpr::Coordinates of active frozen atoms
-     * (N_fro x 3)
+     *                  - conf_info.conf_fro: gpr::Coordinates of active frozen
+     * atoms (N_fro x 3)
      *                  - conf_info.atomtype_mov: atomtype indices for moving
      * atoms (1 x N_mov)
      *                  - conf_info.atomtype_fro: pairtype indices for active
@@ -73,27 +71,30 @@ public:
      * gpr::Coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
      * The parameter 'conf_info' is a structure array including necessary
-     * information about the configurations: conf_info.conf_fro: gpr::Coordinates of
-     * active frozen atoms (N_fro x 3) conf_info.atomtype_mov: atomtype indices
-     * for moving atoms (1 x N_mov) conf_info.atomtype_fro: atomtype indices for
-     * active frozen atoms (1 x N_fro) Atomtypes must be indexed as 1,2,...,n_at
-     * (may include also inactive atomtypes). conf_info.pairtype: pairtype
-     * indices for pairs of atomtypes (n_at x n_at) conf_info.n_pt: number of
-     * active pairtypes Active pairtypes are indexed as 0,1,2,...,n_pt-1.
-     * Inactive pairtypes are given index -1.
+     * information about the configurations: conf_info.conf_fro:
+     * gpr::Coordinates of active frozen atoms (N_fro x 3)
+     * conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
+     * conf_info.atomtype_fro: atomtype indices for active frozen atoms (1 x
+     * N_fro) Atomtypes must be indexed as 1,2,...,n_at (may include also
+     * inactive atomtypes). conf_info.pairtype: pairtype indices for pairs of
+     * atomtypes (n_at x n_at) conf_info.n_pt: number of active pairtypes Active
+     * pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive pairtypes are given
+     * index -1.
      *
-     * @param x1           gpr::Coordinates of the moving atoms in configurations C
-     * (n1 x 3*N_mov)
-     * @param x2           gpr::Coordinates of the moving atoms in configurations C'
-     * (n2 x 3*N_mov)
+     * @param x1           gpr::Coordinates of the moving atoms in
+     * configurations C (n1 x 3*N_mov)
+     * @param x2           gpr::Coordinates of the moving atoms in
+     * configurations C' (n2 x 3*N_mov)
      * @param conf_info    structure array including information about the
      * configurations necessary for the GP model
      * @param lengthscale  lengthscales for different atom pair types (1 x n_pt)
      * @param dist         matrix including the distances between configurations
      * C and C' (n1 x n2)
      */
-    void dist_at(const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
-                 const gpr::Field<double>& lengthscale, gpr::Field<double>& dist);
+    void dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
+                 const ConfInfo& conf_info,
+                 const gpr::Field<double>& lengthscale,
+                 gpr::Field<double>& dist);
 
     /**
      * \brief Similar to \e dist_at but calculates vector of distances for every
@@ -117,12 +118,12 @@ public:
      * The input vectors in x are assumed to be row vectors including the
      * gpr::Coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param x            gpr::Coordinates of the moving atoms in configurations C
-     * (n x 3*N_mov)
+     * @param x            gpr::Coordinates of the moving atoms in
+     * configurations C (n x 3*N_mov)
      * @param conf_info    structure array including information about the
      * configurations necessary for the GP model
-     *                      - conf_info.conf_fro: gpr::Coordinates of active frozen
-     * atoms (N_fro x 3)
+     *                      - conf_info.conf_fro: gpr::Coordinates of active
+     * frozen atoms (N_fro x 3)
      *                      - conf_info.atomtype_mov: atomtype indices for
      * moving atoms (1 x N_mov)
      *                      - conf_info.atomtype_fro: pairtype indices for
@@ -149,6 +150,6 @@ public:
                         gpr::Field<double>& dist);
 };
 
-} /* namespace gpr */
+}  // namespace aux
 
 #endif /* GPR_DISTANCE_H_ */

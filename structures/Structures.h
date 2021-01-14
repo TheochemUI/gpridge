@@ -62,7 +62,6 @@ struct GPRSetup {
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
-    Index_t deriv;
 };
 
 /**
@@ -76,17 +75,17 @@ struct OptimizationAlgorithmSettings {
     double tolerance_sol;
     double lambda_limit;
     double lambda;
-    
+
     OptimizationAlgorithmSettings()
     {
         setDefault();
     }
-    
+
     ~OptimizationAlgorithmSettings()
     {
         setDefault();
     }
-    
+
     void setDefault()
     {
         check_derivative = false;
@@ -98,7 +97,6 @@ struct OptimizationAlgorithmSettings {
         lambda = 10.;
     }
 };
-
 
 struct EnergyAndGradient {
     double* energy;
@@ -118,7 +116,7 @@ struct Parameters {
     /**
      * Activation distance for moving+frozen atom pairs (inf if all active).
      */
-    KeyValuePair<int> actdist_fro = {"actdist_fro", 05};
+    KeyValuePair<int> actdist_fro = {"actdist_fro", 5};
 
     /**
      * Coordinates of the initial data points (N_obs x D).
@@ -321,6 +319,56 @@ struct Parameters {
                                                      nullptr};
 
     /**
+     * Dimensions of the computational domain.
+     */
+    KeyValuePair<double[3]> cell_dimensions = {"cell_dimensions",
+                                               {0., 0., 0.}};
+    
+    /*
+     * GPR parameters.
+     */
+    /**
+     * Magnitude of a covariance function?
+     */
+    KeyValuePair<double> gp_sigma2 = {"gp_sigma2", 0.};
+    KeyValuePair<double> jitter_sigma2 = {"jitter_sigma2", 0.};
+    KeyValuePair<std::string> optimization_alg = {"optimization_alg", "SCG_opt"};
+    
+    /**
+     * Noise variance?
+     */
+    KeyValuePair<double> sigma2 = {"sigma2", 0.};
+    
+    // (calculated on a fly):
+//    /**
+//     * SexpAt covariance.
+//     */
+//    KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
+//
+//    /**
+//     * Constant covariance.
+//     */
+//    KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
+    
+    /**
+     * Prior parameters
+     */
+    KeyValuePair<double> prior_mu = {"prior_mu", 0.};
+    KeyValuePair<double> prior_nu = {"prior_nu", 0.};
+    KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
+    
+    /*
+     * Optimization algorithm
+     */
+    KeyValuePair<std::string> check_derivative = {"check_derivative", "false"};
+    KeyValuePair<int> report_level = {"report_level", 1};
+    KeyValuePair<int> max_iter = {"max_iter", 400};
+    KeyValuePair<double> tolerance_func = {"tolerance_func", 1e-4};
+    KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
+    KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
+    KeyValuePair<double> lambda = {"lambda", 10.};
+    
+    /**
      * \brief Prints the content of the structure.
      */
     void print()
@@ -359,41 +407,29 @@ struct Parameters {
                   << "\n";
         std::cout << load_file.key << " : " << load_file.value << "\n";
         std::cout << save_file.key << " : " << save_file.value << "\n";
-    }
-};
-
-struct Rotinfo {
-    gpr::Coord F_rot_old;            //!< Rotational force of the
-                                     //!< previous rotation iteration (= 0)
-    gpr::Coord F_modrot_old;         //!< Modified rotational force of the
-                                     //!< previous rotation iteration (= 0)
-    gpr::Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
-                                     //!< within the rotation plane of the
-                                     //!< previous rotation iteration (= 0)
-    Index_t cgiter_rot;              //!< Number of conjugated rotation
-                                     //!< iterations
-    Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
-                                     //!< iterations before resetting the
-                                     //!< conjugate directions (= D)
-    gpr::Field<double> deltaR_mem;   //!< Change of orientation in m previous
-                                     //!< rotation iterations (in L-BFGS) (= [])
-    gpr::Field<double> deltaF_mem;   //!< Change of rotational force in m
-                                     //!< previous rotation iterations excluding
-                                     //!< the last one (in L-BFGS) (= [])
-    Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
-                                     //!< iterations kept in memory (in L-BFGS)
-                                     //!< (= D)
-
-    void clear()
-    {
-        F_rot_old.clear();
-        F_modrot_old.clear();
-        orient_rot_oldplane.clear();
-        cgiter_rot = 0;
-        num_cgiter_rot = 0;
-        deltaR_mem.clear();
-        deltaF_mem.clear();
-        num_lbfgsiter_rot = 0;
+        
+        std::cout << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
+                  << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << "\n";
+        
+        std::cout << gp_sigma2.key << " : " << gp_sigma2.value << "\n";
+        std::cout << jitter_sigma2.key << " : " << jitter_sigma2.value << "\n";
+        std::cout << optimization_alg.key << " : " << optimization_alg.value << "\n";
+        
+        std::cout << sigma2.key << " : " << sigma2.value << "\n";
+//        std::cout << magnSigma2.key << " : " << magnSigma2.value << "\n";
+//        std::cout << constSigma2.key << " : " << constSigma2.value << "\n";
+        
+        std::cout << prior_mu.key << " : " << prior_mu.value << "\n";
+        std::cout << prior_nu.key << " : " << prior_nu.value << "\n";
+        std::cout << prior_s2.key << " : " << prior_s2.value << "\n";
+        
+        std::cout << check_derivative.key << " : " << check_derivative.value << "\n";
+        std::cout << report_level.key << " : " << report_level.value << "\n";
+        std::cout << max_iter.key << " : " << max_iter.value << "\n";
+        std::cout << tolerance_func.key << " : " << tolerance_func.value << "\n";
+        std::cout << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
+        std::cout << lambda_limit.key << " : " << lambda_limit.value << "\n";
+        std::cout << lambda.key << " : " << lambda.value << "\n";
     }
 };
 
@@ -421,6 +457,126 @@ struct ConfInfo {
         atomtype_fro.clear();
         n_pt = 0;
     }
+    
+    void copy(const ConfInfo& other)
+    {
+        atomtype_fro = other.atomtype_fro;
+        atomtype_mov = other.atomtype_mov;
+        conf_fro = other.conf_fro;
+        pairtype = other.pairtype;
+        n_pt = other.n_pt;
+    }
+};
+
+/**
+ * \struct Stores configurations of all atoms in the system.
+ * \note The internal data is stored in a form of 1D vectors with 'j' as a major index.
+ */
+struct AtomsConfiguration {
+    gpr::Coord positions;
+    gpr::Field<uint8_t> is_frozen;
+    gpr::Field<Index_t> id;
+    
+    /**
+     * \brief Extract data from a 5-column \e field.
+     * The field should have 5 column: 3 coordinates, indicator if atom is frozen, atom ID.
+     */
+    void assignFromField(const gpr::Field<double>& field)
+    {
+#ifndef NDEBUG
+        assertMsg(
+                  field.getSize() != 0,
+                  "The reference field cannot be empty!");
+        assertMsg(
+                  field.getNj() >= 5,
+                  "The reference field should have 5 or more columns!");
+#endif
+        
+        Index_t counter = 0;
+        
+        positions.resize(1, 3 * field.getNi());
+        is_frozen.resize(1, field.getNi());
+        id.resize(1, field.getNi());
+        
+        for (Index_t i = 0; i < field.getNi(); ++i) {
+            for (Index_t j = 0; j < 3; ++j) {
+                positions[counter++] = field(i, j);
+            }
+            is_frozen[i] = field(i, 3);
+            id[i] = field(i, 4);
+        }
+    }
+    
+    void clear() {
+        positions.clear();
+        is_frozen.clear();
+        id.clear();
+    }
+};
+
+struct Rotinfo {
+    gpr::Coord F_rot_old;            //!< Rotational force of the
+                                     //!< previous rotation iteration (= 0)
+    gpr::Coord F_modrot_old;         //!< Modified rotational force of the
+                                     //!< previous rotation iteration (= 0)
+    gpr::Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
+                                     //!< within the rotation plane of the
+                                     //!< previous rotation iteration (= 0)
+    Index_t cgiter_rot;              //!< Number of conjugated rotation
+                                     //!< iterations
+    Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
+                                     //!< iterations before resetting the
+                                     //!< conjugate directions (= D)
+    gpr::Field<double> deltaR_mem;   //!< Change of orientation in m previous
+                                     //!< rotation iterations (in L-BFGS) (= [])
+    gpr::Field<double> deltaF_mem;   //!< Change of rotational force in m
+                                     //!< previous rotation iterations excluding
+                                     //!< the last one (in L-BFGS) (= [])
+    Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
+                                     //!< iterations kept in memory (in L-BFGS)
+                                     //!< (= D)
+
+    void clear()
+    {
+        clearOld();
+        cgiter_rot = 0;
+        num_cgiter_rot = 0;
+        deltaR_mem.clear();
+        deltaF_mem.clear();
+        num_lbfgsiter_rot = 0;
+    }
+    
+    void clearOld()
+    {
+        F_rot_old.clear();
+        F_modrot_old.clear();
+        orient_rot_oldplane.clear();
+    }
+    
+    // For debugging
+    void print()
+    {
+        std::cout << "F_rot_old: \n";
+        F_rot_old.print();
+        
+        std::cout << "F_modrot_old: \n";
+        F_modrot_old.print();
+        
+        std::cout << "orient_rot_oldplane: \n";
+        orient_rot_oldplane.print();
+        
+        std::cout << "cgiter_rot: " << cgiter_rot << "\n";
+        
+        std::cout << "num_cgiter_rot: " << num_cgiter_rot << "\n";
+        
+        std::cout << "deltaR_mem: \n";
+        deltaR_mem.print();
+        
+        std::cout << "deltaF_mem: \n";
+        deltaF_mem.print();
+        
+        std::cout << "num_lbfgsiter_rot: " << num_lbfgsiter_rot << "\n";
+    }
 };
 
 struct TransInfo {
@@ -434,6 +590,9 @@ struct TransInfo {
     gpr::Coord deltaF_mem;        //!< Change of translational force in
                                   //!< m previous translation iterations
                                   //!< excluding the last one ((m-1) x D)
+    Index_t num_cgiter_trans;     //!< Maximum number of conjugated rotation
+                                  //!< iterations before resetting the
+                                  //!< conjugate directions (= D)
     Index_t num_lbfgsiter_trans;  //!< Maximum number of previous
                                   //!< translation iterations kept in
                                   //!< memory
@@ -454,8 +613,69 @@ struct TransInfo {
     }
 };
 
+struct TransitionParameters{
+    double step_length;
+    double max_step_length;
+};
+
 struct p {
     gpr::Field<double> constSigma2;
+};
+
+/**
+ * \brief Stores stop criteria for dimer method (e.g. LBFGS).
+ */
+struct StopCriteriaForDimer {
+    /**
+     * \brief Final convergence threshold.
+     */
+    double force = 0.;
+
+    /**
+     * \brief Convergence threshold for rotation angle.
+     */
+    // used to be 2, also: T_anglerot_gp
+    double angle_rotation = 0.;
+    
+    void clear()
+    {
+        force = angle_rotation = 0.;
+    }
+};
+
+struct Observation {
+    gpr::Coord R;
+    gpr::Field<double> E;
+    gpr::Coord G;
+    
+    void clear()
+    {
+        R.clear();
+        E.clear();
+        G.clear();
+    }
+    
+    /**
+     * \brief Appends elements from \e other to correspoinding elemnets of \e this.
+     */
+    void append(const Observation& other)
+    {
+        R.append(other.R);
+        E.append(other.E);
+        G.append(other.G);
+    }
+    
+    // for debugging
+    void printSizes() {
+        std::cout << "R size: " << R.getSize() << "\n";
+        std::cout << "R (_ni, _nj): " << R.getNi() << " " << R.getNj() << "\n\n";
+        
+        std::cout << "E size: " << E.getSize() << "\n";
+        std::cout << "E (_ni, _nj): " << E.getNi() << " " << E.getNj() << "\n\n";
+        
+        std::cout << "G size: " << G.getSize() << "\n";
+        std::cout << "G (_ni, _nj): " << G.getNi() << " " << G.getNj() << "\n\n";
+    }
 };
 
 #endif /* STRUCTURES_STRUCTURES_H_ */

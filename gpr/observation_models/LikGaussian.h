@@ -25,7 +25,7 @@ class LikGaussian {
 public:
     LikGaussian() : sigma2(0.) { }
     virtual ~LikGaussian() { }
-    
+
     /**
      * \breif Evaluate the log prior of covariance function parameters.
      *
@@ -83,6 +83,14 @@ public:
         // FIXME: this function does nothing in MATLAB code (see
         // lik_gaussian_unpak)
         //        sigma2 = std::exp(w(0));
+    }
+    
+    /**
+     * \brief Combine parameters of the gaussian likelyhood into one Eigen vector.
+     */
+    inline Eigen::VectorXd combineParameters() {
+        Eigen::VectorXd res;
+        return res;
     }
 
 private:

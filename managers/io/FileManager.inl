@@ -140,6 +140,26 @@ void FileManager::readDataFile(const std::string file_name,
     //    }
 }
 
+template <typename T>
+bool FileManager::readFromPlainFile(const std::string file_name, T& field)
+{
+    std::ifstream in_stream;
+    in_stream.open(file_name, std::ios::in);
+    
+    if (in_stream.is_open()) {
+        for (Index_t n = 0; n < field.size(); ++n) {
+                in_stream >> field[n];
+        }
+        in_stream.close();
+        return EXIT_SUCCESS;
+    }
+    else {
+        io::ErrorManager err;
+        err << "Error! File with the reference data not found!";
+        return EXIT_FAILURE;
+    }
+}
+
 }  // namespace io
 
 #endif /* MANAGERS_IO_FILEMANAGER_INL_ */

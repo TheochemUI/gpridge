@@ -145,15 +145,32 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.num_iter);
     convertStringToValue(input_data, parameters.islarge_num_iter);
     convertStringToValue(input_data, parameters.dimer_sep);
-
+    convertStringToValue(input_data, parameters.gp_sigma2);
+    convertStringToValue(input_data, parameters.jitter_sigma2);
+    convertStringToValue(input_data, parameters.sigma2);
+//    convertStringToValue(input_data, parameters.magnSigma2);
+//    convertStringToValue(input_data, parameters.constSigma2);
+    convertStringToValue(input_data, parameters.prior_mu);
+    convertStringToValue(input_data, parameters.prior_nu);
+    convertStringToValue(input_data, parameters.prior_s2);
+    convertStringToValue(input_data, parameters.report_level);
+    convertStringToValue(input_data, parameters.max_iter);
+    convertStringToValue(input_data, parameters.tolerance_func);
+    convertStringToValue(input_data, parameters.tolerance_sol);
+    convertStringToValue(input_data, parameters.lambda_limit);
+    convertStringToValue(input_data, parameters.lambda);
+    
     convertStringToString(input_data, parameters.method_rot);
     convertStringToString(input_data, parameters.method_trans);
     convertStringToString(input_data, parameters.load_file);
     convertStringToString(input_data, parameters.save_file);
+    convertStringToString(input_data, parameters.optimization_alg);
+    convertStringToString(input_data, parameters.check_derivative);
 
     convertStringToValueArray(input_data, parameters.dist_sp);
     convertStringToValueArray(input_data, parameters.param_trans);
-
+    convertStringToValueArray(input_data, parameters.cell_dimensions);
+    
     is.close();
 }
 
