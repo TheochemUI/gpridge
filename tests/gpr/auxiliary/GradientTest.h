@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/auxiliary/Gradient.h"
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
@@ -21,6 +22,8 @@ public:
     virtual ~GradientTest();
 
     aux::Gradient gradient;
+    ConfInfo conf_info;
+    io::FileManager io_manager;
 
     double threshold;
 };

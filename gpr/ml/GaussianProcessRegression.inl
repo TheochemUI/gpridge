@@ -11,10 +11,25 @@
 
 namespace gpr {
 
+inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(const Eigen::VectorXd& ind_Ddim)
+{
+    Index_t counter = 1;
+    Index_t first_elt = ind_Ddim(0);
+    
+    for(Index_t n = 1; n < ind_Ddim.rows(); ++n) {
+        if (ind_Ddim(n) == first_elt)
+            ++counter;
+        else
+            break;
+    }
+    
+    return counter;
+}
+
 template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
     const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
-    const std::vector<double>& uDdim, CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
+    const Eigen::VectorXd& uDdim, CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
 {
     Field<double> Kff;
     std::vector<Field<double> > Kdf;
@@ -22,18 +37,18 @@ void GaussianProcessRegression::applyCovarianceFunction(
     std::vector<Field<double> > D;
     Field<Index_t> dims1, dims2;
     Coord x_loc_0, x_loc_1, x_loc_2;
-
-    // FIXME: check, currently we assume that ind_Ddim has pair of indices
-    x_loc_0.resize(2, (Index_t)x.cols());
-    x_loc_1.resize(2, (Index_t)x.cols());
-    x_loc_2.resize(2, (Index_t)x.cols());
+    Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
+    
+    x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols());
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 
     // One dimensional input
     if (x.cols() < 2) {
-        // FIXME: this part is not executed in CuH2 case
+        // FIXME: this part is not not tested, because it is not executed in CuH2 case!
 
         // FIXME: is it correct?
         dims1(0, 0) = 0;
@@ -41,7 +56,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
         extractCoordinatesByIndex(x, ind_Ddim, 1, x_loc_1);
 
-        cov_func.trcov(x_loc_0, Kff);
+        cov_func.evaluateCovarianceMatrix(x_loc_0, x_loc_0, Kff);
         cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
         cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
 
@@ -85,7 +100,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
         // the block of covariance matrix
-        cov_func.trcov(x_loc_0, tmp_cov);
+        cov_func.evaluateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
 
         // FIXME: pointless copy. Data types in `trcov` should be
         // changed to avoid this copy.
@@ -130,8 +145,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
 template <typename CovFunc>
 void GaussianProcessRegression::evaluate_covariance_function(
     const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2,
-    const Eigen::VectorXd& ind_Ddim, const std::vector<double>& uDdim,
-    const Eigen::VectorXd& ind_Ddim2, const std::vector<double>& uDdim2,
+    const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+    const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
 {
     /* FIXME: For both sexpat and const functions the same matrices x1 and x2
@@ -167,7 +182,7 @@ void GaussianProcessRegression::evaluate_covariance_function(
 
     // % Non-derivative observation non-derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
-        cov_func.cov(x1_loc_0, x2_loc_0, C_temp);
+        cov_func.evaluateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
         assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
     }
 
@@ -236,7 +251,7 @@ void GaussianProcessRegression::evaluate_covariance_function(
 template <typename CovFunc>
 void GaussianProcessRegression::calculateGradientWithCovFunc(
     const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
-    const std::vector<double>& uDdim, const Eigen::VectorXd& b,
+    const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
     const Eigen::MatrixXd& invC, CovFunc& cov_func, Field<double>& gdata,
     Field<double>& gprior)
 {
@@ -245,20 +260,21 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     std::vector<Eigen::MatrixXd> DKffc;
     Field<Index_t> dims1, dims2;
     Field<double> gprior_cf;
-
+    Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
+    
     // FIXME: check, currently we assume that ind_Ddim has pair of indices
-    x_loc_0.resize(2, (Index_t)x.cols());
-    x_loc_1.resize(2, (Index_t)x.cols());
-    x_loc_2.resize(2, (Index_t)x.cols());
+    x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols());
+    x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols());
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 
-    cov_func.lpg(gprior_cf);
+    cov_func.evaluateLogPriorGradient(gprior_cf);
     gprior_cf *= -1.;
 
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
-    cov_func.cfg(x_loc_0, x_loc_0, DKffa);
+    cov_func.evaluateGradOfCovMatrix(x_loc_0, x_loc_0, DKffa);
 
     if (DKffa.size() != 0) {
         gdata.resize((Index_t)DKffa.size());
@@ -278,8 +294,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
             // the blocks on the left side, below Kff
-            cov_func.cfdg(x_loc_1, x_loc_0, dims1, Kdf);
-            cov_func.cfdg2(x_loc_1, x_loc_1, dims1, dims1, D);
+            cov_func.evaluateGradOfCovMatrixWithDerivatives(x_loc_1, x_loc_0, dims1, Kdf);
+            cov_func.evaluateGradOfCovMatrixWithDerivatives2(x_loc_1, x_loc_1, dims1, dims1, D);
 
             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==0) = Kdf{inp};
@@ -298,7 +314,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                 dims2(0, 0) = uDdim[m];
                 extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
-                cov_func.cfdg2(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                cov_func.evaluateGradOfCovMatrixWithDerivatives2(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                     // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==uDdim2(u2)) =

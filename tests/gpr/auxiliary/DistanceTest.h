@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include "../../../gpr/auxiliary/Distance.h"
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
@@ -21,6 +22,8 @@ public:
     virtual ~DistanceTest();
 
     aux::Distance distance;
+    ConfInfo conf_info;
+    io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.
 };

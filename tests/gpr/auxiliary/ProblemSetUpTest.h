@@ -11,16 +11,18 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../gpr/auxiliary/GPDimer.h"
+#include "../../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../../managers/io/FileManager.h"
 
 namespace tests {
 
-class GPDimerTest : public ::testing::Test {
+class ProblemSetUpTest : public ::testing::Test {
 public:
-    GPDimerTest();
-    virtual ~GPDimerTest();
+    ProblemSetUpTest();
+    virtual ~ProblemSetUpTest();
 
-    aux::GP_Dimer gp_dimer;
+    aux::ProblemSetUp setup;
+    io::FileManager io_manager;
 
     double threshold;
 };

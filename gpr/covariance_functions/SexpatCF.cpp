@@ -29,7 +29,7 @@ SexpatCF::~SexpatCF()
     clear();
 }
 
-void SexpatCF::lp(double& lp)
+void SexpatCF::evaluateLogPrior(double& lp)
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -55,7 +55,7 @@ void SexpatCF::lp(double& lp)
     lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
 }
 
-void SexpatCF::lpg(Field<double>& lpg)
+void SexpatCF::evaluateLogPriorGradient(Field<double>& lpg)
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -85,7 +85,7 @@ void SexpatCF::lpg(Field<double>& lpg)
     }
 }
 
-void SexpatCF::cov(const Coord& x1, Coord& x2, Field<double>& C)
+void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C)
 {
     // Based on equation (2.3)
     if (x2.isEmpty()) x2 = x1;
@@ -104,12 +104,7 @@ void SexpatCF::cov(const Coord& x1, Coord& x2, Field<double>& C)
     }
 }
 
-void SexpatCF::trcov(Coord& x, Field<double>& C)
-{
-    cov(x, x, C);
-}
-
-void SexpatCF::trvar(Coord& x, Field<double>& C)
+void SexpatCF::evaluateTrainingCovarianceMatrix(Coord& x, Field<double>& C)
 {
     //    [n, m] =size(x);
     //    C = ones(n, 1).*gpcf.magnSigma2;
@@ -128,7 +123,8 @@ void SexpatCF::truncateValue(double& value)
     if (fabs(value) <= DBL_EPSILON) value = 0.;
 }
 
-void SexpatCF::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff)
+void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
+                                                  std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     io::ErrorManager err;
@@ -184,7 +180,7 @@ void SexpatCF::cfg(const Coord& x1, Coord& x2, std::vector<Field<double> >& DKff
     }
 }
 
-void SexpatCF::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+void SexpatCF::evaluateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                   std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
@@ -235,7 +231,7 @@ void SexpatCF::cfdg(const Coord& x1, Coord& x2, Field<Index_t>& dims,
     }
 }
 
-void SexpatCF::cfdg2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+void SexpatCF::evaluateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                    Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
@@ -362,11 +358,8 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                 DK[m] = -0.5 * magnSigma2 * expdist * derivatives.D12[n][m];
                 DK2[m] = 0.25 * magnSigma2 * expdist * derivatives.D1[n][m] *
                          derivatives.D2[n][m];
-
-                //                std::cout << derivatives.D2[n][m] << " ";
                 DK[m] += DK2[m];
             }
-            //            std::cout << "\n";
 
             DKff.push_back(DK);
             ++n;

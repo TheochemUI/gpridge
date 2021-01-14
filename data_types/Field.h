@@ -81,32 +81,13 @@ public:
             nk != 0,
             "Number of elements in k-th direction cannot be equal to zero!");
 #endif
-
-        uint8_t dimensions = countDimensions(ni, nj, nk);
-
-        // Check if only 1 element should be allocated
-        // and set dimensions to 1.
-        if (dimensions == 0) ++dimensions;
-
-        // Check if the data should be resized at all
-        uint8_t size_check = 0;
-        if (getDimensions() == dimensions) {
-            if (_ni == ni) { ++size_check; }
-            if (_nj == nj) { ++size_check; }
-            if (_nk == nk) { ++size_check; }
-        }
-
+        
         _ni = ni;
         _nj = nj;
         _nk = nk;
         updateNiTimesNj();
         updateNjTimesNk();
-        _dimensions = dimensions;
-
-        if (size_check == dimensions) {
-            if (flush) setZero();
-            return;
-        }
+        _dimensions = countDimensions(ni, nj, nk);
 
         data.resize(_ni * _nj * _nk);
 
@@ -168,7 +149,7 @@ public:
      * \brief Returns raw pointer to the data.
      * @return Raw pointer to the data.
      */
-    inline T* getData() const
+    inline const T* getData() const
     {
         return data.data();
     }
@@ -736,7 +717,7 @@ public:
      * \brief Appends \e other field to \e this field.
      * @param other Reference field.
      */
-    inline void append(Field<T>& other)
+    inline void append(const Field<T>& other)
     {
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
@@ -768,9 +749,9 @@ public:
     /**
      * \brief Appends slice \e i from the \e other field to \e this field.
      * @param other Reference field.
-     * @param i Index of the slice in i-th direction.
+     * @param i Index of the slice of \e other in i-th direction.
      */
-    inline void append(Field<T>& other, const Index_t i)
+    inline void append(const Field<T>& other, const Index_t i)
     {
 #ifndef NDEBUG
         assertMsg(other.getDimensions() != 0,
@@ -820,12 +801,27 @@ public:
 
         incrementNi();
         if (_nj == 0) _nj = other_size;
+        if (_nk == 0) _nk = 1;
         if (_dimensions == 0) countDimensions(_ni, _nj, _nk);
 
         data.resize(data_orig_size + other_size);
 
         copy(other.data(), other.data() + other_size,
              data.begin() + data_orig_size);
+    }
+    
+    /**
+     * \brief Appends \e value to the end of \e this field in i-th direction.
+     * @param value Reference value.
+     */
+    inline void appendScalarAsSlice(T& value)
+    {
+        Index_t ni_orig = getNi();
+
+        resize(ni_orig + 1, getNj(), 1, false);
+
+        for(Index_t j = 0; j < getNj(); ++j)
+        operator()(ni_orig, j) = value;
     }
 
     /**
@@ -850,7 +846,7 @@ public:
     }
 
     /**
-     * \brief Deletes indicated slice in vertical direction.
+     * \brief Delete indicated slice in vertical direction.
      * \warning This operation is computationally expensive.
      * @param j Index in j-th direction.
      */
@@ -871,7 +867,58 @@ public:
         }
         reduceNj();
     }
+    
+    inline T getMaxAbsElt() const
+    {
+        T max_abs = (T)0;
+        for (Index_t n = 0; n < getSize(); ++n) {
+            T abs = std::fabs(operator[](n));
+            if (abs > max_abs) {
+                max_abs = abs;
+            }
+        }
+        return max_abs;
+    }
+    
+    inline T getMaxAbsEltInSlice(const Index_t i) const
+    {
+#ifndef NDEBUG
+        assertMsg(i < getNi(),
+                  "The specified index is greater than the field size! "
+                  "i = " +
+                      std::to_string(i) +
+                      ", getNi() = " + std::to_string(getNi()));
+#endif
+        
+        T max_abs = (T)0;
+        for (Index_t j = 0; j < getNj(); ++j) {
+            T abs = std::fabs(operator()(i, j));
+            if (abs > max_abs) {
+                max_abs = abs;
+            }
+        }
+        return max_abs;
+    }
+    
+    inline T getMean() const
+    {
+        T res = (T)0;
+        for(Index_t n = 0; n < getSize(); ++n) {
+            res += operator[](n);
+        }
+        return res / getSize();
+    }
+    
+    inline T getMaxElt() const
+    {
+        return *(std::max_element(data.begin(), data.end()));
+    }
 
+    inline T getMinElt() const
+    {
+        return *(std::min_element(data.begin(), data.end()));
+    }
+    
     /**
      * \brief Clean up the field.
      */
@@ -884,6 +931,27 @@ public:
         _nj_times_nk = 0;
     }
 
+    // For debugging
+    void print() const
+    {
+        std::cout << "\n";
+        for(Index_t i = 0; i < getNi(); ++i) {
+            for(Index_t j = 0; j < getNj(); ++j) {
+                std::cout << operator()(i, j) << " ";
+            }
+            std::cout << "\n";
+        }
+        std::cout << "\n";
+    }
+    
+    // For debugging
+    void printSizes() const
+    {
+        std::cout << "getSize() = " << getSize() << "\n";
+        std::cout << "getNi() = " << getNi() << "\n";
+        std::cout << "getNj() = " << getNj() << "\n";
+    }
+    
 protected:
     /**
      * \brief Copy allocation pattern from the provided field.
@@ -906,6 +974,9 @@ protected:
         dimensions += nj != 1 ? 1 : 0;
         dimensions += nk != 1 ? 1 : 0;
 
+        if (ni == nj && nj == nk && nk == 1)
+            dimensions = 1;
+        
         return dimensions;
     }
 

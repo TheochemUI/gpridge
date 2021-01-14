@@ -22,9 +22,9 @@ class ConstantCF {
 public:
     ConstantCF() { }
     ~ConstantCF() { }
-    
+
     /**
-     * @brief  Evaluate the log prior of covariance function parameters
+     * \brief  Evaluate the log prior of covariance function parameters
      *	LP = GPCF_CONSTANT_LP(GPCF) takes a covariance function
      *	structure GPCF and returns log(p(th)), where th collects the
      *	parameters. This is a mandatory subfunction used for example
@@ -43,10 +43,11 @@ public:
      *
      * @param lp
      */
-    void lp(double &lp);
+    // lp()
+    void evaluateLogPrior(double &lp);
 
     /**
-     * @brief Evaluate gradient of the log prior with respect
+     * \brief Evaluate gradient of the log prior with respect
      *               to the parameters.
      *  Description
      *    LPG = GPCF_CONSTANT_LPG(GPCF) takes a covariance function
@@ -59,10 +60,11 @@ public:
      *
      * @param lpg
      */
-    void lpg(Field<double> &lpg);
+    // lpg()
+    void evaluateLogPriorGradient(Field<double> &lpg);
 
     /**
-     * @brief
+     * \brief
      *   The function takes covariance function structure GPCF, a matrix X of
      * input vectors and returns DKff, the gradients of covariance matrix Kff =
      * k(X,X) with respect to th (cell array with matrix elements). This is a
@@ -84,13 +86,14 @@ public:
      * @param x2
      * @param DKff
      */
-    void cfg(Coord &x, Coord &x2, std::vector<Field<double>> &DKff);
+    // used to be cfg
+    void evaluateGradOfCovMatrix(Coord &x, Coord &x2,
+                                 std::vector<Field<double>> &DKff);
 
     /**
-     * @brief
-     * Evaluate gradient of covariance function, of
-     * which has been taken partial derivative with
-     * respect to x, with respect to parameters.
+     * \brief
+     * Evaluate gradient of covariance function, of which has been taken partial
+     * derivative with respect to x, with respect to parameters.
      *
      * DKff = GPCF_CONSTANT_CFDG(GPCF, X) takes a covariance function
      * structure GPCF, a matrix X of input vectors and returns
@@ -110,11 +113,13 @@ public:
      * @param dims
      * @param DKff
      */
-    void cfdg(Coord &x, Coord &x2, Field<Index_t> &dims,
-              std::vector<Field<double>> &DKff);
+    // cfdg()
+    void evaluateGradOfCovMatrixWithDerivatives(
+        Coord &x, Coord &x2, Field<Index_t> &dims,
+        std::vector<Field<double>> &DKff);
 
     /**
-     * @brief
+     * \brief
      * Evaluate gradient of covariance function, of
      * which has been taken partial derivatives with
      * respect to both input variables x, with respect
@@ -140,11 +145,13 @@ public:
      * @param dims2
      * @param DKff
      */
-    void cfdg2(Coord &x, Coord &x2, Field<Index_t> &dims1,
-               Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
+    // cfdg2()
+    void evaluateGradOfCovMatrixWithDerivatives2(
+        Coord &x, Coord &x2, Field<Index_t> &dims1, Field<Index_t> &dims2,
+        std::vector<Field<double>> &DKff);
 
     /**
-     * @brief
+     * \brief
      * Evaluate gradient of covariance function with
      * respect to both input variables x and x2 (in
      * same dimension).
@@ -168,7 +175,7 @@ public:
                  std::vector<Field<double>> &DKff);
 
     /**
-     * @brief  Evaluate gradient of covariance function with
+     * \brief  Evaluate gradient of covariance function with
      * respect to both input variables x and x2 (in
      * different dimensions).
      *
@@ -192,7 +199,7 @@ public:
                  Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
-     * @brief
+     * \brief
      * Evaluate gradient of covariance function with
      * respect to x. Simplified and faster version of
      * constant_ginput, returns full matrices.
@@ -218,7 +225,7 @@ public:
                  std::vector<Field<double>> &DKff);
 
     /**
-     * @brief Evaluate covariance matrix between two input vectors
+     * \brief Evaluate covariance matrix between two input vectors
      *
      *    C = GP_CONSTANT_COV(GP, TX, X) takes in covariance function
      *    of a Gaussian process GP and two matrixes TX and X that
@@ -231,26 +238,10 @@ public:
      * @param x2
      * @param C
      */
-    void cov(Coord &x, Coord &x2, Field<double> &C);
+    void evaluateCovarianceMatrix(Coord &x, Coord &x2, Field<double> &C);
 
     /**
-     * @brief Evaluate training variance vector
-     *
-     *    C = GP_CONSTANT_TRVAR(GPCF, TX) takes in covariance function
-     *    of a Gaussian process GPCF and matrix TX that contains
-     *    training inputs. Returns variance vector C. Every
-     *    element i of C contains variance of input i in TX. This is
-     *    a mandatory subfunction used for example in prediction and
-     *    energy computations.
-     *
-     *
-     * @param x
-     * @param C
-     */
-    void trcov(Coord &x, Field<double> &C);
-
-    /**
-     * @brief Set the constSigma2
+     * \brief Set the constSigma2
      *
      * @param _constSigma2
      */
@@ -260,7 +251,7 @@ public:
     }
 
     /**
-     * @brief Set the constSigma2prior
+     * \brief Set the constSigma2prior
      *
      * @param _constSigma2prior
      */
@@ -270,7 +261,7 @@ public:
     }
 
     /**
-     * @brief Set the p_struct object
+     * \brief Set the p_struct object
      *
      * @param _p_struct
      */
@@ -291,6 +282,26 @@ public:
         // FIXME: this function does nothing in MATLAB code (see
         // gpcf_constant_unpak)
         //        constSigma2 = std::exp(w(0));
+    }
+    
+    inline double getConstSigma2()
+    {
+        return constSigma2;
+    }
+
+    inline double getConstSigma2prior()
+    {
+        return constSigma2prior;
+    }
+    
+    
+    /**
+     * \brief Combine parameters of the covariance function into one Eigen vector.
+     */
+    inline Eigen::VectorXd combineParameters()
+    {
+        Eigen::VectorXd res;
+        return res;
     }
 
 private:
