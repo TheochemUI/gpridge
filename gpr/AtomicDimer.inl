@@ -36,6 +36,39 @@ inline double AtomicDimer::getFinalEnergy()
     return middle_point_final.E(0, 0);
 }
 
+inline gpr::Coord& AtomicDimer::getInitialOrientation()
+{
+    return orient_init;
+}
+
+inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
+{
+    return all_obs.R;
+}
+
+/**
+ * \brief Return energies for all observation points.
+ */
+inline gpr::Field<double>& AtomicDimer::getEnergyForAllObservationPointsRef()
+{
+    return all_obs.E;
+}
+
+/**
+ * \brief Return gradients for all observation points.
+ */
+inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
+{
+    return all_obs.G;
+}
+
+/**
+ * \brief Get GPR model.
+ */
+inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
+{
+    return gpr_model;
+}
 }
 
 #endif /* GPR_ATOMICDIMER_INL_ */

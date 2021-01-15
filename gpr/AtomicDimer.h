@@ -27,6 +27,20 @@ public:
     AtomicDimer();
     virtual ~AtomicDimer();
 
+    /* *********************************** */
+    /* *** Initializers and executers **** */
+    /* *********************************** */
+    /**
+     * \brief Initilalize with initial data.
+     *
+     * @param parameters Structure of parameters from the imput file
+     * @param initial_data Initial observation (energy, gradients, positions)
+     * @param middle_point Initial observation at the middle point (energy, gradients, positions)
+     * @param initial_orientation Initial orientation of the dimer
+     * @param conf_info Structure with configuration of atoms
+     * @param init_conf_info_inactive Structure with initial configuration of inactive atoms
+     * @param init_atom_config Structure with initial configuration of atoms
+     */
     void initialize(const Parameters& parameters,
                     const Observation& initial_data,
                     const Observation& middle_point,
@@ -50,7 +64,7 @@ public:
      * reoptimized.
      *
      */
-    // FIXME: This function replicates behavior of atomic_GP_dimer from MATLAB
+    // replicates behavior of atomic_GP_dimer from MATLAB
     void execute();
 
     /**
@@ -58,13 +72,13 @@ public:
      */
     void setUpDefault();
 
+    /* *********************************** */
+    /* ************* Getters ************* */
+    /* *********************************** */
     /**
      * \brief Return unit vector along the direction of the final dimer.
      */
-    inline gpr::Coord& getInitialOrientation()
-    {
-        return orient_init;
-    }
+    inline gpr::Coord& getInitialOrientation();
 
     /**
      * \brief Return final force at the middle point.
@@ -84,43 +98,22 @@ public:
     /**
      * \brief Return gpr::Coordinates of all observation points.
      */
-    inline gpr::Coord& getMidPointCoordForAllObservationPointsRef()
-    {
-        return all_obs.R;
-    }
+    inline gpr::Coord& getMidPointCoordForAllObservationPointsRef();
 
     /**
      * \brief Return energies for all observation points.
      */
-    inline gpr::Field<double>& getEnergyForAllObservationPointsRef()
-    {
-        return all_obs.E;
-    }
+    inline gpr::Field<double>& getEnergyForAllObservationPointsRef();
 
     /**
      * \brief Return gradients for all observation points.
      */
-    inline gpr::Coord& getGradientForAllObservationPointsRef()
-    {
-        return all_obs.G;
-    }
-
-    /**
-     * \brief Set GPR model.
-     * @param _gpr_model Pointer to the GPR model
-     */
-    //    inline void setGPRModel(gpr::GaussianProcessRegression* _gpr_model)
-    //    {
-    //        gpr_model = _gpr_model;
-    //    }
+    inline gpr::Coord& getGradientForAllObservationPointsRef();
 
     /**
      * \brief Get GPR model.
      */
-    inline gpr::GaussianProcessRegression* getGPRModel()
-    {
-        return gpr_model;
-    }
+    inline gpr::GaussianProcessRegression* getGPRModel();
 
 private:
     /**
@@ -196,7 +189,12 @@ private:
                                         Observation& middle_point);
 
     /**
-     * \brief Return \e true if inter atomic distance is too big.
+     * \brief Return \e true if the inter atomic distance is too big.
+     *
+     * @param R_new New position of the middle point
+     * @param R_all Old position of the middle point
+     * @param conf_info Structure with configuration of atoms
+     * @param num_es1 Number of estimations (not used)
      */
     bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                      const gpr::Coord& R_all,
@@ -208,15 +206,29 @@ private:
      */
     Index_t getNumEvaluations();
 
+    /**
+     * \brief Check if the iteration limit reached and print warning.
+     * @param iter_counter Current iteration counter
+     * @param iter_limit Iteration limit
+     * @param message Message to be printed
+     */
     void checkIfMaxIterReachedAndPrintWarning(const Index_t iter_counter,
                                               const Index_t iter_limit,
                                               const std::string& message);
 
+    /**
+     * \brief Check if the rotational convergence reached.
+     *
+     * @param orient Orientation of the dimer at the current step
+     * @param orient_old Orientation of the dimer at the previous step
+     * @param stop_criteria Stop criteria
+     * @return True if the convergence reached, false otherwise
+     */
     bool checkRotationalConvergence(const gpr::Coord& orient,
                                     const gpr::Coord& orient_old,
                                     const double stop_criteria);
     /**
-     * \breif Define the start path for the relaxation phase
+     * \brief Define the start path for the relaxation phase
      */
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
@@ -249,11 +261,6 @@ private:
      * Initila coordinates, energy and gradient at the middle point
      */
     Observation middle_point_init;
-    
-//    /**
-//     * Coordinates, energy and gradient at the middle point
-//     */
-//    Observation middle_point;
 
     /**
      * Coordinates, energy and gradient at the image 1
