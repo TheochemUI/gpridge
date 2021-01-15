@@ -251,8 +251,8 @@ void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Co
 }
 
 void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
-                         const vector3_reg& cell_dimensions,
-                         Observation& middle_point)
+                                    const vector3_reg& cell_dimensions,
+                                    Observation& middle_point)
 {
     Index_t num_im = middle_point.R.getNi();
     Index_t dim = middle_point.R.getNj();

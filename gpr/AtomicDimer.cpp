@@ -406,13 +406,16 @@ void AtomicDimer::execute()
     //    GaussianProcessRegression gpr;
 //    gpr::Coord R_new;
 //    ConfInfo conf_info;
-    Index_t obs_initrot = 0;
-    Index_t obs_total = 0;
+//    Index_t obs_initrot = 0;
+//    Index_t obs_total = 0;
+//    Index_t num_es2 = 0;
+//    Index_t obs_at = 0;
+//    Index_t dimensions = middle_point_init.R.getNj();
+//    double maxF_R_acc = 0.;     // Accurate maximum component of the force acting
+//                                // on the middle point of the dimer for each outer
+//                                // iteration
     Index_t num_esmax = 0;
-    Index_t num_es1 = 0;
-    Index_t num_es2 = 0;
-    Index_t obs_at = 0;
-    Index_t dimensions = middle_point_init.R.getNj();
+    Index_t num_es1 = 0;        // FIXME:: this variable is reduntant
     Observation middle_point;   // Observation at the middle point: coordinates,
                                 // energy and gradient
     Observation approx_obs;     // Approximated observation at image 1 of the dimer
@@ -425,9 +428,6 @@ void AtomicDimer::execute()
     gpr::Coord temp;            // Just a helper
     Rotinfo rot_info;           // Information on rotation
     TransInfo trans_info;       // Information on translation
-    double maxF_R_acc = 0.;     // Accurate maximum component of the force acting
-                                // on the middle point of the dimer for each outer
-                                // iteration
     double stop_citeria_gpr_init = std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
     double stop_dimer_gp = 0.;
     
