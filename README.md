@@ -112,8 +112,10 @@ make -j$(nproc)
 
 ```bash
 mv eonclient ../bin
-cd ../bin
-export PYTHONPATH=$HOME/Git/SVN/eon:$PYTHONPATH
+cd ..
+export PYTHONPATH=$(pwd):$PYTHONPATH
+cd bin
+export PATH=$(pwd):$PATH
 chmod +x eon
 ```
 
@@ -129,6 +131,13 @@ cat states/0/search_results.txt
 
 - Note that we run at-least twice to get any results
 - The goal is to reduce `sad-fcs`
+
+6. Practice runs with `eonclient`
+
+```bash
+cd jobs/scratch/0_2
+eonclient
+```
 
 ## Practical Steps
 
