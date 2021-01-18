@@ -238,6 +238,12 @@ private:
                          Observation& middle_point,
                          gpr::Coord& orient);
     
+    template <typename FuncName>
+    void callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
+                                     const vector3_reg& cell_dimensions,
+                                     Observation& mid_point,
+                                     FuncName potential);
+    
 private:
     AtomsConfiguration atom_config;
     ConfInfo conf_info;
