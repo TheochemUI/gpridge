@@ -77,7 +77,10 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoind(Observation& middle_p
     if (middle_point_init.E.isEmpty()) {
         // Calculate energy and gradient at the middle point of the dimer
         problem_setup.generalPotential(atom_config, cell_dimensions, middle_point);
-
+        
+        // OR call for
+        // callGeneralPotentialFromEON(...);
+        
         // Set zero level of biased potential to the energy of the middle point of
         // the initial dimer
         E_zero_level = middle_point.E;
@@ -91,6 +94,9 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoind(Observation& middle_p
         E_zero_level = middle_point_init.E;
         
         problem_setup.generalPotential(atom_config, cell_dimensions, middle_point);
+        
+        // OR call for
+        // callGeneralPotentialFromEON(...);
         
         middle_point.E = middle_point_init.E;
         middle_point.G = middle_point_init.G;
@@ -115,6 +121,10 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(Observation& obs)
     aux::ProblemSetUp problem_setup;
 
     problem_setup.generalPotential(atom_config, cell_dimensions, obs);
+    
+    // OR call for
+    // callGeneralPotentialFromEON(...);
+    
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
     
     all_obs.append(obs);

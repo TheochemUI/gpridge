@@ -69,6 +69,42 @@ inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
 {
     return gpr_model;
 }
+
+template <typename FuncName>
+void AtomicDimer::callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
+                                              const vector3_reg& cell_dimensions,
+                                              Observation& mid_point,
+                                              FuncName potential)
+{
+    const double box[3] = {cell_dimensions.x, cell_dimensions.y, cell_dimensions.z};
+    long N;
+    const double* R;
+    const int* atomicNrs;
+    double* F;
+    double* U;
+    
+    // FIXME: check if the size is correct!!!
+    mid_point.E.resize(mid_point.R.getNi(), 1);
+    mid_point.G.resize(mid_point.R.getNi(), mid_point.R.getNj());
+    
+    // Total number of atoms
+    N = atom_config.positions.getNi();
+    
+    // Positions of all atoms
+    R = atom_config.positions.getInternalVector().data();
+    
+    // Force at middle point
+    F = mid_point.G.getInternalVector().data();
+    
+    // Energy at middle point
+    U = mid_point.E.getInternalVector().data();
+
+    // Atom types
+    atomicNrs = reinterpret_cast<const int*>(atoms_config.is_frozen.getInternalVector().data());
+    
+    // Call for the potential calculations
+    potential(N, R, atomicNrs, F, U, box);
+}
 }
 
 #endif /* GPR_ATOMICDIMER_INL_ */
