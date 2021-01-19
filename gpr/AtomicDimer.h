@@ -115,6 +115,11 @@ public:
      */
     inline gpr::GaussianProcessRegression* getGPRModel();
 
+    template <typename T>
+    void callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
+                                     const vector3_reg (&cell_dimensions)[3],
+                                     Observation& mid_point,
+                                     T& potential);
 private:
     /**
      * \brief Clears all internal data.
@@ -238,12 +243,6 @@ private:
                          Observation& middle_point,
                          gpr::Coord& orient);
     
-    template <typename FuncName>
-    void callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
-                                     const vector3_reg& cell_dimensions,
-                                     Observation& mid_point,
-                                     FuncName potential);
-    
 private:
     AtomsConfiguration atom_config;
     ConfInfo conf_info;
@@ -252,7 +251,7 @@ private:
     /**
      * Dimensions of the computational box.
      */
-    vector3_reg cell_dimensions;
+    vector3_reg cell_dimensions[3];
 
     //
     // TODO: rename all gradients to forces!

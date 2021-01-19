@@ -70,28 +70,31 @@ inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
     return gpr_model;
 }
 
-template <typename FuncName>
+template <typename T>
 void AtomicDimer::callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
-                                              const vector3_reg& cell_dimensions,
+                                              const vector3_reg (&cell_dimensions)[3],
                                               Observation& mid_point,
-                                              FuncName potential)
+                                              T& potential)
 {
-    const double box[3] = {cell_dimensions.x, cell_dimensions.y, cell_dimensions.z};
     long N;
     const double* R;
     const int* atomicNrs;
     double* F;
     double* U;
+    const double box[9] = {
+        cell_dimensions[0].x, cell_dimensions[0].y, cell_dimensions[0].z,
+        cell_dimensions[1].x, cell_dimensions[1].y, cell_dimensions[1].z,
+        cell_dimensions[2].x, cell_dimensions[2].y, cell_dimensions[2].z};
     
     // FIXME: check if the size is correct!!!
     mid_point.E.resize(mid_point.R.getNi(), 1);
     mid_point.G.resize(mid_point.R.getNi(), mid_point.R.getNj());
     
-    // Total number of atoms
-    N = atom_config.positions.getNi();
+    // Total number of moving atoms
+    N = mid_point.R.getNumPoints();
     
-    // Positions of all atoms
-    R = atom_config.positions.getInternalVector().data();
+    // Position at middle point
+    R = mid_point.R.getInternalVector().data();
     
     // Force at middle point
     F = mid_point.G.getInternalVector().data();
@@ -103,7 +106,7 @@ void AtomicDimer::callGeneralPotentialFromEON(const AtomsConfiguration& atoms_co
     atomicNrs = reinterpret_cast<const int*>(atoms_config.is_frozen.getInternalVector().data());
     
     // Call for the potential calculations
-    potential(N, R, atomicNrs, F, U, box);
+    potential.force(N, R, atomicNrs, F, U, box);
 }
 }
 
