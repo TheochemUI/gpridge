@@ -41,7 +41,7 @@ struct Derivatives {
     T D12;
 };
 
-struct Indices_2d {
+struct Indices2D {
     uint32_t i;
     uint32_t j;
 };
@@ -616,10 +616,6 @@ struct TransInfo {
 struct TransitionParameters{
     double step_length;
     double max_step_length;
-};
-
-struct p {
-    gpr::Field<double> constSigma2;
 };
 
 /**

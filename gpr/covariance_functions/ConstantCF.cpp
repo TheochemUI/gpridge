@@ -18,8 +18,8 @@ void ConstantCF::evaluateLogPrior(double &lp)
      */
     lp = 0;
 
-    if (!this->p_struct.constSigma2.isEmpty()) {
-    }
+//    if (!this->p_struct.constSigma2.isEmpty()) {
+//    }
 }
 
 void ConstantCF::evaluateLogPriorGradient(Field<double> &lpg)
@@ -32,8 +32,8 @@ void ConstantCF::evaluateLogPriorGradient(Field<double> &lpg)
      *gpp.constSigma2.fh.lpg(gpcf.constSigma2, gpp.constSigma2); lpg = [lpg
      *lpgs(1).*gpcf.constSigma2+1 lpgs(2:end)]; end
      */
-    if (!this->p_struct.constSigma2.isEmpty()) {
-    }
+//    if (!this->p_struct.constSigma2.isEmpty()) {
+//    }
 }
 
 void ConstantCF::evaluateGradOfCovMatrix(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
@@ -54,11 +54,11 @@ void ConstantCF::evaluateGradOfCovMatrix(Coord &x, Coord &x2, std::vector<Field<
      end
 
      */
-    if (!this->p_struct.constSigma2.isEmpty()) {
-        DKff.resize(1);
-        DKff[0].resize(x.getNi(), x.getNi());
-        DKff[0].set(this->constSigma2);
-    }
+//    if (!this->p_struct.constSigma2.isEmpty()) {
+//        DKff.resize(1);
+//        DKff[0].resize(x.getNi(), x.getNi());
+//        DKff[0].set(this->constSigma2);
+//    }
 }
 
 void ConstantCF::evaluateGradOfCovMatrixWithDerivatives(Coord &x, Coord &x2, Field<Index_t> &dims,
@@ -67,18 +67,18 @@ void ConstantCF::evaluateGradOfCovMatrixWithDerivatives(Coord &x, Coord &x2, Fie
     Field<double> temp;
 
     // For CuH2 case this if condition is never satisified.
-    if (!this->p_struct.constSigma2.isEmpty()) {
-        DKff.resize(dims.getSize());
-        temp.resize(x.getNi(), x2.getNi());
-
-        for (Index_t i = 0; i < temp.getSize(); ++i)
-            temp[i] = 0.;
-
-        for (Index_t i = 0; i < dims.getSize(); ++i) {
-            DKff[i].resize(temp.getNi(), temp.getNj());
-            DKff[i] = temp;
-        }
-    }
+//    if (!this->p_struct.constSigma2.isEmpty()) {
+//        DKff.resize(dims.getSize());
+//        temp.resize(x.getNi(), x2.getNi());
+//
+//        for (Index_t i = 0; i < temp.getSize(); ++i)
+//            temp[i] = 0.;
+//
+//        for (Index_t i = 0; i < dims.getSize(); ++i) {
+//            DKff[i].resize(temp.getNi(), temp.getNj());
+//            DKff[i] = temp;
+//        }
+//    }
 }
 
 void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(Coord &x, Coord &x2, Field<Index_t> &dims1,
@@ -88,22 +88,22 @@ void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(Coord &x, Coord &x2, Fi
     Field<double> temp;
 
     // For CuH2 case this if condition is never satisified.
-    if (!this->p_struct.constSigma2.isEmpty()) {
-        DKff.resize(dims1.getSize());
-        temp.resize(x.getNi(), x2.getNi());
-
-        for (Index_t i = 0; i < temp.getSize(); ++i)
-            temp[i] = 0.;
-
-        /*
-         * NOTE: In the MATLAB code DKff[i] is simply assigned to be a scalar
-         * and equal to 0.
-         */
-        for (Index_t i = 0; i < dims1.getSize(); ++i) {
-            DKff[i].resize(temp.getNi(), temp.getNj());
-            DKff[i] = temp;
-        }
-    }
+//    if (!this->p_struct.constSigma2.isEmpty()) {
+//        DKff.resize(dims1.getSize());
+//        temp.resize(x.getNi(), x2.getNi());
+//
+//        for (Index_t i = 0; i < temp.getSize(); ++i)
+//            temp[i] = 0.;
+//
+//        /*
+//         * NOTE: In the MATLAB code DKff[i] is simply assigned to be a scalar
+//         * and equal to 0.
+//         */
+//        for (Index_t i = 0; i < dims1.getSize(); ++i) {
+//            DKff[i].resize(temp.getNi(), temp.getNj());
+//            DKff[i] = temp;
+//        }
+//    }
 }
 
 void ConstantCF::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
