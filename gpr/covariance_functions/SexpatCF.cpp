@@ -49,9 +49,9 @@ double SexpatCF::evaluateLogPrior()
         sum_length_scale += log(lengthScale[n]);
     }
 
-    lp += prior_sqrtt.lp(magnSigma2_loc) + log(magnSigma2);
+    lp += prior_sqrtt.evaluateLogPrior(magnSigma2_loc) + log(magnSigma2);
 
-    lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
+    lp += prior_gaussian.evaluateLogPrior(lengthScale) + sum_length_scale;
     
     return lp;
 }
@@ -74,12 +74,12 @@ void SexpatCF::evaluateLogPriorGradient(Field<double>& lpg)
     magnSigma2_loc(0, 0) = magnSigma2;
 
     // FIXME: check if lpgs may have two elements
-    prior_sqrtt.lpg(magnSigma2_loc, lpgs);
+    prior_sqrtt.evaluateLogPriorGradient(magnSigma2_loc, lpgs);
     lpg(0, 0) = lpgs[0] * magnSigma2 + 1.;
     //    lpg(0, 1) = lpgs[1];
 
     // FIXME: check if lpgs may have more then lll elements
-    prior_gaussian.lpg(lengthScale, lpgs);
+    prior_gaussian.evaluateLogPriorGradient(lengthScale, lpgs);
     for (Index_t n = 0; n < lengthScale.getSize(); ++n) {
         lpg(0, 1 + n) = lpgs[n] * lengthScale[n] + 1.;
         //    lpg(0, 2) = lpgs[lll+1];

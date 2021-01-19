@@ -12,7 +12,7 @@
 
 namespace gpr {
 
-double PriorT::lp(Field<double>& x)
+double PriorT::evaluateLogPrior(Field<double>& x)
 {
     double lp = 0.;
     double s2_rec = 1. / s2;
@@ -29,7 +29,7 @@ double PriorT::lp(Field<double>& x)
     return lp;
 }
 
-void PriorT::lpg(Field<double>& x, Field<double>& lpg)
+void PriorT::evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg)
 {
     lpg.resize(x.getNi(), x.getNj());
 
