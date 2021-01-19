@@ -113,6 +113,7 @@ public:
      * where th represents the parameters (lengthScale, magnSigma2...), X is
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
+     * @param w Vector of combined parameters from covariance functions and likelyhood
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -190,8 +191,7 @@ private:
      * the gradient G of the energy function (gp_e). Each row of X corresponds
      * to one input vector and each row of Y corresponds to one target vector.
      *
-     * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
+     * @param w Vector of combined parameters from covariance functions and likelyhood
      * @param x Matrix of coordinates
      * @param y Vector of energy and gradients
      * @param gradient Calculated new gradient
@@ -239,7 +239,7 @@ private:
      * \brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
      * \e constant and in the Gaussian likelyhood \e lik_gaussian.
-     * @param w Vector of parameters.
+     * @param w Vector of combined parameters from covariance functions and likelyhood
      */
     void setParameters(const Eigen::VectorXd& w);
 
