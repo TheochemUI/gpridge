@@ -60,7 +60,7 @@ void Gradient::pushBackDerivativeField(const uint8_t calc_options,
 void Gradient::calculateGradientBetweenMovingAtoms(
     const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
     const gpr::Field<double>& lengthScale, const Index_t direction_x1,
-    const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
+    const Index_t direction_x2, const Indices2D& ind, uint8_t calc_options,
     Derivatives<gpr::Field<double>*> derivatives,
     Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
@@ -105,7 +105,7 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
     const gpr::Field<double>& lengthScale, const Index_t direction_x1,
-    const Index_t direction_x2, const Indices_2d& ind, uint8_t calc_options,
+    const Index_t direction_x2, const Indices2D& ind, uint8_t calc_options,
     Derivatives<gpr::Field<double>*> derivatives,
     Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {

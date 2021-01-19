@@ -11,10 +11,6 @@
 
 namespace gpr {
 
-struct p {
-    Field<double> constSigma2;
-};
-
 /**
  * \brief Constant  covariance function.
  */
@@ -261,18 +257,6 @@ public:
     }
 
     /**
-     * \brief Set the p_struct object
-     *
-     * @param _p_struct
-     */
-    inline void setPStruct(const Field<double> &_p_struct)
-    {
-        p_struct.constSigma2.resize(_p_struct.getSize());
-
-        p_struct.constSigma2 = _p_struct;
-    }
-
-    /**
      * \brief Set  parameters of \e this covariance function using the provided
      * vector.
      * @param w Vector of parameters
@@ -308,7 +292,6 @@ private:
     bool initialized;
     double constSigma2;
     double constSigma2prior;
-    p p_struct;
 };
 
 } /* namespace gpr */
