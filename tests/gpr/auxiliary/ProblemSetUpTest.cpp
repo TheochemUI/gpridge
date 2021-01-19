@@ -111,7 +111,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     gpr::Coord G_R_ref;
     gpr::Field<double> E_level;
     gpr::Field<double> E_R_ref;
-    vector3_reg box;
+    vector3_reg box[3];
     AtomsConfiguration atom_config;
 
     middle_point.R.resize(1, 2 * 3);
@@ -121,7 +121,9 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     E_R_ref.resize(1, 1);
     G_R_ref.resize(1, 2 * 3);
 
-    box.set(15.3455999999999992, 21.7020000000000017, 100.0000000000000000);
+    box[0].set(15.3455999999999992, 0., 0.);
+    box[1].set(0., 21.7020000000000017, 0.);
+    box[2].set(0., 0., 100.0000000000000000);
 
     E_level(0, 0) = -696.587191493847e+000;
 
@@ -299,12 +301,14 @@ TEST_F(ProblemSetUpTest, CuH2)
     gpr::Coord F_ref;
     double E;
     double E_ref;
-    vector3_reg celldim;
+    vector3_reg celldim[3];
 
     R.resize(1, 3 * 218);
     F_ref.resize(1, 3 * 218);
 
-    celldim.set(15.3455999999999992, 21.7020000000000017, 100.0000000000000000);
+    celldim[0].set(15.3455999999999992, 0., 0.);
+    celldim[1].set(0., 21.7020000000000017, 0.);
+    celldim[2].set(0., 0., 100.0000000000000000);
 
     io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/InputRCuH2.dat",
                                  R.getInternalVector());
@@ -338,7 +342,7 @@ TEST_F(ProblemSetUpTest, CuH2)
 TEST_F(ProblemSetUpTest, generalPotential)
 {
     Observation middle_point;
-    vector3_reg box;
+    vector3_reg box[3];
     double E_ref;
     vector3_reg G_ref[2];
     AtomsConfiguration atom_config;
@@ -351,7 +355,9 @@ TEST_F(ProblemSetUpTest, generalPotential)
     atom_config.is_frozen.resize(1, num_atoms);
     atom_config.id.resize(1, num_atoms);
 
-    box.set(15.3455999999999992, 21.7020000000000017, 100.0000000000000000);
+    box[0].set(15.3455999999999992, 0., 0.);
+    box[1].set(0., 21.7020000000000017, 0.);
+    box[2].set(0., 0., 100.0000000000000000);
 
     middle_point.R(0, 0) = 8.98237316483057e+000;
     middle_point.R(0, 1) = 9.93723083577204e+000;

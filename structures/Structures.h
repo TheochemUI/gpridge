@@ -321,8 +321,8 @@ struct Parameters {
     /**
      * Dimensions of the computational domain.
      */
-    KeyValuePair<double[3]> cell_dimensions = {"cell_dimensions",
-                                               {0., 0., 0.}};
+    KeyValuePair<double[9]> cell_dimensions = {"cell_dimensions",
+                                               {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
     
     /*
      * GPR parameters.
@@ -409,7 +409,10 @@ struct Parameters {
         std::cout << save_file.key << " : " << save_file.value << "\n";
         
         std::cout << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
-                  << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << "\n";
+                  << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << " "
+                  << cell_dimensions.value[3] << " " << cell_dimensions.value[4] << " "
+                  << cell_dimensions.value[5] << " " << cell_dimensions.value[6] << " "
+                  << cell_dimensions.value[7] << " " << cell_dimensions.value[8] << "\n";
         
         std::cout << gp_sigma2.key << " : " << gp_sigma2.value << "\n";
         std::cout << jitter_sigma2.key << " : " << jitter_sigma2.value << "\n";

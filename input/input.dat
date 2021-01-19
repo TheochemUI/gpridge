@@ -106,8 +106,12 @@ islarge_num_iter = 1
 load_file = none % start normally from beginning
 save_file = none % no saves after each outer iteration
 
-% Dimensions of th ecomputational cell
-cell_dimensions = [15.3455999999999992, 21.7020000000000017, 100.0000000000000000]
+% Dimensions of the computational cell. This parameter is built using 3 radii
+% vectors with the point of origin at {0, 0, 0}. The data structure is as follows:
+% {x1,y1,z1, x2,y2,z2, x3,y3,z3}
+% In a case of a cubic cell, the data should look like:
+% {X,0,0, 0,Y,0, 0,0,Z}
+cell_dimensions = [15.3455999999999992, 0, 0, 0, 21.7020000000000017, 0, 0, 0, 100.0000000000000000]
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%   GPR parameters   %%%%%%%%%%%%

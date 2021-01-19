@@ -52,9 +52,15 @@ void AtomicDimer::initialize(const Parameters& parameters,
     // ====================================================================== //
     gpr::Coord atoms_coords;
     gpr::Field<Index_t> freezed_atoms;
-    cell_dimensions.set(parameters.cell_dimensions.value[0],
-                        parameters.cell_dimensions.value[1],
-                        parameters.cell_dimensions.value[2]);
+    cell_dimensions[0].set(parameters.cell_dimensions.value[0],
+                           parameters.cell_dimensions.value[1],
+                           parameters.cell_dimensions.value[2]);
+    cell_dimensions[1].set(parameters.cell_dimensions.value[3],
+                           parameters.cell_dimensions.value[4],
+                           parameters.cell_dimensions.value[5]);
+    cell_dimensions[2].set(parameters.cell_dimensions.value[6],
+                           parameters.cell_dimensions.value[7],
+                           parameters.cell_dimensions.value[8]);
 
     orient_init = init_orientation;
     

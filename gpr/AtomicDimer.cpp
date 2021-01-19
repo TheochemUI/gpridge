@@ -27,8 +27,10 @@ AtomicDimer::AtomicDimer()
 {
     clear();
 
-    cell_dimensions = {15.3455999999999992, 21.7020000000000017,
-                       100.0000000000000000};
+    // Assume cubic cell
+    cell_dimensions[0] = {15.3455999999999992, 0., 0.};
+    cell_dimensions[1] = {0., 21.7020000000000017, 0.};
+    cell_dimensions[2] = {0., 0., 100.0000000000000000};
     
     gpr_model = new gpr::GaussianProcessRegression();
 }
@@ -46,7 +48,9 @@ AtomicDimer::~AtomicDimer()
 void AtomicDimer::clear()
 {
     atom_config.clear();
-    cell_dimensions = {};
+    cell_dimensions[0] = {};
+    cell_dimensions[1] = {};
+    cell_dimensions[2] = {};
     orient_init.clear();
     
     middle_point_init.clear();

@@ -74,29 +74,29 @@ public:
      */
     void initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
                                      const AtomsConfiguration& atoms_config,
-                                     const vector3_reg& system_size,
+                                     const vector3_reg (&system_size)[3],
                                      Observation& middle_point);
     
     /**
      * \brief Gives the potential energy and its gradient vector as a function
      *        of the atomic configuration.
      *
-     * Each row of 'R' represents one configuration including the
-     * gpr::Coordinates of the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...].
+     * Each row of 'R' represents one configuration including the coordinates of the moving atoms:
+     * [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
      * @param atoms_config Full configuration of the system (i.e. both constrained and unconstrained atoms).
      * @param cell_dimensions Cell dimension.
-     * @param observation Coordinates, energy and gradients of the middle point of the dimer (1 x D).
+     * @param mid_point Coordinates, energy and gradients of the middle point of the dimer (1 x D).
      */
     // used to be ECuH2()
     void generalPotential(const AtomsConfiguration& atoms_config,
-               const vector3_reg& cell_dimensions, Observation& mid_point);
+               const vector3_reg (&cell_dimensions)[3], Observation& mid_point);
 
     /**
      * \brief
      * This is an auxiliary function. It's called from ECuH2.
      */
-    void CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Coord& F,
+    void CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3], gpr::Coord& F,
               double& E);
     
     /**
