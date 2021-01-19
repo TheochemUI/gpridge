@@ -80,7 +80,7 @@ public:
      * @param DKff
      */
     // used to be cfg
-    void evaluateGradOfCovMatrix(Coord& x, Coord& x2,
+    void evaluateGradOfCovMatrix(const Coord& x, Coord& x2,
                                  std::vector<Field<double> >& DKff);
 
     /**
@@ -107,9 +107,9 @@ public:
      * @param DKff
      */
     // cfdg()
-    void evaluateGradOfCovMatrixWithDerivatives(
-        Coord& x, Coord &x2, Field<Index_t> &dims,
-        std::vector<Field<double>> &DKff);
+    void evaluateGradOfCovMatrixWithDerivatives(const Coord& x, Coord &x2,
+                                                Field<Index_t> &dims,
+                                                std::vector<Field<double>> &DKff);
 
     /**
      * \brief
@@ -139,9 +139,10 @@ public:
      * @param DKff
      */
     // cfdg2()
-    void evaluateGradOfCovMatrixWithDerivatives2(
-        Coord &x, Coord &x2, Field<Index_t> &dims1, Field<Index_t> &dims2,
-        std::vector<Field<double>> &DKff);
+    void evaluateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2,
+                                                 Field<Index_t> &dims1,
+                                                 Field<Index_t> &dims2,
+                                                 std::vector<Field<double>> &DKff);
 
     /**
      * \brief
@@ -164,7 +165,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
+    void ginput2(const Coord &x, Coord &x2, Field<Index_t> &dims,
                  std::vector<Field<double>> &DKff);
 
     /**
@@ -188,7 +189,7 @@ public:
      * @param dims2
      * @param DKff
      */
-    void ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
+    void ginput3(const Coord &x, Coord &x2, Field<Index_t> &dims1,
                  Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
@@ -214,7 +215,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
+    void ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
                  std::vector<Field<double>> &DKff);
 
     /**
@@ -231,7 +232,7 @@ public:
      * @param x2
      * @param C
      */
-    void evaluateCovarianceMatrix(Coord &x, Coord &x2, Field<double> &C);
+    void evaluateCovarianceMatrix(const Coord &x, Coord &x2, Field<double> &C);
 
     /**
      * \brief Set the constSigma2

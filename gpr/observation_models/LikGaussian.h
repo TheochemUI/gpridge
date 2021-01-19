@@ -55,7 +55,6 @@ public:
 
     /**
      * \brief Set sigma2 value.
-     * @param value
      */
     void setSigma2(const double value)
     {
@@ -74,9 +73,8 @@ public:
 
     inline void setParameters(const Eigen::VectorXd& w)
     {
-        // FIXME: this function does nothing in MATLAB code (see
-        // lik_gaussian_unpak)
-        //        sigma2 = std::exp(w(0));
+        // FIXME: this function does nothing in the MATLAB code
+        // see `lik_gaussian_unpak`
     }
     
     /**

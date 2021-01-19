@@ -231,5 +231,43 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     if (settings.report_level >= 1)
         std::cout << "\n";
 }
+
+inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
+{
+    double res = 0.;
+
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        double abs_val = fabs(vec(n));
+        if (abs_val > res) {
+            res = abs_val;
+        }
+    }
+
+    return res;
+}
+
+inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
+{
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        if (std::isnan(vec(n))) return true;
+    }
+
+    return false;
+}
+
+inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
+{
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        if (std::isinf(vec(n))) return true;
+    }
+
+    return false;
+}
+
+inline void SCG::setAlgorithmSettings(
+    const OptimizationAlgorithmSettings& _settings)
+{
+    settings = _settings;
+}
 }  // namespace funcmin
 #endif /* SCG_h */

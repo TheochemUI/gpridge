@@ -12,20 +12,20 @@ void ConstantCF::evaluateLogPriorGradient(Field<double> &lpg)
     lpg.clear();
 }
 
-void ConstantCF::evaluateGradOfCovMatrix(Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
+void ConstantCF::evaluateGradOfCovMatrix(const Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
 
     if (x2.isEmpty()) x2 = x;
 }
 
-void ConstantCF::evaluateGradOfCovMatrixWithDerivatives(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::evaluateGradOfCovMatrixWithDerivatives(const Coord &x, Coord &x2, Field<Index_t> &dims,
                          std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
 }
 
-void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(Coord &x, Coord &x2, Field<Index_t> &dims1,
+void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2, Field<Index_t> &dims1,
                           Field<Index_t> &dims2,
                           std::vector<Field<double>> &DKff)
 {
@@ -33,7 +33,7 @@ void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(Coord &x, Coord &x2, Fi
     // See the MATLAB code, which has unsattisfied if-condition
 }
 
-void ConstantCF::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::ginput2(const Coord &x, Coord &x2, Field<Index_t> &dims,
                             std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
@@ -50,7 +50,7 @@ void ConstantCF::ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void ConstantCF::ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
+void ConstantCF::ginput3(const Coord &x, Coord &x2, Field<Index_t> &dims1,
                             Field<Index_t> &dims2,
                             std::vector<Field<double>> &DKff)
 {
@@ -68,7 +68,7 @@ void ConstantCF::ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
     }
 }
 
-void ConstantCF::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
                             std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
@@ -85,7 +85,7 @@ void ConstantCF::ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void ConstantCF::evaluateCovarianceMatrix(Coord &x1, Coord &x2, Field<double> &C)
+void ConstantCF::evaluateCovarianceMatrix(const Coord &x1, Coord &x2, Field<double> &C)
 {
     Field<double> temp;
     temp.resize(x1.getNi(), x2.getNi());
