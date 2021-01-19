@@ -29,12 +29,13 @@ SexpatCF::~SexpatCF()
     clear();
 }
 
-void SexpatCF::evaluateLogPrior(double& lp)
+double SexpatCF::evaluateLogPrior()
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
     double sum_length_scale = 0.;
     Field<double> magnSigma2_loc;
+    double lp = 0.;
 
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
@@ -48,11 +49,11 @@ void SexpatCF::evaluateLogPrior(double& lp)
         sum_length_scale += log(lengthScale[n]);
     }
 
-    lp = 0.;
-
     lp += prior_sqrtt.lp(magnSigma2_loc) + log(magnSigma2);
 
     lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
+    
+    return lp;
 }
 
 void SexpatCF::evaluateLogPriorGradient(Field<double>& lpg)
@@ -104,7 +105,7 @@ void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double
     }
 }
 
-void SexpatCF::evaluateTrainingCovarianceMatrix(Coord& x, Field<double>& C)
+void SexpatCF::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
 {
     //    [n, m] =size(x);
     //    C = ones(n, 1).*gpcf.magnSigma2;

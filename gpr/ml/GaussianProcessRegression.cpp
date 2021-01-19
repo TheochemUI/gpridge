@@ -195,7 +195,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     assertMsg(lik_gaussian != nullptr,
               "Object of Gausian likelihood is not allocated!");
 #endif
-    lik_gaussian->trcov(x_coord, C);
+    lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C);
 
     for (Index_t i = 0; i < C.getNi(); ++i) {
         for (Index_t j = 0; j < C.getNj(); ++j) {
@@ -364,7 +364,6 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
     Eigen::VectorXd b;
     Eigen::LLT<Eigen::MatrixXd> llt;
     double zc = 0., edata = 0., eprior = 0.;
-    double eprior_tmp = 0.;
     double energy = 0.;
 
     evaluateTrainingCovarianceMatrix(x, C);
@@ -396,15 +395,12 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
                   "Object of Gausian likelihood is not allocated!");
 #endif
 
-        const_cov_fun->evaluateLogPrior(eprior_tmp);
-        eprior -= eprior_tmp;
+        eprior -= const_cov_fun->evaluateLogPrior();
 
-        sexpat_cov_func->evaluateLogPrior(eprior_tmp);
-        eprior -= eprior_tmp;
+        eprior -= sexpat_cov_func->evaluateLogPrior();
 
         // Evaluate the prior contribution to the error from Gaussian likelihood
-        lik_gaussian.lp(eprior_tmp);
-        eprior -= eprior_tmp;
+        eprior -= lik_gaussian.evaluateLogPrior();
 
         energy = edata + eprior;
     }
@@ -451,7 +447,7 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
     assertMsg(lik_gaussian != nullptr,
               "Object of Gausian likelihood is not allocated!");
 #endif
-    lik_gaussian->lpg(gprior_lik);
+    lik_gaussian->evaluateLogPriorGradient(gprior_lik);
 
     if (!gprior_lik.isEmpty()) {
         gprior_lik *= -1.;

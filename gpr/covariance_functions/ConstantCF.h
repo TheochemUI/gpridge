@@ -34,13 +34,10 @@ public:
      *	 transformation W -> w = exp(W). See Gelman et al. (2013),
      *	 Bayesian Data Analysis, third edition, p. 21.
      *
-     *  (Update: For now the function is left empty due to the uncalled if
-     *condition.)
-     *
-     * @param lp
+     *  (Update: For now the function is left empty due to the uncalled if-condition.)
      */
     // lp()
-    void evaluateLogPrior(double &lp);
+    double evaluateLogPrior();
 
     /**
      * \brief Evaluate gradient of the log prior with respect
@@ -57,7 +54,7 @@ public:
      * @param lpg
      */
     // lpg()
-    void evaluateLogPriorGradient(Field<double> &lpg);
+    void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
      * \brief
@@ -83,8 +80,8 @@ public:
      * @param DKff
      */
     // used to be cfg
-    void evaluateGradOfCovMatrix(Coord &x, Coord &x2,
-                                 std::vector<Field<double>> &DKff);
+    void evaluateGradOfCovMatrix(Coord& x, Coord& x2,
+                                 std::vector<Field<double> >& DKff);
 
     /**
      * \brief
@@ -111,7 +108,7 @@ public:
      */
     // cfdg()
     void evaluateGradOfCovMatrixWithDerivatives(
-        Coord &x, Coord &x2, Field<Index_t> &dims,
+        Coord& x, Coord &x2, Field<Index_t> &dims,
         std::vector<Field<double>> &DKff);
 
     /**
