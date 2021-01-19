@@ -31,12 +31,8 @@ public:
      *
      * This function returns \f[ log(p(th)) \f], where th collects the
      * parameters. This function is needed when there are likelihood parameters.
-     *
-     * @param prior_parameters_gaussian
-     * @param prior_parameters_sqrtt
-     * @param lp
      */
-    void lp(double& lp);
+    double evaluateLogPrior();
 
     /**
      * \brief Evaluate gradient of the log prior with respect to the parameters.
@@ -45,11 +41,9 @@ public:
      * \f[ LPG = d log (p(th))/dth \f], where th is the vector of parameters.
      * This function is needed when there are likelihood parameters.
      *
-     * @param prior_parameters_gaussian
-     * @param prior_parameters_sqrtt
      * @param lpg
      */
-    void lpg(Field<double>& lpg);
+    void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
      * \brief Evaluate training covariance matrix of inputs.
@@ -57,7 +51,7 @@ public:
      * @param x
      * @param C
      */
-    void trcov(Coord& x, Field<double>& C);
+    void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
 
     /**
      * \brief Set sigma2 value.

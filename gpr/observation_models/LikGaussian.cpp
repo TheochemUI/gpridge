@@ -10,18 +10,12 @@
 
 namespace gpr {
 
-void LikGaussian::lp(double& lp)
+double LikGaussian::evaluateLogPrior()
 {
-    lp = 0.;
-
-    // The following if statement from the Matlab code is never satisfied
-    //    if ~isempty(lik.p.sigma2)
-    //      likp=lik.p;
-    //      lp = likp.sigma2.fh.lp(lik.sigma2, likp.sigma2) + log(lik.sigma2);
-    //    end
+    return 0.;
 }
 
-void LikGaussian::lpg(Field<double>& lpg)
+void LikGaussian::evaluateLogPriorGradient(Field<double>& lpg)
 {
     lpg.clear();
 
@@ -40,7 +34,7 @@ void LikGaussian::lpg(Field<double>& lpg)
     //    end
 }
 
-void LikGaussian::trcov(Coord& x, Field<double>& C)
+void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
 {
     Index_t n = x.getNi();
 

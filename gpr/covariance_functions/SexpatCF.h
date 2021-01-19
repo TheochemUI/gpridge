@@ -42,7 +42,7 @@ public:
      * third edition, p. 21.
      */
     // lp()
-    void evaluateLogPrior(double& lp);
+    double evaluateLogPrior();
 
     /**
      * \brief Evaluate the gradient of the log prior density of the parameters
@@ -101,7 +101,7 @@ public:
      * @param x ???
      * @param C ???
      */
-    void evaluateTrainingCovarianceMatrix(Coord& x, Field<double>& C);
+    void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
 
     /**
      * \brief Evaluate gradient of covariance function with respect to the

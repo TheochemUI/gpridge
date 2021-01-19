@@ -2,24 +2,9 @@
 
 namespace gpr {
 
-void ConstantCF::evaluateLogPrior(double &lp)
+double ConstantCF::evaluateLogPrior()
 {
-    Field<double> constSigma2_loc;
-
-    // FIXME: Check if constSigma2 is actually a field later.
-
-    constSigma2_loc.resize(1, 1);
-    constSigma2_loc(0, 0) = ConstantCF::constSigma2;
-    /*
-     *	TODO: This part is not here yet. Need to figure out where
-     *"gpp.constSigma2.fh.lp" points to in matlab code. if
-     *~isempty(gpp.constSigma2) lp = gpp.constSigma2.fh.lp(gpcf.constSigma2,
-     *gpp.constSigma2) +log(gpcf.constSigma2); end
-     */
-    lp = 0;
-
-//    if (!this->p_struct.constSigma2.isEmpty()) {
-//    }
+    return 0;
 }
 
 void ConstantCF::evaluateLogPriorGradient(Field<double> &lpg)
