@@ -413,17 +413,6 @@ void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
 
 void AtomicDimer::execute()
 {
-    //    GaussianProcessRegression gpr;
-//    gpr::Coord R_new;
-//    ConfInfo conf_info;
-//    Index_t obs_initrot = 0;
-//    Index_t obs_total = 0;
-//    Index_t num_es2 = 0;
-//    Index_t obs_at = 0;
-//    Index_t dimensions = middle_point_init.R.getNj();
-//    double maxF_R_acc = 0.;     // Accurate maximum component of the force acting
-//                                // on the middle point of the dimer for each outer
-//                                // iteration
     Index_t num_esmax = 0;
     Index_t num_es1 = 0;        // FIXME:: this variable is reduntant
     Observation middle_point;   // Observation at the middle point: coordinates,
@@ -438,8 +427,17 @@ void AtomicDimer::execute()
     gpr::Coord temp;            // Just a helper
     Rotinfo rot_info;           // Information on rotation
     TransInfo trans_info;       // Information on translation
-    double stop_citeria_gpr_init = std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
+    double stop_citeria_gpr_init = std::min(0.01,
+                                            stop_citeria_dimer.angle_rotation * 0.1);
     double stop_dimer_gp = 0.;
+    
+    // Fields used only in the relaxation phase
+    // FIXME: check if they are actually necessary
+    gpr::Coord R_previous;
+    gpr::Coord R_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord R_new;
     
     orient_init.normalizeRow(0);
     middle_point.R = middle_point_init.R;
@@ -550,15 +548,6 @@ void AtomicDimer::execute()
     // /////////////////////////////////////// //
     // /////////// Relaxation step /////////// //
     // /////////////////////////////////////// //
-    // Fields used only in the relaxation phase
-    gpr::Coord R_previous;
-    gpr::Coord R_latest_conv;
-    gpr::Coord orient_previous;
-    gpr::Coord orient_latest_conv;
-//    gpr::Field<double> E_R_gp;
-//    std::vector<double> maxF_R_gp;
-    gpr::Coord R_new;
-    Observation obs_relax;
     
     // 6) Repeat GPR iterations until final convergence
     Index_t outer_iter;

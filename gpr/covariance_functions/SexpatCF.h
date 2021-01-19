@@ -251,7 +251,7 @@ public:
     /**
      * \brief Set  parameters of \e this covariance function  using the provided
      * vector.
-     * @param w Vector of parameters
+     * @param w Vector of combined parameters from covariance functions and likelyhood
      */
     inline void setParameters(const Eigen::VectorXd& w)
     {
