@@ -29,33 +29,31 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     AtomsConfiguration atom_config;
     vector3_reg box[3];
     io::FileManager io_manager;
-    Index_t num_atoms = 218;
+    Index_t num_atoms = 2;
     Morse morse;
     double E_ref;
     gpr::Coord G_ref;
 
     middle_point.E.resize(1);
-    middle_point.R.resize(1, 2 * 3);
-    G_ref.resize(1, 6);
+    middle_point.R.resize(1, num_atoms * 3);
+    G_ref.resize(1, num_atoms * 3);
 
     atom_config.positions.resize(1, num_atoms * 3);
     atom_config.is_frozen.resize(1, num_atoms);
     atom_config.id.resize(1, num_atoms);
     
-    box[0].set(15.3455999999999992, 0., 0.);
-    box[1].set(0., 21.7020000000000017, 0.);
-    box[2].set(0., 0., 100.0000000000000000);
+    box[0].set(10., 0., 0.);
+    box[1].set(0., 10., 0.);
+    box[2].set(0., 0., 10.);
     
-    middle_point.R(0, 0) = 8.98237316483057e+000;
-    middle_point.R(0, 1) = 9.93723083577204e+000;
-    middle_point.R(0, 2) = 7.89441632385049e+000;
-    middle_point.R(0, 3) = 7.65248322727496e+000;
-    middle_point.R(0, 4) = 9.95590549457398e+000;
-    middle_point.R(0, 5) = 7.87787958998366e+000;
+    middle_point.R(0, 0) = 0.;
+    middle_point.R(0, 1) = 0.;
+    middle_point.R(0, 2) = 0.40150089545845091;
+    middle_point.R(0, 3) = 0.;
+    middle_point.R(0, 4) = 0.;
+    middle_point.R(0, 5) = 3.29849910454155237;
     
-    atom_config.is_frozen.set(1);
-    atom_config.is_frozen[num_atoms - 2] = 0;
-    atom_config.is_frozen[num_atoms - 1] = 0;
+    atom_config.is_frozen.set(0);
 
     for (Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;
@@ -67,13 +65,13 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     dimer.callGeneralPotentialFromEON(atom_config, box, middle_point,
                                       morse);
     
-    E_ref = 90.92106097592541;
-    G_ref(0, 0) = 319.9152170932962;
-    G_ref(0, 1) = -4.492332302135374;
-    G_ref(0, 2) = 3.978038073394867;
-    G_ref(0, 3) = -319.9152170932962;
-    G_ref(0, 4) = 4.492332302135374;
-    G_ref(0, 5) = -3.978038073394867;
+    E_ref = -0.71016446199686;
+    G_ref(0, 0) = 0.;
+    G_ref(0, 1) = 0.;
+    G_ref(0, 2) = -6.5505184668007e-06;
+    G_ref(0, 3) = 0.;
+    G_ref(0, 4) = 0.;
+    G_ref(0, 5) = 6.5505184668007e-06;
     
     EXPECT_LE(fabs(middle_point.E[0] - E_ref), threshold)
                 << "Energy is not equal to the expected one.";
