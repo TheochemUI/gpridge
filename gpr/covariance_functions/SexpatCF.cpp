@@ -29,12 +29,13 @@ SexpatCF::~SexpatCF()
     clear();
 }
 
-void SexpatCF::evaluateLogPrior(double& lp)
+double SexpatCF::evaluateLogPrior()
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
     double sum_length_scale = 0.;
     Field<double> magnSigma2_loc;
+    double lp = 0.;
 
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
@@ -48,11 +49,11 @@ void SexpatCF::evaluateLogPrior(double& lp)
         sum_length_scale += log(lengthScale[n]);
     }
 
-    lp = 0.;
+    lp += prior_sqrtt.evaluateLogPrior(magnSigma2_loc) + log(magnSigma2);
 
-    lp += prior_sqrtt.lp(magnSigma2_loc) + log(magnSigma2);
-
-    lp += prior_gaussian.lp(lengthScale) + sum_length_scale;
+    lp += prior_gaussian.evaluateLogPrior(lengthScale) + sum_length_scale;
+    
+    return lp;
 }
 
 void SexpatCF::evaluateLogPriorGradient(Field<double>& lpg)
@@ -73,12 +74,12 @@ void SexpatCF::evaluateLogPriorGradient(Field<double>& lpg)
     magnSigma2_loc(0, 0) = magnSigma2;
 
     // FIXME: check if lpgs may have two elements
-    prior_sqrtt.lpg(magnSigma2_loc, lpgs);
+    prior_sqrtt.evaluateLogPriorGradient(magnSigma2_loc, lpgs);
     lpg(0, 0) = lpgs[0] * magnSigma2 + 1.;
     //    lpg(0, 1) = lpgs[1];
 
     // FIXME: check if lpgs may have more then lll elements
-    prior_gaussian.lpg(lengthScale, lpgs);
+    prior_gaussian.evaluateLogPriorGradient(lengthScale, lpgs);
     for (Index_t n = 0; n < lengthScale.getSize(); ++n) {
         lpg(0, 1 + n) = lpgs[n] * lengthScale[n] + 1.;
         //    lpg(0, 2) = lpgs[lll+1];
@@ -104,7 +105,7 @@ void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double
     }
 }
 
-void SexpatCF::evaluateTrainingCovarianceMatrix(Coord& x, Field<double>& C)
+void SexpatCF::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
 {
     //    [n, m] =size(x);
     //    C = ones(n, 1).*gpcf.magnSigma2;

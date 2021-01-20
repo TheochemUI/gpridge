@@ -34,9 +34,9 @@ public:
     PriorGaussian() { }
     virtual ~PriorGaussian() { }
 
-    double lp(Field<double>& x);
+    double evaluateLogPrior(Field<double>& x);
 
-    void lpg(Field<double>& x, Field<double>& lpg);
+    void evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg);
 };
 
 } /* namespace gpr */

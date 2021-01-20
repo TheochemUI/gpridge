@@ -32,7 +32,7 @@ TEST_F(LikGaussianTest, trcov)
 
     lik_gaussian.setSigma2(sigma2);
 
-    lik_gaussian.trcov(x, C);
+    lik_gaussian.evaluateTrainingCovarianceMatrix(x, C);
 
     for (Index_t i = 0; i < C.getNi(); ++i) {
         for (Index_t j = 0; j < C.getNj(); ++j) {

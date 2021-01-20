@@ -11,10 +11,6 @@
 
 namespace gpr {
 
-struct p {
-    Field<double> constSigma2;
-};
-
 /**
  * \brief Constant  covariance function.
  */
@@ -38,13 +34,10 @@ public:
      *	 transformation W -> w = exp(W). See Gelman et al. (2013),
      *	 Bayesian Data Analysis, third edition, p. 21.
      *
-     *  (Update: For now the function is left empty due to the uncalled if
-     *condition.)
-     *
-     * @param lp
+     *  (Update: For now the function is left empty due to the uncalled if-condition.)
      */
     // lp()
-    void evaluateLogPrior(double &lp);
+    double evaluateLogPrior();
 
     /**
      * \brief Evaluate gradient of the log prior with respect
@@ -61,7 +54,7 @@ public:
      * @param lpg
      */
     // lpg()
-    void evaluateLogPriorGradient(Field<double> &lpg);
+    void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
      * \brief
@@ -87,8 +80,8 @@ public:
      * @param DKff
      */
     // used to be cfg
-    void evaluateGradOfCovMatrix(Coord &x, Coord &x2,
-                                 std::vector<Field<double>> &DKff);
+    void evaluateGradOfCovMatrix(const Coord& x, Coord& x2,
+                                 std::vector<Field<double> >& DKff);
 
     /**
      * \brief
@@ -114,9 +107,9 @@ public:
      * @param DKff
      */
     // cfdg()
-    void evaluateGradOfCovMatrixWithDerivatives(
-        Coord &x, Coord &x2, Field<Index_t> &dims,
-        std::vector<Field<double>> &DKff);
+    void evaluateGradOfCovMatrixWithDerivatives(const Coord& x, Coord &x2,
+                                                Field<Index_t> &dims,
+                                                std::vector<Field<double>> &DKff);
 
     /**
      * \brief
@@ -146,9 +139,10 @@ public:
      * @param DKff
      */
     // cfdg2()
-    void evaluateGradOfCovMatrixWithDerivatives2(
-        Coord &x, Coord &x2, Field<Index_t> &dims1, Field<Index_t> &dims2,
-        std::vector<Field<double>> &DKff);
+    void evaluateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2,
+                                                 Field<Index_t> &dims1,
+                                                 Field<Index_t> &dims2,
+                                                 std::vector<Field<double>> &DKff);
 
     /**
      * \brief
@@ -171,7 +165,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void ginput2(Coord &x, Coord &x2, Field<Index_t> &dims,
+    void ginput2(const Coord &x, Coord &x2, Field<Index_t> &dims,
                  std::vector<Field<double>> &DKff);
 
     /**
@@ -195,7 +189,7 @@ public:
      * @param dims2
      * @param DKff
      */
-    void ginput3(Coord &x, Coord &x2, Field<Index_t> &dims1,
+    void ginput3(const Coord &x, Coord &x2, Field<Index_t> &dims1,
                  Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
 
     /**
@@ -221,7 +215,7 @@ public:
      * @param dims
      * @param DKff
      */
-    void ginput4(Coord &x, Coord &x2, Field<Index_t> &dims,
+    void ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
                  std::vector<Field<double>> &DKff);
 
     /**
@@ -238,7 +232,7 @@ public:
      * @param x2
      * @param C
      */
-    void evaluateCovarianceMatrix(Coord &x, Coord &x2, Field<double> &C);
+    void evaluateCovarianceMatrix(const Coord &x, Coord &x2, Field<double> &C);
 
     /**
      * \brief Set the constSigma2
@@ -258,18 +252,6 @@ public:
     inline void setConstSigma2prior(const double _constSigma2prior)
     {
         constSigma2prior = _constSigma2prior;
-    }
-
-    /**
-     * \brief Set the p_struct object
-     *
-     * @param _p_struct
-     */
-    inline void setPStruct(const Field<double> &_p_struct)
-    {
-        p_struct.constSigma2.resize(_p_struct.getSize());
-
-        p_struct.constSigma2 = _p_struct;
     }
 
     /**
@@ -308,7 +290,6 @@ private:
     bool initialized;
     double constSigma2;
     double constSigma2prior;
-    p p_struct;
 };
 
 } /* namespace gpr */

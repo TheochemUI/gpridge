@@ -89,7 +89,7 @@ TEST_F(SexpAtTest, sexpat_lp)
     sexpat.setPriorParametersGaussian(parameters);
     sexpat.setPriorParametersSqrtt(parameters);
 
-    sexpat.evaluateLogPrior(lp);
+    lp = sexpat.evaluateLogPrior();
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
         << "Value of `lp` is not equal to the expected one.";

@@ -13,6 +13,7 @@
 #include <cmath>
 
 #include "../../structures/Structures.h"
+#include "../../managers/io//LogManager.h"
 
 namespace funcmin {
 
@@ -30,7 +31,8 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     Index_t nsuccess = 0;
     Index_t nparams = (Index_t)w.rows();
     EnergyAndGradient energy_and_gradient;
-
+    io::LogManager log_man;
+    
     Eigen::VectorXd grad, grad_new, g_new, grad_old;
     Eigen::VectorXd g_plus;
     Eigen::VectorXd d;
@@ -54,12 +56,12 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     d = -grad_new;
     
     if (settings.report_level >= 1)
-        std::cout << "\n";
+        log_man << "\n";
         
     // Main optimization loop
     while (iter_counter < settings.max_iter) {
         if (settings.report_level >= 1)
-            std::cout << " Iteration: " << iter_counter << "\n";
+            log_man << " Iteration: " << iter_counter << "\n";
 
         if (success) {
             mu = d.dot(grad_new);
@@ -72,7 +74,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
 
             if (kappa < DBL_EPSILON) {
                 if (settings.report_level >= 2) {
-                    std::cout << " Gradient smaller than machine precission"
+                    log_man << " Gradient smaller than machine precission"
                               << "\n";
                 }
                 exit_code = 1;
@@ -118,7 +120,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         ++grad_count;
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
-            std::cout << " Warning! Function value at xnew not finite "
+            log_man << " Warning! Function value at xnew not finite "
                          "or a number"
                       << "\n";
 
@@ -188,7 +190,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         if (settings.lambda >= settings.lambda_limit) {
             exit_code = 0;
             if (settings.report_level >= 1) {
-                std::cout << " Warning: Optimization stopped because lambda "
+                log_man << " Warning: Optimization stopped because lambda "
                              "parameter reached limit. Check that the analytic "
                              "gradients are correct!"
                           << "\n";
@@ -217,19 +219,57 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     // iterations.
     exit_code = 0;
     if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
-        std::cout << " Maximum number of iterations has been exceeded."
+        log_man << " Maximum number of iterations has been exceeded."
                   << "\n";
     }
     grad = grad_new;
     f_val = f_new;
     if (settings.report_level >= 2) {
-        std::cout << " Func-count " << func_count << ". Final f(x)=" << f_val
+        log_man << " Func-count " << func_count << ". Final f(x)=" << f_val
                   << "."
                   << "\n";
     }
     
     if (settings.report_level >= 1)
-        std::cout << "\n";
+        log_man << "\n";
+}
+
+inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
+{
+    double res = 0.;
+
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        double abs_val = fabs(vec(n));
+        if (abs_val > res) {
+            res = abs_val;
+        }
+    }
+
+    return res;
+}
+
+inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
+{
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        if (std::isnan(vec(n))) return true;
+    }
+
+    return false;
+}
+
+inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
+{
+    for (Index_t n = 0; n < vec.rows(); ++n) {
+        if (std::isinf(vec(n))) return true;
+    }
+
+    return false;
+}
+
+inline void SCG::setAlgorithmSettings(
+    const OptimizationAlgorithmSettings& _settings)
+{
+    settings = _settings;
 }
 }  // namespace funcmin
 #endif /* SCG_h */
