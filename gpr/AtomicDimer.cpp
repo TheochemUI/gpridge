@@ -77,7 +77,7 @@ void AtomicDimer::clear()
     gpr_model = nullptr;
 }
 
-void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoind(Observation& middle_point)
+void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_point)
 {
     aux::ProblemSetUp problem_setup;
 
@@ -456,7 +456,7 @@ void AtomicDimer::execute()
     orient = orient_init;
     
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
-    evaluateAccurateEnergyAndForceAtMidPoind(middle_point);
+    evaluateAccurateEnergyAndForceAtMidPoint(middle_point);
 
     // 2) Check final convergence using accurate force F0
     if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
@@ -469,7 +469,8 @@ void AtomicDimer::execute()
         // 3) Evaluate energy E1 and force F1 at R1
         updateLocation(orient, middle_point.R, image1.R);
         evaluateAccurateEnergyAndForce(image1);
-
+//        gpr_model->prepareAuxiliaryVectors(all_obs);
+        
         // 5) Repeat initial rotations until rotational convergence
         Index_t outer_iter;
         for (outer_iter = 0; outer_iter < max_iter_init_rot.outer;
@@ -489,9 +490,8 @@ void AtomicDimer::execute()
             
             // 5.a) Update the GP model based on the energy and force evaluations
             gpr_model->setHyperparameters(all_obs, conf_info);
-            
             gpr_model->optimize(all_obs);
-           
+            
             // Define the initial dimer orientation for the inner iteration loop
             orient_old = orient;
             orient = orient_init;
@@ -521,7 +521,7 @@ void AtomicDimer::execute()
             checkIfMaxIterReachedAndPrintWarning(inner_iter,
                                                  max_iter_init_rot.inner,
                                                  "dimer rotation");
-            
+//            exit(0);
             
             if (inner_iter == 0) {
                 log_man << "Rotated the initial dimer in " << outer_iter + 1
@@ -575,7 +575,6 @@ void AtomicDimer::execute()
             update_sexpat_param = true;
         }
         gpr_model->setHyperparameters(all_obs, conf_info, update_sexpat_param);
-        
         gpr_model->optimize(all_obs);
         
         // Ddefine the convergence threshold for the relaxation phase
@@ -731,6 +730,10 @@ void AtomicDimer::execute()
     elp_time = std::chrono::steady_clock::now() - start;
     
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
+    
+    all_obs.R.print();
+    all_obs.E.print();
+    all_obs.G.print();
 }
 
 } /* namespace gpr */

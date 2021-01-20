@@ -340,7 +340,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 {
     setParameters(w);
 
-    *energy_and_gradient.energy = evaluateEnergy(w, x, y);
+    *energy_and_gradient.energy = evaluateEnergy(x, y);
 
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
@@ -348,20 +348,14 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
             << "\n";
         energy_and_gradient.gradient->setZero();
     } else {
-        evaluateGradient(w, x, y, *energy_and_gradient.gradient);
+        evaluateGradient(x, y, *energy_and_gradient.gradient);
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
-                                                 const Eigen::MatrixXd& x,
+double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
                                                  const Eigen::VectorXd& y)
 {
-    // FIXME: shouldn't it be a private pointer?
-    LikGaussian lik_gaussian;
     Index_t n = (Index_t)x.rows();
-    Eigen::MatrixXd C;
-    Eigen::MatrixXd L;
-    Eigen::VectorXd b;
     Eigen::LLT<Eigen::MatrixXd> llt;
     double zc = 0., edata = 0., eprior = 0.;
     double energy = 0.;
@@ -369,15 +363,15 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
     evaluateTrainingCovarianceMatrix(x, C);
     llt.compute(C);
     L = llt.matrixL();
-
+    
     // Test if the matrix is positive definite
     if (llt.info() == Eigen::NumericalIssue) {
         log_man << "Warning! Matrix L is not positive definite"
                   << "\n";
         energy = 0.;
     } else {
-        b = L.triangularView<Eigen::Lower>().solve(
-            y);  // Line 2+3 of Algo 2.1 in Rasmussen and Williams
+        // Line 2+3 of Algo 2.1 in Rasmussen and Williams
+        b = L.triangularView<Eigen::Lower>().solve(y);
 
         zc = 0.;
         for (Index_t n = 0; n < L.rows(); ++n) {
@@ -400,7 +394,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
         eprior -= sexpat_cov_func->evaluateLogPrior();
 
         // Evaluate the prior contribution to the error from Gaussian likelihood
-        eprior -= lik_gaussian.evaluateLogPrior();
+        eprior -= lik_gaussian->evaluateLogPrior();
 
         energy = edata + eprior;
     }
@@ -408,8 +402,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
     return energy;
 }
 
-void GaussianProcessRegression::evaluateGradient(const Eigen::VectorXd& w,
-                                                 const Eigen::MatrixXd& x,
+void GaussianProcessRegression::evaluateGradient(const Eigen::MatrixXd& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
@@ -480,33 +473,11 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
 }
 
-void GaussianProcessRegression::prepareAuxiliaryVector(
-    const Eigen::MatrixXd& R_matrix, const Eigen::VectorXd& energy_and_gradient,
-    Eigen::VectorXd& a)
+void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
-    // FIXME: Refactor to reduce usage
     // This function mimics the following MATLAB code
-    // [~, C] = gp_trcov(gp, R_all2);
-    // L = chol(C,'lower');
     // a = L'\(L\[E_all;G_all(:)]);
-
-    Eigen::MatrixXd C;
-    Eigen::MatrixXd L;
-    Eigen::VectorXd b;
-    Eigen::LLT<Eigen::MatrixXd> llt;
-
-    // [~, C] = gp_trcov(gp, R_all2);
-    evaluateTrainingCovarianceMatrix(R_matrix,
-                                     C);  // Input preparation, do not reuse
-
-    // L = chol(C,'lower');
-    llt.compute(C);
-    L = llt.matrixL();
-
-    // a = L'\(L\[E_all;G_all(:)]);
-    b = L.triangularView<Eigen::Lower>().solve(energy_and_gradient);
-    a = L.transpose().triangularView<Eigen::Upper>().solve(
-        b);  // Posterior mean prediction w.r.t energy
+    a = L.transpose().triangularView<Eigen::Upper>().solve(b);
 }
 
 void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
@@ -516,19 +487,10 @@ void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
 
     Index_t N_im = image1.R.getNi();
     Eigen::MatrixXd R_mod;
-    Eigen::MatrixXd R_matrix;
     Eigen::MatrixXd KK;
     Eigen::VectorXd EG_R;
-    Eigen::VectorXd a;
-    Eigen::VectorXd energy_and_gradient;
     Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
-
-    // R_all2 = [repmat(R_all,D+1,1),reshape(repmat(0:D,size(R_all,1),1),[],1)];
-    aux_func.assembleMatrixOfRepetitiveCoordinates(all_obs.R, R_matrix);
-    aux_func.assembleVectorFromEnergyAndGradient(all_obs, energy_and_gradient);
-
-    prepareAuxiliaryVector(R_matrix, energy_and_gradient, a);
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod);
@@ -555,20 +517,18 @@ void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
     }
 }
 
-void GaussianProcessRegression::optimize(Observation& observation)
+void GaussianProcessRegression::optimize(const Observation& observation)
 {
     // FIXME: add check for the type of minimization algorithm
     aux::AuxiliaryFunctionality aux_func;
     funcmin::SCG scg;
-    Eigen::MatrixXd R_matrix;
-    Eigen::VectorXd energy_and_gradient;  // combined energy and gradient
     Eigen::VectorXd parameters_cf;        // assembled parameters of covariance
                                           // functions and likelihood
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix);
     aux_func.assembleVectorFromEnergyAndGradient(observation,
                                                  energy_and_gradient);
-
+   
     // The order is taken from gp_pak.m from MATLAB.
     // Note that only sexpat_cov_func actually return some meaningful data
     // parameters_cf = const_cov_fun->combineParameters();
@@ -578,6 +538,9 @@ void GaussianProcessRegression::optimize(Observation& observation)
     scg.optimize(R_matrix, energy_and_gradient, parameters_cf,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  *this);
+    
+    setParameters(parameters_cf);
+    calculatePosteriorMeanPrediction();
 }
 
 } /* namespace gpr */
