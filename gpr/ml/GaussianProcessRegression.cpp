@@ -372,7 +372,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
 
     // Test if the matrix is positive definite
     if (llt.info() == Eigen::NumericalIssue) {
-        std::cout << "Warning! Matrix L is not positive definite"
+        log_man << "Warning! Matrix L is not positive definite"
                   << "\n";
         energy = 0.;
     } else {
