@@ -130,7 +130,7 @@ private:
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtMidPoind(Observation& obs);
+    void evaluateAccurateEnergyAndForceAtMidPoint(Observation& obs);
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
