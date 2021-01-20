@@ -29,7 +29,7 @@ public:
     virtual ~ProblemSetUp();
 
     /**
-     * \brief Activates inactive frozen atoms within the given radius.
+     * \brief Activate inactive frozen atoms within the given radius.
      *
      * Activates inactive frozen atoms within the radius \e actdist_fro from
      * some moving atom in configurations \e R_new. These frozen atoms are then
@@ -54,17 +54,10 @@ public:
                              ConfInfo& conf_info, ConfInfo& conf_info_inactive);
 
     /**
-     * \brief Subtracts reference energy value from \e E_R.
+     * \brief Subtract reference energy value from \e E_R.
      *
-     * @param R Coordinates
-     * @param E_reference Reference energy level
-     * @param conf Full configuration of the system (i.e. both constrained
-     *                  and unconstrained atoms).
-     * @param conf_atom The configuration of the atomic system
-     *                  (includes the information if atoms are freezed or not).
-     * @param system_size System box size
-     * @param E_R Modified energies.
-     * @param G_R Gradients.
+     * @param E_reference A field with the reference enerfy
+     * @param E_R In/out energy field
      */
     // used to be subtract_Elevel
     void cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Field<double>& E_R);
@@ -78,23 +71,26 @@ public:
                                      Observation& middle_point);
     
     /**
-     * \brief Gives the potential energy and its gradient vector as a function
-     *        of the atomic configuration.
+     * \brief Invoke potential calculation.
      *
      * Each row of 'R' represents one configuration including the coordinates of the moving atoms:
      * [x_1,y_1,z_1,x_2,y_2,z_2,...].
      *
-     * @param atoms_config Full configuration of the system (i.e. both constrained and unconstrained atoms).
-     * @param cell_dimensions Cell dimension.
-     * @param mid_point Coordinates, energy and gradients of the middle point of the dimer (1 x D).
+     * @param atoms_config Full configuration of the system (i.e. both constrained and unconstrained atoms)
+     * @param cell_dimensions Cell dimension
+     * @param mid_point Coordinates, energy and gradients of the middle point of the dimer (1 x D)
      */
     // used to be ECuH2()
     void generalPotential(const AtomsConfiguration& atoms_config,
                const vector3_reg (&cell_dimensions)[3], Observation& mid_point);
 
     /**
-     * \brief
-     * This is an auxiliary function. It's called from ECuH2.
+     * \brief Low-level potential calculation.
+     * This is an auxiliary function. It's called from generalPotential().
+     * @param R Coordinates of atoms
+     * @param cell_dimensions Cell dimension
+     * @param F Calculated force
+     * @param E Calculated energy
      */
     void CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3], gpr::Coord& F,
               double& E);

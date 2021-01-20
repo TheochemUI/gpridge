@@ -9,6 +9,7 @@
 #include "Distance.h"
 
 #include <cfloat>
+#include <cmath>
 
 namespace aux {
 
@@ -261,7 +262,7 @@ void Distance::dist_euclidean(const gpr::Coord& x, const gpr::Field<double>& met
 {
     // FIXME: for now it reproduces the behavior of the matlab function.
     //        Should be changed!
-    dist = 1. / 0.;
+    dist = std::nan("");
 }
 
 } /* namespace gpr */
