@@ -28,14 +28,13 @@ ProblemSetUp::~ProblemSetUp() { }
 // FIXME: change arguments' names (see header)
 void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Field<double>& E_R)
 {
-    // used to call "initializeEnergyAndGradient()"
     if (E_R.getSize() != 0)
         E_R = E_R - E_reference;
 }
 
 void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
                                                const AtomsConfiguration& atoms_config,
-                                               const vector3_reg& system_size,
+                                               const vector3_reg (&system_size)[3],
                                                Observation& middle_point)
 {
     middle_point.E.resize(E_reference.getNi(), E_reference.getNj(), E_reference.getNk());
@@ -169,7 +168,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
     return new_active_atoms;
 }
 
-void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Coord& F,
+void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3], gpr::Coord& F,
                  double& E)
 {
     std::string con_file_name = "tmp.con";
@@ -178,6 +177,9 @@ void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Co
     std::string energy_xecutable_name = "./mEAMCUH2";
     std::ofstream os;
     std::ifstream is;
+    vector3_reg celldim = {cell_dimensions[0].x,
+                           cell_dimensions[1].y,
+                           cell_dimensions[2].z};
 
     /*
      * THIS BLOCK WRITES PROPER INPUT (.con) FOR THE POTENTIAL
@@ -251,7 +253,7 @@ void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg& celldim, gpr::Co
 }
 
 void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
-                                    const vector3_reg& cell_dimensions,
+                                    const vector3_reg (&cell_dimensions)[3],
                                     Observation& middle_point)
 {
     Index_t num_im = middle_point.R.getNi();
@@ -263,9 +265,10 @@ void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
 
     middle_point.E.resize(num_im, 1);
     middle_point.G.resize(num_im, dim);
-
+    
+    update_conf(middle_point.R, atoms_config, coord_atom_new);
+    
     for (Index_t n = 0; n < num_im; ++n) {
-        update_conf(middle_point.R, atoms_config, coord_atom_new);
         CuH2(coord_atom_new, cell_dimensions, G_local, E_local);
 
         middle_point.E(n, 0) = E_local;
@@ -294,7 +297,7 @@ void ProblemSetUp::update_conf(const gpr::Coord& unfreezed_atoms,
     // FIXME: no need to make deep copy, keeping the allocation pattern should
     // be enough.
     coord_atom_new = atoms_config.positions;
-
+   
     // Note, in the MATLAB version `conf_atom` and `gpr::Coord_atom_old` are stored
     // in a single matrix with 4 columns
     for (Index_t n = 0; n < num_atoms; ++n) {

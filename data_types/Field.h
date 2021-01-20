@@ -14,6 +14,7 @@
 
 #include "../backend/Macros.h"
 #include "../managers/io/ErrorManager.h"
+#include "../managers/io/LogManager.h"
 #include "Eigen/Dense"
 
 namespace gpr {
@@ -934,22 +935,26 @@ public:
     // For debugging
     void print() const
     {
-        std::cout << "\n";
+        io::LogManager log_man;
+        
+        log_man << "\n";
         for(Index_t i = 0; i < getNi(); ++i) {
             for(Index_t j = 0; j < getNj(); ++j) {
-                std::cout << operator()(i, j) << " ";
+                log_man << operator()(i, j) << " ";
             }
-            std::cout << "\n";
+            log_man << "\n";
         }
-        std::cout << "\n";
+        log_man << "\n";
     }
     
     // For debugging
     void printSizes() const
     {
-        std::cout << "getSize() = " << getSize() << "\n";
-        std::cout << "getNi() = " << getNi() << "\n";
-        std::cout << "getNj() = " << getNj() << "\n";
+        io::LogManager log_man;
+        
+        log_man << "getSize() = " << getSize() << "\n";
+        log_man << "getNi() = " << getNi() << "\n";
+        log_man << "getNj() = " << getNj() << "\n";
     }
     
 protected:

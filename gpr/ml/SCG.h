@@ -22,7 +22,7 @@
 namespace funcmin {
 
 /**
- * \brief Scaled cConjugate Gradient optimization.
+ * \brief Scaled Conjugate Gradient method.
  */
 class SCG {
 public:
@@ -34,7 +34,7 @@ public:
      * Incorporates Squared Conjugate Gradient method.
      * @param x Training inputs
      * @param y Training targets
-     * @param w Local minimizer of the function \e func_to_min
+     * @param w Combination of all parameters of covariance functions and likelihood
      * @param func_to_min Function pointer. Should consist of a full name of the
      * function that will be used during the minimization process (e.g.
      * ClassName::FunctionName)
@@ -44,94 +44,29 @@ public:
     void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
                   Eigen::VectorXd& w, FuncName func_to_min, ClassName& holder);
 
-    inline void setAlgorithmSettings(
-        const OptimizationAlgorithmSettings& _settings)
-    {
-        settings = _settings;
-    }
-    //    /**
-    //     * \brief Switch on/off check for the derivatives.
-    //     * Compare user-supplied derivatives (gradient of objective) to
-    //     * finite-differencing derivatives. [not implemented]
-    //     */
-    //    inline void setCheckForDerivative(bool value)
-    //    {
-    //        check_derivative = value;
-    //    }
-    //
-    //    /**
-    //     * \brief Set report level (value between 1 and 3).
-    //     */
-    //    inline void setReportLevel(uint8_t value)
-    //    {
-    //        report_level = value;
-    //    }
-    //
-    //    /**
-    //     * \brief Set maximum number of iterations.
-    //     */
-    //    inline void setMaxIterations(Index_t value)
-    //    {
-    //        max_iter = value;
-    //    }
-    //
-    //    /**
-    //     * \brief Set termination tolerance on the function value.
-    //     */
-    //    inline void setToleranceForFunction(double value)
-    //    {
-    //        tolerance_func = value;
-    //    }
-    //
-    //    /**
-    //     * \brief Set termination tolerance on the solution.
-    //     */
-    //    inline void setToleranceForSolution(double value)
-    //    {
-    //        tolerance_sol = value;
-    //    }
-    //
-    //    /**
-    //     * \brief Set limit for the scale paramer.
-    //     */
-    //    inline void setLambdaLimit(double value)
-    //    {
-    //        lambda_limit = value;
-    //    }
-    //
-    //    /**
-    //     * \brief Set initial scale parameter for the optimizer.
-    //     */
-    //    inline void setLambda(double value)
-    //    {
-    //        lambda = value;
-    //    }
+    /**
+     * \brief Set parameters of the optimization algorithm.
+     */
+    inline void setAlgorithmSettings(const OptimizationAlgorithmSettings& _settings);
 
 private:
     /**
      * \brief Look for a maximum absolute value in the vector.
      */
-    double findMaxAbsValue(const Eigen::VectorXd& vec);
+    inline double findMaxAbsValue(const Eigen::VectorXd& vec);
 
     /**
      * \brief Chack is the vector has any NaN coefficients.
      */
-    bool isNanCoeff(const Eigen::VectorXd& vec);
+    inline bool isNanCoeff(const Eigen::VectorXd& vec);
 
     /**
      * \brief Check if the vector ha any Inf coefficients.
      */
-    bool isInfCoeff(const Eigen::VectorXd& vec);
+    inline bool isInfCoeff(const Eigen::VectorXd& vec);
 
 private:
     OptimizationAlgorithmSettings settings;
-    //    bool check_derivative;
-    //    uint8_t report_level;
-    //    Index_t max_iter;
-    //    double tolerance_func;
-    //    double tolerance_sol;
-    //    double lambda_limit;
-    //    double lambda;
 };
 
 } /* namespace funcmin */

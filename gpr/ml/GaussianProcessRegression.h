@@ -22,6 +22,7 @@
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "SCG.h"
+#include "../../managers/io/LogManager.h"
 
 namespace gpr {
 
@@ -113,6 +114,7 @@ public:
      * where th represents the parameters (lengthScale, magnSigma2...), X is
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
+     * @param w Vector of combined parameters from covariance functions and likelyhood
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -121,27 +123,12 @@ public:
                                    EnergyAndGradient& energy_and_gradient);
 
     /**
-     * \brief Calculate covariance matrix.
-     * This function mimics the following steps from the MATLAB code:
-     *   [~, C] = gp_trcov(gp, R_all);
-     *   L = chol(C,'lower');
-     *   a = L'\(L\[E_all;G_all(:)]);
-     * These form the first three lines of Algo 2.1 of Rasmussen and Williams
-     * and calculates the predictive mean. Should be refactored into a function
-     * and called by evaluateEnergy in the training phase
-     */
-    // FIXME: Refactor for better modularity
-    void prepareAuxiliaryVector(const Eigen::MatrixXd& R_all,
-                                const Eigen::VectorXd& energy_and_gradient,
-                                Eigen::VectorXd& a);
-
-    /**
      * \brief Optimize paramaters of a Gaussian process
      *
      * This function optimizes the parameters of a GP structure given matrix X
      * of training inputs and vector Y of training targets.
      */
-    void optimize(Observation& observation);
+    void optimize(const Observation& observation);
 
     /**
      * \brief Calculate potential within GPR model.
@@ -183,6 +170,13 @@ public:
 
 private:
     /**
+     * \brief Posterior mean prediction w.r.t energy.
+     * This function mimics the following step from the MATLAB code:
+     *   a = L'\(L\[E_all;G_all(:)]);
+     */
+    void calculatePosteriorMeanPrediction();
+    
+    /**
      * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
      *
      * This function takes a full GP parameter vector W, GP structure GP, a
@@ -190,15 +184,13 @@ private:
      * the gradient G of the energy function (gp_e). Each row of X corresponds
      * to one input vector and each row of Y corresponds to one target vector.
      *
-     * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
      * @param x Matrix of coordinates
      * @param y Vector of energy and gradients
      * @param gradient Calculated new gradient
      */
     // i.e. gp_g
-    void evaluateGradient(const Eigen::VectorXd& w, const Eigen::MatrixXd& x,
-                          const Eigen::VectorXd& y, Eigen::VectorXd& gradient);
+    void evaluateGradient(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
+                          Eigen::VectorXd& gradient);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative log marginal
@@ -224,22 +216,20 @@ private:
      *  Some likelihoods may use this. For example, in case of Poisson
      * likelihood we have z_i=E_i, that is, expected value for ith case.
      *
-     * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
      * @param x Matrix of coordinates
      * @param y Vector of energy and gradients
      * @return Energy Calculated new energy
      */
     // i.e. gp_e
     // FIXME: Consider breaking into a train and predict phase instead
-    double evaluateEnergy(const Eigen::VectorXd& w, const Eigen::MatrixXd& x,
+    double evaluateEnergy(const Eigen::MatrixXd& x,
                           const Eigen::VectorXd& y);
 
     /**
      * \brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
      * \e constant and in the Gaussian likelyhood \e lik_gaussian.
-     * @param w Vector of parameters.
+     * @param w Vector of combined parameters from covariance functions and likelyhood
      */
     void setParameters(const Eigen::VectorXd& w);
 
@@ -330,6 +320,15 @@ private:
     LikGaussian* lik_gaussian;
     SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
+    
+    Eigen::MatrixXd C;  // Auxiliary matrix
+    Eigen::MatrixXd L;  // Low-triangle matrix of a decomposed covariance matrix
+    Eigen::VectorXd b;
+    Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
+    Eigen::MatrixXd R_matrix;   // Matrix of coordinates assembled from gpr::Coord
+    Eigen::VectorXd energy_and_gradient;    // Vector of combined energy and gradients
+    
+    io::LogManager log_man;
 };
 
 } /* namespace gpr */
