@@ -16,6 +16,7 @@
 #include "covariance_functions/ConstantCF.h"
 #include "covariance_functions/SexpatCF.h"
 #include "ml/GaussianProcessRegression.h"
+#include "../managers/io/LogManager.h"
 
 namespace atmd {
 
@@ -67,19 +68,9 @@ public:
     // replicates behavior of atomic_GP_dimer from MATLAB
     void execute();
 
-    /**
-     * \brief Sets up the dafault properties for all internal algorithms
-     */
-    void setUpDefault();
-
     /* *********************************** */
     /* ************* Getters ************* */
     /* *********************************** */
-    /**
-     * \brief Return unit vector along the direction of the final dimer.
-     */
-    inline gpr::Coord& getInitialOrientation();
-
     /**
      * \brief Return final force at the middle point.
      */
@@ -244,6 +235,9 @@ private:
                          gpr::Coord& orient);
     
 private:
+    /**
+     * Configuration of atoms
+     */
     AtomsConfiguration atom_config;
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
@@ -252,10 +246,6 @@ private:
      * Dimensions of the computational box.
      */
     vector3_reg cell_dimensions[3];
-
-    //
-    // TODO: rename all gradients to forces!
-    //
 
     /**
      * Unit vector along the initial direction
@@ -290,13 +280,17 @@ private:
      */
     gpr::Field<double> E_zero_level;
 
+    /**
+     * Object of GPR model
+     */
+    gpr::GaussianProcessRegression* gpr_model;
+    
     StopCriteriaForDimer stop_citeria_dimer;
     StopCriteriaForDimer stop_citeria_gpr;
     double divisor_stop_criteria_gpr;
 
     /**
-     * Dimer separation (distance from the middle point of the dimer to the two
-     * images)
+     * Dimer separation (distance from the middle point of the dimer to the two images)
      */
     double dimer_sep;
 
@@ -310,8 +304,6 @@ private:
     IterationsLimits max_iter_relax_rot;
     
     bool assume_many_iterations;
-
-    gpr::GaussianProcessRegression* gpr_model;
 
     /**
      * Limit for the ratio (< 1) of inter-atomic distances between image and its
@@ -333,13 +325,25 @@ private:
      */
     Index_t num_bigiter_initparam;
 
+    /**
+     * Type of the rotation method
+     */
     uint8_t method_rot;
+    
+    /**
+     * Type of the translation method
+     */
     uint8_t method_trans;
     
     /**
-     * Pparameters of the translation method.
+     * Parameters of the translation method.
      */
     TransitionParameters transition_param;
+    
+    /**
+     * Object for logging
+     */
+    io::LogManager log_man;
 };
 
 }  // namespace atmd

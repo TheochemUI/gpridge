@@ -14,6 +14,7 @@
 
 #include "../data_types/Coord.h"
 #include "../data_types/Field.h"
+#include "../managers/io/LogManager.h"
 
 template <typename T>
 struct KeyValuePair {
@@ -373,66 +374,68 @@ struct Parameters {
      */
     void print()
     {
-        std::cout << i_dist.key << " : " << i_dist.value << "\n";
-        std::cout << i_run.key << " : " << i_run.value << "\n";
-        std::cout << dist_sp.key << " : " << dist_sp.value[0] << " "
+        io::LogManager log_man;
+        
+        log_man << i_dist.key << " : " << i_dist.value << "\n";
+        log_man << i_run.key << " : " << i_run.value << "\n";
+        log_man << dist_sp.key << " : " << dist_sp.value[0] << " "
                   << dist_sp.value[1] << " " << dist_sp.value[2] << " "
                   << dist_sp.value[3] << "\n";
-        std::cout << actdist_fro.key << " : " << actdist_fro.value << "\n";
-        std::cout << dimer_sep.key << " : " << dimer_sep.value << "\n";
-        std::cout << method_rot.key << " : " << method_rot.value << "\n";
-        std::cout << method_trans.key << " : " << method_trans.value << "\n";
-        std::cout << param_trans.key << " : " << param_trans.value[0] << " "
+        log_man << actdist_fro.key << " : " << actdist_fro.value << "\n";
+        log_man << dimer_sep.key << " : " << dimer_sep.value << "\n";
+        log_man << method_rot.key << " : " << method_rot.value << "\n";
+        log_man << method_trans.key << " : " << method_trans.value << "\n";
+        log_man << param_trans.key << " : " << param_trans.value[0] << " "
                   << param_trans.value[1] << "\n";
-        std::cout << eval_image1.key << " : " << eval_image1.value << "\n";
-        std::cout << T_dimer.key << " : " << T_dimer.value << "\n";
-        std::cout << initrot_nogp.key << " : " << initrot_nogp.value << "\n";
-        std::cout << T_anglerot_init.key << " : " << T_anglerot_init.value
+        log_man << eval_image1.key << " : " << eval_image1.value << "\n";
+        log_man << T_dimer.key << " : " << T_dimer.value << "\n";
+        log_man << initrot_nogp.key << " : " << initrot_nogp.value << "\n";
+        log_man << T_anglerot_init.key << " : " << T_anglerot_init.value
                   << "\n";
-        std::cout << num_iter_initrot.key << " : " << num_iter_initrot.value
+        log_man << num_iter_initrot.key << " : " << num_iter_initrot.value
                   << "\n";
-        std::cout << inittrans_nogp.key << " : " << inittrans_nogp.value
+        log_man << inittrans_nogp.key << " : " << inittrans_nogp.value
                   << "\n";
-        std::cout << T_anglerot_gp.key << " : " << T_anglerot_gp.value << "\n";
-        std::cout << num_iter_rot_gp.key << " : " << num_iter_rot_gp.value
+        log_man << T_anglerot_gp.key << " : " << T_anglerot_gp.value << "\n";
+        log_man << num_iter_rot_gp.key << " : " << num_iter_rot_gp.value
                   << "\n";
-        std::cout << divisor_T_dimer_gp.key << " : " << divisor_T_dimer_gp.value
+        log_man << divisor_T_dimer_gp.key << " : " << divisor_T_dimer_gp.value
                   << "\n";
-        std::cout << disp_max.key << " : " << disp_max.value << "\n";
-        std::cout << ratio_at_limit.key << " : " << ratio_at_limit.value
+        log_man << disp_max.key << " : " << disp_max.value << "\n";
+        log_man << ratio_at_limit.key << " : " << ratio_at_limit.value
                   << "\n";
-        std::cout << num_bigiter.key << " : " << num_bigiter.value << "\n";
-        std::cout << num_iter.key << " : " << num_iter.value << "\n";
-        std::cout << islarge_num_iter.key << " : " << islarge_num_iter.value
+        log_man << num_bigiter.key << " : " << num_bigiter.value << "\n";
+        log_man << num_iter.key << " : " << num_iter.value << "\n";
+        log_man << islarge_num_iter.key << " : " << islarge_num_iter.value
                   << "\n";
-        std::cout << load_file.key << " : " << load_file.value << "\n";
-        std::cout << save_file.key << " : " << save_file.value << "\n";
+        log_man << load_file.key << " : " << load_file.value << "\n";
+        log_man << save_file.key << " : " << save_file.value << "\n";
         
-        std::cout << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
+        log_man << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
                   << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << " "
                   << cell_dimensions.value[3] << " " << cell_dimensions.value[4] << " "
                   << cell_dimensions.value[5] << " " << cell_dimensions.value[6] << " "
                   << cell_dimensions.value[7] << " " << cell_dimensions.value[8] << "\n";
         
-        std::cout << gp_sigma2.key << " : " << gp_sigma2.value << "\n";
-        std::cout << jitter_sigma2.key << " : " << jitter_sigma2.value << "\n";
-        std::cout << optimization_alg.key << " : " << optimization_alg.value << "\n";
+        log_man << gp_sigma2.key << " : " << gp_sigma2.value << "\n";
+        log_man << jitter_sigma2.key << " : " << jitter_sigma2.value << "\n";
+        log_man << optimization_alg.key << " : " << optimization_alg.value << "\n";
         
-        std::cout << sigma2.key << " : " << sigma2.value << "\n";
-//        std::cout << magnSigma2.key << " : " << magnSigma2.value << "\n";
-//        std::cout << constSigma2.key << " : " << constSigma2.value << "\n";
+        log_man << sigma2.key << " : " << sigma2.value << "\n";
+//        log_man << magnSigma2.key << " : " << magnSigma2.value << "\n";
+//        log_man << constSigma2.key << " : " << constSigma2.value << "\n";
         
-        std::cout << prior_mu.key << " : " << prior_mu.value << "\n";
-        std::cout << prior_nu.key << " : " << prior_nu.value << "\n";
-        std::cout << prior_s2.key << " : " << prior_s2.value << "\n";
+        log_man << prior_mu.key << " : " << prior_mu.value << "\n";
+        log_man << prior_nu.key << " : " << prior_nu.value << "\n";
+        log_man << prior_s2.key << " : " << prior_s2.value << "\n";
         
-        std::cout << check_derivative.key << " : " << check_derivative.value << "\n";
-        std::cout << report_level.key << " : " << report_level.value << "\n";
-        std::cout << max_iter.key << " : " << max_iter.value << "\n";
-        std::cout << tolerance_func.key << " : " << tolerance_func.value << "\n";
-        std::cout << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
-        std::cout << lambda_limit.key << " : " << lambda_limit.value << "\n";
-        std::cout << lambda.key << " : " << lambda.value << "\n";
+        log_man << check_derivative.key << " : " << check_derivative.value << "\n";
+        log_man << report_level.key << " : " << report_level.value << "\n";
+        log_man << max_iter.key << " : " << max_iter.value << "\n";
+        log_man << tolerance_func.key << " : " << tolerance_func.value << "\n";
+        log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
+        log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
+        log_man << lambda.key << " : " << lambda.value << "\n";
     }
 };
 
@@ -559,26 +562,28 @@ struct Rotinfo {
     // For debugging
     void print()
     {
-        std::cout << "F_rot_old: \n";
+        io::LogManager log_man;
+        
+        log_man << "F_rot_old: \n";
         F_rot_old.print();
         
-        std::cout << "F_modrot_old: \n";
+        log_man << "F_modrot_old: \n";
         F_modrot_old.print();
         
-        std::cout << "orient_rot_oldplane: \n";
+        log_man << "orient_rot_oldplane: \n";
         orient_rot_oldplane.print();
         
-        std::cout << "cgiter_rot: " << cgiter_rot << "\n";
+        log_man << "cgiter_rot: " << cgiter_rot << "\n";
         
-        std::cout << "num_cgiter_rot: " << num_cgiter_rot << "\n";
+        log_man << "num_cgiter_rot: " << num_cgiter_rot << "\n";
         
-        std::cout << "deltaR_mem: \n";
+        log_man << "deltaR_mem: \n";
         deltaR_mem.print();
         
-        std::cout << "deltaF_mem: \n";
+        log_man << "deltaF_mem: \n";
         deltaF_mem.print();
         
-        std::cout << "num_lbfgsiter_rot: " << num_lbfgsiter_rot << "\n";
+        log_man << "num_lbfgsiter_rot: " << num_lbfgsiter_rot << "\n";
     }
 };
 
@@ -666,14 +671,16 @@ struct Observation {
     
     // for debugging
     void printSizes() {
-        std::cout << "R size: " << R.getSize() << "\n";
-        std::cout << "R (_ni, _nj): " << R.getNi() << " " << R.getNj() << "\n\n";
+        io::LogManager log_man;
         
-        std::cout << "E size: " << E.getSize() << "\n";
-        std::cout << "E (_ni, _nj): " << E.getNi() << " " << E.getNj() << "\n\n";
+        log_man << "R size: " << R.getSize() << "\n";
+        log_man << "R (_ni, _nj): " << R.getNi() << " " << R.getNj() << "\n\n";
         
-        std::cout << "G size: " << G.getSize() << "\n";
-        std::cout << "G (_ni, _nj): " << G.getNi() << " " << G.getNj() << "\n\n";
+        log_man << "E size: " << E.getSize() << "\n";
+        log_man << "E (_ni, _nj): " << E.getNi() << " " << E.getNj() << "\n\n";
+        
+        log_man << "G size: " << G.getSize() << "\n";
+        log_man << "G (_ni, _nj): " << G.getNi() << " " << G.getNj() << "\n\n";
     }
 };
 

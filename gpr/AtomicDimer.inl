@@ -36,11 +36,6 @@ inline double AtomicDimer::getFinalEnergy()
     return middle_point_final.E(0, 0);
 }
 
-inline gpr::Coord& AtomicDimer::getInitialOrientation()
-{
-    return orient_init;
-}
-
 inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
 {
     return all_obs.R;

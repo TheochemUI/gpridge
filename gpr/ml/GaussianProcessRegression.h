@@ -22,6 +22,7 @@
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "SCG.h"
+#include "../../managers/io/LogManager.h"
 
 namespace gpr {
 
@@ -330,6 +331,8 @@ private:
     LikGaussian* lik_gaussian;
     SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
+    
+    io::LogManager log_man;
 };
 
 } /* namespace gpr */
