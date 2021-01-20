@@ -87,6 +87,16 @@ public:
     inline double getFinalEnergy();
     
     /**
+     * \brief Return final curvature.
+     */
+    inline double getFinalCurvature();
+    
+    /**
+     * \brief Return final orientation of the dimer.
+     */
+    inline gpr::Coord* getFinalOrientation();
+    
+    /**
      * \brief Return gpr::Coordinates of all observation points.
      */
     inline gpr::Coord& getMidPointCoordForAllObservationPointsRef();
@@ -142,8 +152,9 @@ private:
 
     /**
      * \brief Translate the dimer.
+     * @return Curvature
      */
-    void translateDimer(const Observation& middle_point,
+    double translateDimer(const Observation& middle_point,
                         const gpr::Coord& orient,
                         const Observation& approx_obs,
                         TransInfo& trans_info,
@@ -267,7 +278,12 @@ private:
      */
     Observation all_obs;
     
+    /**
+     * Final results
+     */
     Observation middle_point_final;
+    double final_curvature;
+    gpr::Coord final_orient;
 
     /**
      * \brief Reference energy level

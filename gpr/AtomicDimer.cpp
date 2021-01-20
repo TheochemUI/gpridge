@@ -71,6 +71,8 @@ void AtomicDimer::clear()
     ratio_at_limit = 0;
     actdist_fro = 0.;
     num_bigiter_initparam = 0;
+    
+    final_curvature = 0.;
 
     gpr_model = nullptr;
 }
@@ -234,7 +236,7 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient, const gpr
     return false;
 }
 
-void AtomicDimer::translateDimer(const Observation& middle_point,
+double AtomicDimer::translateDimer(const Observation& middle_point,
                                  const gpr::Coord& orient,
                                  const Observation& approx_obs,
                                  TransInfo& trans_info,
@@ -255,6 +257,8 @@ void AtomicDimer::translateDimer(const Observation& middle_point,
 
     lbfgs_dimer.translateDimer(middle_point.R, orient, G_R01_approx_negative, curv,
                                transition_param, trans_info, R_new);
+    
+    return curv;
 }
 
 bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
@@ -435,6 +439,7 @@ void AtomicDimer::execute()
     double stop_citeria_gpr_init = std::min(0.01,
                                             stop_citeria_dimer.angle_rotation * 0.1);
     double stop_dimer_gp = 0.;
+    double curvature = 0.;
     
     // Fields used only in the relaxation phase
     // FIXME: check if they are actually necessary
@@ -659,7 +664,7 @@ void AtomicDimer::execute()
             rot_info.deltaF_mem.clear();
 
             // Translate the dimer
-            translateDimer(middle_point, orient, approx_obs, trans_info, R_new);
+            curvature = translateDimer(middle_point, orient, approx_obs, trans_info, R_new);
             
             // Check if new active frozen atoms and update 'conf_info' and 'conf_info_inactive'
             if (updateActiveFrozenAtoms(R_new, rot_info, trans_info, conf_info,
@@ -719,6 +724,9 @@ void AtomicDimer::execute()
     middle_point_final.R = middle_point.R;
     middle_point_final.E = middle_point.E;
     middle_point_final.G = middle_point.G;
+    
+    final_curvature = curvature;
+    final_orient = orient;
     
     elp_time = std::chrono::steady_clock::now() - start;
     
