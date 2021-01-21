@@ -168,13 +168,20 @@ public:
         return const_cov_fun;
     }
 
-private:
+protected:
     /**
      * \brief Posterior mean prediction w.r.t energy.
      * This function mimics the following step from the MATLAB code:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void calculatePosteriorMeanPrediction();
+    
+    /**
+     * \brief Posterior mean prediction w.r.t energy.
+     * This function mimics the following step from the MATLAB code:
+     *   b = L\[E_all;G_all(:)];
+     */
+    void calculateMeanPrediction(const Eigen::VectorXd& y);
     
     /**
      * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
@@ -225,6 +232,12 @@ private:
     double evaluateEnergy(const Eigen::MatrixXd& x,
                           const Eigen::VectorXd& y);
 
+    /**
+     * \brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
+     */
+    bool decomposeCovarianceMatrix(const Eigen::MatrixXd& x);
+    
+private:
     /**
      * \brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
@@ -320,15 +333,16 @@ private:
     LikGaussian* lik_gaussian;
     SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
+
+    io::LogManager log_man;
     
+protected:
     Eigen::MatrixXd C;  // Auxiliary matrix
     Eigen::MatrixXd L;  // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;
     Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
     Eigen::MatrixXd R_matrix;   // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd energy_and_gradient;    // Vector of combined energy and gradients
-    
-    io::LogManager log_man;
 };
 
 } /* namespace gpr */

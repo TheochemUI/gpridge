@@ -18,12 +18,13 @@
 
 namespace tests {
 
-class GaussianProcessRegressionTest : public ::testing::Test {
+class GaussianProcessRegressionTest : public gpr::GaussianProcessRegression,
+                                      public ::testing::Test {
 public:
     GaussianProcessRegressionTest();
     virtual ~GaussianProcessRegressionTest();
 
-    gpr::GaussianProcessRegression gpr_model;
+//    gpr::GaussianProcessRegression gpr_model;
     Eigen::MatrixXd x1;
     Eigen::MatrixXd x2;
     ConfInfo conf_info;
