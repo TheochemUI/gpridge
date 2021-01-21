@@ -108,7 +108,7 @@ struct EnergyAndGradient {
  * \brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.
  */
-struct Parameters {
+struct InputParameters {
     KeyValuePair<int> i_dist = {"i_dist", 0};
     KeyValuePair<int> i_run = {"i_run", 0};
 

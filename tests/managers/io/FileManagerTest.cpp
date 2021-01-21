@@ -24,7 +24,7 @@ FileManagerTest::~FileManagerTest()
 
 TEST_F(FileManagerTest, ReadInputFile)
 {
-    Parameters parameters;
+    InputParameters parameters;
 
     io_manager.readInputFile("input/input.dat", parameters);
 
