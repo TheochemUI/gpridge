@@ -352,27 +352,35 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
-                                                 const Eigen::VectorXd& y)
+bool GaussianProcessRegression::decomposeCovarianceMatrix(const Eigen::MatrixXd& x)
 {
-    Index_t n = (Index_t)x.rows();
     Eigen::LLT<Eigen::MatrixXd> llt;
-    double zc = 0., edata = 0., eprior = 0.;
-    double energy = 0.;
-
+    
     evaluateTrainingCovarianceMatrix(x, C);
     llt.compute(C);
     L = llt.matrixL();
     
+    return llt.info() == Eigen::NumericalIssue;
+}
+
+double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
+                                                 const Eigen::VectorXd& y)
+{
+    Index_t n = (Index_t)x.rows();
+    double zc = 0., edata = 0., eprior = 0.;
+    double energy = 0.;
+    bool decomposed_succesfully = false;
+    
+    decomposed_succesfully = decomposeCovarianceMatrix(x);
+    
     // Test if the matrix is positive definite
-    if (llt.info() == Eigen::NumericalIssue) {
+    if (decomposed_succesfully) {
         log_man << "Warning! Matrix L is not positive definite"
                   << "\n";
         energy = 0.;
     } else {
-        // Line 2+3 of Algo 2.1 in Rasmussen and Williams
-        b = L.triangularView<Eigen::Lower>().solve(y);
-
+        calculateMeanPrediction(y);
+        
         zc = 0.;
         for (Index_t n = 0; n < L.rows(); ++n) {
             zc += log(L(n, n));
@@ -478,6 +486,13 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
     a = L.transpose().triangularView<Eigen::Upper>().solve(b);
+}
+
+void GaussianProcessRegression::calculateMeanPrediction(const Eigen::VectorXd& y)
+{
+    // This function mimics the following MATLAB code
+    // b = L\[E_all;G_all(:)];
+    b = L.triangularView<Eigen::Lower>().solve(y);
 }
 
 void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
