@@ -141,36 +141,34 @@ public:
      */
     void calculatePotential(const Observation& all_obs, Observation& image1);
 
-    inline void setJitterSigma2(Index_t value)
-    {
-        jitter_sigma2 = value;
-    }
+    /**
+     * \brief Set sigma2 jitter value.
+     */
+    inline void setJitterSigma2(const Index_t value);
 
-    inline void setParameters(const GPRSetup& parameters)
-    {
-        sigma2 = parameters.sigma2;
-        jitter_sigma2 = parameters.jitter_sigma2;
-        optimization_alg = parameters.optimization_alg;
-    }
+    /**
+     * \brief Set parameters of the GPR model.
+     */
+    inline void setParameters(const GPRSetup& parameters);
 
-    inline LikGaussian* getLikGaussian()
-    {
-        return lik_gaussian;
-    }
+    /**
+     * \brief Get pointer to Gaussian liklehood.
+     */
+    inline LikGaussian* getLikGaussian();
 
-    inline SexpatCF* getSexpAtCovarianceFunction()
-    {
-        return sexpat_cov_func;
-    }
+    /**
+     * \brief Get pointer to SexpAt covariance function.
+     */
+    inline SexpatCF* getSexpAtCovarianceFunction();
 
-    inline ConstantCF* getConstantCovarianceFunction()
-    {
-        return const_cov_fun;
-    }
+    /**
+     * \brief Get pointer to constant covariance function.
+     */
+    inline ConstantCF* getConstantCovarianceFunction();
 
 protected:
     /**
-     * \brief Posterior mean prediction w.r.t energy.
+     * \brief Calculate posterior mean prediction w.r.t energy.
      * This function mimics the following step from the MATLAB code:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
@@ -278,18 +276,15 @@ private:
 
 public:
     /**
-     * \brief Extracts coordinates from \e x using value \e ind from \e
+     * \brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
-     * @param x
-     * @param ind_Ddim
-     * @param x_loc
      */
     void extractCoordinatesByIndex(const Eigen::MatrixXd& x,
                                    const Eigen::VectorXd& ind_Ddim,
                                    const Index_t ind, Coord& x_loc);
 
     /**
-     * \brief Assigns \e field to \e matrix according to indices form \e
+     * \brief Assign \e field to \e matrix according to indices form \e
      * ind_Ddim1 and \e ind_Ddim2.
      *
      * This function performs the following operation (in MATLAB form):

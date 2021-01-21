@@ -345,6 +345,33 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         gprior.append(gprior_cf);
     }
 }
+
+inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
+{
+    jitter_sigma2 = value;
+}
+
+inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
+{
+    sigma2 = parameters.sigma2;
+    jitter_sigma2 = parameters.jitter_sigma2;
+    optimization_alg = parameters.optimization_alg;
+}
+
+inline LikGaussian* GaussianProcessRegression::getLikGaussian()
+{
+    return lik_gaussian;
+}
+
+inline SexpatCF* GaussianProcessRegression::getSexpAtCovarianceFunction()
+{
+    return sexpat_cov_func;
+}
+
+inline ConstantCF* GaussianProcessRegression::getConstantCovarianceFunction()
+{
+    return const_cov_fun;
+}
 }  // namespace gpr
 
 #endif /* GPR_ML_GAUSSIANPROCESSREGRESSION_INL_ */

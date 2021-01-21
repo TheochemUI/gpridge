@@ -41,49 +41,33 @@ public:
      * \f[ LPG = d log (p(th))/dth \f], where th is the vector of parameters.
      * This function is needed when there are likelihood parameters.
      *
-     * @param lpg
+     * @param lpg Result
      */
     void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
      * \brief Evaluate training covariance matrix of inputs.
      *
-     * @param x
-     * @param C
+     * @param x Set of coordinates
+     * @param C Covariance matrix
      */
     void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
 
     /**
      * \brief Set sigma2 value.
      */
-    void setSigma2(const double value)
-    {
-        sigma2 = value;
-    }
+    inline void setSigma2(const double value);
 
-    void setPriorParametersGaussian(const PriorParameters& prior)
-    {
-        prior_parameters_gaussian.setParameters(prior);
-    }
+    inline void setPriorParametersGaussian(const PriorParameters& prior);
 
-    void setPriorParametersSqrtt(const PriorParameters& prior)
-    {
-        prior_parameters_sqrtt.setParameters(prior);
-    }
+    inline void setPriorParametersSqrtt(const PriorParameters& prior);
 
-    inline void setParameters(const Eigen::VectorXd& w)
-    {
-        // FIXME: this function does nothing in the MATLAB code
-        // see `lik_gaussian_unpak`
-    }
+    inline void setParameters(const Eigen::VectorXd& w);
     
     /**
      * \brief Combine parameters of the gaussian likelyhood into one Eigen vector.
      */
-    inline Eigen::VectorXd combineParameters() {
-        Eigen::VectorXd res;
-        return res;
-    }
+    inline Eigen::VectorXd combineParameters();
 
 private:
     double sigma2;
@@ -92,5 +76,7 @@ private:
 };
 
 } /* namespace gpr */
+
+#include "LikGaussian.inl"
 
 #endif /* GPR_OBSERVATION_MODELS_LIKGAUSSIAN_H_ */

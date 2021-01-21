@@ -23,7 +23,7 @@ public:
     virtual ~Distance();
 
     /**
-     * \brief Gives the maximum difference in the logarithmic inter-atomic
+     * \brief Give the maximum difference in the logarithmic inter-atomic
      *        distances between atomic configurations C and C'.
      *
      * dist(C,C') = MAX_ij{|log(r_ij')-log(r_ij)|} = MAX_ij{|log(r_ij'/r_ij)|},
@@ -56,7 +56,7 @@ public:
                        const ConfInfo& conf_info, gpr::Field<double>& dist);
 
     /**
-     * \brief Gives the distance between two atomic configurations as defined in
+     * \brief Give the distance between two atomic configurations as defined in
      *        the special GPstuff covariance function 'gpcf_matern32at'.
      *
      * The distance between configurations C and C' is based on the changes of
@@ -112,7 +112,7 @@ public:
                      std::vector<gpr::Field<double> >& dist);
 
     /**
-     * \brief Gives the distance from each moving atom to its nearest neighbour
+     * \brief Give the distance from each moving atom to its nearest neighbour
      *        atom in configuration C.
      *
      * The input vectors in x are assumed to be row vectors including the
@@ -139,7 +139,7 @@ public:
                              gpr::Field<double>& dist);
 
     /**
-     * \brief Returns the Euclidean distance matrix for metric_euclidean.
+     * \brief Return the Euclidean distance matrix for metric_euclidean.
      * If we end up here the mex file has not been compiled. In this case the
      * function returns NaN and the distance is evaluated in metric_euclidean.
      * @param x

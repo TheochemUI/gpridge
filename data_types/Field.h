@@ -32,19 +32,19 @@ public:
     {
     }
 
-    Field(Index_t ni)
+    Field(const Index_t ni)
     {
         clear();
         resize(ni, 1, 1, true);
     }
 
-    Field(Index_t ni, Index_t nj)
+    Field(const Index_t ni, const Index_t nj)
     {
         clear();
         resize(ni, nj, 1, true);
     }
 
-    Field(Index_t ni, Index_t nj, Index_t nk)
+    Field(const Index_t ni, const Index_t nj, const Index_t nk)
     {
         clear();
         resize(ni, nj, nk, true);
@@ -360,8 +360,7 @@ public:
      *
      * @param reference_matrix Reference matrix
      */
-    inline void assignFromEigenMatrix(
-        Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic>& reference_matrix)
+    inline void assignFromEigenMatrix(const Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic>& reference_matrix)
     {
 #ifndef NDEBUG
         assertMsg(this->getSize() == reference_matrix.size(),
@@ -795,7 +794,7 @@ public:
      * @param other Reference field.
      */
     template <typename D>
-    inline void appendVector(D& other)
+    inline void appendVector(const D& other)
     {
         Index_t data_orig_size = (Index_t)data.size();
         Index_t other_size = (Index_t)other.size();
@@ -815,7 +814,7 @@ public:
      * \brief Appends \e value to the end of \e this field in i-th direction.
      * @param value Reference value.
      */
-    inline void appendScalarAsSlice(T& value)
+    inline void appendScalarAsSlice(const T& value)
     {
         Index_t ni_orig = getNi();
 

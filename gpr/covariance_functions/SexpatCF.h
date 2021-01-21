@@ -41,7 +41,6 @@ public:
      * W -> w = exp(W). See Gelman et al. (2013), Bayesian Data Analysis,
      * third edition, p. 21.
      */
-    // lp()
     double evaluateLogPrior();
 
     /**
@@ -68,28 +67,7 @@ public:
      * @param x2 ???
      * @param C Covariance matrix
      */
-    // used to be cov()
-    // FIXME: rename in it in the ConstantCF class
     void evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
-
-    // FIXME: this function is redundant, we can use cov
-    // (evaluateCovarianceMatrix) function
-    //    /**
-    //     * \brief Evaluate training covariance matrix of inputs.
-    //     *
-    //     * Function takes in covariance function of a Gaussian process GP and
-    //     matrix
-    //     * TX that contains training input vectors. Returns covariance matrix
-    //     C.
-    //     * Every element ij of C contains covariance between inputs i and j in
-    //     TX.
-    //     * This is a mandatory subfunction used for example in prediction and
-    //     energy
-    //     * computations.
-    //     * @param x ???
-    //     * @param C ???
-    //     */
-    //    void trcov(Coord& x, Field<double>& C);
 
     /**
      * \brief Evaluate training variance vector.
@@ -112,14 +90,10 @@ public:
      * k(X,X) with respect to th (cell array with matrix elements). This is a
      * mandatory subfunction used for example in gradient computations.
      *
-     * @param
-     * @param
-     * @param
-     * @param
-     * @param
-     * @param
+     * @param x2
+     * @param x2
+     * @param DKff
      */
-    // used to be cfg
     void evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
                                  std::vector<Field<double> >& DKff);
 
@@ -142,17 +116,15 @@ public:
      *             derivatives of the covariance function have been calculated
      *             [by default dims=1:size(x,2)]
      *
-     *
      * Note! When coding the derivatives of the covariance function, remember
      * to double check them. See gp_cov for lines of code to check the
      * matrices
-     * @param
-     * @param
-     * @param
-     * @param
-     * @param
+     * 
+     * @param x1
+     * @param x2
+     * @param dims
+     * @param DKff
      */
-    // cfdg()
     void evaluateGradOfCovMatrixWithDerivatives(
         const Coord& x1, Coord& x2, Field<Index_t>& dims,
         std::vector<Field<double> >& DKff);
@@ -179,12 +151,11 @@ public:
      * @param dims2
      * @param DKff
      */
-    // cfdg2()
     void evaluateGradOfCovMatrixWithDerivatives2(
         const Coord& x1, Coord& x2, Field<Index_t>& dims1,
         Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
-    // FIXME: ginput2, ginput3, ginput4 should be merged!
+    // TODO: ginput2, ginput3, ginput4 can be merged
     /**
      * \brief Calculates covariances between the derivatives
      *
@@ -233,86 +204,37 @@ public:
     void ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                  std::vector<Field<double> >& DKff);
 
-    inline void setMagnSigma2(double value)
-    {
-        magnSigma2 = value;
-    }
+    inline void setMagnSigma2(double value);
 
-    inline void setLengthScale(double value)
-    {
-        lengthScale.set(value);
-    }
+    inline void setLengthScale(double value);
 
-    inline void setConfInfo(const ConfInfo& value)
-    {
-        conf_info = value;
-    }
-
+    inline void setConfInfo(const ConfInfo& value);
+    
     /**
      * \brief Set  parameters of \e this covariance function  using the provided
      * vector.
      * @param w Vector of combined parameters from covariance functions and likelyhood
      */
-    inline void setParameters(const Eigen::VectorXd& w)
-    {
-        magnSigma2 = std::exp(w(0));
-        for (Index_t n = 0; n < lengthScale.getSize(); ++n)
-            lengthScale[n] = std::exp(w(n + 1));
-    }
+    inline void setParameters(const Eigen::VectorXd& w);
 
-    inline double getMagnSigma2()
-    {
-        return magnSigma2;
-    }
+    inline double getMagnSigma2();
     
-    inline Field<double>& getLengthScaleRef()
-    {
-        return lengthScale;
-    }
+    inline Field<double>& getLengthScaleRef();
     
-    inline void clear()
-    {
-        initialized = false;
-        magnSigma2 = 0.;
-        lengthScale.set(0.);
-        conf_info.clear();
-    }
+    inline void clear();
 
-    inline void setPriorParametersGaussian(const PriorParameters& prior)
-    {
-        prior_parameters_gaussian.setParameters(prior);
-    }
+    inline void setPriorParametersGaussian(const PriorParameters& prior);
 
-    inline void setPriorParametersSqrtt(const PriorParameters& prior)
-    {
-        prior_parameters_sqrtt.setParameters(prior);
-    }
+    inline void setPriorParametersSqrtt(const PriorParameters& prior);
 
-    inline PriorParameters getPriorParametersGaussian()
-    {
-        return prior_parameters_gaussian;
-    }
+    inline PriorParameters getPriorParametersGaussian();
 
-    inline PriorParameters getPriorParametersSqrtt()
-    {
-        return prior_parameters_sqrtt;
-    }
+    inline PriorParameters getPriorParametersSqrtt();
 
     /**
      * \brief Combine parameters of the covariance function into one Eigen vector.
      */
-    inline Eigen::VectorXd combineParameters()
-    {
-        Eigen::VectorXd res(1 + lengthScale.getSize());
-
-        res(0) = log(magnSigma2);
-
-        for (Index_t n = 0; n <  lengthScale.getSize(); ++n)
-            res(n + 1) = log(lengthScale[n]);
-
-        // TODO: check if parameters or prior functions should also be appended
-        return res;
-    }
+    inline Eigen::VectorXd combineParameters();
     
 private:
     void truncateValue(double& value);
@@ -328,5 +250,7 @@ private:
 };
 
 } /* namespace gpr */
+
+#include "SexpatCF.inl"
 
 #endif /* GPR_SEXPAT_H_ */

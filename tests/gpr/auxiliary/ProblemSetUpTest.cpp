@@ -258,7 +258,7 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     coord_atom_ref.set(
         0, 9, {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
-    setup.update_conf(unfreezed_atoms, atoms_config, coord_atom_new);
+    setup.updateConf(unfreezed_atoms, atoms_config, coord_atom_new);
 
     for (Index_t n = 0; n < coord_atom_new.getNj() / 3; ++n) {
         EXPECT_LE((coord_atom_new.at(0, n) - coord_atom_ref.at(0, n)).length(),
@@ -280,7 +280,7 @@ TEST_F(ProblemSetUpTest, SetPairTypeMov)
     pairtype.set(EMPTY);
     n_pt = 0;
 
-    setup.set_pairtype_mov(atomtype_mov, n_pt, pairtype);
+    setup.setPairtypeForMovingAtoms(atomtype_mov, n_pt, pairtype);
 
     EXPECT_EQ(n_pt, 1) << "Value of n_pt is not equal to one.";
 
