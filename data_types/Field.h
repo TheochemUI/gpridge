@@ -354,6 +354,23 @@ public:
         }
         return result;
     }
+    
+    /**
+     * \brief Extracts dense vector from \e this field.
+     */
+    inline Eigen::Matrix<T, Eigen::Dynamic, 1> extractEigenVector()
+        const
+    {
+        // Assume that Eigen supports RVO
+        Eigen::Matrix<T, Eigen::Dynamic, 1> result;
+
+        result.resize(this->getSize());
+
+        for (Index_t n = 0; n < this->getSize(); ++n) {
+            result(n) = this->operator[](n);
+        }
+        return result;
+    }
 
     /**
      * \brief Assigns the 2D Eigen Matrix values to the current field.
