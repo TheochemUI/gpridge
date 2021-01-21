@@ -623,7 +623,6 @@ void AtomicDimer::execute()
             approx_obs.R.append(temp);
             gpr_model->calculatePotential(all_obs, approx_obs);
 
-            
             // Stop the relaxation phase if converged
             // TODO: move evaluation to something similar to isFinalConvergenceReached
             if (approx_obs.G.getMaxAbsEltInSlice(0) < stop_dimer_gp) {
@@ -740,6 +739,7 @@ void AtomicDimer::execute()
     //    i.e. in rotateDimer() method.
     //    Curvature should be the last one after all rotations (same fororientation)
     //    It should be converged. See the paper in the issue, to check what should
+    // 2) split internal and external relaxation
 }
 
 } /* namespace gpr */
