@@ -42,7 +42,7 @@ public:
      * @param init_conf_info_inactive Structure with initial configuration of inactive atoms
      * @param init_atom_config Structure with initial configuration of atoms
      */
-    void initialize(const Parameters& parameters,
+    void initialize(const Params& parameters,
                     const Observation& initial_data,
                     const Observation& middle_point,
                     const gpr::Coord& initial_orientation,

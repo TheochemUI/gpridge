@@ -38,7 +38,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
     FieldDbl conf;
-    Parameters parameters;
+    Params parameters;
     Index_t D = 0;
     Index_t N_mov = 0;
     Observation init_observations;
