@@ -35,7 +35,7 @@ public:
      * @param file_name Name of the input file.
      * @param parameters Structure of parameters
      */
-    void readInputFile(const std::string file_name, Parameters &parameters);
+    void readInputFile(const std::string file_name, Params &parameters);
 
     /**
      * \brief Read data file.
