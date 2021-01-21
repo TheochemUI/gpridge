@@ -38,7 +38,7 @@ public:
      * GPR model
      * @param parameters Structure of parameters
      */
-    void initialize(const Parameters& parameters, const ConfInfo& conf_info);
+    void initialize(const InputParameters& parameters, const ConfInfo& conf_info);
 
     /**
      * \brief Set up hyperparameters for GPR.

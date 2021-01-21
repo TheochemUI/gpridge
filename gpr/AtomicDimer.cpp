@@ -734,6 +734,12 @@ void AtomicDimer::execute()
     all_obs.R.print();
     all_obs.E.print();
     all_obs.G.print();
+    
+    // TODO: the folowing things should be changed
+    // 1) curvature (final) should be taken after rotation, not after translation,
+    //    i.e. in rotateDimer() method.
+    //    Curvature should be the last one after all rotations (same fororientation)
+    //    It should be converged. See the paper in the issue, to check what should
 }
 
 } /* namespace gpr */

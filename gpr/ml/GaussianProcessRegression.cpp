@@ -53,7 +53,7 @@ GaussianProcessRegression::~GaussianProcessRegression()
     }
 }
 
-void GaussianProcessRegression::initialize(const Parameters& parameters,
+void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const ConfInfo& conf_info)
 {
     PriorParameters prior_parameters;
