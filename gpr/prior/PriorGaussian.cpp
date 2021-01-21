@@ -12,7 +12,7 @@
 
 namespace gpr {
 
-double PriorGaussian::evaluateLogPrior(Field<double>& x)
+double PriorGaussian::evaluateLogPrior(const Field<double>& x)
 {
     double lp = 0.;
     double log_2_pi = log(2 * M_PI);
@@ -38,7 +38,7 @@ double PriorGaussian::evaluateLogPrior(Field<double>& x)
     return lp;
 }
 
-void PriorGaussian::evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg)
+void PriorGaussian::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
     lpg.resize(x.getNi(), x.getNj());
 

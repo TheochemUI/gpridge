@@ -136,7 +136,7 @@ private:
         Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
-     * \brief Calculates gradient between moving and frozen atoms
+     * \brief Calculate gradient between moving and frozen atoms
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
@@ -174,7 +174,7 @@ private:
                                 std::vector<gpr::Field<double> >& D_pt);
 
     /**
-     * \brief Appends field \e D to vector of fields \e D_vec.
+     * \brief Append field \e D to vector of fields \e D_vec.
      *
      * @param calc_options General type of the options to be calculated
      * @param field_type Type of the field to be allocated (D1, D2, D12)

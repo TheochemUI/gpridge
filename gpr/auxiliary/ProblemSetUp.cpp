@@ -17,7 +17,6 @@
 #include <set>
 
 #include "../Enums.h"
-#include "Setup.h"
 
 namespace aux {
 
@@ -168,8 +167,8 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
     return new_active_atoms;
 }
 
-void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3], gpr::Coord& F,
-                 double& E)
+void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3],
+                        gpr::Coord& F, double& E)
 {
     std::string con_file_name = "tmp.con";
     std::string forces_file_name = "forces.out";
@@ -266,7 +265,7 @@ void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
     middle_point.E.resize(num_im, 1);
     middle_point.G.resize(num_im, dim);
     
-    update_conf(middle_point.R, atoms_config, coord_atom_new);
+    updateConf(middle_point.R, atoms_config, coord_atom_new);
     
     for (Index_t n = 0; n < num_im; ++n) {
         CuH2(coord_atom_new, cell_dimensions, G_local, E_local);
@@ -287,7 +286,7 @@ void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
     }
 }
 
-void ProblemSetUp::update_conf(const gpr::Coord& unfreezed_atoms,
+void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
                         const AtomsConfiguration& atoms_config,
                         gpr::Coord& coord_atom_new)
 {
@@ -310,8 +309,8 @@ void ProblemSetUp::update_conf(const gpr::Coord& unfreezed_atoms,
     }
 }
 
-void ProblemSetUp::set_pairtype_mov(const gpr::Field<Index_t>& atomtype_mov, Index_t& n_pt,
-                             gpr::Field<int>& pairtype)
+void ProblemSetUp::setPairtypeForMovingAtoms(const gpr::Field<Index_t>& atomtype_mov,
+                                             Index_t& n_pt, gpr::Field<int>& pairtype)
 {
     Index_t N_mov = atomtype_mov.getSize();
     for (Index_t i = 0; i < N_mov - 1; ++i) {
