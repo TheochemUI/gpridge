@@ -87,6 +87,17 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     //    // Initialize constant covariance function
     //    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
     //    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
+    
+    if (parameters.check_derivative.value == "true")
+        opt_alg_settings.check_derivative = true;
+    else
+        opt_alg_settings.check_derivative = false;
+    opt_alg_settings.report_level = parameters.report_level.value;
+    opt_alg_settings.max_iter = parameters.max_iter.value;
+    opt_alg_settings.tolerance_func = parameters.tolerance_func.value;
+    opt_alg_settings.tolerance_sol = parameters.tolerance_sol.value;
+    opt_alg_settings.lambda_limit = parameters.lambda_limit.value;
+    opt_alg_settings.lambda = parameters.lambda.value;
 }
 
 // used to be update()
@@ -550,6 +561,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     parameters_cf = sexpat_cov_func->combineParameters();
     // parameters_cf = lik_gaussian->combineParameters();
 
+    scg.setAlgorithmSettings(opt_alg_settings);
     scg.optimize(R_matrix, energy_and_gradient, parameters_cf,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  *this);

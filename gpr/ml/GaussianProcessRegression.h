@@ -331,6 +331,8 @@ private:
 
     io::LogManager log_man;
     
+    OptimizationAlgorithmSettings opt_alg_settings;
+    
 protected:
     Eigen::MatrixXd C;  // Auxiliary matrix
     Eigen::MatrixXd L;  // Low-triangle matrix of a decomposed covariance matrix
