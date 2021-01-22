@@ -18,8 +18,9 @@
 namespace funcmin {
 
 template <typename ClassName, typename FuncName>
-void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-                   Eigen::VectorXd& w, FuncName func_to_min, ClassName& holder)
+void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
+                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
+                   FuncName func_to_min, ClassName& holder)
 {
     double sigma0 = 1e-4;
     Index_t func_count = 1;
@@ -50,7 +51,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
     // Initial function value and gradient
     energy_and_gradient.energy = &f_old;
     energy_and_gradient.gradient = &grad_old;
-    (holder.*func_to_min)(w, x, y, energy_and_gradient);
+    (holder.*func_to_min)(w, x, x_ind, y, energy_and_gradient);
     
     grad_new = grad_old;
     d = -grad_new;
@@ -85,7 +86,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
             x_plus = w + sigma * d;
             energy_and_gradient.energy = &tmp;
             energy_and_gradient.gradient = &g_plus;
-            (holder.*func_to_min)(x_plus, x, y, energy_and_gradient);
+            (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
             while ((isInfCoeff(g_plus) || isNanCoeff(g_plus)) &&
                    !std::isnan(f_old)) {
                 sigma = 2. * sigma;
@@ -94,7 +95,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
                 // [tmp,gplus] = fun(xplus);
                 energy_and_gradient.energy = &tmp;
                 energy_and_gradient.gradient = &g_plus;
-                (holder.*func_to_min)(x_plus, x, y, energy_and_gradient);
+                (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
             }
             ++func_count;
             ++grad_count;
@@ -115,7 +116,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
         x_new = w + alpha * d;
         energy_and_gradient.energy = &f_new;
         energy_and_gradient.gradient = &g_new;
-        (holder.*func_to_min)(x_new, x, y, energy_and_gradient);
+        (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
         ++func_count;
         ++grad_count;
 
@@ -134,7 +135,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
             x_new = w + alpha * d;
             energy_and_gradient.energy = &f_new;
             energy_and_gradient.gradient = &g_new;
-            (holder.*func_to_min)(x_new, x, y, energy_and_gradient);
+            (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
             ++func_count;
             ++grad_count;
         }

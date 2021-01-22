@@ -34,9 +34,11 @@ public:
      *
      * @param coord Original set of coordinates
      * @param matrix Matrix assembled using \e coord
+     * @param ind Vector of indices
      */
     inline void assembleMatrixOfRepetitiveCoordinates(const gpr::Coord& coord,
-                                                      Eigen::MatrixXd& matrix);
+                                                      Eigen::MatrixXd& matrix,
+                                                      Eigen::VectorXd& ind);
 
     /**
      * \brief Combine Energy and gradient into a single Eigen vector.
