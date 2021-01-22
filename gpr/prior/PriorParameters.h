@@ -42,17 +42,17 @@ public:
         return nu;
     }
 
-    void setMu(double value)
+    void setMu(const double value)
     {
         mu = value;
     }
 
-    void setS2(double value)
+    void setS2(const double value)
     {
         s2 = value;
     }
 
-    void setNu(double value)
+    void setNu(const double value)
     {
         nu = value;
     }

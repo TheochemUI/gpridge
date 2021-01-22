@@ -10,7 +10,6 @@
 
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
-#include "gpr/auxiliary/Setup.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/covariance_functions/ConstantCF.h"
 #include "gpr/covariance_functions/SexpatCF.h"
@@ -38,7 +37,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     ConfInfo conf_info;
     ConfInfo conf_info_inactive;
     FieldDbl conf;
-    Params parameters;
+    InputParameters parameters;
     Index_t D = 0;
     Index_t N_mov = 0;
     Observation init_observations;
@@ -108,7 +107,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     // 'conf_info.n_pt': number of active pairtypes
     conf_info.n_pt = 0;
     // Set pairtype indices for moving+moving atom pairs (and update number of active pairtypes):
-    problem_setup.set_pairtype_mov(conf_info.atomtype_mov, conf_info.n_pt, conf_info.pairtype);
+    problem_setup.setPairtypeForMovingAtoms(conf_info.atomtype_mov, conf_info.n_pt, conf_info.pairtype);
     
     conf_atom.resize(1, number_of_Cu + number_of_H2);
     for(Index_t i = 0; i < conf.getNi(); ++i) {

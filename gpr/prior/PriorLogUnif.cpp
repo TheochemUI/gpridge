@@ -12,7 +12,7 @@
 
 namespace gpr {
 
-double PriorLogUnif::evaluateLogPrior(Field<double>& x)
+double PriorLogUnif::evaluateLogPrior(const Field<double>& x)
 {
     double res = 0.;
 
@@ -24,7 +24,7 @@ double PriorLogUnif::evaluateLogPrior(Field<double>& x)
     return res;
 }
 
-void PriorLogUnif::evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg)
+void PriorLogUnif::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
     lpg.resize(x.getNi(), x.getNj());
 

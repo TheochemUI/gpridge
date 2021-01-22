@@ -92,8 +92,8 @@ public:
      * @param F Calculated force
      * @param E Calculated energy
      */
-    void CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3], gpr::Coord& F,
-              double& E);
+    void CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3],
+              gpr::Coord& F, double& E);
     
     /**
      * \brief Update an atomic configuration with new coordinates for the unfreezed atoms.
@@ -102,12 +102,12 @@ public:
      * @param atoms_config The initial configuration of atoms.
      * @param coord_atom_new  The new coordinates of all atoms.
      */
-    void update_conf(const gpr::Coord& unfreezed_atoms,
+    void updateConf(const gpr::Coord& unfreezed_atoms,
                      const AtomsConfiguration& atoms_config,
                      gpr::Coord& coord_atom_new);
     
     /**
-     * \brief Sets pairtype indices for moving+moving atom pairs and
+     * \brief Set pairtype indices for moving+moving atom pairs and
      * gives the updated number of active pairtypes.
      *
      * The provided \e n_pt should be equal to the number of active pairtypes
@@ -119,7 +119,7 @@ public:
      * @param n_pt         Number of active pairtypes before and after the
      * update
      */
-    void set_pairtype_mov(const gpr::Field<Index_t>& atomtype_mov,
+    void setPairtypeForMovingAtoms(const gpr::Field<Index_t>& atomtype_mov,
                           Index_t& n_pt, gpr::Field<int>& pairtype);
 };
 

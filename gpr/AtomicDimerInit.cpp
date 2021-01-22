@@ -10,7 +10,7 @@
 
 namespace atmd {
 
-void AtomicDimer::initialize(const Params& parameters,
+void AtomicDimer::initialize(const InputParameters& parameters,
                              const Observation& init_observations,
                              const Observation& init_middle_point,
                              const gpr::Coord& init_orientation,
