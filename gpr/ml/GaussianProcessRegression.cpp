@@ -53,7 +53,7 @@ GaussianProcessRegression::~GaussianProcessRegression()
     }
 }
 
-void GaussianProcessRegression::initialize(const Params& parameters,
+void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const ConfInfo& conf_info)
 {
     PriorParameters prior_parameters;
@@ -87,6 +87,17 @@ void GaussianProcessRegression::initialize(const Params& parameters,
     //    // Initialize constant covariance function
     //    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
     //    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
+    
+    if (parameters.check_derivative.value == "true")
+        opt_alg_settings.check_derivative = true;
+    else
+        opt_alg_settings.check_derivative = false;
+    opt_alg_settings.report_level = parameters.report_level.value;
+    opt_alg_settings.max_iter = parameters.max_iter.value;
+    opt_alg_settings.tolerance_func = parameters.tolerance_func.value;
+    opt_alg_settings.tolerance_sol = parameters.tolerance_sol.value;
+    opt_alg_settings.lambda_limit = parameters.lambda_limit.value;
+    opt_alg_settings.lambda = parameters.lambda.value;
 }
 
 // used to be update()
@@ -352,27 +363,35 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
-                                                 const Eigen::VectorXd& y)
+bool GaussianProcessRegression::decomposeCovarianceMatrix(const Eigen::MatrixXd& x)
 {
-    Index_t n = (Index_t)x.rows();
     Eigen::LLT<Eigen::MatrixXd> llt;
-    double zc = 0., edata = 0., eprior = 0.;
-    double energy = 0.;
-
+    
     evaluateTrainingCovarianceMatrix(x, C);
     llt.compute(C);
     L = llt.matrixL();
     
+    return llt.info() == Eigen::NumericalIssue;
+}
+
+double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
+                                                 const Eigen::VectorXd& y)
+{
+    Index_t n = (Index_t)x.rows();
+    double zc = 0., edata = 0., eprior = 0.;
+    double energy = 0.;
+    bool decomposed_succesfully = false;
+    
+    decomposed_succesfully = decomposeCovarianceMatrix(x);
+    
     // Test if the matrix is positive definite
-    if (llt.info() == Eigen::NumericalIssue) {
+    if (decomposed_succesfully) {
         log_man << "Warning! Matrix L is not positive definite"
                   << "\n";
         energy = 0.;
     } else {
-        // Line 2+3 of Algo 2.1 in Rasmussen and Williams
-        b = L.triangularView<Eigen::Lower>().solve(y);
-
+        calculateMeanPrediction(y);
+        
         zc = 0.;
         for (Index_t n = 0; n < L.rows(); ++n) {
             zc += log(L(n, n));
@@ -480,6 +499,13 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     a = L.transpose().triangularView<Eigen::Upper>().solve(b);
 }
 
+void GaussianProcessRegression::calculateMeanPrediction(const Eigen::VectorXd& y)
+{
+    // This function mimics the following MATLAB code
+    // b = L\[E_all;G_all(:)];
+    b = L.triangularView<Eigen::Lower>().solve(y);
+}
+
 void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
                                                    Observation& image1)
 {
@@ -535,6 +561,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     parameters_cf = sexpat_cov_func->combineParameters();
     // parameters_cf = lik_gaussian->combineParameters();
 
+    scg.setAlgorithmSettings(opt_alg_settings);
     scg.optimize(R_matrix, energy_and_gradient, parameters_cf,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  *this);

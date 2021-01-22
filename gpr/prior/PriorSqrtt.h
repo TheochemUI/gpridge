@@ -37,9 +37,9 @@ public:
     PriorSqrtt() { }
     virtual ~PriorSqrtt() { }
 
-    double evaluateLogPrior(Field<double>& x);
+    double evaluateLogPrior(const Field<double>& x);
 
-    void evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg);
+    void evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg);
 };
 
 } /* namespace gpr */

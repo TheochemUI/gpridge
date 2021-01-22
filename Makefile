@@ -22,7 +22,6 @@ SRCS := \
 	tests/gpr/auxiliary/DistanceTest.cpp \
 	tests/gpr/auxiliary/ProblemSetUpTest.cpp \
 	tests/gpr/auxiliary/GradientTest.cpp \
-	tests/gpr/auxiliary/SetupTest.cpp \
 	tests/gpr/covariance_functions/SexpatCFTest.cpp \
 	tests/gpr/dimer/LBFGSTest.cpp \
 	tests/gpr/observation_models/LikGaussianTest.cpp \
@@ -38,7 +37,6 @@ SRCS := \
 	gpr/auxiliary/Distance.cpp \
 	gpr/auxiliary/ProblemSetUp.cpp \
 	gpr/auxiliary/Gradient.cpp \
-	gpr/auxiliary/Setup.cpp \
 	gpr/covariance_functions/ConstantCF.cpp \
 	gpr/covariance_functions/SexpatCF.cpp \
 	gpr/dimer/LBFGS.cpp \

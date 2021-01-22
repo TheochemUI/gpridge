@@ -12,7 +12,7 @@
 
 namespace gpr {
 
-double PriorT::evaluateLogPrior(Field<double>& x)
+double PriorT::evaluateLogPrior(const Field<double>& x)
 {
     double lp = 0.;
     double s2_rec = 1. / s2;
@@ -29,13 +29,13 @@ double PriorT::evaluateLogPrior(Field<double>& x)
     return lp;
 }
 
-void PriorT::evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg)
+void PriorT::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
     lpg.resize(x.getNi(), x.getNj());
 
     for (Index_t n = 0; n < lpg.getSize(); ++n) {
-        lpg[n] =
-            -(nu + 1) * (x[n] - mu) / (nu * s2 + (x[n] = mu) * (x[n] = mu));
+        double tmp = x[n] - mu;
+        lpg[n] = -(nu + 1) * tmp / (nu * s2 + tmp * tmp);
     }
 }
 

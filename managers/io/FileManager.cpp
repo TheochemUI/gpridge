@@ -21,7 +21,7 @@ FileManager::~FileManager()
 }
 
 void FileManager::readInputFile(const std::string file_name,
-                                Params &parameters)
+                                InputParameters &parameters)
 {
     std::ifstream is;
     std::string line;

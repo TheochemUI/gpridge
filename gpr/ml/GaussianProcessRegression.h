@@ -38,7 +38,7 @@ public:
      * GPR model
      * @param parameters Structure of parameters
      */
-    void initialize(const Params& parameters, const ConfInfo& conf_info);
+    void initialize(const InputParameters& parameters, const ConfInfo& conf_info);
 
     /**
      * \brief Set up hyperparameters for GPR.
@@ -141,40 +141,45 @@ public:
      */
     void calculatePotential(const Observation& all_obs, Observation& image1);
 
-    inline void setJitterSigma2(Index_t value)
-    {
-        jitter_sigma2 = value;
-    }
-
-    inline void setParameters(const GPRSetup& parameters)
-    {
-        sigma2 = parameters.sigma2;
-        jitter_sigma2 = parameters.jitter_sigma2;
-        optimization_alg = parameters.optimization_alg;
-    }
-
-    inline LikGaussian* getLikGaussian()
-    {
-        return lik_gaussian;
-    }
-
-    inline SexpatCF* getSexpAtCovarianceFunction()
-    {
-        return sexpat_cov_func;
-    }
-
-    inline ConstantCF* getConstantCovarianceFunction()
-    {
-        return const_cov_fun;
-    }
-
-private:
     /**
-     * \brief Posterior mean prediction w.r.t energy.
+     * \brief Set sigma2 jitter value.
+     */
+    inline void setJitterSigma2(const Index_t value);
+
+    /**
+     * \brief Set parameters of the GPR model.
+     */
+    inline void setParameters(const GPRSetup& parameters);
+
+    /**
+     * \brief Get pointer to Gaussian liklehood.
+     */
+    inline LikGaussian* getLikGaussian();
+
+    /**
+     * \brief Get pointer to SexpAt covariance function.
+     */
+    inline SexpatCF* getSexpAtCovarianceFunction();
+
+    /**
+     * \brief Get pointer to constant covariance function.
+     */
+    inline ConstantCF* getConstantCovarianceFunction();
+
+protected:
+    /**
+     * \brief Calculate posterior mean prediction w.r.t energy.
      * This function mimics the following step from the MATLAB code:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void calculatePosteriorMeanPrediction();
+    
+    /**
+     * \brief Posterior mean prediction w.r.t energy.
+     * This function mimics the following step from the MATLAB code:
+     *   b = L\[E_all;G_all(:)];
+     */
+    void calculateMeanPrediction(const Eigen::VectorXd& y);
     
     /**
      * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
@@ -226,6 +231,12 @@ private:
                           const Eigen::VectorXd& y);
 
     /**
+     * \brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
+     */
+    bool decomposeCovarianceMatrix(const Eigen::MatrixXd& x);
+    
+private:
+    /**
      * \brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
      * \e constant and in the Gaussian likelyhood \e lik_gaussian.
@@ -265,18 +276,15 @@ private:
 
 public:
     /**
-     * \brief Extracts coordinates from \e x using value \e ind from \e
+     * \brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
-     * @param x
-     * @param ind_Ddim
-     * @param x_loc
      */
     void extractCoordinatesByIndex(const Eigen::MatrixXd& x,
                                    const Eigen::VectorXd& ind_Ddim,
                                    const Index_t ind, Coord& x_loc);
 
     /**
-     * \brief Assigns \e field to \e matrix according to indices form \e
+     * \brief Assign \e field to \e matrix according to indices form \e
      * ind_Ddim1 and \e ind_Ddim2.
      *
      * This function performs the following operation (in MATLAB form):
@@ -320,15 +328,18 @@ private:
     LikGaussian* lik_gaussian;
     SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
+
+    io::LogManager log_man;
     
+    OptimizationAlgorithmSettings opt_alg_settings;
+    
+protected:
     Eigen::MatrixXd C;  // Auxiliary matrix
     Eigen::MatrixXd L;  // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;
     Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
     Eigen::MatrixXd R_matrix;   // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd energy_and_gradient;    // Vector of combined energy and gradients
-    
-    io::LogManager log_man;
 };
 
 } /* namespace gpr */

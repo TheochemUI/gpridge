@@ -12,7 +12,7 @@
 
 namespace gpr {
 
-double PriorSqrtt::evaluateLogPrior(Field<double>& x)
+double PriorSqrtt::evaluateLogPrior(const Field<double>& x)
 {
     double lp = 0.;
     double nu_rec = 1. / nu;
@@ -31,7 +31,7 @@ double PriorSqrtt::evaluateLogPrior(Field<double>& x)
     return lp;
 }
 
-void PriorSqrtt::evaluateLogPriorGradient(Field<double>& x, Field<double>& lpg)
+void PriorSqrtt::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
     lpg.resize(x.getNi(), x.getNj());
 
