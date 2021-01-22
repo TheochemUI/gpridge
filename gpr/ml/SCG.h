@@ -31,7 +31,8 @@ public:
 
     /**
      * \brief Optimization function.
-     * Incorporates Squared Conjugate Gradient method.
+     * Incorporates Squared Conjugate Gradient method. See "A Scaled Conjugate Gradient Algorithm for
+     * Fast Supervised Learning", MARTIN FODSLETTE MEILLER, 1993, Neural Networks, vol. 6, pp 525-533
      * @param x Training inputs
      * @param y Training targets
      * @param w Combination of all parameters of covariance functions and likelihood
