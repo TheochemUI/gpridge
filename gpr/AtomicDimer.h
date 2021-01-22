@@ -245,6 +245,45 @@ private:
                          Observation& middle_point,
                          gpr::Coord& orient);
     
+    /**
+     * \brief Perfom initial rotations of a dimer.
+     *
+     * This function corresponds to step 5 from section 3.2: "Minimum mode saddle point searches using
+     * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
+     * Vilhjalmur Asgeirsson, Aki Vehtari, Hannes J ́onsson
+     */
+    void performInitialRotations(Observation& middle_point, gpr::Coord& orient);
+    
+    /**
+     * \brief Perfom GPR iterations.
+     *
+     * This function corresponds to step 6 from section 3.2: "Minimum mode saddle point searches using
+     * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
+     * Vilhjalmur Asgeirsson, Aki Vehtari, Hannes J ́onsson
+     */
+    std::pair<double, gpr::Coord> performGPRIterations(Observation& middle_point,
+                                                       gpr::Coord& orient);
+    
+    // Returns curvature
+    double performRotationAndTranslationWithGPR(const double stop_dimer_gp,
+                                                Observation& middle_point,
+                                                gpr::Coord& orient,
+                                                gpr::Coord& R_latest_conv,
+                                                gpr::Coord& R_previous,
+                                                gpr::Coord& orient_latest_conv,
+                                                gpr::Coord& orient_previous,
+                                                gpr::Coord& R_new,
+                                                Index_t& num_esmax,
+                                                Index_t& num_es1);
+
+    // Returns curvature
+    double performRotationAndTranslationPure(Observation& middle_point,
+                                             Observation& approx_obs,
+                                             gpr::Coord& orient,
+                                             gpr::Coord& R_new,
+                                             Rotinfo& rot_info,
+                                             TransInfo& trans_info);
+    
 private:
     /**
      * Configuration of atoms
@@ -282,8 +321,8 @@ private:
      * Final results
      */
     Observation middle_point_final;
-    double final_curvature;
-    gpr::Coord final_orient;
+    double curvature_final;
+    gpr::Coord orient_final;
 
     /**
      * \brief Reference energy level
