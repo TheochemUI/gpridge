@@ -63,6 +63,20 @@ struct GPRSetup {
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
+    
+    GPRSetup()
+    {
+        clear();
+    }
+    
+    void clear()
+    {
+        sigma2 = 0.;
+        jitter_sigma2 = 0.;
+        tol_fun = 0.;
+        tol_X = 0.;
+        optimization_alg = 0;
+    }
 };
 
 /**

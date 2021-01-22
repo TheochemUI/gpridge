@@ -77,6 +77,7 @@ public:
      */
     // used to be trcov
     void evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x,
+                                          const Eigen::VectorXd& x_ind,
                                           Eigen::MatrixXd& cov_matrix);
 
     /**
@@ -95,9 +96,12 @@ public:
      */
     void evaluateCovarianceMatrix(const Eigen::MatrixXd& x1,
                                   const Eigen::MatrixXd& x2,
+                                  const Eigen::VectorXd& x1_ind,
+                                  const Eigen::VectorXd& x2_ind,
                                   Eigen::MatrixXd& C);
 
-    void extractIndicesFromMatrix(Eigen::MatrixXd& x, Eigen::VectorXd& ind_Ddim,
+    // TODO: rename, there is no extraction anymore
+    void extractIndicesFromMatrix(const Eigen::VectorXd& ind_Ddim,
                                   Eigen::VectorXd& uDdim);
 
     /**
@@ -119,6 +123,7 @@ public:
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const Eigen::MatrixXd& x,
+                                   const Eigen::VectorXd& x_ind,
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient);
 
@@ -194,8 +199,8 @@ protected:
      * @param gradient Calculated new gradient
      */
     // i.e. gp_g
-    void evaluateGradient(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-                          Eigen::VectorXd& gradient);
+    void evaluateGradient(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y, Eigen::VectorXd& gradient);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative log marginal
@@ -228,12 +233,13 @@ protected:
     // i.e. gp_e
     // FIXME: Consider breaking into a train and predict phase instead
     double evaluateEnergy(const Eigen::MatrixXd& x,
+                          const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
 
     /**
      * \brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
      */
-    bool decomposeCovarianceMatrix(const Eigen::MatrixXd& x);
+    bool decomposeCovarianceMatrix(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind);
     
 private:
     /**
@@ -332,13 +338,16 @@ private:
     io::LogManager log_man;
     
     OptimizationAlgorithmSettings opt_alg_settings;
+    bool is_training_cov_matrix_evaluated;
+    bool is_decomposed_succesfully;
     
 protected:
-    Eigen::MatrixXd C;  // Auxiliary matrix
-    Eigen::MatrixXd L;  // Low-triangle matrix of a decomposed covariance matrix
-    Eigen::VectorXd b;
-    Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
-    Eigen::MatrixXd R_matrix;   // Matrix of coordinates assembled from gpr::Coord
+    Eigen::MatrixXd C;                      // Auxiliary matrix
+    Eigen::MatrixXd L;                      // Low-triangle matrix of a decomposed covariance matrix
+    Eigen::VectorXd b;                      // Auxiliary vector
+    Eigen::VectorXd a;                      // Posterior mean prediction w.r.t energy
+    Eigen::MatrixXd R_matrix;               // Matrix of coordinates assembled from gpr::Coord
+    Eigen::VectorXd R_indices;              // Vector of indices that correspond to repetitive rows in R_matrix
     Eigen::VectorXd energy_and_gradient;    // Vector of combined energy and gradients
 };
 
