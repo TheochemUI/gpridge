@@ -411,7 +411,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
 
         energy = edata + eprior;
     }
-
+//    std::cout << "\n in evaluateEnergy(): \n" << y << "\n\n";
     return energy;
 }
 
@@ -438,12 +438,7 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::MatrixXd& x,
 
     invC = C.inverse();
     
-    // FIXME: no point to re-calculate b, it is already calculated in evaluateEnergy()
-    // Problem: lu and llt methods result in different solutions. Replacement of
-    // lu with llt here lead to divergence of the algorithm. TODO: check why!
-//    std::cout << "\n" << this->b << "\n\n";
     b = C.lu().solve(y);
-//    std::cout << "\n" << b << "\n\n";
     
     // Gradient with respect to covariance function parameters
     extractIndicesFromMatrix(x_ind, uDdim);
@@ -503,7 +498,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(const Eigen::MatrixXd&
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
     llt.compute(C);
     L = llt.matrixL();
-    
+
     return llt.info() == Eigen::NumericalIssue ? false : true;
 }
 

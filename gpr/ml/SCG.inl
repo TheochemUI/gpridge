@@ -34,27 +34,25 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
     EnergyAndGradient energy_and_gradient;
     io::LogManager log_man;
     
-    Eigen::VectorXd grad, grad_new, g_new, grad_old;
-    Eigen::VectorXd g_plus;
-    Eigen::VectorXd d;
+    Eigen::VectorXd r, r_new, r_old;//, r_plus;
+    Eigen::VectorXd p;
     Eigen::VectorXd x_new, x_plus;
 
     double delta = 0., gamma = 0., kappa = 0., Delta = 0.;
     double alpha = 0., mu = 0., beta = 0., sigma = 0.;
 
-    double f_new = 0., f_old = 0., f_now = 0.,
-           f_val = 0.;  // FIXME: check data type
+    double f_new = 0., f_old = 0.;
     double tmp = 0.;
 
     uint8_t exit_code = 0;
 
     // Initial function value and gradient
     energy_and_gradient.energy = &f_old;
-    energy_and_gradient.gradient = &grad_old;
+    energy_and_gradient.gradient = &r_old;
     (holder.*func_to_min)(w, x, x_ind, y, energy_and_gradient);
     
-    grad_new = grad_old;
-    d = -grad_new;
+    r = r_old;
+    p = -r;
     
     if (settings.report_level >= 1)
         log_man << "\n";
@@ -64,14 +62,15 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
         if (settings.report_level >= 1)
             log_man << " Iteration: " << iter_counter << "\n";
 
+        // Step 2
         if (success) {
-            mu = d.dot(grad_new);
-            if (mu >= 0) {
-                d = -grad_new;
-                mu = d.dot(grad_new);
+            mu = p.dot(r);
+            if (mu >= 0.) {
+                p = -r;
+                mu = p.dot(r);
             }
 
-            kappa = d.dot(d);
+            kappa = p.dot(p);
 
             if (kappa < DBL_EPSILON) {
                 if (settings.report_level >= 2) {
@@ -83,23 +82,23 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
             }
 
             sigma = sigma0 / sqrt(kappa);
-            x_plus = w + sigma * d;
+            x_plus = w + sigma * p;
             energy_and_gradient.energy = &tmp;
-            energy_and_gradient.gradient = &g_plus;
+            energy_and_gradient.gradient = &r_new;
             (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
-            while ((isInfCoeff(g_plus) || isNanCoeff(g_plus)) &&
+            while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
                    !std::isnan(f_old)) {
                 sigma = 2. * sigma;
                 kappa = 0.25 * kappa;
-                x_plus = w + sigma * d;
+                x_plus = w + sigma * p;
                 // [tmp,gplus] = fun(xplus);
                 energy_and_gradient.energy = &tmp;
-                energy_and_gradient.gradient = &g_plus;
+                energy_and_gradient.gradient = &r_new;
                 (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
             }
             ++func_count;
             ++grad_count;
-            gamma = (d.dot(g_plus - grad_new)) / sigma;
+            gamma = (p.dot(r_new - r)) / sigma;
         }
 
         // Increase effective curvature and evaluate step size alpha
@@ -110,20 +109,20 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
             settings.lambda -= gamma / kappa;
         }
 
+        // Step 5
         alpha = -mu / delta;
 
         // Calculate the comparison ratio
-        x_new = w + alpha * d;
+        x_new = w + alpha * p;
         energy_and_gradient.energy = &f_new;
-        energy_and_gradient.gradient = &g_new;
+        energy_and_gradient.gradient = &r_new;
         (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
         ++func_count;
         ++grad_count;
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
             log_man << " Warning! Function value at xnew not finite "
-                         "or a number"
-                      << "\n";
+                       "or a number" << "\n";
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
             delta = gamma + settings.lambda * kappa;
@@ -132,53 +131,50 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
                 settings.lambda = settings.lambda - gamma / kappa;
             }
             alpha = -mu / delta;
-            x_new = w + alpha * d;
+            x_new = w + alpha * p;
             energy_and_gradient.energy = &f_new;
-            energy_and_gradient.gradient = &g_new;
+            energy_and_gradient.gradient = &r_new;
             (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
             ++func_count;
             ++grad_count;
         }
 
+        // Step 6
         // check data types of f_new and f_old
         Delta = 2 * (f_new - f_old) / (alpha * mu);
 
+        // Step 7
         if (Delta >= 0) {
-            success = 1;
+            success = true;
             ++nsuccess;
             w = x_new;
-            f_now = f_new;
         } else {
-            success = 0;
-            f_now = f_old;
+            success = false;
         }
 
         if (success) {
-            if (findMaxAbsValue(d * alpha) < settings.tolerance_sol) {
-                f_val = f_new;
+            if (findMaxAbsValue(p * alpha) < settings.tolerance_sol) {
                 exit_code = 2;
                 break;
             } else if (std::fabs(f_new - f_old) < settings.tolerance_func) {
-                f_val = f_new;
                 exit_code = 3;
                 break;
             } else {
                 // Update variables for new position
                 f_old = f_new;
-                f_val = f_new;
-                grad_old = grad_new;
-                grad_new = g_new;
+                r_old = r;
+                r = r_new;
 
                 // If the gradient is zero then we are done.
-                if (grad_new.dot(grad_new) <
+                if (r.dot(r) <
                     DBL_EPSILON) {  //  && all(isreal(grad_new)
-                    grad = grad_new;
                     exit_code = 1;
                     break;
                 }
             }
         }
 
+        // Step 8
         // Adjust lambda according to comparison ratio.
         if (Delta < 0.25) {
             settings.lambda = std::min(4.0 * settings.lambda, lambdamax);
@@ -196,20 +192,18 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
                              "gradients are correct!"
                           << "\n";
             }
-            grad = grad_new;
-            f_val = f_new;
             break;
         }
 
         // Update search direction using Polak-Ribiere formula, or re-start
         // in direction of negative gradient after nparams steps.
         if (nsuccess == nparams) {
-            d = -grad_new;
+            p = -r;
             nsuccess = 0;
         } else {
             if (success) {
-                beta = (grad_old - grad_new).dot(grad_new) / mu;
-                d = beta * d - grad_new;
+                beta = (r_old - r).dot(r) / mu;
+                p = beta * p - r;
             }
         }
 
@@ -223,10 +217,9 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
         log_man << " Maximum number of iterations has been exceeded."
                   << "\n";
     }
-    grad = grad_new;
-    f_val = f_new;
+    
     if (settings.report_level >= 2) {
-        log_man << " Func-count " << func_count << ". Final f(x)=" << f_val
+        log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
                   << "."
                   << "\n";
     }
