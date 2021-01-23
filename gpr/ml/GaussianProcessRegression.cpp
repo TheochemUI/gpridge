@@ -173,7 +173,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     cov_matrix.resize(n, n);
     cov_matrix.setZero();
 
-    extractIndicesFromMatrix(x_ind, uDdim);
+    extractUniqueIndices(x_ind, uDdim);
 
     // Apply all covariance functions
     applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp);
@@ -246,8 +246,8 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
 //    ind_Ddim = temp_x1.col(deriv - 1);
 //    ind_Ddim2 = temp_x2.col(deriv - 1);
 
-    extractIndicesFromMatrix(x1_ind, uDdim);
-    extractIndicesFromMatrix(x2_ind, uDdim2);
+    extractUniqueIndices(x1_ind, uDdim);
+    extractUniqueIndices(x2_ind, uDdim2);
 
     /* Evaluate all covariance matrices */
     evaluate_covariance_function(x1, x2, x1_ind, uDdim, x2_ind,
@@ -314,40 +314,28 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
     matrix.conservativeResize(num_rows, num_cols);
 }
 
-void GaussianProcessRegression::extractIndicesFromMatrix(
-    const Eigen::VectorXd& ind_Ddim, Eigen::VectorXd& uDdim)
+void GaussianProcessRegression::extractUniqueIndices(
+    const Eigen::VectorXd& input_ind, Eigen::VectorXd& output_ind)
 {
-//    Index_t deriv = (Index_t)ind_Ddim.cols();
-    std::vector<double> uDdim1;
-    //        ind_Ddim = x_loc(Eigen::all, deriv - 1);
+    // TODO: check if this algorithm can be optimized
+    std::vector<double> unique_ind_loc;
 
-    // for (Index_t n = 0; n < ind_Ddim.rows(); ++n)
-    //     ind_Ddim(n) = x(n, deriv - 1);
-    //  NOTE: This for loop reduced to one line of code.
-//    ind_Ddim = x.col(deriv - 1);
-
-    uDdim1.insert(uDdim1.begin(), ind_Ddim.data(),
-                  ind_Ddim.data() + ind_Ddim.size());
+    unique_ind_loc.insert(unique_ind_loc.begin(), input_ind.data(),
+                  input_ind.data() + input_ind.size());
     
-    // uDdim.resize(ind_Ddim.rows());
-    // for (Index_t n = 0; n < uDdim.size(); ++n)
-    //     uDdim[n] = ind_Ddim[n];
-
     // erase all non positive values
     // FIXME: optimize
-    auto it = std::remove_if(uDdim1.begin(), uDdim1.end(),
+    auto it = std::remove_if(unique_ind_loc.begin(), unique_ind_loc.end(),
                              [](const double value) { return value <= 0; });
-    uDdim1.erase(it, uDdim1.end());
+    unique_ind_loc.erase(it, unique_ind_loc.end());
 
     // erase all duplicates and sort
-    sort(uDdim1.begin(), uDdim1.end());
-    uDdim1.erase(unique(uDdim1.begin(), uDdim1.end()), uDdim1.end());
+    sort(unique_ind_loc.begin(), unique_ind_loc.end());
+    unique_ind_loc.erase(unique(unique_ind_loc.begin(), unique_ind_loc.end()),
+                         unique_ind_loc.end());
 
-    // take only the non-index columns
-//    removeColumn(deriv - 1, x);
-
-    Eigen::Map<Eigen::VectorXd> map(uDdim1.data(), uDdim1.size());
-    uDdim = map;
+    Eigen::Map<Eigen::VectorXd> map(unique_ind_loc.data(), unique_ind_loc.size());
+    output_ind = map;
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
@@ -441,7 +429,7 @@ void GaussianProcessRegression::evaluateGradient(const Eigen::MatrixXd& x,
     b = C.lu().solve(y);
     
     // Gradient with respect to covariance function parameters
-    extractIndicesFromMatrix(x_ind, uDdim);
+    extractUniqueIndices(x_ind, uDdim);
 
     calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC,
                                  *const_cov_fun, gdata, gprior);
@@ -574,9 +562,15 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // parameters_cf = lik_gaussian->combineParameters();
 
     scg.setAlgorithmSettings(opt_alg_settings);
+    
+    auto start = std::chrono::steady_clock::now();
+    
     scg.optimize(R_matrix, R_indices, energy_and_gradient, parameters_cf,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  *this);
+    
+    std::chrono::duration<double> elp_time = std::chrono::steady_clock::now() - start;
+    log_man << "optimize time: " << elp_time.count() << "s\n";
     
     setParameters(parameters_cf);
     calculatePosteriorMeanPrediction();
