@@ -100,9 +100,11 @@ public:
                                   const Eigen::VectorXd& x2_ind,
                                   Eigen::MatrixXd& C);
 
-    // TODO: rename, there is no extraction anymore
-    void extractIndicesFromMatrix(const Eigen::VectorXd& ind_Ddim,
-                                  Eigen::VectorXd& uDdim);
+    /**
+     * \brief Extract unique indices from the input vector.
+     */
+    void extractUniqueIndices(const Eigen::VectorXd& input_ind,
+                              Eigen::VectorXd& output_ind);
 
     /**
      * \brief Evaluate the energy function (un-normalized negative marginal log
