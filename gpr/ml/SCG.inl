@@ -60,7 +60,7 @@ void SCG::optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
     // Main optimization loop
     while (iter_counter < settings.max_iter) {
         if (settings.report_level >= 1)
-            log_man << " Iteration: " << iter_counter << "\n";
+            log_man << " SCG iteration: " << iter_counter << "\n";
 
         // Step 2
         if (success) {
