@@ -16,6 +16,7 @@
 #include <cmath>
 #include <iostream>
 #include <vector>
+#include <chrono>
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../../managers/io/ErrorManager.h"
