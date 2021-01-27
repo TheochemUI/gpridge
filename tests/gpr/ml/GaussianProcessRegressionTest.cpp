@@ -23,23 +23,30 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
                                     // scaling the threshold by 1e3.
 
     gpr::Field<double> tmp_vec;
-
-    x1.resize(14, 7);
-    x2.resize(7, 7);
+    Eigen::MatrixXd tmp_matrix;
+    
+    x1.resize(14, 6);
+    x2.resize(7, 6);
+    x1_ind.resize(x1.rows());
+    x2_ind.resize(x2.rows());
     conf_info.conf_fro.resize(1, 26 * 3);
     conf_info.atomtype_fro.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    tmp_vec.resize((Index_t)x1.rows(), (Index_t)x1.cols());
+    tmp_vec.resize((Index_t)x1.rows(), (Index_t)x1.cols() + 1);
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
                                  tmp_vec.getInternalVector());
-    x1 = tmp_vec.extractEigenMatrix();
-
-    tmp_vec.resize((Index_t)x2.rows(), (Index_t)x2.cols());
+    tmp_matrix = tmp_vec.extractEigenMatrix();
+    x1 = tmp_matrix.block(0, 0, 14, 6);
+    x1_ind = tmp_matrix.col(6);
+    
+    tmp_vec.resize((Index_t)x2.rows(), (Index_t)x2.cols() + 1);
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX2.dat",
                                  tmp_vec.getInternalVector());
-    x2 = tmp_vec.extractEigenMatrix();
+    tmp_matrix = tmp_vec.extractEigenMatrix();
+    x2 = tmp_matrix.block(0, 0, 7, 6);
+    x2_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
                                  conf_info.conf_fro.getInternalVector());
@@ -82,7 +89,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
         "tests/gpr/ml/ref/ReferenceKevalTrCovMatrix.dat",
         K_ref.getInternalVector());
 
-    this->evaluateTrainingCovarianceMatrix(x1, K);
+    this->evaluateTrainingCovarianceMatrix(x1, x1_ind, K);
 
     EXPECT_EQ(K.rows(), K_ref.getNi())
         << "Number of rows in the result matrix and the reference matrix "
@@ -146,7 +153,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ReferenceKevalCovMatrix.dat",
                                  K_ref.getInternalVector());
 
-    this->evaluateCovarianceMatrix(x1, x2, C);
+    this->evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, C);
 
     EXPECT_EQ(C.rows(), K_ref.getNi())
         << "Number of rows in the result matrix and the reference matrix "
@@ -231,7 +238,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);
 
-    this->evaluateEnergyAndGradient(w, x1, y, energy_and_gradient);
+    this->evaluateEnergyAndGradient(w, x1, x1_ind, y, energy_and_gradient);
 
     EXPECT_LE(std::fabs(*energy_and_gradient.energy - energy_ref), threshold)
         << "Calculated energy is not equal to the expected one.";
@@ -352,9 +359,12 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     observation_ref.G(1, 4) = 20.8628503344299e-003;
     observation_ref.G(1, 5) = -38.3221119846374e-003;
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(observation_all.R, this->R_matrix);
-    aux_func.assembleVectorFromEnergyAndGradient(observation_all, this->energy_and_gradient);
-    this->decomposeCovarianceMatrix(this->R_matrix);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation_all.R,
+                                                   this->R_matrix,
+                                                   this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation_all,
+                                                 this->energy_and_gradient);
+    this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
     this->calculateMeanPrediction(this->energy_and_gradient);
     this->calculatePosteriorMeanPrediction();
     this->calculatePotential(observation_all, observation_image1);
@@ -498,10 +508,11 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     //    this->setDeriv(7);
     this->setJitterSigma2(0.);
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(obs_all.R, this->R_matrix);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(obs_all.R, this->R_matrix,
+                                                   this->R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(obs_all, this->energy_and_gradient);
 
-    this->decomposeCovarianceMatrix(this->R_matrix);
+    this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
     this->calculateMeanPrediction(this->energy_and_gradient);
     this->calculatePosteriorMeanPrediction();
     

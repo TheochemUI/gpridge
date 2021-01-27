@@ -797,6 +797,10 @@ void AtomicDimer::execute()
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
+    
+    middle_point_final.R.print();
+    middle_point_final.E.print();
+    middle_point_final.G.print();
 }
 
 } /* namespace gpr */

@@ -121,6 +121,42 @@ public:
                                      const vector3_reg (&cell_dimensions)[3],
                                      Observation& mid_point,
                                      T& potential);
+    
+    /**
+     * \brief Return \e true if final convergence is reached.
+     *
+     * Function find maximum absolute component of the force acting on the
+     * middle point of the dimer and returns \e true if the value is less than
+     * \e T_dimer.
+     */
+    bool isFinalConvergenceReached(const Observation& middle_point,
+                                   const double stop_criteria);
+
+    /**
+     * \brief Return \e true if rotational convergence is reached.
+     */
+    bool isRotationalConvergenceReached(const gpr::Coord& orient,
+                                        Observation& middle_point);
+    
+    /**
+     * \brief Rotate the dimer.
+     */
+    bool rotateDimer(const double stop_criteria,
+                     gpr::Coord& orient,
+                     Rotinfo& rot_info,
+                     Observation& middle_point,
+                     Observation& approx_obs);
+
+    /**
+     * \brief Translate the dimer.
+     * @return Curvature
+     */
+    double translateDimer(const Observation& middle_point,
+                        const gpr::Coord& orient,
+                        const Observation& approx_obs,
+                        TransInfo& trans_info,
+                        gpr::Coord& R_new);
+    
 private:
     /**
      * \brief Clears all internal data.
@@ -142,25 +178,6 @@ private:
                         gpr::Coord& new_point);
 
     /**
-     * \brief Rotate the dimer.
-     */
-    bool rotateDimer(const double stop_criteria,
-                     gpr::Coord& orient,
-                     Rotinfo& rot_info,
-                     Observation& middle_point,
-                     Observation& approx_obs);
-
-    /**
-     * \brief Translate the dimer.
-     * @return Curvature
-     */
-    double translateDimer(const Observation& middle_point,
-                        const gpr::Coord& orient,
-                        const Observation& approx_obs,
-                        TransInfo& trans_info,
-                        gpr::Coord& R_new);
-
-    /**
      * \brief Update active frozen atoms.
      * @return True if new atoms are activated
      */
@@ -178,22 +195,6 @@ private:
      */
     bool limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
                           TransInfo& trans_info, gpr::Coord& R_new);
-
-    /**
-     * \brief Return \e true if final convergence is reached.
-     *
-     * Function find maximum absolute component of the force acting on the
-     * middle point of the dimer and returns \e true if the value is less than
-     * \e T_dimer.
-     */
-    bool isFinalConvergenceReached(const Observation& middle_point,
-                                   const double stop_criteria);
-
-    /**
-     * \brief Return \e true if rotational convergence is reached.
-     */
-    bool isRotationalConvergenceReached(const gpr::Coord& orient,
-                                        Observation& middle_point);
 
     /**
      * \brief Return \e true if the inter atomic distance is too big.

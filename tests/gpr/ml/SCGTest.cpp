@@ -27,7 +27,9 @@ TEST_F(SCGTest, optimization)
     gpr::GaussianProcessRegression gpr_model;
     Eigen::VectorXd w(3);
     Eigen::VectorXd y(14);
-    Eigen::MatrixXd x(14, 7);
+    Eigen::MatrixXd x(14, 6);
+    Eigen::MatrixXd tmp_matrix(14, 7);
+    Eigen::VectorXd x_ind(14, 1);
     Eigen::VectorXd w_ref(3);
     gpr::Field<double> tmp;
     ConfInfo conf_info;
@@ -65,10 +67,12 @@ TEST_F(SCGTest, optimization)
     y(12) = -25.8161071576406e-003;
     y(13) = -38.3251019392285e-003;
 
-    tmp.resize((Index_t)x.rows(), (Index_t)x.cols());
+    tmp.resize((Index_t)tmp_matrix.rows(), (Index_t)tmp_matrix.cols());
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
                                  tmp.getInternalVector());
-    x = tmp.extractEigenMatrix();
+    tmp_matrix = tmp.extractEigenMatrix();
+    x = tmp_matrix.block(0, 0, 14, 6);
+    x_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
                                  conf_info.conf_fro.getInternalVector());
@@ -115,7 +119,7 @@ TEST_F(SCGTest, optimization)
 
     scg.setAlgorithmSettings(settings);
 
-    scg.optimize(x, y, w,
+    scg.optimize(x, x_ind, y, w,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  gpr_model);
 

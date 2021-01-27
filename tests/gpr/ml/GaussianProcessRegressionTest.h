@@ -27,6 +27,8 @@ public:
 //    gpr::GaussianProcessRegression gpr_model;
     Eigen::MatrixXd x1;
     Eigen::MatrixXd x2;
+    Eigen::VectorXd x1_ind;
+    Eigen::VectorXd x2_ind;
     ConfInfo conf_info;
     io::FileManager io_manager;
 

@@ -141,7 +141,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
 int main(int argc, char **argv)
 {
     int error = 0;
-
+    
     ::testing::InitGoogleTest(&argc, argv);
     error = RUN_ALL_TESTS();
 
