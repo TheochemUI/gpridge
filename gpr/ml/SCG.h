@@ -31,7 +31,8 @@ public:
 
     /**
      * \brief Optimization function.
-     * Incorporates Squared Conjugate Gradient method.
+     * Incorporates Squared Conjugate Gradient method. See "A Scaled Conjugate Gradient Algorithm for
+     * Fast Supervised Learning", MARTIN FODSLETTE MEILLER, 1993, Neural Networks, vol. 6, pp 525-533
      * @param x Training inputs
      * @param y Training targets
      * @param w Combination of all parameters of covariance functions and likelihood
@@ -41,8 +42,9 @@ public:
      * @param holder Object of the class that owns the function \e func_to_min
      */
     template <typename ClassName, typename FuncName>
-    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& y,
-                  Eigen::VectorXd& w, FuncName func_to_min, ClassName& holder);
+    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
+                  const Eigen::VectorXd& y, Eigen::VectorXd& w,
+                  FuncName func_to_min, ClassName& holder);
 
     /**
      * \brief Set parameters of the optimization algorithm.

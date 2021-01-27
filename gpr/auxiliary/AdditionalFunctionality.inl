@@ -11,13 +11,15 @@
 namespace aux {
 
 inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(const gpr::Coord& coord,
-                                                                          Eigen::MatrixXd& matrix)
+                                                                          Eigen::MatrixXd& matrix,
+                                                                          Eigen::VectorXd& ind)
 {
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     Index_t N_im = coord.getNi();
 
     matrix.resize(coord.getNi() * (coord.getNj() + 1), coord.getNj() + 1);
-
+    ind.resize(coord.getNi() * (coord.getNj() + 1));
+    
     for (Index_t i = 0; i < matrix.rows(); ++i) {
         for (Index_t j = 0; j < matrix.cols() - 1; ++j) {
             matrix(i, j) = coord(i % N_im, j);
@@ -27,6 +29,7 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(const 
     Index_t counter = 0;
     for (Index_t i = 0; i < matrix.rows(); ++i) {
         matrix(i, matrix.cols() - 1) = counter;
+        ind(i) = counter;
         if (((i + 1) % N_im) == 0 || N_im == 1) ++counter;
     }
 }
