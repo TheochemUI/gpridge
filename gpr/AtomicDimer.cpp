@@ -198,18 +198,22 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
                             orient, curv_dummy, observed);
     
     if (!observed.R.isEmpty()) {
+        // TODO: refactor, this looks like updateLocation() method
         for(Index_t n = 0; n < approx_obs.R.getNj(); ++n) {
             approx_obs.R(1, n) = middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
-
+        
         // TODO: optimize!
         // Strictly speaking, this copy is unnecessary. We can modify
         // calculatePotential() method to consider only slice from the
         // input data sets
         reduced_obs.R.append(approx_obs.R, 1);
-        reduced_obs.G.append(approx_obs.G, 1);
-        reduced_obs.E.resize(1, 1);
-        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
+        
+        // TODO: check, is it fine to double the rows?
+        reduced_obs.R.append(approx_obs.R, 1);
+//        reduced_obs.G.append(approx_obs.G, 1);
+//        reduced_obs.E.resize(1, 1);
+//        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
         
         gpr_model->calculatePotential(reduced_obs);
         
@@ -797,6 +801,10 @@ void AtomicDimer::execute()
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
+    
+    middle_point_final.R.print();
+    middle_point_final.E.print();
+    middle_point_final.G.print();
 }
 
 } /* namespace gpr */

@@ -108,7 +108,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(
     const Observation& all_obs, const ConfInfo& conf_info,
-    const bool update_sexpat_param, const bool update_sigma_param,
+    const bool update_sexpat_cf_param, const bool update_const_cf_param,
     const bool update_sqrt_prior_param)
 {
     aux::Distance distance;
@@ -139,11 +139,11 @@ void GaussianProcessRegression::setHyperparameters(
               "Object of sexpAt covariance function is not allocated!");
 #endif
 
-    if (update_sigma_param)
+    if (update_const_cf_param)
         const_cov_fun->setConstSigma2(std::max(1., mean_y * mean_y));
 
-    if (update_sexpat_param) {
-        if (update_sigma_param) {
+    if (update_sexpat_cf_param) {
+        if (update_const_cf_param) {
             norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
             sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
         }

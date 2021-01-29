@@ -42,11 +42,16 @@ public:
 
     /**
      * \brief Set up hyperparameters for GPR.
+     * @param all_obs Structure of all observations
+     * @param conf_info Structure of atoms configuration
+     * @param update_sexpat_cf_param Set to "true" to update parameters of the SexpAt covariance function
+     * @param update_const_cf_param Set to "true" to update parameters of the Constant covariance function
+     * @param update_sqrt_prior_param Set to "true" to update parameters of the SQRT prior
      */
     void setHyperparameters(const Observation& all_obs,
                             const ConfInfo& conf_info,
-                            const bool update_sexpat_param = true,
-                            const bool update_sigma_param = true,
+                            const bool update_sexpat_cf_param = true,
+                            const bool update_const_cf_param = true,
                             const bool update_sqrt_prior_param = true);
 
     /**
