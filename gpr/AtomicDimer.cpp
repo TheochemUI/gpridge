@@ -211,7 +211,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
         reduced_obs.E.resize(1, 1);
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
         
-        gpr_model->calculatePotential(all_obs, reduced_obs);
+        gpr_model->calculatePotential(reduced_obs);
         
         for(Index_t j = 0; j < approx_obs.R.getNj(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
@@ -461,7 +461,7 @@ void AtomicDimer::performInitialRotations(Observation& middle_point,
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         approx_obs.R.append(temp);
-        gpr_model->calculatePotential(all_obs, approx_obs);
+        gpr_model->calculatePotential(approx_obs);
        
         rot_info.clear();
         rot_info.num_cgiter_rot = middle_point.R.getNj();
@@ -545,7 +545,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         approx_obs.R.append(temp);
-        gpr_model->calculatePotential(all_obs, approx_obs);
+        gpr_model->calculatePotential(approx_obs);
 
         // Stop the relaxation phase if converged
         // TODO: move evaluation to something similar to isFinal0ConvergenceReached
@@ -797,10 +797,6 @@ void AtomicDimer::execute()
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
-    
-    middle_point_final.R.print();
-    middle_point_final.E.print();
-    middle_point_final.G.print();
 }
 
 } /* namespace gpr */

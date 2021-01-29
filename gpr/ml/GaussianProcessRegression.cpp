@@ -505,8 +505,7 @@ void GaussianProcessRegression::calculateMeanPrediction(const Eigen::VectorXd& y
     b = L.triangularView<Eigen::Lower>().solve(y);
 }
 
-void GaussianProcessRegression::calculatePotential(const Observation& all_obs,
-                                                   Observation& image1)
+void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
     // NOTE: C is a truncated covariance!
 
