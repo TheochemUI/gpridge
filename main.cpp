@@ -147,6 +147,7 @@ int main(int argc, char **argv)
 
 //    // Declare main objects
 //    atmd::AtomicDimer atomic_dimer;
+//    std::vector<double> dummy;
 //
 //    // Set up the problem
 //    // Define (default) properties of the internal algorithms
@@ -155,7 +156,7 @@ int main(int argc, char **argv)
 //    setUpProblem(atomic_dimer);
 //
 //    // Execute the dimer method with GPR
-//    atomic_dimer.execute();
+//    atomic_dimer.execute(dummy);
 
     return error;
 }
