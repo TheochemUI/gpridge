@@ -74,7 +74,7 @@ public:
     /**
      * \brief Return final force at the middle point.
      */
-    Eigen::VectorXd getFinalForceAtMidPoint();
+    inline Eigen::VectorXd getFinalForceAtMidPoint();
     
     /**
      * \brief Return final coordinates of the middle point.

@@ -198,20 +198,24 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
                             orient, curv_dummy, observed);
     
     if (!observed.R.isEmpty()) {
+        // TODO: refactor, this looks like updateLocation() method
         for(Index_t n = 0; n < approx_obs.R.getNj(); ++n) {
             approx_obs.R(1, n) = middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
-
+        
         // TODO: optimize!
         // Strictly speaking, this copy is unnecessary. We can modify
         // calculatePotential() method to consider only slice from the
         // input data sets
         reduced_obs.R.append(approx_obs.R, 1);
-        reduced_obs.G.append(approx_obs.G, 1);
-        reduced_obs.E.resize(1, 1);
-        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
         
-        gpr_model->calculatePotential(all_obs, reduced_obs);
+        // TODO: check, is it fine to double the rows?
+        reduced_obs.R.append(approx_obs.R, 1);
+//        reduced_obs.G.append(approx_obs.G, 1);
+//        reduced_obs.E.resize(1, 1);
+//        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
+        
+        gpr_model->calculatePotential(reduced_obs);
         
         for(Index_t j = 0; j < approx_obs.R.getNj(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
@@ -461,7 +465,7 @@ void AtomicDimer::performInitialRotations(Observation& middle_point,
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         approx_obs.R.append(temp);
-        gpr_model->calculatePotential(all_obs, approx_obs);
+        gpr_model->calculatePotential(approx_obs);
        
         rot_info.clear();
         rot_info.num_cgiter_rot = middle_point.R.getNj();
@@ -545,7 +549,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         approx_obs.R.append(temp);
-        gpr_model->calculatePotential(all_obs, approx_obs);
+        gpr_model->calculatePotential(approx_obs);
 
         // Stop the relaxation phase if converged
         // TODO: move evaluation to something similar to isFinal0ConvergenceReached

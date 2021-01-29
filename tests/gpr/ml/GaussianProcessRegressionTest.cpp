@@ -367,7 +367,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
     this->calculateMeanPrediction(this->energy_and_gradient);
     this->calculatePosteriorMeanPrediction();
-    this->calculatePotential(observation_all, observation_image1);
+    this->calculatePotential(observation_image1);
 
     EXPECT_EQ(observation_image1.E.getNi(), observation_ref.E.getNi())
         << "Number of rows in the field of energy is not equal to the "
