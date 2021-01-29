@@ -146,7 +146,7 @@ public:
      * @param all_obs All observations
      * @param image1 Observation at image 1
      */
-    void calculatePotential(const Observation& all_obs, Observation& image1);
+    void calculatePotential(Observation& image1);
 
     /**
      * \brief Set sigma2 jitter value.
