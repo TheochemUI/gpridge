@@ -359,7 +359,7 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
         // should work:
         switch (potential) {
             case POTENTIAL_GP:
-                gpr_model->calculatePotential(all_obs, dtheta_obs);
+                gpr_model->calculatePotential(dtheta_obs);
                 break;
 
             case POTENTIAL_TEST1:
@@ -430,6 +430,10 @@ void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
             Curv = 0.;
 
         if (estim_G1 > 0) {
+            // Eq. 19 from "Minimum mode saddle point searches using Gaussian
+            // process regression with inverse-distance covariance function",
+            // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
+            // Hannes Jonsson
             double tmp_1 = sin(dtheta - angle_rot) / sin(dtheta);
             double tmp_2 = sin(angle_rot) / sin(dtheta);
             double tmp_3 =
