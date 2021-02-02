@@ -11,7 +11,6 @@
 #include <Eigen/Cholesky>
 #include <cmath>
 #include <limits>
-#include <chrono>
 
 #include "../backend/DistibutionFunctions.h"
 #include "Enums.h"
