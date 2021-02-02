@@ -154,11 +154,12 @@ public:
      * \brief Translate the dimer.
      * @return Curvature
      */
-    double translateDimer(const Observation& middle_point,
-                        const gpr::Coord& orient,
-                        const Observation& approx_obs,
-                        TransInfo& trans_info,
-                        gpr::Coord& R_new);
+    void translateDimer(const Observation& middle_point,
+                          const gpr::Coord& orient,
+                          const Observation& approx_obs,
+                          const double curvature,
+                          TransInfo& trans_info,
+                          gpr::Coord& R_new);
     
 private:
     /**
@@ -294,6 +295,9 @@ private:
                                              gpr::Coord& R_new,
                                              Rotinfo& rot_info,
                                              TransInfo& trans_info);
+    
+    inline double calculateCurvature(const gpr::Coord& orient,
+                                     const Observation& approx_obs);
     
 private:
     /**
