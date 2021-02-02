@@ -155,11 +155,10 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
         // input data sets
         reduced_obs.R.append(approx_obs.R, 1);
         
-        // TODO: check, is it fine to double the rows?
-        reduced_obs.R.append(approx_obs.R, 1);
-//        reduced_obs.G.append(approx_obs.G, 1);
-//        reduced_obs.E.resize(1, 1);
-//        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
+        // TODO: check, do we really need G and E?
+        reduced_obs.G.append(approx_obs.G, 1);
+        reduced_obs.E.resize(1, 1);
+        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
         
         gpr_model->calculatePotential(reduced_obs);
         

@@ -12,6 +12,7 @@
 #include <limits>
 
 #include "../../../gpr/Enums.h"
+#include "../../../gpr/Potentials/EAMPotential.h"
 
 namespace tests {
 
@@ -113,6 +114,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     gpr::Field<double> E_R_ref;
     vector3_reg box[3];
     AtomsConfiguration atom_config;
+    pot::EAMPotential eam_potential;
 
     middle_point.R.resize(1, 2 * 3);
     atom_config.positions.resize(1, 218 * 3);
@@ -151,7 +153,8 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     G_R_ref(0, 4) = 20.8628464314946e-003;
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
-    setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point);
+    setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point,
+                                      eam_potential);
     setup.cutOffEnergy(E_level, middle_point.E);
 
     EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
@@ -294,51 +297,6 @@ TEST_F(ProblemSetUpTest, SetPairTypeMov)
         << "Value of pairtype(1, 1) is not equal to zero.";
 }
 
-TEST_F(ProblemSetUpTest, CuH2)
-{
-    gpr::Coord R;
-    gpr::Coord F;
-    gpr::Coord F_ref;
-    double E;
-    double E_ref;
-    vector3_reg celldim[3];
-
-    R.resize(1, 3 * 218);
-    F_ref.resize(1, 3 * 218);
-
-    celldim[0].set(15.3455999999999992, 0., 0.);
-    celldim[1].set(0., 21.7020000000000017, 0.);
-    celldim[2].set(0., 0., 100.0000000000000000);
-
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/InputRCuH2.dat",
-                                 R.getInternalVector());
-    // Reference
-    E_ref = -696.58719149384660;
-
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/ReferenceFCuH2.dat",
-                                 F_ref.getInternalVector());
-
-    setup.CuH2(R, celldim, F, E);
-
-    EXPECT_LE(std::fabs(E - E_ref), threshold)
-        << "Energy value is greater than the expected one.";
-
-    for (Index_t n = 0; n < R.getNumPoints(); ++n) {
-        EXPECT_LE(std::fabs(F.at(n).x - F_ref.at(n).x), threshold)
-            << "X-component of the force field is greater than the expected "
-               "one."
-            << n;
-        EXPECT_LE(std::fabs(F.at(n).y - F_ref.at(n).y), threshold)
-            << "Y-component of the force field is greater than the expected "
-               "one."
-            << n;
-        EXPECT_LE(std::fabs(F.at(n).z - F_ref.at(n).z), threshold)
-            << "Z-component of the force field is greater than the expected "
-               "one."
-            << n;
-    }
-}
-
 TEST_F(ProblemSetUpTest, generalPotential)
 {
     Observation middle_point;
@@ -346,6 +304,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
     double E_ref;
     vector3_reg G_ref[2];
     AtomsConfiguration atom_config;
+    pot::EAMPotential eam_potential;
     Index_t num_atoms = 218;
 
     middle_point.E.resize(1);
@@ -383,7 +342,8 @@ TEST_F(ProblemSetUpTest, generalPotential)
     G_ref[1].set(-17.3837548235882e-003, 21.9137885404279e-003,
                  -25.8161071576406e-003);
 
-    setup.generalPotential(atom_config, box, middle_point);
+    setup.calculateGeneralPotential(atom_config, box, middle_point,
+                                    eam_potential);
 
     EXPECT_LE(std::fabs(middle_point.E(0) - E_ref), threshold)
         << "Energy value is greater than the expected one.";

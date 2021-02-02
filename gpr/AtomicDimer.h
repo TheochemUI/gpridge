@@ -65,9 +65,10 @@ public:
      * the middle point of the dimer, and the GP hyperparameters are
      * reoptimized.
      *
+     * @param general_potential Reference to a class of general potential
      */
     template <typename Pot>
-    void execute(Pot& potential);
+    void execute(Pot& general_potential);
 
     /* *********************************** */
     /* ************* Getters ************* */
@@ -168,13 +169,14 @@ private:
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
     template <typename Pot>
-    void evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_point, Pot& potential);
+    void evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_point,
+                                                  Pot& general_potential);
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
     template <typename Pot>
-    void evaluateAccurateEnergyAndForce(Observation& obs, Pot& potential);
+    void evaluateAccurateEnergyAndForce(Observation& obs, Pot& general_potential);
 
     void updateLocation(const gpr::Coord orient,
                         const gpr::Coord& middle_point,
