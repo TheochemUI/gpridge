@@ -184,29 +184,24 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient, const gpr
     return false;
 }
 
-double AtomicDimer::translateDimer(const Observation& middle_point,
-                                 const gpr::Coord& orient,
-                                 const Observation& approx_obs,
-                                 TransInfo& trans_info,
-                                 gpr::Coord& R_new)
+void AtomicDimer::translateDimer(const Observation& middle_point,
+                                   const gpr::Coord& orient,
+                                   const Observation& approx_obs,
+                                   const double curvature,
+                                   TransInfo& trans_info,
+                                   gpr::Coord& R_new)
 {
-//    middle_point, orient, approx_obs, trans_info, R_new
     dimer::LBFGS lbfgs_dimer;
-    double curv = 0.;
     gpr::Coord G_R01_approx_negative;
 
     G_R01_approx_negative.resize(1, approx_obs.G.getNj());
 
     for (Index_t j = 0; j < approx_obs.G.getNj(); ++j) {
-        curv += (approx_obs.G(1, j) - approx_obs.G(0, j)) * orient(0, j);
         G_R01_approx_negative(0, j) = -approx_obs.G(0, j);
     }
-    curv /= dimer_sep;
 
-    lbfgs_dimer.translateDimer(middle_point.R, orient, G_R01_approx_negative, curv,
-                               transition_param, trans_info, R_new);
-    
-    return curv;
+    lbfgs_dimer.translateDimer(middle_point.R, orient, G_R01_approx_negative,
+                               curvature, transition_param, trans_info, R_new);
 }
 
 bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
@@ -504,7 +499,8 @@ double AtomicDimer::performRotationAndTranslationPure(Observation& middle_point,
     rot_info.deltaF_mem.clear();
 
     // Translate the dimer
-    curvature = translateDimer(middle_point, orient, approx_obs, trans_info, R_new);
+    curvature = calculateCurvature(orient, approx_obs);
+    translateDimer(middle_point, orient, approx_obs, curvature, trans_info, R_new);
     
     return curvature;
 }
