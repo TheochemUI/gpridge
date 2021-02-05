@@ -65,10 +65,12 @@ public:
     /**
      * \brief Initialize energy and gradient.
      */
+    template <typename Pot>
     void initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
                                      const AtomsConfiguration& atoms_config,
                                      const vector3_reg (&system_size)[3],
-                                     Observation& middle_point);
+                                     Observation& middle_point,
+                                     Pot& general_potential);
     
     /**
      * \brief Invoke potential calculation.
@@ -81,19 +83,10 @@ public:
      * @param mid_point Coordinates, energy and gradients of the middle point of the dimer (1 x D)
      */
     // used to be ECuH2()
-    void generalPotential(const AtomsConfiguration& atoms_config,
-               const vector3_reg (&cell_dimensions)[3], Observation& mid_point);
-
-    /**
-     * \brief Low-level potential calculation.
-     * This is an auxiliary function. It's called from generalPotential().
-     * @param R Coordinates of atoms
-     * @param cell_dimensions Cell dimension
-     * @param F Calculated force
-     * @param E Calculated energy
-     */
-    void CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3],
-              gpr::Coord& F, double& E);
+    template <typename Pot>
+    void calculateGeneralPotential(const AtomsConfiguration& atoms_config,
+               const vector3_reg (&cell_dimensions)[3], Observation& mid_point,
+                                   Pot& general_potential);
     
     /**
      * \brief Update an atomic configuration with new coordinates for the unfreezed atoms.
@@ -124,5 +117,7 @@ public:
 };
 
 }  // namespace aux
+
+#include "ProblemSetUp.inl"
 
 #endif /* GPR_GPDIMER_H_ */

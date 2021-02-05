@@ -14,6 +14,7 @@
 #include "gpr/covariance_functions/ConstantCF.h"
 #include "gpr/covariance_functions/SexpatCF.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/Potentials/EAMPotential.h"
 #include "managers/io/FileManager.h"
 
 void setUpProblem(atmd::AtomicDimer &atomic_dimer)
@@ -147,6 +148,7 @@ int main(int argc, char **argv)
 
 //    // Declare main objects
 //    atmd::AtomicDimer atomic_dimer;
+//    pot::EAMPotential eam_potential;
 //
 //    // Set up the problem
 //    // Define (default) properties of the internal algorithms
@@ -155,7 +157,7 @@ int main(int argc, char **argv)
 //    setUpProblem(atomic_dimer);
 //
 //    // Execute the dimer method with GPR
-//    atomic_dimer.execute();
+//    atomic_dimer.execute(eam_potential);
 
     return error;
 }

@@ -31,6 +31,7 @@ SRCS := \
 	tests/gpr/prior/PriorLogUnifTest.cpp \
 	tests/gpr/prior/PriorSqrttTest.cpp \
 	tests/gpr/prior/PriorTTest.cpp \
+	tests/gpr/Potentials/EAMPotentialTest.cpp \
 	tests/gpr/AtomicDimerTest.cpp \
 	tests/managers/io/FileManagerTest.cpp \
 	backend/DistributionFunctions.cpp \
@@ -48,6 +49,7 @@ SRCS := \
 	gpr/prior/PriorSqrtt.cpp \
 	gpr/prior/PriorT.cpp \
 	gpr/prior/PriorUnif.cpp \
+	gpr/Potentials/EAMPotential.cpp \
 	gpr/AtomicDimer.cpp \
 	gpr/AtomicDimerInit.cpp \
 	managers/io/FileManager.cpp \
@@ -79,6 +81,7 @@ obj:
 	@mkdir -p $(OBJDIR)/tests/gpr/ml
 	@mkdir -p $(OBJDIR)/tests/gpr/observation_models
 	@mkdir -p $(OBJDIR)/tests/gpr/prior
+	@mkdir -p $(OBJDIR)/tests/gpr/Potentials
 	@mkdir -p $(OBJDIR)/tests/managers
 	@mkdir -p $(OBJDIR)/tests/managers/io
 	@mkdir -p $(OBJDIR)/backend
@@ -89,6 +92,7 @@ obj:
 	@mkdir -p $(OBJDIR)/gpr/ml
 	@mkdir -p $(OBJDIR)/gpr/observation_models
 	@mkdir -p $(OBJDIR)/gpr/prior
+	@mkdir -p $(OBJDIR)/gpr/Potentials
 	@mkdir -p $(OBJDIR)/managers
 	@mkdir -p $(OBJDIR)/managers/io
 	@echo ' '
