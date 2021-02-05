@@ -17,6 +17,7 @@
 #include <set>
 
 #include "../Enums.h"
+#include "../Potentials/EAMPotential.h"
 
 namespace aux {
 
@@ -29,15 +30,6 @@ void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Fiel
 {
     if (E_R.getSize() != 0)
         E_R = E_R - E_reference;
-}
-
-void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
-                                               const AtomsConfiguration& atoms_config,
-                                               const vector3_reg (&system_size)[3],
-                                               Observation& middle_point)
-{
-    middle_point.E.resize(E_reference.getNi(), E_reference.getNj(), E_reference.getNk());
-    generalPotential(atoms_config, system_size, middle_point);
 }
 
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
@@ -165,125 +157,6 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
         }
     }
     return new_active_atoms;
-}
-
-void ProblemSetUp::CuH2(const gpr::Coord& R, const vector3_reg (&cell_dimensions)[3],
-                        gpr::Coord& F, double& E)
-{
-    std::string con_file_name = "tmp.con";
-    std::string forces_file_name = "forces.out";
-    std::string energy_file_name = "energy.out";
-    std::string energy_xecutable_name = "./mEAMCUH2";
-    std::ofstream os;
-    std::ifstream is;
-    vector3_reg celldim = {cell_dimensions[0].x,
-                           cell_dimensions[1].y,
-                           cell_dimensions[2].z};
-
-    /*
-     * THIS BLOCK WRITES PROPER INPUT (.con) FOR THE POTENTIAL
-     * note: rueit only works if two H atoms are included and placed at the end
-     * of the Cu gpr::Coordinates
-     */
-    os.open(con_file_name.c_str(), std::ios::out);
-    assert(((void)("Output file cannot be opened"), os.is_open()));
-
-    os << "Random Number Seed"
-       << "\n";
-    os << "Time"
-       << "\n";
-
-    os << celldim << "\n";
-
-    // FIXME: should not be hard-coded, or there should be a comment
-    os << "90.0000000000000000 90.0000000000000000 90.0000000000000000"
-       << "\n";
-    os << "0 0"
-       << "\n";
-
-    os << R.getNumPoints() << " " << 0 << " " << 1 << "\n";
-    os << 2 << "\n";
-    assert(((void)("The number of points in vector R is too small"),
-            R.getSize() >= 2));
-    os << R.getNumPoints() - 2 << " " << 2 << "\n";
-    os << "63.5459999999999994 1.00792999999999999"
-       << "\n";
-
-    os.setf(std::ios::fixed);
-    os.precision(14);
-    os << "Cu"
-       << "\n";
-    os << "Components of Type 1"
-       << "\n";
-    for (Index_t n = 0; n < R.getNumPoints() - 2; ++n) {
-        os << R.at(0, n) << " " << 0 << " " << n << "\n";
-    }
-
-    os << "H"
-       << "\n";
-    os << "Components of Type 2"
-       << "\n";
-    for (Index_t n = R.getNumPoints() - 2; n < R.getNumPoints(); ++n) {
-        os << R.at(0, n) << " " << 0 << " " << n << "\n";
-    }
-
-    os.close();
-
-    // Call the executable (compiled from a fortran code)
-    // Note, the executable for the energy estimation should be placed in the
-    // same folder as the executable for the GPR code.
-    std::system(energy_xecutable_name.c_str());
-
-    // Get forces
-    is.open(forces_file_name.c_str(), std::ios::in);
-    Index_t dummy_id;
-    vector3_reg dummy_vec;
-    F.resize(R.getNi(), R.getNj());
-    for (Index_t n = 0; n < F.getNumPoints(); ++n) {
-        is >> dummy_id >> dummy_vec.x >> dummy_vec.y >> dummy_vec.z;
-        F.set(0, n, dummy_vec);
-    }
-    is.close();
-
-    // Get energy
-    is.open(energy_file_name.c_str(), std::ios::in);
-    is >> E;
-    is.close();
-}
-
-void ProblemSetUp::generalPotential(const AtomsConfiguration& atoms_config,
-                                    const vector3_reg (&cell_dimensions)[3],
-                                    Observation& middle_point)
-{
-    Index_t num_im = middle_point.R.getNi();
-    Index_t dim = middle_point.R.getNj();
-    gpr::Coord coord_atom_new;
-    gpr::Coord G_local;
-    double E_local = 0.;
-    Index_t num_atoms = atoms_config.is_frozen.getSize();
-
-    middle_point.E.resize(num_im, 1);
-    middle_point.G.resize(num_im, dim);
-    
-    updateConf(middle_point.R, atoms_config, coord_atom_new);
-    
-    for (Index_t n = 0; n < num_im; ++n) {
-        CuH2(coord_atom_new, cell_dimensions, G_local, E_local);
-
-        middle_point.E(n, 0) = E_local;
-
-        Index_t counter = 0;
-        for (Index_t m = 0; m < num_atoms; ++m) {
-            if (atoms_config.is_frozen[m] == 0) {
-                middle_point.G.set(n, counter++, G_local.at(n, m));
-            }
-        }
-        middle_point.G *= -1.;
-
-        // FIXME: check if transposition and reshaping are actually needed
-        // Gi = reshape(Gi',1,size(Gi,1)*3);
-        // G(i,:) = Gi;
-    }
 }
 
 void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,

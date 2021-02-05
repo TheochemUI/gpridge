@@ -10,7 +10,9 @@
 #define GPR_GPR_H_
 
 #include <Eigen/Dense>
+#include <chrono>
 
+#include "auxiliary/ProblemSetUp.h"
 #include "../data_types/Field.h"
 #include "../structures/Structures.h"
 #include "covariance_functions/ConstantCF.h"
@@ -64,9 +66,10 @@ public:
      * the middle point of the dimer, and the GP hyperparameters are
      * reoptimized.
      *
+     * @param general_potential Reference to a class of general potential
      */
-    // replicates behavior of atomic_GP_dimer from MATLAB
-    void execute();
+    template <typename Pot>
+    void execute(Pot& general_potential);
 
     /* *********************************** */
     /* ************* Getters ************* */
@@ -166,12 +169,15 @@ private:
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    void evaluateAccurateEnergyAndForceAtMidPoint(Observation& obs);
+    template <typename Pot>
+    void evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_point,
+                                                  Pot& general_potential);
 
     /**
      * \brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForce(Observation& obs);
+    template <typename Pot>
+    void evaluateAccurateEnergyAndForce(Observation& obs, Pot& general_potential);
 
     void updateLocation(const gpr::Coord orient,
                         const gpr::Coord& middle_point,
@@ -253,7 +259,9 @@ private:
      * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
      * Vilhjalmur Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
-    void performInitialRotations(Observation& middle_point, gpr::Coord& orient);
+    template <typename Pot>
+    void performInitialRotations(Observation& middle_point, gpr::Coord& orient,
+                                 Pot& potential);
     
     /**
      * \brief Perfom GPR iterations.
@@ -262,8 +270,10 @@ private:
      * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
      * Vilhjalmur Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
+    template <typename Pot>
     std::pair<double, gpr::Coord> performGPRIterations(Observation& middle_point,
-                                                       gpr::Coord& orient);
+                                                       gpr::Coord& orient,
+                                                       Pot& potential);
     
     // Returns curvature
     double performRotationAndTranslationWithGPR(const double stop_dimer_gp,
