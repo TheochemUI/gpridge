@@ -208,7 +208,7 @@ public:
 
     inline void setLengthScale(double value);
 
-    inline void setConfInfo(const ConfInfo& value);
+    inline void setConfInfo(const AtomsConfiguration& value);
     
     /**
      * \brief Set  parameters of \e this covariance function  using the provided
@@ -243,7 +243,7 @@ private:
     bool initialized;
     double magnSigma2;
     Field<double> lengthScale;
-    ConfInfo conf_info;
+    AtomsConfiguration conf_info;
 
     PriorParameters prior_parameters_gaussian;
     PriorParameters prior_parameters_sqrtt;

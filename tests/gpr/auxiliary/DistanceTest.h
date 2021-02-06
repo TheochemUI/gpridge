@@ -22,7 +22,7 @@ public:
     virtual ~DistanceTest();
 
     aux::Distance distance;
-    ConfInfo conf_info;
+    AtomsConfiguration conf_info;
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.

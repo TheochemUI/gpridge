@@ -33,25 +33,25 @@ void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Fiel
 }
 
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
-                         ConfInfo& conf_info, ConfInfo& conf_info_inactive)
+                                       AtomsConfiguration& atoms_config)
 {
     // update_active_fro()
     std::vector<Index_t> atomtype_active_fro_new(
-        conf_info_inactive.conf_fro.getNj(), 0);    // Atomtypes of new active frozen atoms
+                                                 atoms_config.atoms_froz_inactive.getNj(), 0);    // Atomtypes of new active frozen atoms
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
-    std::vector<Index_t> to_be_removed(conf_info_inactive.conf_fro.getNj(), 0);
+    std::vector<Index_t> to_be_removed(atoms_config.atoms_froz_inactive.getNj(), 0);
     Index_t last_elt = 0;
     
-    if (conf_info_inactive.conf_fro.getNj() > 0) {
+    if (atoms_config.atoms_froz_inactive.getNj() > 0) {
         if (actdist_fro < UINT_MAX) {
             // Activate inactive frozen atoms within the radius of 'actdist_fro'
             // from some moving atom
             for (Index_t i = 0; i < R.getNi(); ++i) {
-                for (Index_t n = 0; n < conf_info_inactive.conf_fro.getNj() / 3;
+                for (Index_t n = 0; n < atoms_config.atoms_froz_inactive.getNj() / 3;
                      ++n) {
 
                     vector3_reg conf_ifro =
-                        conf_info_inactive.conf_fro.at(0, n);
+                    atoms_config.atoms_froz_inactive.at(0, n);
                     std::vector<double> dist_ifro_i(R.getNumPoints());
                     int active_fro_new_i = EMPTY;
 
@@ -73,18 +73,18 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                     if (active_fro_new_i != EMPTY) {
                         new_active_atoms = true;
 
-                        conf_info.conf_fro.appendVector3d(
-                          conf_info_inactive.conf_fro.at(0, active_fro_new_i));
+                        atoms_config.atoms_froz_active.appendVector3d(
+                          atoms_config.atoms_froz_inactive.at(0, active_fro_new_i));
   
-                        // conf_info.atomtype_fro = [conf_info.atomtype_fro,conf_info_inactive.atomtype_ifro(active_fro_new_i)];
-                        Index_t old_nj = conf_info.atomtype_fro.getNj();
-                        conf_info.atomtype_fro.resize(1,
+                        // atoms_config.atomtype_fro = [atoms_config.atomtype_fro,atoms_config.atomtype_ifro(active_fro_new_i)];
+                        Index_t old_nj = atoms_config.atomtype_froz_active.getNj();
+                        atoms_config.atomtype_froz_active.resize(1,
                                                       old_nj + 1, 1, false);
-                        conf_info.atomtype_fro[old_nj] =
-                            conf_info_inactive.atomtype_fro[active_fro_new_i];
+                        atoms_config.atomtype_froz_active[old_nj] =
+                            atoms_config.atomtype_froz_inactive[active_fro_new_i];
                         
                         atomtype_active_fro_new[last_elt] =
-                            conf_info_inactive.atomtype_fro[active_fro_new_i];
+                            atoms_config.atomtype_froz_inactive[active_fro_new_i];
 
                         to_be_removed[last_elt] = active_fro_new_i;
 
@@ -100,33 +100,33 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
             }
             
             // Remove redundant elements
-            // conf_info_inactive.conf_ifro(active_fro_new_i,:) = [];
-            // conf_info_inactive.atomtype_ifro(active_fro_new_i) = [];
+            // atoms_config.conf_ifro(active_fro_new_i,:) = [];
+            // atoms_config.atomtype_ifro(active_fro_new_i) = [];
             for (int n = last_elt - 1; n >= 0; --n) {
-                conf_info_inactive.conf_fro.deleteSliceVAt(to_be_removed[n]);
-                conf_info_inactive.atomtype_fro.deleteSliceV(to_be_removed[n]);
+                atoms_config.atoms_froz_inactive.deleteSliceVAt(to_be_removed[n]);
+                atoms_config.atomtype_froz_inactive.deleteSliceV(to_be_removed[n]);
             }
 
 //            atomtype_active_fro_new.erase(
 //                atomtype_active_fro_new.begin() + last_elt,
 //                atomtype_active_fro_new.end());
-//            conf_info.atomtype_fro.appendVector(atomtype_active_fro_new);
-//            // conf_info.atomtype_fro.resize(
+//            atoms_config.atomtype_fro.appendVector(atomtype_active_fro_new);
+//            // atoms_config.atomtype_fro.resize(
 //            //     1, (Index_t)atomtype_active_fro_new.size());
-//            // conf_info.atomtype_fro = atomtype_active_fro_new;
+//            // atoms_config.atomtype_fro = atomtype_active_fro_new;
         }
         else {
             // Activate all inactive frozen atoms
             new_active_atoms = true;
 
-            conf_info.conf_fro.append(conf_info_inactive.conf_fro);
-            conf_info.atomtype_fro.append(conf_info_inactive.atomtype_fro);
+            atoms_config.atoms_froz_active.append(atoms_config.atoms_froz_inactive);
+            atoms_config.atomtype_froz_active.append(atoms_config.atomtype_froz_inactive);
 
             for (Index_t n = 0; n < atomtype_active_fro_new.size(); ++n)
-                atomtype_active_fro_new[n] = conf_info_inactive.atomtype_fro[n];
+                atomtype_active_fro_new[n] = atoms_config.atomtype_froz_inactive[n];
 
-            conf_info_inactive.conf_fro.clear();
-            conf_info_inactive.atomtype_fro.clear();
+            atoms_config.atoms_froz_inactive.clear();
+            atoms_config.atomtype_froz_inactive.clear();
         }
 
         // Activate new pairtypes if necessary
@@ -139,18 +139,18 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                                         atomtype_active_fro_new.end());
             atomtype_active_fro_new.erase(last_fro, atomtype_active_fro_new.end());
             
-            // Get unique indices from `conf_info.atomtype_mov`.
+            // Get unique indices from `atoms_config.atomtype_mov`.
             std::set<Index_t> unique_atomtype_mov(
-                conf_info.atomtype_mov.getInternalVector().begin(),
-                conf_info.atomtype_mov.getInternalVector().end());
+                atoms_config.atomtype_mov.getInternalVector().begin(),
+                atoms_config.atomtype_mov.getInternalVector().end());
 
             // TODO: check! this looks like set_pairtype_mov()
             for (auto& at_i: unique_atomtype_mov) {
                 for (auto& at_j: atomtype_active_fro_new) {
-                    if (conf_info.pairtype(at_i, at_j) == EMPTY) {
-                        ++conf_info.n_pt;
-                        conf_info.pairtype(at_i, at_j) = conf_info.n_pt + EMPTY;
-                        conf_info.pairtype(at_j, at_i) = conf_info.n_pt + EMPTY;
+                    if (atoms_config.pairtype(at_i, at_j) == EMPTY) {
+                        ++atoms_config.n_pt;
+                        atoms_config.pairtype(at_i, at_j) = atoms_config.n_pt + EMPTY;
+                        atoms_config.pairtype(at_j, at_i) = atoms_config.n_pt + EMPTY;
                     }
                 }
             }

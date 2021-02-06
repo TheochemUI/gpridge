@@ -32,15 +32,15 @@ TEST_F(SCGTest, optimization)
     Eigen::VectorXd x_ind(14, 1);
     Eigen::VectorXd w_ref(3);
     gpr::Field<double> tmp;
-    ConfInfo conf_info;
+    AtomsConfiguration conf_info;
     gpr::PriorParameters parameters;
     GPRSetup gpr_parameters;
     OptimizationAlgorithmSettings settings;
     io::FileManager io_manager;
 
     gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    conf_info.conf_fro.resize(1, 26 * 3);
-    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atoms_froz_active.resize(1, 26 * 3);
+    conf_info.atomtype_froz_active.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
@@ -75,10 +75,10 @@ TEST_F(SCGTest, optimization)
     x_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
-                                 conf_info.conf_fro.getInternalVector());
+                                 conf_info.atoms_froz_active.getInternalVector());
 
     conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_fro.set(1);
+    conf_info.atomtype_froz_active.set(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;

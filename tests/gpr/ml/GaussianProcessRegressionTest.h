@@ -29,7 +29,7 @@ public:
     Eigen::MatrixXd x2;
     Eigen::VectorXd x1_ind;
     Eigen::VectorXd x2_ind;
-    ConfInfo conf_info;
+    AtomsConfiguration conf_info;
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.

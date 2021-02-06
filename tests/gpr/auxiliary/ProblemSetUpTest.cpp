@@ -32,16 +32,15 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     gpr::Coord R_new;
     Index_t actdist_fro;
     bool atoms_were_changed;
-    ConfInfo conf_info;
-    ConfInfo conf_info_inactive;
+    AtomsConfiguration atoms_conf;
     gpr::Coord conf_fro_ref;
 
     R_new.resize(1, 3 * 2);
-    conf_info_inactive.conf_fro.resize(1, 3 * 216);
-    conf_info_inactive.atomtype_fro.resize(1, 216);
-    conf_info.atomtype_fro.resize(1, 216);
-    conf_info.pairtype.resize(2, 2);
-    conf_info.atomtype_mov.resize(1, 2);
+    atoms_conf.atoms_froz_inactive.resize(1, 3 * 216);
+    atoms_conf.atomtype_froz_inactive.resize(1, 216);
+    atoms_conf.atomtype_froz_active.resize(1, 216);
+    atoms_conf.pairtype.resize(2, 2);
+    atoms_conf.atomtype_mov.resize(1, 2);
     conf_fro_ref.resize(1, 3 * 190);
 
     R_new.set(0, 0, {8.982373164830571, 9.937230835772036, 7.894416323850492});
@@ -49,59 +48,59 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     actdist_fro = 5;
 
-    conf_info.atomtype_mov.set(0);
-    conf_info_inactive.atomtype_fro.set(1);
-    conf_info.pairtype.set(EMPTY);
-    conf_info.pairtype(0, 0) = 0;
-    conf_info.n_pt = 1;
+    atoms_conf.atomtype_mov.set(0);
+    atoms_conf.atomtype_froz_inactive.set(1);
+    atoms_conf.pairtype.set(EMPTY);
+    atoms_conf.pairtype(0, 0) = 0;
+    atoms_conf.n_pt = 1;
 
     io_manager.readFromPlainFile(
         "tests/gpr/auxiliary/ref/ConfigurationInactiveFrozen.dat",
-        conf_info_inactive.conf_fro.getInternalVector());
+                                 atoms_conf.atoms_froz_inactive.getInternalVector());
 
     io_manager.readFromPlainFile(
         "tests/gpr/auxiliary/ref/ReferenceConfigurationFrozen.dat",
         conf_fro_ref.getInternalVector());
 
     atoms_were_changed = setup.activateFrozenAtoms(
-        R_new, actdist_fro, conf_info, conf_info_inactive);
+        R_new, actdist_fro, atoms_conf);
 
     EXPECT_EQ(atoms_were_changed, true)
         << "Variable `atoms_were_changed` is not equal to 'true'.";
 
-    EXPECT_EQ(conf_info.pairtype(0, 0), 0) << "Wrong value of pairtype(0, 0).";
-    EXPECT_EQ(conf_info.pairtype(0, 1), 1) << "Wrong value of pairtype(0, 1).";
-    EXPECT_EQ(conf_info.pairtype(1, 0), 1) << "Wrong value of pairtype(1, 0).";
-    EXPECT_EQ(conf_info.pairtype(1, 1), EMPTY)
+    EXPECT_EQ(atoms_conf.pairtype(0, 0), 0) << "Wrong value of pairtype(0, 0).";
+    EXPECT_EQ(atoms_conf.pairtype(0, 1), 1) << "Wrong value of pairtype(0, 1).";
+    EXPECT_EQ(atoms_conf.pairtype(1, 0), 1) << "Wrong value of pairtype(1, 0).";
+    EXPECT_EQ(atoms_conf.pairtype(1, 1), EMPTY)
         << "Wrong value of pairtype(1, 1).";
 
-    EXPECT_EQ(conf_info_inactive.conf_fro.getNi(), 1)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.getNi(), 1)
         << "Wrong number of elements in i-th direction in field "
-           "conf_info_inactive.conf_fro.";
-    EXPECT_EQ(conf_info_inactive.conf_fro.getNj(), 3 * 190)
+           "atoms_conf.conf_fro.";
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.getNj(), 3 * 190)
         << "Wrong number of elements in j-th direction in field "
-           "conf_info_inactive.conf_fro.";
+           "atoms_conf.conf_fro.";
 
-    EXPECT_EQ(conf_info_inactive.atomtype_fro.getNi(), 1)
+    EXPECT_EQ(atoms_conf.atomtype_froz_inactive.getNi(), 1)
         << "Wrong number of elements in i-th direction in field "
-           "conf_info_inactive.atomtype_fro.";
-    EXPECT_EQ(conf_info_inactive.atomtype_fro.getNj(), 190)
+           "atoms_conf.atomtype_fro.";
+    EXPECT_EQ(atoms_conf.atomtype_froz_inactive.getNj(), 190)
         << "Wrong number of elements in j-th direction in field "
-           "conf_info_inactive.atomtype_fro.";
+           "atoms_conf.atomtype_fro.";
 
-    for (Index_t i = 0; i < conf_info_inactive.conf_fro.getNi(); ++i) {
-        for (Index_t j = 0; j < conf_info_inactive.conf_fro.getNj(); ++j) {
+    for (Index_t i = 0; i < atoms_conf.atoms_froz_inactive.getNi(); ++i) {
+        for (Index_t j = 0; j < atoms_conf.atoms_froz_inactive.getNj(); ++j) {
             EXPECT_LE(
-                fabs(conf_info_inactive.conf_fro(i, j) - conf_fro_ref(i, j)),
+                fabs(atoms_conf.atoms_froz_inactive(i, j) - conf_fro_ref(i, j)),
                 DBL_EPSILON)
-                << "Elements of the `conf_info_inactive.conf_fro` "
+                << "Elements of the `atoms_conf.conf_fro` "
                    "are not equal to the expected ones.";
         }
     }
 
-    for (Index_t n = 0; n < conf_info_inactive.atomtype_fro.getSize(); ++n) {
-        EXPECT_EQ(conf_info_inactive.atomtype_fro[n], 1)
-            << "Elements of the `conf_info_inactive.atomtype_fro` are not "
+    for (Index_t n = 0; n < atoms_conf.atomtype_froz_inactive.getSize(); ++n) {
+        EXPECT_EQ(atoms_conf.atomtype_froz_inactive[n], 1)
+            << "Elements of the `atoms_conf.atomtype_fro` are not "
                "equal to the expected ones.";
     }
 }

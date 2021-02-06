@@ -46,7 +46,7 @@ AtomicDimer::~AtomicDimer()
 
 void AtomicDimer::clear()
 {
-    atom_config.clear();
+    atoms_config.clear();
     cell_dimensions[0] = {};
     cell_dimensions[1] = {};
     cell_dimensions[2] = {};
@@ -206,17 +206,14 @@ void AtomicDimer::translateDimer(const Observation& middle_point,
 
 bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
                                           Rotinfo& rot_info,
-                                          TransInfo& trans_info,
-                                          ConfInfo& conf_info,
-                                          ConfInfo& conf_info_inactive)
+                                          TransInfo& trans_info)
 {
     aux::ProblemSetUp setup;
     bool atoms_were_updated = false;
     
     if (std::isfinite(actdist_fro)) {
         atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
-                                                       conf_info,
-                                                       conf_info_inactive);
+                                                       atoms_config);
         if (atoms_were_updated) {
             gpr::Field<double> dummy;
             gpr::Field<double> dist;
@@ -225,12 +222,12 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
             dummy[0] = 1.;
 
             log_man << "More frozen atoms activated. Now "
-                    << conf_info.conf_fro.getNi() / 3 << " active and "
-                    << conf_info_inactive.conf_fro.getNi() / 3
+                    << atoms_config.atoms_froz_active.getNi() / 3 << " active and "
+                    << atoms_config.atoms_froz_inactive.getNi() / 3
                     << " inactive frozen atoms.\n";
             
-            gpr_model->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
-            gpr_model->setHyperparameters(all_obs, conf_info, true, false, false);
+            gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
+            gpr_model->setHyperparameters(all_obs, atoms_config, true, false, false);
 
            
             rot_info.clearOld();
@@ -244,8 +241,8 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     return atoms_were_updated;
 }
 
-bool AtomicDimer::limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
-                                   TransInfo& trans_info, gpr::Coord& R_new)
+bool AtomicDimer::limitTranslation(const gpr::Coord& R, TransInfo& trans_info,
+                                   gpr::Coord& R_new)
 {
     aux::Distance distance;
     gpr::Field<double> R_diff;
@@ -269,7 +266,7 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R, const ConfInfo& conf_inf
         }
     }
 
-    distance.mindist_interatomic(R, conf_info, dist);
+    distance.mindist_interatomic(R, atoms_config, dist);
     steplength_atomwise_limit.resize(dist.getSize());
     tmp = 0.5 * (1. - ratio_at_limit);
     for (Index_t n = 0; n < steplength_atomwise_limit.getSize(); ++n) {
@@ -302,7 +299,6 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R, const ConfInfo& conf_inf
 
 bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                               const gpr::Coord& R_all,
-                                              const ConfInfo& conf_info,
                                               Index_t& num_es1)
 {
     bool res = false;
@@ -310,7 +306,7 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     gpr::Field<double> dist;
     double disp1D_nearest;
     
-    distance.dist_max1Dlog(R_new, R_all, conf_info, dist);
+    distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
     disp1D_nearest = dist.getMinElt();
     
     if (disp1D_nearest > fabs(log(ratio_at_limit))) {
@@ -436,16 +432,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
                                                       rot_info,
                                                       trans_info);
         
-        // Check if new active frozen atoms and update 'conf_info' and 'conf_info_inactive'
-        if (updateActiveFrozenAtoms(R_new, rot_info, trans_info, conf_info,
-                                    conf_info_inactive)) {
+        // Check if new active frozen atoms and update 'atoms_config' and 'atoms_config'
+        if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
             log_man << "updateActiveFrozenAtoms\n";
             gpr_model->optimize(all_obs);
         }
         
         // Limit the move if any atom-wise step length is larger than
         // 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance
-        if (limitTranslation(middle_point.R, conf_info, trans_info, R_new)) {
+        if (limitTranslation(middle_point.R, trans_info, R_new)) {
             log_man << "Warning: the step length of inner iteration "
                         << inner_iter + 1 << " limited.\n";
         }
@@ -460,7 +455,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055 )
         if (inner_iter > 0)
         {
-            if (isInterAtomicDistanceTooBig(R_new, all_obs.R, conf_info, num_es1)) {
+            if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
