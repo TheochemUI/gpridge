@@ -43,15 +43,13 @@ public:
      *
      * @param R Coordinates of moving atoms
      * @param actdist_fro Activation distance for moving+frozen atom pairs
-     * @param conf_info   Structure array including information about the
-     *                   configurations necessary for the GP model
-     * @param conf_info_inactive Structure array including information about
-     *                           inactive frozen atoms
+     * @param atoms_config Structure including information about the
+     *                     configurations necessary for the GP model
      * @return True if new active frozen atoms included, False if not
      */
     // used to be update_active_fro
     bool activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
-                             ConfInfo& conf_info, ConfInfo& conf_info_inactive);
+                             AtomsConfiguration& atoms_config);
 
     /**
      * \brief Subtract reference energy value from \e E_R.
