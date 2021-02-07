@@ -62,8 +62,8 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
         "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
         atom_config.positions.getInternalVector());
     
-    dimer.callGeneralPotentialFromEON(atom_config, box, middle_point,
-                                      morse);
+    dimer.setAtomsConfiguration(atom_config);
+    dimer.callGeneralPotentialFromEON(box, middle_point, morse);
     
     E_ref = -0.71016446199686;
     G_ref(0, 0) = 0.;

@@ -38,7 +38,7 @@ public:
      * GPR model
      * @param parameters Structure of parameters
      */
-    void initialize(const InputParameters& parameters, const ConfInfo& conf_info);
+    void initialize(const InputParameters& parameters, const AtomsConfiguration& conf_info);
 
     /**
      * \brief Set up hyperparameters for GPR.
@@ -49,7 +49,7 @@ public:
      * @param update_sqrt_prior_param Set to "true" to update parameters of the SQRT prior
      */
     void setHyperparameters(const Observation& all_obs,
-                            const ConfInfo& conf_info,
+                            const AtomsConfiguration& conf_info,
                             const bool update_sexpat_cf_param = true,
                             const bool update_const_cf_param = true,
                             const bool update_sqrt_prior_param = true);

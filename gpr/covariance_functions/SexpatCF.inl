@@ -20,7 +20,7 @@ inline void SexpatCF::setLengthScale(double value)
     lengthScale.set(value);
 }
 
-inline void SexpatCF::setConfInfo(const ConfInfo& value)
+inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 {
     conf_info = value;
 }
@@ -47,7 +47,7 @@ inline void SexpatCF::clear()
     initialized = false;
     magnSigma2 = 0.;
     lengthScale.set(0.);
-    conf_info.clear();
+    conf_info.clearDistribution();
 }
 
 inline void SexpatCF::setPriorParametersGaussian(const PriorParameters& prior)

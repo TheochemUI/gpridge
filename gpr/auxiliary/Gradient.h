@@ -43,7 +43,7 @@ public:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateDerivativesSameDim(
-        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
         const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims,
         uint8_t calc_options,
         Derivatives<std::vector<gpr::Field<double> > >& derivatives,
@@ -67,7 +67,7 @@ public:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateDerivativesDiffDim(
-        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
         const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims1,
         const gpr::Field<Index_t>& dims2, const uint8_t calc_options,
         const uint8_t direction_x2,
@@ -129,7 +129,7 @@ private:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateGradientBetweenMovingAtoms(
-        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
         const gpr::Field<double>& lengthScale, const Index_t direction_x1,
         const Index_t direction_x2, const Indices2D& ind, uint8_t calc_options,
         Derivatives<gpr::Field<double>*> derivatives,
@@ -150,7 +150,7 @@ private:
      * @param derivatives_pt Field of pairtype derivatives
      */
     void calculateGradientBetweenMovingAndFrozenAtoms(
-        const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+        const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
         const gpr::Field<double>& lengthScale, const Index_t direction_x1,
         const Index_t direction_x2, const Indices2D& ind, uint8_t calc_options,
         Derivatives<gpr::Field<double>*> derivatives,
@@ -168,7 +168,7 @@ private:
      * @param D_pt Allocated field of pairtype derivatives
      */
     void resizeDerivativeFields(const gpr::Coord& x1, const gpr::Coord& x2,
-                                const ConfInfo& conf_info,
+                                const AtomsConfiguration& conf_info,
                                 const uint8_t calc_options,
                                 const uint8_t field_type, gpr::Field<double>& D,
                                 std::vector<gpr::Field<double> >& D_pt);

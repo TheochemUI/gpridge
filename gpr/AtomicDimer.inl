@@ -11,6 +11,19 @@
 
 namespace atmd {
 
+inline double AtomicDimer::calculateCurvature(const gpr::Coord& orient,
+                                              const Observation& approx_obs)
+{
+    double curvature = 0.;
+
+    for (Index_t j = 0; j < approx_obs.G.getNj(); ++j) {
+        curvature += (approx_obs.G(1, j) - approx_obs.G(0, j)) * orient(0, j);
+    }
+    curvature /= dimer_sep;
+    
+    return curvature;
+}
+
 inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint()
 {
     Eigen::VectorXd force(middle_point_final.G.getNj());
@@ -75,9 +88,13 @@ inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
     return gpr_model;
 }
 
+inline void AtomicDimer::setAtomsConfiguration(const AtomsConfiguration& _atoms_config)
+{
+    atoms_config = _atoms_config;
+}
+
 template <typename T>
-void AtomicDimer::callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
-                                              const vector3_reg (&cell_dimensions)[3],
+void AtomicDimer::callGeneralPotentialFromEON(const vector3_reg (&cell_dimensions)[3],
                                               Observation& mid_point,
                                               T& potential)
 {
@@ -122,7 +139,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_p
 
     if (middle_point_init.E.isEmpty()) {
         // Calculate energy and gradient at the middle point of the dimer
-        problem_setup.calculateGeneralPotential(atom_config, cell_dimensions,
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
                                                 middle_point, general_potential);
         
         // OR call for
@@ -140,7 +157,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_p
     else {
         E_zero_level = middle_point_init.E;
         
-        problem_setup.calculateGeneralPotential(atom_config, cell_dimensions,
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
                                                 middle_point, general_potential);
         
         // OR call for
@@ -162,7 +179,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(Observation& obs, Pot& general_
 {
     aux::ProblemSetUp problem_setup;
 
-    problem_setup.calculateGeneralPotential(atom_config, cell_dimensions, obs,
+    problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, obs,
                                             general_potential);
     
     // OR call for
@@ -204,7 +221,7 @@ void AtomicDimer::performInitialRotations(Observation& middle_point,
         }
         
         // 5.a) Update the GP model based on the energy and force evaluations
-        gpr_model->setHyperparameters(all_obs, conf_info);
+        gpr_model->setHyperparameters(all_obs, atoms_config);
         gpr_model->optimize(all_obs);
         
         // Define the initial dimer orientation for the inner iteration loop
@@ -292,10 +309,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         // 6.a) Update the GP model based on the energy and force evaluations.
         bool update_sexpat_param = false;
         if (outer_iter < 1 ||
-            conf_info.n_pt > gpr_model->getSexpAtCovarianceFunction()->getLengthScaleRef().getNj()) {
+            atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()->getLengthScaleRef().getNj()) {
             update_sexpat_param = true;
         }
-        gpr_model->setHyperparameters(all_obs, conf_info, update_sexpat_param);
+        gpr_model->setHyperparameters(all_obs, atoms_config, update_sexpat_param);
         gpr_model->optimize(all_obs);
         
         // Ddefine the convergence threshold for the relaxation phase
@@ -323,16 +340,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence
         //      using the GP approximation of the energy gradient.
-        performRotationAndTranslationWithGPR(stop_dimer_gp,
-                                             middle_point,
-                                             orient,
-                                             R_latest_conv,
-                                             R_previous,
-                                             orient_latest_conv,
-                                             orient_previous,
-                                             R_new,
-                                             num_esmax,
-                                             num_es1);
+        curvature = performRotationAndTranslationWithGPR(stop_dimer_gp,
+                                                         middle_point,
+                                                         orient,
+                                                         R_latest_conv,
+                                                         R_previous,
+                                                         orient_latest_conv,
+                                                         orient_previous,
+                                                         R_new,
+                                                         num_esmax,
+                                                         num_es1);
         
         // 6.c) Evaluate accurate energy E0 and force F0 at R0.
         evaluateAccurateEnergyAndForce(middle_point, potential);

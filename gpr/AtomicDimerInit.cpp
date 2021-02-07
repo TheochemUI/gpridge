@@ -14,9 +14,7 @@ void AtomicDimer::initialize(const InputParameters& parameters,
                              const Observation& init_observations,
                              const Observation& init_middle_point,
                              const gpr::Coord& init_orientation,
-                             const ConfInfo& init_conf_info,
-                             const ConfInfo& init_conf_info_inactive,
-                             const AtomsConfiguration& init_atom_config)
+                             const AtomsConfiguration& init_atoms_config)
 {
     if (parameters.method_rot.value == "LBFGS_alg")
         method_rot = LBFGS_alg;
@@ -67,12 +65,11 @@ void AtomicDimer::initialize(const InputParameters& parameters,
     middle_point_init = init_middle_point;
     all_obs = init_observations;
     
-    conf_info.copy(init_conf_info);
-    conf_info_inactive.copy(init_conf_info_inactive);
+//    _atoms_config.copy(init_atom_config);
+
+    atoms_config = init_atoms_config;
     
-    gpr_model->initialize(parameters, conf_info);
-    
-    atom_config = init_atom_config;
+    gpr_model->initialize(parameters, atoms_config);
     
     transition_param.step_length = parameters.param_trans.value[0];
     transition_param.max_step_length = parameters.param_trans.value[1];

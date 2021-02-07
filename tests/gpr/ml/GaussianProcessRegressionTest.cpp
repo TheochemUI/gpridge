@@ -29,8 +29,8 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     x2.resize(7, 6);
     x1_ind.resize(x1.rows());
     x2_ind.resize(x2.rows());
-    conf_info.conf_fro.resize(1, 26 * 3);
-    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atoms_froz_active.resize(1, 26 * 3);
+    conf_info.atomtype_froz_active.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
@@ -49,10 +49,10 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     x2_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
-                                 conf_info.conf_fro.getInternalVector());
+                                 conf_info.atoms_froz_active.getInternalVector());
 
     conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_fro.set(1);
+    conf_info.atomtype_froz_active.set(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;
@@ -112,13 +112,13 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 {
     Eigen::MatrixXd C;
-    ConfInfo conf_info;
+    AtomsConfiguration conf_info;
     gpr::Field<double> K_ref;
     GPRSetup gpr_parameters;
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    conf_info.conf_fro.resize(1, 26 * 3);
-    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atoms_froz_active.resize(1, 26 * 3);
+    conf_info.atomtype_froz_active.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
     K_ref.resize(14, 7);
@@ -127,10 +127,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     this->setParameters(gpr_parameters);
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
-                                 conf_info.conf_fro.getInternalVector());
+                                 conf_info.atoms_froz_active.getInternalVector());
 
     conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_fro.set(1);
+    conf_info.atomtype_froz_active.set(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;
@@ -423,8 +423,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     obs_all.G.resize(2, 6);
     obs_all.R.resize(2, 6);
     a_ref.resize(14);
-    conf_info.conf_fro.resize(1, 26 * 3);
-    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atoms_froz_active.resize(1, 26 * 3);
+    conf_info.atomtype_froz_active.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
@@ -480,10 +480,10 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     a_ref(13) = -298.995459107190e+000;
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
-                                 conf_info.conf_fro.getInternalVector());
+                                 conf_info.atoms_froz_active.getInternalVector());
 
     conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_fro.set(1);
+    conf_info.atomtype_froz_active.set(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;

@@ -24,7 +24,7 @@ protected:
     gpr::SexpatCF sexpat;
     io::FileManager io_manager;
     gpr::Coord x1, x2;
-    ConfInfo conf_info;
+    AtomsConfiguration conf_info;
     double threshold;
 };
 
