@@ -40,17 +40,18 @@ public:
      * @param initial_data Initial observation (energy, gradients, positions)
      * @param middle_point Initial observation at the middle point (energy, gradients, positions)
      * @param initial_orientation Initial orientation of the dimer
-     * @param conf_info Structure with configuration of atoms
-     * @param init_conf_info_inactive Structure with initial configuration of inactive atoms
      * @param init_atom_config Structure with initial configuration of atoms
      */
     void initialize(const InputParameters& parameters,
                     const Observation& initial_data,
                     const Observation& middle_point,
                     const gpr::Coord& initial_orientation,
-                    const ConfInfo& conf_info,
-                    const ConfInfo& init_conf_info_inactive,
                     const AtomsConfiguration& init_atom_config);
+    
+    /**
+     * \brief Set configuration of the atoms.
+     */
+    inline void setAtomsConfiguration(const AtomsConfiguration& _atoms_config);
     
     /**
      * \brief This function uses the atomic GP-dimer method to converge to a
@@ -120,8 +121,7 @@ public:
     inline gpr::GaussianProcessRegression* getGPRModel();
 
     template <typename T>
-    void callGeneralPotentialFromEON(const AtomsConfiguration& atoms_config,
-                                     const vector3_reg (&cell_dimensions)[3],
+    void callGeneralPotentialFromEON(const vector3_reg (&cell_dimensions)[3],
                                      Observation& mid_point,
                                      T& potential);
     
@@ -152,11 +152,11 @@ public:
 
     /**
      * \brief Translate the dimer.
-     * @return Curvature
      */
-    double translateDimer(const Observation& middle_point,
+    void translateDimer(const Observation& middle_point,
                         const gpr::Coord& orient,
                         const Observation& approx_obs,
+                        const double curvature,
                         TransInfo& trans_info,
                         gpr::Coord& R_new);
     
@@ -189,9 +189,7 @@ private:
      */
     bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
                                  Rotinfo& rot_info,
-                                 TransInfo& trans_info,
-                                 ConfInfo& conf_info,
-                                 ConfInfo& conf_info_inactive);
+                                 TransInfo& trans_info);
 
     /**
      * \brief Limit translation of the atom.
@@ -199,20 +197,18 @@ private:
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
-    bool limitTranslation(const gpr::Coord& R, const ConfInfo& conf_info,
-                          TransInfo& trans_info, gpr::Coord& R_new);
+    bool limitTranslation(const gpr::Coord& R, TransInfo& trans_info,
+                          gpr::Coord& R_new);
 
     /**
      * \brief Return \e true if the inter atomic distance is too big.
      *
      * @param R_new New position of the middle point
      * @param R_all Old position of the middle point
-     * @param conf_info Structure with configuration of atoms
      * @param num_es1 Number of estimations (not used)
      */
     bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                      const gpr::Coord& R_all,
-                                     const ConfInfo& conf_info,
                                      Index_t& num_es1);
 
     /**
@@ -295,13 +291,14 @@ private:
                                              Rotinfo& rot_info,
                                              TransInfo& trans_info);
     
+    inline double calculateCurvature(const gpr::Coord& orient,
+                                     const Observation& approx_obs);
+    
 private:
     /**
      * Configuration of atoms
      */
-    AtomsConfiguration atom_config;
-    ConfInfo conf_info;
-    ConfInfo conf_info_inactive;
+    AtomsConfiguration atoms_config;
     
     /**
      * Dimensions of the computational box.

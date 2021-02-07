@@ -22,8 +22,8 @@ SexpAtTest::SexpAtTest()
 
     x1.resize(2, 2 * 3);
     x2.resize(2, 2 * 3);
-    conf_info.conf_fro.resize(1, 26 * 3);
-    conf_info.atomtype_fro.resize(1, 26);
+    conf_info.atoms_froz_active.resize(1, 26 * 3);
+    conf_info.atomtype_froz_active.resize(1, 26);
     conf_info.atomtype_mov.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
@@ -57,10 +57,10 @@ SexpAtTest::SexpAtTest()
 
     io_manager.readFromPlainFile(
         "tests/gpr/covariance_functions/ref/ConfigurationFrozen.dat",
-        conf_info.conf_fro.getInternalVector());
+        conf_info.atoms_froz_active.getInternalVector());
 
     conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_fro.set(1);
+    conf_info.atomtype_froz_active.set(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;

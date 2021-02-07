@@ -58,7 +58,7 @@ GaussianProcessRegression::~GaussianProcessRegression()
 }
 
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
-                                           const ConfInfo& conf_info)
+                                           const AtomsConfiguration& conf_info)
 {
     PriorParameters prior_parameters;
 
@@ -107,7 +107,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 // used to be update()
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(
-    const Observation& all_obs, const ConfInfo& conf_info,
+    const Observation& all_obs, const AtomsConfiguration& conf_info,
     const bool update_sexpat_cf_param, const bool update_const_cf_param,
     const bool update_sqrt_prior_param)
 {

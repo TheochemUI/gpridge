@@ -453,49 +453,32 @@ struct InputParameters {
     }
 };
 
-struct ConfInfo {
-    gpr::Coord conf_fro;               //!< Coordinates of active frozen atoms
-                                       //!< (N_fro x 3)
-    gpr::Field<Index_t> atomtype_mov;  //!< Atomtype indices for moving atoms
-                                       //!< (1 x N_mov)
-    gpr::Field<Index_t> atomtype_fro;  //!< Pairtype indices for active frozen
-                                       //!< atoms (1 x N_fro)
-    gpr::Field<int> pairtype;          //!< Pairtype indices for pairs of
-                                       //!< atomtypes (n_at x n_at).
-                                       //!< Active pairtypes are indexed as
-                                       //!< 0,1,2,...,n_pt-1. Inactive
-                                       //!< pairtypes are given index -1.
-    Index_t n_pt;                      //!< Number of active pairtypes
-
-    /**
-     * \brief Clear the content of the structure.
-     */
-    void clear()
-    {
-        conf_fro.clear();
-        atomtype_mov.clear();
-        atomtype_fro.clear();
-        n_pt = 0;
-    }
-    
-    void copy(const ConfInfo& other)
-    {
-        atomtype_fro = other.atomtype_fro;
-        atomtype_mov = other.atomtype_mov;
-        conf_fro = other.conf_fro;
-        pairtype = other.pairtype;
-        n_pt = other.n_pt;
-    }
-};
-
 /**
  * \struct Stores configurations of all atoms in the system.
  * \note The internal data is stored in a form of 1D vectors with 'j' as a major index.
  */
 struct AtomsConfiguration {
-    gpr::Coord positions;
-    gpr::Field<uint8_t> is_frozen;
-    gpr::Field<Index_t> id;
+    gpr::Coord positions;                   //!< Positions of all atoms in the system
+    gpr::Field<uint8_t> is_frozen;          //!< Indicates wheather atom is frozen or not
+    gpr::Field<Index_t> id;                 //!< ID of each atom (we do not use it)
+    
+    gpr::Coord atoms_froz_active;           //!< Coordinates of active frozen atoms (N_fro x 3)
+    gpr::Coord atoms_froz_inactive;         //!< Coordinates of inactive frozen atoms (N_fro x 3)
+
+    gpr::Field<Index_t> atomtype_froz_active;   //!< Pairtype indices for active frozen
+                                                //!< atoms (1 x N_fro)
+    
+    gpr::Field<Index_t> atomtype_froz_inactive;   //!< Pairtype indices for active frozen
+                                                  //!< atoms (1 x N_fro)
+    
+    
+    gpr::Field<Index_t> atomtype_mov;       //!< Atomtype indices for moving atoms
+                                            //!< (1 x N_mov)
+    
+    gpr::Field<int> pairtype;           //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
+                                        //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive
+                                        //!< pairtypes are given index -1.
+    Index_t n_pt;                       //!< Number of active pairtypes
     
     /**
      * \brief Extract data from a 5-column \e field.
@@ -527,10 +510,50 @@ struct AtomsConfiguration {
         }
     }
     
+    /**
+     * \brief Clear the structure.
+     */
     void clear() {
         positions.clear();
         is_frozen.clear();
         id.clear();
+        atoms_froz_active.clear();
+        atoms_froz_inactive.clear();
+        atomtype_froz_active.clear();
+        atomtype_froz_inactive.clear();
+        atomtype_mov.clear();
+        pairtype.clear();
+        n_pt = 0;
+    }
+    
+    /**
+     * \brief Clear distribution of active and inactive atoms.
+     */
+    void clearDistribution() {
+        atoms_froz_active.clear();
+        atoms_froz_inactive.clear();
+        atomtype_froz_active.clear();
+        atomtype_froz_inactive.clear();
+        atomtype_mov.clear();
+        pairtype.clear();
+        n_pt = 0;
+    }
+    
+    /**
+     * \brief Assign members of \e this structure to the \e other one.
+     */
+    void copy(const AtomsConfiguration& other)
+    {
+        positions = other.positions;
+        is_frozen = other.is_frozen;
+        id = other.id;
+        atoms_froz_active = other.atoms_froz_active;
+        atoms_froz_inactive = other.atoms_froz_inactive;
+        atomtype_froz_active = other.atomtype_froz_active;
+        atomtype_froz_inactive = other.atomtype_froz_inactive;
+        atomtype_mov = other.atomtype_mov;
+        pairtype = other.pairtype;
+        n_pt = other.n_pt;
     }
 };
 

@@ -19,7 +19,7 @@ double Gradient::calculateDerivative(const double lengtScale2_rec,
 }
 
 void Gradient::resizeDerivativeFields(const gpr::Coord& x1, const gpr::Coord& x2,
-                                      const ConfInfo& conf_info,
+                                      const AtomsConfiguration& conf_info,
                                       const uint8_t calc_options,
                                       const uint8_t field_type,
                                       gpr::Field<double>& D,
@@ -58,7 +58,7 @@ void Gradient::pushBackDerivativeField(const uint8_t calc_options,
 }
 
 void Gradient::calculateGradientBetweenMovingAtoms(
-    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
     const gpr::Field<double>& lengthScale, const Index_t direction_x1,
     const Index_t direction_x2, const Indices2D& ind, uint8_t calc_options,
     Derivatives<gpr::Field<double>*> derivatives,
@@ -103,7 +103,7 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 }
 
 void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
-    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
     const gpr::Field<double>& lengthScale, const Index_t direction_x1,
     const Index_t direction_x2, const Indices2D& ind, uint8_t calc_options,
     Derivatives<gpr::Field<double>*> derivatives,
@@ -113,23 +113,23 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     Index_t n2 = x2.getNi();
 
     Index_t pt = conf_info.pairtype(conf_info.atomtype_mov(0, ind.i),
-                                    conf_info.atomtype_fro(0, ind.j));
+                                    conf_info.atomtype_froz_active(0, ind.j));
 
     double lengtScale2_rec = 1. / (lengthScale[pt] * lengthScale[pt]);
 
     for (Index_t n = 0; n < n1; ++n) {
         double r_ij_1 =
-            (x1.at(n, ind.i) - conf_info.conf_fro.at(0, ind.j)).length();
+            (x1.at(n, ind.i) - conf_info.atoms_froz_active.at(0, ind.j)).length();
         double deriv_x1 = (x1.at(n, ind.i).data[direction_x1] -
-                           conf_info.conf_fro.at(0, ind.j).data[direction_x1]) /
+                           conf_info.atoms_froz_active.at(0, ind.j).data[direction_x1]) /
                           (r_ij_1 * r_ij_1 * r_ij_1);
         for (Index_t m = 0; m < n2; ++m) {
             double r_ij_2 =
-                (x2.at(m, ind.i) - conf_info.conf_fro.at(0, ind.j)).length();
+                (x2.at(m, ind.i) - conf_info.atoms_froz_active.at(0, ind.j)).length();
             double r_diff_rec = (1. / r_ij_1 - 1. / r_ij_2);
             double deriv_x2 =
                 (x2.at(m, ind.i).data[direction_x2] -
-                 conf_info.conf_fro.at(0, ind.j).data[direction_x2]) /
+                 conf_info.atoms_froz_active.at(0, ind.j).data[direction_x2]) /
                 (r_ij_2 * r_ij_2 * r_ij_2);
 
             evaluateValueInDerivativeField(
@@ -151,7 +151,7 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
 }
 
 void Gradient::calculateDerivativesSameDim(
-    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
     const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims,
     uint8_t calc_options,
     Derivatives<std::vector<gpr::Field<double> > >& derivatives,
@@ -161,7 +161,7 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Field<double> D2;
     gpr::Field<double> D12;
     Index_t N_mov = conf_info.atomtype_mov.getNj();
-    Index_t N_fro = conf_info.atomtype_fro.getNj();
+    Index_t N_fro = conf_info.atomtype_froz_active.getNj();
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -212,7 +212,7 @@ void Gradient::calculateDerivativesSameDim(
 }
 
 void Gradient::calculateDerivativesDiffDim(
-    const gpr::Coord& x1, const gpr::Coord& x2, const ConfInfo& conf_info,
+    const gpr::Coord& x1, const gpr::Coord& x2, const AtomsConfiguration& conf_info,
     const gpr::Field<double>& lengthScale, const gpr::Field<Index_t>& dims1,
     const gpr::Field<Index_t>& dims2, const uint8_t calc_options,
     const uint8_t direction_x2,
@@ -226,7 +226,7 @@ void Gradient::calculateDerivativesDiffDim(
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
     Index_t N_mov = conf_info.atomtype_mov.getNj();
-    Index_t N_fro = conf_info.atomtype_fro.getNj();
+    Index_t N_fro = conf_info.atomtype_froz_active.getNj();
 
     D1.resize(n1, n2);
     D2.resize(n1, n2);
