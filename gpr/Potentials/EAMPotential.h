@@ -8,6 +8,8 @@
 #ifndef EAMPotential_hpp
 #define EAMPotential_hpp
 
+#include <Eigen/Dense>
+
 #include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
 
@@ -30,8 +32,8 @@ public:
      * @param box Adress to supercell size
      * @param nImages Number of images (always 1 for EAM potential)
      */
-    void force(long N, const double *R, const int *atomicNrs, double *F,
-               double *U, const double *box, int nImages = 1);
+    void force(long N, const double* R, const int* atomicNrs, double* F,
+               double* U, const double* box, int nImages);
 };
 
 } /* End namespace pot */
