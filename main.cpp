@@ -50,20 +50,19 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     fm.readInputFile("input/input.dat", parameters);
     
     // Read the initial orientation from the input file
-    dict_coord["orient_init"] = &orient_init_tmp;
+    dict_coord["orient_init"] = &orient_init;
     dict_coord["orient_start"] = &orient_start;
     fm.readDataFile("input/orients_CuH2.dat", dict_coord);
     dict_coord.clear();
     
     // Read the initial middle point from the input file
     dict_coord["R_sp"] = &R_sp;
-    dict_coord["R"] = &R;
-    fm.readDataFile("input/MEP_CuH2.dat", dict_coord);
+    fm.readDataFile("input/displacedH2.dat", dict_coord);
     dict_coord.clear();
     
     // Read the initial configuration data from the input file
     dict_field["conf"] = &conf;
-    fm.readDataFile("input/CuH2-idpp8.dat", dict_field);
+    fm.readDataFile("input/CuH2-init_PES_point.dat", dict_field);
     dict_field.clear();
     
     // Set up a structure with configuration of all atoms
@@ -78,10 +77,6 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     }
     E_init.clear();
     G_init.clear();
-    
-    // Define the initial orientation of the dimer (unit vector along the
-    // direction of the dimer)
-    orient_init.append(orient_init_tmp, parameters.i_run.value);
     
     // Misc
     D = R_init.getNj(); // number of dimensions
