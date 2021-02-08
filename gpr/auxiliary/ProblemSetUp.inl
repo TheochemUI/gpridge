@@ -44,7 +44,7 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
     for (Index_t n = 0; n < num_im; ++n) {
         general_potential.force(num_atoms, coord_atom_new.getInternalVector().data(),
                             nullptr, G_local.getInternalVector().data(), &E_local,
-                            box);
+                            box, 1);
 
         middle_point.E(n, 0) = E_local;
 
