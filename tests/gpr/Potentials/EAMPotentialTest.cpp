@@ -57,7 +57,7 @@ TEST_F(EAMPotentialTest, CuH2)
 
     eam_potential.force(num_atoms, R.getInternalVector().data(),
                         nullptr, F.getInternalVector().data(), &E,
-                        celldim);
+                        celldim, 1);
 
     EXPECT_LE(std::fabs(E - E_ref), threshold)
         << "Energy value is greater than the expected one.";
