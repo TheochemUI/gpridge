@@ -18,6 +18,7 @@
 
 #include "../Enums.h"
 #include "../Potentials/EAMPotential.h"
+#include "../../managers/io/ErrorManager.h"
 
 namespace aux {
 
@@ -35,13 +36,15 @@ void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Fiel
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
                                        AtomsConfiguration& atoms_config)
 {
-    // update_active_fro()
     std::vector<Index_t> atomtype_active_fro_new(
                                                  atoms_config.atoms_froz_inactive.getNj(), 0);    // Atomtypes of new active frozen atoms
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
     std::vector<Index_t> to_be_removed(atoms_config.atoms_froz_inactive.getNj(), 0);
     Index_t last_elt = 0;
     
+    assertMsg(!atoms_config.atomtype_froz_inactive.isEmpty(),
+              "Error! The vector 'atomtype_froz_inactive' is empty!\n");
+        
     if (atoms_config.atoms_froz_inactive.getNj() > 0) {
         if (actdist_fro < UINT_MAX) {
             // Activate inactive frozen atoms within the radius of 'actdist_fro'
@@ -51,7 +54,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                      ++n) {
 
                     vector3_reg atom_frozen_inactive =
-                    atoms_config.atoms_froz_inactive.at(0, n);
+                                    atoms_config.atoms_froz_inactive.at(0, n);
                     std::vector<double> dist_ifro_i(R.getNumPoints());
                     int active_fro_new_i = EMPTY;
 
