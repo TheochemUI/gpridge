@@ -860,6 +860,10 @@ public:
         data.erase(data.begin() + i * getNj(),
                    data.begin() + (i + 1) * getNj());
         reduceNi();
+        
+        // Flush all data if it was the last row
+        if (getNi() == 0)
+            clear();
     }
 
     /**
@@ -883,6 +887,10 @@ public:
             data.erase(data.begin() + n);
         }
         reduceNj();
+        
+        // Flush all data if it was the last column
+        if (getNj() == 0)
+            clear();
     }
     
     inline T getMaxAbsElt() const
