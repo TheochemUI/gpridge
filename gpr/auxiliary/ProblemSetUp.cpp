@@ -50,7 +50,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                 for (Index_t n = 0; n < atoms_config.atoms_froz_inactive.getNj() / 3;
                      ++n) {
 
-                    vector3_reg conf_ifro =
+                    vector3_reg atom_frozen_inactive =
                     atoms_config.atoms_froz_inactive.at(0, n);
                     std::vector<double> dist_ifro_i(R.getNumPoints());
                     int active_fro_new_i = EMPTY;
@@ -58,9 +58,9 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                     // Subtract all coordinates
                     for (Index_t m = 0; m < R.getNj(); m += 3) {
                         vector3_reg tmp;
-                        tmp.x = conf_ifro.x - R(i, m);
-                        tmp.y = conf_ifro.y - R(i, m + 1);
-                        tmp.z = conf_ifro.z - R(i, m + 2);
+                        tmp.x = atom_frozen_inactive.x - R(i, m);
+                        tmp.y = atom_frozen_inactive.y - R(i, m + 1);
+                        tmp.z = atom_frozen_inactive.z - R(i, m + 2);
                         dist_ifro_i[m / 3] = tmp.length();
                     }
 
