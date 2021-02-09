@@ -166,6 +166,8 @@ private:
      * \brief Clears all internal data.
      */
     void clear();
+    
+    bool isAtomsConfigurationCorrect();
 
     /**
      * \brief Evaluate accurate energy and force at middle point of the dimer.

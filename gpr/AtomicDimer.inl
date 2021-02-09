@@ -383,11 +383,13 @@ void AtomicDimer::execute(Pot& general_potential)
     gpr::Coord orient;          // Unit vector along the direction of the dimer
     gpr::Coord orient_old;      // Unit vector along the direction of the dimer
                                 // form the previous iteration
-
-    
-
     std::chrono::duration<double> elp_time;
     auto start = std::chrono::steady_clock::now();
+    
+    if (!isAtomsConfigurationCorrect()) {
+        log_man << "Error! The structure of atoms configuration is incorrect!\n";
+        return;
+    }
     
     orient_init.normalizeRow(0);
     middle_point.R = middle_point_init.R;
