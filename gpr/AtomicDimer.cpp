@@ -75,6 +75,16 @@ void AtomicDimer::clear()
     gpr_model = nullptr;
 }
 
+bool AtomicDimer::isAtomsConfigurationCorrect()
+{
+    bool res = true;
+    
+    if (atoms_config.atomtype_froz_active.getSize() == 0)
+        res = false;
+    
+    return res;
+}
+
 void AtomicDimer::updateLocation(const gpr::Coord orient,
                                  const gpr::Coord& middle_point,
                                  gpr::Coord& new_point)
