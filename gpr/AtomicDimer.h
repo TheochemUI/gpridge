@@ -67,7 +67,8 @@ public:
      * the middle point of the dimer, and the GP hyperparameters are
      * reoptimized.
      *
-     * @param general_potential Reference to a class of general potential
+     * @param general_potential Reference to a class of general potential or to the object
+     *                          of \e Mater class (in a case of coupling with EON)
      */
     template <typename Pot>
     void execute(Pot& general_potential);
