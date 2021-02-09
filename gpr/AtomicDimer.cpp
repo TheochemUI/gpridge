@@ -75,6 +75,16 @@ void AtomicDimer::clear()
     gpr_model = nullptr;
 }
 
+bool AtomicDimer::isAtomsConfigurationCorrect()
+{
+    bool res = true;
+    
+    if (atoms_config.atomtype_froz_active.getSize() == 0)
+        res = false;
+    
+    return res;
+}
+
 void AtomicDimer::updateLocation(const gpr::Coord orient,
                                  const gpr::Coord& middle_point,
                                  gpr::Coord& new_point)
@@ -431,7 +441,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
                                                       R_new,
                                                       rot_info,
                                                       trans_info);
-        
+
         // Check if new active frozen atoms and update 'atoms_config' and 'atoms_config'
         if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
             log_man << "updateActiveFrozenAtoms\n";
@@ -488,7 +498,10 @@ double AtomicDimer::performRotationAndTranslationPure(Observation& middle_point,
         bool terminate_loop = rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
                     middle_point, approx_obs);
         
-        if (terminate_loop) break;
+        if (terminate_loop) {
+            log_man << "Terminated due to R_obs is empty\n";
+            break;
+        }
     }
     rot_info.deltaR_mem.clear();
     rot_info.deltaF_mem.clear();
