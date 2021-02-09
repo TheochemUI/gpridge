@@ -332,11 +332,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         // Define the initial dimer for the relaxation phase
         middle_point.R = middle_point_init.R;
         orient = orient_init_gpr;
-        
+
         // Define the start path for the relaxation phase
         defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
                         R_previous, orient_previous, middle_point, orient);
-        
+
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence
         //      using the GP approximation of the energy gradient.
@@ -353,7 +353,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         
         // 6.c) Evaluate accurate energy E0 and force F0 at R0.
         evaluateAccurateEnergyAndForce(middle_point, potential);
-        
+
         // 6.d) Check final convergence using accurate force F0.
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
             log_man
