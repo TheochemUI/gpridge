@@ -40,7 +40,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                                                  atoms_config.atoms_froz_inactive.getNj(), 0);    // Atomtypes of new active frozen atoms
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
     std::vector<Index_t> to_be_removed(atoms_config.atoms_froz_inactive.getNj(), 0);
-    std::vector<Index_t> activated_atoms(atoms_config.atoms_froz_inactive.getNj() / 3, EMPTY);
+    std::vector<int> activated_atoms(atoms_config.atoms_froz_inactive.getNj() / 3, EMPTY);
     Index_t last_elt = 0;
     
     assertMsg(!atoms_config.atomtype_froz_inactive.isEmpty(),
