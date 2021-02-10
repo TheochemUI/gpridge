@@ -79,7 +79,7 @@ bool AtomicDimer::isAtomsConfigurationCorrect()
 {
     bool res = true;
     
-    if (atoms_config.atomtype_froz_active.getSize() == 0)
+    if (atoms_config.atomtype_froz_active.isEmpty())
         res = false;
     
     return res;
