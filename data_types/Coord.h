@@ -185,8 +185,8 @@ public:
             norm += this->at(i, j).dot(this->at(i, j));
         }
         norm = sqrt(norm);
-        for(Index_t j = 0; j < this->getNumPoints(); ++j) {
-            this->operator()(i, j) /= norm;
+        for(Index_t n = 0; n < this->getSize(); ++n) {
+            this->operator[](n) /= norm;
         }
     }
     
