@@ -18,6 +18,7 @@
 
 #include "../Enums.h"
 #include "../Potentials/EAMPotential.h"
+#include "../../managers/io/ErrorManager.h"
 
 namespace aux {
 
@@ -35,13 +36,16 @@ void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Fiel
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
                                        AtomsConfiguration& atoms_config)
 {
-    // update_active_fro()
     std::vector<Index_t> atomtype_active_fro_new(
                                                  atoms_config.atoms_froz_inactive.getNj(), 0);    // Atomtypes of new active frozen atoms
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
     std::vector<Index_t> to_be_removed(atoms_config.atoms_froz_inactive.getNj(), 0);
+    std::vector<int> activated_atoms(atoms_config.atoms_froz_inactive.getNj() / 3, EMPTY);
     Index_t last_elt = 0;
     
+    assertMsg(!atoms_config.atomtype_froz_inactive.isEmpty(),
+              "Error! The vector 'atomtype_froz_inactive' is empty!\n");
+        
     if (atoms_config.atoms_froz_inactive.getNj() > 0) {
         if (actdist_fro < UINT_MAX) {
             // Activate inactive frozen atoms within the radius of 'actdist_fro'
@@ -51,7 +55,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                      ++n) {
 
                     vector3_reg atom_frozen_inactive =
-                    atoms_config.atoms_froz_inactive.at(0, n);
+                                    atoms_config.atoms_froz_inactive.at(0, n);
                     std::vector<double> dist_ifro_i(R.getNumPoints());
                     int active_fro_new_i = EMPTY;
 
@@ -70,31 +74,37 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
                             break;
                         }
                     }
+
                     if (active_fro_new_i != EMPTY) {
                         new_active_atoms = true;
-
-                        atoms_config.atoms_froz_active.appendVector3d(
-                          atoms_config.atoms_froz_inactive.at(0, active_fro_new_i));
-  
-                        // atoms_config.atomtype_fro = [atoms_config.atomtype_fro,atoms_config.atomtype_ifro(active_fro_new_i)];
-                        Index_t old_nj = atoms_config.atomtype_froz_active.getNj();
-                        atoms_config.atomtype_froz_active.resize(1,
-                                                      old_nj + 1, 1, false);
-                        atoms_config.atomtype_froz_active[old_nj] =
-                            atoms_config.atomtype_froz_inactive[active_fro_new_i];
                         
-                        atomtype_active_fro_new[last_elt] =
-                            atoms_config.atomtype_froz_inactive[active_fro_new_i];
+                        // Check if the atom has already been activated
+                        if (activated_atoms[active_fro_new_i] == EMPTY) {
+                            activated_atoms[active_fro_new_i] = active_fro_new_i;
 
-                        to_be_removed[last_elt] = active_fro_new_i;
+                            atoms_config.atoms_froz_active.appendVector3d(
+                              atoms_config.atoms_froz_inactive.at(0, active_fro_new_i));
+      
+                            // atoms_config.atomtype_fro = [atoms_config.atomtype_fro,atoms_config.atomtype_ifro(active_fro_new_i)];
+                            Index_t old_nj = atoms_config.atomtype_froz_active.getNj();
+                            atoms_config.atomtype_froz_active.resize(1,
+                                                          old_nj + 1, 1, false);
+                            atoms_config.atomtype_froz_active[old_nj] =
+                                atoms_config.atomtype_froz_inactive[active_fro_new_i];
+                            
+                            atomtype_active_fro_new[last_elt] =
+                                atoms_config.atomtype_froz_inactive[active_fro_new_i];
 
-                        ++last_elt;
+                            to_be_removed[last_elt] = active_fro_new_i;
 
-                        // TODO: check if the following is necessary
-                        // To be safe:
-                        if (last_elt == atomtype_active_fro_new.size())
-                            atomtype_active_fro_new.resize(
-                                2 * atomtype_active_fro_new.size());
+                            ++last_elt;
+
+                            // TODO: check if the following is necessary
+                            // To be safe:
+                            if (last_elt == atomtype_active_fro_new.size())
+                                atomtype_active_fro_new.resize(
+                                    2 * atomtype_active_fro_new.size());
+                        }
                     }
                 }
             }
