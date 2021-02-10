@@ -100,7 +100,7 @@ public:
     inline void appendVector3d(const vector3_reg& vector)
     {
         Index_t old_nj = this->getNj();
-        Field<double> tmp;
+        Coord tmp;
         Index_t ni = this->getNi() > 0 ? this->getNi() : 1;
         Index_t nj = this->getNj() + 3;
         
