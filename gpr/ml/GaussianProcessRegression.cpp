@@ -349,8 +349,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
-        err << "Energy field is empty!"
-            << "\n";
+        err << "Energy field is empty!" << "\n";
         energy_and_gradient.gradient->setZero();
     } else {
         evaluateGradient(x, x_ind, y, *energy_and_gradient.gradient);
@@ -369,8 +368,7 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
     
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite"
-                  << "\n";
+        log_man << "Warning! Matrix L is not positive definite" << "\n";
         energy = 0.;
     } else {
         calculateMeanPrediction(y);
