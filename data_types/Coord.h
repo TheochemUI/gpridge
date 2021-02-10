@@ -100,7 +100,7 @@ public:
     inline void appendVector3d(const vector3_reg& vector)
     {
         Index_t old_nj = this->getNj();
-        Field<double> tmp;
+        Coord tmp;
         Index_t ni = this->getNi() > 0 ? this->getNi() : 1;
         Index_t nj = this->getNj() + 3;
         
@@ -185,8 +185,8 @@ public:
             norm += this->at(i, j).dot(this->at(i, j));
         }
         norm = sqrt(norm);
-        for(Index_t j = 0; j < this->getNumPoints(); ++j) {
-            this->operator()(i, j) /= norm;
+        for(Index_t n = 0; n < this->getSize(); ++n) {
+            this->operator[](n) /= norm;
         }
     }
     
