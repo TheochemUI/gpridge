@@ -180,10 +180,10 @@ void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
     // be enough.
     coord_atom_new = atoms_config.positions;
    
-    // Note, in the MATLAB version `conf_atom` and `gpr::Coord_atom_old` are stored
+    // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored
     // in a single matrix with 4 columns
     for (Index_t n = 0; n < num_atoms; ++n) {
-        if (atoms_config.is_frozen[n] == 0) {
+        if (atoms_config.is_frozen[n] == MOVING_ATOM) {
             coord_atom_new[3 * n] = unfreezed_atoms[3 * counter];
             coord_atom_new[3 * n + 1] = unfreezed_atoms[3 * counter + 1];
             coord_atom_new[3 * n + 2] = unfreezed_atoms[3 * counter + 2];

@@ -38,11 +38,12 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     FieldDbl conf;
     InputParameters parameters;
     Index_t D = 0;
-    Index_t N_mov = 0;
     Observation init_observations;
     Observation init_middle_point;
-    Index_t number_of_H2 = 2;
-    Index_t number_of_Cu = 216;
+    Index_t number_of_H2 = 0;
+    Index_t number_of_Cu = 0;
+    Index_t H2_atomtype = 0;
+    Index_t Cu_atomtype = 1;
     gpr::Field<Index_t> conf_atom;
     AtomsConfiguration atoms_config;
     
@@ -80,16 +81,17 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     
     // Misc
     D = R_init.getNj(); // number of dimensions
-    N_mov = D / 3; // number of moving atoms
-    
+    number_of_H2 = D / 3; // number of moving atoms
+    number_of_Cu = atoms_config.is_frozen.getSize() - number_of_H2;
+
     // 'conf_info' is a structure including information about the configurations
     // necessary for the GP model
     // 'conf_info.conf_fro': coordinates of active frozen atoms (N_fro x 3)
     // In the beginning, list none of the frozen atoms as active
     atoms_config.atoms_froz_active.clear();
     // 'conf_info.atomtype_mov': atomtype indices for moving atoms (1 x N_mov)
-    atoms_config.atomtype_mov.resize(1, N_mov);
-    atoms_config.atomtype_mov.set(0); // H atoms
+    atoms_config.atomtype_mov.resize(1, number_of_H2);
+    atoms_config.atomtype_mov.set(H2_atomtype);
     // 'conf_info.atomtype_fro': atomtype indices for active frozen atoms (1 x N_fro)
     atoms_config.atomtype_froz_active.clear();
     // The atomtypes must be indexed as 1,2,...,n_at.
@@ -109,7 +111,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     for(Index_t i = 0; i < conf.getNi(); ++i) {
         conf_atom[i] = conf(i, 4);
     }
-    
+       
     // 'conf_info_inactive' is a structure including information about inactive frozen atoms:
     // 'conf_info_inactive.conf_ifro': coordinates of inactive frozen atoms (N_ifro x 3)
     // In the beginning, list all frozen atoms as inactive:
@@ -120,7 +122,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     
     // 'conf_info_inactive.atomtype_ifro': atomtype indices for inactive frozen atoms (1 x N_ifro)
     atoms_config.atomtype_froz_inactive.resize(1, atoms_config.atoms_froz_inactive.getNumPoints());
-    atoms_config.atomtype_froz_inactive.set(1); // Cu atoms
+    atoms_config.atomtype_froz_inactive.set(Cu_atomtype);
     
     // Activate frozen atoms within activation distance:
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
@@ -129,7 +131,7 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     init_observations.clear();
     init_middle_point.clear();
     init_middle_point.R = R_init;
-    
+        
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient_init, atoms_config);
 }
@@ -143,7 +145,7 @@ int main(int argc, char **argv)
 
 //    // Declare main objects
 //    atmd::AtomicDimer atomic_dimer;
-//    pot::EAMPotential eam_potential;
+//    pot::EAMPotential *eam_potential = new pot::EAMPotential;
 //
 //    // Set up the problem
 //    // Define (default) properties of the internal algorithms
@@ -152,7 +154,9 @@ int main(int argc, char **argv)
 //    setUpProblem(atomic_dimer);
 //
 //    // Execute the dimer method with GPR
-//    atomic_dimer.execute(eam_potential);
-
+//    atomic_dimer.execute(*eam_potential);
+//
+//    delete eam_potential;
+    
     return error;
 }

@@ -135,9 +135,9 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     middle_point.R(0, 4) = 9.95517051512886e+000;
     middle_point.R(0, 5) = 7.87274215046670e+000;
 
-    atom_config.is_frozen.set(1);
-    atom_config.is_frozen(0, 216) = 0;
-    atom_config.is_frozen(0, 217) = 0;
+    atom_config.is_frozen.set(FROZEN_ATOM);
+    atom_config.is_frozen(0, 216) = MOVING_ATOM;
+    atom_config.is_frozen(0, 217) = MOVING_ATOM;
 
     io_manager.readFromPlainFile(
         "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
@@ -217,16 +217,16 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     atoms_config.positions.set(
         0, 9, {7.9421730000000, 9.9470040000000, 11.732978000000});
 
-    atoms_config.is_frozen(0, 0) = 1;
-    atoms_config.is_frozen(0, 1) = 1;
-    atoms_config.is_frozen(0, 2) = 1;
-    atoms_config.is_frozen(0, 3) = 1;
-    atoms_config.is_frozen(0, 4) = 1;
-    atoms_config.is_frozen(0, 5) = 1;
-    atoms_config.is_frozen(0, 6) = 1;
-    atoms_config.is_frozen(0, 7) = 1;
-    atoms_config.is_frozen(0, 8) = 0;
-    atoms_config.is_frozen(0, 9) = 0;
+    atoms_config.is_frozen(0, 0) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 1) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 2) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 3) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 4) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 5) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 6) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 7) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 8) = MOVING_ATOM;
+    atoms_config.is_frozen(0, 9) = MOVING_ATOM;
 
     atoms_config.id(0, 0) = 208;
     atoms_config.id(0, 1) = 209;
@@ -324,9 +324,9 @@ TEST_F(ProblemSetUpTest, generalPotential)
     middle_point.R(0, 4) = 9.95590549457398e+000;
     middle_point.R(0, 5) = 7.87787958998366e+000;
 
-    atom_config.is_frozen.set(1);
-    atom_config.is_frozen[num_atoms - 2] = 0;
-    atom_config.is_frozen[num_atoms - 1] = 0;
+    atom_config.is_frozen.set(FROZEN_ATOM);
+    atom_config.is_frozen[num_atoms - 2] = MOVING_ATOM;
+    atom_config.is_frozen[num_atoms - 1] = MOVING_ATOM;
 
     for (Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;
