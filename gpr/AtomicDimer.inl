@@ -124,6 +124,7 @@ void AtomicDimer::callGeneralPotentialFromEON(const vector3_reg (&cell_dimension
     // Energy at middle point
     U = mid_point.E.getInternalVector().data();
 
+    // FIXME: Maybe ditch atomicNrs altogether?
     // Atom types
     atomicNrs = reinterpret_cast<const int*>(atoms_config.is_frozen.getInternalVector().data());
     
