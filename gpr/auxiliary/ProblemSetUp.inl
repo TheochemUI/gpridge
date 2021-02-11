@@ -39,7 +39,7 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
     
     updateConf(middle_point.R, atoms_config, coord_atom_new);
     
-    G_local.resize(coord_atom_new.getNi(), coord_atom_new.getNj());
+    G_local.resize(coord_atom_new.getNi() * coord_atom_new.getNj());
     
     for (Index_t n = 0; n < num_im; ++n) {
         general_potential.force(num_atoms, coord_atom_new.getInternalVector().data(),
@@ -50,8 +50,12 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
 
         Index_t counter = 0;
         for (Index_t m = 0; m < num_atoms; ++m) {
+            // FIXME: get rid of this magic number (0), use enum or marcos instead.
             if (atoms_config.is_frozen[m] == 0) {
-                middle_point.G.set(n, counter++, G_local.at(n, m));
+                middle_point.G.set(n, counter, G_local.at(n, m));
+                counter++;
+                if (!((counter) % (dim / 3)))
+                    counter = 0;
             }
         }
         middle_point.G *= -1.;
