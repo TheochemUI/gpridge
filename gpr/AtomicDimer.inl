@@ -93,6 +93,16 @@ inline void AtomicDimer::setAtomsConfiguration(const AtomsConfiguration& _atoms_
     atoms_config = _atoms_config;
 }
 
+inline void AtomicDimer::assignFinalResults(const Observation& middle_point,
+                                              const std::pair<double, gpr::Coord>& eigen_data)
+{
+    middle_point_final.R = middle_point.R;
+    middle_point_final.E = middle_point.E;
+    middle_point_final.G = middle_point.G;
+    curvature_final = eigen_data.first;
+    orient_final = eigen_data.second;
+}
+
 template <typename T>
 void AtomicDimer::callGeneralPotentialFromEON(const vector3_reg (&cell_dimensions)[3],
                                               Observation& mid_point,
@@ -385,6 +395,7 @@ void AtomicDimer::execute(Pot& general_potential)
                                 // form the previous iteration
     std::chrono::duration<double> elp_time;
     auto start = std::chrono::steady_clock::now();
+    std::pair<double, gpr::Coord> eigen_data;
     
     if (!isAtomsConfigurationCorrect()) {
         log_man << "Error! The structure of atoms configuration is incorrect!\n";
@@ -402,6 +413,9 @@ void AtomicDimer::execute(Pot& general_potential)
     if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
         log_man << "Final convergence obtained in the beginning ("
                 << getNumEvaluations() << " image evaluations).\n";
+        eigen_data.first = 0;
+        eigen_data.second = orient_init;
+        assignFinalResults(middle_point, eigen_data);
         return;
     }
 
@@ -421,13 +435,9 @@ void AtomicDimer::execute(Pot& general_potential)
     }
     
     // 6) Repeat GPR iterations until final convergence
-    auto eigen_data = performGPRIterations(middle_point, orient, general_potential);
+    eigen_data = performGPRIterations(middle_point, orient, general_potential);
     
-    middle_point_final.R = middle_point.R;
-    middle_point_final.E = middle_point.E;
-    middle_point_final.G = middle_point.G;
-    curvature_final = eigen_data.first;
-    orient_final = eigen_data.second;
+    assignFinalResults(middle_point, eigen_data);
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
@@ -436,7 +446,6 @@ void AtomicDimer::execute(Pot& general_potential)
     middle_point_final.E.print();
     middle_point_final.G.print();
 }
-
 }
 
 #endif /* GPR_ATOMICDIMER_INL_ */
