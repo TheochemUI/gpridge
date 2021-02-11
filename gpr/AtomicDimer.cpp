@@ -79,7 +79,7 @@ bool AtomicDimer::isAtomsConfigurationCorrect()
 {
     bool res = true;
     
-    if (atoms_config.atomtype_froz_active.isEmpty())
+    if (atoms_config.atoms_froz_active.type.isEmpty())
         res = false;
     
     return res;
@@ -232,8 +232,8 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
             dummy[0] = 1.;
 
             log_man << "More frozen atoms activated. Now "
-                    << atoms_config.atoms_froz_active.getNi() / 3 << " active and "
-                    << atoms_config.atoms_froz_inactive.getNi() / 3
+                    << atoms_config.atoms_froz_active.positions.getNi() / 3 << " active and "
+                    << atoms_config.atoms_froz_inactive.positions.getNi() / 3
                     << " inactive frozen atoms.\n";
             
             gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);

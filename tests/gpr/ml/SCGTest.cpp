@@ -39,9 +39,9 @@ TEST_F(SCGTest, optimization)
     io::FileManager io_manager;
 
     gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    conf_info.atoms_froz_active.resize(1, 26 * 3);
-    conf_info.atomtype_froz_active.resize(1, 26);
-    conf_info.atomtype_mov.resize(1, 2);
+    conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
+    conf_info.atoms_froz_active.type.resize(1, 26);
+    conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
     w_ref(0) = -11.7150224969728e+000;
@@ -75,10 +75,10 @@ TEST_F(SCGTest, optimization)
     x_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
-                                 conf_info.atoms_froz_active.getInternalVector());
+                                 conf_info.atoms_froz_active.positions.getInternalVector());
 
-    conf_info.atomtype_mov.set(0);
-    conf_info.atomtype_froz_active.set(1);
+    conf_info.atoms_mov.type.set(0);
+    conf_info.atoms_froz_active.type.set(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;

@@ -67,8 +67,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
 
-    Index_t pt = conf_info.pairtype(conf_info.atomtype_mov(0, ind.i),
-                                    conf_info.atomtype_mov(0, ind.j));
+    Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
+                                    conf_info.atoms_mov.type(0, ind.j));
 
     double lengtScale2_rec = 1. / (lengthScale[pt] * lengthScale[pt]);
 
@@ -112,24 +112,24 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
 
-    Index_t pt = conf_info.pairtype(conf_info.atomtype_mov(0, ind.i),
-                                    conf_info.atomtype_froz_active(0, ind.j));
+    Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
+                                    conf_info.atoms_froz_active.type(0, ind.j));
 
     double lengtScale2_rec = 1. / (lengthScale[pt] * lengthScale[pt]);
 
     for (Index_t n = 0; n < n1; ++n) {
         double r_ij_1 =
-            (x1.at(n, ind.i) - conf_info.atoms_froz_active.at(0, ind.j)).length();
+            (x1.at(n, ind.i) - conf_info.atoms_froz_active.positions.at(0, ind.j)).length();
         double deriv_x1 = (x1.at(n, ind.i).data[direction_x1] -
-                           conf_info.atoms_froz_active.at(0, ind.j).data[direction_x1]) /
+                           conf_info.atoms_froz_active.positions.at(0, ind.j).data[direction_x1]) /
                           (r_ij_1 * r_ij_1 * r_ij_1);
         for (Index_t m = 0; m < n2; ++m) {
             double r_ij_2 =
-                (x2.at(m, ind.i) - conf_info.atoms_froz_active.at(0, ind.j)).length();
+                (x2.at(m, ind.i) - conf_info.atoms_froz_active.positions.at(0, ind.j)).length();
             double r_diff_rec = (1. / r_ij_1 - 1. / r_ij_2);
             double deriv_x2 =
                 (x2.at(m, ind.i).data[direction_x2] -
-                 conf_info.atoms_froz_active.at(0, ind.j).data[direction_x2]) /
+                 conf_info.atoms_froz_active.positions.at(0, ind.j).data[direction_x2]) /
                 (r_ij_2 * r_ij_2 * r_ij_2);
 
             evaluateValueInDerivativeField(
@@ -160,8 +160,8 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Field<double> D1;
     gpr::Field<double> D2;
     gpr::Field<double> D12;
-    Index_t N_mov = conf_info.atomtype_mov.getNj();
-    Index_t N_fro = conf_info.atomtype_froz_active.getNj();
+    Index_t N_mov = conf_info.atoms_mov.type.getNj();
+    Index_t N_fro = conf_info.atoms_froz_active.type.getNj();
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -225,8 +225,8 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Field<double> s2;
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
-    Index_t N_mov = conf_info.atomtype_mov.getNj();
-    Index_t N_fro = conf_info.atomtype_froz_active.getNj();
+    Index_t N_mov = conf_info.atoms_mov.type.getNj();
+    Index_t N_fro = conf_info.atoms_froz_active.type.getNj();
 
     D1.resize(n1, n2);
     D2.resize(n1, n2);
