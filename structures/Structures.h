@@ -15,6 +15,7 @@
 #include "../data_types/Coord.h"
 #include "../data_types/Field.h"
 #include "../managers/io/LogManager.h"
+#include "../gpr/Enums.h"
 
 template <typename T>
 struct KeyValuePair {
@@ -505,7 +506,10 @@ struct AtomsConfiguration {
             for (Index_t j = 0; j < 3; ++j) {
                 positions[counter++] = field(i, j);
             }
-            is_frozen[i] = field(i, 3);
+            if (field(i, 3) == 0)
+                is_frozen[i] = MOVING_ATOM;
+            else
+                is_frozen[i] = FROZEN_ATOM;
             id[i] = field(i, 4);
         }
     }
