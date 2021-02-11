@@ -297,6 +297,8 @@ private:
     inline double calculateCurvature(const gpr::Coord& orient,
                                      const Observation& approx_obs);
     
+    inline void assignFinalResults(const Observation& middle_point,
+                                     const std::pair<double, gpr::Coord>& eigen_data);
 private:
     /**
      * Configuration of atoms
