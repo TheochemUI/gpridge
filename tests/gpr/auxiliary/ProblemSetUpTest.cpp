@@ -36,11 +36,10 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     gpr::Coord conf_fro_ref;
 
     R_new.resize(1, 3 * 2);
-    atoms_conf.atoms_froz_inactive.resize(1, 3 * 216);
-    atoms_conf.atomtype_froz_inactive.resize(1, 216);
-    atoms_conf.atomtype_froz_active.resize(1, 216);
+    atoms_conf.atoms_froz_inactive.resize(216);
+    atoms_conf.atoms_froz_active.resize(216);
     atoms_conf.pairtype.resize(2, 2);
-    atoms_conf.atomtype_mov.resize(1, 2);
+    atoms_conf.atoms_mov.resize(2);
     conf_fro_ref.resize(1, 3 * 190);
 
     R_new.set(0, 0, {8.982373164830571, 9.937230835772036, 7.894416323850492});
@@ -48,15 +47,17 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     actdist_fro = 5;
 
-    atoms_conf.atomtype_mov.set(0);
-    atoms_conf.atomtype_froz_inactive.set(1);
+    atoms_conf.atoms_mov.positions.set(0, 0, R_new.at(0));
+    atoms_conf.atoms_mov.positions.set(0, 1, R_new.at(1));
+    atoms_conf.atoms_mov.type.set(0);
+    atoms_conf.atoms_froz_inactive.type.set(1);
     atoms_conf.pairtype.set(EMPTY);
     atoms_conf.pairtype(0, 0) = 0;
     atoms_conf.n_pt = 1;
 
     io_manager.readFromPlainFile(
         "tests/gpr/auxiliary/ref/ConfigurationInactiveFrozen.dat",
-                                 atoms_conf.atoms_froz_inactive.getInternalVector());
+                                 atoms_conf.atoms_froz_inactive.positions.getInternalVector());
 
     io_manager.readFromPlainFile(
         "tests/gpr/auxiliary/ref/ReferenceConfigurationFrozen.dat",
@@ -64,7 +65,7 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     atoms_were_changed = setup.activateFrozenAtoms(
         R_new, actdist_fro, atoms_conf);
-
+    
     EXPECT_EQ(atoms_were_changed, true)
         << "Variable `atoms_were_changed` is not equal to 'true'.";
 
@@ -74,32 +75,32 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     EXPECT_EQ(atoms_conf.pairtype(1, 1), EMPTY)
         << "Wrong value of pairtype(1, 1).";
 
-    EXPECT_EQ(atoms_conf.atoms_froz_inactive.getNi(), 1)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.positions.getNi(), 1)
         << "Wrong number of elements in i-th direction in field "
            "atoms_conf.conf_fro.";
-    EXPECT_EQ(atoms_conf.atoms_froz_inactive.getNj(), 3 * 190)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.positions.getNj(), 3 * 190)
         << "Wrong number of elements in j-th direction in field "
            "atoms_conf.conf_fro.";
 
-    EXPECT_EQ(atoms_conf.atomtype_froz_inactive.getNi(), 1)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.getNi(), 1)
         << "Wrong number of elements in i-th direction in field "
            "atoms_conf.atomtype_fro.";
-    EXPECT_EQ(atoms_conf.atomtype_froz_inactive.getNj(), 190)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.getNj(), 190)
         << "Wrong number of elements in j-th direction in field "
            "atoms_conf.atomtype_fro.";
 
-    for (Index_t i = 0; i < atoms_conf.atoms_froz_inactive.getNi(); ++i) {
-        for (Index_t j = 0; j < atoms_conf.atoms_froz_inactive.getNj(); ++j) {
+    for (Index_t i = 0; i < atoms_conf.atoms_froz_inactive.positions.getNi(); ++i) {
+        for (Index_t j = 0; j < atoms_conf.atoms_froz_inactive.positions.getNj(); ++j) {
             EXPECT_LE(
-                fabs(atoms_conf.atoms_froz_inactive(i, j) - conf_fro_ref(i, j)),
+                fabs(atoms_conf.atoms_froz_inactive.positions(i, j) - conf_fro_ref(i, j)),
                 DBL_EPSILON)
                 << "Elements of the `atoms_conf.conf_fro` "
                    "are not equal to the expected ones.";
         }
     }
 
-    for (Index_t n = 0; n < atoms_conf.atomtype_froz_inactive.getSize(); ++n) {
-        EXPECT_EQ(atoms_conf.atomtype_froz_inactive[n], 1)
+    for (Index_t n = 0; n < atoms_conf.atoms_froz_inactive.type.getSize(); ++n) {
+        EXPECT_EQ(atoms_conf.atoms_froz_inactive.type[n], 1)
             << "Elements of the `atoms_conf.atomtype_fro` are not "
                "equal to the expected ones.";
     }
@@ -135,9 +136,9 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     middle_point.R(0, 4) = 9.95517051512886e+000;
     middle_point.R(0, 5) = 7.87274215046670e+000;
 
-    atom_config.is_frozen.set(1);
-    atom_config.is_frozen(0, 216) = 0;
-    atom_config.is_frozen(0, 217) = 0;
+    atom_config.is_frozen.set(FROZEN_ATOM);
+    atom_config.is_frozen(0, 216) = MOVING_ATOM;
+    atom_config.is_frozen(0, 217) = MOVING_ATOM;
 
     io_manager.readFromPlainFile(
         "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
@@ -217,16 +218,16 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     atoms_config.positions.set(
         0, 9, {7.9421730000000, 9.9470040000000, 11.732978000000});
 
-    atoms_config.is_frozen(0, 0) = 1;
-    atoms_config.is_frozen(0, 1) = 1;
-    atoms_config.is_frozen(0, 2) = 1;
-    atoms_config.is_frozen(0, 3) = 1;
-    atoms_config.is_frozen(0, 4) = 1;
-    atoms_config.is_frozen(0, 5) = 1;
-    atoms_config.is_frozen(0, 6) = 1;
-    atoms_config.is_frozen(0, 7) = 1;
-    atoms_config.is_frozen(0, 8) = 0;
-    atoms_config.is_frozen(0, 9) = 0;
+    atoms_config.is_frozen(0, 0) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 1) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 2) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 3) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 4) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 5) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 6) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 7) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 8) = MOVING_ATOM;
+    atoms_config.is_frozen(0, 9) = MOVING_ATOM;
 
     atoms_config.id(0, 0) = 208;
     atoms_config.id(0, 1) = 209;
@@ -324,9 +325,9 @@ TEST_F(ProblemSetUpTest, generalPotential)
     middle_point.R(0, 4) = 9.95590549457398e+000;
     middle_point.R(0, 5) = 7.87787958998366e+000;
 
-    atom_config.is_frozen.set(1);
-    atom_config.is_frozen[num_atoms - 2] = 0;
-    atom_config.is_frozen[num_atoms - 1] = 0;
+    atom_config.is_frozen.set(FROZEN_ATOM);
+    atom_config.is_frozen[num_atoms - 2] = MOVING_ATOM;
+    atom_config.is_frozen[num_atoms - 1] = MOVING_ATOM;
 
     for (Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;

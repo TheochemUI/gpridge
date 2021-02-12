@@ -53,7 +53,7 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     middle_point.R(0, 4) = 0.;
     middle_point.R(0, 5) = 3.29849910454155237;
     
-    atom_config.is_frozen.set(0);
+    atom_config.is_frozen.set(MOVING_ATOM);
 
     for (Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;

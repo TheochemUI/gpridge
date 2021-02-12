@@ -23,7 +23,7 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
     Index_t N_mov = x1.getNj() / 3;
-    Index_t N_fro = conf_info.atoms_froz_active.getNj() / 3;
+    Index_t N_fro = conf_info.atoms_froz_active.positions.getNj() / 3;
 
     dist.resize(n1, n2);
 
@@ -49,10 +49,10 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
             for (Index_t i = 0; i < N_fro; ++i) {
                 for (Index_t n = 0; n < n1; ++n) {
                     double r_ij_1 =
-                        (x1.at(n, j) - conf_info.atoms_froz_active.at(0, i)).length();
+                        (x1.at(n, j) - conf_info.atoms_froz_active.positions.at(0, i)).length();
                     for (Index_t m = 0; m < n2; ++m) {
                         double r_ij_2 =
-                            (x2.at(m, j) - conf_info.atoms_froz_active.at(0, i))
+                            (x2.at(m, j) - conf_info.atoms_froz_active.positions.at(0, i))
                                 .length();
                         double tmp = fabs(log(r_ij_2 / r_ij_1));
                         if (tmp > dist(n, m)) dist(n, m) = tmp;
@@ -69,8 +69,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
-    Index_t N_mov = conf_info.atomtype_mov.getSize();
-    Index_t N_fro = conf_info.atomtype_froz_active.getSize();
+    Index_t N_mov = conf_info.atoms_mov.type.getSize();
+    Index_t N_fro = conf_info.atoms_froz_active.type.getSize();
     gpr::Field<double> s2;
     Index_t size_s2 = lengthscale.getSize();
 
@@ -95,8 +95,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         for (Index_t j = 0; j < N_mov - 1; ++j) {
             for (Index_t i = j + 1; i < N_mov; ++i) {
                 double s2_val =
-                    s2(0, conf_info.pairtype(conf_info.atomtype_mov(0, i),
-                                             conf_info.atomtype_mov(0, j)));
+                    s2(0, conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                             conf_info.atoms_mov.type(0, j)));
                 for (Index_t n = 0; n < n1; ++n) {
                     double invr_ij_1 = (x1.at(n, j) - x1.at(n, i)).rlength();
                     for (Index_t m = 0; m < n2; ++m) {
@@ -115,14 +115,14 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         for (Index_t j = 0; j < N_mov; ++j) {
             for (Index_t i = 0; i < N_fro; ++i) {
                 double s2_val =
-                    s2(0, conf_info.pairtype(conf_info.atomtype_froz_active(0, i),
-                                             conf_info.atomtype_mov(0, j)));
+                    s2(0, conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                             conf_info.atoms_mov.type(0, j)));
                 for (Index_t n = 0; n < n1; ++n) {
                     double invr_ij_1 =
-                        (x1.at(n, j) - conf_info.atoms_froz_active.at(0, i)).rlength();
+                        (x1.at(n, j) - conf_info.atoms_froz_active.positions.at(0, i)).rlength();
                     for (Index_t m = 0; m < n2; ++m) {
                         double invr_ij_2 =
-                            (x2.at(m, j) - conf_info.atoms_froz_active.at(0, i))
+                            (x2.at(m, j) - conf_info.atoms_froz_active.positions.at(0, i))
                                 .rlength();
                         double invr_diff = invr_ij_1 - invr_ij_2;
                         dist(n, m) += 2. * s2_val * invr_diff * invr_diff;
@@ -144,8 +144,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 {
     Index_t n1 = x1.getNi();
     Index_t n2 = x2.getNi();
-    Index_t N_mov = conf_info.atomtype_mov.getSize();
-    Index_t N_fro = conf_info.atomtype_froz_active.getSize();
+    Index_t N_mov = conf_info.atoms_mov.type.getSize();
+    Index_t N_fro = conf_info.atoms_froz_active.type.getSize();
     gpr::Field<double> s2;
     Index_t size_s2 = lengthscale.getSize();
 
@@ -171,8 +171,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
     if (N_mov > 1) {
         for (Index_t j = 0; j < N_mov - 1; ++j) {
             for (Index_t i = j + 1; i < N_mov; ++i) {
-                Index_t pt = conf_info.pairtype(conf_info.atomtype_mov(0, i),
-                                                conf_info.atomtype_mov(0, j));
+                Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                                conf_info.atoms_mov.type(0, j));
                 double s2_val = s2(0, pt);
                 for (Index_t n = 0; n < n1; ++n) {
                     double invr_ij_1 = (x1.at(n, j) - x1.at(n, i)).rlength();
@@ -191,15 +191,15 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
     if (N_fro > 0) {
         for (Index_t j = 0; j < N_mov; ++j) {
             for (Index_t i = 0; i < N_fro; ++i) {
-                Index_t pt = conf_info.pairtype(conf_info.atomtype_froz_active(0, i),
-                                                conf_info.atomtype_mov(0, j));
+                Index_t pt = conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                                conf_info.atoms_mov.type(0, j));
                 double s2_val = s2(0, pt);
                 for (Index_t n = 0; n < n1; ++n) {
                     double invr_ij_1 =
-                        (x1.at(n, j) - conf_info.atoms_froz_active.at(0, i)).rlength();
+                        (x1.at(n, j) - conf_info.atoms_froz_active.positions.at(0, i)).rlength();
                     for (Index_t m = 0; m < n2; ++m) {
                         double invr_ij_2 =
-                            (x2.at(m, j) - conf_info.atoms_froz_active.at(0, i))
+                            (x2.at(m, j) - conf_info.atoms_froz_active.positions.at(0, i))
                                 .rlength();
                         double invr_diff = invr_ij_1 - invr_ij_2;
                         dist[pt](n, m) -= 2. * s2_val * invr_diff * invr_diff;
@@ -221,7 +221,7 @@ void Distance::mindist_interatomic(const gpr::Coord& x, const AtomsConfiguration
 {
     Index_t n1 = x.getNi();
     Index_t N_mov = x.getSize() / 3;
-    Index_t N_fro = conf_info.atoms_froz_active.getSize() / 3;
+    Index_t N_fro = conf_info.atoms_froz_active.positions.getSize() / 3;
 
     dist.resize(n1, N_mov);
     dist.set(DBL_MAX);
@@ -247,7 +247,7 @@ void Distance::mindist_interatomic(const gpr::Coord& x, const AtomsConfiguration
             for (Index_t i = 0; i < N_fro; ++i) {
                 for (Index_t n = 0; n < n1; ++n) {
                     double r_ij =
-                        (x.at(n, j) - conf_info.atoms_froz_active.at(0, i)).length();
+                        (x.at(n, j) - conf_info.atoms_froz_active.positions.at(0, i)).length();
                     for (Index_t m = 0; m < N_mov; ++m) {
                         if (r_ij < dist(n, m)) dist(n, m) = r_ij;
                     }

@@ -50,8 +50,7 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
 
         Index_t counter = 0;
         for (Index_t m = 0; m < num_atoms; ++m) {
-            // FIXME: get rid of this magic number (0), use enum or marcos instead.
-            if (atoms_config.is_frozen[m] == 0) {
+            if (atoms_config.is_frozen[m] == MOVING_ATOM) {
                 middle_point.G.set(n, counter, G_local.at(n, m));
                 counter++;
                 if (!((counter) % (dim / 3)))
