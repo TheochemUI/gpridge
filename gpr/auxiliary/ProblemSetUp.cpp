@@ -50,7 +50,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
     // frozen atoms. If such a clone exists - remove it from the set of inactive
     // frozen atoms. We are checking atoms by calculating the distance between
     // them.
-    removeDuplicatedAtoms(*moving_atoms, *inactive_atoms);
+    removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
     
     // Do it only if inactive atoms exist
     if (!inactive_atoms->positions.isEmpty()) {
@@ -174,33 +174,49 @@ void ProblemSetUp::setPairtypeForMovingAtoms(const gpr::Field<Index_t>& atomtype
 }
 
 void ProblemSetUp::removeDuplicatedAtoms(const AtomsPositionAndType& moving_atoms,
+                                         AtomsPositionAndType& active_atoms,
                                          AtomsPositionAndType& inactive_atoms)
 {
-    std::vector<Index_t> clones;
+    std::vector<Index_t> clones_act;
+    std::vector<Index_t> clones_inact;
+    Index_t num_active_atoms = active_atoms.type.getSize();
     Index_t num_inactive_atoms = inactive_atoms.type.getSize();
     Index_t num_moving_atoms = moving_atoms.type.getSize();
     
     if (num_inactive_atoms == 0 || num_moving_atoms == 0)
         return;
     
-    for (Index_t n = 0; n < num_inactive_atoms; ++n) {
-        for (Index_t m = 0; m < num_moving_atoms; ++m) {
+    for (Index_t m = 0; m < num_moving_atoms; ++m) {
+        vector3_reg mov_at_pos = moving_atoms.positions.at(m);
+        for (Index_t n = 0; n < num_active_atoms; ++n) {
+            vector3_reg act_at_pos = active_atoms.positions.at(n);
+            if ((mov_at_pos - act_at_pos).length() <= DBL_EPSILON) {
+                clones_act.push_back(n);
+            }
+        }
+        for (Index_t n = 0; n < num_inactive_atoms; ++n) {
             vector3_reg inact_at_pos = inactive_atoms.positions.at(n);
-            vector3_reg mov_at_pos = moving_atoms.positions.at(m);
             if ((mov_at_pos - inact_at_pos).length() <= DBL_EPSILON) {
-                clones.push_back(n);
+                clones_inact.push_back(n);
             }
         }
     }
     
+    eraseClones(clones_act, active_atoms);
+    eraseClones(clones_inact, inactive_atoms);
+}
+
+void ProblemSetUp::eraseClones(const std::vector<Index_t>& clones,
+                               AtomsPositionAndType& atoms)
+{
     if (!clones.empty()) {
         io::LogManager log_man;
-        log_man << "Warning! Some inactive frozen atoms were discovered as "
+        log_man << "Warning! Some (in)active frozen atoms were discovered as "
                    "duplicates of the moving atoms and will be removed from "
                    "the data sets..\n";
         for (int n = (int)clones.size() - 1; n >= 0; --n) {
-            inactive_atoms.positions.deleteSliceVAt(clones[n]);
-            inactive_atoms.type.deleteSliceV(clones[n]);
+            atoms.positions.deleteSliceVAt(clones[n]);
+            atoms.type.deleteSliceV(clones[n]);
         }
     }
 }

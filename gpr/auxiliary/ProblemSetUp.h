@@ -118,7 +118,12 @@ public:
      * \brief Remove clones of the moving atoms from the set of inactive frozen atoms.
      */
     void removeDuplicatedAtoms(const AtomsPositionAndType& moving_atoms,
+                               AtomsPositionAndType& active_atoms,
                                AtomsPositionAndType& inactive_atoms);
+    
+private:
+    void eraseClones(const std::vector<Index_t>& clones,
+                     AtomsPositionAndType& atoms);
 };
 
 }  // namespace aux
