@@ -183,7 +183,7 @@ void ProblemSetUp::removeDuplicatedAtoms(const AtomsPositionAndType& moving_atom
     Index_t num_inactive_atoms = inactive_atoms.type.getSize();
     Index_t num_moving_atoms = moving_atoms.type.getSize();
     
-    if (num_inactive_atoms == 0 || num_moving_atoms == 0)
+    if (num_inactive_atoms == 0 || num_moving_atoms == 0 || num_active_atoms == 0)
         return;
     
     for (Index_t m = 0; m < num_moving_atoms; ++m) {

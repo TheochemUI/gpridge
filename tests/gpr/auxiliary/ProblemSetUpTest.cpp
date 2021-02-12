@@ -37,7 +37,7 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     R_new.resize(1, 3 * 2);
     atoms_conf.atoms_froz_inactive.resize(216);
-    atoms_conf.atoms_froz_active.type.resize(1, 216);
+    atoms_conf.atoms_froz_active.resize(216);
     atoms_conf.pairtype.resize(2, 2);
     atoms_conf.atoms_mov.resize(2);
     conf_fro_ref.resize(1, 3 * 190);
