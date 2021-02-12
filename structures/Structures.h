@@ -478,12 +478,11 @@ struct AtomsConfiguration {
     gpr::Coord positions;                       //!< Positions of all atoms in the system
     gpr::Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
     gpr::Field<Index_t> id;                     //!< ID of each atom (we do not use it)
+    gpr::Field<Index_t> type;                   //!< Type of each atom
     
     AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms
     AtomsPositionAndType atoms_froz_inactive;   //!< Info on inactive frozen atoms
     AtomsPositionAndType atoms_mov;             //!< Info on moving atoms
-//    gpr::Field<Index_t> atomtype_mov;       //!< Atomtype indices for moving atoms
-                                            //!< (1 x N_mov)
     
     gpr::Field<int> pairtype;           //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
                                         //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive

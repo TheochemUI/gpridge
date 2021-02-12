@@ -33,129 +33,93 @@ void ProblemSetUp::cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Fiel
         E_R = E_R - E_reference;
 }
 
-bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
+bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activation_distance,
                                        AtomsConfiguration& atoms_config)
 {
-    std::vector<Index_t> atomtype_active_fro_new(
-                                                 atoms_config.atoms_froz_inactive.positions.getNj(), 0);    // Atomtypes of new active frozen atoms
+    AtomsPositionAndType* inactive_atoms = &atoms_config.atoms_froz_inactive;
+    AtomsPositionAndType* active_atoms = &atoms_config.atoms_froz_active;
+    AtomsPositionAndType* moving_atoms = &atoms_config.atoms_mov;
+    std::vector<int> activated_atoms(inactive_atoms->positions.getNj() / 3, EMPTY);
+    std::vector<Index_t> activated_atomtypes;   // auxiliary vector
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
-    std::vector<Index_t> to_be_removed(atoms_config.atoms_froz_inactive.positions.getNj(), 0);
-    std::vector<int> activated_atoms(atoms_config.atoms_froz_inactive.positions.getNj() / 3, EMPTY);
-    Index_t last_elt = 0;
     
-    assertMsg(!atoms_config.atoms_froz_inactive.type.isEmpty(),
+    assertMsg(!inactive_atoms->type.isEmpty(),
               "Error! The vector 'atomtype_froz_inactive' is empty!\n");
-        
-    if (atoms_config.atoms_froz_inactive.positions.getNj() > 0) {
-        if (actdist_fro < UINT_MAX) {
-            // Activate inactive frozen atoms within the radius of 'actdist_fro'
-            // from some moving atom
+
+    // First, check that there are no clones of moving atoms among inactive
+    // frozen atoms. If such a clone exists - remove it from the set of inactive
+    // frozen atoms. We are checking atoms by calculating the distance between
+    // them.
+    removeDuplicatedAtoms(*moving_atoms, *inactive_atoms);
+    
+    // Do it only if inactive atoms exist
+    if (!inactive_atoms->positions.isEmpty()) {
+        if (activation_distance > 0.) {
+            // Activate inactive frozen atoms (for every omage) within the radius
+            // of 'activation_distance' from some moving atom
+            Index_t num_inactive_atoms = inactive_atoms->positions.getNumPoints();
+            std::vector<int> activated_atoms(num_inactive_atoms, EMPTY);
             for (Index_t i = 0; i < R.getNi(); ++i) {
-                for (Index_t n = 0; n < atoms_config.atoms_froz_inactive.positions.getNj() / 3;
-                     ++n) {
-
-                    vector3_reg atom_frozen_inactive =
-                                    atoms_config.atoms_froz_inactive.positions.at(0, n);
-                    std::vector<double> dist_ifro_i(R.getNumPoints());
-                    int active_fro_new_i = EMPTY;
-
-                    // Subtract all coordinates
-                    for (Index_t m = 0; m < R.getNj(); m += 3) {
-                        vector3_reg tmp;
-                        tmp.x = atom_frozen_inactive.x - R(i, m);
-                        tmp.y = atom_frozen_inactive.y - R(i, m + 1);
-                        tmp.z = atom_frozen_inactive.z - R(i, m + 2);
-                        dist_ifro_i[m / 3] = tmp.length();
-                    }
-
-                    for (Index_t m = 0; m < dist_ifro_i.size(); ++m) {
-                        if (dist_ifro_i[m] <= actdist_fro) {
-                            active_fro_new_i = n;
-                            break;
-                        }
-                    }
-
-                    if (active_fro_new_i != EMPTY) {
-                        new_active_atoms = true;
-                        
-                        // Check if the atom has already been activated
-                        if (activated_atoms[active_fro_new_i] == EMPTY) {
-                            activated_atoms[active_fro_new_i] = active_fro_new_i;
-
-                            atoms_config.atoms_froz_active.positions.appendVector3d(
-                              atoms_config.atoms_froz_inactive.positions.at(0, active_fro_new_i));
-      
-                            // atoms_config.atomtype_fro = [atoms_config.atomtype_fro,atoms_config.atomtype_ifro(active_fro_new_i)];
-                            Index_t old_nj = atoms_config.atoms_froz_active.type.getNj();
-                            atoms_config.atoms_froz_active.type.resize(1,
-                                                          old_nj + 1, 1, false);
-                            atoms_config.atoms_froz_active.type[old_nj] =
-                                atoms_config.atoms_froz_inactive.type[active_fro_new_i];
-                            
-                            atomtype_active_fro_new[last_elt] =
-                                atoms_config.atoms_froz_inactive.type[active_fro_new_i];
-
-                            to_be_removed[last_elt] = active_fro_new_i;
-
-                            ++last_elt;
-
-                            // TODO: check if the following is necessary
-                            // To be safe:
-                            if (last_elt == atomtype_active_fro_new.size())
-                                atomtype_active_fro_new.resize(
-                                    2 * atomtype_active_fro_new.size());
-                        }
+                for (Index_t n = 0; n < num_inactive_atoms; ++n) {
+                    vector3_reg atom_fro_inactive = inactive_atoms->positions.at(n);
+                    for (Index_t m = 0, end = R.getNj() / 3; m < end; ++m) {
+                        if ((atom_fro_inactive - R.at(i, m)).length() < activation_distance)
+                            activated_atoms[n] = n;
                     }
                 }
             }
             
-            // Remove redundant elements
-            // atoms_config.conf_ifro(active_fro_new_i,:) = [];
-            // atoms_config.atomtype_ifro(active_fro_new_i) = [];
-            for (int n = last_elt - 1; n >= 0; --n) {
-                atoms_config.atoms_froz_inactive.positions.deleteSliceVAt(to_be_removed[n]);
-                atoms_config.atoms_froz_inactive.type.deleteSliceV(to_be_removed[n]);
+            // Check how many atoms were activated
+            long num_activated_atoms = activated_atoms.size()
+                                        - std::count(activated_atoms.begin(),
+                                                     activated_atoms.end(),
+                                                     EMPTY);
+            
+            if (num_activated_atoms != 0) {
+                Index_t counter = 0;
+                active_atoms->resize((Index_t)num_activated_atoms);
+                activated_atomtypes.resize(num_activated_atoms);
+                
+                // First reassign inactive atoms to active ones
+                for (Index_t n = 0; n < activated_atoms.size(); ++n) {
+                    if (activated_atoms[n] != EMPTY) {
+                        active_atoms->positions.set(0, counter,
+                                                    inactive_atoms->positions.at(n));
+                        active_atoms->type[counter] = inactive_atoms->type[n];
+                        activated_atomtypes[counter] = active_atoms->type[counter];
+                        ++counter;
+                    }
+                }
+                
+                // Now remove reassigned inactive atoms
+                for (int n = (int)activated_atoms.size() - 1; n >= 0; --n) {
+                    if (activated_atoms[n] != EMPTY) {
+                        inactive_atoms->positions.deleteSliceVAt(activated_atoms[n]);
+                        inactive_atoms->type.deleteSliceV(activated_atoms[n]);
+                    }
+                }
+                
+                new_active_atoms = true;
             }
-
-//            atomtype_active_fro_new.erase(
-//                atomtype_active_fro_new.begin() + last_elt,
-//                atomtype_active_fro_new.end());
-//            atoms_config.atomtype_fro.appendVector(atomtype_active_fro_new);
-//            // atoms_config.atomtype_fro.resize(
-//            //     1, (Index_t)atomtype_active_fro_new.size());
-//            // atoms_config.atomtype_fro = atomtype_active_fro_new;
         }
         else {
             // Activate all inactive frozen atoms
             new_active_atoms = true;
-
-            atoms_config.atoms_froz_active.positions.append(atoms_config.atoms_froz_inactive.positions);
-            atoms_config.atoms_froz_active.type.append(atoms_config.atoms_froz_inactive.type);
-
-            for (Index_t n = 0; n < atomtype_active_fro_new.size(); ++n)
-                atomtype_active_fro_new[n] = atoms_config.atoms_froz_inactive.type[n];
-
-            atoms_config.atoms_froz_inactive.clear();
+            atoms_config.atoms_froz_active = atoms_config.atoms_froz_inactive;
+            inactive_atoms->clear();
         }
 
         // Activate new pairtypes if necessary
         if (new_active_atoms) {
-            // Sort and clean up the `atomtype_active_fro_new` vector from
-            // duplicates.
-            std::sort(atomtype_active_fro_new.begin(),
-                      atomtype_active_fro_new.end());
-            auto last_fro = std::unique(atomtype_active_fro_new.begin(),
-                                        atomtype_active_fro_new.end());
-            atomtype_active_fro_new.erase(last_fro, atomtype_active_fro_new.end());
-            
             // Get unique indices from `atoms_config.atomtype_mov`.
-            std::set<Index_t> unique_atomtype_mov(
-                atoms_config.atoms_mov.type.getInternalVector().begin(),
-                atoms_config.atoms_mov.type.getInternalVector().end());
+            std::set<Index_t> unique_atomtype_mov(moving_atoms->type.getInternalVector().begin(),
+                                                  moving_atoms->type.getInternalVector().end());
+            std::set<Index_t> unique_atomtype_activated(activated_atomtypes.begin(),
+                                                        activated_atomtypes.end());
 
-            // TODO: check! this looks like set_pairtype_mov()
+            // TODO: check, this looks like setPairtypeForMovingAtoms()
             for (auto& at_i: unique_atomtype_mov) {
-                for (auto& at_j: atomtype_active_fro_new) {
+                for (auto& at_j: unique_atomtype_activated) {
                     if (atoms_config.pairtype(at_i, at_j) == EMPTY) {
                         ++atoms_config.n_pt;
                         atoms_config.pairtype(at_i, at_j) = atoms_config.n_pt + EMPTY;
@@ -167,6 +131,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const Index_t actdis
     }
     return new_active_atoms;
 }
+
 
 void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
                         const AtomsConfiguration& atoms_config,
@@ -208,4 +173,35 @@ void ProblemSetUp::setPairtypeForMovingAtoms(const gpr::Field<Index_t>& atomtype
     }
 }
 
+void ProblemSetUp::removeDuplicatedAtoms(const AtomsPositionAndType& moving_atoms,
+                                         AtomsPositionAndType& inactive_atoms)
+{
+    std::vector<Index_t> clones;
+    Index_t num_inactive_atoms = inactive_atoms.type.getSize();
+    Index_t num_moving_atoms = moving_atoms.type.getSize();
+    
+    if (num_inactive_atoms == 0 || num_moving_atoms == 0)
+        return;
+    
+    for (Index_t n = 0; n < num_inactive_atoms; ++n) {
+        for (Index_t m = 0; m < num_moving_atoms; ++m) {
+            vector3_reg inact_at_pos = inactive_atoms.positions.at(n);
+            vector3_reg mov_at_pos = moving_atoms.positions.at(m);
+            if ((mov_at_pos - inact_at_pos).length() <= DBL_EPSILON) {
+                clones.push_back(n);
+            }
+        }
+    }
+    
+    if (!clones.empty()) {
+        io::LogManager log_man;
+        log_man << "Warning! Some inactive frozen atoms were discovered as "
+                   "duplicates of the moving atoms and will be removed from "
+                   "the data sets..\n";
+        for (int n = (int)clones.size() - 1; n >= 0; --n) {
+            inactive_atoms.positions.deleteSliceVAt(clones[n]);
+            inactive_atoms.type.deleteSliceV(clones[n]);
+        }
+    }
+}
 } /* namespace gpr */

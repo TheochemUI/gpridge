@@ -39,7 +39,7 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     atoms_conf.atoms_froz_inactive.resize(216);
     atoms_conf.atoms_froz_active.type.resize(1, 216);
     atoms_conf.pairtype.resize(2, 2);
-    atoms_conf.atoms_mov.type.resize(1, 2);
+    atoms_conf.atoms_mov.resize(2);
     conf_fro_ref.resize(1, 3 * 190);
 
     R_new.set(0, 0, {8.982373164830571, 9.937230835772036, 7.894416323850492});
@@ -47,6 +47,8 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     actdist_fro = 5;
 
+    atoms_conf.atoms_mov.positions.set(0, 0, R_new.at(0));
+    atoms_conf.atoms_mov.positions.set(0, 1, R_new.at(1));
     atoms_conf.atoms_mov.type.set(0);
     atoms_conf.atoms_froz_inactive.type.set(1);
     atoms_conf.pairtype.set(EMPTY);
@@ -63,7 +65,7 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     atoms_were_changed = setup.activateFrozenAtoms(
         R_new, actdist_fro, atoms_conf);
-
+    
     EXPECT_EQ(atoms_were_changed, true)
         << "Variable `atoms_were_changed` is not equal to 'true'.";
 
