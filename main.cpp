@@ -7,6 +7,8 @@
  */
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <unordered_map>
 
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
@@ -16,6 +18,62 @@
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/Potentials/EAMPotential.h"
 #include "managers/io/FileManager.h"
+
+/**
+ * \brief Fill in the structure of \e atoms_config.
+ *
+ * This function will populate a structure of \e atoms_config and determine frozen active, frozen inactive
+ * and moving atoms. It will also set up the vector of pairtypes.
+ *
+ * @param R_init Initial coordinates of moving atoms
+ * @param parameters Structure of input parameters
+ * @param atomtypes Map of atom types, where key represents the atom names
+ * @param atoms_config Structure of all atoms configuration. It should contain information on positions
+ *                    of all atoms, their IDs and an idicator if atom is frozen or moving
+ */
+void initializeAtomsConfiguration(const gpr::Coord& R_init, const InputParameters& parameters,
+             const std::unordered_map<std::string, Index_t> atomtypes,
+             AtomsConfiguration& atoms_config)
+{
+    aux::ProblemSetUp problem_setup;
+    Index_t number_of_mov_atoms = atoms_config.countMovingAtoms();
+    Index_t number_of_fro_atoms = atoms_config.is_frozen.getSize() - number_of_mov_atoms;
+    
+    // Resize structures for moving and frozen atoms
+    atoms_config.atoms_mov.resize(number_of_mov_atoms);
+    atoms_config.atoms_froz_inactive.resize(number_of_fro_atoms);
+    
+    atoms_config.atoms_mov.type.set(atomtypes.at("H2"));
+    atoms_config.atoms_froz_inactive.type.set(atomtypes.at("Cu"));
+    
+    // Assign moving and frozen atoms and list all frozen atoms as inactive
+    Index_t counter_f = 0, counter_m = 0;
+    for(Index_t n = 0; n < atoms_config.is_frozen.getSize(); ++n) {
+        if (atoms_config.is_frozen[n] == MOVING_ATOM)
+            atoms_config.atoms_mov.positions.set(0, counter_m++,
+                                                   atoms_config.positions.at(n));
+        else
+            atoms_config.atoms_froz_inactive.positions.set(0, counter_f++,
+                                                           atoms_config.positions.at(n));
+    }
+    
+    // Pairtype indices for pairs of atomtypes (n_at x n_at)
+    // Active pairtypes are indexed as 0,1,...,n_pt-1. Inactive pairtypes are
+    // given index EMPTY.
+    atoms_config.pairtype.resize((Index_t)atomtypes.size(),
+                                 (Index_t)atomtypes.size());
+    atoms_config.pairtype.set(EMPTY);
+
+    // Set pairtype indices for moving+moving atom pairs (and update number of
+    // active pairtypes)
+    problem_setup.setPairtypeForMovingAtoms(atoms_config.atoms_mov.type,
+                                            atoms_config.n_pt,
+                                            atoms_config.pairtype);
+    
+    // Activate frozen atoms within activation distance
+    problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
+                                      atoms_config);
+}
 
 void setUpProblem(atmd::AtomicDimer &atomic_dimer)
 {
@@ -37,14 +95,11 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     gpr::Coord R_sp, R;
     FieldDbl conf;
     InputParameters parameters;
-    Index_t D = 0;
-    Index_t N_mov = 0;
     Observation init_observations;
     Observation init_middle_point;
-    Index_t number_of_H2 = 2;
-    Index_t number_of_Cu = 216;
-    gpr::Field<Index_t> conf_atom;
     AtomsConfiguration atoms_config;
+    
+    atoms_config.clear();
     
     // Read input parameters
     fm.readInputFile("input/input.dat", parameters);
@@ -78,58 +133,25 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     E_init.clear();
     G_init.clear();
     
-    // Misc
-    D = R_init.getNj(); // number of dimensions
-    N_mov = D / 3; // number of moving atoms
-    
-    // 'conf_info' is a structure including information about the configurations
-    // necessary for the GP model
-    // 'conf_info.conf_fro': coordinates of active frozen atoms (N_fro x 3)
-    // In the beginning, list none of the frozen atoms as active
-    atoms_config.atoms_froz_active.clear();
-    // 'conf_info.atomtype_mov': atomtype indices for moving atoms (1 x N_mov)
-    atoms_config.atomtype_mov.resize(1, N_mov);
-    atoms_config.atomtype_mov.set(0); // H atoms
-    // 'conf_info.atomtype_fro': atomtype indices for active frozen atoms (1 x N_fro)
-    atoms_config.atomtype_froz_active.clear();
-    // The atomtypes must be indexed as 1,2,...,n_at.
-    Index_t n_at = 2; // number of atomtypes (including also the types of inactive frozen atoms)
-    // 'conf_info.pairtype': pairtype indices for pairs of atomtypes (n_at x n_at)
-    // Active pairtypes are indexed as 1,2,...,n_pt. Inactive pairtypes are given index 0.
-    atoms_config.pairtype.resize(n_at, n_at);
-    atoms_config.pairtype.set(EMPTY);
-    // 'conf_info.n_pt': number of active pairtypes
-    atoms_config.n_pt = 0;
-    // Set pairtype indices for moving+moving atom pairs (and update number of active pairtypes):
-    problem_setup.setPairtypeForMovingAtoms(atoms_config.atomtype_mov,
-                                            atoms_config.n_pt,
-                                            atoms_config.pairtype);
-    
-    conf_atom.resize(1, number_of_Cu + number_of_H2);
-    for(Index_t i = 0; i < conf.getNi(); ++i) {
-        conf_atom[i] = conf(i, 4);
-    }
-    
-    // 'conf_info_inactive' is a structure including information about inactive frozen atoms:
-    // 'conf_info_inactive.conf_ifro': coordinates of inactive frozen atoms (N_ifro x 3)
-    // In the beginning, list all frozen atoms as inactive:
-    atoms_config.atoms_froz_inactive.resize(1, 3 * number_of_Cu);
-    for(Index_t i = 0; i < number_of_Cu; ++i) {
-        atoms_config.atoms_froz_inactive.set(0, i, {conf(i, 0), conf(i, 1), conf(i, 2)});
-    }
-    
-    // 'conf_info_inactive.atomtype_ifro': atomtype indices for inactive frozen atoms (1 x N_ifro)
-    atoms_config.atomtype_froz_inactive.resize(1, atoms_config.atoms_froz_inactive.getNumPoints());
-    atoms_config.atomtype_froz_inactive.set(1); // Cu atoms
-    
-    // Activate frozen atoms within activation distance:
-    problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
-                                      atoms_config);
+    /* ********************************************************* */
+    /* ********************************************************* */
+    /* ********************************************************* */
+    std::unordered_map<std::string, Index_t> atomtypes = { {"H2", 0},
+                                                           {"Cu", 1} };
+    // We know that only the last two atoms are H2
+    atoms_config.type.resize(1, atoms_config.id.getSize());
+    atoms_config.type.set(atomtypes["Cu"]);
+    atoms_config.type[atoms_config.type.getSize() - 2] = atomtypes["H2"];
+    atoms_config.type[atoms_config.type.getSize() - 1] = atomtypes["H2"];
+    initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
+    /* ********************************************************* */
+    /* ********************************************************* */
+    /* ********************************************************* */
     
     init_observations.clear();
     init_middle_point.clear();
     init_middle_point.R = R_init;
-    
+        
     atomic_dimer.initialize(parameters, init_observations, init_middle_point,
                             orient_init, atoms_config);
 }
@@ -137,13 +159,13 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
 int main(int argc, char **argv)
 {
     int error = 0;
-    
+
     ::testing::InitGoogleTest(&argc, argv);
     error = RUN_ALL_TESTS();
 
 //    // Declare main objects
 //    atmd::AtomicDimer atomic_dimer;
-//    pot::EAMPotential eam_potential;
+//    pot::EAMPotential *eam_potential = new pot::EAMPotential;
 //
 //    // Set up the problem
 //    // Define (default) properties of the internal algorithms
@@ -152,7 +174,9 @@ int main(int argc, char **argv)
 //    setUpProblem(atomic_dimer);
 //
 //    // Execute the dimer method with GPR
-//    atomic_dimer.execute(eam_potential);
-
+//    atomic_dimer.execute(*eam_potential);
+//
+//    delete eam_potential;
+    
     return error;
 }

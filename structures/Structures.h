@@ -15,6 +15,7 @@
 #include "../data_types/Coord.h"
 #include "../data_types/Field.h"
 #include "../managers/io/LogManager.h"
+#include "../gpr/Enums.h"
 
 template <typename T>
 struct KeyValuePair {
@@ -453,27 +454,35 @@ struct InputParameters {
     }
 };
 
+struct AtomsPositionAndType {
+    gpr::Coord positions;
+    gpr::Field<Index_t> type;
+    
+    void resize(const Index_t num_atoms) {
+        positions.resize(1, num_atoms * 3);
+        type.resize(1, num_atoms);
+    }
+    
+    void clear()
+    {
+        positions.clear();
+        type.clear();
+    }
+};
+
 /**
  * \struct Stores configurations of all atoms in the system.
  * \note The internal data is stored in a form of 1D vectors with 'j' as a major index.
  */
 struct AtomsConfiguration {
-    gpr::Coord positions;                   //!< Positions of all atoms in the system
-    gpr::Field<uint8_t> is_frozen;          //!< Indicates wheather atom is frozen or not
-    gpr::Field<Index_t> id;                 //!< ID of each atom (we do not use it)
+    gpr::Coord positions;                       //!< Positions of all atoms in the system
+    gpr::Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
+    gpr::Field<Index_t> id;                     //!< ID of each atom (we do not use it)
+    gpr::Field<Index_t> type;                   //!< Type of each atom
     
-    gpr::Coord atoms_froz_active;           //!< Coordinates of active frozen atoms (N_fro x 3)
-    gpr::Coord atoms_froz_inactive;         //!< Coordinates of inactive frozen atoms (N_fro x 3)
-
-    gpr::Field<Index_t> atomtype_froz_active;   //!< Pairtype indices for active frozen
-                                                //!< atoms (1 x N_fro)
-    
-    gpr::Field<Index_t> atomtype_froz_inactive;   //!< Pairtype indices for active frozen
-                                                  //!< atoms (1 x N_fro)
-    
-    
-    gpr::Field<Index_t> atomtype_mov;       //!< Atomtype indices for moving atoms
-                                            //!< (1 x N_mov)
+    AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms
+    AtomsPositionAndType atoms_froz_inactive;   //!< Info on inactive frozen atoms
+    AtomsPositionAndType atoms_mov;             //!< Info on moving atoms
     
     gpr::Field<int> pairtype;           //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
                                         //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive
@@ -505,7 +514,10 @@ struct AtomsConfiguration {
             for (Index_t j = 0; j < 3; ++j) {
                 positions[counter++] = field(i, j);
             }
-            is_frozen[i] = field(i, 3);
+            if (field(i, 3) == 0)
+                is_frozen[i] = MOVING_ATOM;
+            else
+                is_frozen[i] = FROZEN_ATOM;
             id[i] = field(i, 4);
         }
     }
@@ -519,9 +531,7 @@ struct AtomsConfiguration {
         id.clear();
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
-        atomtype_froz_active.clear();
-        atomtype_froz_inactive.clear();
-        atomtype_mov.clear();
+        atoms_mov.clear();
         pairtype.clear();
         n_pt = 0;
     }
@@ -532,9 +542,7 @@ struct AtomsConfiguration {
     void clearDistribution() {
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
-        atomtype_froz_active.clear();
-        atomtype_froz_inactive.clear();
-        atomtype_mov.clear();
+        atoms_mov.clear();
         pairtype.clear();
         n_pt = 0;
     }
@@ -549,11 +557,19 @@ struct AtomsConfiguration {
         id = other.id;
         atoms_froz_active = other.atoms_froz_active;
         atoms_froz_inactive = other.atoms_froz_inactive;
-        atomtype_froz_active = other.atomtype_froz_active;
-        atomtype_froz_inactive = other.atomtype_froz_inactive;
-        atomtype_mov = other.atomtype_mov;
+        atoms_mov = other.atoms_mov;
         pairtype = other.pairtype;
         n_pt = other.n_pt;
+    }
+    
+    /**
+     * \brief Return number of moving atoms.
+     */
+    Index_t countMovingAtoms()
+    {
+        return (Index_t)std::count(is_frozen.getInternalVector().begin(),
+                                   is_frozen.getInternalVector().end(),
+                                   MOVING_ATOM);
     }
 };
 

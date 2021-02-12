@@ -42,13 +42,14 @@ public:
      * pairtypes, also \e conf_info.pairtype and \e conf_info.n_pt are updated.
      *
      * @param R Coordinates of moving atoms
-     * @param actdist_fro Activation distance for moving+frozen atom pairs
+     * @param activation_distance Activation distance for moving+frozen atom pairs (pass a negative
+     *                            value if you want to activate all atoms)
      * @param atoms_config Structure including information about the
      *                     configurations necessary for the GP model
      * @return True if new active frozen atoms included, False if not
      */
     // used to be update_active_fro
-    bool activateFrozenAtoms(const gpr::Coord& R, const Index_t actdist_fro,
+    bool activateFrozenAtoms(const gpr::Coord& R, const double activation_distance,
                              AtomsConfiguration& atoms_config);
 
     /**
@@ -94,8 +95,8 @@ public:
      * @param coord_atom_new  The new coordinates of all atoms.
      */
     void updateConf(const gpr::Coord& unfreezed_atoms,
-                     const AtomsConfiguration& atoms_config,
-                     gpr::Coord& coord_atom_new);
+                    const AtomsConfiguration& atoms_config,
+                    gpr::Coord& coord_atom_new);
     
     /**
      * \brief Set pairtype indices for moving+moving atom pairs and
@@ -112,6 +113,17 @@ public:
      */
     void setPairtypeForMovingAtoms(const gpr::Field<Index_t>& atomtype_mov,
                           Index_t& n_pt, gpr::Field<int>& pairtype);
+    
+    /**
+     * \brief Remove clones of the moving atoms from the set of inactive frozen atoms.
+     */
+    void removeDuplicatedAtoms(const AtomsPositionAndType& moving_atoms,
+                               AtomsPositionAndType& active_atoms,
+                               AtomsPositionAndType& inactive_atoms);
+    
+private:
+    void eraseClones(const std::vector<Index_t>& clones,
+                     AtomsPositionAndType& atoms);
 };
 
 }  // namespace aux

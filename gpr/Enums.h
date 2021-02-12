@@ -31,4 +31,9 @@ enum OptimizationAlgorithms { SCG_opt };
 
 enum DimerAlgorithm { LBFGS_alg };
 
+enum FrozenAndMovingAtoms {
+    MOVING_ATOM = 0,
+    FROZEN_ATOM = 1,
+};
+
 #endif /* GPR_ENUMS_H_ */
