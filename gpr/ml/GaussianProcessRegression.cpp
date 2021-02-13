@@ -272,14 +272,13 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     Index_t i_start = ind * num_rep_Ddim;
     Index_t i_end = (ind + 1) * num_rep_Ddim;
 
-    Index_t row_counter = 0;
+    Index_t counter = 0;
     
     for (Index_t i = i_start; i < i_end; ++i) {
         for (Index_t j = 0; j < x.cols(); ++j) {
-            x_loc(row_counter, j) = x(i, j);
+            x_loc[counter++] = x(i, j);
         }
-        x_loc(row_counter, (Index_t)x.cols()) = ind;
-        ++row_counter;
+        x_loc[counter++] = ind;
     }
 }
 
