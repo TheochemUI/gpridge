@@ -8,7 +8,7 @@
 #ifndef MatrixProperties_hpp
 #define MatrixProperties_hpp
 
-#include <Eigen/Dense>
+#include "../backend/Macros.h"
 
 namespace math {
 class MatrixProperties {
@@ -16,23 +16,23 @@ public:
     /**
      * \brief Return true if a matrix is Diagonally Dominant (DD).
      */
-    bool isDD(const Eigen::MatrixXd& Matrix);
+    bool isDD(const EigenMatrix& Matrix);
     
     /**
      * \brief Return true if a matrix is Positive Definite (PD).
      */
-    bool isPD(const Eigen::MatrixXd& Matrix);
+    bool isPD(const EigenMatrix& Matrix);
     
     /**
      * \brief Return true if a matrix is Positive Semi-Definite (PSD).
      */
-    bool isPSD(const Eigen::MatrixXd& Matrix);
+    bool isPSD(const EigenMatrix& Matrix);
     
 private:
     /**
      * \brief Calculate x^T A x.
      */
-    double xTAx(const Eigen::MatrixXd& Matrix);
+    double xTAx(const EigenMatrix& Matrix);
 };
 } // namespace math
 

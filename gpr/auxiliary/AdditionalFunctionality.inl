@@ -11,7 +11,7 @@
 namespace aux {
 
 inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(const gpr::Coord& coord,
-                                                                          Eigen::MatrixXd& matrix,
+                                                                          EigenMatrix& matrix,
                                                                           Eigen::VectorXd& ind)
 {
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]

@@ -27,8 +27,8 @@ TEST_F(SCGTest, optimization)
     gpr::GaussianProcessRegression gpr_model;
     Eigen::VectorXd w(3);
     Eigen::VectorXd y(14);
-    Eigen::MatrixXd x(14, 6);
-    Eigen::MatrixXd tmp_matrix(14, 7);
+    EigenMatrix x(14, 6);
+    EigenMatrix tmp_matrix(14, 7);
     Eigen::VectorXd x_ind(14, 1);
     Eigen::VectorXd w_ref(3);
     gpr::Field<double> tmp;
