@@ -80,7 +80,7 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
         Eigen::VectorXd s(D);
         Eigen::VectorXd y(D);
         Eigen::VectorXd r(D);
-        Eigen::MatrixXd eye(D, D);
+        EigenMatrix eye(D, D);
         double rho = 0.;
         double a = 0.;
         double b = 0.;

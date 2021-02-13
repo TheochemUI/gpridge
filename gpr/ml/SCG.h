@@ -42,7 +42,7 @@ public:
      * @param holder Object of the class that owns the function \e func_to_min
      */
     template <typename ClassName, typename FuncName>
-    void optimize(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
+    void optimize(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
                   FuncName func_to_min, ClassName& holder);
 

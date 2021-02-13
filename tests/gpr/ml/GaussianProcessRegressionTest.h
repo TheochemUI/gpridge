@@ -25,8 +25,8 @@ public:
     virtual ~GaussianProcessRegressionTest();
 
 //    gpr::GaussianProcessRegression gpr_model;
-    Eigen::MatrixXd x1;
-    Eigen::MatrixXd x2;
+    EigenMatrix x1;
+    EigenMatrix x2;
     Eigen::VectorXd x1_ind;
     Eigen::VectorXd x2_ind;
     AtomsConfiguration conf_info;

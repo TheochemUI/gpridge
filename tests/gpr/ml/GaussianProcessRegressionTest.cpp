@@ -23,7 +23,7 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
                                     // scaling the threshold by 1e3.
 
     gpr::Field<double> tmp_vec;
-    Eigen::MatrixXd tmp_matrix;
+    EigenMatrix tmp_matrix;
     
     x1.resize(14, 6);
     x2.resize(7, 6);
@@ -66,7 +66,7 @@ GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 
 TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 {
-    Eigen::MatrixXd K;
+    EigenMatrix K;
     gpr::Field<double> K_ref;
     GPRSetup gpr_parameters;
 
@@ -111,7 +111,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 
 TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 {
-    Eigen::MatrixXd C;
+    EigenMatrix C;
     AtomsConfiguration conf_info;
     gpr::Field<double> K_ref;
     GPRSetup gpr_parameters;
@@ -177,8 +177,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 {
     Eigen::VectorXd y;
     Eigen::VectorXd w;
-    Eigen::MatrixXd K;
-    Eigen::MatrixXd K_ref;
+    EigenMatrix K;
+    EigenMatrix K_ref;
     gpr::PriorParameters parameters;
     double energy;
     Eigen::VectorXd gradient;

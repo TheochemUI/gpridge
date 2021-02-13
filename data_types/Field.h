@@ -339,11 +339,11 @@ public:
     /**
      * \brief Extracts dense matrix from \e this field.
      */
-    inline Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> extractEigenMatrix()
+    inline Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> extractEigenMatrix()
         const
     {
         // Assume that Eigen supports RVO
-        Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic> result;
+        Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> result;
 
         result.resize(this->getNi(), this->getNj());
 
@@ -358,11 +358,11 @@ public:
     /**
      * \brief Extracts dense vector from \e this field.
      */
-    inline Eigen::Matrix<T, Eigen::Dynamic, 1> extractEigenVector()
+    inline Eigen::Matrix<T, Eigen::Dynamic, 1, Eigen::RowMajor> extractEigenVector()
         const
     {
         // Assume that Eigen supports RVO
-        Eigen::Matrix<T, Eigen::Dynamic, 1> result;
+        Eigen::Matrix<T, Eigen::Dynamic, 1, Eigen::RowMajor> result;
 
         result.resize(this->getSize());
 
@@ -377,7 +377,9 @@ public:
      *
      * @param reference_matrix Reference matrix
      */
-    inline void assignFromEigenMatrix(const Eigen::Matrix<T, Eigen::Dynamic, Eigen::Dynamic>& reference_matrix)
+    inline void assignFromEigenMatrix(const Eigen::Matrix<T,
+                                      Eigen::Dynamic, Eigen::Dynamic,
+                                      Eigen::RowMajor>& reference_matrix)
     {
 #ifndef NDEBUG
         assertMsg(this->getSize() == reference_matrix.size(),

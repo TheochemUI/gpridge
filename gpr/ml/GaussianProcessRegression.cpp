@@ -165,11 +165,11 @@ void GaussianProcessRegression::setHyperparameters(
 }
 
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
-    const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind, Eigen::MatrixXd& cov_matrix)
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
 {
     Index_t n = (Index_t)x.rows();
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
-    Eigen::MatrixXd Ktemp;
+    EigenMatrix Ktemp;
 
     cov_matrix.resize(n, n);
     cov_matrix.setZero();
@@ -215,18 +215,18 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 }
 
 void GaussianProcessRegression::evaluateCovarianceMatrix(
-                                                         const Eigen::MatrixXd& x1,
-                                                         const Eigen::MatrixXd& x2,
+                                                         const EigenMatrix& x1,
+                                                         const EigenMatrix& x2,
                                                          const Eigen::VectorXd& x1_ind,
                                                          const Eigen::VectorXd& x2_ind,
-                                                         Eigen::MatrixXd& C)
+                                                         EigenMatrix& C)
 {
     Index_t n = (Index_t)x1.rows();
 //    Index_t m = (Index_t)x1.cols();
     Index_t n1 = (Index_t)x2.rows();
 //    Index_t m1 = (Index_t)x2.cols();
-//    Eigen::MatrixXd temp_x1(n, m), temp_x2(n1, m1), Ktemp;
-    Eigen::MatrixXd Ktemp;
+//    EigenMatrix temp_x1(n, m), temp_x2(n1, m1), Ktemp;
+    EigenMatrix Ktemp;
 //    Eigen::VectorXd ind_Ddim, ind_Ddim2;
     Eigen::VectorXd uDdim, uDdim2;
 //    Index_t deriv = (Index_t)x2.cols();
@@ -261,7 +261,7 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
-    const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Index_t ind, Coord& x_loc)
 {
     // We know that ind_Ddim is a vector of repetitive indices, starting from 0,
@@ -285,7 +285,7 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
 void GaussianProcessRegression::assignBlockToMatrix(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
     const Index_t row_val, const Index_t col_val, const Field<double>& field,
-    Eigen::MatrixXd& matrix, bool transpose_field)
+    EigenMatrix& matrix, bool transpose_field)
 {
     // We know that ind_Ddim1 and ind_Ddim2 are vectors of repetitive indices,
     // starting from 0, so we can use this information to determine the start/end
@@ -324,7 +324,7 @@ void GaussianProcessRegression::assignBlockToMatrix(
 }
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
-                                             Eigen::MatrixXd& matrix)
+                                             EigenMatrix& matrix)
 {
     Index_t num_rows = (Index_t)matrix.rows();
     Index_t num_cols = (Index_t)matrix.cols() - 1;
@@ -361,7 +361,7 @@ void GaussianProcessRegression::extractUniqueIndices(
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
-    const Eigen::VectorXd& w, const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& w, const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
     setParameters(w);
@@ -377,7 +377,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
+double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
@@ -423,12 +423,12 @@ double GaussianProcessRegression::evaluateEnergy(const Eigen::MatrixXd& x,
     return energy;
 }
 
-void GaussianProcessRegression::evaluateGradient(const Eigen::MatrixXd& x,
+void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
-    Eigen::MatrixXd invC;
+    EigenMatrix invC;
     Eigen::VectorXd b;
     Eigen::VectorXd uDdim;
     Field<double> gdata;
@@ -498,10 +498,10 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
 }
 
-bool GaussianProcessRegression::decomposeCovarianceMatrix(const Eigen::MatrixXd& x,
+bool GaussianProcessRegression::decomposeCovarianceMatrix(const EigenMatrix& x,
                                                           const Eigen::VectorXd& x_ind)
 {
-    Eigen::LLT<Eigen::MatrixXd> llt;
+    Eigen::LLT<EigenMatrix> llt;
     
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
     llt.compute(C);
@@ -529,9 +529,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // NOTE: C is a truncated covariance!
 
     Index_t N_im = image1.R.getNi();
-    Eigen::MatrixXd R_mod;
+    EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    Eigen::MatrixXd KK;
+    EigenMatrix KK;
     Eigen::VectorXd EG_R;
     Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
