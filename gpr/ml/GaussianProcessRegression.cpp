@@ -264,16 +264,22 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
     const Index_t ind, Coord& x_loc)
 {
-    Index_t row_counter = 0;
+    // We know that ind_Ddim is a vector of repetitive indices, starting from 0,
+    // so we can use this information to determine the start/end rows of x_loc
+    Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
+    Index_t num_rep_Ddim = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
 
-    for (Index_t i = 0; i < x.rows(); ++i) {
-        if (ind_Ddim[i] == ind) {
-            for (Index_t j = 0; j < x.cols(); ++j) {
-                x_loc(row_counter, j) = x(i, j);
-            }
-            x_loc(row_counter, (Index_t)x.cols()) = ind;
-            ++row_counter;
+    Index_t i_start = ind * num_rep_Ddim;
+    Index_t i_end = (ind + 1) * num_rep_Ddim;
+
+    Index_t row_counter = 0;
+    
+    for (Index_t i = i_start; i < i_end; ++i) {
+        for (Index_t j = 0; j < x.cols(); ++j) {
+            x_loc(row_counter, j) = x(i, j);
         }
+        x_loc(row_counter, (Index_t)x.cols()) = ind;
+        ++row_counter;
     }
 }
 
@@ -285,7 +291,6 @@ void GaussianProcessRegression::assignBlockToMatrix(
     // We know that ind_Ddim1 and ind_Ddim2 are vectors of repetitive indices,
     // starting from 0, so we can use this information to determine the start/end
     // rows and columns of the matrix
-//    auto start = std::chrono::steady_clock::now();
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
     Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
@@ -317,9 +322,6 @@ void GaussianProcessRegression::assignBlockToMatrix(
             ++i_conter;
         }
     }
-//    auto end = std::chrono::steady_clock::now();
-//    std::chrono::duration<double> elp_time = end - start;
-//    std::cout << "assignBlockToMatrix: " << elp_time.count() << "\n";
 }
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
