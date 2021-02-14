@@ -272,13 +272,22 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     Index_t i_start = ind * num_rep_Ddim;
     Index_t i_end = (ind + 1) * num_rep_Ddim;
 
-    Index_t counter = 0;
-    
+    Index_t counter_x_loc = 0;
+//    Index_t counter_x = i_start * (Index_t)x.cols();
+
     for (Index_t i = i_start; i < i_end; ++i) {
-        for (Index_t j = 0; j < x.cols(); ++j) {
-            x_loc[counter++] = x(i, j);
-        }
-        x_loc[counter++] = ind;
+        // Here we assume that the Eigen::Matrix is stored in a row-major
+        // order
+        std::copy(x.data() + i * x.cols(), x.data() + (i + 1) * x.cols(),
+                  x_loc.getInternalVector().data() + counter_x_loc * x_loc.getNj());
+        x_loc(counter_x_loc, x_loc.getNj() - 1) = ind;
+        ++counter_x_loc;
+//        for (Index_t j = 0; j < x.cols(); ++j) {
+//            // Here we assume that the Eigen::Matrix is stored in a row-major
+//            // order
+//            x_loc[counter_x_loc++] = x.data()[counter_x++]; // instead of x(i, j);
+//        }
+//        x_loc[counter_x_loc++] = ind;
     }
 }
 
