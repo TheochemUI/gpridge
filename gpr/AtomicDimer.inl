@@ -325,6 +325,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         }
         gpr_model->setHyperparameters(all_obs, atoms_config, update_sexpat_param);
         gpr_model->optimize(all_obs);
+
+        if (all_obs.E.getSize() > 10) {
+            std::cout<<"Dropping values\n";
+            for (int i=4; i<=0; i--){
+                all_obs.E.deleteSlice(i);
+                all_obs.R.deleteSlice(i);
+                all_obs.G.deleteSlice(i);
+            }
+            }
+        
         
         // Ddefine the convergence threshold for the relaxation phase
         if (divisor_stop_criteria_gpr > 0) {
