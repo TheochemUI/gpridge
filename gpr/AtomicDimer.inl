@@ -326,12 +326,19 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         gpr_model->setHyperparameters(all_obs, atoms_config, update_sexpat_param);
         gpr_model->optimize(all_obs);
 
-        if (all_obs.E.getSize() > 10) {
+        if (all_obs.E.getSize() > 5) {
             std::cout<<"Dropping values\n";
-            for (int i=4; i<=0; i--){
+            for (int i=0; i<all_obs.E.getSize(); i++){
+                std::cout<<"Size is "<<all_obs.E.getSize()<<"\n";
+                if (all_obs.G.getMaxAbsEltInSlice(i)>=0.5 && all_obs.E.getSize() < gpr_model->getSexpAtCovarianceFunction()->getLengthScaleRef().getNj()) {
+                std::cout<<all_obs.G.getMaxAbsEltInSlice(i)<<" for "<<i<<" is bad; dropping\n";
                 all_obs.E.deleteSlice(i);
                 all_obs.R.deleteSlice(i);
                 all_obs.G.deleteSlice(i);
+                } else{
+                std::cout<<all_obs.G.getMaxAbsEltInSlice(i)<<" for "<<i<<" is good; keeping\n";
+                std::cout<<"Size is now "<<all_obs.E.getSize()<<"\n";
+                }
             }
             }
         
