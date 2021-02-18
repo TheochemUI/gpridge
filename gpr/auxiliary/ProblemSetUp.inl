@@ -48,6 +48,8 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
 
         middle_point.E(n, 0) = E_local;
 
+        G_local *= -1.;
+
         Index_t counter = 0;
         for (Index_t m = 0; m < num_atoms; ++m) {
             if (atoms_config.is_frozen[m] == MOVING_ATOM) {
