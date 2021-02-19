@@ -316,7 +316,34 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
          ++outer_iter) {
         
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
-        
+
+        if (all_obs.E.getSize() > 10) {
+            std::cout << "Dropping values (max 3)\n";
+            std::vector<float> allMax;
+            for (int i = 0; i < all_obs.E.getSize(); i++) {
+                allMax.push_back(all_obs.G.getMaxAbsEltInSlice(i));
+            }
+            for (int i = 0; i < 3; i++) {
+                    auto k = std::max_element(allMax.begin(), allMax.end() - 1);
+                if (all_obs.G.getMaxAbsEltInSlice(
+                        std::distance(allMax.begin(), k)) > 0.5) {
+                    std::cout << "Size is " << all_obs.E.getSize() << "\n";
+                    std::cout << all_obs.G.getMaxAbsEltInSlice(
+                                     std::distance(allMax.begin(), k))
+                              << " at " << std::distance(allMax.begin(), k)
+                              << " is bad; dropping\n";
+                    all_obs.E.deleteSlice(std::distance(allMax.begin(), k));
+                    all_obs.R.deleteSlice(std::distance(allMax.begin(), k));
+                    all_obs.G.deleteSlice(std::distance(allMax.begin(), k));
+                    allMax.erase(k);
+                } else {
+                    std::cout << all_obs.G.getMaxAbsEltInSlice(i) << " for "
+                              << i << " is good; keeping\n";
+                    std::cout << "Size is now " << all_obs.E.getSize() << "\n";
+                }
+            }
+        }
+
         // 6.a) Update the GP model based on the energy and force evaluations.
         bool update_sexpat_param = false;
         if (outer_iter < 1 ||
@@ -326,23 +353,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         gpr_model->setHyperparameters(all_obs, atoms_config, update_sexpat_param);
         gpr_model->optimize(all_obs);
 
-        if (all_obs.E.getSize() > 5) {
-            std::cout<<"Dropping values\n";
-            for (int i=0; i<all_obs.E.getSize(); i++){
-                std::cout<<"Size is "<<all_obs.E.getSize()<<"\n";
-                if (all_obs.G.getMaxAbsEltInSlice(i)>=0.5 && all_obs.E.getSize() < gpr_model->getSexpAtCovarianceFunction()->getLengthScaleRef().getNj()) {
-                std::cout<<all_obs.G.getMaxAbsEltInSlice(i)<<" for "<<i<<" is bad; dropping\n";
-                all_obs.E.deleteSlice(i);
-                all_obs.R.deleteSlice(i);
-                all_obs.G.deleteSlice(i);
-                } else{
-                std::cout<<all_obs.G.getMaxAbsEltInSlice(i)<<" for "<<i<<" is good; keeping\n";
-                std::cout<<"Size is now "<<all_obs.E.getSize()<<"\n";
-                }
-            }
-            }
-        
-        
         // Ddefine the convergence threshold for the relaxation phase
         if (divisor_stop_criteria_gpr > 0) {
             // If this option is set on, the GP convergence threshold is
