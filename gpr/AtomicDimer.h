@@ -299,6 +299,9 @@ private:
     
     inline void assignFinalResults(const Observation& middle_point,
                                      const std::pair<double, gpr::Coord>& eigen_data);
+    
+    void writeLatticeData(Observation& middle_point);
+   
 private:
     /**
      * Configuration of atoms
@@ -412,6 +415,9 @@ private:
      * Object for logging
      */
     io::LogManager log_man;
+    
+    // Auxiliary counter
+    Index_t file_counter = 0;
 };
 
 }  // namespace atmd

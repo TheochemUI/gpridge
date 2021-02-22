@@ -174,4 +174,25 @@ void FileManager::readInputFile(const std::string file_name,
     is.close();
 }
 
+bool FileManager::writeXYZFile(const std::string file_name, const gpr::Coord& field,
+                               std::ios::openmode mode) {
+    
+    std::ofstream out_stream;
+    
+    out_stream.open(file_name, mode);
+    
+    if (out_stream.is_open()) {
+        for (Index_t n = 0; n < field.getNumPoints(); ++n) {
+            out_stream << field.at(0, n) << "\n";
+        }
+        out_stream.close();
+        return EXIT_SUCCESS;
+    }
+    else {
+        io::ErrorManager err;
+        err << "Error! Can't create file '" << file_name << "'!";
+        return EXIT_FAILURE;
+    }
+}
+
 } /* namespace io */
