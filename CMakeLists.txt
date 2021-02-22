@@ -15,4 +15,6 @@ add_library(
   gpr/covariance_functions/SexpatCF.cpp
   gpr/observation_models/LikGaussian.cpp
   gpr/ml/GaussianProcessRegression.cpp
-  gpr/ml/SCG.cpp)
+  gpr/ml/SCG.cpp
+  managers/io/FileManager.cpp
+  )
