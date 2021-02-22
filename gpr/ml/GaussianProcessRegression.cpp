@@ -260,34 +260,91 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     C += Ktemp;
 }
 
+//void GaussianProcessRegression::extractCoordinatesByIndex(
+//    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
+//    const Index_t ind, Coord& x_loc)
+//{
+//    // We know that ind_Ddim is a vector of repetitive indices, starting from 0,
+//    // so we can use this information to determine the start/end rows of x_loc
+//    Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
+//    Index_t num_rep_Ddim = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+//
+//    Index_t i_start = ind * num_rep_Ddim;
+//    Index_t i_end = (ind + 1) * num_rep_Ddim;
+//
+//    Index_t counter_x_loc = 0;
+////    Index_t counter_x = i_start * (Index_t)x.cols();
+//
+//    for (Index_t i = i_start; i < i_end; ++i) {
+//        // Here we assume that the Eigen::Matrix is stored in a row-major
+//        // order
+//        std::copy(x.data() + i * x.cols(), x.data() + (i + 1) * x.cols(),
+//                  x_loc.getInternalVector().data() + counter_x_loc * x_loc.getNj());
+//        x_loc(counter_x_loc, x_loc.getNj() - 1) = ind;
+//        ++counter_x_loc;
+////        for (Index_t j = 0; j < x.cols(); ++j) {
+////            // Here we assume that the Eigen::Matrix is stored in a row-major
+////            // order
+////            x_loc[counter_x_loc++] = x.data()[counter_x++]; // instead of x(i, j);
+////        }
+////        x_loc[counter_x_loc++] = ind;
+//    }
+//}
+//
+//void GaussianProcessRegression::assignBlockToMatrix(
+//    const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
+//    const Index_t row_val, const Index_t col_val, const Field<double>& field,
+//    EigenMatrix& matrix, bool transpose_field)
+//{
+//    // We know that ind_Ddim1 and ind_Ddim2 are vectors of repetitive indices,
+//    // starting from 0, so we can use this information to determine the start/end
+//    // rows and columns of the matrix
+//    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
+//    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
+//    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
+//    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
+//
+//    Index_t i_start = row_val * num_rep_Ddim1;
+//    Index_t i_end = (row_val + 1) * num_rep_Ddim1;
+//    Index_t j_start = col_val * num_rep_Ddim2;
+//    Index_t j_end = (col_val + 1) * num_rep_Ddim2;
+//    Index_t i_conter = 0;
+//
+//    if (!transpose_field) {
+//        for (Index_t i = i_start; i < i_end; ++i) {
+//            Index_t j_conter = 0;
+//            for (Index_t j = j_start; j < j_end; ++j) {
+//                matrix(i, j) = field(i_conter, j_conter);
+//                ++j_conter;
+//            }
+//            ++i_conter;
+//        }
+//    }
+//    else {
+//        for (Index_t i = i_start; i < i_end; ++i) {
+//            Index_t j_conter = 0;
+//            for (Index_t j = j_start; j < j_end; ++j) {
+//                matrix(i, j) = field(j_conter, i_conter);
+//                ++j_conter;
+//            }
+//            ++i_conter;
+//        }
+//    }
+//}
+
 void GaussianProcessRegression::extractCoordinatesByIndex(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Index_t ind, Coord& x_loc)
 {
-    // We know that ind_Ddim is a vector of repetitive indices, starting from 0,
-    // so we can use this information to determine the start/end rows of x_loc
-    Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
-    Index_t num_rep_Ddim = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+    Index_t row_counter = 0;
 
-    Index_t i_start = ind * num_rep_Ddim;
-    Index_t i_end = (ind + 1) * num_rep_Ddim;
-
-    Index_t counter_x_loc = 0;
-//    Index_t counter_x = i_start * (Index_t)x.cols();
-
-    for (Index_t i = i_start; i < i_end; ++i) {
-        // Here we assume that the Eigen::Matrix is stored in a row-major
-        // order
-        std::copy(x.data() + i * x.cols(), x.data() + (i + 1) * x.cols(),
-                  x_loc.getInternalVector().data() + counter_x_loc * x_loc.getNj());
-        x_loc(counter_x_loc, x_loc.getNj() - 1) = ind;
-        ++counter_x_loc;
-//        for (Index_t j = 0; j < x.cols(); ++j) {
-//            // Here we assume that the Eigen::Matrix is stored in a row-major
-//            // order
-//            x_loc[counter_x_loc++] = x.data()[counter_x++]; // instead of x(i, j);
-//        }
-//        x_loc[counter_x_loc++] = ind;
+    for (Index_t i = 0; i < x.rows(); ++i) {
+        if (ind_Ddim[i] == ind) {
+            for (Index_t j = 0; j < x.cols(); ++j) {
+                x_loc(row_counter, j) = x(i, j);
+            }
+            ++row_counter;
+        }
     }
 }
 
@@ -296,41 +353,26 @@ void GaussianProcessRegression::assignBlockToMatrix(
     const Index_t row_val, const Index_t col_val, const Field<double>& field,
     EigenMatrix& matrix, bool transpose_field)
 {
-    // We know that ind_Ddim1 and ind_Ddim2 are vectors of repetitive indices,
-    // starting from 0, so we can use this information to determine the start/end
-    // rows and columns of the matrix
-    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
-    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
-    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
-    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
-
-    Index_t i_start = row_val * num_rep_Ddim1;
-    Index_t i_end = (row_val + 1) * num_rep_Ddim1;
-    Index_t j_start = col_val * num_rep_Ddim2;
-    Index_t j_end = (col_val + 1) * num_rep_Ddim2;
+    // FIXME: this is a forehead approach to find and replace a block in
+    // a matrix. Should be changed!
     Index_t i_conter = 0;
-
-    if (!transpose_field) {
-        for (Index_t i = i_start; i < i_end; ++i) {
+    for (Index_t i = 0; i < matrix.rows(); ++i) {
+        if (ind_Ddim1(i) == row_val) {
             Index_t j_conter = 0;
-            for (Index_t j = j_start; j < j_end; ++j) {
-                matrix(i, j) = field(i_conter, j_conter);
-                ++j_conter;
-            }
-            ++i_conter;
-        }
-    }
-    else {
-        for (Index_t i = i_start; i < i_end; ++i) {
-            Index_t j_conter = 0;
-            for (Index_t j = j_start; j < j_end; ++j) {
-                matrix(i, j) = field(j_conter, i_conter);
-                ++j_conter;
+            for (Index_t j = 0; j < matrix.cols(); ++j) {
+                if (ind_Ddim2(j) == col_val) {
+                    if (!transpose_field)
+                        matrix(i, j) = field(i_conter, j_conter);
+                    else
+                        matrix(i, j) = field(j_conter, i_conter);
+                    ++j_conter;
+                }
             }
             ++i_conter;
         }
     }
 }
+
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
                                              EigenMatrix& matrix)

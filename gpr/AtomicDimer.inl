@@ -428,6 +428,7 @@ void AtomicDimer::execute(Pot& general_potential)
         // 5) Repeat initial rotations until rotational convergence
         performInitialRotations(middle_point, orient, general_potential);
     }
+//    return;
     
     if (all_obs.R.getNi() < 2) {
         updateLocation(orient, middle_point.R, image1.R);
@@ -443,9 +444,9 @@ void AtomicDimer::execute(Pot& general_potential)
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
     
-    middle_point_final.R.print();
-    middle_point_final.E.print();
-    middle_point_final.G.print();
+    all_obs.R.print();
+    all_obs.E.print();
+    all_obs.G.print();
 }
 }
 
