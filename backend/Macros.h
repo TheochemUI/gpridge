@@ -12,9 +12,12 @@
 #include <cinttypes>
 #include <Eigen/Core>
 #include <Eigen/Dense>
+#include <Eigen/src/Core/util/Constants.h>
 
 typedef uint32_t Index_t;
-typedef Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> EigenMatrix;
+#define EigenDynamic Eigen::Dynamic
+#define EigenMatrixStorage Eigen::StorageOptions::RowMajor
+typedef Eigen::Matrix<double, EigenDynamic, EigenDynamic, EigenMatrixStorage> EigenMatrix;
 
 #define EMPTY -1
 

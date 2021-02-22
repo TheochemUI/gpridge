@@ -457,7 +457,7 @@ void LBFGS::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
     gpr::Field<double> F2(1, G01.getNj());
     gpr::Field<double> F1_rot(1, G01.getNj());
     gpr::Field<double> F2_rot(1, G01.getNj());
-    double tmp = 0.;
+//    double tmp = 0.;
 
     F_rot.resize(1, G01.getNj());
 
@@ -468,11 +468,12 @@ void LBFGS::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
     F2 *= -2.;
     F2 += G01.extract1D(1);
 
-    tmp = 0.;
-    for (Index_t n = 0, end = F1.getSize(); n < end; ++n) {
-        tmp += F1(0, n) * orient(0, n);
-    }
-    F1_rot = F1 - orient * tmp;
+//    tmp = 0.;
+//    for (Index_t n = 0, end = F1.getSize(); n < end; ++n) {
+//        tmp += F1(0, n) * orient(0, n);
+//    }
+//    F1_rot = F1 - orient * tmp;
+    F1_rot = F1 - orient * F1.dot(orient);
     F2_rot = F2 - orient * F2.dot(orient);
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
