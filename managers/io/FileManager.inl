@@ -148,7 +148,7 @@ bool FileManager::readFromPlainFile(const std::string file_name, T& field)
     
     if (in_stream.is_open()) {
         for (Index_t n = 0; n < field.size(); ++n) {
-                in_stream >> field[n];
+            in_stream >> field[n];
         }
         in_stream.close();
         return EXIT_SUCCESS;
@@ -156,6 +156,28 @@ bool FileManager::readFromPlainFile(const std::string file_name, T& field)
     else {
         io::ErrorManager err;
         err << "Error! File with the reference data not found!";
+        return EXIT_FAILURE;
+    }
+}
+
+template <typename T>
+bool FileManager::writePlainFile(const std::string file_name, const gpr::Field<T>& field,
+                                 std::ios::openmode mode) {
+    
+    std::ofstream out_stream;
+    
+    out_stream.open(file_name, mode);
+    
+    if (out_stream.is_open()) {
+        for (Index_t n = 0; n < field.getSize(); ++n) {
+            out_stream << field[n] << "\n";
+        }
+        out_stream.close();
+        return EXIT_SUCCESS;
+    }
+    else {
+        io::ErrorManager err;
+        err << "Error! Can't create file '" << file_name << "'!";
         return EXIT_FAILURE;
     }
 }
