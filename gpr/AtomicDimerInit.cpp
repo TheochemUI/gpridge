@@ -73,6 +73,16 @@ void AtomicDimer::initialize(const InputParameters& parameters,
     
     transition_param.step_length = parameters.param_trans.value[0];
     transition_param.max_step_length = parameters.param_trans.value[1];
+    
+    debug_output_info.out_dir = parameters.debug_output_dir.value;
+    debug_output_info.file_name_E = parameters.debug_output_file_R.value;
+    debug_output_info.file_name_R = parameters.debug_output_file_E.value;
+    debug_output_info.file_name_G = parameters.debug_output_file_G.value;
+    debug_output_info.file_extension = parameters.debug_output_file_extension.value;
+    debug_output_info.offset = parameters.debug_offset_from_mid_pooint.value;
+    debug_output_info.dy = parameters.debug_dy.value;
+    debug_output_info.dz = parameters.debug_dz.value;
+    debug_level = parameters.debug_level.value;
 }
 
 }
