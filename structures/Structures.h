@@ -306,6 +306,53 @@ struct InputParameters {
      */
     KeyValuePair<std::string> save_file = {"save_file", "none"};
 
+    /* * --- FOR DEBUGGING * */
+    /**
+     * Name of the output folder
+     */
+    KeyValuePair<std::string> debug_output_dir = {"debug_output_dir", "output"};
+    
+    /**
+     * Name of the file with positions
+     */
+    KeyValuePair<std::string> debug_output_file_R = {"debug_output_file_R", "position"};
+    
+    /**
+     * Name of the file with energies
+     */
+    KeyValuePair<std::string> debug_output_file_E = {"debug_output_file_E", "energy"};
+    
+    /**
+     * Name of the file with gradients
+     */
+    KeyValuePair<std::string> debug_output_file_G = {"debug_output_file_G", "gradient"};
+    
+    /**
+     * Extension of the output files
+     */
+    KeyValuePair<std::string> debug_output_file_extension = {"debug_output_file_extension", "dat"};
+    
+    /**
+     * Offset for a sub-box (used to constract a smaller 2D cell around the middle pioint)
+     */
+    KeyValuePair<double> debug_offset_from_mid_pooint = {"debug_offset_from_mid_pooint", 3.};
+    
+    /**
+     * Grid step in Y direction
+     */
+    KeyValuePair<double> debug_dy = {"debug_dy", 0.1};
+    
+    /**
+     * Grid step in Z direction
+     */
+    KeyValuePair<double> debug_dz = {"debug_dz", 0.1};
+    
+    /**
+     * Debug level
+     */
+    KeyValuePair<int> debug_level = {"debug_level", 0};
+    /* * --- FOR DEBUGGING * */
+    
     /**
      * Accurate potential and gradient function.
      */
@@ -425,6 +472,21 @@ struct InputParameters {
                   << "\n";
         log_man << load_file.key << " : " << load_file.value << "\n";
         log_man << save_file.key << " : " << save_file.value << "\n";
+        
+        log_man << debug_output_dir.key << " : " << debug_output_dir.value << "\n";
+        log_man << debug_output_file_R.key << " : " << debug_output_file_R.value
+                << "\n";
+        log_man << debug_output_file_E.key << " : " << debug_output_file_E.value
+                << "\n";
+        log_man << debug_output_file_G.key << " : " << debug_output_file_G.value
+                << "\n";
+        log_man << debug_output_file_extension.key << " : "
+                << debug_output_file_extension.value << "\n";
+        log_man << debug_offset_from_mid_pooint.key << " : "
+                << debug_offset_from_mid_pooint.value << "\n";
+        log_man << debug_dy.key << " : " << debug_dy.value << "\n";
+        log_man << debug_dz.key << " : " << debug_dz.value << "\n";
+        log_man << debug_level.key << " : " << (int)debug_level.value << "\n";
         
         log_man << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
                   << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << " "
@@ -735,6 +797,18 @@ struct Observation {
         log_man << "G size: " << G.getSize() << "\n";
         log_man << "G (_ni, _nj): " << G.getNi() << " " << G.getNj() << "\n\n";
     }
+};
+
+struct DebugOutputInfo{
+    std::string out_dir = "output";
+    std::string file_name_R = "position";
+    std::string file_name_E = "energy";
+    std::string file_name_G = "gradient";
+    std::string file_extension = "dat";
+    double offset = 3.;
+    double dy = 0.1;
+    double dz = 0.1;
+    uint8_t debug_level = DEBUG_L0;
 };
 
 #endif /* STRUCTURES_STRUCTURES_H_ */

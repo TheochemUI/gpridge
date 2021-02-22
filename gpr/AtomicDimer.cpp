@@ -477,7 +477,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         
         // Otherwise accept the step and continue the relaxation
         middle_point.R = R_new;
-        writeLatticeData(middle_point);
+        
+        if (debug_level == DEBUG_L2)
+            writeLatticeData(middle_point);
     }
     
     return curvature;
@@ -489,58 +491,60 @@ void AtomicDimer::writeLatticeData(Observation& middle_point)
     // beyond the cell)
     Observation tmp_obs;
     io::FileManager file_man;
-    std::string out_dir = "output";
-    std::string file_name_R = "position";
-    std::string file_name_E = "energy";
-    std::string file_name_G = "gradient";
-    std::string file_extension = ".dat";
     std::string full_file_name;
     vector3_reg coord = middle_point.R.at(0);
-    double offset = 3.;
-    double dy = 0.1;
-    double dz = 0.1;
     Index_t Jmax;
     Index_t Kmax;
     
-    coord.y -= offset;
-    coord.z -= offset;
+    coord.y -= debug_output_info.offset;
+    coord.z -= debug_output_info.offset;
     
     // We consider only a small square arond the middle point
-    Jmax = offset * 2. / dy + 1;
-    Kmax = offset * 2. / dz + 1;
+    // FIXME: make it generic (for arbitrary number of moving atoms)
+    Jmax = debug_output_info.offset * 2. / debug_output_info.dy + 1;
+    Kmax = debug_output_info.offset * 2. / debug_output_info.dz + 1;
     
     // make sure that the folder exists
-    system((std::string("mkdir -p ") + out_dir).c_str());
+    // FIXME: won't work on Windows system
+    system((std::string("mkdir -p ") + debug_output_info.out_dir).c_str());
     
     std::cout << "...Writing output files" << "\n";
     
     // Assuming only 1 moving atom!
     for (Index_t j = 0; j < Jmax; ++j) {
-        coord.y += dy;
+        coord.y += debug_output_info.dy;
         coord.z = middle_point.R.at(0).z;
         for (Index_t k = 0; k < Kmax; ++k) {
             tmp_obs = middle_point;
-            coord.z += dz;
+            coord.z += debug_output_info.dz;
             tmp_obs.R.set(0, 0, coord);
             std::cout << "......" << coord << "\n";
             
             gpr_model->calculatePotential(tmp_obs);
             
-            full_file_name = out_dir + "/" + file_name_R
+            full_file_name = debug_output_info.out_dir
+                            + "/"
+                            + debug_output_info.file_name_R
                             + std::to_string(file_counter)
-                            + file_extension;
+                            + "."
+                            + debug_output_info.file_extension;
             file_man.writeXYZFile(full_file_name, tmp_obs.R, std::ios::app);
-//            std::cout << full_file_name << "\n";
-            full_file_name = out_dir + "/" + file_name_G
+
+            full_file_name = debug_output_info.out_dir
+                            + "/"
+                            + debug_output_info.file_name_G
                             + std::to_string(file_counter)
-                            + file_extension;
+                            + "."
+                            + debug_output_info.file_extension;
             file_man.writeXYZFile(full_file_name, tmp_obs.G, std::ios::app);
-//            std::cout << full_file_name << "\n";
-            full_file_name = out_dir + "/" + file_name_E
+
+            full_file_name = debug_output_info.out_dir
+                            + "/"
+                            + debug_output_info.file_name_E
                             + std::to_string(file_counter)
-                            + file_extension;
+                            + "."
+                            + debug_output_info.file_extension;
             file_man.writePlainFile(full_file_name, tmp_obs.E, std::ios::app);
-//            std::cout << full_file_name << "\n";
         }
     }
     ++file_counter;

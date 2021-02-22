@@ -164,6 +164,17 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToString(input_data, parameters.method_trans);
     convertStringToString(input_data, parameters.load_file);
     convertStringToString(input_data, parameters.save_file);
+    
+    convertStringToString(input_data, parameters.debug_output_dir);
+    convertStringToString(input_data, parameters.debug_output_file_R);
+    convertStringToString(input_data, parameters.debug_output_file_E);
+    convertStringToString(input_data, parameters.debug_output_file_G);
+    convertStringToString(input_data, parameters.debug_output_file_extension);
+    convertStringToValue(input_data, parameters.debug_offset_from_mid_pooint);
+    convertStringToValue(input_data, parameters.debug_dy);
+    convertStringToValue(input_data, parameters.debug_dz);
+    convertStringToValue(input_data, parameters.debug_level);
+    
     convertStringToString(input_data, parameters.optimization_alg);
     convertStringToString(input_data, parameters.check_derivative);
 
