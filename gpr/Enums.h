@@ -36,4 +36,10 @@ enum FrozenAndMovingAtoms {
     FROZEN_ATOM = 1,
 };
 
+enum DebugLevels {
+    DEBUG_L0 = 0,
+    DEBUG_L1 = 1,
+    DEBUG_L2 = 2,
+};
+
 #endif /* GPR_ENUMS_H_ */
