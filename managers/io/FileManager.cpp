@@ -170,7 +170,7 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToString(input_data, parameters.debug_output_file_E);
     convertStringToString(input_data, parameters.debug_output_file_G);
     convertStringToString(input_data, parameters.debug_output_file_extension);
-    convertStringToValue(input_data, parameters.debug_offset_from_mid_pooint);
+    convertStringToValue(input_data, parameters.debug_offset_from_mid_point);
     convertStringToValue(input_data, parameters.debug_dy);
     convertStringToValue(input_data, parameters.debug_dz);
     convertStringToValue(input_data, parameters.debug_level);

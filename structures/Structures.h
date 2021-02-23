@@ -335,7 +335,7 @@ struct InputParameters {
     /**
      * Offset for a sub-box (used to constract a smaller 2D cell around the middle pioint)
      */
-    KeyValuePair<double> debug_offset_from_mid_pooint = {"debug_offset_from_mid_pooint", 3.};
+    KeyValuePair<double> debug_offset_from_mid_point = {"debug_offset_from_mid_point", 3.};
     
     /**
      * Grid step in Y direction
@@ -482,8 +482,8 @@ struct InputParameters {
                 << "\n";
         log_man << debug_output_file_extension.key << " : "
                 << debug_output_file_extension.value << "\n";
-        log_man << debug_offset_from_mid_pooint.key << " : "
-                << debug_offset_from_mid_pooint.value << "\n";
+        log_man << debug_offset_from_mid_point.key << " : "
+                << debug_offset_from_mid_point.value << "\n";
         log_man << debug_dy.key << " : " << debug_dy.value << "\n";
         log_man << debug_dz.key << " : " << debug_dz.value << "\n";
         log_man << debug_level.key << " : " << (int)debug_level.value << "\n";
