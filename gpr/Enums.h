@@ -39,7 +39,8 @@ enum FrozenAndMovingAtoms {
 enum DebugLevels {
     DEBUG_L0 = 0,
     DEBUG_L1 = 1,
-    DEBUG_L2 = 2,
+    DEBUG_L2 = 2, // Write out after each outer loop
+    DEBUG_L3 = 3, // Write out after each inner relaxation loop
 };
 
 #endif /* GPR_ENUMS_H_ */

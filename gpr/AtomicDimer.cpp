@@ -478,10 +478,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         
         // Otherwise accept the step and continue the relaxation
         middle_point.R = R_new;
+
+        if (debug_level == DEBUG_L3)
+            writeLatticeData(middle_point);
         
+    }
         if (debug_level == DEBUG_L2)
             writeLatticeData(middle_point);
-    }
     
     return curvature;
 }
