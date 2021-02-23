@@ -491,13 +491,18 @@ void AtomicDimer::writeLatticeData(Observation& middle_point)
     // beyond the cell)
     Observation tmp_obs;
     io::FileManager file_man;
-    std::string full_file_name;
-    vector3_reg coord = middle_point.R.at(0);
+    std::string full_file_name_E;
+    std::string full_file_name_R;
+    std::string full_file_name_G;
+    vector3_reg orig_coord = middle_point.R.at(0);
+    vector3_reg current_coord;
     Index_t Jmax;
     Index_t Kmax;
     
-    coord.y -= debug_output_info.offset;
-    coord.z -= debug_output_info.offset;
+    orig_coord = middle_point.R.at(0);
+    orig_coord.y -= debug_output_info.offset;
+    orig_coord.z -= debug_output_info.offset;
+    current_coord = orig_coord;
     
     // We consider only a small square arond the middle point
     // FIXME: make it generic (for arbitrary number of moving atoms)
@@ -508,45 +513,63 @@ void AtomicDimer::writeLatticeData(Observation& middle_point)
     // FIXME: won't work on Windows system
     system((std::string("mkdir -p ") + debug_output_info.out_dir).c_str());
     
-    std::cout << "...Writing output files" << "\n";
+    std::cout << "...Writing output files: " << file_counter << "\n";
+    
+    gpr::Field<double> loc_E;
+    gpr::Coord loc_R, loc_G;
+    gpr::Coord loc_grid;
+    
+    loc_grid.resize(Jmax, 3*Kmax);
+    loc_E.resize(Jmax, Kmax);
+    loc_R.resize(Jmax * Kmax, middle_point.R.getNj());
+    loc_G.resize(Jmax * Kmax, middle_point.G.getNj());
     
     // Assuming only 1 moving atom!
+    Index_t counter = 0;
     for (Index_t j = 0; j < Jmax; ++j) {
-        coord.y += debug_output_info.dy;
-        coord.z = middle_point.R.at(0).z;
+        current_coord.y = orig_coord.y + j * debug_output_info.dy;
+        current_coord.z = orig_coord.z;
         for (Index_t k = 0; k < Kmax; ++k) {
             tmp_obs = middle_point;
-            coord.z += debug_output_info.dz;
-            tmp_obs.R.set(0, 0, coord);
-            std::cout << "......" << coord << "\n";
-            
+            current_coord.z = orig_coord.z + k * debug_output_info.dz;
+            tmp_obs.R.set(0, 0, current_coord);
+
             gpr_model->calculatePotential(tmp_obs);
             
-            full_file_name = debug_output_info.out_dir
-                            + "/"
-                            + debug_output_info.file_name_R
-                            + std::to_string(file_counter)
-                            + "."
-                            + debug_output_info.file_extension;
-            file_man.writeXYZFile(full_file_name, tmp_obs.R, std::ios::app);
-
-            full_file_name = debug_output_info.out_dir
-                            + "/"
-                            + debug_output_info.file_name_G
-                            + std::to_string(file_counter)
-                            + "."
-                            + debug_output_info.file_extension;
-            file_man.writeXYZFile(full_file_name, tmp_obs.G, std::ios::app);
-
-            full_file_name = debug_output_info.out_dir
-                            + "/"
-                            + debug_output_info.file_name_E
-                            + std::to_string(file_counter)
-                            + "."
-                            + debug_output_info.file_extension;
-            file_man.writePlainFile(full_file_name, tmp_obs.E, std::ios::app);
+            loc_R.assignToSlice(counter, tmp_obs.R.getInternalVector());
+            loc_G.assignToSlice(counter, tmp_obs.G.getInternalVector());
+            loc_E[counter] = tmp_obs.E[0];
+            loc_grid.set(j, k, current_coord);
+            ++counter;
         }
     }
+
+    full_file_name_E = debug_output_info.out_dir
+                    + "/"
+                    + debug_output_info.file_name_E
+                    + std::to_string(file_counter)
+                    + "."
+                    + debug_output_info.file_extension;
+
+    full_file_name_R = debug_output_info.out_dir
+                    + "/"
+                    + debug_output_info.file_name_R
+                    + std::to_string(file_counter)
+                    + "."
+                    + debug_output_info.file_extension;
+
+    full_file_name_G = debug_output_info.out_dir
+                    + "/"
+                    + debug_output_info.file_name_G
+                    + std::to_string(file_counter)
+                    + "."
+                    + debug_output_info.file_extension;
+    
+    file_man.writeXYZFile(full_file_name_R, loc_grid, std::ios::app);
+//    file_man.writeXYZFile(full_file_name_R, loc_R, std::ios::app);
+    file_man.writeXYZFile(full_file_name_G, loc_G, std::ios::app);
+    file_man.writePlainFile(full_file_name_E, loc_E, std::ios::app);
+    
     ++file_counter;
 }
 
