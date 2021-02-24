@@ -74,10 +74,13 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
                                         - std::count(activated_atoms.begin(),
                                                      activated_atoms.end(),
                                                      EMPTY);
+            // std::cout <<num_activated_atoms << " were activated\n" ;
             
             if (num_activated_atoms != 0) {
+                long tot_activated_atoms = (atoms_config.atoms_froz_active.positions.getNj() / 3)+num_activated_atoms;
+                std::cout << "\n Now we have "<<tot_activated_atoms << " total active atoms\n" ;
                 Index_t counter = 0;
-                active_atoms->resize((Index_t)num_activated_atoms);
+                active_atoms->resize((Index_t)tot_activated_atoms);
                 activated_atomtypes.resize(num_activated_atoms);
                 
                 // First reassign inactive atoms to active ones
