@@ -223,32 +223,32 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     aux::ProblemSetUp setup;
     bool atoms_were_updated = false;
     
-    if (std::isfinite(actdist_fro)) {
-        atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
-                                                       atoms_config);
-        if (atoms_were_updated) {
-            gpr::Field<double> dummy;
-            gpr::Field<double> dist;
+    // if (std::isfinite(actdist_fro)) {
+    //     atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
+    //                                                    atoms_config);
+    //     if (atoms_were_updated) {
+    //         gpr::Field<double> dummy;
+    //         gpr::Field<double> dist;
 
-            dummy.resize(1, 1);
-            dummy[0] = 1.;
+    //         dummy.resize(1, 1);
+    //         dummy[0] = 1.;
 
-            log_man << "More frozen atoms activated. Now "
-                    << atoms_config.atoms_froz_active.positions.getNj() / 3 << " active and "
-                    << atoms_config.atoms_froz_inactive.positions.getNj() / 3
-                    << " inactive frozen atoms.\n";
+    //         log_man << "More frozen atoms activated. Now "
+    //                 << atoms_config.atoms_froz_active.positions.getNj() / 3 << " active and "
+    //                 << atoms_config.atoms_froz_inactive.positions.getNj() / 3
+    //                 << " inactive frozen atoms.\n";
             
-            gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
-            gpr_model->setHyperparameters(all_obs, atoms_config, true, false, false);
+    //         gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
+    //         gpr_model->setHyperparameters(all_obs, atoms_config, true, false, false);
 
            
-            rot_info.clearOld();
-            rot_info.cgiter_rot = 0;
+    //         rot_info.clearOld();
+    //         rot_info.cgiter_rot = 0;
             
-            trans_info.clear();
-            trans_info.zeroV = 1;
-        }
-    }
+    //         trans_info.clear();
+    //         trans_info.zeroV = 1;
+    //     }
+    // }
     
     return atoms_were_updated;
 }
