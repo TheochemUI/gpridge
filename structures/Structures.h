@@ -540,6 +540,7 @@ struct AtomsConfiguration {
     gpr::Coord positions;                       //!< Positions of all atoms in the system
     gpr::Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
     gpr::Field<Index_t> id;                     //!< ID of each atom (we do not use it)
+    gpr::Field<int> atomicNrs;              //!< Atomic Number of each atom
     gpr::Field<Index_t> type;                   //!< Type of each atom
     
     AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms
