@@ -222,7 +222,18 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
 {
     aux::ProblemSetUp setup;
     bool atoms_were_updated = false;
-    
+
+    if (debug_level == DEBUG_L1 || debug_level == DEBUG_L2 ||
+        debug_level == DEBUG_L3) {
+        log_man << "Frozen:: "
+                << atoms_config.atoms_froz_active.positions.getSize()
+                << " active, "
+                << atoms_config.atoms_froz_inactive.positions.getSize()
+                << " inactive\n"
+                << "Moving:: " << atoms_config.atoms_mov.positions.getSize()
+                << " Total:: " << atoms_config.positions.getSize() << "\n";
+    }
+
     // if (std::isfinite(actdist_fro)) {
     //     atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
     //                                                    atoms_config);
