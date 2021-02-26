@@ -100,6 +100,7 @@ bool AtomicDimer::isFinalConvergenceReached(const Observation& middle_point,
     double max_value = middle_point.G.getMaxAbsElt();
 
     if (max_value < stop_criteria) return true;
+    std::cout<<"Current Max is "<<max_value<<"\n";
 
     return false;
 }
