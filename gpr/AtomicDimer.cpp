@@ -79,10 +79,13 @@ void AtomicDimer::clear()
 bool AtomicDimer::isAtomsConfigurationCorrect()
 {
     bool res = true;
-    
-    if (atoms_config.atoms_froz_active.type.isEmpty())
-        res = false;
-    
+
+    if (atoms_config.atoms_froz_active.type.isEmpty()) { res = false; }
+    if (atoms_config.atoms_mov.positions.getSize() ==
+        atoms_config.positions.getSize()) {
+        res = true;
+    }
+
     return res;
 }
 
