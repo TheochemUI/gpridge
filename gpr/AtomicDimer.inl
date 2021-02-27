@@ -44,6 +44,16 @@ inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint()
     return coord;
 }
 
+inline Index_t AtomicDimer::getTotalForceCalls()
+{
+    return getNumEvaluations();
+}
+
+inline Index_t AtomicDimer::getIterations()
+{
+    return totalIterations;
+}
+
 inline double AtomicDimer::getFinalEnergy()
 {
     return middle_point_final.E(0, 0);
@@ -409,6 +419,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         log_man << "Maximum number of outer iterations ("
                     << max_iter_new_pairs.outer << ") reached.\n";
     }
+    totalIterations = outer_iter + 1;
     
     return {curvature, orient};
 }
