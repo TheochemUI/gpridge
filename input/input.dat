@@ -154,3 +154,10 @@ tolerance_func = 1e-4
 tolerance_sol = 1e-4
 lambda_limit = 1e20
 lambda = 10.
+
+%%%%%%%%%%%%%%%%%%%%%
+%%%%   Dropout   %%%%
+%%%%%%%%%%%%%%%%%%%%%
+start_dropout_at = 8
+ndropout_vals = 3
+dropout_threshold = 0.3
