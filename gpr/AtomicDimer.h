@@ -422,6 +422,14 @@ private:
      * Parameters of the translation method.
      */
     TransitionParameters transition_param;
+
+    /**
+     * Parameters for Dropout
+     */
+    bool use_dropout;
+    Index_t start_dropout_at;
+    Index_t ndropout_vals;
+    double dropout_threshold;
     
     /**
      * Object for logging
