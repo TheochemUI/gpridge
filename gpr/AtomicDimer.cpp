@@ -79,10 +79,13 @@ void AtomicDimer::clear()
 bool AtomicDimer::isAtomsConfigurationCorrect()
 {
     bool res = true;
-    
-    if (atoms_config.atoms_froz_active.type.isEmpty())
-        res = false;
-    
+
+    if (atoms_config.atoms_froz_active.type.isEmpty()) { res = false; }
+    if (atoms_config.atoms_mov.positions.getSize() ==
+        atoms_config.positions.getSize()) {
+        res = true;
+    }
+
     return res;
 }
 
@@ -222,33 +225,44 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
 {
     aux::ProblemSetUp setup;
     bool atoms_were_updated = false;
-    
-    if (std::isfinite(actdist_fro)) {
-        atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
-                                                       atoms_config);
-        if (atoms_were_updated) {
-            gpr::Field<double> dummy;
-            gpr::Field<double> dist;
 
-            dummy.resize(1, 1);
-            dummy[0] = 1.;
+    if (debug_level == DEBUG_L1 || debug_level == DEBUG_L2 ||
+        debug_level == DEBUG_L3) {
+        log_man << "Frozen:: "
+                << atoms_config.atoms_froz_active.positions.getSize()
+                << " active, "
+                << atoms_config.atoms_froz_inactive.positions.getSize()
+                << " inactive\n"
+                << "Moving:: " << atoms_config.atoms_mov.positions.getSize()
+                << " Total:: " << atoms_config.positions.getSize() << "\n";
+    }
 
-            log_man << "More frozen atoms activated. Now "
-                    << atoms_config.atoms_froz_active.positions.getNi() / 3 << " active and "
-                    << atoms_config.atoms_froz_inactive.positions.getNi() / 3
-                    << " inactive frozen atoms.\n";
+    // if (std::isfinite(actdist_fro)) {
+    //     atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
+    //                                                    atoms_config);
+    //     if (atoms_were_updated) {
+    //         gpr::Field<double> dummy;
+    //         gpr::Field<double> dist;
+
+    //         dummy.resize(1, 1);
+    //         dummy[0] = 1.;
+
+    //         log_man << "More frozen atoms activated. Now "
+    //                 << atoms_config.atoms_froz_active.positions.getNj() / 3 << " active and "
+    //                 << atoms_config.atoms_froz_inactive.positions.getNj() / 3
+    //                 << " inactive frozen atoms.\n";
             
-            gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
-            gpr_model->setHyperparameters(all_obs, atoms_config, true, false, false);
+    //         gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
+    //         gpr_model->setHyperparameters(all_obs, atoms_config, true, false, false);
 
            
-            rot_info.clearOld();
-            rot_info.cgiter_rot = 0;
+    //         rot_info.clearOld();
+    //         rot_info.cgiter_rot = 0;
             
-            trans_info.clear();
-            trans_info.zeroV = 1;
-        }
-    }
+    //         trans_info.clear();
+    //         trans_info.zeroV = 1;
+    //     }
+    // }
     
     return atoms_were_updated;
 }
@@ -478,10 +492,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         
         // Otherwise accept the step and continue the relaxation
         middle_point.R = R_new;
+
+        if (debug_level == DEBUG_L3)
+            writeLatticeData(middle_point);
         
+    }
         if (debug_level == DEBUG_L2)
             writeLatticeData(middle_point);
-    }
     
     return curvature;
 }

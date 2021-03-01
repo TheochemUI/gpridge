@@ -36,7 +36,7 @@ public:
     /**
      * \brief Initilalize with initial data.
      *
-     * @param parameters Structure of parameters from the imput file
+     * @param parameters Structure of parameters from the input file
      * @param initial_data Initial observation (energy, gradients, positions)
      * @param middle_point Initial observation at the middle point (energy, gradients, positions)
      * @param initial_orientation Initial orientation of the dimer
@@ -85,6 +85,18 @@ public:
      * \brief Return final coordinates of the middle point.
      */
     inline Eigen::VectorXd getFinalCoordOfMidPoint();
+
+    /**
+     * \brief Return the total number of force calls
+     */
+    inline Index_t getTotalForceCalls();
+
+    /**
+     * \brief Return the total number of cycles
+     *
+     * This is essentially the number of relaxation phases
+     */
+    inline Index_t getIterations();
     
     /**
      * \brief Return final energy.
@@ -410,11 +422,24 @@ private:
      * Parameters of the translation method.
      */
     TransitionParameters transition_param;
+
+    /**
+     * Parameters for Dropout
+     */
+    bool use_dropout;
+    Index_t start_dropout_at;
+    Index_t ndropout_vals;
+    double dropout_threshold;
     
     /**
      * Object for logging
      */
     io::LogManager log_man;
+
+    /**
+     * Just a counter to be returned to EON
+     */
+    Index_t totalIterations;
     
     // Auxiliary counter
     Index_t file_counter = 0;

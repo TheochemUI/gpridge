@@ -40,10 +40,10 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
     updateConf(middle_point.R, atoms_config, coord_atom_new);
     
     G_local.resize(coord_atom_new.getNi() * coord_atom_new.getNj());
-    
+
     for (Index_t n = 0; n < num_im; ++n) {
         general_potential.force(num_atoms, coord_atom_new.getInternalVector().data(),
-                            nullptr, G_local.getInternalVector().data(), &E_local,
+                                atoms_config.atomicNrs.getData(), G_local.getInternalVector().data(), &E_local,
                             box, 1);
 
         middle_point.E(n, 0) = E_local;
