@@ -329,29 +329,30 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
 
         if (use_dropout == true) {
             if (all_obs.E.getSize() > start_dropout_at) {
-                std::cout << "Dropping values (max " << ndropout_vals << ")\n";
-                std::vector<float> allMax;
+                log_man << "Dropping values (max " << ndropout_vals << ")\n";
+                std::vector<double> allMax;
+                allMax.resize(all_obs.E.getSize());
                 for (int i = 0; i < all_obs.E.getSize(); i++) {
-                    allMax.push_back(all_obs.G.getMaxAbsEltInSlice(i));
+                    allMax[i] = all_obs.G.getMaxAbsEltInSlice(i);
                 }
                 for (int i = 0; i < ndropout_vals; i++) {
                     auto k = std::max_element(allMax.begin(), allMax.end() - 1);
-                    if (all_obs.G.getMaxAbsEltInSlice(std::distance(
+                    if (all_obs.G.getMaxAbsEltInSlice((Index_t)std::distance(
                             allMax.begin(), k)) > dropout_threshold) {
-                        std::cout << "Size is " << all_obs.E.getSize() << "\n";
-                        std::cout << all_obs.G.getMaxAbsEltInSlice(
-                                         std::distance(allMax.begin(), k))
-                                  << " at " << std::distance(allMax.begin(), k)
-                                  << " is bad; dropping\n";
-                        all_obs.E.deleteSlice(std::distance(allMax.begin(), k));
-                        all_obs.R.deleteSlice(std::distance(allMax.begin(), k));
-                        all_obs.G.deleteSlice(std::distance(allMax.begin(), k));
+                        log_man << "Size is " << all_obs.E.getSize() << "\n";
+                        log_man << all_obs.G.getMaxAbsEltInSlice(
+                                   (Index_t)std::distance(allMax.begin(), k))
+                                << " at " << std::distance(allMax.begin(), k)
+                                << " is bad; dropping\n";
+                        all_obs.E.deleteSlice((Index_t)std::distance(allMax.begin(), k));
+                        all_obs.R.deleteSlice((Index_t)std::distance(allMax.begin(), k));
+                        all_obs.G.deleteSlice((Index_t)std::distance(allMax.begin(), k));
                         allMax.erase(k);
                     } else {
-                        std::cout << all_obs.G.getMaxAbsEltInSlice(i) << " for "
-                                  << i << " is good; keeping\n";
-                        std::cout << "Size is now " << all_obs.E.getSize()
-                                  << "\n";
+                        log_man << all_obs.G.getMaxAbsEltInSlice(i) << " for "
+                                << i << " is good; keeping\n";
+                        log_man << "Size is now " << all_obs.E.getSize()
+                                << "\n";
                     }
                 }
             }
