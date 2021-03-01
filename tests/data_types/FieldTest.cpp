@@ -291,7 +291,6 @@ TEST_F(FieldTest, Clear)
         << "The field was not cleared (size is wrong).";
     EXPECT_EQ(field1.getNi(), 0) << "The field was not cleared (_ni is wrong).";
     EXPECT_EQ(field1.getNj(), 0) << "The field was not cleared (_nj is wrong).";
-    EXPECT_EQ(field1.getNk(), 0) << "The field was not cleared (_nk is wrong).";
 }
 
 TEST_F(FieldTest, DeleteSlice)

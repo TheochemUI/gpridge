@@ -72,7 +72,7 @@ void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_refer
                                                Observation& middle_point,
                                                Pot& general_potential)
 {
-    middle_point.E.resize(E_reference.getNi(), E_reference.getNj(), E_reference.getNk());
+    middle_point.E.resize(E_reference.getNi(), E_reference.getNj());
     calculateGeneralPotential(atoms_config, system_size, middle_point, general_potential);
 }
 }
