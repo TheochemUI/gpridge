@@ -43,18 +43,6 @@ public:
     }
 
     /**
-     * \brief Returns reference to the value.
-     * @param i Element index in i-th direction.
-     * @param j Element index in j-th direction.
-     * @param k Element index in k-th direction.
-     * @return Reference to the element.
-     */
-    inline elt_type at(const Index_t i, const Index_t j, const Index_t k) const
-    {
-        return getVector(3 * k + this->_nk * j + this->_nj_times_nk * i);
-    }
-
-    /**
      * \brief Assigns coordinates of a vector to the corresponding location in
      *        the field.
      * @param i Index in i-th direction.
