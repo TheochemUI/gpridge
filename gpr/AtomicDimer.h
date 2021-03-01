@@ -314,6 +314,8 @@ private:
     
     void writeLatticeData(Observation& middle_point);
    
+    void pruneObservedData();
+    
 private:
     /**
      * Configuration of atoms

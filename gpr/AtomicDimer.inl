@@ -327,36 +327,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
 
-        if (use_dropout == true) {
-            if (all_obs.E.getSize() > start_dropout_at) {
-                log_man << "Dropping values (max " << ndropout_vals << ")\n";
-                std::vector<double> allMax;
-                allMax.resize(all_obs.E.getSize());
-                for (int i = 0; i < all_obs.E.getSize(); i++) {
-                    allMax[i] = all_obs.G.getMaxAbsEltInSlice(i);
-                }
-                for (int i = 0; i < ndropout_vals; i++) {
-                    auto k = std::max_element(allMax.begin(), allMax.end() - 1);
-                    if (all_obs.G.getMaxAbsEltInSlice((Index_t)std::distance(
-                            allMax.begin(), k)) > dropout_threshold) {
-                        log_man << "Size is " << all_obs.E.getSize() << "\n";
-                        log_man << all_obs.G.getMaxAbsEltInSlice(
-                                   (Index_t)std::distance(allMax.begin(), k))
-                                << " at " << std::distance(allMax.begin(), k)
-                                << " is bad; dropping\n";
-                        all_obs.E.deleteSlice((Index_t)std::distance(allMax.begin(), k));
-                        all_obs.R.deleteSlice((Index_t)std::distance(allMax.begin(), k));
-                        all_obs.G.deleteSlice((Index_t)std::distance(allMax.begin(), k));
-                        allMax.erase(k);
-                    } else {
-                        log_man << all_obs.G.getMaxAbsEltInSlice(i) << " for "
-                                << i << " is good; keeping\n";
-                        log_man << "Size is now " << all_obs.E.getSize()
-                                << "\n";
-                    }
-                }
-            }
-        }
+        pruneObservedData();
 
         // 6.a) Update the GP model based on the energy and force evaluations.
         bool update_sexpat_param = false;
