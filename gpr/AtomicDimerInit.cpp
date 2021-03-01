@@ -73,6 +73,11 @@ void AtomicDimer::initialize(const InputParameters& parameters,
     
     transition_param.step_length = parameters.param_trans.value[0];
     transition_param.max_step_length = parameters.param_trans.value[1];
+
+    use_dropout = parameters.use_dropout.value;
+    start_dropout_at = parameters.start_dropout_at.value;
+    ndropout_vals = parameters.ndropout_vals.value;
+    dropout_threshold = parameters.dropout_threshold.value;
     
     debug_output_info.out_dir = parameters.debug_output_dir.value;
     debug_output_info.file_name_E = parameters.debug_output_file_E.value;

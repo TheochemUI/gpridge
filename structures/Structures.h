@@ -306,6 +306,29 @@ struct InputParameters {
      */
     KeyValuePair<std::string> save_file = {"save_file", "none"};
 
+    /* * --- FOR DROPOUT * */
+    /*
+    * Activation
+    */
+    KeyValuePair<bool> use_dropout = {"use_dropout", false};
+
+    /**
+     * Number of values to keep before dropout begins
+     */
+    KeyValuePair<int> start_dropout_at = {"start_dropout_at", 10};
+
+    /**
+     * Number of values drop
+     * Note that no values will be dropped if they are smaller than the
+     * threshold
+     */
+    KeyValuePair<int> ndropout_vals = {"ndropout_vals", 3};
+
+    /**
+     * Threshold below which candidates will be dropped
+     */
+    KeyValuePair<double> dropout_threshold = {"dropout_threshold", 0.5};
+
     /* * --- FOR DEBUGGING * */
     /**
      * Name of the output folder
@@ -420,7 +443,7 @@ struct InputParameters {
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
     KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
     
-    /*
+    /**
      * Optimization algorithm
      */
     KeyValuePair<std::string> check_derivative = {"check_derivative", "false"};
@@ -513,6 +536,10 @@ struct InputParameters {
         log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
+
+        log_man << start_dropout_at.key << " : " << start_dropout_at.value << "\n";
+        log_man << ndropout_vals.key << " : " << ndropout_vals.value << "\n";
+        log_man << dropout_threshold.key << " : " << dropout_threshold.value << "\n";
     }
 };
 
@@ -540,6 +567,7 @@ struct AtomsConfiguration {
     gpr::Coord positions;                       //!< Positions of all atoms in the system
     gpr::Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
     gpr::Field<Index_t> id;                     //!< ID of each atom (we do not use it)
+    gpr::Field<int> atomicNrs;              //!< Atomic Number of each atom
     gpr::Field<Index_t> type;                   //!< Type of each atom
     
     AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms

@@ -44,6 +44,16 @@ inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint()
     return coord;
 }
 
+inline Index_t AtomicDimer::getTotalForceCalls()
+{
+    return getNumEvaluations();
+}
+
+inline Index_t AtomicDimer::getIterations()
+{
+    return totalIterations;
+}
+
 inline double AtomicDimer::getFinalEnergy()
 {
     return middle_point_final.E(0, 0);
@@ -317,35 +327,35 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
 
-//        // TODO: Make this a user input parameter
-//        if (all_obs.E.getSize() > 10) {
-//            std::cout << "Dropping values (max 3)\n";
-//            std::vector<float> allMax;
-//            for (int i = 0; i < all_obs.E.getSize(); i++) {
-//                allMax.push_back(all_obs.G.getMaxAbsEltInSlice(i));
-//            }
-//            // TODO: This too should be a user input parameter
-//            for (int i = 0; i < 3; i++) {
-//                    auto k = std::max_element(allMax.begin(), allMax.end() - 1);
-//                if (all_obs.G.getMaxAbsEltInSlice(
-//                        // TODO: This should also be a user input parameter
-//                        std::distance(allMax.begin(), k)) > 0.5) {
-//                    std::cout << "Size is " << all_obs.E.getSize() << "\n";
-//                    std::cout << all_obs.G.getMaxAbsEltInSlice(
-//                                     std::distance(allMax.begin(), k))
-//                              << " at " << std::distance(allMax.begin(), k)
-//                              << " is bad; dropping\n";
-//                    all_obs.E.deleteSlice(std::distance(allMax.begin(), k));
-//                    all_obs.R.deleteSlice(std::distance(allMax.begin(), k));
-//                    all_obs.G.deleteSlice(std::distance(allMax.begin(), k));
-//                    allMax.erase(k);
-//                } else {
-//                    std::cout << all_obs.G.getMaxAbsEltInSlice(i) << " for "
-//                              << i << " is good; keeping\n";
-//                    std::cout << "Size is now " << all_obs.E.getSize() << "\n";
-//                }
-//            }
-//        }
+        if (use_dropout == true) {
+            if (all_obs.E.getSize() > start_dropout_at) {
+                std::cout << "Dropping values (max " << ndropout_vals << ")\n";
+                std::vector<float> allMax;
+                for (int i = 0; i < all_obs.E.getSize(); i++) {
+                    allMax.push_back(all_obs.G.getMaxAbsEltInSlice(i));
+                }
+                for (int i = 0; i < ndropout_vals; i++) {
+                    auto k = std::max_element(allMax.begin(), allMax.end() - 1);
+                    if (all_obs.G.getMaxAbsEltInSlice(std::distance(
+                            allMax.begin(), k)) > dropout_threshold) {
+                        std::cout << "Size is " << all_obs.E.getSize() << "\n";
+                        std::cout << all_obs.G.getMaxAbsEltInSlice(
+                                         std::distance(allMax.begin(), k))
+                                  << " at " << std::distance(allMax.begin(), k)
+                                  << " is bad; dropping\n";
+                        all_obs.E.deleteSlice(std::distance(allMax.begin(), k));
+                        all_obs.R.deleteSlice(std::distance(allMax.begin(), k));
+                        all_obs.G.deleteSlice(std::distance(allMax.begin(), k));
+                        allMax.erase(k);
+                    } else {
+                        std::cout << all_obs.G.getMaxAbsEltInSlice(i) << " for "
+                                  << i << " is good; keeping\n";
+                        std::cout << "Size is now " << all_obs.E.getSize()
+                                  << "\n";
+                    }
+                }
+            }
+        }
 
         // 6.a) Update the GP model based on the energy and force evaluations.
         bool update_sexpat_param = false;
@@ -409,6 +419,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(Observation& mid
         log_man << "Maximum number of outer iterations ("
                     << max_iter_new_pairs.outer << ") reached.\n";
     }
+    totalIterations = outer_iter + 1;
     
     return {curvature, orient};
 }
