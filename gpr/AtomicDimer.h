@@ -426,12 +426,12 @@ private:
     TransitionParameters transition_param;
 
     /**
-     * Parameters for Dropout
+     * Parameters for Prune
      */
-    bool use_dropout;
-    Index_t start_dropout_at;
-    Index_t ndropout_vals;
-    double dropout_threshold;
+    bool use_prune;
+    Index_t start_prune_at;
+    Index_t nprune_vals;
+    double prune_threshold;
     
     /**
      * Object for logging
