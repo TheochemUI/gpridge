@@ -16,7 +16,7 @@
 
 typedef uint32_t Index_t;
 #define EigenDynamic Eigen::Dynamic
-#define EigenMatrixStorage Eigen::StorageOptions::RowMajor
+#define EigenMatrixStorage Eigen::StorageOptions::ColMajor
 typedef Eigen::Matrix<double, EigenDynamic, EigenDynamic, EigenMatrixStorage> EigenMatrix;
 
 #define EMPTY -1
