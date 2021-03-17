@@ -46,7 +46,12 @@ inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint()
 
 inline Index_t AtomicDimer::getTotalForceCalls()
 {
-    return getNumEvaluations();
+    return num_of_gen_potential_calls;
+}
+
+inline Index_t AtomicDimer::getTotalGPRForceCalls()
+{
+    return num_of_gpr_potential_calls;
 }
 
 inline Index_t AtomicDimer::getIterations()
@@ -455,11 +460,13 @@ void AtomicDimer::execute(Pot& general_potential)
     
     assignFinalResults(middle_point, eigen_data);
     
-    log_man << "\n";
-    log_man << "Call statistics:\n";
-    log_man << " General potential: " << num_of_gen_potential_calls << "\n";
-    log_man << " GPR     potential: " << gpr_model->getNumberOfPotentialCalls() << "\n";
-    log_man << "\n";
+    if (debug_level == DEBUG_L1) {
+        log_man << "\n";
+        log_man << "Call statistics:\n";
+        log_man << " General potential: " << getTotalForceCalls() << "\n";
+        log_man << " GPR     potential: " << getTotalGPRForceCalls() << "\n";
+        log_man << "\n";
+    }
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
