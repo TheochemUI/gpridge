@@ -223,40 +223,24 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
                                                          EigenMatrix& C)
 {
     Index_t n = (Index_t)x1.rows();
-//    Index_t m = (Index_t)x1.cols();
     Index_t n1 = (Index_t)x2.rows();
-//    Index_t m1 = (Index_t)x2.cols();
-//    EigenMatrix temp_x1(n, m), temp_x2(n1, m1), Ktemp;
     EigenMatrix Ktemp;
-//    Eigen::VectorXd ind_Ddim, ind_Ddim2;
     Eigen::VectorXd uDdim, uDdim2;
-//    Index_t deriv = (Index_t)x2.cols();
 
     C.resize(n, n1);
 
-//    temp_x1 = x1;  //.extractEigenMatrix();
-//    temp_x2 = x2;  //.extractEigenMatrix();
-
     C.setZero();
     Ktemp.setZero();
-
-    /* TODO: Assuming derivative observations are in use.
-     * In the matlab the following if condition is part of the code:
-     * if isfield(gp,'deriv') && gp.deriv  % derivative observations in use
-     */
-
-//    ind_Ddim = temp_x1.col(deriv - 1);
-//    ind_Ddim2 = temp_x2.col(deriv - 1);
 
     extractUniqueIndices(x1_ind, uDdim);
     extractUniqueIndices(x2_ind, uDdim2);
 
     /* Evaluate all covariance matrices */
-    evaluate_covariance_function(x1, x2, x1_ind, uDdim, x2_ind,
+    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind,
                                  uDdim2, *sexpat_cov_func, Ktemp);
     C += Ktemp;
 
-    evaluate_covariance_function(x1, x2, x1_ind, uDdim, x2_ind,
+    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind,
                                  uDdim2, *const_cov_fun, Ktemp);
     C += Ktemp;
 }
