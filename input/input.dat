@@ -156,8 +156,8 @@ lambda_limit = 1e20
 lambda = 10.
 
 %%%%%%%%%%%%%%%%%%%%%
-%%%%   Dropout   %%%%
+%%%%   Prune   %%%%
 %%%%%%%%%%%%%%%%%%%%%
-start_dropout_at = 8
-ndropout_vals = 3
-dropout_threshold = 0.3
+start_prune_at = 8
+nprune_vals = 3
+prune_threshold = 0.3

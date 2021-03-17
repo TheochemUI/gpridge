@@ -306,28 +306,28 @@ struct InputParameters {
      */
     KeyValuePair<std::string> save_file = {"save_file", "none"};
 
-    /* * --- FOR DROPOUT * */
+    /* * --- FOR PRUNE * */
     /*
     * Activation
     */
-    KeyValuePair<bool> use_dropout = {"use_dropout", false};
+    KeyValuePair<bool> use_prune = {"use_prune", false};
 
     /**
-     * Number of values to keep before dropout begins
+     * Number of values to keep before prune begins
      */
-    KeyValuePair<int> start_dropout_at = {"start_dropout_at", 10};
+    KeyValuePair<int> start_prune_at = {"start_prune_at", 10};
 
     /**
      * Number of values drop
      * Note that no values will be dropped if they are smaller than the
      * threshold
      */
-    KeyValuePair<int> ndropout_vals = {"ndropout_vals", 3};
+    KeyValuePair<int> nprune_vals = {"nprune_vals", 3};
 
     /**
      * Threshold below which candidates will be dropped
      */
-    KeyValuePair<double> dropout_threshold = {"dropout_threshold", 0.5};
+    KeyValuePair<double> prune_threshold = {"prune_threshold", 0.5};
 
     /* * --- FOR DEBUGGING * */
     /**
@@ -537,9 +537,9 @@ struct InputParameters {
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
 
-        log_man << start_dropout_at.key << " : " << start_dropout_at.value << "\n";
-        log_man << ndropout_vals.key << " : " << ndropout_vals.value << "\n";
-        log_man << dropout_threshold.key << " : " << dropout_threshold.value << "\n";
+        log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
+        log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
+        log_man << prune_threshold.key << " : " << prune_threshold.value << "\n";
     }
 };
 
