@@ -627,18 +627,18 @@ double AtomicDimer::performRotationAndTranslationPure(Observation& middle_point,
 
 void AtomicDimer::pruneObservedData()
 {
-    if (use_dropout == true) {
-        if (all_obs.E.getSize() > start_dropout_at) {
-            log_man << "Dropping values (max " << ndropout_vals << ")\n";
+    if (use_prune == true) {
+        if (all_obs.E.getSize() > start_prune_at) {
+            log_man << "Dropping values (max " << nprune_vals << ")\n";
             std::vector<double> allMax;
             allMax.resize(all_obs.E.getSize());
             for (Index_t i = 0; i < all_obs.E.getSize(); ++i) {
                 allMax[i] = all_obs.G.getMaxAbsEltInSlice(i);
             }
-            for (Index_t i = 0; i < ndropout_vals; ++i) {
+            for (Index_t i = 0; i < nprune_vals; ++i) {
                 auto k = std::max_element(allMax.begin(), allMax.end() - 1);
                 if (all_obs.G.getMaxAbsEltInSlice((Index_t)std::distance(
-                        allMax.begin(), k)) > dropout_threshold) {
+                        allMax.begin(), k)) > prune_threshold) {
                     log_man << "Size is " << all_obs.E.getSize() << "\n";
                     log_man << all_obs.G.getMaxAbsEltInSlice(
                                (Index_t)std::distance(allMax.begin(), k))
