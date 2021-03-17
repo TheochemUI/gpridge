@@ -286,7 +286,7 @@ private:
 
     // FIXME: rename!
     template <typename CovFunc>
-    void evaluate_covariance_function(
+    void evaluateCovarianceFunction(
         const EigenMatrix& x1, const EigenMatrix& x2,
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,

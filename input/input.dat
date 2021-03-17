@@ -134,11 +134,11 @@ optimization_alg = SCG_opt
 % Noise variance
 sigma2 = 1e-8
 
-% For SexpAt covariance function (calculated on a fly)
-magnSigma2 = 6.93874748072254e-009
+% For SexpAt covariance function (calculated on a fly in setHyperparameters)
+% magnSigma2 = 6.93874748072254e-009
 
-% For constant covariance function (calculated on a fly)
-constSigma2 = 0
+% For constant covariance function (calculated on a fly in setHyperparameters)
+% constSigma2 = 0
 
 prior_mu = 0
 prior_nu = 20
