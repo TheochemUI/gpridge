@@ -471,10 +471,6 @@ void AtomicDimer::execute(Pot& general_potential)
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
-    
-    all_obs.R.print();
-    all_obs.E.print();
-    all_obs.G.print();
 }
 }
 

@@ -125,7 +125,7 @@ void SexpatCF::truncateValue(double& value)
 }
 
 void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
-                                                  std::vector<Field<double> >& DKff)
+                                       std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     io::ErrorManager err;
