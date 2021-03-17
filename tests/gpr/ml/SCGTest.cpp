@@ -104,7 +104,6 @@ TEST_F(SCGTest, optimization)
     gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
-    gpr_model.getConstantCovarianceFunction()->setConstSigma2prior(1.);
 
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_model.setParameters(gpr_parameters);

@@ -64,8 +64,6 @@ void AtomicDimer::initialize(const InputParameters& parameters,
     
     middle_point_init = init_middle_point;
     all_obs = init_observations;
-    
-//    _atoms_config.copy(init_atom_config);
 
     atoms_config = init_atoms_config;
     

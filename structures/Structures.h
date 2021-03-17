@@ -426,15 +426,15 @@ struct InputParameters {
     KeyValuePair<double> sigma2 = {"sigma2", 0.};
     
     // (calculated on a fly):
-//    /**
-//     * SexpAt covariance.
-//     */
-//    KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
-//
-//    /**
-//     * Constant covariance.
-//     */
-//    KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
+    /**
+     * SexpAt covariance.
+     */
+    KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
+
+    /**
+     * Constant covariance.
+     */
+    KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
     
     /**
      * Prior parameters
@@ -522,8 +522,8 @@ struct InputParameters {
         log_man << optimization_alg.key << " : " << optimization_alg.value << "\n";
         
         log_man << sigma2.key << " : " << sigma2.value << "\n";
-//        log_man << magnSigma2.key << " : " << magnSigma2.value << "\n";
-//        log_man << constSigma2.key << " : " << constSigma2.value << "\n";
+        log_man << magnSigma2.key << " : " << magnSigma2.value << "\n";
+        log_man << constSigma2.key << " : " << constSigma2.value << "\n";
         
         log_man << prior_mu.key << " : " << prior_mu.value << "\n";
         log_man << prior_nu.key << " : " << prior_nu.value << "\n";

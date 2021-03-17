@@ -148,8 +148,8 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.gp_sigma2);
     convertStringToValue(input_data, parameters.jitter_sigma2);
     convertStringToValue(input_data, parameters.sigma2);
-//    convertStringToValue(input_data, parameters.magnSigma2);
-//    convertStringToValue(input_data, parameters.constSigma2);
+    convertStringToValue(input_data, parameters.magnSigma2);
+    convertStringToValue(input_data, parameters.constSigma2);
     convertStringToValue(input_data, parameters.prior_mu);
     convertStringToValue(input_data, parameters.prior_nu);
     convertStringToValue(input_data, parameters.prior_s2);

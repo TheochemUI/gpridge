@@ -16,7 +16,7 @@ namespace gpr {
  */
 class ConstantCF {
 public:
-    ConstantCF() { }
+    ConstantCF();
     ~ConstantCF() { }
 
     /**
@@ -157,19 +157,12 @@ public:
     inline void setConstSigma2(const double _constSigma2);
 
     /**
-     * \brief Set the constSigma2prior value.
-     */
-    inline void setConstSigma2prior(const double _constSigma2prior);
-
-    /**
      * \brief Set  parameters of \e this covariance function using the provided vector.
      * @param w Vector of hyperparameters
      */
     inline void setParameters(const Eigen::VectorXd &w);
     
     inline double getConstSigma2();
-
-    inline double getConstSigma2prior();
     
     /**
      * \brief Combine parameters of the covariance function into one Eigen vector.
@@ -177,9 +170,7 @@ public:
     inline Eigen::VectorXd combineParameters();
 
 private:
-    bool initialized;
     double constSigma2;
-    double constSigma2prior;
 };
 
 } /* namespace gpr */
