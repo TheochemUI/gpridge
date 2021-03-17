@@ -90,6 +90,11 @@ public:
      * \brief Return the total number of force calls
      */
     inline Index_t getTotalForceCalls();
+    
+    /**
+     * \brief Return the total number of force calls
+     */
+    inline Index_t getTotalGPRForceCalls();
 
     /**
      * \brief Return the total number of cycles
