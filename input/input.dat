@@ -115,7 +115,7 @@ debug_output_file_extension = dat
 debug_offset_from_mid_pooint = 3
 debug_dy = 0.1
 debug_dz = 0.1
-debug_level = 2
+debug_level = 0
 
 % Dimensions of the computational cell. This parameter is built using 3 radii
 % vectors with the point of origin at {0, 0, 0}. The data structure is as follows:
@@ -154,3 +154,10 @@ tolerance_func = 1e-4
 tolerance_sol = 1e-4
 lambda_limit = 1e20
 lambda = 10.
+
+%%%%%%%%%%%%%%%%%%%%%
+%%%%   Prune   %%%%
+%%%%%%%%%%%%%%%%%%%%%
+start_prune_at = 8
+nprune_vals = 3
+prune_threshold = 0.3

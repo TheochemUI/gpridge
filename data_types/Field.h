@@ -25,9 +25,7 @@ public:
     Field()
         : _ni(0),
           _nj(0),
-          _nk(0),
           _ni_times_nj(0),
-          _nj_times_nk(0),
           _dimensions(0)
     {
     }
@@ -35,19 +33,13 @@ public:
     Field(const Index_t ni)
     {
         clear();
-        resize(ni, 1, 1, true);
+        resize(ni, 1, true);
     }
 
     Field(const Index_t ni, const Index_t nj)
     {
         clear();
-        resize(ni, nj, 1, true);
-    }
-
-    Field(const Index_t ni, const Index_t nj, const Index_t nk)
-    {
-        clear();
-        resize(ni, nj, nk, true);
+        resize(ni, nj, true);
     }
 
     Field(const Field<T>& other)
@@ -65,11 +57,10 @@ public:
      * \brief Allocates memory for the field.
      * @param ni Number of elements in i-th dimension.
      * @param nj Number of elements in j-th dimension.
-     * @param nk Number of elements in k-th dimension.
      * @param flush If true, all elements will be set to zero.
      */
     inline void resize(const Index_t ni, const Index_t nj = 1,
-                       const Index_t nk = 1, const bool flush = true)
+                       const bool flush = true)
     {
 #ifndef NDEBUG
         assertMsg(
@@ -78,19 +69,14 @@ public:
         assertMsg(
             nj != 0,
             "Number of elements in j-th direction cannot be equal to zero!");
-        assertMsg(
-            nk != 0,
-            "Number of elements in k-th direction cannot be equal to zero!");
 #endif
         
         _ni = ni;
         _nj = nj;
-        _nk = nk;
         updateNiTimesNj();
-        updateNjTimesNk();
-        _dimensions = countDimensions(ni, nj, nk);
+        _dimensions = countDimensions(ni, nj);
 
-        data.resize(_ni * _nj * _nk);
+        data.resize(_ni * _nj);
 
         if (flush) setZero();
     }
@@ -136,14 +122,6 @@ public:
     inline Index_t getNj() const
     {
         return _nj;
-    }
-
-    /**
-     * \brief Returns number of elements in k-th direction.
-     */
-    inline Index_t getNk() const
-    {
-        return _nk;
     }
 
     /**
@@ -261,32 +239,6 @@ public:
     {
         return const_cast<T&>(
             static_cast<const Field&>(*this).operator()(i, j));
-    }
-
-    /**
-     * \brief Returns reference to the value.
-     * @param i Element index in i-th direction.
-     * @param j Element index in j-th direction.
-     * @param k Element index in k-th direction.
-     * @return Reference to the element.
-     */
-    inline const T& operator()(const Index_t i, const Index_t j,
-                               const Index_t k) const
-    {
-#ifndef NDEBUG
-        assertMsg(i < _ni, "Out of range! i = " + std::to_string(i) +
-                               ", _ni = " + std::to_string(_ni));
-        assertMsg(j < _nj, "Out of range! j = " + std::to_string(j) +
-                               ", _nj = " + std::to_string(_nj));
-        assertMsg(k < _nk, "Out of range! k = " + std::to_string(k) +
-                               ", _nk = " + std::to_string(_nk));
-#endif
-        return data[k + _nk * j + _nj_times_nk * i];
-    }
-    inline T& operator()(const Index_t i, const Index_t j, const Index_t k)
-    {
-        return const_cast<T&>(
-            static_cast<const Field&>(*this).operator()(i, j, k));
     }
 
     /**
@@ -496,9 +448,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    operator()(i, j, k) += other(i, j, k);
-                }
+                operator()(i, j) += other(i, j);
             }
         }
         return *this;
@@ -513,9 +463,7 @@ public:
     {
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    operator()(i, j, k) *= value;
-                }
+                operator()(i, j) *= value;
             }
         }
         return *this;
@@ -553,9 +501,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator()(i, j, k) - other(i, j, k);
-                }
+                res(i, j) = operator()(i, j) - other(i, j);
             }
         }
 
@@ -580,9 +526,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator()(i, j, k) + other(i, j, k);
-                }
+                res(i, j) = operator()(i, j) + other(i, j);
             }
         }
 
@@ -608,9 +552,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator()(i, j, k) * other(i, j, k);
-                }
+                res(i, j) = operator()(i, j) * other(i, j);
             }
         }
 
@@ -640,9 +582,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator()(i, j, k) - value;
-                }
+                res(i, j) = operator()(i, j) - value;
             }
         }
 
@@ -662,9 +602,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator()(i, j, k) + value;
-                }
+                res(i, j) = operator()(i, j) + value;
             }
         }
 
@@ -684,9 +622,7 @@ public:
 
         for (Index_t i = 0; i < _ni; ++i) {
             for (Index_t j = 0; j < _nj; ++j) {
-                for (Index_t k = 0; k < _nk; ++k) {
-                    res(i, j, k) = operator()(i, j, k) * value;
-                }
+                res(i, j) = operator()(i, j) * value;
             }
         }
 
@@ -751,9 +687,8 @@ public:
         Index_t data_orig_size = (Index_t)data.size();
 
         if (isEmpty()) {
-            _nk = 1;
             _nj = other.getNj();
-            countDimensions(_ni, _nj, _nk);
+            countDimensions(_ni, _nj);
         }
 
         _ni += other.getNi();
@@ -791,9 +726,8 @@ public:
         Index_t start_pos_other = i * (Index_t)other.getNj();
 
         if (isEmpty()) {
-            _nk = 1;
             _nj = other.getNj();
-            countDimensions(_ni, _nj, _nk);
+            countDimensions(_ni, _nj);
         }
 
         incrementNi();
@@ -818,8 +752,7 @@ public:
 
         incrementNi();
         if (_nj == 0) _nj = other_size;
-        if (_nk == 0) _nk = 1;
-        if (_dimensions == 0) countDimensions(_ni, _nj, _nk);
+        if (_dimensions == 0) countDimensions(_ni, _nj);
 
         data.resize(data_orig_size + other_size);
 
@@ -950,10 +883,9 @@ public:
     inline void clear()
     {
         data.clear();
-        _ni = _nj = _nk = 0;
+        _ni = _nj = 0;
         _dimensions = 0;
         _ni_times_nj = 0;
-        _nj_times_nk = 0;
     }
 
     // For debugging
@@ -992,18 +924,16 @@ protected:
             clear();
             return;
         }
-        resize(other.getNi(), other.getNj(), other.getNk(), false);
+        resize(other.getNi(), other.getNj(), false);
     }
 
-    inline uint8_t countDimensions(const Index_t ni, const Index_t nj,
-                                   const Index_t nk)
+    inline uint8_t countDimensions(const Index_t ni, const Index_t nj)
     {
         uint8_t dimensions = 0;
         dimensions += ni != 1 ? 1 : 0;
         dimensions += nj != 1 ? 1 : 0;
-        dimensions += nk != 1 ? 1 : 0;
 
-        if (ni == nj && nj == nk && nk == 1)
+        if (ni == nj && nj == 1)
             dimensions = 1;
         
         return dimensions;
@@ -1012,11 +942,6 @@ protected:
     inline void updateNiTimesNj()
     {
         _ni_times_nj = _ni * _nj;
-    }
-
-    inline void updateNjTimesNk()
-    {
-        _nj_times_nk = _nj * _nk;
     }
 
     inline void incrementNi()
@@ -1042,9 +967,7 @@ protected:
                            //!< adjacency list).
     Index_t _ni;           //!< Number of elements in i-th direction.
     Index_t _nj;           //!< Number of elements in j-th direction.
-    Index_t _nk;           //!< Number of elements in k-th direction.
     Index_t _ni_times_nj;  //!< Multiplication of _ni and _nj.
-    Index_t _nj_times_nk;  //!< Multiplication of _nj and _nk.
     uint8_t _dimensions;   //!< Number of dimensions (1, 2 or 3).
 };
 

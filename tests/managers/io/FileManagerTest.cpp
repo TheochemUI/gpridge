@@ -51,6 +51,18 @@ TEST_F(FileManagerTest, ReadInputFile)
     EXPECT_EQ(parameters.num_bigiter.value, 300)
         << "Parameter 'num_bigiter' from the input file was not read "
            "correctly.";
+
+    EXPECT_EQ(parameters.start_prune_at.value, 8)
+        << "Parameter 'start_prune_at' from the input file was not read "
+           "correctly.";
+
+    EXPECT_EQ(parameters.nprune_vals.value, 3)
+        << "Parameter 'nprune_vals' from the input file was not read "
+           "correctly.";
+
+    EXPECT_EQ(parameters.prune_threshold.value, 0.3)
+        << "Parameter 'prune_threshold' from the input file was not read "
+           "correctly.";
 }
 
 TEST_F(FileManagerTest, ReadDataFile)

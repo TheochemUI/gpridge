@@ -33,6 +33,8 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
     
     gpr_model = new gpr::GaussianProcessRegression();
+    
+    num_of_gen_potential_calls = 0;
 }
 
 AtomicDimer::~AtomicDimer()
@@ -79,10 +81,13 @@ void AtomicDimer::clear()
 bool AtomicDimer::isAtomsConfigurationCorrect()
 {
     bool res = true;
-    
-    if (atoms_config.atoms_froz_active.type.isEmpty())
-        res = false;
-    
+
+    if (atoms_config.atoms_froz_active.type.isEmpty()) { res = false; }
+    if (atoms_config.atoms_mov.positions.getSize() ==
+        atoms_config.positions.getSize()) {
+        res = true;
+    }
+
     return res;
 }
 
@@ -222,7 +227,18 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
 {
     aux::ProblemSetUp setup;
     bool atoms_were_updated = false;
-    
+
+    if (debug_level == DEBUG_L1 || debug_level == DEBUG_L2 ||
+        debug_level == DEBUG_L3) {
+        log_man << "Frozen:: "
+                << atoms_config.atoms_froz_active.positions.getSize()
+                << " active, "
+                << atoms_config.atoms_froz_inactive.positions.getSize()
+                << " inactive\n"
+                << "Moving:: " << atoms_config.atoms_mov.positions.getSize()
+                << " Total:: " << atoms_config.positions.getSize() << "\n";
+    }
+
     // if (std::isfinite(actdist_fro)) {
     //     atoms_were_updated = setup.activateFrozenAtoms(R_new, actdist_fro,
     //                                                    atoms_config);
@@ -608,4 +624,38 @@ double AtomicDimer::performRotationAndTranslationPure(Observation& middle_point,
     
     return curvature;
 }
+
+void AtomicDimer::pruneObservedData()
+{
+    if (use_prune == true) {
+        if (all_obs.E.getSize() > start_prune_at) {
+            log_man << "Dropping values (max " << nprune_vals << ")\n";
+            std::vector<double> allMax;
+            allMax.resize(all_obs.E.getSize());
+            for (Index_t i = 0; i < all_obs.E.getSize(); ++i) {
+                allMax[i] = all_obs.G.getMaxAbsEltInSlice(i);
+            }
+            for (Index_t i = 0; i < nprune_vals; ++i) {
+                auto k = std::max_element(allMax.begin(), allMax.end() - 1);
+                if (all_obs.G.getMaxAbsEltInSlice((Index_t)std::distance(
+                        allMax.begin(), k)) > prune_threshold) {
+                    log_man << "Size is " << all_obs.E.getSize() << "\n";
+                    log_man << all_obs.G.getMaxAbsEltInSlice(
+                               (Index_t)std::distance(allMax.begin(), k))
+                            << " at " << std::distance(allMax.begin(), k)
+                            << " is bad; dropping\n";
+                    all_obs.E.deleteSlice((Index_t)std::distance(allMax.begin(), k));
+                    all_obs.R.deleteSlice((Index_t)std::distance(allMax.begin(), k));
+                    all_obs.G.deleteSlice((Index_t)std::distance(allMax.begin(), k));
+                    allMax.erase(k);
+                } else {
+                    log_man << all_obs.G.getMaxAbsEltInSlice(i) << " for "
+                            << i << " is good; keeping\n";
+                    log_man << "Size is now " << all_obs.E.getSize() << "\n";
+                }
+            }
+        }
+    }
+}
+
 } /* namespace gpr */

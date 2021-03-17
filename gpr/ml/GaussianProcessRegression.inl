@@ -372,6 +372,11 @@ inline ConstantCF* GaussianProcessRegression::getConstantCovarianceFunction()
 {
     return const_cov_fun;
 }
+
+inline Index_t GaussianProcessRegression::getNumberOfPotentialCalls()
+{
+    return num_of_potential_calls;
+}
 }  // namespace gpr
 
 #endif /* GPR_ML_GAUSSIANPROCESSREGRESSION_INL_ */

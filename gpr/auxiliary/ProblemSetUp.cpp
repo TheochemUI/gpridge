@@ -42,9 +42,15 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
     std::vector<int> activated_atoms(inactive_atoms->positions.getNj() / 3, EMPTY);
     std::vector<Index_t> activated_atomtypes;   // auxiliary vector
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
-    
-    assertMsg(!inactive_atoms->type.isEmpty(),
-              "Error! The vector 'atomtype_froz_inactive' is empty!\n");
+
+    //!> We let it go on if all atoms are moving; but if all the atoms are not
+    //!moving and there are no inactive atoms, we throw an error
+    if (moving_atoms->positions.getSize() != atoms_config.positions.getSize()) {
+        assertMsg(!inactive_atoms->type.isEmpty(),
+                  "Error! The vector 'atomtype_froz_inactive' is empty when it "
+                  "shouldn't "
+                  "be!\n");
+    }
 
     // First, check that there are no clones of moving atoms among inactive
     // frozen atoms. If such a clone exists - remove it from the set of inactive
@@ -77,10 +83,10 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
             // std::cout <<num_activated_atoms << " were activated\n" ;
             
             if (num_activated_atoms != 0) {
-                long tot_activated_atoms = (atoms_config.atoms_froz_active.positions.getNj() / 3)+num_activated_atoms;
+                Index_t tot_activated_atoms  = active_atoms->type.getSize() + (Index_t)num_activated_atoms;
                 std::cout << "\n Now we have "<<tot_activated_atoms << " total active atoms\n" ;
                 Index_t counter = 0;
-                active_atoms->resize((Index_t)tot_activated_atoms);
+                active_atoms->resize(tot_activated_atoms);
                 activated_atomtypes.resize(num_activated_atoms);
                 
                 // First reassign inactive atoms to active ones

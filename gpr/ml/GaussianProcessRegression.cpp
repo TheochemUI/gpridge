@@ -39,6 +39,8 @@ GaussianProcessRegression::GaussianProcessRegression()
     
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
+    
+    num_of_potential_calls = 0;
 }
 
 GaussianProcessRegression::~GaussianProcessRegression()
@@ -559,6 +561,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             image1.G(i, j) = EG_R(counter++);
         }
     }
+    
+    ++num_of_potential_calls;
 }
 
 void GaussianProcessRegression::optimize(const Observation& observation)

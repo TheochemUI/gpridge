@@ -58,7 +58,6 @@ public:
      * @param E_reference A field with the reference enerfy
      * @param E_R In/out energy field
      */
-    // used to be subtract_Elevel
     void cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Field<double>& E_R);
 
     /**
@@ -69,7 +68,8 @@ public:
                                      const AtomsConfiguration& atoms_config,
                                      const vector3_reg (&system_size)[3],
                                      Observation& middle_point,
-                                     Pot& general_potential);
+                                     Pot& general_potential,
+                                     Index_t& num_of_calls);
     
     /**
      * \brief Invoke potential calculation.
@@ -80,12 +80,14 @@ public:
      * @param atoms_config Full configuration of the system (i.e. both constrained and unconstrained atoms)
      * @param cell_dimensions Cell dimension
      * @param mid_point Coordinates, energy and gradients of the middle point of the dimer (1 x D)
+     * @param general_potential Reference to a class with general potential
+     * @param num_of_gen_potential_calls Number of calls for general potential
      */
-    // used to be ECuH2()
     template <typename Pot>
     void calculateGeneralPotential(const AtomsConfiguration& atoms_config,
-               const vector3_reg (&cell_dimensions)[3], Observation& mid_point,
-                                   Pot& general_potential);
+                                   const vector3_reg (&cell_dimensions)[3],
+                                   Observation& mid_point, Pot& general_potential,
+                                   Index_t& num_of_calls);
     
     /**
      * \brief Update an atomic configuration with new coordinates for the unfreezed atoms.

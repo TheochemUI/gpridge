@@ -186,7 +186,7 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
 
     if (m > 0) {
         rotinfo.deltaF_mem.resize(rotinfo.deltaF_mem.getNi() + 1, F_rot.getNj(),
-                                  1, false);
+                                  false);
 
         // FIXME: the following will work only if (F_rot.getNi() == 1)!
         for (Index_t i = rotinfo.deltaF_mem.getNi() - 1;
@@ -277,7 +277,7 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     } else {
         if (!rotinfo.deltaR_mem.isEmpty()) {
             rotinfo.deltaR_mem.resize(rotinfo.deltaR_mem.getNi() + 1,
-                                      rotinfo.deltaR_mem.getNj(), 1, false);
+                                      rotinfo.deltaR_mem.getNj(), false);
             for (Index_t i = rotinfo.deltaR_mem.getNi() - 1;
                  i < rotinfo.deltaR_mem.getNi(); ++i)
                 for (Index_t j = 0; j < rotinfo.deltaR_mem.getNj(); ++j)

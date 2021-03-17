@@ -306,6 +306,29 @@ struct InputParameters {
      */
     KeyValuePair<std::string> save_file = {"save_file", "none"};
 
+    /* * --- FOR PRUNE * */
+    /*
+    * Activation
+    */
+    KeyValuePair<bool> use_prune = {"use_prune", false};
+
+    /**
+     * Number of values to keep before prune begins
+     */
+    KeyValuePair<int> start_prune_at = {"start_prune_at", 10};
+
+    /**
+     * Number of values drop
+     * Note that no values will be dropped if they are smaller than the
+     * threshold
+     */
+    KeyValuePair<int> nprune_vals = {"nprune_vals", 3};
+
+    /**
+     * Threshold below which candidates will be dropped
+     */
+    KeyValuePair<double> prune_threshold = {"prune_threshold", 0.5};
+
     /* * --- FOR DEBUGGING * */
     /**
      * Name of the output folder
@@ -420,7 +443,7 @@ struct InputParameters {
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
     KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
     
-    /*
+    /**
      * Optimization algorithm
      */
     KeyValuePair<std::string> check_derivative = {"check_derivative", "false"};
@@ -513,6 +536,10 @@ struct InputParameters {
         log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
+
+        log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
+        log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
+        log_man << prune_threshold.key << " : " << prune_threshold.value << "\n";
     }
 };
 
@@ -540,6 +567,7 @@ struct AtomsConfiguration {
     gpr::Coord positions;                       //!< Positions of all atoms in the system
     gpr::Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
     gpr::Field<Index_t> id;                     //!< ID of each atom (we do not use it)
+    gpr::Field<int> atomicNrs;              //!< Atomic Number of each atom
     gpr::Field<Index_t> type;                   //!< Type of each atom
     
     AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms

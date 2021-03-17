@@ -11,8 +11,9 @@
 namespace aux {
 template <typename Pot>
 void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_config,
-                                    const vector3_reg (&cell_dimensions)[3],
-                                    Observation& middle_point, Pot& general_potential)
+                                            const vector3_reg (&cell_dimensions)[3],
+                                             Observation& middle_point, Pot& general_potential,
+                                             Index_t& num_of_calls)
 {
     Index_t num_im = middle_point.R.getNi();
     Index_t dim = middle_point.R.getNj();
@@ -40,10 +41,10 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
     updateConf(middle_point.R, atoms_config, coord_atom_new);
     
     G_local.resize(coord_atom_new.getNi() * coord_atom_new.getNj());
-    
+
     for (Index_t n = 0; n < num_im; ++n) {
         general_potential.force(num_atoms, coord_atom_new.getInternalVector().data(),
-                            nullptr, G_local.getInternalVector().data(), &E_local,
+                                atoms_config.atomicNrs.getData(), G_local.getInternalVector().data(), &E_local,
                             box, 1);
 
         middle_point.E(n, 0) = E_local;
@@ -59,6 +60,7 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
         }
         middle_point.G *= -1.;
 
+        ++num_of_calls;
         // FIXME: check if transposition and reshaping are actually needed
         // Gi = reshape(Gi',1,size(Gi,1)*3);
         // G(i,:) = Gi;
@@ -70,10 +72,12 @@ void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_refer
                                                const AtomsConfiguration& atoms_config,
                                                const vector3_reg (&system_size)[3],
                                                Observation& middle_point,
-                                               Pot& general_potential)
+                                               Pot& general_potential,
+                                               Index_t& num_of_calls)
 {
-    middle_point.E.resize(E_reference.getNi(), E_reference.getNj(), E_reference.getNk());
-    calculateGeneralPotential(atoms_config, system_size, middle_point, general_potential);
+    middle_point.E.resize(E_reference.getNi(), E_reference.getNj());
+    calculateGeneralPotential(atoms_config, system_size, middle_point,
+                              general_potential, num_of_calls);
 }
 }
 
