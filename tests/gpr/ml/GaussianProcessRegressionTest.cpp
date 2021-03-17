@@ -233,7 +233,6 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
-    this->getConstantCovarianceFunction()->setConstSigma2prior(1.);
 
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);

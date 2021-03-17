@@ -85,14 +85,13 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     //    Field<double> lengthScale; <----- ? is it calculated or is in initial
     //    data?
 
-    //    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
+    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
     sexpat_cov_func->setConfInfo(conf_info);
     sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
 
-    //    // Initialize constant covariance function
-    //    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
-    //    const_cov_fun->setConstSigma2prior(parameters.constSigma2.value);
+    // Initialize constant covariance function
+    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
     
     if (parameters.check_derivative.value == "true")
         opt_alg_settings.check_derivative = true;

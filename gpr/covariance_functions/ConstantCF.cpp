@@ -2,6 +2,11 @@
 
 namespace gpr {
 
+ConstantCF::ConstantCF()
+{
+    constSigma2 = 0.;
+}
+
 double ConstantCF::evaluateLogPrior()
 {
     return 0;

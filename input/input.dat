@@ -135,10 +135,10 @@ optimization_alg = SCG_opt
 sigma2 = 1e-8
 
 % For SexpAt covariance function (calculated on a fly)
-% magnSigma2 = 6.93874748072254e-009
+magnSigma2 = 6.93874748072254e-009
 
 % For constant covariance function (calculated on a fly)
-% constSigma2 = 0
+constSigma2 = 0
 
 prior_mu = 0
 prior_nu = 20
