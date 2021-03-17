@@ -37,7 +37,7 @@ public:
      * @param ind Vector of indices
      */
     inline void assembleMatrixOfRepetitiveCoordinates(const gpr::Coord& coord,
-                                                      Eigen::MatrixXd& matrix,
+                                                      EigenMatrix& matrix,
                                                       Eigen::VectorXd& ind);
 
     /**
