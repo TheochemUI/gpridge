@@ -115,6 +115,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     vector3_reg box[3];
     AtomsConfiguration atom_config;
     pot::EAMPotential eam_potential;
+    Index_t num_of_potential_calls;
 
     middle_point.R.resize(1, 2 * 3);
     atom_config.positions.resize(1, 218 * 3);
@@ -154,7 +155,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
     setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point,
-                                      eam_potential);
+                                      eam_potential, num_of_potential_calls);
     setup.cutOffEnergy(E_level, middle_point.E);
 
     EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
@@ -306,6 +307,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
     AtomsConfiguration atom_config;
     pot::EAMPotential eam_potential;
     Index_t num_atoms = 218;
+    Index_t num_of_gen_potential_calls = 0;
 
     middle_point.E.resize(1);
     middle_point.R.resize(1, 2 * 3);
@@ -343,7 +345,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
                  -25.8161071576406e-003);
 
     setup.calculateGeneralPotential(atom_config, box, middle_point,
-                                    eam_potential);
+                                    eam_potential, num_of_gen_potential_calls);
 
     EXPECT_LE(std::fabs(middle_point.E(0) - E_ref), threshold)
         << "Energy value is greater than the expected one.";

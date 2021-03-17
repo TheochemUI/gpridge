@@ -148,8 +148,8 @@ public:
      * This auxiliary function calculates energy and gradient predictions for
      * given images \e R according to a GPR model.
      *
-     * @param all_obs All observations
      * @param image1 Observation at image 1
+     * @param num_of_calls Number of calls for GPR potential
      */
     void calculatePotential(Observation& image1);
 
@@ -177,6 +177,11 @@ public:
      * \brief Get pointer to constant covariance function.
      */
     inline ConstantCF* getConstantCovarianceFunction();
+    
+    /**
+     * \brief Returns number of GPR potential calls.
+     */
+    inline Index_t getNumberOfPotentialCalls();
 
 protected:
     /**
@@ -347,6 +352,8 @@ private:
     OptimizationAlgorithmSettings opt_alg_settings;
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
+    
+    Index_t num_of_potential_calls;
     
 protected:
     Eigen::MatrixXd C;                      // Auxiliary matrix

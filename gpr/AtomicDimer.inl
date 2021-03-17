@@ -161,7 +161,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_p
     if (middle_point_init.E.isEmpty()) {
         // Calculate energy and gradient at the middle point of the dimer
         problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential);
+                                                middle_point, general_potential,
+                                                num_of_gen_potential_calls);
         
         // OR call for
         // callGeneralPotentialFromEON(...);
@@ -179,7 +180,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_p
         E_zero_level = middle_point_init.E;
         
         problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential);
+                                                middle_point, general_potential,
+                                                num_of_gen_potential_calls);
         
         // OR call for
         // callGeneralPotentialFromEON(...);
@@ -201,7 +203,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(Observation& obs, Pot& general_
     aux::ProblemSetUp problem_setup;
 
     problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, obs,
-                                            general_potential);
+                                            general_potential, num_of_gen_potential_calls);
     
     // OR call for
     // callGeneralPotentialFromEON(...);
@@ -452,6 +454,12 @@ void AtomicDimer::execute(Pot& general_potential)
     eigen_data = performGPRIterations(middle_point, orient, general_potential);
     
     assignFinalResults(middle_point, eigen_data);
+    
+    log_man << "\n";
+    log_man << "Call statistics:\n";
+    log_man << " General potential: " << num_of_gen_potential_calls << "\n";
+    log_man << " GPR     potential: " << gpr_model->getNumberOfPotentialCalls() << "\n";
+    log_man << "\n";
     
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
