@@ -443,6 +443,9 @@ private:
      */
     Index_t totalIterations;
     
+    Index_t num_of_gen_potential_calls;
+    Index_t num_of_gpr_potential_calls;
+    
     // Auxiliary counter
     Index_t file_counter = 0;
     DebugOutputInfo debug_output_info;

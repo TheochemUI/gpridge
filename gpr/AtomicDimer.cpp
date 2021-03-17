@@ -33,6 +33,8 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
     
     gpr_model = new gpr::GaussianProcessRegression();
+    
+    num_of_gen_potential_calls = 0;
 }
 
 AtomicDimer::~AtomicDimer()

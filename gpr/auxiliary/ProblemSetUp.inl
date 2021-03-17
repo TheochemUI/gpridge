@@ -11,8 +11,9 @@
 namespace aux {
 template <typename Pot>
 void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_config,
-                                    const vector3_reg (&cell_dimensions)[3],
-                                    Observation& middle_point, Pot& general_potential)
+                                            const vector3_reg (&cell_dimensions)[3],
+                                             Observation& middle_point, Pot& general_potential,
+                                             Index_t& num_of_calls)
 {
     Index_t num_im = middle_point.R.getNi();
     Index_t dim = middle_point.R.getNj();
@@ -59,6 +60,7 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
         }
         middle_point.G *= -1.;
 
+        ++num_of_calls;
         // FIXME: check if transposition and reshaping are actually needed
         // Gi = reshape(Gi',1,size(Gi,1)*3);
         // G(i,:) = Gi;
@@ -70,10 +72,12 @@ void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_refer
                                                const AtomsConfiguration& atoms_config,
                                                const vector3_reg (&system_size)[3],
                                                Observation& middle_point,
-                                               Pot& general_potential)
+                                               Pot& general_potential,
+                                               Index_t& num_of_calls)
 {
     middle_point.E.resize(E_reference.getNi(), E_reference.getNj());
-    calculateGeneralPotential(atoms_config, system_size, middle_point, general_potential);
+    calculateGeneralPotential(atoms_config, system_size, middle_point,
+                              general_potential, num_of_calls);
 }
 }
 
