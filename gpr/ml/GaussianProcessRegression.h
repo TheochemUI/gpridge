@@ -81,9 +81,9 @@ public:
      * @param cov_matrix Noisy covariance matrix for observations y
      */
     // used to be trcov
-    void evaluateTrainingCovarianceMatrix(const Eigen::MatrixXd& x,
+    void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
-                                          Eigen::MatrixXd& cov_matrix);
+                                          EigenMatrix& cov_matrix);
 
     /**
      * \brief Evaluate covariance matrix between two input vectors.
@@ -99,11 +99,11 @@ public:
      * @param x2 Second input vector
      * @param C Covariance matrix
      */
-    void evaluateCovarianceMatrix(const Eigen::MatrixXd& x1,
-                                  const Eigen::MatrixXd& x2,
+    void evaluateCovarianceMatrix(const EigenMatrix& x1,
+                                  const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
                                   const Eigen::VectorXd& x2_ind,
-                                  Eigen::MatrixXd& C);
+                                  EigenMatrix& C);
 
     /**
      * \brief Extract unique indices from the input vector.
@@ -129,7 +129,7 @@ public:
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                   const Eigen::MatrixXd& x,
+                                   const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient);
@@ -211,7 +211,7 @@ protected:
      * @param gradient Calculated new gradient
      */
     // i.e. gp_g
-    void evaluateGradient(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind,
+    void evaluateGradient(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y, Eigen::VectorXd& gradient);
 
     /**
@@ -244,14 +244,14 @@ protected:
      */
     // i.e. gp_e
     // FIXME: Consider breaking into a train and predict phase instead
-    double evaluateEnergy(const Eigen::MatrixXd& x,
+    double evaluateEnergy(const EigenMatrix& x,
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
 
     /**
      * \brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
      */
-    bool decomposeCovarianceMatrix(const Eigen::MatrixXd& x, const Eigen::VectorXd& x_ind);
+    bool decomposeCovarianceMatrix(const EigenMatrix& x, const Eigen::VectorXd& x_ind);
     
 private:
     /**
@@ -266,11 +266,11 @@ private:
      * \brief Calculate gradient with respect to covariance function.
      */
     template <typename CovFunc>
-    void calculateGradientWithCovFunc(const Eigen::MatrixXd& x,
+    void calculateGradientWithCovFunc(const EigenMatrix& x,
                                       const Eigen::VectorXd& ind_Ddim,
                                       const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& b,
-                                      const Eigen::MatrixXd& invC,
+                                      const EigenMatrix& invC,
                                       CovFunc& cov_func, Field<double>& gdata,
                                       Field<double>& gprior);
 
@@ -278,26 +278,26 @@ private:
      *
      */
     template <typename CovFunc>
-    void applyCovarianceFunction(const Eigen::MatrixXd& x,
+    void applyCovarianceFunction(const EigenMatrix& x,
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func,
-                                 Eigen::MatrixXd& Ktemp);
+                                 EigenMatrix& Ktemp);
 
     // FIXME: rename!
     template <typename CovFunc>
     void evaluate_covariance_function(
-        const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2,
+        const EigenMatrix& x1, const EigenMatrix& x2,
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
-        CovFunc& cov_func, Eigen::MatrixXd& Ktemp);
+        CovFunc& cov_func, EigenMatrix& Ktemp);
 
 public:
     /**
      * \brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
      */
-    void extractCoordinatesByIndex(const Eigen::MatrixXd& x,
+    void extractCoordinatesByIndex(const EigenMatrix& x,
                                    const Eigen::VectorXd& ind_Ddim,
                                    const Index_t ind, Coord& x_loc);
 
@@ -322,7 +322,7 @@ public:
                              const Eigen::VectorXd& ind_Ddim2,
                              const Index_t row_val, const Index_t col_val,
                              const Field<double>& field,
-                             Eigen::MatrixXd& matrix,
+                             EigenMatrix& matrix,
                              bool transpose_field = false);
 
     /**
@@ -330,7 +330,7 @@ public:
      * @param column_ind Column index
      * @param matrix Dense matrix
      */
-    void removeColumn(const Index_t column_ind, Eigen::MatrixXd& matrix);
+    void removeColumn(const Index_t column_ind, EigenMatrix& matrix);
 
     /**
      * \brief Count number of the first repetitive indices in \e ind_Ddim .
@@ -356,11 +356,11 @@ private:
     Index_t num_of_potential_calls;
     
 protected:
-    Eigen::MatrixXd C;                      // Auxiliary matrix
-    Eigen::MatrixXd L;                      // Low-triangle matrix of a decomposed covariance matrix
+    EigenMatrix C;                      // Auxiliary matrix
+    EigenMatrix L;                      // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;                      // Auxiliary vector
     Eigen::VectorXd a;                      // Posterior mean prediction w.r.t energy
-    Eigen::MatrixXd R_matrix;               // Matrix of coordinates assembled from gpr::Coord
+    EigenMatrix R_matrix;               // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd R_indices;              // Vector of indices that correspond to repetitive rows in R_matrix
     Eigen::VectorXd energy_and_gradient;    // Vector of combined energy and gradients
 };

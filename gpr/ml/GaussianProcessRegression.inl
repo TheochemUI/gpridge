@@ -28,8 +28,8 @@ inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(const Eig
 
 template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
-    const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
-    const Eigen::VectorXd& uDdim, CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
+    const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp)
 {
     Field<double> Kff;
     std::vector<Field<double> > Kdf;
@@ -144,10 +144,10 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
 template <typename CovFunc>
 void GaussianProcessRegression::evaluate_covariance_function(
-    const Eigen::MatrixXd& x1, const Eigen::MatrixXd& x2,
+    const EigenMatrix& x1, const EigenMatrix& x2,
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
-    CovFunc& cov_func, Eigen::MatrixXd& Ktemp)
+    CovFunc& cov_func, EigenMatrix& Ktemp)
 {
     /* FIXME: For both sexpat and const functions the same matrices x1 and x2
      * and vectors ind_Ddim and ind_Ddim2 are passed. Therefore, the coordinate
@@ -250,14 +250,14 @@ void GaussianProcessRegression::evaluate_covariance_function(
 
 template <typename CovFunc>
 void GaussianProcessRegression::calculateGradientWithCovFunc(
-    const Eigen::MatrixXd& x, const Eigen::VectorXd& ind_Ddim,
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
-    const Eigen::MatrixXd& invC, CovFunc& cov_func, Field<double>& gdata,
+    const EigenMatrix& invC, CovFunc& cov_func, Field<double>& gdata,
     Field<double>& gprior)
 {
     std::vector<Field<double> > DKffa;
     Coord x_loc_0, x_loc_1, x_loc_2;
-    std::vector<Eigen::MatrixXd> DKffc;
+    std::vector<EigenMatrix> DKffc;
     Field<Index_t> dims1, dims2;
     Field<double> gprior_cf;
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
