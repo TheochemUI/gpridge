@@ -116,21 +116,24 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
                                     conf_info.atoms_froz_active.type(0, ind.j));
 
     double lengtScale2_rec = 1. / (lengthScale[pt] * lengthScale[pt]);
-
+   
+    vector3_reg froz_active_pos = conf_info.atoms_froz_active.positions.at(0, ind.j);
+    double coord_x1 = froz_active_pos.data[direction_x1];
+    double coord_x2 = froz_active_pos.data[direction_x2];
     for (Index_t n = 0; n < n1; ++n) {
-        double r_ij_1 =
-            (x1.at(n, ind.i) - conf_info.atoms_froz_active.positions.at(0, ind.j)).length();
-        double deriv_x1 = (x1.at(n, ind.i).data[direction_x1] -
-                           conf_info.atoms_froz_active.positions.at(0, ind.j).data[direction_x1]) /
-                          (r_ij_1 * r_ij_1 * r_ij_1);
+        vector3_reg x1_vec = x1.at(n, ind.i);
+        double r_ij_1 = (x1_vec - froz_active_pos).length();
+        double r_ij_1_rec = 1. / r_ij_1;
+        double deriv_x1 = (x1_vec.data[direction_x1] - coord_x1)
+                        * r_ij_1_rec * r_ij_1_rec * r_ij_1_rec;
+        
         for (Index_t m = 0; m < n2; ++m) {
-            double r_ij_2 =
-                (x2.at(m, ind.i) - conf_info.atoms_froz_active.positions.at(0, ind.j)).length();
-            double r_diff_rec = (1. / r_ij_1 - 1. / r_ij_2);
-            double deriv_x2 =
-                (x2.at(m, ind.i).data[direction_x2] -
-                 conf_info.atoms_froz_active.positions.at(0, ind.j).data[direction_x2]) /
-                (r_ij_2 * r_ij_2 * r_ij_2);
+            vector3_reg x2_vec = x2.at(m, ind.i);
+            double r_ij_2 = (x2_vec - froz_active_pos).length();
+            double r_ij_2_rec = 1. / r_ij_2;
+            double r_diff_rec = (r_ij_1_rec - r_ij_2_rec);
+            double deriv_x2 = (x2_vec.data[direction_x2] - coord_x2)
+                            * r_ij_2_rec * r_ij_2_rec * r_ij_2_rec;
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D1,
