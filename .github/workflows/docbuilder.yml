@@ -1,5 +1,10 @@
 name: "Build GPRD API Docs"
-on: [push, pull_request]
+# TODO: Include master once merged
+on:
+  push:
+    branches: [docs, master]
+  pull_request:
+    branches: [docs, master]
 jobs:
   build_apidocs:
     runs-on: ubuntu-latest
