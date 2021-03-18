@@ -17,7 +17,7 @@ namespace pot {
 class EAMPotential {
 public:
     /**
-     * \brief Invoke EAM potential calculation.
+     * @brief Invoke EAM potential calculation.
      *
      * Each row of 'R' represents one configuration including the coordinates of the moving atoms:
      * [x_1,y_1,z_1,x_2,y_2,z_2,...].

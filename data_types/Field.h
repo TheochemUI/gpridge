@@ -54,7 +54,7 @@ public:
     virtual ~Field() { }
 
     /**
-     * \brief Allocates memory for the field.
+     * @brief Allocates memory for the field.
      * @param ni Number of elements in i-th dimension.
      * @param nj Number of elements in j-th dimension.
      * @param flush If true, all elements will be set to zero.
@@ -82,7 +82,7 @@ public:
     }
 
     /**
-     * \brief Returns number of dimensions.
+     * @brief Returns number of dimensions.
      * @return Number of dimensions.
      */
     inline uint8_t getDimensions() const
@@ -91,7 +91,7 @@ public:
     }
 
     /**
-     * \brief Returns total number of elements.
+     * @brief Returns total number of elements.
      * @return Number of elements in the field.
      */
     inline Index_t getSize() const
@@ -100,7 +100,7 @@ public:
     }
 
     /**
-     * \brief Returns True if \e this field has no elements.
+     * @brief Returns True if \e this field has no elements.
      * @return Result.
      */
     inline bool isEmpty() const
@@ -109,7 +109,7 @@ public:
     }
 
     /**
-     * \brief Returns number of elements in i-th direction.
+     * @brief Returns number of elements in i-th direction.
      */
     inline Index_t getNi() const
     {
@@ -117,7 +117,7 @@ public:
     }
 
     /**
-     * \brief Returns number of elements in j-th direction.
+     * @brief Returns number of elements in j-th direction.
      */
     inline Index_t getNj() const
     {
@@ -125,7 +125,7 @@ public:
     }
 
     /**
-     * \brief Returns raw pointer to the data.
+     * @brief Returns raw pointer to the data.
      * @return Raw pointer to the data.
      */
     inline const T* getData() const
@@ -138,7 +138,7 @@ public:
     }
 
     /**
-     * \brief Returns reference to the internal STL container.
+     * @brief Returns reference to the internal STL container.
      * @return Reference to the internal \e data object.
      */
     inline std::vector<T>& getInternalVector()
@@ -152,7 +152,7 @@ public:
     }
 
     /**
-     * \brief Sets field to zero.
+     * @brief Sets field to zero.
      */
     inline void setZero()
     {
@@ -162,7 +162,7 @@ public:
     }
 
     /**
-     * \brief Sets a slice in i-th direction to zero.
+     * @brief Sets a slice in i-th direction to zero.
      * @param i Index in the o-th direction.
      */
     inline void setZero(const Index_t i)
@@ -173,7 +173,7 @@ public:
     }
 
     /**
-     * \brief Assigns \e value to all elements of the field.
+     * @brief Assigns \e value to all elements of the field.
      * @param value Reference value.
      */
     inline void set(const T& value)
@@ -184,7 +184,7 @@ public:
     }
 
     /**
-     * \brief Returns reference to the value using ID of the element.
+     * @brief Returns reference to the value using ID of the element.
      * @param id Element index.
      * @return Reference to the element.
      */
@@ -202,7 +202,7 @@ public:
     }
 
     /**
-     * \brief Returns reference to the value.
+     * @brief Returns reference to the value.
      * @param i Element index in i-th direction.
      * @return Reference to the element.
      */
@@ -220,7 +220,7 @@ public:
     }
 
     /**
-     * \brief Returns reference to the value.
+     * @brief Returns reference to the value.
      * @param i Element index in i-th direction.
      * @param j Element index in j-th direction.
      * @return Reference to the element.
@@ -242,7 +242,7 @@ public:
     }
 
     /**
-     * \brief Extracts a 1D slice from the field.
+     * @brief Extracts a 1D slice from the field.
      * \note This operation is not cheap!
      * @param i Index in i-th direction
      * @return Copy of elements from \e dimension.
@@ -264,7 +264,7 @@ public:
     }
 
     /**
-     * \brief Assigns elements of the provided vector to 1D slice in this field.
+     * @brief Assigns elements of the provided vector to 1D slice in this field.
      * @param i Index in i-th direction
      * @param other Reference vector.
      */
@@ -289,7 +289,7 @@ public:
     /* ************************************************************ */
 
     /**
-     * \brief Extracts dense matrix from \e this field.
+     * @brief Extracts dense matrix from \e this field.
      */
     inline Eigen::Matrix<T, EigenDynamic, EigenDynamic, EigenMatrixStorage> extractEigenMatrix()
         const
@@ -308,7 +308,7 @@ public:
     }
     
     /**
-     * \brief Extracts dense vector from \e this field.
+     * @brief Extracts dense vector from \e this field.
      */
     inline Eigen::Matrix<T, EigenDynamic, 1, EigenMatrixStorage> extractEigenVector()
         const
@@ -325,7 +325,7 @@ public:
     }
 
     /**
-     * \brief Assigns the 2D Eigen Matrix values to the current field.
+     * @brief Assigns the 2D Eigen Matrix values to the current field.
      *
      * @param reference_matrix Reference matrix
      */
@@ -348,7 +348,7 @@ public:
     /* ******************* Assignment operators ******************* */
     /* ************************************************************ */
     /**
-     * \brief Copies elements of the provided vector to elements of this field.
+     * @brief Copies elements of the provided vector to elements of this field.
      * @param other Reference vector.
      */
     inline void operator=(const std::vector<T>& other)
@@ -367,7 +367,7 @@ public:
     }
 
     /**
-     * \brief Copies elements of the provided field to elements of this field.
+     * @brief Copies elements of the provided field to elements of this field.
      * \note \e this field will be resized according to the \e other field.
      * @param other Reference field.
      * @return Reference to \e this field.
@@ -395,7 +395,7 @@ public:
     }
 
     /**
-     * \brief Adds elements of the provided vector to all elements of the field.
+     * @brief Adds elements of the provided vector to all elements of the field.
      * @return Reference to \e this field.
      */
     inline Field<T>& operator+=(const std::vector<T>& other)
@@ -415,7 +415,7 @@ public:
     }
 
     /**
-     * \brief Subtracts elements of the provided vector from all elements of the
+     * @brief Subtracts elements of the provided vector from all elements of the
      *        field.
      * @return Reference to \e this field.
      */
@@ -436,7 +436,7 @@ public:
     }
 
     /**
-     * \brief Add elements of the provided field to elements of \e this field.
+     * @brief Add elements of the provided field to elements of \e this field.
      * \note Fields should have same sizes.
      * @return Reference to \e this field.
      */
@@ -457,7 +457,7 @@ public:
     }
 
     /**
-     * \brief Scales all elements of \e this field by \e value.
+     * @brief Scales all elements of \e this field by \e value.
      * @param value Scaling factor.
      * @return Reference to \e this field.
      */
@@ -472,7 +472,7 @@ public:
     }
 
     /**
-     * \brief Divides all elements of \e this field by \e value.
+     * @brief Divides all elements of \e this field by \e value.
      * @param value Division factor.
      * @return Reference to \e this field.
      */
@@ -485,7 +485,7 @@ public:
     /* ****************** Mathematical operators ****************** */
     /* ************************************************************ */
     /**
-     * \brief Subtracts elements of \e other field form elements of \e this
+     * @brief Subtracts elements of \e other field form elements of \e this
      * field.
      * @param other Reference field.
      */
@@ -511,7 +511,7 @@ public:
     }
 
     /**
-     * \brief Adds elements of \e other field to elements of \e this field.
+     * @brief Adds elements of \e other field to elements of \e this field.
      * @param other Reference field.
      */
     inline Field<T> operator+(const Field<T>& other) const
@@ -536,7 +536,7 @@ public:
     }
 
     /**
-     * \brief Multiplies elements of \e this field by elements of \e other
+     * @brief Multiplies elements of \e this field by elements of \e other
      * field.
      * @param other Reference field.
      */
@@ -562,7 +562,7 @@ public:
     }
 
     /**
-     * \brief Divides elements of \e this field by elements of \e other field.
+     * @brief Divides elements of \e this field by elements of \e other field.
      * @param other Reference field.
      */
     inline Field<T> operator/(const Field<T>& other) const
@@ -572,7 +572,7 @@ public:
     }
 
     /**
-     * \brief Subtracts reference value from \e this field.
+     * @brief Subtracts reference value from \e this field.
      * @param value Reference value.
      * @return Copy of the result field.
      */
@@ -592,7 +592,7 @@ public:
     }
 
     /**
-     * \brief Adds reference value to \e this field.
+     * @brief Adds reference value to \e this field.
      * @param value Reference value.
      * @return Copy of the result field.
      */
@@ -612,7 +612,7 @@ public:
     }
 
     /**
-     * \brief Scales \e this field.
+     * @brief Scales \e this field.
      * @param value Scaling factor.
      * @return Copy of scaled field.
      */
@@ -632,7 +632,7 @@ public:
     }
 
     /**
-     * \brief Scales \e this field.
+     * @brief Scales \e this field.
      * @param value Scaling factor.
      * @return Copy of scaled field.
      */
@@ -647,7 +647,7 @@ public:
     /* ************************************************************ */
 
     /**
-     * \brief Calculates dot product between two fields.
+     * @brief Calculates dot product between two fields.
      * \note Both fields should have same size.
      * @param other Reference field.
      * @return Result of dot product.
@@ -669,7 +669,7 @@ public:
     }
 
     /**
-     * \brief Appends \e other field to \e this field.
+     * @brief Appends \e other field to \e this field.
      * @param other Reference field.
      */
     inline void append(const Field<T>& other)
@@ -701,7 +701,7 @@ public:
     }
 
     /**
-     * \brief Appends slice \e i from the \e other field to \e this field.
+     * @brief Appends slice \e i from the \e other field to \e this field.
      * @param other Reference field.
      * @param i Index of the slice of \e other in i-th direction.
      */
@@ -742,7 +742,7 @@ public:
     }
 
     /**
-     * \brief Appends \e other vector to \e this field.
+     * @brief Appends \e other vector to \e this field.
      * \note the \e other vector can be \e std::vector of \e Eigen::VectoXd.
      * @param other Reference field.
      */
@@ -763,7 +763,7 @@ public:
     }
     
     /**
-     * \brief Appends \e value to the end of \e this field in i-th direction.
+     * @brief Appends \e value to the end of \e this field in i-th direction.
      * @param value Reference value.
      */
     inline void appendScalarAsSlice(const T& value)
@@ -777,7 +777,7 @@ public:
     }
 
     /**
-     * \brief Deletes indicated slice in i-th direction.
+     * @brief Deletes indicated slice in i-th direction.
      * \warning This operation is computationally expensive.
      * @param i Index in i-th direction.
      */
@@ -802,7 +802,7 @@ public:
     }
 
     /**
-     * \brief Delete indicated slice in vertical direction.
+     * @brief Delete indicated slice in vertical direction.
      * \warning This operation is computationally expensive.
      * @param j Index in j-th direction.
      */
@@ -880,7 +880,7 @@ public:
     }
     
     /**
-     * \brief Clean up the field.
+     * @brief Clean up the field.
      */
     inline void clear()
     {
@@ -917,7 +917,7 @@ public:
     
 protected:
     /**
-     * \brief Copy allocation pattern from the provided field.
+     * @brief Copy allocation pattern from the provided field.
      * @param other Reference field.
      */
     inline void allocationCopy(const Field<T>& other)

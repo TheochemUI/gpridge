@@ -20,7 +20,7 @@
 namespace dimer {
 
 /**
- * \brief Limited-memory Broyden-Fletcher-Goldfarb-Shanno algorithm
+ * @brief Limited-memory Broyden-Fletcher-Goldfarb-Shanno algorithm
  */
 class LBFGS {
 public:
@@ -28,7 +28,7 @@ public:
     virtual ~LBFGS();
 
     /**
-     * \brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief An auxiliary function for the dimer method ('dimer.m').
      *
      * The dimer is translated one step towards saddle point according to the
      * L-BFGS method.
@@ -47,7 +47,7 @@ public:
                         TransInfo& transinfo, gpr::Coord& R_new);
 
     /**
-     * \brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief An auxiliary function for the dimer method ('dimer.m').
      *
      * The dimer is rotated one step towards its minimum energy orientation
      * according to the modified Newton method on a rotation plane chosen
@@ -79,7 +79,7 @@ public:
                      Observation& observation);
 
     /**
-     * \brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief An auxiliary function for the dimer method ('dimer.m').
      *
      * Given a rotation plane spanned by 'orient' and 'F_rot',
      * the dimer is rotated one step towards its minimum energy orientation.
@@ -117,7 +117,7 @@ public:
                          gpr::Coord& G1, Observation& dtheta_obs);
 
     /**
-     * \brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief An auxiliary function for the dimer method ('dimer.m').
      *
      * @param G01 Gradient vectors at the middle point and image 1 of the dimer (2 x D)
      * @param orient Unit vector along the direction of the dimer (1 x D)

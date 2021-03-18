@@ -17,7 +17,7 @@
 namespace gpr {
 
 /**
- * \brief Uniform prior structure
+ * @brief Uniform prior structure
  *
  * Creates uniform prior structure.
  */

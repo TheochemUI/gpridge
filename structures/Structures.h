@@ -81,7 +81,7 @@ struct GPRSetup {
 };
 
 /**
- * \brief Settings for the optimization algorithm.
+ * @brief Settings for the optimization algorithm.
  */
 struct OptimizationAlgorithmSettings {
     bool check_derivative;
@@ -120,7 +120,7 @@ struct EnergyAndGradient {
 };
 
 /**
- * \brief Structure of the input parameters.
+ * @brief Structure of the input parameters.
  * All input parameters are pairs of string names and values.
  */
 struct InputParameters {
@@ -455,7 +455,7 @@ struct InputParameters {
     KeyValuePair<double> lambda = {"lambda", 10.};
     
     /**
-     * \brief Prints the content of the structure.
+     * @brief Prints the content of the structure.
      */
     void print()
     {
@@ -580,7 +580,7 @@ struct AtomsConfiguration {
     Index_t n_pt;                       //!< Number of active pairtypes
     
     /**
-     * \brief Extract data from a 5-column \e field.
+     * @brief Extract data from a 5-column \e field.
      * The field should have 5 column: 3 coordinates, indicator if atom is frozen, atom ID.
      */
     void assignFromField(const gpr::Field<double>& field)
@@ -613,7 +613,7 @@ struct AtomsConfiguration {
     }
     
     /**
-     * \brief Clear the structure.
+     * @brief Clear the structure.
      */
     void clear() {
         positions.clear();
@@ -627,7 +627,7 @@ struct AtomsConfiguration {
     }
     
     /**
-     * \brief Clear distribution of active and inactive atoms.
+     * @brief Clear distribution of active and inactive atoms.
      */
     void clearDistribution() {
         atoms_froz_active.clear();
@@ -638,7 +638,7 @@ struct AtomsConfiguration {
     }
     
     /**
-     * \brief Assign members of \e this structure to the \e other one.
+     * @brief Assign members of \e this structure to the \e other one.
      */
     void copy(const AtomsConfiguration& other)
     {
@@ -653,7 +653,7 @@ struct AtomsConfiguration {
     }
     
     /**
-     * \brief Return number of moving atoms.
+     * @brief Return number of moving atoms.
      */
     Index_t countMovingAtoms()
     {
@@ -770,16 +770,16 @@ struct TransitionParameters{
 };
 
 /**
- * \brief Stores stop criteria for dimer method (e.g. LBFGS).
+ * @brief Stores stop criteria for dimer method (e.g. LBFGS).
  */
 struct StopCriteriaForDimer {
     /**
-     * \brief Final convergence threshold.
+     * @brief Final convergence threshold.
      */
     double force = 0.;
 
     /**
-     * \brief Convergence threshold for rotation angle.
+     * @brief Convergence threshold for rotation angle.
      */
     // used to be 2, also: T_anglerot_gp
     double angle_rotation = 0.;
@@ -803,7 +803,7 @@ struct Observation {
     }
     
     /**
-     * \brief Appends elements from \e other to correspoinding elemnets of \e this.
+     * @brief Appends elements from \e other to correspoinding elemnets of \e this.
      */
     void append(const Observation& other)
     {

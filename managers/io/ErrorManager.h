@@ -19,7 +19,7 @@ public:
     ~ErrorManager() { }
 
     /**
-     * \brief Writes data to the log.
+     * @brief Writes data to the log.
      * @param data Data.
      * @return Reference to \e this.
      */
@@ -32,7 +32,7 @@ public:
     }
 
     /**
-     * \brief Prints error message and terminates the program.
+     * @brief Prints error message and terminates the program.
      * @param expression Assert.
      * @param message Message.
      */
@@ -46,7 +46,7 @@ public:
     //    }
 
     /**
-     * \brief Prints error message and terminates the program.
+     * @brief Prints error message and terminates the program.
      * @param expression Assert.
      * @param message Message.
      * @param file Filen ame.

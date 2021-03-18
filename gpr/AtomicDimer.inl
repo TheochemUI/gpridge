@@ -80,7 +80,7 @@ inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
 }
 
 /**
- * \brief Return energies for all observation points.
+ * @brief Return energies for all observation points.
  */
 inline gpr::Field<double>& AtomicDimer::getEnergyForAllObservationPointsRef()
 {
@@ -88,7 +88,7 @@ inline gpr::Field<double>& AtomicDimer::getEnergyForAllObservationPointsRef()
 }
 
 /**
- * \brief Return gradients for all observation points.
+ * @brief Return gradients for all observation points.
  */
 inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
 {
@@ -96,7 +96,7 @@ inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
 }
 
 /**
- * \brief Get GPR model.
+ * @brief Get GPR model.
  */
 inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
 {

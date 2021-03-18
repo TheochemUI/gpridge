@@ -17,12 +17,12 @@
 
 /**
  * \namespace fmin
- * \brief Function minimization algorithms
+ * @brief Function minimization algorithms
  */
 namespace funcmin {
 
 /**
- * \brief Scaled Conjugate Gradient method.
+ * @brief Scaled Conjugate Gradient method.
  */
 class SCG {
 public:
@@ -30,7 +30,7 @@ public:
     virtual ~SCG();
 
     /**
-     * \brief Optimization function.
+     * @brief Optimization function.
      * Incorporates Squared Conjugate Gradient method. See "A Scaled Conjugate Gradient Algorithm for
      * Fast Supervised Learning", MARTIN FODSLETTE MEILLER, 1993, Neural Networks, vol. 6, pp 525-533
      * @param x Training inputs
@@ -47,23 +47,23 @@ public:
                   FuncName func_to_min, ClassName& holder);
 
     /**
-     * \brief Set parameters of the optimization algorithm.
+     * @brief Set parameters of the optimization algorithm.
      */
     inline void setAlgorithmSettings(const OptimizationAlgorithmSettings& _settings);
 
 private:
     /**
-     * \brief Look for a maximum absolute value in the vector.
+     * @brief Look for a maximum absolute value in the vector.
      */
     inline double findMaxAbsValue(const Eigen::VectorXd& vec);
 
     /**
-     * \brief Chack is the vector has any NaN coefficients.
+     * @brief Chack is the vector has any NaN coefficients.
      */
     inline bool isNanCoeff(const Eigen::VectorXd& vec);
 
     /**
-     * \brief Check if the vector ha any Inf coefficients.
+     * @brief Check if the vector ha any Inf coefficients.
      */
     inline bool isInfCoeff(const Eigen::VectorXd& vec);
 

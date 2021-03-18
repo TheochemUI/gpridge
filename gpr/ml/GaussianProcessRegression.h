@@ -32,7 +32,7 @@ public:
     virtual ~GaussianProcessRegression();
 
     /**
-     * \brief Initialize GPR class.
+     * @brief Initialize GPR class.
      *
      * @param conf_info Information about the configurations necessary for the
      * GPR model
@@ -41,7 +41,7 @@ public:
     void initialize(const InputParameters& parameters, const AtomsConfiguration& conf_info);
 
     /**
-     * \brief Set up hyperparameters for GPR.
+     * @brief Set up hyperparameters for GPR.
      * @param all_obs Structure of all observations
      * @param conf_info Structure of atoms configuration
      * @param update_sexpat_cf_param Set to "true" to update parameters of the SexpAt covariance function
@@ -55,7 +55,7 @@ public:
                             const bool update_sqrt_prior_param = true);
 
     /**
-     * \brief Set up default parameters.
+     * @brief Set up default parameters.
      *
      * This function allocates memory for the private pointers and calls for \b
      * setUpDefault() method on each pointer.
@@ -63,7 +63,7 @@ public:
     void setUpDefault();
 
     /**
-     * \brief Evaluate training covariance matrix (gp_cov + noise covariance).
+     * @brief Evaluate training covariance matrix (gp_cov + noise covariance).
      *
      * The function takes in matrix \e x that contains training input vectors to
      * GPR. Returns the noisy covariance matrix \e cov_matrix for observations
@@ -86,7 +86,7 @@ public:
                                           EigenMatrix& cov_matrix);
 
     /**
-     * \brief Evaluate covariance matrix between two input vectors.
+     * @brief Evaluate covariance matrix between two input vectors.
      *
      * Function takes in Gaussian process GP and two matrixes TX and X that
      * contain input vectors to GP. Returns covariance matrix C. Every element
@@ -106,13 +106,13 @@ public:
                                   EigenMatrix& C);
 
     /**
-     * \brief Extract unique indices from the input vector.
+     * @brief Extract unique indices from the input vector.
      */
     void extractUniqueIndices(const Eigen::VectorXd& input_ind,
                               Eigen::VectorXd& output_ind);
 
     /**
-     * \brief Evaluate the energy function (un-normalized negative marginal log
+     * @brief Evaluate the energy function (un-normalized negative marginal log
      * posterior) and its gradient.
      *
      * This function takes a Gaussian process structure GP together with a
@@ -135,7 +135,7 @@ public:
                                    EnergyAndGradient& energy_and_gradient);
 
     /**
-     * \brief Optimize paramaters of a Gaussian process
+     * @brief Optimize paramaters of a Gaussian process
      *
      * This function optimizes the parameters of a GP structure given matrix X
      * of training inputs and vector Y of training targets.
@@ -143,7 +143,7 @@ public:
     void optimize(const Observation& observation);
 
     /**
-     * \brief Calculate potential within GPR model.
+     * @brief Calculate potential within GPR model.
      *
      * This auxiliary function calculates energy and gradient predictions for
      * given images \e R according to a GPR model.
@@ -154,52 +154,52 @@ public:
     void calculatePotential(Observation& image1);
 
     /**
-     * \brief Set sigma2 jitter value.
+     * @brief Set sigma2 jitter value.
      */
     inline void setJitterSigma2(const Index_t value);
 
     /**
-     * \brief Set parameters of the GPR model.
+     * @brief Set parameters of the GPR model.
      */
     inline void setParameters(const GPRSetup& parameters);
 
     /**
-     * \brief Get pointer to Gaussian liklehood.
+     * @brief Get pointer to Gaussian liklehood.
      */
     inline LikGaussian* getLikGaussian();
 
     /**
-     * \brief Get pointer to SexpAt covariance function.
+     * @brief Get pointer to SexpAt covariance function.
      */
     inline SexpatCF* getSexpAtCovarianceFunction();
 
     /**
-     * \brief Get pointer to constant covariance function.
+     * @brief Get pointer to constant covariance function.
      */
     inline ConstantCF* getConstantCovarianceFunction();
     
     /**
-     * \brief Returns number of GPR potential calls.
+     * @brief Returns number of GPR potential calls.
      */
     inline Index_t getNumberOfPotentialCalls();
 
 protected:
     /**
-     * \brief Calculate posterior mean prediction w.r.t energy.
+     * @brief Calculate posterior mean prediction w.r.t energy.
      * This function mimics the following step from the MATLAB code:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void calculatePosteriorMeanPrediction();
     
     /**
-     * \brief Posterior mean prediction w.r.t energy.
+     * @brief Posterior mean prediction w.r.t energy.
      * This function mimics the following step from the MATLAB code:
      *   b = L\[E_all;G_all(:)];
      */
     void calculateMeanPrediction(const Eigen::VectorXd& y);
     
     /**
-     * \brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
+     * @brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
      *
      * This function takes a full GP parameter vector W, GP structure GP, a
      * matrix X of input vectors and a matrix Y of target vectors, and evaluates
@@ -215,7 +215,7 @@ protected:
                           const Eigen::VectorXd& y, Eigen::VectorXd& gradient);
 
     /**
-     * \brief Evaluate the energy function (un-normalized negative log marginal
+     * @brief Evaluate the energy function (un-normalized negative log marginal
      * posterior)
      *
      * This function takes a Gaussian process structure GP together with a
@@ -249,13 +249,13 @@ protected:
                           const Eigen::VectorXd& y);
 
     /**
-     * \brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
+     * @brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
      */
     bool decomposeCovarianceMatrix(const EigenMatrix& x, const Eigen::VectorXd& x_ind);
     
 private:
     /**
-     * \brief Set GP parameters.
+     * @brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
      * \e constant and in the Gaussian likelyhood \e lik_gaussian.
      * @param w Vector of combined parameters from covariance functions and likelyhood
@@ -263,7 +263,7 @@ private:
     void setParameters(const Eigen::VectorXd& w);
 
     /**
-     * \brief Calculate gradient with respect to covariance function.
+     * @brief Calculate gradient with respect to covariance function.
      */
     template <typename CovFunc>
     void calculateGradientWithCovFunc(const EigenMatrix& x,
@@ -294,7 +294,7 @@ private:
 
 public:
     /**
-     * \brief Extract coordinates from \e x using value \e ind from \e
+     * @brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
      */
     void extractCoordinatesByIndex(const EigenMatrix& x,
@@ -302,7 +302,7 @@ public:
                                    const Index_t ind, Coord& x_loc);
 
     /**
-     * \brief Assign \e field to \e matrix according to indices form \e
+     * @brief Assign \e field to \e matrix according to indices form \e
      * ind_Ddim1 and \e ind_Ddim2.
      *
      * This function performs the following operation (in MATLAB form):
@@ -326,14 +326,14 @@ public:
                              bool transpose_field = false);
 
     /**
-     * \brief Remove column from the dense matrix.
+     * @brief Remove column from the dense matrix.
      * @param column_ind Column index
      * @param matrix Dense matrix
      */
     void removeColumn(const Index_t column_ind, EigenMatrix& matrix);
 
     /**
-     * \brief Count number of the first repetitive indices in \e ind_Ddim .
+     * @brief Count number of the first repetitive indices in \e ind_Ddim .
      */
     inline Index_t getNumberOfRepetitiveIndices(
         const Eigen::VectorXd& ind_Ddim);

@@ -17,7 +17,7 @@ public:
     ~DistributionFunctions() { }
 
     /**
-     * \brief Normal cumulative distribution function.
+     * @brief Normal cumulative distribution function.
      *
      * @param x Value for evaluation
      * @param mu Mean
@@ -31,7 +31,7 @@ public:
     }
 
     /**
-     * \brief Inverse complementary error function
+     * @brief Inverse complementary error function
      *
      * @param p Probability value for evaluation
      * @param mu Mean
@@ -45,7 +45,7 @@ public:
     }
 
     /**
-     * \brief Inverse error function
+     * @brief Inverse error function
      * NOTE: this implementation is taken from
      * http://libit.sourceforge.net/math_8c-source.html
      * FIXME: check for other implementations

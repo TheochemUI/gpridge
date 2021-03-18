@@ -21,7 +21,7 @@ namespace aux {
 // used to be GP_Dimer
 
 /**
- * \brief Set up the GP-dimer problem.
+ * @brief Set up the GP-dimer problem.
  */
 class ProblemSetUp {
 public:
@@ -29,7 +29,7 @@ public:
     virtual ~ProblemSetUp();
 
     /**
-     * \brief Activate inactive frozen atoms within the given radius.
+     * @brief Activate inactive frozen atoms within the given radius.
      *
      * Activates inactive frozen atoms within the radius \e actdist_fro from
      * some moving atom in configurations \e R_new. These frozen atoms are then
@@ -53,7 +53,7 @@ public:
                              AtomsConfiguration& atoms_config);
 
     /**
-     * \brief Subtract reference energy value from \e E_R.
+     * @brief Subtract reference energy value from \e E_R.
      *
      * @param E_reference A field with the reference enerfy
      * @param E_R In/out energy field
@@ -61,7 +61,7 @@ public:
     void cutOffEnergy(const gpr::Field<double>& E_reference, gpr::Field<double>& E_R);
 
     /**
-     * \brief Initialize energy and gradient.
+     * @brief Initialize energy and gradient.
      */
     template <typename Pot>
     void initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
@@ -72,7 +72,7 @@ public:
                                      Index_t& num_of_calls);
     
     /**
-     * \brief Invoke potential calculation.
+     * @brief Invoke potential calculation.
      *
      * Each row of 'R' represents one configuration including the coordinates of the moving atoms:
      * [x_1,y_1,z_1,x_2,y_2,z_2,...].
@@ -90,7 +90,7 @@ public:
                                    Index_t& num_of_calls);
     
     /**
-     * \brief Update an atomic configuration with new coordinates for the unfreezed atoms.
+     * @brief Update an atomic configuration with new coordinates for the unfreezed atoms.
      *
      * @param unfreezed_atoms The coordinates of the unfreezed atoms
      * @param atoms_config The initial configuration of atoms.
@@ -101,7 +101,7 @@ public:
                     gpr::Coord& coord_atom_new);
     
     /**
-     * \brief Set pairtype indices for moving+moving atom pairs and
+     * @brief Set pairtype indices for moving+moving atom pairs and
      * gives the updated number of active pairtypes.
      *
      * The provided \e n_pt should be equal to the number of active pairtypes
@@ -117,7 +117,7 @@ public:
                           Index_t& n_pt, gpr::Field<int>& pairtype);
     
     /**
-     * \brief Remove clones of the moving atoms from the set of inactive frozen atoms.
+     * @brief Remove clones of the moving atoms from the set of inactive frozen atoms.
      */
     void removeDuplicatedAtoms(const AtomsPositionAndType& moving_atoms,
                                AtomsPositionAndType& active_atoms,

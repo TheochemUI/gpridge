@@ -20,7 +20,7 @@
 namespace gpr {
 
 /**
- * \brief Squared exponential covariance function.
+ * @brief Squared exponential covariance function.
  */
 class SexpatCF {
 public:
@@ -28,7 +28,7 @@ public:
     virtual ~SexpatCF();
 
     /**
-     * \brief Evaluate the log prior density of the parameters.
+     * @brief Evaluate the log prior density of the parameters.
      *
      * This function takes a covariance function structure GPCF and returns
      * log(p(th)), where th collects the parameters. This is a mandatory
@@ -44,7 +44,7 @@ public:
     double evaluateLogPrior();
 
     /**
-     * \brief Evaluate the gradient of the log prior density of the parameters
+     * @brief Evaluate the gradient of the log prior density of the parameters
      *        with respect to parameters.
      *
      * This function takes a covariance function structure GPCF and returns
@@ -56,7 +56,7 @@ public:
     void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
-     * \brief Evaluate covariance matrix between two input vectors.
+     * @brief Evaluate covariance matrix between two input vectors.
      *
      * The function takes in covariance function of a Gaussian process GP and
      * two matrixes TX and X that contain input vectors to GP. Returns
@@ -70,7 +70,7 @@ public:
     void evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
 
     /**
-     * \brief Evaluate training variance vector.
+     * @brief Evaluate training variance vector.
      *
      * Function takes in covariance function of a Gaussian process GPCF and
      * matrix TX that contains training inputs. Returns variance vector C. Every
@@ -82,7 +82,7 @@ public:
     void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to the
+     * @brief Evaluate gradient of covariance function with respect to the
      *        parameters.
      *
      * The function takes a covariance function structure GPCF, a matrix X of
@@ -98,7 +98,7 @@ public:
                                  std::vector<Field<double> >& DKff);
 
     /**
-     * \brief Evaluate gradient of covariance function, of which has been taken
+     * @brief Evaluate gradient of covariance function, of which has been taken
      *        partial derivative with respect to x1, with respect to parameters.
      *
      * The function takes a covariance function structure GPCF, a matrix X of
@@ -130,7 +130,7 @@ public:
         std::vector<Field<double> >& DKff);
 
     /**
-     * \brief Evaluate gradient of covariance function, of which has been taken
+     * @brief Evaluate gradient of covariance function, of which has been taken
      * partial derivatives with respect to both input variables x1 and x2 with
      * respect to parameters.
      *
@@ -157,7 +157,7 @@ public:
 
     // TODO: ginput2, ginput3, ginput4 can be merged
     /**
-     * \brief Calculates covariances between the derivatives
+     * @brief Calculates covariances between the derivatives
      *
      * @param x1 Matrix of coordinates
      * @param x2 Matrix of coordinates
@@ -168,7 +168,7 @@ public:
                  std::vector<Field<double> >& DKff);
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to both
+     * @brief Evaluate gradient of covariance function with respect to both
      * input variables x1 and x2 (in different dimensions).
      *
      * This function takes a covariance function structure GPCF, a matrix X of
@@ -188,7 +188,7 @@ public:
                  Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to x.
+     * @brief Evaluate gradient of covariance function with respect to x.
      *
      * Simplified and faster version of sexp_ginput, returns full matrices.
      *
@@ -211,7 +211,7 @@ public:
     inline void setConfInfo(const AtomsConfiguration& value);
     
     /**
-     * \brief Set  parameters of \e this covariance function  using the provided
+     * @brief Set  parameters of \e this covariance function  using the provided
      * vector.
      * @param w Vector of combined parameters from covariance functions and likelyhood
      */
@@ -232,7 +232,7 @@ public:
     inline PriorParameters getPriorParametersSqrtt();
 
     /**
-     * \brief Combine parameters of the covariance function into one Eigen vector.
+     * @brief Combine parameters of the covariance function into one Eigen vector.
      */
     inline Eigen::VectorXd combineParameters();
     

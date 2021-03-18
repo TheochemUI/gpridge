@@ -14,23 +14,23 @@ namespace math {
 class MatrixProperties {
 public:
     /**
-     * \brief Return true if a matrix is Diagonally Dominant (DD).
+     * @brief Return true if a matrix is Diagonally Dominant (DD).
      */
     bool isDD(const EigenMatrix& Matrix);
     
     /**
-     * \brief Return true if a matrix is Positive Definite (PD).
+     * @brief Return true if a matrix is Positive Definite (PD).
      */
     bool isPD(const EigenMatrix& Matrix);
     
     /**
-     * \brief Return true if a matrix is Positive Semi-Definite (PSD).
+     * @brief Return true if a matrix is Positive Semi-Definite (PSD).
      */
     bool isPSD(const EigenMatrix& Matrix);
     
 private:
     /**
-     * \brief Calculate x^T A x.
+     * @brief Calculate x^T A x.
      */
     double xTAx(const EigenMatrix& Matrix);
 };

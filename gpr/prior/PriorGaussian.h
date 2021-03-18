@@ -17,7 +17,7 @@
 namespace gpr {
 
 /**
- * \brief Gaussian prior structure.
+ * @brief Gaussian prior structure.
  *
  * Creates Gaussian prior structure in which the named parameters have the
  * specified values. Any unspecified parameters are set to default values.

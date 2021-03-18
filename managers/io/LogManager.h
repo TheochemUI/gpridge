@@ -18,7 +18,7 @@ public:
     ~LogManager() { }
 
     /**
-     * \brief Writes data to the log.
+     * @brief Writes data to the log.
      * @param data Data.
      * @return Reference to \e this.
      */

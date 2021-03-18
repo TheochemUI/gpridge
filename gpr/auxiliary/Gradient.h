@@ -23,7 +23,7 @@ public:
     virtual ~Gradient() { }
 
     /**
-     * \brief Evaluate gradient of covariance function with respect to both
+     * @brief Evaluate gradient of covariance function with respect to both
      * input variables x and x2 (in same dimension).
      *
      * The \e first member of \e derivatives will contain a vector of fields for
@@ -50,7 +50,7 @@ public:
         Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
-     * \brief Evaluate gradient of covariance function, of which has been taken
+     * @brief Evaluate gradient of covariance function, of which has been taken
      * partial derivatives with respect to both input variables x and x2 with
      * respect to parameters (if specified).
      *
@@ -76,7 +76,7 @@ public:
 
 private:
     /**
-     * \brief Calculate derivative
+     * @brief Calculate derivative
      *
      * This function calculates derivative in the following form:
      * \f[
@@ -93,7 +93,7 @@ private:
                                const double val2);
 
     /**
-     * \brief Evaluates the derivative between two values.
+     * @brief Evaluates the derivative between two values.
      *
      * This function adds the calculated derivative to the field \e D and
      * subtracts the derivative from the \e pt-th field of \e D_pt.
@@ -115,7 +115,7 @@ private:
         gpr::Field<double>& D, std::vector<gpr::Field<double> >& D_pt);
 
     /**
-     * \brief Calculate gradient between moving atoms
+     * @brief Calculate gradient between moving atoms
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
@@ -136,7 +136,7 @@ private:
         Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
-     * \brief Calculate gradient between moving and frozen atoms
+     * @brief Calculate gradient between moving and frozen atoms
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
@@ -157,7 +157,7 @@ private:
         Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
-     * \brief Resize derivative field and filed of pairtype derivatives.
+     * @brief Resize derivative field and filed of pairtype derivatives.
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
@@ -174,7 +174,7 @@ private:
                                 std::vector<gpr::Field<double> >& D_pt);
 
     /**
-     * \brief Append field \e D to vector of fields \e D_vec.
+     * @brief Append field \e D to vector of fields \e D_vec.
      *
      * @param calc_options General type of the options to be calculated
      * @param field_type Type of the field to be allocated (D1, D2, D12)

@@ -17,7 +17,7 @@
 namespace gpr {
 
 /**
- * \brief Student-t prior structure
+ * @brief Student-t prior structure
  *
  * Creates Student's t-distribution prior structure in which the
  * named parameters have the specified values. Any unspecified
