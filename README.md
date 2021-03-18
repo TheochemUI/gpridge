@@ -69,9 +69,12 @@ Note that:
   - Otherwise, leave the builds to the CI
 - Use Javadoc
 
-Once built, they can be browsed with `darkhttpd`:
+Once built, they can be perused with any HTTP/S server:
 
 ``` bash
+# Either
 darkhttpd html
+# OR
+python -m http.server 8888 --directory html
 ```
 
