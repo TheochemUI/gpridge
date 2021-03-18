@@ -15,7 +15,7 @@
 namespace gpr {
 
 /**
- * \brief Fix parameter to its current value. Do no infer it.
+ * @brief Fix parameter to its current value. Do no infer it.
  */
 class PriorFixed : public PriorParameters {
 public:
@@ -23,7 +23,7 @@ public:
     virtual ~PriorFixed() { }
 
     /**
-     * \brief Returns an empty (cleared) field, which is used instead of a prior
+     * @brief Returns an empty (cleared) field, which is used instead of a prior
      *        structure and keeps a parameter fixed to its current value.
      *
      * @param p An empty field.

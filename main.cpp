@@ -20,7 +20,7 @@
 #include "managers/io/FileManager.h"
 
 /**
- * \brief Fill in the structure of \e atoms_config.
+ * @brief Fill in the structure of \e atoms_config.
  *
  * This function will populate a structure of \e atoms_config and determine frozen active, frozen inactive
  * and moving atoms. It will also set up the vector of pairtypes.

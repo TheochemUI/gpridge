@@ -25,7 +25,7 @@ namespace atmd {
 class AtomicDimer {
 public:
     /**
-     * \brief Default constructor.
+     * @brief Default constructor.
      */
     AtomicDimer();
     virtual ~AtomicDimer();
@@ -34,7 +34,7 @@ public:
     /* *** Initializers and executers **** */
     /* *********************************** */
     /**
-     * \brief Initilalize with initial data.
+     * @brief Initilalize with initial data.
      *
      * @param parameters Structure of parameters from the input file
      * @param initial_data Initial observation (energy, gradients, positions)
@@ -49,12 +49,12 @@ public:
                     const AtomsConfiguration& init_atom_config);
     
     /**
-     * \brief Set configuration of the atoms.
+     * @brief Set configuration of the atoms.
      */
     inline void setAtomsConfiguration(const AtomsConfiguration& _atoms_config);
     
     /**
-     * \brief This function uses the atomic GP-dimer method to converge to a
+     * @brief This function uses the atomic GP-dimer method to converge to a
      * saddle point, starting from somewhere inside the convergence area.
      *
      * The relaxation of the dimer on the approximated energy surface
@@ -77,64 +77,64 @@ public:
     /* ************* Getters ************* */
     /* *********************************** */
     /**
-     * \brief Return final force at the middle point.
+     * @brief Return final force at the middle point.
      */
     inline Eigen::VectorXd getFinalForceAtMidPoint();
     
     /**
-     * \brief Return final coordinates of the middle point.
+     * @brief Return final coordinates of the middle point.
      */
     inline Eigen::VectorXd getFinalCoordOfMidPoint();
 
     /**
-     * \brief Return the total number of force calls
+     * @brief Return the total number of force calls
      */
     inline Index_t getTotalForceCalls();
     
     /**
-     * \brief Return the total number of force calls
+     * @brief Return the total number of force calls
      */
     inline Index_t getTotalGPRForceCalls();
 
     /**
-     * \brief Return the total number of cycles
+     * @brief Return the total number of cycles
      *
      * This is essentially the number of relaxation phases
      */
     inline Index_t getIterations();
     
     /**
-     * \brief Return final energy.
+     * @brief Return final energy.
      */
     inline double getFinalEnergy();
     
     /**
-     * \brief Return final curvature.
+     * @brief Return final curvature.
      */
     inline double getFinalCurvature();
     
     /**
-     * \brief Return final orientation of the dimer.
+     * @brief Return final orientation of the dimer.
      */
     inline gpr::Coord* getFinalOrientation();
     
     /**
-     * \brief Return gpr::Coordinates of all observation points.
+     * @brief Return gpr::Coordinates of all observation points.
      */
     inline gpr::Coord& getMidPointCoordForAllObservationPointsRef();
 
     /**
-     * \brief Return energies for all observation points.
+     * @brief Return energies for all observation points.
      */
     inline gpr::Field<double>& getEnergyForAllObservationPointsRef();
 
     /**
-     * \brief Return gradients for all observation points.
+     * @brief Return gradients for all observation points.
      */
     inline gpr::Coord& getGradientForAllObservationPointsRef();
 
     /**
-     * \brief Get GPR model.
+     * @brief Get GPR model.
      */
     inline gpr::GaussianProcessRegression* getGPRModel();
 
@@ -144,7 +144,7 @@ public:
                                      T& potential);
     
     /**
-     * \brief Return \e true if final convergence is reached.
+     * @brief Return \e true if final convergence is reached.
      *
      * Function find maximum absolute component of the force acting on the
      * middle point of the dimer and returns \e true if the value is less than
@@ -154,13 +154,13 @@ public:
                                    const double stop_criteria);
 
     /**
-     * \brief Return \e true if rotational convergence is reached.
+     * @brief Return \e true if rotational convergence is reached.
      */
     bool isRotationalConvergenceReached(const gpr::Coord& orient,
                                         Observation& middle_point);
     
     /**
-     * \brief Rotate the dimer.
+     * @brief Rotate the dimer.
      */
     bool rotateDimer(const double stop_criteria,
                      gpr::Coord& orient,
@@ -169,7 +169,7 @@ public:
                      Observation& approx_obs);
 
     /**
-     * \brief Translate the dimer.
+     * @brief Translate the dimer.
      */
     void translateDimer(const Observation& middle_point,
                         const gpr::Coord& orient,
@@ -180,21 +180,21 @@ public:
     
 private:
     /**
-     * \brief Clears all internal data.
+     * @brief Clears all internal data.
      */
     void clear();
     
     bool isAtomsConfigurationCorrect();
 
     /**
-     * \brief Evaluate accurate energy and force at middle point of the dimer.
+     * @brief Evaluate accurate energy and force at middle point of the dimer.
      */
     template <typename Pot>
     void evaluateAccurateEnergyAndForceAtMidPoint(Observation& middle_point,
                                                   Pot& general_potential);
 
     /**
-     * \brief Evaluate accurate energy and force at image 1 of the dimer.
+     * @brief Evaluate accurate energy and force at image 1 of the dimer.
      */
     template <typename Pot>
     void evaluateAccurateEnergyAndForce(Observation& obs, Pot& general_potential);
@@ -204,7 +204,7 @@ private:
                         gpr::Coord& new_point);
 
     /**
-     * \brief Update active frozen atoms.
+     * @brief Update active frozen atoms.
      * @return True if new atoms are activated
      */
     bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
@@ -212,7 +212,7 @@ private:
                                  TransInfo& trans_info);
 
     /**
-     * \brief Limit translation of the atom.
+     * @brief Limit translation of the atom.
      *
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
@@ -221,7 +221,7 @@ private:
                           gpr::Coord& R_new);
 
     /**
-     * \brief Return \e true if the inter atomic distance is too big.
+     * @brief Return \e true if the inter atomic distance is too big.
      *
      * @param R_new New position of the middle point
      * @param R_all Old position of the middle point
@@ -232,12 +232,12 @@ private:
                                      Index_t& num_es1);
 
     /**
-     * \brief Return total number of evaluations passed.
+     * @brief Return total number of evaluations passed.
      */
     Index_t getNumEvaluations();
 
     /**
-     * \brief Check if the iteration limit reached and print warning.
+     * @brief Check if the iteration limit reached and print warning.
      * @param iter_counter Current iteration counter
      * @param iter_limit Iteration limit
      * @param message Message to be printed
@@ -247,7 +247,7 @@ private:
                                               const std::string& message);
 
     /**
-     * \brief Check if the rotational convergence reached.
+     * @brief Check if the rotational convergence reached.
      *
      * @param orient Orientation of the dimer at the current step
      * @param orient_old Orientation of the dimer at the previous step
@@ -258,7 +258,7 @@ private:
                                     const gpr::Coord& orient_old,
                                     const double stop_criteria);
     /**
-     * \brief Define the start path for the relaxation phase
+     * @brief Define the start path for the relaxation phase
      */
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
@@ -269,7 +269,7 @@ private:
                          gpr::Coord& orient);
     
     /**
-     * \brief Perfom initial rotations of a dimer.
+     * @brief Perfom initial rotations of a dimer.
      *
      * This function corresponds to step 5 from section 3.2: "Minimum mode saddle point searches using
      * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
@@ -280,7 +280,7 @@ private:
                                  Pot& potential);
     
     /**
-     * \brief Perfom GPR iterations.
+     * @brief Perfom GPR iterations.
      *
      * This function corresponds to step 6 from section 3.2: "Minimum mode saddle point searches using
      * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
@@ -360,7 +360,7 @@ private:
     gpr::Coord orient_final;
 
     /**
-     * \brief Reference energy level
+     * @brief Reference energy level
      */
     // FIXME: the reference energy level should be a scalar, not field!
     gpr::Field<double> E_all_init;

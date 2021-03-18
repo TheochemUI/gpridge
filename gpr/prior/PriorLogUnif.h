@@ -17,7 +17,7 @@
 namespace gpr {
 
 /**
- * \brief Uniform prior structure for the logarithm of the parameter
+ * @brief Uniform prior structure for the logarithm of the parameter
  *
  * Creates uniform prior structure for the logarithm of the parameter.
  */

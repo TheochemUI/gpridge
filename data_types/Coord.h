@@ -22,7 +22,7 @@ public:
     virtual ~Coord() { }
 
     /**
-     * \brief Returns reference to the value.
+     * @brief Returns reference to the value.
      * @param i Element index.
      * @return Reference to the element.
      */
@@ -32,7 +32,7 @@ public:
     }
 
     /**
-     * \brief Returns reference to the value.
+     * @brief Returns reference to the value.
      * @param i Element index in i-th direction.
      * @param j Element index in j-th direction.
      * @return Reference to the element.
@@ -43,7 +43,7 @@ public:
     }
 
     /**
-     * \brief Assigns coordinates of a vector to the corresponding location in
+     * @brief Assigns coordinates of a vector to the corresponding location in
      *        the field.
      * @param i Index in i-th direction.
      * @param j Index in i-th direction.
@@ -58,7 +58,7 @@ public:
     }
 
     /**
-     * \brief Assigns coordinates of a vector to the corresponding location in
+     * @brief Assigns coordinates of a vector to the corresponding location in
      *        the field.
      * @param i Index in i-th direction.
      * @param vec 3D vector.
@@ -72,7 +72,7 @@ public:
     }
 
     /**
-     * \brief Returns number of 3D points in the field.
+     * @brief Returns number of 3D points in the field.
      * \warning This function retunst number of 3D points, not number of
      * elements!
      * @return Number of points.
@@ -83,7 +83,7 @@ public:
     }
 
     /**
-     * \brief Append \e vector to the end of the current data.
+     * @brief Append \e vector to the end of the current data.
      */
     inline void appendVector3d(const vector3_reg& vector)
     {
@@ -112,7 +112,7 @@ public:
     }
     
     /**
-     * \brief Delete 3 points from the vertical slice \e i .
+     * @brief Delete 3 points from the vertical slice \e i .
      */
     inline void deleteSliceVAt(const Index_t j)
     {
@@ -122,7 +122,7 @@ public:
     }
 
     /**
-     * \brief Copies elements of the provided object of coordinates to elements
+     * @brief Copies elements of the provided object of coordinates to elements
      * of this object of coordinates.
      * \note \e this object will be resized according to the \e other object.
      * @param other Reference coordinates.
@@ -138,7 +138,7 @@ public:
     }
 
     /**
-     * \brief Copies elements of the provided vector to elements of this field.
+     * @brief Copies elements of the provided vector to elements of this field.
      * @param other Reference vector.
      */
     inline void operator=(const std::vector<double>& other)
@@ -147,7 +147,7 @@ public:
     }
 
     /**
-     * \brief Copies elements of the provided field to elements of this field.
+     * @brief Copies elements of the provided field to elements of this field.
      * \note \e this field will be resized according to the \e other field.
      * @param other Reference field.
      * @return Reference to \e this field.
@@ -160,7 +160,7 @@ public:
     }
 
     /**
-     * \brief Normalize row \e i.
+     * @brief Normalize row \e i.
      *
      * This function calculates the norm or row \e i and divides all elements in the row by the calculated
      * norm.
@@ -180,7 +180,7 @@ public:
     
 private:
     /**
-     * \brief Returns a 3d vector from the index \e id.
+     * @brief Returns a 3d vector from the index \e id.
      */
     inline elt_type getVector(Index_t id) const
     {

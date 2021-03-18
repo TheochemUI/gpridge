@@ -17,7 +17,7 @@
 namespace gpr {
 
 /**
- * \brief Student-t prior structure for the square root of the parameter
+ * @brief Student-t prior structure for the square root of the parameter
  *
  * Creates for the square root of the parameter Student's
  * t-distribution prior structure in which the named parameters

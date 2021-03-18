@@ -28,7 +28,7 @@ public:
     virtual ~FileManager();
 
     /**
-     * \brief Read data from the input file and populates structure of \e
+     * @brief Read data from the input file and populates structure of \e
      * parameters. The input file may have empty lines and in-line comments that
      * should start with "%" character. The values should be assigned to
      * variable using the assignment operator "=".
@@ -38,7 +38,7 @@ public:
     void readInputFile(const std::string file_name, InputParameters &parameters);
 
     /**
-     * \brief Read data file.
+     * @brief Read data file.
      * The method reads data file written in ASCII format. The values of \e data
      * should point to fields that supposed to be populated. The keys in \e data
      * should have names of fields from the data file.
@@ -51,7 +51,7 @@ public:
                       std::map<std::string, T *> &data);
 
     /**
-     * \brief Read plain ASCII data file.
+     * @brief Read plain ASCII data file.
      * This function reads data line-by-line from a plain text file. No memory allocation and no range chacks
      * are invoked during the execution of the function.
      * \warning \e field should be pre-allocated!
@@ -71,7 +71,7 @@ public:
     
 private:
     /**
-     * \brief Split the given string using the regular expression.
+     * @brief Split the given string using the regular expression.
      * @param str String to split.
      * @param _regex Regular expression.
      * @return Vector of strings.
@@ -80,7 +80,7 @@ private:
                                                 const std::string _regex);
 
     /**
-     * \brief Convert a string to a scalar value.
+     * @brief Convert a string to a scalar value.
      * Method looks for a key \e parameters.key in the \e input_data map and
      * uses this key to access the corresponding value and assign it to the
      * scalar \e parameters.value. The conversion is performed only if the \e
@@ -94,7 +94,7 @@ private:
         KeyValuePair<T> &parameters);
 
     /**
-     * \brief Convert a string to a string value.
+     * @brief Convert a string to a string value.
      * Method looks for a key \e parameters.key in the \e input_data map and
      * uses this key to access the corresponding value and assign it to the
      * scalar \e parameters.value. The conversion is performed only if the \e
@@ -108,7 +108,7 @@ private:
         KeyValuePair<T> &parameters);
 
     /**
-     * \brief Convert an array of strings to an array of values.
+     * @brief Convert an array of strings to an array of values.
      * Method looks for a key \e parameters.key in the \e input_data map and
      * uses this key to access the corresponding array of scalar values. The
      * found array is converted to \e parameters.value. The conversion is
@@ -123,7 +123,7 @@ private:
         KeyValuePair<T> &parameters);
 
     /**
-     * \brief Convert an array of strings to an array of values.
+     * @brief Convert an array of strings to an array of values.
      * Method looks for a key \e parameters.key in the \e input_data map and
      * uses this key to access the corresponding array of scalar values. The
      * found array is converted to \e parameters.value. The conversion is

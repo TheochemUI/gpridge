@@ -51,7 +51,7 @@
 
 /*!
  * \class vector3
- * \brief Regular class for 3d vector representation with double precision
+ * @brief Regular class for 3d vector representation with double precision
  * floating points Class contains main methods for operating with 3d vectors.
  */
 #ifdef USE_FLOAT_VECTOR
@@ -79,12 +79,12 @@ private:
 
 public:
     /*!
-     * \brief default constructor
+     * @brief default constructor
      */
     MUSTINLINE vector3_reg() : x(0), y(0), z(0), been_inserted(0) { }
 
     /*!
-     * \brief Assign constructor
+     * @brief Assign constructor
      */
     MUSTINLINE vector3_reg(elt_type _x, elt_type _y, elt_type _z)
         : x(_x), y(_y), z(_z), been_inserted(0)
@@ -92,7 +92,7 @@ public:
     }
 
     /*!
-     * \brief Copy constructor
+     * @brief Copy constructor
      */
     MUSTINLINE vector3_reg(const vector3_reg &other)
         : x(other.x), y(other.y), z(other.z), been_inserted(0)
@@ -100,7 +100,7 @@ public:
     }
 
     /*!
-     * \brief Addition operator
+     * @brief Addition operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -110,7 +110,7 @@ public:
     }
 
     /*!
-     * \brief Subtraction operator
+     * @brief Subtraction operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -120,7 +120,7 @@ public:
     }
 
     /*!
-     * \brief Multiplication operator
+     * @brief Multiplication operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -130,7 +130,7 @@ public:
     }
 
     /*!
-     * \brief Division operator
+     * @brief Division operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -140,7 +140,7 @@ public:
     }
 
     /*!
-     * \brief Addition assignment operator
+     * @brief Addition assignment operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -153,7 +153,7 @@ public:
     }
 
     /*!
-     * \brief Subtraction assignment operator
+     * @brief Subtraction assignment operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -166,7 +166,7 @@ public:
     }
 
     /*!
-     * \brief Multiplication assignment operator
+     * @brief Multiplication assignment operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -179,7 +179,7 @@ public:
     }
 
     /*!
-     * \brief Division assignment operator
+     * @brief Division assignment operator
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -192,7 +192,7 @@ public:
     }
 
     /*!
-     * \brief Addition of scalar value to all coordinates of \e this vector
+     * @brief Addition of scalar value to all coordinates of \e this vector
      * @param value value
      * @return Result of \e this type
      */
@@ -202,7 +202,7 @@ public:
     }
 
     /*!
-     * \brief Subtraction of scalar value to all coordinates of \e this vector
+     * @brief Subtraction of scalar value to all coordinates of \e this vector
      * @param value value
      * @return Result of \e this type
      */
@@ -212,7 +212,7 @@ public:
     }
 
     /*!
-     * \brief Multiplication of all coordinates of \e this vector by scalar
+     * @brief Multiplication of all coordinates of \e this vector by scalar
      * value
      * @param value value
      * @return Result of \e this type
@@ -228,7 +228,7 @@ public:
     }
 
     /*!
-     * \brief Division of all coordinates of \e this vector by scalar value
+     * @brief Division of all coordinates of \e this vector by scalar value
      * @param value value
      * @return Result of \e this type
      */
@@ -238,7 +238,7 @@ public:
     }
 
     /*!
-     * \brief Addition and assignment operator for scalar value
+     * @brief Addition and assignment operator for scalar value
      * Add given scalar value from all coordinates of \e this vector
      * @param value value
      * @return Reference to \e this vector
@@ -252,7 +252,7 @@ public:
     }
 
     /*!
-     * \brief Subtraction and assignment operator for scalar value
+     * @brief Subtraction and assignment operator for scalar value
      * Subtract given scalar value from all coordinates of \e this vector
      * @param value value
      * @return Reference to \e this vector
@@ -266,7 +266,7 @@ public:
     }
 
     /*!
-     * \brief Multiplication assignment operator for scalar value
+     * @brief Multiplication assignment operator for scalar value
      * Multiplies all coordinates of \e this vector by scalar value
      * @param value value
      * @return Reference to \e this vector
@@ -280,7 +280,7 @@ public:
     }
 
     /*!
-     * \brief Division assignment operator for scalar value
+     * @brief Division assignment operator for scalar value
      * Divides all coordinates of \e this vector by scalar value
      * @param value value
      * @return Reference to \e this vector
@@ -294,7 +294,7 @@ public:
     }
 
     /*!
-     * \brief Assignment operator for scalars
+     * @brief Assignment operator for scalars
      * Assigns given scalar to all coordinates
      * @param value Scalar value
      * @return Reference to \e this vector
@@ -308,7 +308,7 @@ public:
     }
 
     /*!
-     * \brief Assignment operator for vector
+     * @brief Assignment operator for vector
      * Assigns given vector of three coordinates to \e this
      * @param other Other vector
      * @return Reference to \e this vector
@@ -322,7 +322,7 @@ public:
     }
 
     /*!
-     * \brief Explicit set of three coordinates
+     * @brief Explicit set of three coordinates
      * Assigns given coordinates to \e this vector
      * @param _x Coordinate
      * @param _y Coordinate
@@ -336,7 +336,7 @@ public:
     }
 
     /*!
-     * \brief Cross product of two vectors
+     * @brief Cross product of two vectors
      * @param other Other vector
      * @return Result of \e this type
      */
@@ -348,7 +348,7 @@ public:
     }
 
     /*!
-     * \brief Dot product of two vectors
+     * @brief Dot product of two vectors
      * @param other Other vector
      * @return Result as a scalar
      */
@@ -358,7 +358,7 @@ public:
     }
 
     /*!
-     * \brief Length (absolute value) of \e this vector
+     * @brief Length (absolute value) of \e this vector
      * @return Result as a scalar
      */
     MUSTINLINE elt_type length() const
@@ -367,7 +367,7 @@ public:
     }
 
     /*!
-     * \brief Reciprocal length (absolute value) of \e this vector
+     * @brief Reciprocal length (absolute value) of \e this vector
      * @return Result as a scalar
      */
     MUSTINLINE elt_type rlength() const
@@ -376,7 +376,7 @@ public:
     }
 
     /*!
-     * \brief Normalization of \e this vector
+     * @brief Normalization of \e this vector
      * @return Vector scaled to unit length
      */
     MUSTINLINE vector3_reg normalize() const
@@ -391,7 +391,7 @@ public:
     }
 
     /*!
-     * \brief Sum of all elements
+     * @brief Sum of all elements
      * @return Sum of all elements
      */
     MUSTINLINE elt_type pack() const
@@ -400,7 +400,7 @@ public:
     }
 
     /*!
-     * \brief Prints coordinates of vector into the stream
+     * @brief Prints coordinates of vector into the stream
      * @param os Reference to a stream
      * @param v Vector to be printed
      * @return Reference to the stream
@@ -413,7 +413,7 @@ public:
     }
 
     /*!
-     * \brief Sets coordinates of vector from the stream
+     * @brief Sets coordinates of vector from the stream
      * @param input Reference to a stream
      * @param v Vector to be used
      * @return Reference to the stream
@@ -426,7 +426,7 @@ public:
     }
 
     /*!
-     * \brief Allows to initialize vector in convenient way through operator<<
+     * @brief Allows to initialize vector in convenient way through operator<<
      */
     MUSTINLINE vector3_reg &operator<<(const elt_type &value)
     {
@@ -436,7 +436,7 @@ public:
     }
 
     /*!
-     * \brief Inserts \e value in the vector
+     * @brief Inserts \e value in the vector
      * \warning There should be no more than 3 values passed into the vector
      * using comma initializer. Otherwise an error will be printed out
      */

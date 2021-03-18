@@ -18,7 +18,7 @@ public:
     virtual ~AuxiliaryFunctionality() { }
 
     /**
-     * \brief Assemble Eigen matrix with repetitive rows based on provided set
+     * @brief Assemble Eigen matrix with repetitive rows based on provided set
      * of coordinates \e R.
      *
      * This function mimics the following MATAB code:
@@ -41,13 +41,13 @@ public:
                                                       Eigen::VectorXd& ind);
 
     /**
-     * \brief Combine Energy and gradient into a single Eigen vector.
+     * @brief Combine Energy and gradient into a single Eigen vector.
      */
     inline void assembleVectorFromEnergyAndGradient(const Observation& observation,
                                                     Eigen::VectorXd& vector);
     
     /**
-     * \brief Simple replica of the repmat from MATLAB.
+     * @brief Simple replica of the repmat from MATLAB.
      * \b repmat(ref_value, Ni, Nj)
      */
     template <typename D, template <typename> class T>

@@ -19,7 +19,7 @@
 namespace gpr {
 
 /**
- * \brief Gaussian noise with variance.
+ * @brief Gaussian noise with variance.
  */
 class LikGaussian {
 public:
@@ -35,7 +35,7 @@ public:
     double evaluateLogPrior();
 
     /**
-     * \brief Evaluate gradient of the log prior with respect to the parameters.
+     * @brief Evaluate gradient of the log prior with respect to the parameters.
      *
      * This function takes a Gaussian likelihood and returns
      * \f[ LPG = d log (p(th))/dth \f], where th is the vector of parameters.
@@ -46,7 +46,7 @@ public:
     void evaluateLogPriorGradient(Field<double>& lpg);
 
     /**
-     * \brief Evaluate training covariance matrix of inputs.
+     * @brief Evaluate training covariance matrix of inputs.
      *
      * @param x Set of coordinates
      * @param C Covariance matrix
@@ -54,7 +54,7 @@ public:
     void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
 
     /**
-     * \brief Set sigma2 value.
+     * @brief Set sigma2 value.
      */
     inline void setSigma2(const double value);
 
@@ -65,7 +65,7 @@ public:
     inline void setParameters(const Eigen::VectorXd& w);
     
     /**
-     * \brief Combine parameters of the gaussian likelyhood into one Eigen vector.
+     * @brief Combine parameters of the gaussian likelyhood into one Eigen vector.
      */
     inline Eigen::VectorXd combineParameters();
 
