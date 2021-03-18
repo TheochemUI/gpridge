@@ -207,9 +207,7 @@ mEAMCUH2
 /Debug/
 \#*
 *~
-/docs/source/doxyoutput/
-/docs/source/api/
 doxyYoda/
-/docs/doxyYoda_0.0.2.tar.gz
+doxyYoda_0.0.2.tar.gz
 html/
 cppreference-doxygen-web.tag.xml
