@@ -54,14 +54,14 @@ $ ./gpr.out
 To build and view the documentation, we have to obtain the theme and tag files, this is done on the CI, but locally needs to be carried out by the user:
 
 ```bash
-mkdir -p docs/tags
-cd docs/tags
+mkdir -p doxygen/tags
+cd doxygen/tags
 curl https://upload.cppreference.com/mwiki/images/f/f8/cppreference-doxygen-web.tag.xml -o cppreference-doxygen-web.tag.xml
-cd ../ # now in docs
+cd ../ # now in doxygen
 wget  "https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz"
 tar xf doxyYoda_0.0.2.tar.gz
 cd ../ # now at project root
-doxygen docs/Doxyfile-prj.cfg
+doxygen doxygen/Doxyfile-prj.cfg
 ```
 
 Note that:
@@ -74,6 +74,4 @@ Once built, they can be browsed with `darkhttpd`:
 ``` bash
 darkhttpd html
 ```
-
-`
 
