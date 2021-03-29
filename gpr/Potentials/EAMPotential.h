@@ -14,6 +14,9 @@
 #include "../../structures/Structures.h"
 
 namespace pot {
+/**
+ * @brief EAM potential. Compatible with EON.
+ */
 class EAMPotential {
 public:
     /**

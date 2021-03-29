@@ -96,7 +96,7 @@ void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist_field);
 
-    C.resize(dist_field.getNi(), dist_field.getNj());
+    C.resize(dist_field.getNumRows(), dist_field.getNumCols());
 
     for (Index_t n = 0; n < C.getSize(); ++n) {
         // dist_field^2 because dist_at returns sqrt(dist)
@@ -112,7 +112,7 @@ void SexpatCF::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C
     //    C(C<eps)=0;
 
     // FIXME: bad allocation!
-    C.resize(x.getNi(), 1);
+    C.resize(x.getNumRows(), 1);
     for (Index_t n = 0; n < C.getSize(); ++n) {
         C[n] = magnSigma2;
         truncateValue(C[n]);
@@ -143,7 +143,7 @@ void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
     // NOTE! Here we have already taken into account that the parameters
     // are transformed through log() and thus dK/dlog(p) = p * dK/dp
     // evaluate the gradient for training covariance
-    if (x1.getNj() != x2.getNj()) {
+    if (x1.getNumCols() != x2.getNumCols()) {
         err << "gpcf_sexp -> _ghyper: The number of columns in x and x2 has to "
                "be the same.\n";
     }
@@ -154,7 +154,7 @@ void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
     for (Index_t n = 0; n < dist.getSize(); ++n)
         dist[n] *= dist[n];
 
-    K.resize(dist.getNi(), dist.getNj());
+    K.resize(dist.getNumRows(), dist.getNumCols());
 
     for (Index_t n = 0; n < K.getSize(); ++n) {
         K[n] = magnSigma2 * exp(-0.5 * dist[n]);
@@ -164,14 +164,14 @@ void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
 
     if (lengthScale.getSize() == 1) {
         // In the case of an isotropic sexp
-        DK_l.resize(dist.getNi(), dist.getNj());
+        DK_l.resize(dist.getNumRows(), dist.getNumCols());
         for (Index_t n = 0; n < DK_l.getSize(); ++n)
             DK_l[n] = -magnSigma2 * exp(-0.5 * dist[n]) * dist[n];
         DKff.push_back(DK_l);
     } else {
         dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-        DK_l.resize(dist.getNi(), dist.getNj());
+        DK_l.resize(dist.getNumRows(), dist.getNumCols());
         for (Index_t m = 0; m < conf_info.n_pt; ++m) {
             for (Index_t n = 0; n < DK_l.getSize(); ++n) {
                 DK_l[n] = -magnSigma2 * exp(-0.5 * dist[n]) * dist_pt[m][n];
@@ -213,7 +213,7 @@ void SexpatCF::evaluateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2
                                                 derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
-    DK.resize(dist.getNi(), dist.getNj());
+    DK.resize(dist.getNumRows(), dist.getNumCols());
 
     for (Index_t n = 0; n < dims.getSize(); ++n) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
@@ -268,7 +268,7 @@ void SexpatCF::evaluateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::x, derivatives, derivatives_pt);
 
-    DK.resize(dist.getNi(), dist.getNj());
+    DK.resize(dist.getNumRows(), dist.getNumCols());
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Index_t n = 0; n < dims1.getSize(); ++n) {
             for (Index_t m = 0; m < dist.getSize(); ++m) {
@@ -309,8 +309,8 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                                                 derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
-    DK.resize(dist.getNi(), dist.getNj());
-    DK2.resize(dist.getNi(), dist.getNj());
+    DK.resize(dist.getNumRows(), dist.getNumCols());
+    DK2.resize(dist.getNumRows(), dist.getNumCols());
 
     for (Index_t n = 0; n < dims.getSize(); ++n) {
         for (Index_t m = 0; m < dist.getSize(); ++m) {
@@ -348,8 +348,8 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
         Directions::y, derivatives, derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
-    DK.resize(dist.getNi(), dist.getNj());
-    DK2.resize(dist.getNi(), dist.getNj());
+    DK.resize(dist.getNumRows(), dist.getNumCols());
+    DK2.resize(dist.getNumRows(), dist.getNumCols());
 
     Index_t n = 0;
     for (Index_t i = 0; i < dims1.getSize(); ++i) {
@@ -394,7 +394,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                                                 derivatives_pt);
 
     // Note, `dist` and `D1` have the same size
-    DK.resize(dist.getNi(), dist.getNj());
+    DK.resize(dist.getNumRows(), dist.getNumCols());
 
     for (Index_t n = 0; n < dims.getSize(); ++n) {
         for (Index_t m = 0; m < dist.getSize(); ++m) {

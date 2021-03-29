@@ -20,11 +20,11 @@ double PriorGaussian::evaluateLogPrior(const Field<double>& x)
     Field<double> sum_x_min_mu;
     double sum_all = 0.;
 
-    sum_x_min_mu.resize(1, x.getNj());
+    sum_x_min_mu.resize(1, x.getNumCols());
     sum_x_min_mu.setZero();
 
-    for (Index_t i = 0; i < x.getNi(); ++i) {
-        for (Index_t j = 0; j < x.getNj(); ++j) {
+    for (Index_t i = 0; i < x.getNumRows(); ++i) {
+        for (Index_t j = 0; j < x.getNumCols(); ++j) {
             sum_x_min_mu(0, j) += (x(i, j) - mu) * (x(i, j) - mu);
         }
     }
@@ -40,7 +40,7 @@ double PriorGaussian::evaluateLogPrior(const Field<double>& x)
 
 void PriorGaussian::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
-    lpg.resize(x.getNi(), x.getNj());
+    lpg.resize(x.getNumRows(), x.getNumCols());
 
     double s2_rec = 1. / s2;
     for (Index_t n = 0; n < lpg.getSize(); ++n) {

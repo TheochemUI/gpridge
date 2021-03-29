@@ -13,6 +13,9 @@
 #include <string>
 
 namespace io {
+/**
+ * @brief Responsible for errors handling.
+ */
 class ErrorManager {
 public:
     ErrorManager() { }

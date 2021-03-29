@@ -15,8 +15,8 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
                                              Observation& middle_point, Pot& general_potential,
                                              Index_t& num_of_calls)
 {
-    Index_t num_im = middle_point.R.getNi();
-    Index_t dim = middle_point.R.getNj();
+    Index_t num_im = middle_point.R.getNumRows();
+    Index_t dim = middle_point.R.getNumCols();
     gpr::Coord coord_atom_new;
     gpr::Coord G_local;
     double E_local = 0.;
@@ -40,7 +40,7 @@ void ProblemSetUp::calculateGeneralPotential(const AtomsConfiguration& atoms_con
     
     updateConf(middle_point.R, atoms_config, coord_atom_new);
     
-    G_local.resize(coord_atom_new.getNi() * coord_atom_new.getNj());
+    G_local.resize(coord_atom_new.getNumRows() * coord_atom_new.getNumCols());
 
     for (Index_t n = 0; n < num_im; ++n) {
         general_potential.force(num_atoms, coord_atom_new.getInternalVector().data(),
@@ -75,7 +75,7 @@ void ProblemSetUp::initializeEnergyAndGradient(const gpr::Field<double>& E_refer
                                                Pot& general_potential,
                                                Index_t& num_of_calls)
 {
-    middle_point.E.resize(E_reference.getNi(), E_reference.getNj());
+    middle_point.E.resize(E_reference.getNumRows(), E_reference.getNumCols());
     calculateGeneralPotential(atoms_config, system_size, middle_point,
                               general_potential, num_of_calls);
 }

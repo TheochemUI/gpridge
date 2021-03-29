@@ -16,7 +16,9 @@
 #include "../../structures/Structures.h"
 
 namespace aux {
-
+/**
+ * @brief Methods to calculate distance between atoms.
+ */
 class Distance {
 public:
     Distance();

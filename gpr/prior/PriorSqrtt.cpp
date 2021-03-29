@@ -33,7 +33,7 @@ double PriorSqrtt::evaluateLogPrior(const Field<double>& x)
 
 void PriorSqrtt::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
-    lpg.resize(x.getNi(), x.getNj());
+    lpg.resize(x.getNumRows(), x.getNumCols());
 
     // TODO: optimize it
     for (Index_t n = 0; n < x.getSize(); ++n) {

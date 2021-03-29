@@ -25,7 +25,7 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1, const gpr::Coord& x2
                                       gpr::Field<double>& D,
                                       std::vector<gpr::Field<double> >& D_pt)
 {
-    D.resize(x1.getNi(), x2.getNi());
+    D.resize(x1.getNumRows(), x2.getNumRows());
     if (calc_options & field_type) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt)
             D_pt.push_back(D);
@@ -64,8 +64,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     Derivatives<gpr::Field<double>*> derivatives,
     Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
-    Index_t n1 = x1.getNi();
-    Index_t n2 = x2.getNi();
+    Index_t n1 = x1.getNumRows();
+    Index_t n2 = x2.getNumRows();
 
     Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                     conf_info.atoms_mov.type(0, ind.j));
@@ -109,8 +109,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     Derivatives<gpr::Field<double>*> derivatives,
     Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
 {
-    Index_t n1 = x1.getNi();
-    Index_t n2 = x2.getNi();
+    Index_t n1 = x1.getNumRows();
+    Index_t n2 = x2.getNumRows();
 
     Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                     conf_info.atoms_froz_active.type(0, ind.j));
@@ -163,8 +163,8 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Field<double> D1;
     gpr::Field<double> D2;
     gpr::Field<double> D12;
-    Index_t N_mov = conf_info.atoms_mov.type.getNj();
-    Index_t N_fro = conf_info.atoms_froz_active.type.getNj();
+    Index_t N_mov = conf_info.atoms_mov.type.getNumCols();
+    Index_t N_fro = conf_info.atoms_froz_active.type.getNumCols();
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -226,10 +226,10 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Field<double> D2;
     gpr::Field<double> D12;
     gpr::Field<double> s2;
-    Index_t n1 = x1.getNi();
-    Index_t n2 = x2.getNi();
-    Index_t N_mov = conf_info.atoms_mov.type.getNj();
-    Index_t N_fro = conf_info.atoms_froz_active.type.getNj();
+    Index_t n1 = x1.getNumRows();
+    Index_t n2 = x2.getNumRows();
+    Index_t N_mov = conf_info.atoms_mov.type.getNumCols();
+    Index_t N_fro = conf_info.atoms_froz_active.type.getNumCols();
 
     D1.resize(n1, n2);
     D2.resize(n1, n2);

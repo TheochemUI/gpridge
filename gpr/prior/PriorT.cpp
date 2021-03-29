@@ -31,7 +31,7 @@ double PriorT::evaluateLogPrior(const Field<double>& x)
 
 void PriorT::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
-    lpg.resize(x.getNi(), x.getNj());
+    lpg.resize(x.getNumRows(), x.getNumCols());
 
     for (Index_t n = 0; n < lpg.getSize(); ++n) {
         double tmp = x[n] - mu;

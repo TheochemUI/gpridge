@@ -21,7 +21,9 @@
 #include "../../structures/Structures.h"
 
 namespace io {
-
+/**
+ * @brief Responsible for generic IO operations.
+ */
 class FileManager {
 public:
     FileManager();

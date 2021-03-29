@@ -68,26 +68,26 @@ void GaussianProcessRegression::applyCovarianceFunction(
         //      size(Kdf,1) == size(D{1},1)
         //      size(Kff Kdf{1}',2) == size(Kdf{1} D{1},2)
         //      size(Kdf,1) == size(Kdf,2)
-        Ktemp.resize(Kff.getNi() + Kdf[0].getNi(),
-                     Kff.getNj() + Kdf[0].getNj());
+        Ktemp.resize(Kff.getNumRows() + Kdf[0].getNumRows(),
+                     Kff.getNumCols() + Kdf[0].getNumCols());
         Ktemp.setZero();
 
         for (Index_t i = 0; i < Ktemp.rows(); ++i) {
             for (Index_t j = 0; j < Ktemp.cols(); ++j) {
                 // block by block
-                if (i > 0 && i < Kff.getNi()) {
-                    if (j > 0 && j < Kff.getNj()) { Ktemp(i, j) = Kff(i, j); }
-                    if (j >= Kff.getNj() && j < Ktemp.cols()) {
-                        Ktemp(i, j) = Kdf[0](j - Kff.getNj(), i);
+                if (i > 0 && i < Kff.getNumRows()) {
+                    if (j > 0 && j < Kff.getNumCols()) { Ktemp(i, j) = Kff(i, j); }
+                    if (j >= Kff.getNumCols() && j < Ktemp.cols()) {
+                        Ktemp(i, j) = Kdf[0](j - Kff.getNumCols(), i);
                     }
                 }
 
-                if (i >= Kff.getNi() && i < Ktemp.rows()) {
-                    if (j > 0 && j < Kdf[0].getNj()) {
+                if (i >= Kff.getNumRows() && i < Ktemp.rows()) {
+                    if (j > 0 && j < Kdf[0].getNumCols()) {
                         Ktemp(i, j) = Kdf[0](i, j);
                     }
-                    if (j >= Kdf[0].getNj() && j < Ktemp.cols()) {
-                        Ktemp(i, j) = D[0](i, j - Kdf[0].getNj());
+                    if (j >= Kdf[0].getNumCols() && j < Ktemp.cols()) {
+                        Ktemp(i, j) = D[0](i, j - Kdf[0].getNumCols());
                     }
                 }
             }

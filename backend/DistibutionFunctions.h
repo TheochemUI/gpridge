@@ -11,6 +11,9 @@
 #include <cmath>
 
 namespace math {
+/**
+ * @brief Auxiliary functions for CDF calculation.
+ */
 class DistributionFunctions {
 public:
     DistributionFunctions() { }

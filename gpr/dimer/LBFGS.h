@@ -20,7 +20,7 @@
 namespace dimer {
 
 /**
- * @brief Limited-memory Broyden-Fletcher-Goldfarb-Shanno algorithm
+ * @brief Limited-memory Broyden-Fletcher-Goldfarb-Shanno algorithm.
  */
 class LBFGS {
 public:
