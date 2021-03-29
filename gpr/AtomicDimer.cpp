@@ -531,7 +531,11 @@ void AtomicDimer::writeLatticeData(Observation& middle_point)
     
     // make sure that the folder exists
     // FIXME: won't work on Windows system
-    system((std::string("mkdir -p ") + debug_output_info.out_dir).c_str());
+    int error = system((std::string("mkdir -p ")
+                        + debug_output_info.out_dir).c_str());
+    assertMsg(error == 0, "Error! Can't create folder '"
+              + debug_output_info.out_dir + "'. Command exited with the code "
+              + std::to_string(error));
     
     std::cout << "...Writing output files: " << file_counter << "\n";
     
