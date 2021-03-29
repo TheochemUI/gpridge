@@ -47,4 +47,5 @@ void PriorGaussian::evaluateLogPriorGradient(const Field<double>& x, Field<doubl
         lpg[n] = s2_rec * (mu - x[n]);
     }
 }
+
 } /* namespace gpr */

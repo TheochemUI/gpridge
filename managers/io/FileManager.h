@@ -20,6 +20,7 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
+namespace gpr {
 namespace io {
 /**
  * @brief Responsible for generic IO operations.
@@ -37,7 +38,7 @@ public:
      * @param file_name Name of the input file.
      * @param parameters Structure of parameters
      */
-    void readInputFile(const std::string file_name, InputParameters &parameters);
+    void readInputFile(const std::string file_name, gpr::InputParameters &parameters);
 
     /**
      * @brief Read data file.
@@ -91,9 +92,8 @@ private:
      * @param parameters Pair of string key and a scalar value.
      */
     template <typename T>
-    void convertStringToValue(
-        std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters);
+    void convertStringToValue(std::map<std::string, std::vector<std::string> > &input_data,
+                              gpr::KeyValuePair<T> &parameters);
 
     /**
      * @brief Convert a string to a string value.
@@ -105,9 +105,8 @@ private:
      * @param parameters Pair of string key and a string value.
      */
     template <typename T>
-    void convertStringToString(
-        std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters);
+    void convertStringToString(std::map<std::string, std::vector<std::string> > &input_data,
+                               gpr::KeyValuePair<T> &parameters);
 
     /**
      * @brief Convert an array of strings to an array of values.
@@ -120,9 +119,8 @@ private:
      * @param parameters Pair of string key and array.
      */
     template <typename T>
-    void convertStringToValueArray(
-        std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters);
+    void convertStringToValueArray(std::map<std::string, std::vector<std::string> > &input_data,
+                                   gpr::KeyValuePair<T> &parameters);
 
     /**
      * @brief Convert an array of strings to an array of values.
@@ -135,12 +133,12 @@ private:
      * @param parameters Pair of string key and array of strings.
      */
     template <typename T>
-    void convertStringToStringArray(
-        std::map<std::string, std::vector<std::string> > &input_data,
-        KeyValuePair<T> &parameters);
+    void convertStringToStringArray(std::map<std::string, std::vector<std::string> > &input_data,
+                                    gpr::KeyValuePair<T> &parameters);
 };
 
 } /* namespace io */
+} /* namespace gpr */
 
 #include "FileManager.inl"
 

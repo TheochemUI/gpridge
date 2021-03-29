@@ -14,6 +14,7 @@
 #include "../../../gpr/covariance_functions/SexpatCF.h"
 #include "../../../managers/io/FileManager.h"
 
+namespace gpr {
 namespace tests {
 
 class SexpAtTest : public ::testing::Test {
@@ -24,10 +25,11 @@ protected:
     gpr::SexpatCF sexpat;
     io::FileManager io_manager;
     gpr::Coord x1, x2;
-    AtomsConfiguration conf_info;
+    gpr::AtomsConfiguration conf_info;
     double threshold;
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_SEXPATTEST_H_ */

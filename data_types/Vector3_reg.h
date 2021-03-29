@@ -55,6 +55,8 @@
 #define _ALIGN_SIZE _MM_ALIGN32
 #endif
 
+namespace gpr {
+
 /*!
  * @brief Regular class for 3d vector representation with double precision
  * floating points Class contains main methods for operating with 3d vectors.
@@ -463,5 +465,7 @@ public:
         return *this;
     }
 };
+
+} /* namespace gpr */
 
 #endif /* VECTOR3REG_H_ */

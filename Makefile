@@ -8,7 +8,7 @@ LIBS := -lgtest -lgtest_main -lpthread
 INCL :=
 
 # Compiler options
-CXXFLAGS := -O3 -std=c++11
+CXXFLAGS := -O3 -std=c++11 -Wall
 
 # Additional options
 EXTRA_OPTS :=

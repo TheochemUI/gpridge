@@ -8,6 +8,7 @@
 
 #include "LikGaussianTest.h"
 
+namespace gpr {
 namespace tests {
 
 LikGaussianTest::LikGaussianTest()
@@ -34,8 +35,8 @@ TEST_F(LikGaussianTest, trcov)
 
     lik_gaussian.evaluateTrainingCovarianceMatrix(x, C);
 
-    for (Index_t i = 0; i < C.getNumRows(); ++i) {
-        for (Index_t j = 0; j < C.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < C.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0; j < C.getNumCols(); ++j) {
             if (i == j) {
                 EXPECT_LE(fabs(C(i, j) - sigma2), threshold)
                     << "Value of `C` is not equal to the expected one.";
@@ -48,3 +49,4 @@ TEST_F(LikGaussianTest, trcov)
 }
 
 } /* namespace tests */
+} /* namespace gpr */

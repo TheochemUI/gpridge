@@ -13,6 +13,7 @@
 
 #include "../../../gpr/prior/PriorT.h"
 
+namespace gpr {
 namespace tests {
 
 class PriorTTest : public ::testing::Test {
@@ -26,5 +27,6 @@ protected:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_PRIORTTEST_H_ */

@@ -9,17 +9,18 @@
 #include "EAMPotential.h"
 
 namespace pot {
+
 void EAMPotential::force(long N, const double *R, const int *atomicNrs,
                          double *F, double *U, const double *box, int nImages)
 {
-    vector3_reg cell_dimensions[3];
+    gpr::vector3_reg cell_dimensions[3];
     std::string con_file_name = "tmp.con";
     std::string forces_file_name = "forces.out";
     std::string energy_file_name = "energy.out";
     std::string energy_excutable_name = "./mEAMCUH2";
     std::ofstream os;
     std::ifstream is;
-    Index_t num_atoms = (Index_t)N;
+    gpr::Index_t num_atoms = (gpr::Index_t)N;
     
     cell_dimensions[0].x = box[0];
     cell_dimensions[0].y = box[1];
@@ -33,7 +34,7 @@ void EAMPotential::force(long N, const double *R, const int *atomicNrs,
     cell_dimensions[2].y = box[7];
     cell_dimensions[2].z = box[8];
     
-    vector3_reg celldim = {cell_dimensions[0].x,
+    gpr::vector3_reg celldim = {cell_dimensions[0].x,
                            cell_dimensions[1].y,
                            cell_dimensions[2].z};
 
@@ -72,7 +73,7 @@ void EAMPotential::force(long N, const double *R, const int *atomicNrs,
        << "\n";
     os << "Components of Type 1"
        << "\n";
-    for (Index_t n = 0; n < num_atoms - 2; ++n) {
+    for (gpr::Index_t n = 0; n < num_atoms - 2; ++n) {
         os << R[3 * n] << " " << R[3 * n + 1] << " " << R[3 * n + 2] << " " << 0 << " " << n << "\n";
     }
 
@@ -80,7 +81,7 @@ void EAMPotential::force(long N, const double *R, const int *atomicNrs,
        << "\n";
     os << "Components of Type 2"
        << "\n";
-    for (Index_t n = num_atoms - 2; n < num_atoms; ++n) {
+    for (gpr::Index_t n = num_atoms - 2; n < num_atoms; ++n) {
         os << R[3 * n] << " " << R[3 * n + 1] << " " << R[3 * n + 2] << " " << 0 << " " << n << "\n";
     }
 
@@ -90,14 +91,14 @@ void EAMPotential::force(long N, const double *R, const int *atomicNrs,
     // Note, the executable for the energy estimation should be placed in the
     // same folder as the executable for the GPR code.
     int error = std::system(energy_excutable_name.c_str());
-    assertMsg(error == 0, "Error! Binary " + energy_excutable_name
+    gpr::assertMsg(error == 0, "Error! Binary " + energy_excutable_name
               + " exited with the error code " + std::to_string(error));
 
     // Get forces
     is.open(forces_file_name.c_str(), std::ios::in);
-    Index_t dummy_id;
-    vector3_reg dummy_vec;
-    for (Index_t n = 0; n < num_atoms; ++n) {
+    gpr::Index_t dummy_id;
+    gpr::vector3_reg dummy_vec;
+    for (gpr::Index_t n = 0; n < num_atoms; ++n) {
         is >> dummy_id >> dummy_vec.x >> dummy_vec.y >> dummy_vec.z;
         F[3*n] = dummy_vec.x;
         F[3*n + 1] = dummy_vec.y;
@@ -111,4 +112,4 @@ void EAMPotential::force(long N, const double *R, const int *atomicNrs,
     is.close();
 }
 
-}
+} /* namespace pot */

@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+namespace gpr {
 namespace tests {
 
 PriorGaussianTest::PriorGaussianTest()
@@ -68,3 +69,4 @@ TEST_F(PriorGaussianTest, lpg)
 }
 
 } /* namespace tests */
+} /* namespace gpr */

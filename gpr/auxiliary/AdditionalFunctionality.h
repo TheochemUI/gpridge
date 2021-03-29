@@ -12,6 +12,7 @@
 #include "../../data_types/Coord.h"
 
 namespace aux {
+
 /**
  * @brief Some auxiliary functions.
  */
@@ -40,13 +41,13 @@ public:
      * @param ind Vector of indices
      */
     inline void assembleMatrixOfRepetitiveCoordinates(const gpr::Coord& coord,
-                                                      EigenMatrix& matrix,
+                                                      gpr::EigenMatrix& matrix,
                                                       Eigen::VectorXd& ind);
 
     /**
      * @brief Combine Energy and gradient into a single Eigen vector.
      */
-    inline void assembleVectorFromEnergyAndGradient(const Observation& observation,
+    inline void assembleVectorFromEnergyAndGradient(const gpr::Observation& observation,
                                                     Eigen::VectorXd& vector);
     
     /**
@@ -54,10 +55,11 @@ public:
      * \b repmat(ref_value, Ni, Nj)
      */
     template <typename D, template <typename> class T>
-    inline void repmatConst(const Index_t Ni, const Index_t Nj, const D value,
-                            T<D>& field);
+    inline void repmatConst(const gpr::Index_t Ni, const gpr::Index_t Nj,
+                            const D value, T<D>& field);
 };
-}  // namespace aux
+
+} /* namespace aux */
 
 #include "AdditionalFunctionality.inl"
 

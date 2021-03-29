@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+namespace gpr {
 namespace tests {
 
 PriorLogUnifTest::PriorLogUnifTest()
@@ -68,3 +69,4 @@ TEST_F(PriorLogUnifTest, lpg)
 }
 
 } /* namespace tests */
+} /* namespace gpr */

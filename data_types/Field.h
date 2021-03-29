@@ -242,12 +242,12 @@ public:
     }
 
     /**
-     * @brief Extract a 1D slice from the field.
+     * @brief Extract a row from \e this field.
      * @note This operation is inefficient!
-     * @param i Row index
+     * @param i Row index.
      * @return Copy of elements from \e dimension.
      */
-    inline const std::vector<T> extract1D(const Index_t i) const
+    inline const std::vector<T> extractRowAsVector(const Index_t i) const
     {
 #ifndef NDEBUG
         assertMsg(i < _rows, "The specified data doesn't exist in the field!");
@@ -262,13 +262,30 @@ public:
 
         return res;  // data[dimension];
     }
+    
+    /**
+     * @brief Extract row as an \e Eigen::Vector.
+     * @param i Row index.
+     */
+    inline Eigen::VectorXd extractRowAsEigenVector(const gpr::Index_t i) const
+    {
+        Eigen::VectorXd res;
+        
+        res.resize(getNumCols());
+        
+        for (Index_t n = 0; n < getNumCols(); ++n) {
+            res(n) = this->operator()(i, n);
+        }
+        
+        return res;
+    }
 
     /**
-     * @brief Assign elements of the provided vector to 1D slice in this field.
+     * @brief Assign elements of the provided vector to a row in \e this field.
      * @param i Row index.
      * @param other Reference vector.
      */
-    inline void assignToSlice(const Index_t i, const std::vector<T>& other)
+    inline void assignToRow(const Index_t i, const std::vector<T>& other)
     {
 #ifndef NDEBUG
         assertMsg(i < _rows, "The specified data doesn't exist in the field!");
@@ -379,6 +396,24 @@ public:
             allocationCopy(other);
             for (Index_t n = 0; n < getSize(); ++n)
                 operator[](n) = other[n];
+        }
+        return *this;
+    }
+    
+    /**
+     * @brief Assign the provided \e Eigen::Vector to \e this field.
+     * @note \e this field will be resized according to the \e other field.
+     * @param other Reference field.
+     * @return Reference to \e this field.
+     */
+    inline Field<T>& operator=(const Eigen::VectorXd& other)
+    {
+        if (other.rows() == 0) {
+            clear();
+        } else {
+            this->resize(1, (gpr::Index_t)other.rows());
+            for (Index_t n = 0; n < getSize(); ++n)
+                operator[](n) = other(n);
         }
         return *this;
     }
@@ -690,10 +725,10 @@ public:
     }
 
     /**
-     * @brief Append a slice \e i from the \e other field to \e this field.
+     * @brief Append a row \e i from the \e other field to \e this field.
      * @note Fields should have the same dimensions and the same number of columns.
      * @param other Reference field.
-     * @param i Index of the slice of \e other in i-th direction.
+     * @param i Row index of \e other field.
      */
     inline void append(const Field<T>& other, const Index_t i)
     {

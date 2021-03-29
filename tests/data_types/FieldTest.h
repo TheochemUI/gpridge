@@ -13,6 +13,7 @@
 
 #include "../../../data_types/Field.h"
 
+namespace gpr {
 namespace tests {
 
 class FieldTest : public ::testing::Test {
@@ -22,5 +23,6 @@ public:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_FIELDTEST_H_ */

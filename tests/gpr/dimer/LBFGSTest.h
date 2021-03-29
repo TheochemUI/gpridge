@@ -13,6 +13,7 @@
 
 #include "../../../gpr/dimer/LBFGS.h"
 
+namespace gpr {
 namespace tests {
 
 class LBFGSTest : public ::testing::Test {
@@ -25,6 +26,7 @@ public:
     double threshold;
 };
 
-}  // namespace tests
+} /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_LBFGSTEST_H_ */

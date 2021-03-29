@@ -12,7 +12,9 @@
 #include <iostream>
 #include <string>
 
+namespace  gpr {
 namespace io {
+
 /**
  * @brief Responsible for errors handling.
  */
@@ -67,7 +69,9 @@ public:
         }
     }
 };
-}  // namespace io
+
+} /* namespace io */
+} /* namespace gpr */
 
 #define assertMsg(expression, msg)                                       \
     io::ErrorManager::assertMsg(expression, msg, __FILE__, __FUNCTION__, \
