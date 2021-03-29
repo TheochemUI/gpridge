@@ -428,7 +428,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
 
         // Stop the relaxation phase if converged
         // TODO: move evaluation to something similar to isFinal0ConvergenceReached
-        if (approx_obs.G.getMaxAbsEltInSlice(0) < stop_dimer_gp) {
+        if (approx_obs.G.getMaxAbsEltInRow(0) < stop_dimer_gp) {
             R_latest_conv = middle_point.R;
             orient_latest_conv = orient;
             log_man << "Stopped relaxation phase: converged after "
@@ -531,7 +531,11 @@ void AtomicDimer::writeLatticeData(Observation& middle_point)
     
     // make sure that the folder exists
     // FIXME: won't work on Windows system
-    system((std::string("mkdir -p ") + debug_output_info.out_dir).c_str());
+    int error = system((std::string("mkdir -p ")
+                        + debug_output_info.out_dir).c_str());
+    assertMsg(error == 0, "Error! Can't create folder '"
+              + debug_output_info.out_dir + "'. Command exited with the code "
+              + std::to_string(error));
     
     std::cout << "...Writing output files: " << file_counter << "\n";
     
@@ -633,23 +637,23 @@ void AtomicDimer::pruneObservedData()
             std::vector<double> allMax;
             allMax.resize(all_obs.E.getSize());
             for (Index_t i = 0; i < all_obs.E.getSize(); ++i) {
-                allMax[i] = all_obs.G.getMaxAbsEltInSlice(i);
+                allMax[i] = all_obs.G.getMaxAbsEltInRow(i);
             }
             for (Index_t i = 0; i < nprune_vals; ++i) {
                 auto k = std::max_element(allMax.begin(), allMax.end() - 1);
-                if (all_obs.G.getMaxAbsEltInSlice((Index_t)std::distance(
+                if (all_obs.G.getMaxAbsEltInRow((Index_t)std::distance(
                         allMax.begin(), k)) > prune_threshold) {
                     log_man << "Size is " << all_obs.E.getSize() << "\n";
-                    log_man << all_obs.G.getMaxAbsEltInSlice(
+                    log_man << all_obs.G.getMaxAbsEltInRow(
                                (Index_t)std::distance(allMax.begin(), k))
                             << " at " << std::distance(allMax.begin(), k)
                             << " is bad; dropping\n";
-                    all_obs.E.deleteSlice((Index_t)std::distance(allMax.begin(), k));
-                    all_obs.R.deleteSlice((Index_t)std::distance(allMax.begin(), k));
-                    all_obs.G.deleteSlice((Index_t)std::distance(allMax.begin(), k));
+                    all_obs.E.deleteRow((Index_t)std::distance(allMax.begin(), k));
+                    all_obs.R.deleteRow((Index_t)std::distance(allMax.begin(), k));
+                    all_obs.G.deleteRow((Index_t)std::distance(allMax.begin(), k));
                     allMax.erase(k);
                 } else {
-                    log_man << all_obs.G.getMaxAbsEltInSlice(i) << " for "
+                    log_man << all_obs.G.getMaxAbsEltInRow(i) << " for "
                             << i << " is good; keeping\n";
                     log_man << "Size is now " << all_obs.E.getSize() << "\n";
                 }

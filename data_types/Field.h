@@ -221,26 +221,8 @@ public:
 
     /**
      * @brief Return reference to the value.
-     * @param i Element index in i-th direction.
-     * @return Reference to the element.
-     */
-    inline const T& operator()(const Index_t i) const
-    {
-#ifndef NDEBUG
-        assertMsg(i < _rows, "Out of range! i = " + std::to_string(i) +
-                               ", _ni = " + std::to_string(_rows));
-#endif
-        return data[i];
-    }
-    inline T& operator()(const Index_t i)
-    {
-        return const_cast<T&>(static_cast<const Field&>(*this).operator()(i));
-    }
-
-    /**
-     * @brief Return reference to the value.
-     * @param i Element index in i-th direction.
-     * @param j Element index in j-th direction.
+     * @param i Row index.
+     * @param j Column index.
      * @return Reference to the element.
      */
     inline const T& operator()(const Index_t i, const Index_t j) const
@@ -261,8 +243,8 @@ public:
 
     /**
      * @brief Extract a 1D slice from the field.
-     * @note This operation is not cheap!
-     * @param i Index in i-th direction
+     * @note This operation is inefficient!
+     * @param i Row index
      * @return Copy of elements from \e dimension.
      */
     inline const std::vector<T> extract1D(const Index_t i) const
@@ -283,7 +265,7 @@ public:
 
     /**
      * @brief Assign elements of the provided vector to 1D slice in this field.
-     * @param i Index in i-th direction
+     * @param i Row index.
      * @param other Reference vector.
      */
     inline void assignToSlice(const Index_t i, const std::vector<T>& other)
@@ -307,7 +289,7 @@ public:
     /* ************************************************************ */
 
     /**
-     * @brief Extract dense matrix from \e this field.
+     * @brief Extract dense \e Eigen::Matrix matrix from \e this field.
      */
     inline Eigen::Matrix<T, EigenDynamic, EigenDynamic, EigenMatrixStorage> extractEigenMatrix()
         const
@@ -326,7 +308,7 @@ public:
     }
     
     /**
-     * @brief Extract dense vector from \e this field.
+     * @brief Extract dense \e Eigen::Vector vector from \e this field.
      */
     inline Eigen::Matrix<T, EigenDynamic, 1, EigenMatrixStorage> extractEigenVector()
         const
@@ -343,8 +325,8 @@ public:
     }
 
     /**
-     * @brief Assign the Eigen::Matrix to the current field.
-     * @param reference_matrix Reference matrix
+     * @brief Assign the \e Eigen::Matrix to \this field.
+     * @param reference_matrix Reference matrix.
      */
     inline void assignFromEigenMatrix(const Eigen::Matrix<T,
                                       EigenDynamic, EigenDynamic,
@@ -365,7 +347,7 @@ public:
     /* ******************* Assignment operators ******************* */
     /* ************************************************************ */
     /**
-     * @brief Copy elements of the provided vector to elements of this field.
+     * @brief Copy elements of the provided vector to elements of \e this field.
      * @param other Reference vector.
      */
     inline void operator=(const std::vector<T>& other)
@@ -384,7 +366,7 @@ public:
     }
 
     /**
-     * @brief Assign \e this field to the provided field.
+     * @brief Assign the provided field to \e this field.
      * @note \e this field will be resized according to the \e other field.
      * @param other Reference field.
      * @return Reference to \e this field.
@@ -402,10 +384,11 @@ public:
     }
 
     /**
-     * @brief Add elements of the provided vector to all elements of the field.
+     * @brief Add elements of the provided \e std::vector to all elements of the field.
+     * Addition is performed row-by-row.
      * @note Elements of the vector are added row-wise.
      * @note The size of the vector should be equivalent to the number of elements in i-th direction in
-     * \e this field.
+     *       \e this field.
      * @return Reference to \e this field.
      */
     inline Field<T>& operator+=(const std::vector<T>& other)
@@ -425,10 +408,11 @@ public:
     }
 
     /**
-     * @brief Subtract elements of the provided vector from all elements of the field.
+     * @brief Subtract elements of the provided \e std::vector from all elements of the field.
+     * Subtraction is performed row-by-row.
      * @note Elements of the vector are subtracted row-wise.
      * @note The size of the vector should be equivalent to the number of elements in i-th direction in
-     * \e this field.
+     *       \e this field.
      * @return Reference to \e this field.
      */
     inline Field<T>& operator-=(const std::vector<T>& other)
@@ -449,7 +433,7 @@ public:
 
     /**
      * @brief Add elements of the \e other field to elements of \e this field.
-     * @note Fields should have same sizes.
+     * @note Fields should have the same sizes.
      * @return Reference to \e this field.
      */
     inline Field<T>& operator+=(const Field<T>& other)
@@ -460,10 +444,8 @@ public:
                   "and this field!");
 #endif
 
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                operator()(i, j) += other(i, j);
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            operator[](n) += other[n];
         }
         return *this;
     }
@@ -475,10 +457,8 @@ public:
      */
     inline Field<T>& operator*=(const T value)
     {
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                operator()(i, j) *= value;
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            operator[](n) *= value;
         }
         return *this;
     }
@@ -490,7 +470,7 @@ public:
      */
     inline Field<T>& operator/=(const T value)
     {
-        return operator*=(1 / value);
+        return operator*=((T)1 / value);
     }
 
     /* ************************************************************ */
@@ -498,7 +478,7 @@ public:
     /* ************************************************************ */
     /**
      * @brief Subtract elements of \e other field form elements of \e this field and return the resullt.
-     * @note Fields should have same sizes.
+     * @note Fields should have the same sizes.
      * @note \e this field remains intact.
      * @param other Reference field.
      */
@@ -513,10 +493,8 @@ public:
         Field<T> res;
         res.allocationCopy(*this);
         
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                res(i, j) = operator()(i, j) - other(i, j);
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            res[n] = operator[](n) - other[n];
         }
 
         return res;
@@ -524,7 +502,7 @@ public:
 
     /**
      * @brief Add elements of \e other field to elements of \e this field and return the resullt.
-     * @note Fields should have same sizes.
+     * @note Fields should have the same sizes.
      * @note \e this field remains intact.
      * @param other Reference field.
      */
@@ -539,10 +517,8 @@ public:
         Field<T> res;
         res.allocationCopy(*this);
 
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                res(i, j) = operator()(i, j) + other(i, j);
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            res[n] = operator[](n) + other[n];
         }
 
         return res;
@@ -550,7 +526,7 @@ public:
 
     /**
      * @brief Multiply elements of \e this field by elements of \e other field and return the resullt.
-     * @note Fields should have same sizes.
+     * @note Fields should have the same sizes.
      * @note \e this field remains intact.
      * @param other Reference field.
      */
@@ -565,10 +541,8 @@ public:
         Field<T> res;
         res.allocationCopy(*this);
         
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                res(i, j) = operator()(i, j) * other(i, j);
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            res[n] = operator[](n) * other[n];
         }
 
         return res;
@@ -576,7 +550,7 @@ public:
 
     /**
      * @brief Divide elements of \e this field by elements of \e other field and return the resullt.
-     * @note Fields should have same sizes.
+     * @note Fields should have the same sizes.
      * @note \e this field remains intact.
      * @param other Reference field.
      */
@@ -598,10 +572,8 @@ public:
 
         res.allocationCopy(*this);
 
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                res(i, j) = operator()(i, j) - value;
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            res[n] = operator[](n) - value;
         }
 
         return res;
@@ -620,10 +592,8 @@ public:
 
         res.allocationCopy(*this);
 
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                res(i, j) = operator()(i, j) + value;
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            res[n] = operator[](n) + value;
         }
 
         return res;
@@ -641,10 +611,8 @@ public:
 
         res.allocationCopy(*this);
 
-        for (Index_t i = 0; i < _rows; ++i) {
-            for (Index_t j = 0; j < _cols; ++j) {
-                res(i, j) = operator()(i, j) * value;
-            }
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            res[n] = operator[](n) * value;
         }
 
         return res;
@@ -668,7 +636,7 @@ public:
 
     /**
      * @brief Calculate the dot product between two fields.
-     * @note Fields should have same sizes.
+     * @note Fields should have the same sizes.
      * @param other Reference field.
      * @return Result of dot product.
      */
@@ -690,7 +658,7 @@ public:
 
     /**
      * @brief Append \e other field to \e this field.
-     * @note Fields should have the same dimensions and the same number of elements along j-th direction.
+     * @note Fields should have the same dimensions and the same number of columns.
      * @param other Reference field.
      */
     inline void append(const Field<T>& other)
@@ -723,7 +691,7 @@ public:
 
     /**
      * @brief Append a slice \e i from the \e other field to \e this field.
-     * @note Fields should have the same dimensions and the same number of elements along j-th direction.
+     * @note Fields should have the same dimensions and the same number of columns.
      * @param other Reference field.
      * @param i Index of the slice of \e other in i-th direction.
      */
@@ -758,7 +726,7 @@ public:
 
         data.resize(data_orig_size + other.getNumCols());
 
-        copy(other.getData() + start_pos_other,
+        std::copy(other.getData() + start_pos_other,
              other.getData() + start_pos_other + other.getNumCols(),
              data.begin() + data_orig_size);
     }
@@ -780,7 +748,7 @@ public:
 
         data.resize(data_orig_size + other_size);
 
-        copy(other.data(), other.data() + other_size,
+        std::copy(other.data(), other.data() + other_size,
              data.begin() + data_orig_size);
     }
     
@@ -788,22 +756,22 @@ public:
      * @brief Append a row of \e value values to the end of \e this field in i-th direction.
      * @param value Reference value.
      */
-    inline void appendScalarAsSlice(const T& value)
+    inline void appendScalarAsRow(const T& value)
     {
         Index_t ni_orig = getNumRows();
 
         resize(ni_orig + 1, getNumCols(), 1, false);
 
         for(Index_t j = 0; j < getNumCols(); ++j)
-        operator()(ni_orig, j) = value;
+            operator()(ni_orig, j) = value;
     }
 
     /**
-     * @brief Delete indicated slice in i-th direction.
+     * @brief Delete indicated row from the field.
      * \warning This operation is computationally very expensive.
-     * @param i Index in i-th direction.
+     * @param i Row index.
      */
-    inline void deleteSlice(const Index_t i)
+    inline void deleteRow(const Index_t i)
     {
         if (isEmpty()) return;
 
@@ -824,11 +792,11 @@ public:
     }
 
     /**
-     * @brief Delete indicated slice in vertical direction.
+     * @brief Delete indicated column.
      * \warning This operation is computationally expensive.
-     * @param j Index in j-th direction.
+     * @param j Column index.
      */
-    inline void deleteSliceV(const Index_t j)
+    inline void deleteColumn(const Index_t j)
     {
         if (isEmpty()) return;
 
@@ -855,20 +823,21 @@ public:
      */
     inline T getMaxAbsElt() const
     {
-        T max_abs = (T)0;
+        T max_abs_val = (T)0;
         for (Index_t n = 0; n < getSize(); ++n) {
-            T abs = std::fabs(operator[](n));
-            if (abs > max_abs) {
-                max_abs = abs;
+            T abs_val = std::fabs(operator[](n));
+            if (abs_val > max_abs_val) {
+                max_abs_val = abs_val;
             }
         }
-        return max_abs;
+        return max_abs_val;
     }
     
     /**
-     * @brief Find maximum absolute value in a horizontal slice.
+     * @brief Find maximum absolute value in a row.
+     * @param i Row index.
      */
-    inline T getMaxAbsEltInSlice(const Index_t i) const
+    inline T getMaxAbsEltInRow(const Index_t i) const
     {
 #ifndef NDEBUG
         assertMsg(i < getNumRows(),
@@ -878,14 +847,14 @@ public:
                       ", getNi() = " + std::to_string(getNumRows()));
 #endif
         
-        T max_abs = (T)0;
+        T max_abs_val = (T)0;
         for (Index_t j = 0; j < getNumCols(); ++j) {
-            T abs = std::fabs(operator()(i, j));
-            if (abs > max_abs) {
-                max_abs = abs;
+            T abs_val = std::fabs(operator()(i, j));
+            if (abs_val > max_abs_val) {
+                max_abs_val = abs_val;
             }
         }
-        return max_abs;
+        return max_abs_val;
     }
     
     /**
@@ -1021,11 +990,11 @@ protected:
     }
 
 protected:
-    std::vector<T> data;   //!< Internal data.
-    Index_t _rows;           //!< Number of elements in i-th direction.
-    Index_t _cols;           //!< Number of elements in j-th direction.
-    Index_t _num_elts;  //!< Multiplication of _ni and _nj.
-    uint8_t _dimensions;   //!< Number of dimensions (1 or 2).
+    std::vector<T> data;    //!< Internal data.
+    Index_t _rows;          //!< Number of elements in i-th direction.
+    Index_t _cols;          //!< Number of elements in j-th direction.
+    Index_t _num_elts;      //!< Multiplication of _ni and _nj.
+    uint8_t _dimensions;    //!< Number of dimensions (1 or 2).
 };
 
 } /* namespace gpr */

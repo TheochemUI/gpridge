@@ -310,7 +310,7 @@ TEST_F(FieldTest, DeleteSlice)
         }
     }
 
-    field1.deleteSlice(1);
+    field1.deleteRow(1);
 
     for (Index_t n = 0; n < field1.getSize(); ++n) {
         EXPECT_EQ(field1[n], ref[n]) << "The field has wrong values.";
@@ -334,7 +334,7 @@ TEST_F(FieldTest, DeleteSliceV)
         }
     }
 
-    field1.deleteSliceV(2);
+    field1.deleteColumn(2);
 
     for (Index_t n = 0; n < field1.getSize(); ++n) {
         EXPECT_EQ(field1[n], ref[n]) << "The field has wrong values.";
