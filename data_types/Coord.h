@@ -68,9 +68,9 @@ public:
     inline void set(const Index_t i, const vector3_reg vec)
     {
         Index_t id = i * 3;
-        operator()(id) = vec.x;
-        operator()(id + 1) = vec.y;
-        operator()(id + 2) = vec.z;
+        operator[](id) = vec.x;
+        operator[](id + 1) = vec.y;
+        operator[](id + 2) = vec.z;
     }
 
     /**
@@ -118,9 +118,9 @@ public:
      */
     inline void deleteSliceVAt(const Index_t j)
     {
-        this->deleteSliceV(3 * j + 2);
-        this->deleteSliceV(3 * j + 1);
-        this->deleteSliceV(3 * j);
+        this->deleteColumn(3 * j + 2);
+        this->deleteColumn(3 * j + 1);
+        this->deleteColumn(3 * j);
     }
 
     /**

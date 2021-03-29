@@ -347,7 +347,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
     setup.calculateGeneralPotential(atom_config, box, middle_point,
                                     eam_potential, num_of_gen_potential_calls);
 
-    EXPECT_LE(std::fabs(middle_point.E(0) - E_ref), threshold)
+    EXPECT_LE(std::fabs(middle_point.E[0] - E_ref), threshold)
         << "Energy value is greater than the expected one.";
 
     for (Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {

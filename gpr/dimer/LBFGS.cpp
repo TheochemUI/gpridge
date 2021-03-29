@@ -141,8 +141,8 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
             tmp = -r;
             transinfo.deltaR_mem.appendVector(tmp);
             if (m >= transinfo.num_lbfgsiter_trans) {
-                transinfo.deltaR_mem.deleteSlice(0);
-                transinfo.deltaF_mem.deleteSlice(0);
+                transinfo.deltaR_mem.deleteRow(0);
+                transinfo.deltaF_mem.deleteRow(0);
             }
             copyVector1dTo3d(F_trans, transinfo.F_trans_old);
         }
@@ -287,8 +287,8 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
             rotinfo.deltaR_mem = orient_new - orient;
         }
         if (m >= num_lbfgsiter_rot) {
-            rotinfo.deltaR_mem.deleteSlice(0);
-            rotinfo.deltaF_mem.deleteSlice(0);
+            rotinfo.deltaR_mem.deleteRow(0);
+            rotinfo.deltaF_mem.deleteRow(0);
         }
     }
     rotinfo.F_rot_old = F_rot;
