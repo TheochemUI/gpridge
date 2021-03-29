@@ -181,8 +181,8 @@ TEST_F(LBFGSTest, RotateDimerLow)
     G1_dtheta_ref(0, 4) = 21.0852193621926e-003;
     G1_dtheta_ref(0, 5) = -35.3650094447835e-003;
 
-    dimer.rotateDimer_low(R, orient, G01, F_rot, potential, dimer_sep,
-                          T_anglerot, estim_Curv, estim_G1, all_obs, nullptr,
+    dimer.rotateDimerInternal(R, orient, G01, F_rot, potential, dimer_sep,
+                          T_anglerot, estim_Curv, estim_G1, nullptr,
                           orient_new, orient_rot_new, Curv, G1, dtheta_obs);
 
     EXPECT_LE(std::fabs(Curv - Curv_ref), 10 * threshold)
