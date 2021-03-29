@@ -102,4 +102,4 @@ void ConstantCF::evaluateCovarianceMatrix(const Coord &x1, Coord &x2, Field<doub
     C = temp;
 }
 
-}  // namespace gpr
+} /* namespace gpr */

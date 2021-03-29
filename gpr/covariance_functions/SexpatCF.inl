@@ -82,6 +82,7 @@ inline Eigen::VectorXd SexpatCF::combineParameters()
     // TODO: check if parameters or prior functions should also be appended
     return res;
 }
-}
+
+} /* namespace gpr */
 
 #endif /* SexpatCF_inl */

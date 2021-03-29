@@ -17,6 +17,8 @@
 #include "../managers/io/LogManager.h"
 #include "../gpr/Enums.h"
 
+namespace gpr {
+
 /**
  * @brief Structure of a string key and template value.
  */
@@ -571,8 +573,8 @@ struct InputParameters {
  * @brief Structure of atoms positions and types.
  */
 struct AtomsPositionAndType {
-    gpr::Coord positions;
-    gpr::Field<Index_t> type;
+    Coord positions;
+    Field<Index_t> type;
     
     void resize(const Index_t num_atoms) {
         positions.resize(1, num_atoms * 3);
@@ -590,17 +592,17 @@ struct AtomsPositionAndType {
  * @brief Stores configurations of all atoms in the system.
  */
 struct AtomsConfiguration {
-    gpr::Coord positions;                       //!< Positions of all atoms in the system
-    gpr::Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
-    gpr::Field<Index_t> id;                     //!< ID of each atom (we do not use it)
-    gpr::Field<int> atomicNrs;              //!< Atomic Number of each atom
-    gpr::Field<Index_t> type;                   //!< Type of each atom
+    Coord positions;                       //!< Positions of all atoms in the system
+    Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
+    Field<Index_t> id;                     //!< ID of each atom (we do not use it)
+    Field<int> atomicNrs;              //!< Atomic Number of each atom
+    Field<Index_t> type;                   //!< Type of each atom
     
     AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms
     AtomsPositionAndType atoms_froz_inactive;   //!< Info on inactive frozen atoms
     AtomsPositionAndType atoms_mov;             //!< Info on moving atoms
     
-    gpr::Field<int> pairtype;           //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
+    Field<int> pairtype;           //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
                                         //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive
                                         //!< pairtypes are given index -1.
     Index_t n_pt;                       //!< Number of active pairtypes
@@ -609,7 +611,7 @@ struct AtomsConfiguration {
      * @brief Extract data from a 5-column \e field.
      * The field should have 5 column: 3 coordinates, indicator if atom is frozen, atom ID.
      */
-    void assignFromField(const gpr::Field<double>& field)
+    void assignFromField(const Field<double>& field)
     {
 #ifndef NDEBUG
         assertMsg(
@@ -693,11 +695,11 @@ struct AtomsConfiguration {
  * @brief Structure with necessary input information for the rotation method.
  */
 struct Rotinfo {
-    gpr::Coord F_rot_old;            //!< Rotational force of the
+    Coord F_rot_old;            //!< Rotational force of the
                                      //!< previous rotation iteration (= 0)
-    gpr::Coord F_modrot_old;         //!< Modified rotational force of the
+    Coord F_modrot_old;         //!< Modified rotational force of the
                                      //!< previous rotation iteration (= 0)
-    gpr::Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
+    Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
                                      //!< within the rotation plane of the
                                      //!< previous rotation iteration (= 0)
     Index_t cgiter_rot;              //!< Number of conjugated rotation
@@ -705,9 +707,9 @@ struct Rotinfo {
     Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
                                      //!< iterations before resetting the
                                      //!< conjugate directions (= D)
-    gpr::Field<double> deltaR_mem;   //!< Change of orientation in m previous
+    Field<double> deltaR_mem;   //!< Change of orientation in m previous
                                      //!< rotation iterations (in L-BFGS) (= [])
-    gpr::Field<double> deltaF_mem;   //!< Change of rotational force in m
+    Field<double> deltaF_mem;   //!< Change of rotational force in m
                                      //!< previous rotation iterations excluding
                                      //!< the last one (in L-BFGS) (= [])
     Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
@@ -763,14 +765,14 @@ struct Rotinfo {
  * @brief Structure with necessary input information for the translation method.
  */
 struct TransInfo {
-    gpr::Coord F_trans_old;  //!< Translational force of the previous
+    Coord F_trans_old;  //!< Translational force of the previous
                              //!< translation iteration (1 x D)
 
-    gpr::Coord F_modtrans_old;
+    Coord F_modtrans_old;
 
-    gpr::Coord deltaR_mem;        //!< Change of location in m previous
+    Coord deltaR_mem;        //!< Change of location in m previous
                                   //!< translation iterations (m x D)
-    gpr::Coord deltaF_mem;        //!< Change of translational force in
+    Coord deltaF_mem;        //!< Change of translational force in
                                   //!< m previous translation iterations
                                   //!< excluding the last one ((m-1) x D)
     Index_t num_cgiter_trans;     //!< Maximum number of conjugated rotation
@@ -836,9 +838,9 @@ struct StopCriteriaForDimer {
  * @brief Observation data: energy, gradient and positions.
  */
 struct Observation {
-    gpr::Coord R;
-    gpr::Field<double> E;
-    gpr::Coord G;
+    Coord R;
+    Field<double> E;
+    Coord G;
     
     void clear()
     {
@@ -886,5 +888,7 @@ struct EnergySurfaceOutputInfo {
     double dz = 0.1;
     uint8_t debug_level = DEBUG_L0;
 };
+
+} /* namespace gpr */
 
 #endif /* STRUCTURES_STRUCTURES_H_ */

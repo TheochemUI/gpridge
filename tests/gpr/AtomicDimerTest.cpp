@@ -10,6 +10,7 @@
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
 
+namespace gpr {
 namespace tests {
 
 AtomicDimerTest::AtomicDimerTest()
@@ -25,11 +26,11 @@ AtomicDimerTest::~AtomicDimerTest() { }
 
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
 {
-    Observation middle_point;
-    AtomsConfiguration atom_config;
-    vector3_reg box[3];
+    gpr::Observation middle_point;
+    gpr::AtomsConfiguration atom_config;
+    gpr::vector3_reg box[3];
     io::FileManager io_manager;
-    Index_t num_atoms = 2;
+    gpr::Index_t num_atoms = 2;
     Morse morse;
     double E_ref;
     gpr::Coord G_ref;
@@ -55,7 +56,7 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     
     atom_config.is_frozen.set(MOVING_ATOM);
 
-    for (Index_t n = 0; n < num_atoms; ++n)
+    for (gpr::Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;
 
     io_manager.readFromPlainFile(
@@ -75,8 +76,10 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     
     EXPECT_LE(fabs(middle_point.E[0] - E_ref), threshold)
                 << "Energy is not equal to the expected one.";
-    for (Index_t n = 0; n < G_ref.getSize(); ++n)
+    for (gpr::Index_t n = 0; n < G_ref.getSize(); ++n)
         EXPECT_LE(fabs(middle_point.G[n] - G_ref[n]), threshold)
                     << "A component of the gradient is not equal to the expected one.";
 }
+
 } /* namespace tests */
+} /* namespace gpr */

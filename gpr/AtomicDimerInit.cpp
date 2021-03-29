@@ -10,11 +10,11 @@
 
 namespace atmd {
 
-void AtomicDimer::initialize(const InputParameters& parameters,
-                             const Observation& init_observations,
-                             const Observation& init_middle_point,
+void AtomicDimer::initialize(const gpr::InputParameters& parameters,
+                             const gpr::Observation& init_observations,
+                             const gpr::Observation& init_middle_point,
                              const gpr::Coord& init_orientation,
-                             const AtomsConfiguration& init_atoms_config)
+                             const gpr::AtomsConfiguration& init_atoms_config)
 {
     if (parameters.method_rot.value == "LBFGS_alg")
         method_rot = LBFGS_alg;
@@ -49,7 +49,7 @@ void AtomicDimer::initialize(const InputParameters& parameters,
     // ====================================================================== //
     // ====================================================================== //
     gpr::Coord atoms_coords;
-    gpr::Field<Index_t> freezed_atoms;
+    gpr::Field<gpr::Index_t> freezed_atoms;
     cell_dimensions[0].set(parameters.cell_dimensions.value[0],
                            parameters.cell_dimensions.value[1],
                            parameters.cell_dimensions.value[2]);
@@ -88,4 +88,4 @@ void AtomicDimer::initialize(const InputParameters& parameters,
     debug_level = parameters.debug_level.value;
 }
 
-}
+} /* namespace atmd */

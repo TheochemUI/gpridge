@@ -13,6 +13,7 @@
 
 #include "../../../gpr/observation_models/LikGaussian.h"
 
+namespace gpr {
 namespace tests {
 
 class LikGaussianTest : public ::testing::Test {
@@ -26,5 +27,6 @@ public:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_LIKGAUSSIANTEST_H_ */

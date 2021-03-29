@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+namespace gpr {
 namespace tests {
 
 PriorTTest::PriorTTest()
@@ -64,3 +65,4 @@ TEST_F(PriorTTest, lpg)
 }
 
 } /* namespace tests */
+} /* namespace gpr */

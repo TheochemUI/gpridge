@@ -12,6 +12,7 @@
 
 #include "../../../gpr/ml/SCG.h"
 
+namespace gpr {
 namespace tests {
 
 class SCGTest : public ::testing::Test {
@@ -25,5 +26,6 @@ public:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* SCGTest_h */

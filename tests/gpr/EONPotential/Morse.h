@@ -15,10 +15,11 @@
       @author Anonymous (possibly A. Pedersen or G. Henkelman), revision: Jean Claude C. Berthet
       @date Unknown, revision: 2010, University of Iceland
       */
-//#include "LJBinary.h"
 #include <cmath>
 
+namespace gpr {
 namespace tests {
+
 /**
  * @brief Morse potential. Taken from EON.
  */
@@ -93,6 +94,8 @@ private:
     double a_;
     double energyCutoff_;
 };
-}
+
+} /* namespace tests */
+} /* namespace gpr */
 
 #endif

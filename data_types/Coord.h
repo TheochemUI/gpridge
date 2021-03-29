@@ -143,7 +143,18 @@ public:
     inline Coord& operator=(const Field<double>& other)
     {
         Field<double>::operator=(other);
-
+        return *this;
+    }
+    
+    /**
+     * @brief Assign the provided \e Eigen::Vector to \e this field.
+     * @note \e this field will be resized according to the \e other field.
+     * @param other Reference field.
+     * @return Reference to \e this field.
+     */
+    inline Coord& operator=(const Eigen::VectorXd& other)
+    {
+        Field<double>::operator=(other);
         return *this;
     }
     

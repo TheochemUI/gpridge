@@ -43,8 +43,8 @@ public:
      */
     void translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                         const gpr::Coord& F_R, const double curv,
-                        const TransitionParameters& param_trans,
-                        TransInfo& transinfo, gpr::Coord& R_new);
+                        const gpr::TransitionParameters& param_trans,
+                        gpr::TransInfo& transinfo, gpr::Coord& R_new);
 
     /**
      * @brief An auxiliary function for the dimer method ('dimer.m').
@@ -72,11 +72,11 @@ public:
                      const gpr::Coord& G01, const uint8_t potential,
                      const double dimer_sep, const double T_anglerot,
                      const double estim_Curv,
-                     const Observation& all_obs,
+                     const gpr::Observation& all_obs,
                      gpr::GaussianProcessRegression* gpr_model,
-                     Rotinfo& rotinfo,
+                     gpr::Rotinfo& rotinfo,
                      gpr::Coord& orient_new, double& Curv,
-                     Observation& observation);
+                     gpr::Observation& observation);
 
     /**
      * @brief An auxiliary function for the dimer method ('dimer.m').
@@ -110,11 +110,11 @@ public:
                          const uint8_t potential, const double dimer_sep,
                          const double T_anglerot, const double estim_Curv,
                          const double estim_G1,
-                         const Observation& all_obs,
+                         const gpr::Observation& all_obs,
                          gpr::GaussianProcessRegression* gpr_model,
                          gpr::Coord& orient_new,
                          gpr::Coord& orient_rot_new, double& Curv,
-                         gpr::Coord& G1, Observation& dtheta_obs);
+                         gpr::Coord& G1, gpr::Observation& dtheta_obs);
 
     /**
      * @brief An auxiliary function for the dimer method ('dimer.m').
@@ -137,10 +137,10 @@ private:
                           gpr::Coord& vector3d);
 
     // FIXME: add a comment
-    void extractSlice(const gpr::Coord& vector3d, const Index_t row,
+    void extractSlice(const gpr::Coord& vector3d, const gpr::Index_t row,
                       Eigen::VectorXd& vector1d);
 };
 
-}  // namespace dimer
+} /* namespace dimer */
 
 #endif /* GPR_DIMER_LBFGS_H_ */

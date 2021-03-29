@@ -8,6 +8,7 @@
 
 #include "DistanceTest.h"
 
+namespace gpr {
 namespace tests {
 
 DistanceTest::DistanceTest()
@@ -104,7 +105,7 @@ TEST_F(DistanceTest, DistMax1Dlog)
 
     distance.dist_max1Dlog(x1, x2, conf_info, dist);
 
-    for (Index_t n = 0; n < dist.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < dist.getSize(); ++n) {
         EXPECT_LE(std::fabs(dist(0, n) - dist_ref[n]), threshold)
             << "Elements of the matrix are not equal to the expected ones.";
     }
@@ -192,8 +193,8 @@ TEST_F(DistanceTest, DistAt)
 
     distance.dist_at(x1, x2, conf_info, lengthscale, dist);
 
-    for (Index_t n = 0; n < dist.getNumRows(); ++n) {
-        for (Index_t m = 0; m < dist.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < dist.getNumRows(); ++n) {
+        for (gpr::Index_t m = 0; m < dist.getNumCols(); ++m) {
             EXPECT_LE(std::fabs(dist(n, m) - dist_ref(n, m)), threshold)
                 << "Elements of the matrix are not equal to the expected ones.";
         }
@@ -216,8 +217,8 @@ TEST_F(DistanceTest, MinDistInteratomic)
 
     distance.mindist_interatomic(x, conf_info, dist);
 
-    for (Index_t n = 0; n < dist.getNumRows(); ++n) {
-        for (Index_t m = 0; m < dist.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < dist.getNumRows(); ++n) {
+        for (gpr::Index_t m = 0; m < dist.getNumCols(); ++m) {
             EXPECT_LE(std::fabs(dist(n, m) - dist_ref(n, m)), threshold)
                 << "Elements of the matrix are not equal to the expected ones.";
         }
@@ -225,3 +226,4 @@ TEST_F(DistanceTest, MinDistInteratomic)
 }
 
 } /* namespace tests */
+} /* namespace gpr */

@@ -9,7 +9,7 @@
 
 namespace math {
 
-bool MatrixProperties::isDD(const EigenMatrix& Matrix)
+bool MatrixProperties::isDD(const gpr::EigenMatrix& Matrix)
 {
     bool res = true;
 
@@ -37,17 +37,17 @@ bool MatrixProperties::isDD(const EigenMatrix& Matrix)
     return res;
 }
 
-bool MatrixProperties::isPD(const EigenMatrix& Matrix)
+bool MatrixProperties::isPD(const gpr::EigenMatrix& Matrix)
 {
     return xTAx(Matrix) > 0 ? true : false;
 }
 
-bool MatrixProperties::isPSD(const EigenMatrix& Matrix)
+bool MatrixProperties::isPSD(const gpr::EigenMatrix& Matrix)
 {
     return xTAx(Matrix) >= 0 ? true : false;
 }
 
-double MatrixProperties::xTAx(const EigenMatrix& Matrix)
+double MatrixProperties::xTAx(const gpr::EigenMatrix& Matrix)
 {
     Eigen::VectorXd z(Matrix.rows());
 

@@ -22,4 +22,4 @@ SCG::~SCG()
     settings.setDefault();
 }
 
-}  // namespace funcmin
+} /* namespace funcmin */

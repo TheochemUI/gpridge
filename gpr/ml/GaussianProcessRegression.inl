@@ -377,6 +377,7 @@ inline Index_t GaussianProcessRegression::getNumberOfPotentialCalls()
 {
     return num_of_potential_calls;
 }
-}  // namespace gpr
+
+} /* namespace gpr */
 
 #endif /* GPR_ML_GAUSSIANPROCESSREGRESSION_INL_ */

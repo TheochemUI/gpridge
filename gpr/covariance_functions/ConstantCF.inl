@@ -33,6 +33,6 @@ inline Eigen::VectorXd ConstantCF::combineParameters()
     return res;
 }
 
-}
+} /* namespace gpr */
 
 #endif /* ConstantCF_inl */

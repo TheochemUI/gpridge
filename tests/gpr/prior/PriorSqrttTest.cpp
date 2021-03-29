@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+namespace gpr {
 namespace tests {
 
 PriorSqrttTest::PriorSqrttTest()
@@ -63,4 +64,5 @@ TEST_F(PriorSqrttTest, lpg)
         << "Value of `lpg[0]` is not equal to the expected one.";
 }
 
-}  // namespace tests
+} /* namespace tests */
+} /* namespace gpr */

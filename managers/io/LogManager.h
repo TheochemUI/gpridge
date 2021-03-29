@@ -11,7 +11,9 @@
 
 #include <iostream>
 
+namespace gpr {
 namespace io {
+
 /**
  * @brief Responsible for logging.
  */
@@ -33,6 +35,8 @@ public:
         return *this;
     }
 };
-}  // namespace io
+
+} /* namespace io */
+} /* namespace gpr */
 
 #endif /* MANAGERS_IO_LOGMANAGER_H_ */

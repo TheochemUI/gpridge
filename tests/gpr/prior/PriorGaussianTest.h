@@ -13,6 +13,7 @@
 
 #include "../../../gpr/prior/PriorGaussian.h"
 
+namespace gpr {
 namespace tests {
 
 class PriorGaussianTest : public ::testing::Test {
@@ -26,5 +27,6 @@ protected:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_PRIORGAUSSIANTEST_H_ */

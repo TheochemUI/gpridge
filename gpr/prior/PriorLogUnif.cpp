@@ -33,4 +33,5 @@ void PriorLogUnif::evaluateLogPriorGradient(const Field<double>& x, Field<double
         lpg[n] = -1. / x[n];
     }
 }
+
 } /* namespace gpr */

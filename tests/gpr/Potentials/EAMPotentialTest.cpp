@@ -7,6 +7,7 @@
 
 #include "EAMPotentialTest.h"
 
+namespace gpr {
 namespace tests {
 
 EAMPotentialTest::EAMPotentialTest()
@@ -29,7 +30,7 @@ TEST_F(EAMPotentialTest, CuH2)
     double E_ref;
     double celldim[9];
     pot::EAMPotential eam_potential;
-    Index_t  num_atoms = 218;
+    gpr::Index_t  num_atoms = 218;
     
     R.resize(1, 3 * num_atoms);
     F_ref.resize(1, 3 * num_atoms);
@@ -62,7 +63,7 @@ TEST_F(EAMPotentialTest, CuH2)
     EXPECT_LE(std::fabs(E - E_ref), threshold)
         << "Energy value is greater than the expected one.";
 
-    for (Index_t n = 0; n < R.getNumPoints(); ++n) {
+    for (gpr::Index_t n = 0; n < R.getNumPoints(); ++n) {
         EXPECT_LE(std::fabs(F.at(n).x - F_ref.at(n).x), threshold)
             << "X-component of the force field is greater than the expected "
                "one."
@@ -77,4 +78,6 @@ TEST_F(EAMPotentialTest, CuH2)
             << n;
     }
 }
-}
+
+} /* namespace tests */
+} /* namespace gpr */

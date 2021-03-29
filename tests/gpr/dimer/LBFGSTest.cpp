@@ -10,6 +10,7 @@
 
 #include "../../../gpr/Enums.h"
 
+namespace gpr {
 namespace tests {
 
 LBFGSTest::LBFGSTest()
@@ -59,7 +60,7 @@ TEST_F(LBFGSTest, RotateForce)
 
     dimer.rotateForce(G01, orient, dimer_sep, F_rot);
 
-    for (Index_t n = 0; n < F_rot.getNumCols(); ++n) {
+    for (gpr::Index_t n = 0; n < F_rot.getNumCols(); ++n) {
         EXPECT_LE(std::fabs(F_rot(0, n) - F_rot_ref[n]), threshold)
             << "Elements of the field are not equal to the expected ones.";
     }
@@ -81,8 +82,8 @@ TEST_F(LBFGSTest, RotateDimerLow)
     gpr::Coord orient_rot_new;
     double Curv;
     gpr::Coord G1;
-    Observation dtheta_obs;
-    Observation all_obs;
+    gpr::Observation dtheta_obs;
+    gpr::Observation all_obs;
 
     gpr::Coord orient_new_ref;
     gpr::Coord orient_rot_new_ref;
@@ -190,25 +191,25 @@ TEST_F(LBFGSTest, RotateDimerLow)
     EXPECT_LE(std::fabs(E1_dtheta_ref - E1_dtheta_ref), 10 * threshold)
         << "Energy is not equal to the expected one.";
 
-    for (Index_t n = 0; n < orient_new_ref.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < orient_new_ref.getSize(); ++n) {
         EXPECT_LE(std::fabs(orient_new[n] - orient_new_ref[n]), threshold)
             << "Orientation field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < orient_rot_new_ref.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < orient_rot_new_ref.getSize(); ++n) {
         EXPECT_LE(std::fabs(orient_rot_new[n] - orient_rot_new_ref[n]),
                   threshold)
             << "Rotated orientation field is not equal to the expected one."
             << n;
     }
-    for (Index_t n = 0; n < G1_ref.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < G1_ref.getSize(); ++n) {
         EXPECT_LE(std::fabs(G1[n] - G1_ref[n]), threshold)
             << "Gradient field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < R1_dtheta_ref.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < R1_dtheta_ref.getSize(); ++n) {
         EXPECT_LE(std::fabs(dtheta_obs.R[n] - R1_dtheta_ref[n]), threshold)
             << "Position field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < G1_dtheta_ref.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < G1_dtheta_ref.getSize(); ++n) {
         EXPECT_LE(std::fabs(dtheta_obs.G[n] - G1_dtheta_ref[n]), threshold)
             << "Rotated gradient field is not equal to the expected one." << n;
     }
@@ -223,11 +224,11 @@ TEST_F(LBFGSTest, RotateDimer)
     double dimer_sep;
     double T_anglerot;
     double estim_Curv;
-    Rotinfo rotinfo;
+    gpr::Rotinfo rotinfo;
     gpr::Coord orient_new;
     double Curv;
-    Observation observation;
-    Observation all_obs;
+    gpr::Observation observation;
+    gpr::Observation all_obs;
 
     R.resize(1, 2 * 3);
     orient.resize(1, 2 * 3);
@@ -327,32 +328,32 @@ TEST_F(LBFGSTest, RotateDimer)
     EXPECT_LE(std::fabs(observation.E(0, 0) - E_obs_ref), 10 * threshold)
         << "Energy is not equal to the expected one.";
 
-    for (Index_t n = 0; n < orient_new.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < orient_new.getSize(); ++n) {
         EXPECT_LE(std::fabs(orient_new[n] - orient_new_ref[n]), threshold)
             << "Orientation field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < observation.R.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < observation.R.getSize(); ++n) {
         EXPECT_LE(std::fabs(observation.R[n] - R_obs_ref[n]), threshold)
             << "Coordinates of the new observed location are not equal to the "
                "expected one."
             << n;
     }
-    for (Index_t n = 0; n < observation.G.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < observation.G.getSize(); ++n) {
         EXPECT_LE(std::fabs(observation.G[n] - G_obs_ref[n]), threshold)
             << "Gradient field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < rotinfo.F_rot_old.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < rotinfo.F_rot_old.getSize(); ++n) {
         EXPECT_LE(std::fabs(rotinfo.F_rot_old[n] - rotinfo_F_rot_old_ref[n]),
                   threshold)
             << "Rotational force field is not equal to the expected one." << n;
     }
-    for (Index_t n = 0; n < rotinfo.deltaR_mem.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < rotinfo.deltaR_mem.getSize(); ++n) {
         EXPECT_LE(std::fabs(rotinfo.deltaR_mem[n] - rotinfo_deltaR_mem_ref[n]),
                   threshold)
             << "Change of orientation field is not equal to the expected one."
             << n;
     }
-    for (Index_t n = 0; n < rotinfo.deltaF_mem.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < rotinfo.deltaF_mem.getSize(); ++n) {
         EXPECT_LE(std::fabs(rotinfo.deltaF_mem[n] - rotinfo_deltaF_mem_ref[n]),
                   threshold)
             << "Change of rotational field is not equal to the expected one."
@@ -366,10 +367,10 @@ TEST_F(LBFGSTest, TranslateDimer)
     gpr::Coord orient;
     gpr::Coord F_R;
     double curv;
-    TransInfo transinfo;
+    gpr::TransInfo transinfo;
     gpr::Coord R_new;
     gpr::Coord R_new_ref;
-    TransitionParameters translation_param;
+    gpr::TransitionParameters translation_param;
 
     R_new_ref.resize(1, 3 * 2);
     R.resize(1, 3 * 2);
@@ -418,9 +419,11 @@ TEST_F(LBFGSTest, TranslateDimer)
     EXPECT_EQ(R_new.getSize(), 6)
         << "Number of elements in the field is not equal to the expected one.";
 
-    for (Index_t n = 0; n < R_new.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < R_new.getSize(); ++n) {
         EXPECT_LE(fabs(R_new[n] - R_new_ref[n]), DBL_EPSILON * 1e3)
             << "Elements of the field are not equal to the expected ones.";
     }
 }
-}  // namespace tests
+
+} /* namespace tests */
+} /* namespace gpr */

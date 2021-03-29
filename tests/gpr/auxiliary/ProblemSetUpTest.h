@@ -14,6 +14,7 @@
 #include "../../../gpr/auxiliary/ProblemSetUp.h"
 #include "../../../managers/io/FileManager.h"
 
+namespace gpr {
 namespace tests {
 
 class ProblemSetUpTest : public ::testing::Test {
@@ -27,6 +28,7 @@ public:
     double threshold;
 };
 
-}  // namespace tests
+} /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_GPDIMERTEST_H_ */

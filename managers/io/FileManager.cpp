@@ -8,6 +8,7 @@
 
 #include "FileManager.h"
 
+namespace gpr {
 namespace io {
 
 FileManager::FileManager()
@@ -21,7 +22,7 @@ FileManager::~FileManager()
 }
 
 void FileManager::readInputFile(const std::string file_name,
-                                InputParameters &parameters)
+                                gpr::InputParameters &parameters)
 {
     std::ifstream is;
     std::string line;
@@ -198,7 +199,7 @@ bool FileManager::writeXYZFile(const std::string file_name, const gpr::Coord& fi
     out_stream.open(file_name, mode);
     
     if (out_stream.is_open()) {
-        for (Index_t n = 0; n < field.getNumPoints(); ++n) {
+        for (gpr::Index_t n = 0; n < field.getNumPoints(); ++n) {
             out_stream << field.at(0, n) << "\n";
         }
         out_stream.close();
@@ -212,3 +213,4 @@ bool FileManager::writeXYZFile(const std::string file_name, const gpr::Coord& fi
 }
 
 } /* namespace io */
+} /* namespace gpr */

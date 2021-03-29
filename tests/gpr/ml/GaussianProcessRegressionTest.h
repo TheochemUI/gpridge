@@ -16,6 +16,7 @@
 #include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../managers/io/FileManager.h"
 
+namespace gpr {
 namespace tests {
 
 class GaussianProcessRegressionTest : public gpr::GaussianProcessRegression,
@@ -24,17 +25,17 @@ public:
     GaussianProcessRegressionTest();
     virtual ~GaussianProcessRegressionTest();
 
-//    gpr::GaussianProcessRegression gpr_model;
-    EigenMatrix x1;
-    EigenMatrix x2;
+    gpr::EigenMatrix x1;
+    gpr::EigenMatrix x2;
     Eigen::VectorXd x1_ind;
     Eigen::VectorXd x2_ind;
-    AtomsConfiguration conf_info;
+    gpr::AtomsConfiguration conf_info;
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_GAUSSIANPROCESSREGRESSIONTEST_H_ */

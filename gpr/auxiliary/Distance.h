@@ -16,6 +16,7 @@
 #include "../../structures/Structures.h"
 
 namespace aux {
+
 /**
  * @brief Methods to calculate distance between atoms.
  */
@@ -55,7 +56,8 @@ public:
      * configurations C' (n1 x n2)
      */
     void dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
-                       const AtomsConfiguration& conf_info, gpr::Field<double>& dist);
+                       const gpr::AtomsConfiguration& conf_info,
+                       gpr::Field<double>& dist);
 
     /**
      * @brief Give the distance between two atomic configurations as defined in
@@ -94,7 +96,7 @@ public:
      * C and C' (n1 x n2)
      */
     void dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
-                 const AtomsConfiguration& conf_info,
+                 const gpr::AtomsConfiguration& conf_info,
                  const gpr::Field<double>& lengthscale,
                  gpr::Field<double>& dist);
 
@@ -109,7 +111,7 @@ public:
      * @param dist
      */
     void dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
-                     const AtomsConfiguration& conf_info,
+                     const gpr::AtomsConfiguration& conf_info,
                      const gpr::Field<double>& lengthscale,
                      std::vector<gpr::Field<double> >& dist);
 
@@ -137,10 +139,10 @@ public:
      * @param dist         matrix including the minimum interatomic distances
      * for each moving atom in configurations C (n x N_mov)
      */
-    void mindist_interatomic(const gpr::Coord& x, const AtomsConfiguration& conf_info,
+    void mindist_interatomic(const gpr::Coord& x, const gpr::AtomsConfiguration& conf_info,
                              gpr::Field<double>& dist);
 };
 
-}  // namespace aux
+} /* namespace aux */
 
 #endif /* GPR_DISTANCE_H_ */

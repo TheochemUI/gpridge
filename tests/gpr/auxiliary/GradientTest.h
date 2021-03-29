@@ -14,6 +14,7 @@
 #include "../../../gpr/auxiliary/Gradient.h"
 #include "../../../managers/io/FileManager.h"
 
+namespace gpr {
 namespace tests {
 
 class GradientTest : public ::testing::Test {
@@ -22,12 +23,13 @@ public:
     virtual ~GradientTest();
 
     aux::Gradient gradient;
-    AtomsConfiguration conf_info;
+    gpr::AtomsConfiguration conf_info;
     io::FileManager io_manager;
 
     double threshold;
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_GRADIENTTEST_H_ */
