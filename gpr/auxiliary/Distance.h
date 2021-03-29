@@ -139,17 +139,6 @@ public:
      */
     void mindist_interatomic(const gpr::Coord& x, const AtomsConfiguration& conf_info,
                              gpr::Field<double>& dist);
-
-    /**
-     * @brief Return the Euclidean distance matrix for metric_euclidean.
-     * If we end up here the mex file has not been compiled. In this case the
-     * function returns NaN and the distance is evaluated in metric_euclidean.
-     * @param x
-     * @param metric
-     * @param dist
-     */
-    void dist_euclidean(const gpr::Coord& x, const gpr::Field<double>& metric,
-                        gpr::Field<double>& dist);
 };
 
 }  // namespace aux

@@ -24,9 +24,9 @@ public:
     virtual ~Coord() { }
 
     /**
-     * @brief Returns reference to the value.
-     * @param i Element index.
-     * @return Reference to the element.
+     * @brief Return reference to the vector.
+     * @param i Vector index.
+     * @return Reference to the 3D vector.
      */
     inline elt_type at(const Index_t i) const
     {
@@ -34,10 +34,10 @@ public:
     }
 
     /**
-     * @brief Returns reference to the value.
-     * @param i Element index in i-th direction.
-     * @param j Element index in j-th direction.
-     * @return Reference to the element.
+     * @brief Return reference to the vector.
+     * @param i Row index.
+     * @param j Column index.
+     * @return Reference to the 3D vector.
      */
     inline elt_type at(const Index_t i, const Index_t j) const
     {
@@ -45,10 +45,24 @@ public:
     }
 
     /**
-     * @brief Assigns coordinates of a vector to the corresponding location in
+     * @brief Assign coordinates of a vector to the corresponding location in
      *        the field.
-     * @param i Index in i-th direction.
-     * @param j Index in i-th direction.
+     * @param i Vector index.
+     * @param vec 3D vector.
+     */
+    inline void set(const Index_t i, const vector3_reg vec)
+    {
+        Index_t id = i * 3;
+        operator[](id) = vec.x;
+        operator[](id + 1) = vec.y;
+        operator[](id + 2) = vec.z;
+    }
+    
+    /**
+     * @brief Assign coordinates of a vector to the corresponding location in
+     *        the field.
+     * @param i Row index.
+     * @param j Column index.
      * @param vec 3D vector.
      */
     inline void set(const Index_t i, const Index_t j, const vector3_reg vec)
@@ -60,24 +74,10 @@ public:
     }
 
     /**
-     * @brief Assigns coordinates of a vector to the corresponding location in
-     *        the field.
-     * @param i Index in i-th direction.
-     * @param vec 3D vector.
-     */
-    inline void set(const Index_t i, const vector3_reg vec)
-    {
-        Index_t id = i * 3;
-        operator()(id) = vec.x;
-        operator()(id + 1) = vec.y;
-        operator()(id + 2) = vec.z;
-    }
-
-    /**
-     * @brief Returns number of 3D points in the field.
-     * \warning This function retunst number of 3D points, not number of
+     * @brief Returns number of 3D vectors in \e this field.
+     * \note This function retunst number of 3D points, not number of
      * elements!
-     * @return Number of points.
+     * @return Number of 3D vectors.
      */
     inline Index_t getNumPoints() const
     {
@@ -85,9 +85,9 @@ public:
     }
 
     /**
-     * @brief Append \e vector to the end of the current data.
+     * @brief Append 3D \e vector to \e this field.
      */
-    inline void appendVector3d(const vector3_reg& vector)
+    inline void appendVector3D(const vector3_reg& vector)
     {
         Index_t old_nj = this->getNumCols();
         Coord tmp;
@@ -114,18 +114,41 @@ public:
     }
     
     /**
-     * @brief Delete 3 points from the vertical slice \e i .
+     * @brief Delete 3D vector from the column \e j.
+     * \note This operation is expensive
+     * @param j Column index.
      */
-    inline void deleteSliceVAt(const Index_t j)
+    inline void deleteColumnAt(const Index_t j)
     {
-        this->deleteSliceV(3 * j + 2);
-        this->deleteSliceV(3 * j + 1);
-        this->deleteSliceV(3 * j);
+        this->deleteColumn(3 * j + 2);
+        this->deleteColumn(3 * j + 1);
+        this->deleteColumn(3 * j);
     }
 
     /**
-     * @brief Copies elements of the provided object of coordinates to elements
-     * of this object of coordinates.
+     * @brief Copy elements of the provided \e std::vector to elements of \e this field.
+     * @param other Reference vector.
+     */
+    inline void operator=(const std::vector<double>& other)
+    {
+        Field<double>::operator=(other);
+    }
+
+    /**
+     * @brief Copy elements of the \e other field to elements of \e this field.
+     * \note \e this field will be resized according to the \e other field.
+     * @param other Reference field.
+     * @return Reference to \e this field.
+     */
+    inline Coord& operator=(const Field<double>& other)
+    {
+        Field<double>::operator=(other);
+
+        return *this;
+    }
+    
+    /**
+     * @brief Assign elements of the \e other field to \e this field.
      * \note \e this object will be resized according to the \e other object.
      * @param other Reference coordinates.
      * @return Reference to \e this coordinates.
@@ -140,32 +163,10 @@ public:
     }
 
     /**
-     * @brief Copies elements of the provided vector to elements of this field.
-     * @param other Reference vector.
-     */
-    inline void operator=(const std::vector<double>& other)
-    {
-        Field<double>::operator=(other);
-    }
-
-    /**
-     * @brief Copies elements of the provided field to elements of this field.
-     * \note \e this field will be resized according to the \e other field.
-     * @param other Reference field.
-     * @return Reference to \e this field.
-     */
-    inline Coord& operator=(const Field<double>& other)
-    {
-        Field<double>::operator=(other);
-
-        return *this;
-    }
-
-    /**
      * @brief Normalize row \e i.
-     *
      * This function calculates the norm or row \e i and divides all elements in the row by the calculated
      * norm.
+     * @param i Row index.
      */
     // FIXME: add unit test
     inline void normalizeRow(const Index_t i)
@@ -175,14 +176,15 @@ public:
             norm += this->at(i, j).dot(this->at(i, j));
         }
         norm = sqrt(norm);
+        double norm_rec = 1. / norm;
         for(Index_t n = 0; n < this->getSize(); ++n) {
-            this->operator[](n) /= norm;
+            this->operator[](n) *= norm_rec;
         }
     }
     
 private:
     /**
-     * @brief Returns a 3d vector from the index \e id.
+     * @brief Returns a 3D vector from the specified index \e id.
      */
     inline elt_type getVector(Index_t id) const
     {

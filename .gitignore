@@ -211,3 +211,6 @@ doxyYoda/
 doxyYoda_0.0.2.tar.gz
 html/
 cppreference-doxygen-web.tag.xml
+
+# VS-code files
+.vscode/

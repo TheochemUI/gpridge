@@ -257,12 +257,4 @@ void Distance::mindist_interatomic(const gpr::Coord& x, const AtomsConfiguration
     }
 }
 
-void Distance::dist_euclidean(const gpr::Coord& x, const gpr::Field<double>& metric,
-                              gpr::Field<double>& dist)
-{
-    // FIXME: for now it reproduces the behavior of the matlab function.
-    //        Should be changed!
-    dist = std::nan("");
-}
-
 } /* namespace gpr */
