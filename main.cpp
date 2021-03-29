@@ -125,9 +125,9 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
     
     // Define the initial middle point of the dimer
     // Initial middle point not observed
-    R_init.resize(1, R_sp.getNj());
+    R_init.resize(1, R_sp.getNumCols());
     double dist_sp = parameters.dist_sp.value[parameters.i_dist.value];
-    for(Index_t n = 0; n < R_sp.getNj(); ++n) {
+    for(Index_t n = 0; n < R_sp.getNumCols(); ++n) {
         R_init[n] = R_sp[n] + dist_sp * orient_start(parameters.i_run.value, n);
     }
     E_init.clear();
@@ -159,24 +159,40 @@ void setUpProblem(atmd::AtomicDimer &atomic_dimer)
 int main(int argc, char **argv)
 {
     int error = 0;
+//
+//    int a = 5;
+//    int b = 3;
+//    int *const foo = &a;    // const pointer to int
+//    int const *bar = &a;    // pointer to const int
+//
+//    std::cout << *foo << "\n";
+//    *foo = b;
+//    (*foo)++;
+//    std::cout << *foo << "\n";
+//
+//    std::cout << *bar << "\n";
+//    bar = foo;
+//    (*bar)++;
+//    std::cout << *bar << "\n";
+    
+    
+//    ::testing::InitGoogleTest(&argc, argv);
+//    error = RUN_ALL_TESTS();
 
-    ::testing::InitGoogleTest(&argc, argv);
-    error = RUN_ALL_TESTS();
+    // Declare main objects
+    atmd::AtomicDimer atomic_dimer;
+    pot::EAMPotential *eam_potential = new pot::EAMPotential;
 
-//    // Declare main objects
-//    atmd::AtomicDimer atomic_dimer;
-//    pot::EAMPotential *eam_potential = new pot::EAMPotential;
-//
-//    // Set up the problem
-//    // Define (default) properties of the internal algorithms
-//    // TODO: just make a separate class to initialize everything
-//    //    atomic_dimer.setUpDefault();
-//    setUpProblem(atomic_dimer);
-//
-//    // Execute the dimer method with GPR
-//    atomic_dimer.execute(*eam_potential);
-//
-//    delete eam_potential;
+    // Set up the problem
+    // Define (default) properties of the internal algorithms
+    // TODO: just make a separate class to initialize everything
+    //    atomic_dimer.setUpDefault();
+    setUpProblem(atomic_dimer);
+
+    // Execute the dimer method with GPR
+    atomic_dimer.execute(*eam_potential);
+
+    delete eam_potential;
     
     return error;
 }

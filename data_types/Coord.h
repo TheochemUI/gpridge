@@ -13,7 +13,9 @@
 #include "Vector3_reg.h"
 
 namespace gpr {
-
+/**
+ * @brief Wrapper over the \e Field class. Allows operating on 3D vectors stored in a 1D std::vector.
+ */
 class Coord : public Field<double> {
     typedef vector3_reg elt_type;
 
@@ -39,7 +41,7 @@ public:
      */
     inline elt_type at(const Index_t i, const Index_t j) const
     {
-        return getVector(3 * j + this->_nj * i);
+        return getVector(3 * j + this->_cols * i);
     }
 
     /**
@@ -87,18 +89,18 @@ public:
      */
     inline void appendVector3d(const vector3_reg& vector)
     {
-        Index_t old_nj = this->getNj();
+        Index_t old_nj = this->getNumCols();
         Coord tmp;
-        Index_t ni = this->getNi() > 0 ? this->getNi() : 1;
-        Index_t nj = this->getNj() + 3;
+        Index_t ni = this->getNumRows() > 0 ? this->getNumRows() : 1;
+        Index_t nj = this->getNumCols() + 3;
         
         tmp = *this;
         
         this->resize(ni, nj);
 
         // Copy old field as it was (block)
-        for(Index_t i = 0; i < tmp.getNi(); ++i) {
-            for(Index_t j = 0; j < tmp.getNj(); ++j) {
+        for(Index_t i = 0; i < tmp.getNumRows(); ++i) {
+            for(Index_t j = 0; j < tmp.getNumCols(); ++j) {
                 this->operator()(i, j) = tmp(i, j);
             }
         }

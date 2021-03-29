@@ -22,6 +22,9 @@
 
 namespace atmd {
 
+/**
+ * @brief Atomic dimer
+ */
 class AtomicDimer {
 public:
     /**
@@ -453,7 +456,7 @@ private:
     
     // Auxiliary counter
     Index_t file_counter = 0;
-    DebugOutputInfo debug_output_info;
+    EnergySurfaceOutputInfo debug_output_info;
     Index_t debug_level;
 };
 

@@ -18,6 +18,10 @@
 //#include "LJBinary.h"
 #include <cmath>
 
+namespace tests {
+/**
+ * @brief Morse potential. Taken from EON.
+ */
 class Morse {
 public:
     Morse()
@@ -89,4 +93,6 @@ private:
     double a_;
     double energyCutoff_;
 };
+}
+
 #endif

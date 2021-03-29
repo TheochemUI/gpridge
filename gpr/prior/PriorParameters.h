@@ -12,6 +12,9 @@
 #include "../../data_types/Field.h"
 
 namespace gpr {
+/**
+ * @brief Class of prior parameters.
+ */
 class PriorParameters {
 public:
     PriorParameters()
@@ -68,9 +71,6 @@ protected:
     double mu;  // location [0]
     double s2;  // scale squared (variance) [1]
     double nu;  // degrees of freedom
-    //    gpr::Field<double> mu;       // location [0]
-    //    gpr::Field<double> s2;       // scale squared (variance) [1]
-    //    gpr::Field<double> nu;       // degrees of freedom
 };
 
 }  // namespace gpr

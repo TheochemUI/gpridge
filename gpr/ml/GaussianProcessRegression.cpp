@@ -194,8 +194,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     Field<double> C;
     Coord x_coord;
     x_coord.resize((Index_t)x.rows(), (Index_t)x.cols());
-    for (Index_t i = 0; i < x_coord.getNi(); ++i) {
-        for (Index_t j = 0; j < x_coord.getNj(); ++j) {
+    for (Index_t i = 0; i < x_coord.getNumRows(); ++i) {
+        for (Index_t j = 0; j < x_coord.getNumCols(); ++j) {
             x_coord(i, j) = x(i, j);
         }
     }
@@ -206,8 +206,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 #endif
     lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C);
 
-    for (Index_t i = 0; i < C.getNi(); ++i) {
-        for (Index_t j = 0; j < C.getNj(); ++j) {
+    for (Index_t i = 0; i < C.getNumRows(); ++i) {
+        for (Index_t j = 0; j < C.getNumCols(); ++j) {
             cov_matrix(i, j) += C(i, j);
         }
     }
@@ -564,7 +564,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 {
     // NOTE: C is a truncated covariance!
 
-    Index_t N_im = image1.R.getNi();
+    Index_t N_im = image1.R.getNumRows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
     EigenMatrix KK;
@@ -589,9 +589,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
     counter = N_im;
-    image1.G.resize(N_im, image1.R.getNj());
-    for (Index_t j = 0; j < image1.G.getNj(); ++j) {
-        for (Index_t i = 0; i < image1.G.getNi(); ++i) {
+    image1.G.resize(N_im, image1.R.getNumCols());
+    for (Index_t j = 0; j < image1.G.getNumCols(); ++j) {
+        for (Index_t i = 0; i < image1.G.getNumRows(); ++i) {
             image1.G(i, j) = EG_R(counter++);
         }
     }

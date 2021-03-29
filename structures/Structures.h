@@ -17,18 +17,27 @@
 #include "../managers/io/LogManager.h"
 #include "../gpr/Enums.h"
 
+/**
+ * @brief Structure of a string key and template value.
+ */
 template <typename T>
 struct KeyValuePair {
     std::string key;
     T value;
 };
 
+/**
+ * @brief A simple pair with identical datatypes.
+ */
 template <typename T>
 struct Pair {
     T first;
     T second;
 };
 
+/**
+ * @brief A simple triplet with identical datatypes.
+ */
 template <typename T>
 struct Triplet {
     T first;
@@ -36,6 +45,9 @@ struct Triplet {
     T third;
 };
 
+/**
+ * @brief Structure of directional derivatives.
+ */
 template <typename T>
 struct Derivatives {
     T D1;
@@ -43,11 +55,17 @@ struct Derivatives {
     T D12;
 };
 
+/**
+ * @brief Sturcture of pair of indices.
+ */
 struct Indices2D {
     uint32_t i;
     uint32_t j;
 };
 
+/**
+ * @brief Structure of limits for iterational loops.
+ */
 struct IterationsLimits {
     Index_t outer = 0;
     Index_t inner = 0;
@@ -58,6 +76,9 @@ struct IterationsLimits {
     }
 };
 
+/**
+ * @brief Structure of GPR properties.
+ */
 struct GPRSetup {
     double sigma2;
     double jitter_sigma2;
@@ -114,6 +135,9 @@ struct OptimizationAlgorithmSettings {
     }
 };
 
+/**
+ * @brief Structure of energy and gradient stored in Eigen-compatible form.
+ */
 struct EnergyAndGradient {
     double* energy;
     Eigen::VectorXd* gradient;
@@ -455,7 +479,7 @@ struct InputParameters {
     KeyValuePair<double> lambda = {"lambda", 10.};
     
     /**
-     * @brief Prints the content of the structure.
+     * @brief Print the content of the structure.
      */
     void print()
     {
@@ -543,6 +567,9 @@ struct InputParameters {
     }
 };
 
+/**
+ * @brief Structure of atoms positions and types.
+ */
 struct AtomsPositionAndType {
     gpr::Coord positions;
     gpr::Field<Index_t> type;
@@ -560,8 +587,7 @@ struct AtomsPositionAndType {
 };
 
 /**
- * \struct Stores configurations of all atoms in the system.
- * \note The internal data is stored in a form of 1D vectors with 'j' as a major index.
+ * @brief Stores configurations of all atoms in the system.
  */
 struct AtomsConfiguration {
     gpr::Coord positions;                       //!< Positions of all atoms in the system
@@ -590,17 +616,17 @@ struct AtomsConfiguration {
                   field.getSize() != 0,
                   "The reference field cannot be empty!");
         assertMsg(
-                  field.getNj() >= 5,
+                  field.getNumCols() >= 5,
                   "The reference field should have 5 or more columns!");
 #endif
         
         Index_t counter = 0;
         
-        positions.resize(1, 3 * field.getNi());
-        is_frozen.resize(1, field.getNi());
-        id.resize(1, field.getNi());
+        positions.resize(1, 3 * field.getNumRows());
+        is_frozen.resize(1, field.getNumRows());
+        id.resize(1, field.getNumRows());
         
-        for (Index_t i = 0; i < field.getNi(); ++i) {
+        for (Index_t i = 0; i < field.getNumRows(); ++i) {
             for (Index_t j = 0; j < 3; ++j) {
                 positions[counter++] = field(i, j);
             }
@@ -663,6 +689,9 @@ struct AtomsConfiguration {
     }
 };
 
+/**
+ * @brief Structure with necessary input information for the rotation method.
+ */
 struct Rotinfo {
     gpr::Coord F_rot_old;            //!< Rotational force of the
                                      //!< previous rotation iteration (= 0)
@@ -730,6 +759,9 @@ struct Rotinfo {
     }
 };
 
+/**
+ * @brief Structure with necessary input information for the translation method.
+ */
 struct TransInfo {
     gpr::Coord F_trans_old;  //!< Translational force of the previous
                              //!< translation iteration (1 x D)
@@ -764,8 +796,18 @@ struct TransInfo {
     }
 };
 
+/**
+ * @brief Structure of translation parameters
+ */
 struct TransitionParameters{
+    /**
+     * Basic step length.
+     */
     double step_length;
+    
+    /**
+     * Maximum permissible step length.
+     */
     double max_step_length;
 };
 
@@ -790,6 +832,9 @@ struct StopCriteriaForDimer {
     }
 };
 
+/**
+ * @brief Observation data: energy, gradient and positions.
+ */
 struct Observation {
     gpr::Coord R;
     gpr::Field<double> E;
@@ -817,17 +862,20 @@ struct Observation {
         io::LogManager log_man;
         
         log_man << "R size: " << R.getSize() << "\n";
-        log_man << "R (_ni, _nj): " << R.getNi() << " " << R.getNj() << "\n\n";
+        log_man << "R (_ni, _nj): " << R.getNumRows() << " " << R.getNumCols() << "\n\n";
         
         log_man << "E size: " << E.getSize() << "\n";
-        log_man << "E (_ni, _nj): " << E.getNi() << " " << E.getNj() << "\n\n";
+        log_man << "E (_ni, _nj): " << E.getNumRows() << " " << E.getNumCols() << "\n\n";
         
         log_man << "G size: " << G.getSize() << "\n";
-        log_man << "G (_ni, _nj): " << G.getNi() << " " << G.getNj() << "\n\n";
+        log_man << "G (_ni, _nj): " << G.getNumRows() << " " << G.getNumCols() << "\n\n";
     }
 };
 
-struct DebugOutputInfo{
+/**
+ * @brief A structure with information used to write the energy surface to a file.
+ */
+struct EnergySurfaceOutputInfo {
     std::string out_dir = "output";
     std::string file_name_R = "position";
     std::string file_name_E = "energy";

@@ -16,7 +16,9 @@
 #include "../../structures/Structures.h"
 
 namespace aux {
-
+/**
+ * @brief Methods to calculate gradients (derivatives) with respect to different directions.
+ */
 class Gradient {
 public:
     Gradient() { }

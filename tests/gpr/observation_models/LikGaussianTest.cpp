@@ -34,8 +34,8 @@ TEST_F(LikGaussianTest, trcov)
 
     lik_gaussian.evaluateTrainingCovarianceMatrix(x, C);
 
-    for (Index_t i = 0; i < C.getNi(); ++i) {
-        for (Index_t j = 0; j < C.getNj(); ++j) {
+    for (Index_t i = 0; i < C.getNumRows(); ++i) {
+        for (Index_t j = 0; j < C.getNumCols(); ++j) {
             if (i == j) {
                 EXPECT_LE(fabs(C(i, j) - sigma2), threshold)
                     << "Value of `C` is not equal to the expected one.";

@@ -39,7 +39,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
     AtomsPositionAndType* inactive_atoms = &atoms_config.atoms_froz_inactive;
     AtomsPositionAndType* active_atoms = &atoms_config.atoms_froz_active;
     AtomsPositionAndType* moving_atoms = &atoms_config.atoms_mov;
-    std::vector<int> activated_atoms(inactive_atoms->positions.getNj() / 3, EMPTY);
+    std::vector<int> activated_atoms(inactive_atoms->positions.getNumCols() / 3, EMPTY);
     std::vector<Index_t> activated_atomtypes;   // auxiliary vector
     bool new_active_atoms = false;  // Indicator of occurrence of new active frozen atoms
 
@@ -65,10 +65,10 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
             // of 'activation_distance' from some moving atom
             Index_t num_inactive_atoms = inactive_atoms->positions.getNumPoints();
             std::vector<int> activated_atoms(num_inactive_atoms, EMPTY);
-            for (Index_t i = 0; i < R.getNi(); ++i) {
+            for (Index_t i = 0; i < R.getNumRows(); ++i) {
                 for (Index_t n = 0; n < num_inactive_atoms; ++n) {
                     vector3_reg atom_fro_inactive = inactive_atoms->positions.at(n);
-                    for (Index_t m = 0, end = R.getNj() / 3; m < end; ++m) {
+                    for (Index_t m = 0, end = R.getNumCols() / 3; m < end; ++m) {
                         if ((atom_fro_inactive - R.at(i, m)).length() < activation_distance)
                             activated_atoms[n] = n;
                     }

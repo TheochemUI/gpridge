@@ -44,13 +44,13 @@ void ConstantCF::ginput2(const Coord &x, Coord &x2, Field<Index_t> &dims,
     Field<double> temp;
 
     DKff.resize(dims.getSize());
-    temp.resize(x.getNi(), x2.getNi());
+    temp.resize(x.getNumRows(), x2.getNumRows());
 
     for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
 
     for (Index_t i = 0; i < dims.getSize(); ++i) {
-        DKff[i].resize(temp.getNi(), temp.getNj());
+        DKff[i].resize(temp.getNumRows(), temp.getNumCols());
         DKff[i] = temp;
     }
 }
@@ -62,13 +62,13 @@ void ConstantCF::ginput3(const Coord &x, Coord &x2, Field<Index_t> &dims1,
     Field<double> temp;
 
     DKff.resize(dims1.getSize() * dims2.getSize());
-    temp.resize(x.getNi(), x2.getNi());
+    temp.resize(x.getNumRows(), x2.getNumRows());
 
     for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
 
     for (Index_t i = 0; i < (dims1.getSize() * dims2.getSize()); ++i) {
-        DKff[i].resize(temp.getNi(), temp.getNj());
+        DKff[i].resize(temp.getNumRows(), temp.getNumCols());
         DKff[i] = temp;
     }
 }
@@ -79,13 +79,13 @@ void ConstantCF::ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
     Field<double> temp;
 
     DKff.resize(dims.getSize());
-    temp.resize(x.getNi(), x2.getNi());
+    temp.resize(x.getNumRows(), x2.getNumRows());
 
     for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = 0.;
 
     for (Index_t i = 0; i < dims.getSize(); ++i) {
-        DKff[i].resize(temp.getNi(), temp.getNj());
+        DKff[i].resize(temp.getNumRows(), temp.getNumCols());
         DKff[i] = temp;
     }
 }
@@ -93,8 +93,8 @@ void ConstantCF::ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
 void ConstantCF::evaluateCovarianceMatrix(const Coord &x1, Coord &x2, Field<double> &C)
 {
     Field<double> temp;
-    temp.resize(x1.getNi(), x2.getNi());
-    C.resize(x1.getNi(), x2.getNi());
+    temp.resize(x1.getNumRows(), x2.getNumRows());
+    C.resize(x1.getNumRows(), x2.getNumRows());
 
     for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = this->constSigma2;
