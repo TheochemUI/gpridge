@@ -103,7 +103,7 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R, const double activat
                 // Now remove reassigned inactive atoms
                 for (int n = (int)activated_atoms.size() - 1; n >= 0; --n) {
                     if (activated_atoms[n] != EMPTY) {
-                        inactive_atoms->positions.deleteSliceVAt(activated_atoms[n]);
+                        inactive_atoms->positions.deleteColumnAt(activated_atoms[n]);
                         inactive_atoms->type.deleteColumn(activated_atoms[n]);
                     }
                 }
@@ -224,7 +224,7 @@ void ProblemSetUp::eraseClones(const std::vector<Index_t>& clones,
                    "duplicates of the moving atoms and will be removed from "
                    "the data sets..\n";
         for (int n = (int)clones.size() - 1; n >= 0; --n) {
-            atoms.positions.deleteSliceVAt(clones[n]);
+            atoms.positions.deleteColumnAt(clones[n]);
             atoms.type.deleteColumn(clones[n]);
         }
     }
