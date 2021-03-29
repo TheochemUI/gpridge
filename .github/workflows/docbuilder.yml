@@ -28,7 +28,7 @@ jobs:
     - uses: cachix/cachix-action@v8
       with:
         name: dseams
-    - run: nix-shell --run "doxygen apidocs/Doxyfile-prj.cfg"
+    - run: nix-shell --run "doxygen apidocs/Doxygen-prj.cfg"
     - name: Deploy
       uses: peaceiris/actions-gh-pages@v3
       with:
