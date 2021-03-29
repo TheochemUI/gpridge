@@ -61,7 +61,7 @@ cd ../ # now in doxygen
 wget  "https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz"
 tar xf doxyYoda_0.0.2.tar.gz
 cd ../ # now at project root
-doxygen "apidocs/Doxyfile-prj.cfg"
+doxygen apidocs/Doxyfile-prj.cfg
 ```
 
 Note that:
@@ -69,9 +69,12 @@ Note that:
   - Otherwise, leave the builds to the CI
 - Use Javadoc
 
-Once built, they can be browsed with `darkhttpd`:
+Once built, they can be perused with any HTTP/S server:
 
 ``` bash
+# Either
 darkhttpd html
+# OR
+python -m http.server 8888 --directory html
 ```
 
