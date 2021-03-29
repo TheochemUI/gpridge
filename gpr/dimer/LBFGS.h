@@ -47,26 +47,26 @@ public:
                         gpr::TransInfo& transinfo, gpr::Coord& R_new);
 
     /**
-     * @brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief An auxiliary function for the dimer method.
      *
-     * The dimer is rotated one step towards its minimum energy orientation
-     * according to the modified Newton method on a rotation plane chosen
-     * based on the L-BFGS method.
+     * The dimer is rotated one step towards its minimum energy orientation according to the modified
+     * Newton method on a rotation plane chosen based on the L-BFGS method.
      *
-     * @param R Coordinates of the middle point of the dimer (1 x D)
-     * @param orient Unit vector along the direction of the dimer (before rotation) (1 x D)
-     * @param G01 Gradient at the middle point and image 1 of the dimer (before rotation) (2 x D)
-     * @param potential Potential and gradient function
-     * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images)
-     * @param T_anglerot Convergence threshold for the rotation angle
+     * @param R Coordinates of the middle point of the dimer.
+     * @param orient Unit vector along the direction of the dimer (before rotation).
+     * @param G01 Gradient at the middle point and image 1 of the dimer (before rotation),
+     * @param potential Potential and gradient function.
+     * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images).
+     * @param T_anglerot Convergence threshold for the rotation angle.
      * @param estim_Curv If \e true, an estimate for the curvature along the direction of the dimer after
-     *                   the rotation is calculated
-     * @param rotinfo Structure array including necessary input information for the rotation method
-     * @param orient_new Unit vector along the direction of the dimer after
-     *                   optimal rotation (1 x D)
+     *                   the rotation is calculated.
+     * @param all_obs Object of all observed points.
+     * @param gpr_model Pointer to the GPR model.
+     * @param rotinfo Structure array including necessary input information for the rotation method.
+     * @param orient_new Unit vector along the direction of the dimer after optimal rotation.
      * @param Curv Estimate for the curvature along the direction of the dimer after the rotation (empty if
-     *             estim_Curv = 0 or no rotation)
-     * @param observation Observation of the new observed location
+     *             estim_Curv = 0 or no rotation).
+     * @param observation Observation of the new observed location.
      */
     void rotateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                      const gpr::Coord& G01, const uint8_t potential,
@@ -105,40 +105,26 @@ public:
      * @param G1 Estimate for the gradient at image 1 after the rotation (empty if estim_G1 = 0)
      * @param dtheta_obs Observation of image 1 of the dimer after a small test rotation (1 x D)
      */
-    void rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
-                         const gpr::Coord& G01, const gpr::Coord& F_rot,
-                         const uint8_t potential, const double dimer_sep,
-                         const double T_anglerot, const double estim_Curv,
-                         const double estim_G1,
-                         const gpr::Observation& all_obs,
-                         gpr::GaussianProcessRegression* gpr_model,
-                         gpr::Coord& orient_new,
-                         gpr::Coord& orient_rot_new, double& Curv,
-                         gpr::Coord& G1, gpr::Observation& dtheta_obs);
+    void rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
+                             const gpr::Coord& G01, const gpr::Coord& F_rot,
+                             const uint8_t potential, const double dimer_sep,
+                             const double T_anglerot, const double estim_Curv,
+                             const double estim_G1,
+                             gpr::GaussianProcessRegression* gpr_model,
+                             gpr::Coord& orient_new,
+                             gpr::Coord& orient_rot_new, double& Curv,
+                             gpr::Coord& G1, gpr::Observation& dtheta_obs);
 
     /**
-     * @brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief An auxiliary function for the dimer method.
      *
-     * @param G01 Gradient vectors at the middle point and image 1 of the dimer (2 x D)
-     * @param orient Unit vector along the direction of the dimer (1 x D)
-     * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images)
-     * @param F_rot Rotational force acting on image 1 of the dimer (1 x D)
+     * @param G01 Gradient vectors at the middle point and image 1 of the dimer.
+     * @param orient Unit vector along the direction of the dimer.
+     * @param dimer_sep Dimer separation (distance from the middle point of the dimer to the two images).
+     * @param F_rot Rotational force acting on image 1 of the dimer.
      */
     void rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                      const double dimer_sep, gpr::Coord& F_rot);
-
-private:
-    // FIXME: add a comment
-    void copyVector3dTo1d(const gpr::Coord& vector3d,
-                          Eigen::VectorXd& vector1d);
-
-    // FIXME: add a comment
-    void copyVector1dTo3d(const Eigen::VectorXd& vector1d,
-                          gpr::Coord& vector3d);
-
-    // FIXME: add a comment
-    void extractSlice(const gpr::Coord& vector3d, const gpr::Index_t row,
-                      Eigen::VectorXd& vector1d);
 };
 
 } /* namespace dimer */
