@@ -13,6 +13,7 @@
 
 #include "../../../managers/io/FileManager.h"
 
+namespace gpr {
 namespace tests {
 
 class FileManagerTest : public ::testing::Test {
@@ -24,5 +25,6 @@ protected:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_FILEMANAGERTEST_H_ */

@@ -50,7 +50,7 @@ public:
      */
     // used to be update_active_fro
     bool activateFrozenAtoms(const gpr::Coord& R, const double activation_distance,
-                             AtomsConfiguration& atoms_config);
+                             gpr::AtomsConfiguration& atoms_config);
 
     /**
      * @brief Subtract reference energy value from \e E_R.
@@ -65,11 +65,11 @@ public:
      */
     template <typename Pot>
     void initializeEnergyAndGradient(const gpr::Field<double>& E_reference,
-                                     const AtomsConfiguration& atoms_config,
-                                     const vector3_reg (&system_size)[3],
-                                     Observation& middle_point,
+                                     const gpr::AtomsConfiguration& atoms_config,
+                                     const gpr::vector3_reg (&system_size)[3],
+                                     gpr::Observation& middle_point,
                                      Pot& general_potential,
-                                     Index_t& num_of_calls);
+                                     gpr::Index_t& num_of_calls);
     
     /**
      * @brief Invoke potential calculation.
@@ -84,10 +84,10 @@ public:
      * @param num_of_gen_potential_calls Number of calls for general potential
      */
     template <typename Pot>
-    void calculateGeneralPotential(const AtomsConfiguration& atoms_config,
-                                   const vector3_reg (&cell_dimensions)[3],
-                                   Observation& mid_point, Pot& general_potential,
-                                   Index_t& num_of_calls);
+    void calculateGeneralPotential(const gpr::AtomsConfiguration& atoms_config,
+                                   const gpr::vector3_reg (&cell_dimensions)[3],
+                                   gpr::Observation& mid_point, Pot& general_potential,
+                                   gpr::Index_t& num_of_calls);
     
     /**
      * @brief Update an atomic configuration with new coordinates for the unfreezed atoms.
@@ -97,7 +97,7 @@ public:
      * @param coord_atom_new  The new coordinates of all atoms.
      */
     void updateConf(const gpr::Coord& unfreezed_atoms,
-                    const AtomsConfiguration& atoms_config,
+                    const gpr::AtomsConfiguration& atoms_config,
                     gpr::Coord& coord_atom_new);
     
     /**
@@ -113,22 +113,22 @@ public:
      * @param n_pt         Number of active pairtypes before and after the
      * update
      */
-    void setPairtypeForMovingAtoms(const gpr::Field<Index_t>& atomtype_mov,
-                          Index_t& n_pt, gpr::Field<int>& pairtype);
+    void setPairtypeForMovingAtoms(const gpr::Field<gpr::Index_t>& atomtype_mov,
+                                   gpr::Index_t& n_pt, gpr::Field<int>& pairtype);
     
     /**
      * @brief Remove clones of the moving atoms from the set of inactive frozen atoms.
      */
-    void removeDuplicatedAtoms(const AtomsPositionAndType& moving_atoms,
-                               AtomsPositionAndType& active_atoms,
-                               AtomsPositionAndType& inactive_atoms);
+    void removeDuplicatedAtoms(const gpr::AtomsPositionAndType& moving_atoms,
+                               gpr::AtomsPositionAndType& active_atoms,
+                               gpr::AtomsPositionAndType& inactive_atoms);
     
 private:
-    void eraseClones(const std::vector<Index_t>& clones,
-                     AtomsPositionAndType& atoms);
+    void eraseClones(const std::vector<gpr::Index_t>& clones,
+                     gpr::AtomsPositionAndType& atoms);
 };
 
-}  // namespace aux
+} /* namespace aux */
 
 #include "ProblemSetUp.inl"
 

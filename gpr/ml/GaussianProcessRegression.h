@@ -25,6 +25,7 @@
 #include "../../managers/io/LogManager.h"
 
 namespace gpr {
+
 /**
  * @brief Gaussian Process Regression algorithm.
  */

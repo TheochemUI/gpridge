@@ -39,6 +39,6 @@ inline Eigen::VectorXd LikGaussian::combineParameters() {
     return res;
 }
 
-}
+} /* namespace gpr */
 
 #endif /* LikGaussian_h */

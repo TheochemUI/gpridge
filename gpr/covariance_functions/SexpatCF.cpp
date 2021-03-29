@@ -405,4 +405,5 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
         DKff.push_back(DK);
     }
 }
+
 } /* namespace gpr */

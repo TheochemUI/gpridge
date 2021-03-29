@@ -12,6 +12,7 @@
 
 #include "../../../gpr/observation_models/LikGaussian.h"
 
+namespace gpr {
 namespace tests {
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -23,7 +24,7 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
                                     // scaling the threshold by 1e3.
 
     gpr::Field<double> tmp_vec;
-    EigenMatrix tmp_matrix;
+    gpr::EigenMatrix tmp_matrix;
     
     x1.resize(14, 6);
     x2.resize(7, 6);
@@ -34,14 +35,14 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    tmp_vec.resize((Index_t)x1.rows(), (Index_t)x1.cols() + 1);
+    tmp_vec.resize((gpr::Index_t)x1.rows(), (gpr::Index_t)x1.cols() + 1);
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
                                  tmp_vec.getInternalVector());
     tmp_matrix = tmp_vec.extractEigenMatrix();
     x1 = tmp_matrix.block(0, 0, 14, 6);
     x1_ind = tmp_matrix.col(6);
     
-    tmp_vec.resize((Index_t)x2.rows(), (Index_t)x2.cols() + 1);
+    tmp_vec.resize((gpr::Index_t)x2.rows(), (gpr::Index_t)x2.cols() + 1);
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX2.dat",
                                  tmp_vec.getInternalVector());
     tmp_matrix = tmp_vec.extractEigenMatrix();
@@ -66,9 +67,9 @@ GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 
 TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 {
-    EigenMatrix K;
+    gpr::EigenMatrix K;
     gpr::Field<double> K_ref;
-    GPRSetup gpr_parameters;
+    gpr::GPRSetup gpr_parameters;
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
 
@@ -99,8 +100,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
         << "Number of columns in the result matrix and the reference matrix "
            "are not equal.";
 
-    for (Index_t i = 0; i < K_ref.getNumRows(); ++i) {
-        for (Index_t j = 0; j < K_ref.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < K_ref.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_ref.getNumCols(); ++j) {
             EXPECT_LE(std::fabs(K(i, j) - K_ref(i, j)), threshold)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
@@ -111,10 +112,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 
 TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 {
-    EigenMatrix C;
-    AtomsConfiguration conf_info;
+    gpr::EigenMatrix C;
+    gpr::AtomsConfiguration conf_info;
     gpr::Field<double> K_ref;
-    GPRSetup gpr_parameters;
+    gpr::GPRSetup gpr_parameters;
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
     conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
@@ -163,8 +164,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
         << "Number of columns in the result matrix and the reference matrix "
            "are not equal.";
 
-    for (Index_t i = 0; i < K_ref.getNumRows(); ++i) {
-        for (Index_t j = 0; j < K_ref.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < K_ref.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_ref.getNumCols(); ++j) {
             EXPECT_LE(std::fabs(C(i, j) - K_ref(i, j)), threshold)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
@@ -177,15 +178,15 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 {
     Eigen::VectorXd y;
     Eigen::VectorXd w;
-    EigenMatrix K;
-    EigenMatrix K_ref;
+    gpr::EigenMatrix K;
+    gpr::EigenMatrix K_ref;
     gpr::PriorParameters parameters;
     double energy;
     Eigen::VectorXd gradient;
-    EnergyAndGradient energy_and_gradient;
-    GPRSetup gpr_parameters;
+    gpr::EnergyAndGradient energy_and_gradient;
+    gpr::GPRSetup gpr_parameters;
     double energy_ref = -2.04481678030626e+000;
-    vector3_reg gradient_ref;
+    gpr::vector3_reg gradient_ref;
 
     y.resize(14);
     w.resize(3);
@@ -265,9 +266,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
 TEST_F(GaussianProcessRegressionTest, calculatePotential)
 {
-    Observation observation_image1;
-    Observation observation_all;
-    Observation observation_ref;
+    gpr::Observation observation_image1;
+    gpr::Observation observation_all;
+    gpr::Observation observation_ref;
     aux::AuxiliaryFunctionality aux_func;
     
     observation_all.R.resize(2, 6);
@@ -384,8 +385,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
         << "Number of columns in the field of gradients is not equal to the "
            "expected one.";
 
-    for (Index_t i = 0; i < observation_image1.E.getNumRows(); ++i) {
-        for (Index_t j = 0; j < observation_image1.E.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < observation_image1.E.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0; j < observation_image1.E.getNumCols(); ++j) {
             EXPECT_LE(
                 std::fabs(observation_image1.E(i, j) - observation_ref.E(i, j)),
                 threshold)
@@ -395,8 +396,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
         }
     }
 
-    for (Index_t i = 0; i < observation_image1.G.getNumRows(); ++i) {
-        for (Index_t j = 0; j < observation_image1.G.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < observation_image1.G.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0; j < observation_image1.G.getNumCols(); ++j) {
             EXPECT_LE(
                 std::fabs(observation_image1.G(i, j) - observation_ref.G(i, j)),
                 threshold)
@@ -410,14 +411,14 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 {
     gpr::Field<double> tmp;
-    Observation obs_all;
+    gpr::Observation obs_all;
     aux::AuxiliaryFunctionality aux_func;
 
     gpr::Coord conf_fro;
     Eigen::VectorXd a_ref;
 
     R_matrix.resize(14, 7);
-    tmp.resize((Index_t)R_matrix.rows(), (Index_t)R_matrix.cols());
+    tmp.resize((gpr::Index_t)R_matrix.rows(), (gpr::Index_t)R_matrix.cols());
     obs_all.E.resize(1, 2);
     obs_all.G.resize(2, 6);
     obs_all.R.resize(2, 6);
@@ -519,11 +520,13 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
         << "Number of rows in the 'a' vector is not equal to the "
            "expected one.";
 
-    for (Index_t n = 0; n < a.rows(); ++n) {
+    for (gpr::Index_t n = 0; n < a.rows(); ++n) {
         EXPECT_LE(std::fabs(this->a(n) - a_ref(n)), threshold * 1e6)
             << "Element (" << n
             << ") in the field of energy "
                "is not equal to the expected one.";
     }
 }
+
 } /* namespace tests */
+} /* namespace gpr */

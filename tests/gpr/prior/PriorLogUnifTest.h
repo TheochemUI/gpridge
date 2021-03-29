@@ -13,6 +13,7 @@
 
 #include "../../../gpr/prior/PriorLogUnif.h"
 
+namespace gpr {
 namespace tests {
 
 class PriorLogUnifTest : public ::testing::Test {
@@ -26,4 +27,6 @@ protected:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
+
 #endif /* TESTS_PRIORLOGUNIFTEST_H_ */

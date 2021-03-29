@@ -12,6 +12,7 @@
 #include "../../data_types/Field.h"
 
 namespace gpr {
+
 /**
  * @brief Class of prior parameters.
  */
@@ -73,6 +74,6 @@ protected:
     double nu;  // degrees of freedom
 };
 
-}  // namespace gpr
+} /* namespace gpr */
 
 #endif /* GPR_PRIOR_PRIORPARAMETERS_H_ */

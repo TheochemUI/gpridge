@@ -13,6 +13,7 @@
 
 #include "../../gpr/AtomicDimer.h"
 
+namespace gpr {
 namespace tests {
 
 class AtomicDimerTest : public ::testing::Test {
@@ -26,5 +27,6 @@ public:
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_GPR_ATOMICDIMERTEST_H_ */

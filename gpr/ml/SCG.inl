@@ -18,21 +18,21 @@
 namespace funcmin {
 
 template <typename ClassName, typename FuncName>
-void SCG::optimize(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder)
 {
     double sigma0 = 1e-4;
-    Index_t func_count = 1;
-    Index_t grad_count = 1;
+    gpr::Index_t func_count = 1;
+    gpr::Index_t grad_count = 1;
     double lambdamin = 1.0e-15;
     double lambdamax = 1.0e100;
-    Index_t iter_counter = 0;
+    gpr::Index_t iter_counter = 0;
     bool success = true;
-    Index_t nsuccess = 0;
-    Index_t nparams = (Index_t)w.rows();
-    EnergyAndGradient energy_and_gradient;
-    io::LogManager log_man;
+    gpr::Index_t nsuccess = 0;
+    gpr::Index_t nparams = (gpr::Index_t)w.rows();
+    gpr::EnergyAndGradient energy_and_gradient;
+    gpr::io::LogManager log_man;
     
     Eigen::VectorXd r, r_new, r_old;//, r_plus;
     Eigen::VectorXd p;
@@ -232,7 +232,7 @@ inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
 {
     double res = 0.;
 
-    for (Index_t n = 0; n < vec.rows(); ++n) {
+    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
         double abs_val = fabs(vec(n));
         if (abs_val > res) {
             res = abs_val;
@@ -244,7 +244,7 @@ inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
 
 inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
 {
-    for (Index_t n = 0; n < vec.rows(); ++n) {
+    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
         if (std::isnan(vec(n))) return true;
     }
 
@@ -253,7 +253,7 @@ inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
 
 inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
 {
-    for (Index_t n = 0; n < vec.rows(); ++n) {
+    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
         if (std::isinf(vec(n))) return true;
     }
 
@@ -261,9 +261,11 @@ inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
 }
 
 inline void SCG::setAlgorithmSettings(
-    const OptimizationAlgorithmSettings& _settings)
+    const gpr::OptimizationAlgorithmSettings& _settings)
 {
     settings = _settings;
 }
-}  // namespace funcmin
+
+} /* namespace funcmin */
+
 #endif /* SCG_h */

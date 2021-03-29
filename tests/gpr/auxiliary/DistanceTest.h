@@ -14,6 +14,7 @@
 #include "../../../gpr/auxiliary/Distance.h"
 #include "../../../managers/io/FileManager.h"
 
+namespace gpr {
 namespace tests {
 
 class DistanceTest : public ::testing::Test {
@@ -22,12 +23,13 @@ public:
     virtual ~DistanceTest();
 
     aux::Distance distance;
-    AtomsConfiguration conf_info;
+    gpr::AtomsConfiguration conf_info;
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.
 };
 
 } /* namespace tests */
+} /* namespace gpr */
 
 #endif /* TESTS_DISTANCETEST_H_ */

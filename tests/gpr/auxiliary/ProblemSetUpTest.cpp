@@ -14,6 +14,7 @@
 #include "../../../gpr/Enums.h"
 #include "../../../gpr/Potentials/EAMPotential.h"
 
+namespace gpr {
 namespace tests {
 
 ProblemSetUpTest::ProblemSetUpTest()
@@ -30,9 +31,9 @@ ProblemSetUpTest::~ProblemSetUpTest() { }
 TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 {
     gpr::Coord R_new;
-    Index_t actdist_fro;
+    gpr::Index_t actdist_fro;
     bool atoms_were_changed;
-    AtomsConfiguration atoms_conf;
+    gpr::AtomsConfiguration atoms_conf;
     gpr::Coord conf_fro_ref;
 
     R_new.resize(1, 3 * 2);
@@ -89,8 +90,8 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
         << "Wrong number of elements in j-th direction in field "
            "atoms_conf.atomtype_fro.";
 
-    for (Index_t i = 0; i < atoms_conf.atoms_froz_inactive.positions.getNumRows(); ++i) {
-        for (Index_t j = 0; j < atoms_conf.atoms_froz_inactive.positions.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < atoms_conf.atoms_froz_inactive.positions.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0; j < atoms_conf.atoms_froz_inactive.positions.getNumCols(); ++j) {
             EXPECT_LE(
                 fabs(atoms_conf.atoms_froz_inactive.positions(i, j) - conf_fro_ref(i, j)),
                 DBL_EPSILON)
@@ -99,7 +100,7 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
         }
     }
 
-    for (Index_t n = 0; n < atoms_conf.atoms_froz_inactive.type.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < atoms_conf.atoms_froz_inactive.type.getSize(); ++n) {
         EXPECT_EQ(atoms_conf.atoms_froz_inactive.type[n], 1)
             << "Elements of the `atoms_conf.atomtype_fro` are not "
                "equal to the expected ones.";
@@ -108,14 +109,14 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
 TEST_F(ProblemSetUpTest, cutOffEnergy)
 {
-    Observation middle_point;
+    gpr::Observation middle_point;
     gpr::Coord G_R_ref;
     gpr::Field<double> E_level;
     gpr::Field<double> E_R_ref;
-    vector3_reg box[3];
-    AtomsConfiguration atom_config;
+    gpr::vector3_reg box[3];
+    gpr::AtomsConfiguration atom_config;
     pot::EAMPotential eam_potential;
-    Index_t num_of_potential_calls;
+    gpr::Index_t num_of_potential_calls;
 
     middle_point.R.resize(1, 2 * 3);
     atom_config.positions.resize(1, 218 * 3);
@@ -161,7 +162,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
         << "Energy value is greater than the expected one.";
 
-    for (Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
+    for (gpr::Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
         EXPECT_LE(std::fabs(middle_point.G.at(n).x - G_R_ref.at(n).x),
                   threshold)
             << "X-component of the gradient is greater than the expected one."
@@ -180,12 +181,10 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
 TEST_F(ProblemSetUpTest, UpdateConf)
 {
     gpr::Coord unfreezed_atoms;
-    //    gpr::Coord coord_atoms_old;
-    //    gpr::Field<Index_t> conf_atom;
-    AtomsConfiguration atoms_config;
+    gpr::AtomsConfiguration atoms_config;
     gpr::Coord coord_atom_new;
     gpr::Coord coord_atom_ref;
-    Index_t size = 10;
+    gpr::Index_t size = 10;
 
     unfreezed_atoms.resize(1, 3 * 2);
     atoms_config.positions.resize(1, 3 * size);
@@ -264,7 +263,7 @@ TEST_F(ProblemSetUpTest, UpdateConf)
 
     setup.updateConf(unfreezed_atoms, atoms_config, coord_atom_new);
 
-    for (Index_t n = 0; n < coord_atom_new.getNumCols() / 3; ++n) {
+    for (gpr::Index_t n = 0; n < coord_atom_new.getNumCols() / 3; ++n) {
         EXPECT_LE((coord_atom_new.at(0, n) - coord_atom_ref.at(0, n)).length(),
                   DBL_EPSILON)
             << "Elements of the field are not equal to the expected ones.";
@@ -273,8 +272,8 @@ TEST_F(ProblemSetUpTest, UpdateConf)
 
 TEST_F(ProblemSetUpTest, SetPairTypeMov)
 {
-    gpr::Field<Index_t> atomtype_mov;
-    Index_t n_pt;
+    gpr::Field<gpr::Index_t> atomtype_mov;
+    gpr::Index_t n_pt;
     gpr::Field<int> pairtype;
 
     atomtype_mov.resize(1, 2);
@@ -300,14 +299,14 @@ TEST_F(ProblemSetUpTest, SetPairTypeMov)
 
 TEST_F(ProblemSetUpTest, generalPotential)
 {
-    Observation middle_point;
-    vector3_reg box[3];
+    gpr::Observation middle_point;
+    gpr::vector3_reg box[3];
     double E_ref;
-    vector3_reg G_ref[2];
-    AtomsConfiguration atom_config;
+    gpr::vector3_reg G_ref[2];
+    gpr::AtomsConfiguration atom_config;
     pot::EAMPotential eam_potential;
-    Index_t num_atoms = 218;
-    Index_t num_of_gen_potential_calls = 0;
+    gpr::Index_t num_atoms = 218;
+    gpr::Index_t num_of_gen_potential_calls = 0;
 
     middle_point.E.resize(1);
     middle_point.R.resize(1, 2 * 3);
@@ -331,7 +330,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
     atom_config.is_frozen[num_atoms - 2] = MOVING_ATOM;
     atom_config.is_frozen[num_atoms - 1] = MOVING_ATOM;
 
-    for (Index_t n = 0; n < num_atoms; ++n)
+    for (gpr::Index_t n = 0; n < num_atoms; ++n)
         atom_config.id[n] = n;
 
     io_manager.readFromPlainFile(
@@ -350,7 +349,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
     EXPECT_LE(std::fabs(middle_point.E[0] - E_ref), threshold)
         << "Energy value is greater than the expected one.";
 
-    for (Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
+    for (gpr::Index_t n = 0; n < middle_point.G.getNumPoints(); ++n) {
         EXPECT_LE(std::fabs(middle_point.G.at(n).x - G_ref[n].x), threshold)
             << "X-component of the gradient is greater than the expected one."
             << n;
@@ -363,4 +362,5 @@ TEST_F(ProblemSetUpTest, generalPotential)
     }
 }
 
-}  // namespace tests
+} /* namespace tests */
+} /* namespace gpr */

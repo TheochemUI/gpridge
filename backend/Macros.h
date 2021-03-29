@@ -14,10 +14,12 @@
 #include <Eigen/Dense>
 #include <Eigen/src/Core/util/Constants.h>
 
+namespace gpr {
 typedef uint32_t Index_t;
 #define EigenDynamic Eigen::Dynamic
 #define EigenMatrixStorage Eigen::StorageOptions::ColMajor
 typedef Eigen::Matrix<double, EigenDynamic, EigenDynamic, EigenMatrixStorage> EigenMatrix;
+}
 
 #define EMPTY -1
 

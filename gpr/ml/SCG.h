@@ -42,14 +42,14 @@ public:
      * @param holder Object of the class that owns the function \e func_to_min
      */
     template <typename ClassName, typename FuncName>
-    void optimize(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
                   FuncName func_to_min, ClassName& holder);
 
     /**
      * @brief Set parameters of the optimization algorithm.
      */
-    inline void setAlgorithmSettings(const OptimizationAlgorithmSettings& _settings);
+    inline void setAlgorithmSettings(const gpr::OptimizationAlgorithmSettings& _settings);
 
 private:
     /**
@@ -68,7 +68,7 @@ private:
     inline bool isInfCoeff(const Eigen::VectorXd& vec);
 
 private:
-    OptimizationAlgorithmSettings settings;
+    gpr::OptimizationAlgorithmSettings settings;
 };
 
 } /* namespace funcmin */

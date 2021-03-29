@@ -9,6 +9,7 @@
 #ifndef MANAGERS_IO_FILEMANAGER_INL_
 #define MANAGERS_IO_FILEMANAGER_INL_
 
+namespace gpr {
 namespace io {
 
 inline std::vector<std::string> FileManager::splitString(const std::string &str,
@@ -20,9 +21,8 @@ inline std::vector<std::string> FileManager::splitString(const std::string &str,
 }
 
 template <typename T>
-void FileManager::convertStringToValue(
-    std::map<std::string, std::vector<std::string> > &input_data,
-    KeyValuePair<T> &parameters)
+void FileManager::convertStringToValue(std::map<std::string, std::vector<std::string> > &input_data,
+                                       gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         if (typeid(parameters.value) == typeid(int))
@@ -33,9 +33,8 @@ void FileManager::convertStringToValue(
 }
 
 template <typename T>
-void FileManager::convertStringToString(
-    std::map<std::string, std::vector<std::string> > &input_data,
-    KeyValuePair<T> &parameters)
+void FileManager::convertStringToString(std::map<std::string, std::vector<std::string> > &input_data,
+                                        gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         parameters.value = input_data[parameters.key][0];
@@ -43,9 +42,8 @@ void FileManager::convertStringToString(
 }
 
 template <typename T>
-void FileManager::convertStringToValueArray(
-    std::map<std::string, std::vector<std::string> > &input_data,
-    KeyValuePair<T> &parameters)
+void FileManager::convertStringToValueArray(std::map<std::string, std::vector<std::string> > &input_data,
+                                            gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         for (size_t n = 0; n < input_data[parameters.key].size(); ++n) {
@@ -60,9 +58,8 @@ void FileManager::convertStringToValueArray(
 }
 
 template <typename T>
-void FileManager::convertStringToStringArray(
-    std::map<std::string, std::vector<std::string> > &input_data,
-    KeyValuePair<T> &parameters)
+void FileManager::convertStringToStringArray(std::map<std::string, std::vector<std::string> > &input_data,
+                                             gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         for (size_t n = 0; n < input_data[parameters.key].size(); ++n) {
@@ -97,10 +94,10 @@ void FileManager::readDataFile(const std::string file_name,
 
             if (data.find(key) != data.end()) {
                 T *field = data[key];
-                Index_t counter_i = 0;
-                Index_t counter_j = 0;
-                Index_t num_elts_i = std::atoi(split_line[1].c_str());
-                Index_t num_elts_j = std::atoi(split_line[2].c_str());
+                gpr::Index_t counter_i = 0;
+                gpr::Index_t counter_j = 0;
+                gpr::Index_t num_elts_i = std::atoi(split_line[1].c_str());
+                gpr::Index_t num_elts_j = std::atoi(split_line[2].c_str());
 
                 field->resize(num_elts_i, num_elts_j);
 
@@ -147,7 +144,7 @@ bool FileManager::readFromPlainFile(const std::string file_name, T& field)
     in_stream.open(file_name, std::ios::in);
     
     if (in_stream.is_open()) {
-        for (Index_t n = 0; n < field.size(); ++n) {
+        for (gpr::Index_t n = 0; n < field.size(); ++n) {
             in_stream >> field[n];
         }
         in_stream.close();
@@ -169,7 +166,7 @@ bool FileManager::writePlainFile(const std::string file_name, const gpr::Field<T
     out_stream.open(file_name, mode);
     
     if (out_stream.is_open()) {
-        for (Index_t n = 0; n < field.getSize(); ++n) {
+        for (gpr::Index_t n = 0; n < field.getSize(); ++n) {
             out_stream << field[n] << "\n";
         }
         out_stream.close();
@@ -182,6 +179,7 @@ bool FileManager::writePlainFile(const std::string file_name, const gpr::Field<T
     }
 }
 
-}  // namespace io
+} /* namespace io */
+} /* namespace gpr */
 
 #endif /* MANAGERS_IO_FILEMANAGER_INL_ */

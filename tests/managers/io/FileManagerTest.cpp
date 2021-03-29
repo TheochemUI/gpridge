@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+namespace gpr {
 namespace tests {
 
 FileManagerTest::FileManagerTest()
@@ -24,7 +25,7 @@ FileManagerTest::~FileManagerTest()
 
 TEST_F(FileManagerTest, ReadInputFile)
 {
-    InputParameters parameters;
+    gpr::InputParameters parameters;
 
     io_manager.readInputFile("input/input.dat", parameters);
 
@@ -89,9 +90,9 @@ TEST_F(FileManagerTest, ReadDataFile)
     }
 
     for (std::pair<std::string, gpr::Field<double>*> elt: dict) {
-        Index_t counter = 0;
-        for (Index_t n = 0; n < elt.second->getNumRows(); ++n) {
-            for (Index_t m = 0; m < elt.second->getNumCols(); ++m) {
+        gpr::Index_t counter = 0;
+        for (gpr::Index_t n = 0; n < elt.second->getNumRows(); ++n) {
+            for (gpr::Index_t m = 0; m < elt.second->getNumCols(); ++m) {
                 double value = elt.second->operator()(n, m);
                 double ref_value = 0.;
 
@@ -111,4 +112,6 @@ TEST_F(FileManagerTest, ReadDataFile)
         }
     }
 }
+
 } /* namespace tests */
+} /* namespace gpr */

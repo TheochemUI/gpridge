@@ -10,6 +10,7 @@
 
 #include <cmath>
 
+namespace gpr {
 namespace tests {
 
 SexpAtTest::SexpAtTest()
@@ -131,7 +132,7 @@ TEST_F(SexpAtTest, sexpat_cfg)
     std::vector<gpr::Field<double> > DKff_ref;
 
     DKff_ref.resize(3);
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         DKff_ref[n].resize(1, 4);
     }
 
@@ -166,8 +167,8 @@ TEST_F(SexpAtTest, sexpat_cfg)
 
     sexpat.evaluateGradOfCovMatrix(x1, x2, DKff);
 
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
-        for (Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
             EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -177,14 +178,14 @@ TEST_F(SexpAtTest, sexpat_cfg)
 
 TEST_F(SexpAtTest, sexpat_cfdg)
 {
-    gpr::Field<Index_t> dims;
+    gpr::Field<gpr::Index_t> dims;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
 
     dims.resize(1, 1);
 
     DKff_ref.resize(3);
-    for (Index_t n = 0; n < DKff_ref.size(); ++n)
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n)
         DKff_ref[n].resize(2, 2);
 
     dims(0, 0) = 1;
@@ -213,8 +214,8 @@ TEST_F(SexpAtTest, sexpat_cfdg)
 
     sexpat.evaluateGradOfCovMatrixWithDerivatives(x1, x2, dims, DKff);
 
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
-        for (Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
             EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -224,14 +225,14 @@ TEST_F(SexpAtTest, sexpat_cfdg)
 
 TEST_F(SexpAtTest, sexpat_ginput4)
 {
-    gpr::Field<Index_t> dims;
+    gpr::Field<gpr::Index_t> dims;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
 
     dims.resize(1, 1);
 
     DKff_ref.resize(1);
-    for (Index_t n = 0; n < DKff_ref.size(); ++n)
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n)
         DKff_ref[n].resize(2, 2);
 
     dims(0, 0) = 1;
@@ -250,8 +251,8 @@ TEST_F(SexpAtTest, sexpat_ginput4)
 
     sexpat.ginput4(x1, x2, dims, DKff);
 
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
-        for (Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
             EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -261,14 +262,14 @@ TEST_F(SexpAtTest, sexpat_ginput4)
 
 TEST_F(SexpAtTest, sexpat_ginput2)
 {
-    gpr::Field<Index_t> dims;
+    gpr::Field<gpr::Index_t> dims;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
 
     dims.resize(1, 1);
 
     DKff_ref.resize(1);
-    for (Index_t n = 0; n < DKff_ref.size(); ++n)
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n)
         DKff_ref[n].resize(2, 2);
 
     dims(0, 0) = 1;
@@ -287,8 +288,8 @@ TEST_F(SexpAtTest, sexpat_ginput2)
 
     sexpat.ginput2(x1, x2, dims, DKff);
 
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
-        for (Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
             EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -298,7 +299,7 @@ TEST_F(SexpAtTest, sexpat_ginput2)
 
 TEST_F(SexpAtTest, sexpat_ginput3)
 {
-    gpr::Field<Index_t> dims1, dims2;
+    gpr::Field<gpr::Index_t> dims1, dims2;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
 
@@ -306,7 +307,7 @@ TEST_F(SexpAtTest, sexpat_ginput3)
     dims2.resize(1, 1);
 
     DKff_ref.resize(1);
-    for (Index_t n = 0; n < DKff_ref.size(); ++n)
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n)
         DKff_ref[n].resize(2, 2);
 
     dims1(0, 0) = 1;
@@ -326,8 +327,8 @@ TEST_F(SexpAtTest, sexpat_ginput3)
 
     sexpat.ginput3(x1, x2, dims1, dims2, DKff);
 
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
-        for (Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
             EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -337,7 +338,7 @@ TEST_F(SexpAtTest, sexpat_ginput3)
 
 TEST_F(SexpAtTest, sexpat_cfdg2)
 {
-    gpr::Field<Index_t> dims1, dims2;
+    gpr::Field<gpr::Index_t> dims1, dims2;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
 
@@ -345,7 +346,7 @@ TEST_F(SexpAtTest, sexpat_cfdg2)
     dims2.resize(1, 1);
 
     DKff_ref.resize(3);
-    for (Index_t n = 0; n < DKff_ref.size(); ++n)
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n)
         DKff_ref[n].resize(2, 2);
 
     dims1(0, 0) = 1;
@@ -375,8 +376,8 @@ TEST_F(SexpAtTest, sexpat_cfdg2)
 
     sexpat.evaluateGradOfCovMatrixWithDerivatives2(x1, x2, dims1, dims2, DKff);
 
-    for (Index_t n = 0; n < DKff_ref.size(); ++n) {
-        for (Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
+    for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
+        for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
             EXPECT_LE(fabs(DKff[n][m] - DKff_ref[n][m]), threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -407,10 +408,11 @@ TEST_F(SexpAtTest, sexpat_cov)
 
     sexpat.evaluateCovarianceMatrix(x1, x2, C);
 
-    for (Index_t n = 0; n < C_ref.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < C_ref.getSize(); ++n) {
         EXPECT_LE(fabs(C[n] - C_ref[n]), threshold)
             << "Value of `C['" << n << "]` is not equal to the expected one.";
     }
 }
 
 } /* namespace tests */
+} /* namespace gpr */

@@ -9,6 +9,7 @@
 
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
+namespace gpr {
 namespace tests {
 
 SCGTest::SCGTest()
@@ -27,15 +28,15 @@ TEST_F(SCGTest, optimization)
     gpr::GaussianProcessRegression gpr_model;
     Eigen::VectorXd w(3);
     Eigen::VectorXd y(14);
-    EigenMatrix x(14, 6);
-    EigenMatrix tmp_matrix(14, 7);
+    gpr::EigenMatrix x(14, 6);
+    gpr::EigenMatrix tmp_matrix(14, 7);
     Eigen::VectorXd x_ind(14, 1);
     Eigen::VectorXd w_ref(3);
     gpr::Field<double> tmp;
-    AtomsConfiguration conf_info;
+    gpr::AtomsConfiguration conf_info;
     gpr::PriorParameters parameters;
-    GPRSetup gpr_parameters;
-    OptimizationAlgorithmSettings settings;
+    gpr::GPRSetup gpr_parameters;
+    gpr::OptimizationAlgorithmSettings settings;
     io::FileManager io_manager;
 
     gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
@@ -67,7 +68,7 @@ TEST_F(SCGTest, optimization)
     y(12) = -25.8161071576406e-003;
     y(13) = -38.3251019392285e-003;
 
-    tmp.resize((Index_t)tmp_matrix.rows(), (Index_t)tmp_matrix.cols());
+    tmp.resize((gpr::Index_t)tmp_matrix.rows(), (gpr::Index_t)tmp_matrix.cols());
     io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
                                  tmp.getInternalVector());
     tmp_matrix = tmp.extractEigenMatrix();
@@ -122,9 +123,11 @@ TEST_F(SCGTest, optimization)
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  gpr_model);
 
-    for (Index_t n = 0; n < w_ref.rows(); ++n)
+    for (gpr::Index_t n = 0; n < w_ref.rows(); ++n)
         EXPECT_LE(std::fabs(w(0) - w_ref(0)), settings.tolerance_func)
             << "Components of the result vector are not "
                "equal to the expected ones.";
 }
-}  // namespace tests
+
+} /* namespace tests */
+} /* namespace gpr */
