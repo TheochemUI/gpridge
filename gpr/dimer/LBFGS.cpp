@@ -16,9 +16,6 @@ LBFGS::LBFGS() { }
 
 LBFGS::~LBFGS() { }
 
-// copyFromEigenVector
-// extractRow
-
 void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                            const gpr::Coord& F_R, const double curv,
                            const gpr::TransitionParameters& param_trans,
@@ -233,9 +230,9 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
 
     gpr::Coord dummy_G1;              // We need these dummy objects only to make
     gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
-    rotateDimer_low(R, orient, G01, F_rot_oriented, potential, dimer_sep,
-                    T_anglerot, estim_Curv, 0, all_obs, gpr_model, orient_new,
-                    dummy_orient_rot_new, Curv, dummy_G1, observation);
+    rotateDimerInternal(R, orient, G01, F_rot_oriented, potential, dimer_sep,
+                        T_anglerot, estim_Curv, 0, gpr_model, orient_new,
+                        dummy_orient_rot_new, Curv, dummy_G1, observation);
     
     if (observation.R.isEmpty()) {
         F_rot.clear();
@@ -261,16 +258,15 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     rotinfo.F_rot_old = F_rot;
 }
 
-void LBFGS::rotateDimer_low(const gpr::Coord& R, const gpr::Coord& orient,
-                            const gpr::Coord& G01, const gpr::Coord& F_rot,
-                            const uint8_t potential, const double dimer_sep,
-                            const double T_anglerot, const double estim_Curv,
-                            const double estim_G1,
-                            const gpr::Observation& all_obs,
-                            gpr::GaussianProcessRegression* gpr_model,
-                            gpr::Coord& orient_new,
-                            gpr::Coord& orient_rot_new, double& Curv, gpr::Coord& G1,
-                            gpr::Observation& dtheta_obs)
+void LBFGS::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
+                                const gpr::Coord& G01, const gpr::Coord& F_rot,
+                                const uint8_t potential, const double dimer_sep,
+                                const double T_anglerot, const double estim_Curv,
+                                const double estim_G1,
+                                gpr::GaussianProcessRegression* gpr_model,
+                                gpr::Coord& orient_new, gpr::Coord& orient_rot_new,
+                                double& Curv, gpr::Coord& G1,
+                                gpr::Observation& dtheta_obs)
 {
     gpr::io::ErrorManager err;
     double F_0 = 0.;
@@ -435,11 +431,6 @@ void LBFGS::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
     F2 *= -2.;
     F2 += G01.extractRowAsVector(1);
 
-//    tmp = 0.;
-//    for (gpr::Index_t n = 0, end = F1.getSize(); n < end; ++n) {
-//        tmp += F1(0, n) * orient(0, n);
-//    }
-//    F1_rot = F1 - orient * tmp;
     F1_rot = F1 - orient * F1.dot(orient);
     F2_rot = F2 - orient * F2.dot(orient);
 
