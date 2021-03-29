@@ -340,7 +340,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     Cdl += invC(i, j) * DKffc[elt](i, j);
                 }
             }
-            gdata(elt) = 0.5 * (Cdl - Bdl);
+            gdata[elt] = 0.5 * (Cdl - Bdl);
         }
         gprior.append(gprior_cf);
     }

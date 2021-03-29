@@ -89,7 +89,9 @@ void EAMPotential::force(long N, const double *R, const int *atomicNrs,
     // Call the executable (compiled from a fortran code)
     // Note, the executable for the energy estimation should be placed in the
     // same folder as the executable for the GPR code.
-    std::system(energy_excutable_name.c_str());
+    int error = std::system(energy_excutable_name.c_str());
+    assertMsg(error == 0, "Error! Binary " + energy_excutable_name
+              + " exited with the error code " + std::to_string(error));
 
     // Get forces
     is.open(forces_file_name.c_str(), std::ios::in);
