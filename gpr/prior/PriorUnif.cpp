@@ -17,7 +17,7 @@ double PriorUnif::evaluateLogPrior(const Field<double>& x)
 
 void PriorUnif::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
-    lpg.resize(x.getNi(), x.getNj());
+    lpg.resize(x.getNumRows(), x.getNumCols());
     lpg.setZero();
 }
 

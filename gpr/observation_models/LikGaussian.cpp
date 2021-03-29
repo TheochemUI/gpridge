@@ -22,10 +22,10 @@ void LikGaussian::evaluateLogPriorGradient(Field<double>& lpg)
 
 void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
 {
-    Index_t n = x.getNi();
+    Index_t n = x.getNumRows();
 
     C.resize(n, n);
-    for (Index_t i = 0; i < C.getNi(); ++i) {
+    for (Index_t i = 0; i < C.getNumRows(); ++i) {
         C(i, i) = sigma2;
     }
 }

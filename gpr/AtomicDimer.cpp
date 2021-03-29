@@ -161,7 +161,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
     
     if (!observed.R.isEmpty()) {
         // TODO: refactor, this looks like updateLocation() method
-        for(Index_t n = 0; n < approx_obs.R.getNj(); ++n) {
+        for(Index_t n = 0; n < approx_obs.R.getNumCols(); ++n) {
             approx_obs.R(1, n) = middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
         
@@ -178,7 +178,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
         
         gpr_model->calculatePotential(reduced_obs);
         
-        for(Index_t j = 0; j < approx_obs.R.getNj(); ++j) {
+        for(Index_t j = 0; j < approx_obs.R.getNumCols(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
             approx_obs.G(1, j) = reduced_obs.G(0, j);
         }
@@ -211,9 +211,9 @@ void AtomicDimer::translateDimer(const Observation& middle_point,
     dimer::LBFGS lbfgs_dimer;
     gpr::Coord G_R01_approx_negative;
 
-    G_R01_approx_negative.resize(1, approx_obs.G.getNj());
+    G_R01_approx_negative.resize(1, approx_obs.G.getNumCols());
 
-    for (Index_t j = 0; j < approx_obs.G.getNj(); ++j) {
+    for (Index_t j = 0; j < approx_obs.G.getNumCols(); ++j) {
         G_R01_approx_negative(0, j) = -approx_obs.G(0, j);
     }
 
@@ -284,9 +284,9 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R, TransInfo& trans_info,
     R_diff = R_new - R;
 
     // atom-wise step lengths
-    step_length_atomwise.resize(R.getNi(), R.getNj() / 3);
-    for (Index_t i = 0; i < R_new.getNi(); ++i) {
-        for (Index_t j = 0; j < R_new.getNj(); j += 3) {
+    step_length_atomwise.resize(R.getNumRows(), R.getNumCols() / 3);
+    for (Index_t i = 0; i < R_new.getNumRows(); ++i) {
+        for (Index_t j = 0; j < R_new.getNumCols(); j += 3) {
             double x = R_new(i, j) - R(i, j);
             double y = R_new(i, j + 1) - R(i, j + 1);
             double z = R_new(i, j + 2) - R(i, j + 2);
@@ -348,7 +348,7 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
 Index_t AtomicDimer::getNumEvaluations()
 {
     // size(E_all,1)-N_obs_init
-    return (Index_t)(all_obs.E.getNi() - E_all_init.getNi());
+    return (Index_t)(all_obs.E.getNumRows() - E_all_init.getNumRows());
 }
 
 void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
@@ -406,13 +406,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
     double curvature = 0.;
     
     rot_info.clear();
-    rot_info.num_cgiter_rot = middle_point.R.getNj();
-    rot_info.num_lbfgsiter_rot = middle_point.R.getNj();
+    rot_info.num_cgiter_rot = middle_point.R.getNumCols();
+    rot_info.num_lbfgsiter_rot = middle_point.R.getNumCols();
     
     trans_info.clear();
     trans_info.zeroV = 1;
-    trans_info.num_cgiter_trans = middle_point.R.getNj();
-    trans_info.num_lbfgsiter_trans = middle_point.R.getNj();
+    trans_info.num_cgiter_trans = middle_point.R.getNumCols();
+    trans_info.num_lbfgsiter_trans = middle_point.R.getNumCols();
     
     for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
          ++inner_iter) {
@@ -541,8 +541,8 @@ void AtomicDimer::writeLatticeData(Observation& middle_point)
     
     loc_grid.resize(Jmax, 3*Kmax);
     loc_E.resize(Jmax, Kmax);
-    loc_R.resize(Jmax * Kmax, middle_point.R.getNj());
-    loc_G.resize(Jmax * Kmax, middle_point.G.getNj());
+    loc_R.resize(Jmax * Kmax, middle_point.R.getNumCols());
+    loc_G.resize(Jmax * Kmax, middle_point.G.getNumCols());
     
     // Assuming only 1 moving atom!
     Index_t counter = 0;

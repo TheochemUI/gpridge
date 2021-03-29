@@ -15,10 +15,10 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(const 
                                                                           Eigen::VectorXd& ind)
 {
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
-    Index_t N_im = coord.getNi();
+    Index_t N_im = coord.getNumRows();
 
-    matrix.resize(coord.getNi() * (coord.getNj() + 1), coord.getNj() + 1);
-    ind.resize(coord.getNi() * (coord.getNj() + 1));
+    matrix.resize(coord.getNumRows() * (coord.getNumCols() + 1), coord.getNumCols() + 1);
+    ind.resize(coord.getNumRows() * (coord.getNumCols() + 1));
     
     for (Index_t i = 0; i < matrix.rows(); ++i) {
         for (Index_t j = 0; j < matrix.cols() - 1; ++j) {
@@ -44,8 +44,8 @@ inline void AuxiliaryFunctionality::assembleVectorFromEnergyAndGradient(const Ob
     for (Index_t n = 0; n < observation.E.getSize(); ++n)
         vector(counter++) = observation.E[n];
     
-    for (Index_t j = 0; j < observation.G.getNj(); ++j) {
-        for (Index_t i = 0; i < observation.G.getNi(); ++i) {
+    for (Index_t j = 0; j < observation.G.getNumCols(); ++j) {
+        for (Index_t i = 0; i < observation.G.getNumRows(); ++i) {
             vector(counter++) = observation.G(i, j);
         }
     }

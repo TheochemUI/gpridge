@@ -20,10 +20,10 @@ Distance::~Distance() { }
 void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                              const AtomsConfiguration& conf_info, gpr::Field<double>& dist)
 {
-    Index_t n1 = x1.getNi();
-    Index_t n2 = x2.getNi();
-    Index_t N_mov = x1.getNj() / 3;
-    Index_t N_fro = conf_info.atoms_froz_active.positions.getNj() / 3;
+    Index_t n1 = x1.getNumRows();
+    Index_t n2 = x2.getNumRows();
+    Index_t N_mov = x1.getNumCols() / 3;
+    Index_t N_fro = conf_info.atoms_froz_active.positions.getNumCols() / 3;
 
     dist.resize(n1, n2);
 
@@ -67,8 +67,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const AtomsConfiguration& conf_info,
                        const gpr::Field<double>& lengthscale, gpr::Field<double>& dist)
 {
-    Index_t n1 = x1.getNi();
-    Index_t n2 = x2.getNi();
+    Index_t n1 = x1.getNumRows();
+    Index_t n2 = x2.getNumRows();
     Index_t N_mov = conf_info.atoms_mov.type.getSize();
     Index_t N_fro = conf_info.atoms_froz_active.type.getSize();
     gpr::Field<double> s2;
@@ -142,8 +142,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::Field<double>& lengthscale,
                            std::vector<gpr::Field<double> >& dist)
 {
-    Index_t n1 = x1.getNi();
-    Index_t n2 = x2.getNi();
+    Index_t n1 = x1.getNumRows();
+    Index_t n2 = x2.getNumRows();
     Index_t N_mov = conf_info.atoms_mov.type.getSize();
     Index_t N_fro = conf_info.atoms_froz_active.type.getSize();
     gpr::Field<double> s2;
@@ -219,7 +219,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 void Distance::mindist_interatomic(const gpr::Coord& x, const AtomsConfiguration& conf_info,
                                    gpr::Field<double>& dist)
 {
-    Index_t n1 = x.getNi();
+    Index_t n1 = x.getNumRows();
     Index_t N_mov = x.getSize() / 3;
     Index_t N_fro = conf_info.atoms_froz_active.positions.getSize() / 3;
 

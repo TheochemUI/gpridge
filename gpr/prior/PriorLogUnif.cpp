@@ -26,7 +26,7 @@ double PriorLogUnif::evaluateLogPrior(const Field<double>& x)
 
 void PriorLogUnif::evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg)
 {
-    lpg.resize(x.getNi(), x.getNj());
+    lpg.resize(x.getNumRows(), x.getNumCols());
 
     // gradient of log(|J|) of transformation
     for (Index_t n = 0; n < x.getSize(); ++n) {

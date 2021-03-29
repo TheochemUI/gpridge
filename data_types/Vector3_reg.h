@@ -49,16 +49,16 @@
 // for representation of coordinates:
 // #define USE_FLOAT_VECTOR
 
-/*!
- * \class vector3
- * @brief Regular class for 3d vector representation with double precision
- * floating points Class contains main methods for operating with 3d vectors.
- */
 #ifdef USE_FLOAT_VECTOR
 #define _ALIGN_SIZE _MM_ALIGN16
 #else
 #define _ALIGN_SIZE _MM_ALIGN32
 #endif
+
+/*!
+ * @brief Regular class for 3d vector representation with double precision
+ * floating points Class contains main methods for operating with 3d vectors.
+ */
 class _ALIGN_SIZE vector3_reg {
 public:
 #ifdef USE_FLOAT_VECTOR

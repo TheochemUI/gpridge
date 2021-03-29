@@ -12,6 +12,9 @@
 #include "../../data_types/Coord.h"
 
 namespace aux {
+/**
+ * @brief Some auxiliary functions.
+ */
 class AuxiliaryFunctionality {
 public:
     AuxiliaryFunctionality() { }

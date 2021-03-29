@@ -91,16 +91,16 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 
     this->evaluateTrainingCovarianceMatrix(x1, x1_ind, K);
 
-    EXPECT_EQ(K.rows(), K_ref.getNi())
+    EXPECT_EQ(K.rows(), K_ref.getNumRows())
         << "Number of rows in the result matrix and the reference matrix "
            "are not equal.";
 
-    EXPECT_EQ(K.cols(), K_ref.getNj())
+    EXPECT_EQ(K.cols(), K_ref.getNumCols())
         << "Number of columns in the result matrix and the reference matrix "
            "are not equal.";
 
-    for (Index_t i = 0; i < K_ref.getNi(); ++i) {
-        for (Index_t j = 0; j < K_ref.getNj(); ++j) {
+    for (Index_t i = 0; i < K_ref.getNumRows(); ++i) {
+        for (Index_t j = 0; j < K_ref.getNumCols(); ++j) {
             EXPECT_LE(std::fabs(K(i, j) - K_ref(i, j)), threshold)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
@@ -155,16 +155,16 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     this->evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, C);
 
-    EXPECT_EQ(C.rows(), K_ref.getNi())
+    EXPECT_EQ(C.rows(), K_ref.getNumRows())
         << "Number of rows in the result matrix and the reference matrix "
            "are not equal.";
 
-    EXPECT_EQ(C.cols(), K_ref.getNj())
+    EXPECT_EQ(C.cols(), K_ref.getNumCols())
         << "Number of columns in the result matrix and the reference matrix "
            "are not equal.";
 
-    for (Index_t i = 0; i < K_ref.getNi(); ++i) {
-        for (Index_t j = 0; j < K_ref.getNj(); ++j) {
+    for (Index_t i = 0; i < K_ref.getNumRows(); ++i) {
+        for (Index_t j = 0; j < K_ref.getNumCols(); ++j) {
             EXPECT_LE(std::fabs(C(i, j) - K_ref(i, j)), threshold)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
@@ -368,24 +368,24 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     this->calculatePosteriorMeanPrediction();
     this->calculatePotential(observation_image1);
 
-    EXPECT_EQ(observation_image1.E.getNi(), observation_ref.E.getNi())
+    EXPECT_EQ(observation_image1.E.getNumRows(), observation_ref.E.getNumRows())
         << "Number of rows in the field of energy is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(observation_image1.E.getNj(), observation_ref.E.getNj())
+    EXPECT_EQ(observation_image1.E.getNumCols(), observation_ref.E.getNumCols())
         << "Number of columns in the field of energy is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(observation_image1.G.getNi(), observation_ref.G.getNi())
+    EXPECT_EQ(observation_image1.G.getNumRows(), observation_ref.G.getNumRows())
         << "Number of rows in the field of gradients is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(observation_image1.G.getNj(), observation_ref.G.getNj())
+    EXPECT_EQ(observation_image1.G.getNumCols(), observation_ref.G.getNumCols())
         << "Number of columns in the field of gradients is not equal to the "
            "expected one.";
 
-    for (Index_t i = 0; i < observation_image1.E.getNi(); ++i) {
-        for (Index_t j = 0; j < observation_image1.E.getNj(); ++j) {
+    for (Index_t i = 0; i < observation_image1.E.getNumRows(); ++i) {
+        for (Index_t j = 0; j < observation_image1.E.getNumCols(); ++j) {
             EXPECT_LE(
                 std::fabs(observation_image1.E(i, j) - observation_ref.E(i, j)),
                 threshold)
@@ -395,8 +395,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
         }
     }
 
-    for (Index_t i = 0; i < observation_image1.G.getNi(); ++i) {
-        for (Index_t j = 0; j < observation_image1.G.getNj(); ++j) {
+    for (Index_t i = 0; i < observation_image1.G.getNumRows(); ++i) {
+        for (Index_t j = 0; j < observation_image1.G.getNumCols(); ++j) {
             EXPECT_LE(
                 std::fabs(observation_image1.G(i, j) - observation_ref.G(i, j)),
                 threshold)

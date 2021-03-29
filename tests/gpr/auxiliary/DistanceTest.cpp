@@ -192,8 +192,8 @@ TEST_F(DistanceTest, DistAt)
 
     distance.dist_at(x1, x2, conf_info, lengthscale, dist);
 
-    for (Index_t n = 0; n < dist.getNi(); ++n) {
-        for (Index_t m = 0; m < dist.getNj(); ++m) {
+    for (Index_t n = 0; n < dist.getNumRows(); ++n) {
+        for (Index_t m = 0; m < dist.getNumCols(); ++m) {
             EXPECT_LE(std::fabs(dist(n, m) - dist_ref(n, m)), threshold)
                 << "Elements of the matrix are not equal to the expected ones.";
         }
@@ -216,8 +216,8 @@ TEST_F(DistanceTest, MinDistInteratomic)
 
     distance.mindist_interatomic(x, conf_info, dist);
 
-    for (Index_t n = 0; n < dist.getNi(); ++n) {
-        for (Index_t m = 0; m < dist.getNj(); ++m) {
+    for (Index_t n = 0; n < dist.getNumRows(); ++n) {
+        for (Index_t m = 0; m < dist.getNumCols(); ++m) {
             EXPECT_LE(std::fabs(dist(n, m) - dist_ref(n, m)), threshold)
                 << "Elements of the matrix are not equal to the expected ones.";
         }

@@ -12,6 +12,9 @@
 #include <iostream>
 
 namespace io {
+/**
+ * @brief Responsible for logging.
+ */
 class LogManager {
 public:
     LogManager() { }

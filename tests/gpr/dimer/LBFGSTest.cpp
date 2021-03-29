@@ -59,7 +59,7 @@ TEST_F(LBFGSTest, RotateForce)
 
     dimer.rotateForce(G01, orient, dimer_sep, F_rot);
 
-    for (Index_t n = 0; n < F_rot.getNj(); ++n) {
+    for (Index_t n = 0; n < F_rot.getNumCols(); ++n) {
         EXPECT_LE(std::fabs(F_rot(0, n) - F_rot_ref[n]), threshold)
             << "Elements of the field are not equal to the expected ones.";
     }

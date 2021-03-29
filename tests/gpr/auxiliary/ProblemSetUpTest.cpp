@@ -75,22 +75,22 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     EXPECT_EQ(atoms_conf.pairtype(1, 1), EMPTY)
         << "Wrong value of pairtype(1, 1).";
 
-    EXPECT_EQ(atoms_conf.atoms_froz_inactive.positions.getNi(), 1)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.positions.getNumRows(), 1)
         << "Wrong number of elements in i-th direction in field "
            "atoms_conf.conf_fro.";
-    EXPECT_EQ(atoms_conf.atoms_froz_inactive.positions.getNj(), 3 * 190)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.positions.getNumCols(), 3 * 190)
         << "Wrong number of elements in j-th direction in field "
            "atoms_conf.conf_fro.";
 
-    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.getNi(), 1)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.getNumRows(), 1)
         << "Wrong number of elements in i-th direction in field "
            "atoms_conf.atomtype_fro.";
-    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.getNj(), 190)
+    EXPECT_EQ(atoms_conf.atoms_froz_inactive.type.getNumCols(), 190)
         << "Wrong number of elements in j-th direction in field "
            "atoms_conf.atomtype_fro.";
 
-    for (Index_t i = 0; i < atoms_conf.atoms_froz_inactive.positions.getNi(); ++i) {
-        for (Index_t j = 0; j < atoms_conf.atoms_froz_inactive.positions.getNj(); ++j) {
+    for (Index_t i = 0; i < atoms_conf.atoms_froz_inactive.positions.getNumRows(); ++i) {
+        for (Index_t j = 0; j < atoms_conf.atoms_froz_inactive.positions.getNumCols(); ++j) {
             EXPECT_LE(
                 fabs(atoms_conf.atoms_froz_inactive.positions(i, j) - conf_fro_ref(i, j)),
                 DBL_EPSILON)
@@ -264,7 +264,7 @@ TEST_F(ProblemSetUpTest, UpdateConf)
 
     setup.updateConf(unfreezed_atoms, atoms_config, coord_atom_new);
 
-    for (Index_t n = 0; n < coord_atom_new.getNj() / 3; ++n) {
+    for (Index_t n = 0; n < coord_atom_new.getNumCols() / 3; ++n) {
         EXPECT_LE((coord_atom_new.at(0, n) - coord_atom_ref.at(0, n)).length(),
                   DBL_EPSILON)
             << "Elements of the field are not equal to the expected ones.";

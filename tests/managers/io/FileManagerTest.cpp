@@ -90,8 +90,8 @@ TEST_F(FileManagerTest, ReadDataFile)
 
     for (std::pair<std::string, gpr::Field<double>*> elt: dict) {
         Index_t counter = 0;
-        for (Index_t n = 0; n < elt.second->getNi(); ++n) {
-            for (Index_t m = 0; m < elt.second->getNj(); ++m) {
+        for (Index_t n = 0; n < elt.second->getNumRows(); ++n) {
+            for (Index_t m = 0; m < elt.second->getNumCols(); ++m) {
                 double value = elt.second->operator()(n, m);
                 double ref_value = 0.;
 
