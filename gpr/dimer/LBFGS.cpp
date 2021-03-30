@@ -48,14 +48,8 @@ void LBFGS::translateDimerForNegCurv(const Eigen::VectorXd& orient,
 {
     gpr::Index_t D = (gpr::Index_t)R.rows();
     gpr::Index_t m = transinfo.deltaR_mem.getNumRows();
-
-    // FIXME: reduce number of duplicated vectors
-    Eigen::VectorXd F_trans(D);
-    Eigen::VectorXd F_trans_old(D);
-
+    Eigen::VectorXd F_trans(D);     // FIXME: reduce number of duplicated vectors
     F_trans.setZero();
-    // FIXME: remove this useless copy
-    F_trans_old = transinfo.F_trans_old.extractEigenVector();
     
     Eigen::VectorXd q(D);
     Eigen::VectorXd a_mem(m);
@@ -74,7 +68,8 @@ void LBFGS::translateDimerForNegCurv(const Eigen::VectorXd& orient,
     F_trans = F - orient * (F.dot(orient)) * 2.;
 
     if (m > 0) {
-        Eigen::VectorXd tmp_vec = F_trans - F_trans_old;
+        Eigen::VectorXd tmp_vec = F_trans
+                                - transinfo.F_trans_old.extractEigenVector();
         transinfo.deltaF_mem.appendVector(tmp_vec);
     }
 
