@@ -28,26 +28,26 @@ public:
     virtual ~LBFGS();
 
     /**
-     * @brief An auxiliary function for the dimer method ('dimer.m').
+     * @brief Translate dimer.
      *
      * The dimer is translated one step towards saddle point according to the
      * L-BFGS method.
      *
-     * @param R Coordinates of the middle point of the dimer (1 x D)
-     * @param orient Unit vector along the direction of the dimer (1 x D)
-     * @param F_R Force at the middle point of the dimer (1 x D)
-     * @param curv Curvature of energy along the direction of the dimer
-     * @param param_trans Predefined step length for convex regions, maximum step length
-     * @param transinfo Structure array including necessary input information for the translation method
-     * @param R_new Coordinates of the new middle point of the dimer (1 x D)
+     * @param R Coordinates of the middle point of the dimer.
+     * @param orient Unit vector along the direction of the dimer.
+     * @param F Force at the middle point of the dimer.
+     * @param curv Curvature of energy along the direction of the dimer.
+     * @param param_trans Predefined step length for convex regions, maximum step length.
+     * @param transinfo Structure array including necessary input information for the translation method.
+     * @param R_new Coordinates of the new middle point of the dimer.
      */
     void translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
-                        const gpr::Coord& F_R, const double curv,
+                        const gpr::Coord& F, const double curv,
                         const gpr::TransitionParameters& param_trans,
                         gpr::TransInfo& transinfo, gpr::Coord& R_new);
 
     /**
-     * @brief An auxiliary function for the dimer method.
+     * @brief Rotate dimer.
      *
      * The dimer is rotated one step towards its minimum energy orientation according to the modified
      * Newton method on a rotation plane chosen based on the L-BFGS method.
@@ -125,6 +125,33 @@ public:
      */
     void rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                      const double dimer_sep, gpr::Coord& F_rot);
+    
+private:
+    /**
+     * @brief Translate dimer for negative curvature.
+     * @param orient Unit vector along the direction of the dimer.
+     * @param F Force at the middle point of the dimer.
+     * @param param_trans Predefined step length for convex regions, maximum step length.
+     * @param transinfo Structure array including necessary input information for the translation method.
+     * @param R Coordinates of the new middle point of the dimer.
+     */
+    void translateDimerForNegCurv(const Eigen::VectorXd& orient,
+                                  const Eigen::VectorXd& F,
+                                  const gpr::TransitionParameters& param_trans,
+                                  gpr::TransInfo& transinfo, Eigen::VectorXd& R);
+    
+    /**
+     * @brief Translate dimer for positive curvature.
+     * @param orient Unit vector along the direction of the dimer.
+     * @param F Force at the middle point of the dimer.
+     * @param param_trans Predefined step length for convex regions, maximum step length.
+     * @param transinfo Structure array including necessary input information for the translation method.
+     * @param R Coordinates of the new middle point of the dimer.
+     */
+    void translateDimerForPosCurv(const Eigen::VectorXd& orient,
+                                  const Eigen::VectorXd& F,
+                                  const gpr::TransitionParameters& param_trans,
+                                  gpr::TransInfo& transinfo, Eigen::VectorXd& R);
 };
 
 } /* namespace dimer */

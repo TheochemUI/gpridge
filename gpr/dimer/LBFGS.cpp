@@ -17,121 +17,139 @@ LBFGS::LBFGS() { }
 LBFGS::~LBFGS() { }
 
 void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
-                           const gpr::Coord& F_R, const double curv,
+                           const gpr::Coord& F, const double curv,
                            const gpr::TransitionParameters& param_trans,
                            gpr::TransInfo& transinfo, gpr::Coord& R_new)
 {
     gpr::Index_t D = R.getNumCols();
-    gpr::Index_t m = transinfo.deltaR_mem.getNumRows();
-
-    // FIXME: reduce number of duplicated vectors
-    Eigen::VectorXd F_trans(F_R.getNumCols());
-    Eigen::VectorXd F_trans_old(F_R.getNumCols());
-    Eigen::VectorXd F_R_copy(F_R.getNumCols());
-    Eigen::VectorXd orient_copy(orient.getNumCols());
-
-    F_trans.setZero();
-    // FIXME: remove this useless copy
-    F_R_copy = F_R.extractEigenVector();
-    F_trans_old = transinfo.F_trans_old.extractEigenVector();
+    Eigen::VectorXd R_copy(D);
+    Eigen::VectorXd F_copy(D);
+    Eigen::VectorXd orient_copy(D);
+    
+    R_copy = R.extractEigenVector();
+    F_copy = F.extractEigenVector();
     orient_copy = orient.extractEigenVector();
-
+    
     R_new.clear();
     
     if (curv < 0.) {
-        Eigen::VectorXd q(D);
-        Eigen::VectorXd a_mem(m);
-        Eigen::VectorXd s(D);
-        Eigen::VectorXd y(D);
-        Eigen::VectorXd r(D);
-        gpr::EigenMatrix eye(D, D);
-        double rho = 0.;
-        double a = 0.;
-        double b = 0.;
-        double scaling = 0.;
-        double steplength = 0.;
-
-        eye.setIdentity();
-
-        F_trans = F_R_copy - orient_copy * (F_R_copy.dot(orient_copy)) * 2.;
-
-        if (m > 0) {
-            Eigen::VectorXd tmp_vec = F_trans - F_trans_old;
-            transinfo.deltaF_mem.appendVector(tmp_vec);
-        }
-
-        q = -F_trans;
-
-        for (gpr::Index_t k = 0; k < m; ++k) {
-            s = transinfo.deltaR_mem.extractRowAsEigenVector(m - k - 1);
-            y = transinfo.deltaF_mem.extractRowAsEigenVector(m - k - 1);
-            y *= -1.;
-            rho = 1. / y.dot(s);
-            a = s.dot(q) * rho;
-            a_mem(m - k - 1) = a;
-            q = q - y * a;
-        }
-
-        if (m > 0) {
-            s = transinfo.deltaR_mem.extractRowAsEigenVector(m - 1);
-            y = transinfo.deltaF_mem.extractRowAsEigenVector(m - 1);
-            y *= -1.;
-            scaling = s.dot(y) / y.dot(y);
-        } else {
-            scaling = 0.01;
-        }
-
-        // FIXME: remove identity matrix and perform multiplication in-place
-        r = scaling * eye * q;
-
-        for (gpr::Index_t k = 0; k < m; ++k) {
-            s = transinfo.deltaR_mem.extractRowAsEigenVector(k);
-            y = transinfo.deltaF_mem.extractRowAsEigenVector(k);
-            y *= -1.;
-            rho = 1. / y.dot(s);
-            b = y.dot(r) * rho;
-            r += s * (a_mem(k) - b);
-        }
-
-        steplength = r.norm();
-
-        if (steplength > param_trans.max_step_length) {
-            r = r * param_trans.max_step_length / steplength;
-            transinfo.F_trans_old.setZero();
-            transinfo.deltaR_mem.clear();
-            transinfo.deltaF_mem.clear();
-        } else {
-            Eigen::VectorXd tmp(D);
-            tmp = -r;
-            transinfo.deltaR_mem.appendVector(tmp);
-            if (m >= transinfo.num_lbfgsiter_trans) {
-                transinfo.deltaR_mem.deleteRow(0);
-                transinfo.deltaF_mem.deleteRow(0);
-            }
-            transinfo.F_trans_old = F_trans;
-        }
-
-        //        R_new = R - r;
-        Eigen::VectorXd R_copy(D);
-        R_copy = R.extractEigenVector();
-        R_copy -= r;
-        R_new = R_copy;
+        translateDimerForNegCurv(orient_copy, F_copy, param_trans, transinfo, R_copy);
     } else {
-        Eigen::VectorXd orient_search(D);
-        Eigen::VectorXd R_copy(D);
+        translateDimerForPosCurv(orient_copy, F_copy, param_trans, transinfo, R_copy);
+    }
+    
+    R_new = R_copy;
+}
 
-        R_copy = R.extractEigenVector();
+void LBFGS::translateDimerForNegCurv(const Eigen::VectorXd& orient,
+                                     const Eigen::VectorXd& F,
+                                     const gpr::TransitionParameters& param_trans,
+                                     gpr::TransInfo& transinfo, Eigen::VectorXd& R)
+{
+    gpr::Index_t D = (gpr::Index_t)R.rows();
+    gpr::Index_t m = transinfo.deltaR_mem.getNumRows();
 
-        F_trans = -orient_copy * F_R_copy.dot(orient_copy);
-        orient_search = F_trans / F_trans.norm();
-        R_copy += orient_search * param_trans.step_length;
+    // FIXME: reduce number of duplicated vectors
+    Eigen::VectorXd F_trans(D);
+    Eigen::VectorXd F_trans_old(D);
 
-        R_new = R_copy;
+    F_trans.setZero();
+    // FIXME: remove this useless copy
+    F_trans_old = transinfo.F_trans_old.extractEigenVector();
+    
+    Eigen::VectorXd q(D);
+    Eigen::VectorXd a_mem(m);
+    Eigen::VectorXd s(D);
+    Eigen::VectorXd y(D);
+    Eigen::VectorXd r(D);
+    gpr::EigenMatrix eye(D, D);
+    double rho = 0.;
+    double a = 0.;
+    double b = 0.;
+    double scaling = 0.;
+    double steplength = 0.;
 
+    eye.setIdentity();
+
+    F_trans = F - orient * (F.dot(orient)) * 2.;
+
+    if (m > 0) {
+        Eigen::VectorXd tmp_vec = F_trans - F_trans_old;
+        transinfo.deltaF_mem.appendVector(tmp_vec);
+    }
+
+    q = -F_trans;
+
+    for (gpr::Index_t k = 0; k < m; ++k) {
+        s = transinfo.deltaR_mem.extractRowAsEigenVector(m - k - 1);
+        y = transinfo.deltaF_mem.extractRowAsEigenVector(m - k - 1);
+        y *= -1.;
+        rho = 1. / y.dot(s);
+        a = s.dot(q) * rho;
+        a_mem(m - k - 1) = a;
+        q = q - y * a;
+    }
+
+    if (m > 0) {
+        s = transinfo.deltaR_mem.extractRowAsEigenVector(m - 1);
+        y = transinfo.deltaF_mem.extractRowAsEigenVector(m - 1);
+        y *= -1.;
+        scaling = s.dot(y) / y.dot(y);
+    } else {
+        scaling = 0.01;
+    }
+
+    // FIXME: remove identity matrix and perform multiplication in-place
+    r = scaling * eye * q;
+
+    for (gpr::Index_t k = 0; k < m; ++k) {
+        s = transinfo.deltaR_mem.extractRowAsEigenVector(k);
+        y = transinfo.deltaF_mem.extractRowAsEigenVector(k);
+        y *= -1.;
+        rho = 1. / y.dot(s);
+        b = y.dot(r) * rho;
+        r += s * (a_mem(k) - b);
+    }
+
+    steplength = r.norm();
+
+    if (steplength > param_trans.max_step_length) {
+        r = r * param_trans.max_step_length / steplength;
         transinfo.F_trans_old.setZero();
         transinfo.deltaR_mem.clear();
         transinfo.deltaF_mem.clear();
+    } else {
+        Eigen::VectorXd tmp(D);
+        tmp = -r;
+        transinfo.deltaR_mem.appendVector(tmp);
+        if (m >= transinfo.num_lbfgsiter_trans) {
+            transinfo.deltaR_mem.deleteRow(0);
+            transinfo.deltaF_mem.deleteRow(0);
+        }
+        transinfo.F_trans_old = F_trans;
     }
+
+    R -= r;
+}
+
+void LBFGS::translateDimerForPosCurv(const Eigen::VectorXd& orient,
+                                     const Eigen::VectorXd& F,
+                                     const gpr::TransitionParameters& param_trans,
+                                     gpr::TransInfo& transinfo, Eigen::VectorXd& R)
+{
+    gpr::Index_t D = (gpr::Index_t)R.rows();
+    Eigen::VectorXd F_trans(D);
+    Eigen::VectorXd orient_search(D);
+
+    F_trans.setZero();
+
+    F_trans = -orient * F.dot(orient);
+    orient_search = F_trans / F_trans.norm();
+    R += orient_search * param_trans.step_length;
+
+    transinfo.F_trans_old.setZero();
+    transinfo.deltaR_mem.clear();
+    transinfo.deltaF_mem.clear();
 }
 
 void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
