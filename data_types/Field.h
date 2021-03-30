@@ -353,8 +353,8 @@ public:
         assertMsg(this->getSize() == reference_matrix.size(),
                   "The size of Eigen matrix and Field do not match");
 #endif
-        for (Index_t i = 0; i < this->getNi(); ++i) {
-            for (Index_t j = 0; j < this->getNj(); ++j) {
+        for (Index_t i = 0; i < this->getNumRows(); ++i) {
+            for (Index_t j = 0; j < this->getNumCols(); ++j) {
                 this->operator()(i, j) = reference_matrix(i, j);
             }
         }
@@ -707,7 +707,7 @@ public:
                       "in j-th "
                       "direction! _nj = " +
                           std::to_string(_cols) +
-                          ", other.getNj() = " + std::to_string(other.getNumCols()));
+                          ", other.getNumCols() = " + std::to_string(other.getNumCols()));
 #endif
 
         Index_t data_orig_size = (Index_t)data.size();
@@ -741,12 +741,12 @@ public:
                       "in j-th "
                       "direction! _nj = " +
                           std::to_string(_cols) +
-                          ", other.getNj() = " + std::to_string(other.getNumCols()));
+                          ", other.getNumCols() = " + std::to_string(other.getNumCols()));
         assertMsg(i < other.getNumRows(),
                   "The specified index is greater than the field size! "
                   "i = " +
                       std::to_string(i) +
-                      ", other.getNi() = " + std::to_string(other.getNumRows()));
+                      ", other.getNumRows() = " + std::to_string(other.getNumRows()));
 #endif
 
         Index_t data_orig_size = (Index_t)data.size();
@@ -815,7 +815,7 @@ public:
                   "The specified index is greater than the field size! "
                   "i = " +
                       std::to_string(i) +
-                      ", getNi() = " + std::to_string(getNumRows()));
+                      ", getNumRows() = " + std::to_string(getNumRows()));
 #endif
         data.erase(data.begin() + i * getNumCols(),
                    data.begin() + (i + 1) * getNumCols());
@@ -840,7 +840,7 @@ public:
                   "The specified index is greater than the field size! "
                   "j = " +
                       std::to_string(j) +
-                      ", getNj() = " + std::to_string(getNumCols()));
+                      ", getNumCols() = " + std::to_string(getNumCols()));
 #endif
         Index_t pos = j + getNumCols() * (getNumRows() - 1);
         for (int n = pos; n >= 0; n -= getNumCols()) {
@@ -879,7 +879,7 @@ public:
                   "The specified index is greater than the field size! "
                   "i = " +
                       std::to_string(i) +
-                      ", getNi() = " + std::to_string(getNumRows()));
+                      ", getNumRows() = " + std::to_string(getNumRows()));
 #endif
         
         T max_abs_val = (T)0;
@@ -956,8 +956,8 @@ public:
         io::LogManager log_man;
         
         log_man << "getSize() = " << getSize() << "\n";
-        log_man << "getNi() = " << getNumRows() << "\n";
-        log_man << "getNj() = " << getNumCols() << "\n";
+        log_man << "getNumRows() = " << getNumRows() << "\n";
+        log_man << "getNumCols() = " << getNumCols() << "\n";
     }
     
 protected:
