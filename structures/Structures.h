@@ -692,45 +692,45 @@ struct AtomsConfiguration {
 };
 
 /**
- * @brief Structure with necessary input information for the rotation method.
+ * @brief Structure with information for the LBFGS method.
  */
 struct Rotinfo {
-    Coord F_rot_old;            //!< Rotational force of the
-                                     //!< previous rotation iteration (= 0)
-    Coord F_modrot_old;         //!< Modified rotational force of the
-                                     //!< previous rotation iteration (= 0)
-    Coord orient_rot_oldplane;  //!< Unit vector perpendicular to 'orient'
-                                     //!< within the rotation plane of the
-                                     //!< previous rotation iteration (= 0)
-    Index_t cgiter_rot;              //!< Number of conjugated rotation
-                                     //!< iterations
-    Index_t num_cgiter_rot;          //!< Maximum number of conjugated rotation
-                                     //!< iterations before resetting the
-                                     //!< conjugate directions (= D)
-    Field<double> deltaR_mem;   //!< Change of orientation in m previous
-                                     //!< rotation iterations (in L-BFGS) (= [])
-    Field<double> deltaF_mem;   //!< Change of rotational force in m
-                                     //!< previous rotation iterations excluding
-                                     //!< the last one (in L-BFGS) (= [])
-    Index_t num_lbfgsiter_rot;       //!< Maximum number of previous rotation
-                                     //!< iterations kept in memory (in L-BFGS)
-                                     //!< (= D)
+
+    Field<double> deltaOrient;      //!< Change of orientation in m previous
+                                    //!< rotation iterations (in L-BFGS)
+    Field<double> deltaF;           //!< Change of rotational force in m
+                                    //!< previous rotation iterations excluding
+                                    //!< the last one (in L-BFGS)
+    
+    Coord F_old;                    //!< Rotational force from the previous rotation iteration
+    
+    Index_t num_cgiter_rot;         //!< Maximum number of conjugated rotation
+                                    //!< iterations before resetting the
+                                    //!< conjugate directions
+    Index_t num_lbfgsiter_rot;      //!< Maximum number of previous rotation
+                                    //!< iterations kept in memory (in L-BFGS)
 
     void clear()
     {
+        deltaOrient.clear();
+        deltaF.clear();
+        clearNew();
         clearOld();
-        cgiter_rot = 0;
         num_cgiter_rot = 0;
-        deltaR_mem.clear();
-        deltaF_mem.clear();
         num_lbfgsiter_rot = 0;
+    }
+    
+    void clearNew()
+    {
+//        F_rot.clear();
+//        orient.clear();
     }
     
     void clearOld()
     {
-        F_rot_old.clear();
-        F_modrot_old.clear();
-        orient_rot_oldplane.clear();
+        F_old.clear();
+//        F_rot_old.clear();
+//        orient_old.clear();
     }
     
     // For debugging
@@ -738,25 +738,20 @@ struct Rotinfo {
     {
         io::LogManager log_man;
         
-        log_man << "F_rot_old: \n";
-        F_rot_old.print();
+//        log_man << "F_rot: \n";
+//        F_rot.print();
         
-        log_man << "F_modrot_old: \n";
-        F_modrot_old.print();
+//        log_man << "F_rot_old: \n";
+//        F_rot_old.print();
         
-        log_man << "orient_rot_oldplane: \n";
-        orient_rot_oldplane.print();
+//        log_man << "orient: \n";
+//        orient.print();
         
-        log_man << "cgiter_rot: " << cgiter_rot << "\n";
-        
+//        log_man << "orient_old: \n";
+//        orient_old.print();
+               
         log_man << "num_cgiter_rot: " << num_cgiter_rot << "\n";
-        
-        log_man << "deltaR_mem: \n";
-        deltaR_mem.print();
-        
-        log_man << "deltaF_mem: \n";
-        deltaF_mem.print();
-        
+               
         log_man << "num_lbfgsiter_rot: " << num_lbfgsiter_rot << "\n";
     }
 };

@@ -4,7 +4,8 @@ RM := rm -rf
 # List of libraries and additional header files
 LIBS_PATHS := -L./googletest/googletest/build/lib
 INCS_PATHS := -I./googletest/googletest/include
-LIBS := -lgtest -lgtest_main -lpthread
+LIBS := -lgtest -lgtest_main
+# -lpthread
 INCL :=
 
 # Compiler options
@@ -23,7 +24,7 @@ SRCS := \
 	tests/gpr/auxiliary/ProblemSetUpTest.cpp \
 	tests/gpr/auxiliary/GradientTest.cpp \
 	tests/gpr/covariance_functions/SexpatCFTest.cpp \
-	tests/gpr/dimer/LBFGSTest.cpp \
+	tests/gpr/dimer/DimerTest.cpp \
 	tests/gpr/observation_models/LikGaussianTest.cpp \
 	tests/gpr/ml/GaussianProcessRegressionTest.cpp \
 	tests/gpr/ml/SCGTest.cpp \
@@ -35,12 +36,13 @@ SRCS := \
 	tests/gpr/AtomicDimerTest.cpp \
 	tests/managers/io/FileManagerTest.cpp \
 	backend/DistributionFunctions.cpp \
+	gpr/optimization/LBFGS.cpp \
 	gpr/auxiliary/Distance.cpp \
 	gpr/auxiliary/ProblemSetUp.cpp \
 	gpr/auxiliary/Gradient.cpp \
 	gpr/covariance_functions/ConstantCF.cpp \
 	gpr/covariance_functions/SexpatCF.cpp \
-	gpr/dimer/LBFGS.cpp \
+	gpr/dimer/Dimer.cpp \
 	gpr/ml/GaussianProcessRegression.cpp \
 	gpr/ml/SCG.cpp \
 	gpr/observation_models/LikGaussian.cpp \
@@ -86,6 +88,7 @@ obj:
 	@mkdir -p $(OBJDIR)/tests/managers/io
 	@mkdir -p $(OBJDIR)/backend
 	@mkdir -p $(OBJDIR)/gpr
+	@mkdir -p $(OBJDIR)/gpr/optimization
 	@mkdir -p $(OBJDIR)/gpr/auxiliary
 	@mkdir -p $(OBJDIR)/gpr/covariance_functions
 	@mkdir -p $(OBJDIR)/gpr/dimer

@@ -6,17 +6,18 @@
  *     Company: SURFSara
  */
 
-#include "LBFGS.h"
+#include "Dimer.h"
 
 #include "../Enums.h"
+#include "../optimization/LBFGS.h"
 
 namespace dimer {
 
-LBFGS::LBFGS() { }
+Dimer::Dimer() { }
 
-LBFGS::~LBFGS() { }
+Dimer::~Dimer() { }
 
-void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
+void Dimer::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                            const gpr::Coord& F, const double curv,
                            const gpr::TransitionParameters& param_trans,
                            gpr::TransInfo& transinfo, gpr::Coord& R_new)
@@ -41,7 +42,7 @@ void LBFGS::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
     R_new = R_copy;
 }
 
-void LBFGS::translateDimerForNegCurv(const Eigen::VectorXd& orient,
+void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
                                      const Eigen::VectorXd& F,
                                      const gpr::TransitionParameters& param_trans,
                                      gpr::TransInfo& transinfo, Eigen::VectorXd& R)
@@ -127,7 +128,7 @@ void LBFGS::translateDimerForNegCurv(const Eigen::VectorXd& orient,
     R -= r;
 }
 
-void LBFGS::translateDimerForPosCurv(const Eigen::VectorXd& orient,
+void Dimer::translateDimerForPosCurv(const Eigen::VectorXd& orient,
                                      const Eigen::VectorXd& F,
                                      const gpr::TransitionParameters& param_trans,
                                      gpr::TransInfo& transinfo, Eigen::VectorXd& R)
@@ -147,7 +148,7 @@ void LBFGS::translateDimerForPosCurv(const Eigen::VectorXd& orient,
     transinfo.deltaF_mem.clear();
 }
 
-void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+void Dimer::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
                         const uint8_t potential, const double dimer_sep,
                         const double T_anglerot, const double estim_Curv,
                         const gpr::Observation& all_obs,
@@ -155,72 +156,89 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
                         gpr::Rotinfo& rotinfo, gpr::Coord& orient_new, double& Curv,
                         gpr::Observation& observation)
 {
-    gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
-    gpr::Index_t m = rotinfo.deltaR_mem.getNumRows();
+    gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
     gpr::Coord F_rot;
-
+    gpr::optim::LBFGS lbfgs;
+    Eigen::VectorXd r;
+    
     rotateForce(G01, orient, dimer_sep, F_rot);
 
     if (m > 0) {
-        rotinfo.deltaF_mem.resize(rotinfo.deltaF_mem.getNumRows() + 1, F_rot.getNumCols(),
-                                  false);
-
-        // FIXME: the following will work only if (F_rot.getNi() == 1)!
-        for (gpr::Index_t i = rotinfo.deltaF_mem.getNumRows() - 1;
-             i < rotinfo.deltaF_mem.getNumRows(); ++i)
-            for (gpr::Index_t j = 0; j < rotinfo.deltaF_mem.getNumCols(); ++j)
-                rotinfo.deltaF_mem(i, j) =
-                    F_rot(0, j) - rotinfo.F_rot_old(0, j);
-    }
-
-    Eigen::VectorXd q(F_rot.getNumCols());
-    Eigen::VectorXd s(F_rot.getNumCols());
-    Eigen::VectorXd y(F_rot.getNumCols());
-    Eigen::VectorXd r(F_rot.getNumCols());
-    Eigen::VectorXd a_mem(m);
-    double a, b;
-    double rho = 0.;
-    double scaling = 0.;
-
-    for (gpr::Index_t n = 0; n < q.rows(); ++n)
-        q(n) = -F_rot[n];
-
-    a_mem.setZero();
-    for (gpr::Index_t k = 0; k < m; ++k) {
-        for (gpr::Index_t j = 0; j < s.rows(); ++j) {
-            s(j) = rotinfo.deltaR_mem(m - k - 1, j);
-            y(j) = -rotinfo.deltaF_mem(m - k - 1, j);
-        }
-        rho = 1. / y.dot(s);
-        a = rho * s.dot(q);
-        a_mem(m - k - 1) = a;
-        q = q - a * y;
-    }
-
-    if (m > 0) {
-        for (gpr::Index_t j = 0; j < s.rows(); ++j) {
-            s(j) = rotinfo.deltaR_mem(m - 1, j);
-            y(j) = -rotinfo.deltaF_mem(m - 1, j);
-        }
-        scaling = s.dot(y) / y.dot(y);
-    } else {
-        scaling = 0.01;
+        rotinfo.deltaF.append(F_rot - rotinfo.F_old);
+//        rotinfo.F_rot.append(F_rot);
     }
     
-    r = q * scaling;
+    lbfgs.execute(F_rot, rotinfo, r);
+    
+    rotateDimerInternal(R, orient, G01, potential, dimer_sep,
+                        T_anglerot, estim_Curv, 0, r, F_rot, gpr_model, orient_new,
+                        Curv, observation);
 
-    for (gpr::Index_t k = 0; k < m; ++k) {
-        for (gpr::Index_t j = 0; j < s.rows(); ++j) {
-            s(j) = rotinfo.deltaR_mem(k, j);
-            y(j) = -rotinfo.deltaF_mem(k, j);
+    updateRotInfoStruct(observation, orient, orient_new, F_rot, rotinfo);
+}
+
+void Dimer::updateRotInfoStruct(const gpr::Observation& observation,
+                                 const gpr::Coord& orient,
+                                 const gpr::Coord& orient_new,
+                                 gpr::Coord& F_rot,
+                                 gpr::Rotinfo& rotinfo)
+{
+    gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
+    gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
+    
+//    if (m > 0) {
+//        rotinfo.deltaF.append(F_rot - rotinfo.F_rot_old_tmp);
+//        rotinfo.F_rot.append(F_rot);
+//    }
+    
+    if (observation.R.isEmpty()) {
+//        F_rot.clear();
+        rotinfo.deltaOrient.clear();
+        rotinfo.deltaF.clear();
+//        rotinfo.F_rot.clear();
+//        rotinfo.F_rot_old.clear();
+    } else {
+        rotinfo.deltaOrient.append(orient_new - orient);
+        if (m >= num_lbfgsiter_rot) {
+            rotinfo.deltaOrient.deleteRow(0);
+            rotinfo.deltaF.deleteRow(0);
+//            rotinfo.F_rot.deleteRow(0);
+//            rotinfo.F_rot_old.deleteRow(0);
         }
-        rho = 1 / y.dot(s);
-        b = rho * y.dot(r);
-        r = r + s * (a_mem(k) - b);
     }
+    
+//    rotinfo.F_rot_old.append(F_rot);//, rotinfo.F_rot.getNumRows() - 1);
+    rotinfo.F_old = F_rot;
+}
 
+void Dimer::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
+                                const gpr::Coord& G01,
+                                const uint8_t potential, const double dimer_sep,
+                                const double T_anglerot, const double estim_Curv,
+                                const double estim_G1,
+                                const Eigen::VectorXd& r,
+                                const gpr::Coord& F_rot,
+                                gpr::GaussianProcessRegression* gpr_model,
+                                gpr::Coord& orient_new,
+                                double& Curv,
+                                gpr::Observation& dtheta_obs)
+{
+    gpr::Coord F_rot_oriented;
+    gpr::Coord dummy_G1;              // We need these dummy objects only to make
+    gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
     Eigen::VectorXd orient_rot(r.rows());
+    gpr::Coord orient_rot_new;
+    gpr::Coord G1;
+//    gpr::Coord r
+    
+    gpr::io::ErrorManager err;
+    double F_0 = 0.;
+    double C_0 = 0.;
+    double dtheta = 0.;
     double tmp = 0.;
+
+    // //////////////////////// //
+    // //////////////////////// //
     for (gpr::Index_t n = 0; n < r.rows(); ++n) {
         tmp += orient[n] * r(n);
     }
@@ -229,8 +247,6 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     }
 
     orient_rot /= orient_rot.norm();
-
-    gpr::Coord F_rot_oriented;
     F_rot_oriented.resize(1, (gpr::Index_t)orient_rot.rows());
 
     tmp = 0.;
@@ -240,58 +256,12 @@ void LBFGS::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     for (gpr::Index_t n = 0; n < F_rot_oriented.getSize(); ++n) {
         F_rot_oriented[n] = tmp * orient_rot[n];
     }
-
-    gpr::Coord dummy_G1;              // We need these dummy objects only to make
-    gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
-    rotateDimerInternal(R, orient, G01, F_rot_oriented, potential, dimer_sep,
-                        T_anglerot, estim_Curv, 0, gpr_model, orient_new,
-                        dummy_orient_rot_new, Curv, dummy_G1, observation);
+    // //////////////////////// //
+    // //////////////////////// //
     
-    if (observation.R.isEmpty()) {
-        F_rot.clear();
-        rotinfo.deltaR_mem.clear();
-        rotinfo.deltaF_mem.clear();
-    } else {
-        if (!rotinfo.deltaR_mem.isEmpty()) {
-            rotinfo.deltaR_mem.resize(rotinfo.deltaR_mem.getNumRows() + 1,
-                                      rotinfo.deltaR_mem.getNumCols(), false);
-            for (gpr::Index_t i = rotinfo.deltaR_mem.getNumRows() - 1;
-                 i < rotinfo.deltaR_mem.getNumRows(); ++i)
-                for (gpr::Index_t j = 0; j < rotinfo.deltaR_mem.getNumCols(); ++j)
-                    rotinfo.deltaR_mem(i, j) = orient_new(0, j) - orient(0, j);
-        }
-        else {
-            rotinfo.deltaR_mem = orient_new - orient;
-        }
-        if (m >= num_lbfgsiter_rot) {
-            rotinfo.deltaR_mem.deleteRow(0);
-            rotinfo.deltaF_mem.deleteRow(0);
-        }
-    }
-    rotinfo.F_rot_old = F_rot;
-}
+    F_0 = sqrt(F_rot_oriented.dot(F_rot_oriented));
 
-void LBFGS::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
-                                const gpr::Coord& G01, const gpr::Coord& F_rot,
-                                const uint8_t potential, const double dimer_sep,
-                                const double T_anglerot, const double estim_Curv,
-                                const double estim_G1,
-                                gpr::GaussianProcessRegression* gpr_model,
-                                gpr::Coord& orient_new, gpr::Coord& orient_rot_new,
-                                double& Curv, gpr::Coord& G1,
-                                gpr::Observation& dtheta_obs)
-{
-    gpr::io::ErrorManager err;
-    double F_0 = 0.;
-    double C_0 = 0.;
-    double dtheta = 0.;
-
-    F_0 = sqrt(F_rot.dot(F_rot));
-
-    for (gpr::Index_t n = 0; n < G01.getNumCols(); ++n) {
-        C_0 += (G01(1, n) - G01(0, n)) * orient(0, n);
-    }
-    C_0 /= dimer_sep;
+    C_0 = calculateCurvature(dimer_sep, G01, orient);
 
     dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
 
@@ -314,11 +284,11 @@ void LBFGS::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
         double b1;
         double angle_rot;
 
-        orient_rot.resize(F_rot.getNumRows(), F_rot.getNumCols());
+        orient_rot.resize(F_rot_oriented.getNumRows(), F_rot_oriented.getNumCols());
         dtheta_obs.R.resize(R.getNumRows(), R.getNumCols());
 
         for (gpr::Index_t n = 0; n < orient_rot.getSize(); ++n)
-            orient_rot[n] = F_rot[n] / F_0;
+            orient_rot[n] = F_rot_oriented[n] / F_0;
 
         orient_dtheta = orient;
         orient_dtheta *= cos(dtheta);
@@ -405,15 +375,15 @@ void LBFGS::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
         else
             Curv = 0.;
 
-        if (estim_G1 > 0) {
+        if (estim_G1 > 0.) {
             // Eq. 19 from "Minimum mode saddle point searches using Gaussian
             // process regression with inverse-distance covariance function",
             // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
             // Hannes Jonsson
             double tmp_1 = sin(dtheta - angle_rot) / sin(dtheta);
             double tmp_2 = sin(angle_rot) / sin(dtheta);
-            double tmp_3 =
-                (1 - cos(angle_rot) - sin(angle_rot) * tan(dtheta / 2));
+            double tmp_3 = (1. - cos(angle_rot)
+                            - sin(angle_rot) * tan(dtheta * 0.5));
 
             G1.resize(1, G01.getNumCols());
 
@@ -426,14 +396,14 @@ void LBFGS::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
     }
 }
 
-void LBFGS::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
+void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                         const double dimer_sep, gpr::Coord& F_rot)
 {
-    gpr::Field<double> F1(1, G01.getNumCols());
-    gpr::Field<double> F2(1, G01.getNumCols());
-    gpr::Field<double> F1_rot(1, G01.getNumCols());
-    gpr::Field<double> F2_rot(1, G01.getNumCols());
-//    double tmp = 0.;
+    gpr::Index_t D = G01.getNumCols();
+    gpr::Field<double> F1(1, D);
+    gpr::Field<double> F2(1, D);
+    gpr::Field<double> F1_rot(1, D);
+    gpr::Field<double> F2_rot(1, D);
 
     F_rot.resize(1, G01.getNumCols());
 
@@ -448,6 +418,18 @@ void LBFGS::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
     F2_rot = F2 - orient * F2.dot(orient);
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
+}
+
+double Dimer::calculateCurvature(const double dimer_sep, const gpr::Coord& G01,
+                          const gpr::Coord& orient) {
+    double C = 0.;
+    
+    for (gpr::Index_t n = 0; n < G01.getNumCols(); ++n) {
+        C += (G01(1, n) - G01(0, n)) * orient(0, n);
+    }
+    C /= dimer_sep;
+    
+    return C;
 }
 
 } /* namespace dimer */

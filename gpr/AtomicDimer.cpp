@@ -16,7 +16,7 @@
 #include "Enums.h"
 #include "auxiliary/AdditionalFunctionality.h"
 #include "auxiliary/Distance.h"
-#include "dimer/LBFGS.h"
+#include "dimer/Dimer.h"
 #include "ml/GaussianProcessRegression.h"
 #include "observation_models/LikGaussian.h"
 #include "../managers/io/FileManager.h"
@@ -114,7 +114,7 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
                                                  gpr::Observation& middle_point)
 {
     gpr::Coord F_rot;
-    dimer::LBFGS lbfgs_dimer;
+    dimer::Dimer lbfgs_dimer;
     gpr::Coord G_loc;
     bool is_convergence_rached = false;
 
@@ -141,7 +141,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
                               gpr::Observation& middle_point,
                               gpr::Observation& approx_obs)
 {
-    dimer::LBFGS lbfgs_dimer;
+    dimer::Dimer lbfgs_dimer;
     gpr::Observation observed;   // observed coordinates, energy and gradient of the
                             // middle point and the image 1
     gpr::Observation reduced_obs;
@@ -208,7 +208,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  gpr::TransInfo& trans_info,
                                  gpr::Coord& R_new)
 {
-    dimer::LBFGS lbfgs_dimer;
+    dimer::Dimer lbfgs_dimer;
     gpr::Coord G_R01_approx_negative;
 
     G_R01_approx_negative.resize(1, approx_obs.G.getNumCols());
@@ -607,6 +607,11 @@ double AtomicDimer::performRotationAndTranslationPure(gpr::Observation& middle_p
 {
     double curvature = 0.;
     
+    rot_info.deltaOrient.clear();
+    rot_info.deltaF.clear();
+//    rot_info.F_rot.clear();
+//    rot_info.F_rot_old.clear();
+    
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1
     for (gpr::Index_t inner_iter_rot = 0;
@@ -620,8 +625,6 @@ double AtomicDimer::performRotationAndTranslationPure(gpr::Observation& middle_p
             break;
         }
     }
-    rot_info.deltaR_mem.clear();
-    rot_info.deltaF_mem.clear();
 
     // Translate the dimer
     curvature = calculateCurvature(orient, approx_obs);
