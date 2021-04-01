@@ -11,17 +11,17 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../gpr/dimer/LBFGS.h"
+#include "../../../gpr/dimer/Dimer.h"
 
 namespace gpr {
 namespace tests {
 
-class LBFGSTest : public ::testing::Test {
+class DimerTest : public ::testing::Test {
 public:
-    LBFGSTest();
-    virtual ~LBFGSTest();
+    DimerTest();
+    virtual ~DimerTest();
 
-    dimer::LBFGS dimer;
+    dimer::Dimer dimer;
 
     double threshold;
 };

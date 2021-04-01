@@ -6,8 +6,8 @@
  *     Company: SURFSara
  */
 
-#ifndef GPR_DIMER_LBFGS_H_
-#define GPR_DIMER_LBFGS_H_
+#ifndef GPR_DIMER_H_
+#define GPR_DIMER_H_
 
 #include <Eigen/Dense>
 #include <vector>
@@ -22,10 +22,10 @@ namespace dimer {
 /**
  * @brief Limited-memory Broyden-Fletcher-Goldfarb-Shanno algorithm.
  */
-class LBFGS {
+class Dimer {
 public:
-    LBFGS();
-    virtual ~LBFGS();
+    Dimer();
+    virtual ~Dimer();
 
     /**
      * @brief Translate dimer.
@@ -106,14 +106,14 @@ public:
      * @param dtheta_obs Observation of image 1 of the dimer after a small test rotation (1 x D)
      */
     void rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
-                             const gpr::Coord& G01, const gpr::Coord& F_rot,
-                             const uint8_t potential, const double dimer_sep,
-                             const double T_anglerot, const double estim_Curv,
-                             const double estim_G1,
+                             const gpr::Coord& G01, const uint8_t potential,
+                             const double dimer_sep, const double T_anglerot,
+                             const double estim_Curv, const double estim_G1,
+                             const Eigen::VectorXd& r,
+                             const gpr::Coord& F_rot,
                              gpr::GaussianProcessRegression* gpr_model,
-                             gpr::Coord& orient_new,
-                             gpr::Coord& orient_rot_new, double& Curv,
-                             gpr::Coord& G1, gpr::Observation& dtheta_obs);
+                             gpr::Coord& orient_new, double& Curv,
+                             gpr::Observation& dtheta_obs);
 
     /**
      * @brief An auxiliary function for the dimer method.
@@ -152,8 +152,20 @@ private:
                                   const Eigen::VectorXd& F,
                                   const gpr::TransitionParameters& param_trans,
                                   gpr::TransInfo& transinfo, Eigen::VectorXd& R);
+    
+    void updateRotInfoStruct(const gpr::Observation& observation,
+                              const gpr::Coord& orient,
+                              const gpr::Coord& orient_new,
+                              gpr::Coord& F_rot,
+                              gpr::Rotinfo& rotinfo);
+    
+    /**
+     * @brief Calculate curvature of the energy along the dimer.
+     */
+    double calculateCurvature(const double dimer_sep, const gpr::Coord& G01,
+                              const gpr::Coord& orient);
 };
 
 } /* namespace dimer */
 
-#endif /* GPR_DIMER_LBFGS_H_ */
+#endif /* GPR_DIMER_H_ */
