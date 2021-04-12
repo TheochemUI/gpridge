@@ -69,13 +69,13 @@ TEST_F(SCGTest, optimization)
     y(13) = -38.3251019392285e-003;
 
     tmp.resize((gpr::Index_t)tmp_matrix.rows(), (gpr::Index_t)tmp_matrix.cols());
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
                                  tmp.getInternalVector());
     tmp_matrix = tmp.extractEigenMatrix();
     x = tmp_matrix.block(0, 0, 14, 6);
     x_ind = tmp_matrix.col(6);
 
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
                                  conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
