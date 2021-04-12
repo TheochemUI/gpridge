@@ -24,47 +24,47 @@ DimerTest::DimerTest()
 
 DimerTest::~DimerTest() { }
 
-TEST_F(DimerTest, RotateForce)
-{
-    gpr::Coord G01;
-    gpr::Coord orient;
-    gpr::Coord F_rot;
-    std::vector<double> F_rot_ref(6);
-    double dimer_sep = 0.01;
-
-    G01.resize(2, 6);
-    orient.resize(1, 6);
-
-    G01(0, 0) = 0.0222174753484639;
-    G01(0, 1) = -0.0222402530044595;
-    G01(0, 2) = 0.0185353722102027;
-    G01(0, 3) = -0.0173837548235882;
-    G01(0, 4) = 0.0219137885404279;
-    G01(0, 5) = -0.0258161071576406;
-    G01(1, 0) = 0.0214452456338877;
-    G01(1, 1) = -0.0331231900862804;
-    G01(1, 2) = 0.0283157675762483;
-    G01(1, 3) = -0.0158030003032378;
-    G01(1, 4) = 0.0208628464314946;
-    G01(1, 5) = -0.0383251019392285;
-
-    orient(0, 0) = -0.3810391799989235;
-    orient(0, 1) = -0.5114555099749947;
-    orient(0, 2) = 0.4411290293765586;
-    orient(0, 3) = -0.3595730639399913;
-    orient(0, 4) = -0.0734979445112717;
-    orient(0, 5) = -0.5137439516964519;
-
-    F_rot_ref = {-1.0732676278061717, 0.5286706052417522,  -0.5347551668163790,
-                 -1.4747003484244667, -0.0266229840558352, 0.8465087539411261};
-
-    dimer.rotateForce(G01, orient, dimer_sep, F_rot);
-
-    for (gpr::Index_t n = 0; n < F_rot.getNumCols(); ++n) {
-        EXPECT_LE(std::fabs(F_rot(0, n) - F_rot_ref[n]), threshold)
-            << "Elements of the field are not equal to the expected ones.";
-    }
-}
+//TEST_F(DimerTest, RotateForce)
+//{
+//    gpr::Coord G01;
+//    gpr::Coord orient;
+//    gpr::Coord F_rot;
+//    std::vector<double> F_rot_ref(6);
+//    double dimer_sep = 0.01;
+//
+//    G01.resize(2, 6);
+//    orient.resize(1, 6);
+//
+//    G01(0, 0) = 0.0222174753484639;
+//    G01(0, 1) = -0.0222402530044595;
+//    G01(0, 2) = 0.0185353722102027;
+//    G01(0, 3) = -0.0173837548235882;
+//    G01(0, 4) = 0.0219137885404279;
+//    G01(0, 5) = -0.0258161071576406;
+//    G01(1, 0) = 0.0214452456338877;
+//    G01(1, 1) = -0.0331231900862804;
+//    G01(1, 2) = 0.0283157675762483;
+//    G01(1, 3) = -0.0158030003032378;
+//    G01(1, 4) = 0.0208628464314946;
+//    G01(1, 5) = -0.0383251019392285;
+//
+//    orient(0, 0) = -0.3810391799989235;
+//    orient(0, 1) = -0.5114555099749947;
+//    orient(0, 2) = 0.4411290293765586;
+//    orient(0, 3) = -0.3595730639399913;
+//    orient(0, 4) = -0.0734979445112717;
+//    orient(0, 5) = -0.5137439516964519;
+//
+//    F_rot_ref = {-1.0732676278061717, 0.5286706052417522,  -0.5347551668163790,
+//                 -1.4747003484244667, -0.0266229840558352, 0.8465087539411261};
+//
+//    dimer.rotateForce(G01, orient, dimer_sep, F_rot);
+//
+//    for (gpr::Index_t n = 0; n < F_rot.getNumCols(); ++n) {
+//        EXPECT_LE(std::fabs(F_rot(0, n) - F_rot_ref[n]), threshold)
+//            << "Elements of the field are not equal to the expected ones.";
+//    }
+//}
 
 //TEST_F(DimerTest, RotateDimerLow)
 //{
@@ -181,7 +181,7 @@ TEST_F(DimerTest, RotateForce)
 //    G1_dtheta_ref(0, 4) = 21.0852193621926e-003;
 //    G1_dtheta_ref(0, 5) = -35.3650094447835e-003;
 //
-////    dimer.rotateDimerInternal(R, orient, G01, F_rot, potential, dimer_sep,
+////    dimer.optimizeRotationAngle(R, orient, G01, F_rot, potential, dimer_sep,
 ////                          T_anglerot, estim_Curv, estim_G1, nullptr,
 ////                          orient_new, orient_rot_new, Curv, G1, dtheta_obs);
 //
@@ -318,7 +318,7 @@ TEST_F(DimerTest, RotateForce)
 //                              518.477295861675e-003, 1.43478961558612e+000,
 //                              48.8709630066548e-003, -872.059019543121e-003};
 //
-//    dimer.rotateDimer(R, orient, G01, potential, dimer_sep, T_anglerot,
+//    dimer.rotate(R, orient, G01, potential, dimer_sep, T_anglerot,
 //                      estim_Curv, all_obs, nullptr, rotinfo, orient_new, Curv,
 //                      observation);
 //
@@ -413,7 +413,7 @@ TEST_F(DimerTest, RotateForce)
 //    R_new_ref.set(0, 1,
 //                  {7.648053020353811, 9.947018098632240, 7.884341447664946});
 //
-//    dimer.translateDimer(R, orient, F_R, curv, translation_param, transinfo,
+//    dimer.translate(R, orient, F_R, curv, translation_param, transinfo,
 //                         R_new);
 //
 //    EXPECT_EQ(R_new.getSize(), 6)

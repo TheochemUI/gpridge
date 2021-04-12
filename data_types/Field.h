@@ -684,11 +684,27 @@ public:
 #endif
 
         T res;
-        res = 0;
+        res = (T)0;
         for (Index_t n = 0, end = getSize(); n < end; ++n) {
             res += operator[](n) * other[n];
         }
         return res;
+    }
+
+    /**
+     * @brief Calculate the dot product between two fields.
+     * @note Fields should have the same sizes.
+     * @param other Reference field.
+     * @return Result of dot product.
+     */
+    inline T norm() const
+    {
+        T res;
+        res = (T)0;
+        for (Index_t n = 0, end = getSize(); n < end; ++n) {
+            res += operator[](n) * operator[](n);
+        }
+        return std::sqrt(res);
     }
 
     /**
