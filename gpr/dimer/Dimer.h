@@ -24,8 +24,14 @@ namespace dimer {
  */
 class Dimer {
 public:
-    Dimer();
-    virtual ~Dimer();
+    /**
+     * @brief Default constructor.
+     *
+     * @param separation Dimer separation
+     */
+    Dimer(double separation) : dimer_sep(separation) { };
+
+    virtual ~Dimer() { }
 
     /**
      * @brief Translate dimer.
@@ -61,8 +67,6 @@ public:
      * @param orient Unit vector along the direction of the dimer.
      * @param G01 Gradient at the middle point and image 1 of the dimer.
      * @param potential Potential and gradient function.
-     * @param dimer_sep Dimer separation (distance from the middle point of the
-     * dimer to the two images).
      * @param T_anglerot Convergence threshold for the rotation angle.
      * @param estim_Curv If \e true, an estimate for the curvature along the
      * direction of the dimer after the rotation is calculated.
@@ -78,12 +82,10 @@ public:
      */
     void rotate(const gpr::Coord& R, const gpr::Coord& orient,
                 const gpr::Coord& G01, const uint8_t potential,
-                const double dimer_sep, const double T_anglerot,
-                const bool estim_Curv,
+                const double T_anglerot, const bool estim_Curv,
                 const gpr::Observation& all_obs,
                 gpr::GaussianProcessRegression* gpr_model,
-                gpr::LBFGSInfo& rotinfo,
-                gpr::Coord& orient_new, double& Curv,
+                gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new, double& Curv,
                 gpr::Observation& image1);
 
     /**
@@ -91,12 +93,10 @@ public:
      *
      * @param G01 Gradient vectors at the middle point and image 1 of the dimer.
      * @param orient Unit vector along the direction of the dimer.
-     * @param dimer_sep Dimer separation (distance from the middle point of the
-     * dimer to the two images).
      * @param F_rot Rotational force acting on image 1 of the dimer.
      */
     void rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
-                     const double dimer_sep, gpr::Coord& F_rot);
+                     gpr::Coord& F_rot);
 
     /**
      * @brief Calculate translational force acting on image 1 of the dimer.
@@ -107,6 +107,21 @@ public:
      */
     void translateForce(const gpr::Coord& F, const gpr::Coord& orient,
                         gpr::Coord& F_trans);
+
+    /**
+     * @brief Calculate a rough estimate of the optimal Rotation angle.
+     *
+     * @param orient Unit vector along the direction of the dimer (before
+     * rotation).
+     * @param G01 Gradient at the middle point and image 1 of the dimer (before
+     * rotation). Each point occupies one row in the field.
+     * @param F_rot_oriented Oriented rotational force acting on image 1 of the
+     * dimer.
+     * @return Rough estimate of the optimal Rotation angle.
+     */
+    double estimateRotationalAngle(const gpr::Coord& orient,
+                                   const gpr::Coord& G01,
+                                   const gpr::Coord& F_rot_oriented);
 
 private:
     /**
@@ -175,14 +190,11 @@ private:
     /**
      * @brief Calculate curvature of the energy along the dimer.
      *
-     * @param dimer_sep Dimer separation (distance from the middle point of the
-     * dimer to the two images).
      * @param G01 Gradient at the middle point and image 1 of the dimer.
      * @param orient Unit vector along the direction of the dimer.
      * @return Curvature.
      */
-    double calculateCurvature(const double dimer_sep, const gpr::Coord& G01,
-                              const gpr::Coord& orient);
+    double calculateCurvature(const gpr::Coord& G01, const gpr::Coord& orient);
 
     /**
      * @brief Optimize rotation angle with modified Newton method.
@@ -197,8 +209,6 @@ private:
      * @param G01 Gradient at the middle point and image 1 of the dimer (before
      * rotation). Each point occupies one row in the field.
      * @param potential Potential and gradient function.
-     * @param dimer_sep Dimer separation (distance from the middle point of the
-     * dimer to the two images).
      * @param T_anglerot Convergence threshold for the rotation angle.
      * @param estim_Curv If \e true, an estimate for the curvature along the
      * direction of the dimer after the rotation is calculated
@@ -216,7 +226,7 @@ private:
      */
     void optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
                                const gpr::Coord& G01, const uint8_t potential,
-                               const double dimer_sep, const double T_anglerot,
+                               const double T_anglerot,
                                const bool estim_Curv, const bool estim_G1,
                                const Eigen::VectorXd& r,
                                const gpr::Coord& F_rot,
@@ -239,26 +249,7 @@ private:
                                           const Eigen::VectorXd& r,
                                           const gpr::Coord& F_rot,
                                           const gpr::Coord& G01,
-                                          const double dimer_sep,
                                           gpr::Coord& F_rot_oriented);
-
-    /**
-     * @brief Calculate a rough estimate of the optimal Rotation angle.
-     *
-     * @param orient Unit vector along the direction of the dimer (before
-     * rotation).
-     * @param G01 Gradient at the middle point and image 1 of the dimer (before
-     * rotation). Each point occupies one row in the field.
-     * @param F_rot_oriented Oriented rotational force acting on image 1 of the
-     * dimer.
-     * @param dimer_sep Dimer separation (distance from the middle point of the
-     * dimer to the two images).
-     * @return Rough estimate of the optimal Rotation angle.
-     */
-    double estimateRotationalAngle(const gpr::Coord& orient,
-                                    const gpr::Coord& G01,
-                                    const gpr::Coord& F_rot_oriented,
-                                    const double dimer_sep);
 
     /**
      * @brief Calculate optimal Rotation angle.
@@ -300,6 +291,12 @@ private:
                                       const gpr::Coord orient_rot,
                                       const double omega,
                                       gpr::Coord& orient_rot_new);
+
+private:
+    /**
+     * Dimer separation (distance from the middle point of the dimer to the two images)
+     */
+    double dimer_sep;
 };
 
 } /* namespace dimer */
