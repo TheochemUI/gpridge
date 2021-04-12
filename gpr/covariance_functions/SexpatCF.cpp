@@ -10,8 +10,6 @@
 
 #include <cfloat>
 
-#include "../../managers/io/ErrorManager.h"
-#include "../Enums.h"
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/Gradient.h"
 #include "../prior/PriorGaussian.h"

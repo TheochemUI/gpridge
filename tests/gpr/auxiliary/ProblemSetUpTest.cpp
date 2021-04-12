@@ -9,10 +9,8 @@
 #include "ProblemSetUpTest.h"
 
 #include <cmath>
-#include <limits>
 
-#include "../../../gpr/Enums.h"
-#include "../../../gpr/Potentials/EAMPotential.h"
+#include "../../../gpr/potentials/EAMPotential.h"
 
 namespace gpr {
 namespace tests {
@@ -57,11 +55,11 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     atoms_conf.n_pt = 1;
 
     io_manager.readFromPlainFile(
-        "tests/gpr/auxiliary/ref/ConfigurationInactiveFrozen.dat",
+        "tests/reference/gpr/auxiliary/ConfigurationInactiveFrozen.dat",
                                  atoms_conf.atoms_froz_inactive.positions.getInternalVector());
 
     io_manager.readFromPlainFile(
-        "tests/gpr/auxiliary/ref/ReferenceConfigurationFrozen.dat",
+        "tests/reference/gpr/auxiliary/ReferenceConfigurationFrozen.dat",
         conf_fro_ref.getInternalVector());
 
     atoms_were_changed = setup.activateFrozenAtoms(
@@ -143,7 +141,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     atom_config.is_frozen(0, 217) = MOVING_ATOM;
 
     io_manager.readFromPlainFile(
-        "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
+        "tests/reference/gpr/auxiliary/InputAtomsPositions.dat",
         atom_config.positions.getInternalVector());
 
     E_R_ref(0, 0) = 370.498489473903e-006;
@@ -334,7 +332,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
         atom_config.id[n] = n;
 
     io_manager.readFromPlainFile(
-        "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
+        "tests/reference/gpr/auxiliary/InputAtomsPositions.dat",
         atom_config.positions.getInternalVector());
 
     E_ref = -696.58719149384660;

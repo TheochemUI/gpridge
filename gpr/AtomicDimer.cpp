@@ -8,17 +8,13 @@
 
 #include "AtomicDimer.h"
 
-#include <Eigen/Cholesky>
 #include <cmath>
 #include <limits>
 
-#include "../backend/DistibutionFunctions.h"
 #include "Enums.h"
-#include "auxiliary/AdditionalFunctionality.h"
 #include "auxiliary/Distance.h"
 #include "dimer/Dimer.h"
 #include "ml/GaussianProcessRegression.h"
-#include "observation_models/LikGaussian.h"
 #include "../managers/io/FileManager.h"
 
 namespace atmd {

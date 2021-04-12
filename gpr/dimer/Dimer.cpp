@@ -8,7 +8,6 @@
 
 #include "Dimer.h"
 
-#include "../Enums.h"
 #include "../optimization/LBFGS.h"
 
 namespace dimer {
