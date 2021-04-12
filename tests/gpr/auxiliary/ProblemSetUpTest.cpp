@@ -9,10 +9,8 @@
 #include "ProblemSetUpTest.h"
 
 #include <cmath>
-#include <limits>
 
-#include "../../../gpr/Enums.h"
-#include "../../../gpr/Potentials/EAMPotential.h"
+#include "../../../gpr/potentials/EAMPotential.h"
 
 namespace gpr {
 namespace tests {
