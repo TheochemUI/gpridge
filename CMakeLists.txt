@@ -10,7 +10,7 @@ include_directories(./googletest/googletest/include)
 link_directories(./googletest/googletest/build/lib)
 
 if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-  message("Building ${CMAKE_PROJECT_NAME} as a binary!")
+  message(STATUS "Building ${CMAKE_PROJECT_NAME} as a binary")
   add_executable(
           ${CMAKE_PROJECT_NAME}
           tests/data_types/FieldTest.cpp
@@ -26,7 +26,7 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
           tests/gpr/prior/PriorLogUnifTest.cpp
           tests/gpr/prior/PriorSqrttTest.cpp
           tests/gpr/prior/PriorTTest.cpp
-          tests/gpr/Potentials/EAMPotentialTest.cpp
+          tests/gpr/potentials/EAMPotentialTest.cpp
           tests/gpr/AtomicDimerTest.cpp
           tests/managers/io/FileManagerTest.cpp
           backend/DistributionFunctions.cpp
@@ -50,8 +50,17 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
           managers/io/FileManager.cpp
           main.cpp
   )
+
+  # Copy auxiliary  files for tests
+  if(NOT ${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
+    message(STATUS "Configuring directory 'tests'")
+    file(COPY ${CMAKE_SOURCE_DIR}/tests/reference DESTINATION ${CMAKE_BINARY_DIR}/tests)
+    file(COPY ${CMAKE_SOURCE_DIR}/mEAMCUH2 DESTINATION ${CMAKE_BINARY_DIR})
+    file(COPY ${CMAKE_SOURCE_DIR}/pot.par DESTINATION ${CMAKE_BINARY_DIR})
+    file(COPY ${CMAKE_SOURCE_DIR}/input DESTINATION ${CMAKE_BINARY_DIR})
+  endif()
 else()
-  message("Building ${CMAKE_PROJECT_NAME} as a shared library!")
+  message(STATUS "Building ${CMAKE_PROJECT_NAME} as a shared library")
   add_executable(
           ${CMAKE_PROJECT_NAME} SHARED
           backend/DistributionFunctions.cpp

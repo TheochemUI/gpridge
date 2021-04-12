@@ -80,12 +80,12 @@ TEST_F(FileManagerTest, ReadDataFile)
 
     // Reference values
     if (!io_manager.readFromPlainFile(
-            "tests/managers/io/ref/ReferenceOrientInit.dat", orient_init_ref)) {
+            "tests/reference/managers/io/ReferenceOrientInit.dat", orient_init_ref)) {
         return;
     }
 
     if (!io_manager.readFromPlainFile(
-            "tests/managers/io/ref/ReferenceStartInit.dat", orient_start_ref)) {
+            "tests/reference/managers/io/ReferenceStartInit.dat", orient_start_ref)) {
         return;
     }
 
