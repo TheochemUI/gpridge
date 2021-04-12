@@ -32,7 +32,7 @@ public:
      * @param rotinfo Structure of rotational information.
      * @param z Final result on search direction.
      */
-    void execute(const Coord& F_rot, const Rotinfo& rotinfo, Eigen::VectorXd& z);
+    void execute(const Coord& F_rot, const LBFGSInfo& info, Eigen::VectorXd& z);
     
 private:
     double default_scaling;

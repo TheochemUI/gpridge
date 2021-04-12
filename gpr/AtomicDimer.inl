@@ -227,7 +227,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
     gpr::Coord temp;
     gpr::Index_t outer_iter;
     gpr::Coord orient_old;
-    gpr::Rotinfo rot_info;           // Information on rotation
+    gpr::LBFGSInfo rot_info;           // Information on rotation
     gpr::Observation approx_obs;
     double stop_citeria_gpr_init;
     
@@ -265,8 +265,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         gpr_model->calculatePotential(approx_obs);
        
         rot_info.clear();
-        rot_info.num_cgiter_rot = middle_point.R.getNumCols();
-        rot_info.num_lbfgsiter_rot = middle_point.R.getNumCols();
+        rot_info.num_cg_iter = middle_point.R.getNumCols();
+        rot_info.num_lbfgs_iter = middle_point.R.getNumCols();
         
         // 5.b) Rotate the dimer until rotational convergence using the GP
         // approximation of the energy gradient.
