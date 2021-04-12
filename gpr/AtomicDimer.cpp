@@ -201,15 +201,12 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  gpr::Coord& R_new)
 {
     dimer::Dimer dimer(dimer_sep);
-    gpr::Coord G_R01_approx_negative;
+    gpr::Coord G01_approx_negative;
 
-    G_R01_approx_negative.resize(1, approx_obs.G.getNumCols());
+    G01_approx_negative.append(approx_obs.G, 0);
+    G01_approx_negative *= -1.;
 
-    for (gpr::Index_t j = 0; j < approx_obs.G.getNumCols(); ++j) {
-        G_R01_approx_negative(0, j) = -approx_obs.G(0, j);
-    }
-
-    dimer.translate(middle_point.R, orient, G_R01_approx_negative, curvature,
+    dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
                     transition_param, trans_info, R_new);
 }
 
