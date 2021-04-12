@@ -11,6 +11,7 @@
 #include <unordered_map>
 
 #include "gpr/Enums.h"
+#include "gpr/potentials/EAMPotential.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/AtomicDimer.h"
 #include "managers/io/FileManager.h"
@@ -156,23 +157,23 @@ int main(int argc, char **argv)
 {
     int error = 0;
 
-    ::testing::InitGoogleTest(&argc, argv);
-    error = RUN_ALL_TESTS();
+//    ::testing::InitGoogleTest(&argc, argv);
+//    error = RUN_ALL_TESTS();
 
-//    // Declare main objects
-//    atmd::AtomicDimer atomic_dimer;
-//    pot::EAMPotential *eam_potential = new pot::EAMPotential;
-//
-//    // Set up the problem
-//    // Define (default) properties of the internal algorithms
-//    // TODO: just make a separate class to initialize everything
-//    //    atomic_dimer.setUpDefault();
-//    setUpProblem(atomic_dimer);
-//
-//    // Execute the dimer method with GPR
-//    atomic_dimer.execute(*eam_potential);
-//
-//    delete eam_potential;
+    // Declare main objects
+    atmd::AtomicDimer atomic_dimer;
+    pot::EAMPotential *eam_potential = new pot::EAMPotential;
+
+    // Set up the problem
+    // Define (default) properties of the internal algorithms
+    // TODO: just make a separate class to initialize everything
+    //    atomic_dimer.setUpDefault();
+    setUpProblem(atomic_dimer);
+
+    // Execute the dimer method with GPR
+    atomic_dimer.execute(*eam_potential);
+
+    delete eam_potential;
     
     return error;
 }

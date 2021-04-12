@@ -133,7 +133,7 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
 
 bool AtomicDimer::rotateDimer(const double stop_criteria,
                               gpr::Coord& orient,
-                              gpr::Rotinfo& rot_info,
+                              gpr::LBFGSInfo& rot_info,
                               gpr::Observation& middle_point,
                               gpr::Observation& approx_obs)
 {
@@ -201,7 +201,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const gpr::Coord& orient,
                                  const gpr::Observation& approx_obs,
                                  const double curvature,
-                                 gpr::TransInfo& trans_info,
+                                 gpr::LBFGSInfo& trans_info,
                                  gpr::Coord& R_new)
 {
     dimer::Dimer lbfgs_dimer;
@@ -218,8 +218,8 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
 }
 
 bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
-                                          gpr::Rotinfo& rot_info,
-                                          gpr::TransInfo& trans_info)
+                                          gpr::LBFGSInfo& rot_info,
+                                          gpr::LBFGSInfo& trans_info)
 {
     aux::ProblemSetUp setup;
     bool atoms_were_updated = false;
@@ -258,14 +258,13 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     //         rot_info.cgiter_rot = 0;
             
     //         trans_info.clear();
-    //         trans_info.zeroV = 1;
     //     }
     // }
     
     return atoms_were_updated;
 }
 
-bool AtomicDimer::limitTranslation(const gpr::Coord& R, gpr::TransInfo& trans_info,
+bool AtomicDimer::limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
                                    gpr::Coord& R_new)
 {
     aux::Distance distance;
@@ -315,7 +314,6 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R, gpr::TransInfo& trans_in
         R_new = R + (R_new - R) * step_coeff;
 
         trans_info.clear();
-        trans_info.zeroV = 1;
     }
 
     return step_length_is_larger_than_limit;
@@ -395,21 +393,22 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
                                                          gpr::Index_t& num_esmax,
                                                          gpr::Index_t& num_es1)
 {
-    gpr::Rotinfo rot_info;               // Information on rotation
-    gpr::TransInfo trans_info;           // Information on translation
+//    gpr::LBFGSInfo rot_info;               // Information on rotation
+//    gpr::LBFGSInfo trans_info;           // Information on translation
+    gpr::LBFGSInfo rot_info;
+    gpr::LBFGSInfo trans_info;
     gpr::Observation approx_obs;
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
     
     rot_info.clear();
-    rot_info.num_cgiter_rot = middle_point.R.getNumCols();
-    rot_info.num_lbfgsiter_rot = middle_point.R.getNumCols();
+    rot_info.num_cg_iter = middle_point.R.getNumCols();
+    rot_info.num_lbfgs_iter = middle_point.R.getNumCols();
     
     trans_info.clear();
-    trans_info.zeroV = 1;
-    trans_info.num_cgiter_trans = middle_point.R.getNumCols();
-    trans_info.num_lbfgsiter_trans = middle_point.R.getNumCols();
+    trans_info.num_cg_iter = middle_point.R.getNumCols();
+    trans_info.num_lbfgs_iter = middle_point.R.getNumCols();
     
     for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
          ++inner_iter) {
@@ -598,15 +597,13 @@ double AtomicDimer::performRotationAndTranslationPure(gpr::Observation& middle_p
                                                       gpr::Observation& approx_obs,
                                                       gpr::Coord& orient,
                                                       gpr::Coord& R_new,
-                                                      gpr::Rotinfo& rot_info,
-                                                      gpr::TransInfo& trans_info)
+                                                      gpr::LBFGSInfo& rot_info,
+                                                      gpr::LBFGSInfo& trans_info)
 {
     double curvature = 0.;
     
     rot_info.deltaOrient.clear();
     rot_info.deltaF.clear();
-//    rot_info.F_rot.clear();
-//    rot_info.F_rot_old.clear();
     
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1

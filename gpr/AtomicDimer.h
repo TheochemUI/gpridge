@@ -167,7 +167,7 @@ public:
      */
     bool rotateDimer(const double stop_criteria,
                      gpr::Coord& orient,
-                     gpr::Rotinfo& rot_info,
+                     gpr::LBFGSInfo& rot_info,
                      gpr::Observation& middle_point,
                      gpr::Observation& approx_obs);
 
@@ -178,7 +178,7 @@ public:
                         const gpr::Coord& orient,
                         const gpr::Observation& approx_obs,
                         const double curvature,
-                        gpr::TransInfo& trans_info,
+                        gpr::LBFGSInfo& trans_info,
                         gpr::Coord& R_new);
     
 private:
@@ -211,8 +211,8 @@ private:
      * @return True if new atoms are activated
      */
     bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
-                                 gpr::Rotinfo& rot_info,
-                                 gpr::TransInfo& trans_info);
+                                 gpr::LBFGSInfo& rot_info,
+                                 gpr::LBFGSInfo& trans_info);
 
     /**
      * @brief Limit translation of the atom.
@@ -220,7 +220,7 @@ private:
      * This function limits the move if any atom-wise step length is larger than
      * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
      */
-    bool limitTranslation(const gpr::Coord& R, gpr::TransInfo& trans_info,
+    bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
                           gpr::Coord& R_new);
 
     /**
@@ -311,8 +311,8 @@ private:
                                              gpr::Observation& approx_obs,
                                              gpr::Coord& orient,
                                              gpr::Coord& R_new,
-                                             gpr::Rotinfo& rot_info,
-                                             gpr::TransInfo& trans_info);
+                                             gpr::LBFGSInfo& rot_info,
+                                             gpr::LBFGSInfo& trans_info);
     
     inline double calculateCurvature(const gpr::Coord& orient,
                                      const gpr::Observation& approx_obs);

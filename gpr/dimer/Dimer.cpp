@@ -19,7 +19,7 @@ Dimer::~Dimer() { }
 void Dimer::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                            const gpr::Coord& F, const double curv,
                            const gpr::TransitionParameters& param_trans,
-                           gpr::TransInfo& transinfo, gpr::Coord& R_new)
+                           gpr::LBFGSInfo& transinfo, gpr::Coord& R_new)
 {
     gpr::Index_t D = R.getNumCols();
     Eigen::VectorXd R_copy(D);
@@ -44,13 +44,15 @@ void Dimer::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
 void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
                                      const Eigen::VectorXd& F,
                                      const gpr::TransitionParameters& param_trans,
-                                     gpr::TransInfo& transinfo, Eigen::VectorXd& R)
+                                     gpr::LBFGSInfo& transinfo, Eigen::VectorXd& R)
 {
     gpr::Index_t D = (gpr::Index_t)R.rows();
-    gpr::Index_t m = transinfo.deltaR_mem.getNumRows();
+    gpr::Index_t m = transinfo.deltaOrient.getNumRows();
     Eigen::VectorXd F_trans(D);     // FIXME: reduce number of duplicated vectors
     F_trans.setZero();
-    
+
+    /* ************************************************** */
+    /* ************************************************** */
     Eigen::VectorXd q(D);
     Eigen::VectorXd a_mem(m);
     Eigen::VectorXd s(D);
@@ -69,15 +71,15 @@ void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
 
     if (m > 0) {
         Eigen::VectorXd tmp_vec = F_trans
-                                - transinfo.F_trans_old.extractEigenVector();
-        transinfo.deltaF_mem.appendVector(tmp_vec);
+                                - transinfo.F_old.extractEigenVector();
+        transinfo.deltaF.appendVector(tmp_vec);
     }
 
     q = -F_trans;
 
     for (gpr::Index_t k = 0; k < m; ++k) {
-        s = transinfo.deltaR_mem.extractRowAsEigenVector(m - k - 1);
-        y = transinfo.deltaF_mem.extractRowAsEigenVector(m - k - 1);
+        s = transinfo.deltaOrient.extractRowAsEigenVector(m - k - 1);
+        y = transinfo.deltaF.extractRowAsEigenVector(m - k - 1);
         y *= -1.;
         rho = 1. / y.dot(s);
         a = s.dot(q) * rho;
@@ -86,8 +88,8 @@ void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
     }
 
     if (m > 0) {
-        s = transinfo.deltaR_mem.extractRowAsEigenVector(m - 1);
-        y = transinfo.deltaF_mem.extractRowAsEigenVector(m - 1);
+        s = transinfo.deltaOrient.extractRowAsEigenVector(m - 1);
+        y = transinfo.deltaF.extractRowAsEigenVector(m - 1);
         y *= -1.;
         scaling = s.dot(y) / y.dot(y);
     } else {
@@ -98,30 +100,32 @@ void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
     r = scaling * eye * q;
 
     for (gpr::Index_t k = 0; k < m; ++k) {
-        s = transinfo.deltaR_mem.extractRowAsEigenVector(k);
-        y = transinfo.deltaF_mem.extractRowAsEigenVector(k);
+        s = transinfo.deltaOrient.extractRowAsEigenVector(k);
+        y = transinfo.deltaF.extractRowAsEigenVector(k);
         y *= -1.;
         rho = 1. / y.dot(s);
         b = y.dot(r) * rho;
         r += s * (a_mem(k) - b);
     }
+    /* ************************************************** */
+    /* ************************************************** */
 
     steplength = r.norm();
 
     if (steplength > param_trans.max_step_length) {
         r = r * param_trans.max_step_length / steplength;
-        transinfo.F_trans_old.setZero();
-        transinfo.deltaR_mem.clear();
-        transinfo.deltaF_mem.clear();
+        transinfo.F_old.setZero();
+        transinfo.deltaOrient.clear();
+        transinfo.deltaF.clear();
     } else {
         Eigen::VectorXd tmp(D);
         tmp = -r;
-        transinfo.deltaR_mem.appendVector(tmp);
-        if (m >= transinfo.num_lbfgsiter_trans) {
-            transinfo.deltaR_mem.deleteRow(0);
-            transinfo.deltaF_mem.deleteRow(0);
+        transinfo.deltaOrient.appendVector(tmp);
+        if (m >= transinfo.num_lbfgs_iter) {
+            transinfo.deltaOrient.deleteRow(0);
+            transinfo.deltaF.deleteRow(0);
         }
-        transinfo.F_trans_old = F_trans;
+        transinfo.F_old = F_trans;
     }
 
     R -= r;
@@ -130,7 +134,7 @@ void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
 void Dimer::translateDimerForPosCurv(const Eigen::VectorXd& orient,
                                      const Eigen::VectorXd& F,
                                      const gpr::TransitionParameters& param_trans,
-                                     gpr::TransInfo& transinfo, Eigen::VectorXd& R)
+                                     gpr::LBFGSInfo& transinfo, Eigen::VectorXd& R)
 {
     gpr::Index_t D = (gpr::Index_t)R.rows();
     Eigen::VectorXd F_trans(D);
@@ -142,9 +146,9 @@ void Dimer::translateDimerForPosCurv(const Eigen::VectorXd& orient,
     orient_search = F_trans / F_trans.norm();
     R += orient_search * param_trans.step_length;
 
-    transinfo.F_trans_old.setZero();
-    transinfo.deltaR_mem.clear();
-    transinfo.deltaF_mem.clear();
+    transinfo.F_old.setZero();
+    transinfo.deltaOrient.clear();
+    transinfo.deltaF.clear();
 }
 
 void Dimer::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
@@ -152,7 +156,7 @@ void Dimer::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
                         const double T_anglerot, const double estim_Curv,
                         const gpr::Observation& all_obs,
                         gpr::GaussianProcessRegression* gpr_model,
-                        gpr::Rotinfo& rotinfo, gpr::Coord& orient_new, double& Curv,
+                        gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new, double& Curv,
                         gpr::Observation& observation)
 {
     gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
@@ -164,7 +168,6 @@ void Dimer::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
 
     if (m > 0) {
         rotinfo.deltaF.append(F_rot - rotinfo.F_old);
-//        rotinfo.F_rot.append(F_rot);
     }
     
     lbfgs.execute(F_rot, rotinfo, r);
@@ -180,33 +183,22 @@ void Dimer::updateRotInfoStruct(const gpr::Observation& observation,
                                  const gpr::Coord& orient,
                                  const gpr::Coord& orient_new,
                                  gpr::Coord& F_rot,
-                                 gpr::Rotinfo& rotinfo)
+                                 gpr::LBFGSInfo& rotinfo)
 {
     gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
-    gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgsiter_rot;
-    
-//    if (m > 0) {
-//        rotinfo.deltaF.append(F_rot - rotinfo.F_rot_old_tmp);
-//        rotinfo.F_rot.append(F_rot);
-//    }
-    
+    gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgs_iter;
+
     if (observation.R.isEmpty()) {
-//        F_rot.clear();
         rotinfo.deltaOrient.clear();
         rotinfo.deltaF.clear();
-//        rotinfo.F_rot.clear();
-//        rotinfo.F_rot_old.clear();
     } else {
         rotinfo.deltaOrient.append(orient_new - orient);
         if (m >= num_lbfgsiter_rot) {
             rotinfo.deltaOrient.deleteRow(0);
             rotinfo.deltaF.deleteRow(0);
-//            rotinfo.F_rot.deleteRow(0);
-//            rotinfo.F_rot_old.deleteRow(0);
         }
     }
-    
-//    rotinfo.F_rot_old.append(F_rot);//, rotinfo.F_rot.getNumRows() - 1);
+
     rotinfo.F_old = F_rot;
 }
 

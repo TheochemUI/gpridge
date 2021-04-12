@@ -44,7 +44,7 @@ public:
     void translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
                         const gpr::Coord& F, const double curv,
                         const gpr::TransitionParameters& param_trans,
-                        gpr::TransInfo& transinfo, gpr::Coord& R_new);
+                        gpr::LBFGSInfo& transinfo, gpr::Coord& R_new);
 
     /**
      * @brief Rotate dimer.
@@ -74,7 +74,7 @@ public:
                      const double estim_Curv,
                      const gpr::Observation& all_obs,
                      gpr::GaussianProcessRegression* gpr_model,
-                     gpr::Rotinfo& rotinfo,
+                     gpr::LBFGSInfo& rotinfo,
                      gpr::Coord& orient_new, double& Curv,
                      gpr::Observation& observation);
 
@@ -138,7 +138,7 @@ private:
     void translateDimerForNegCurv(const Eigen::VectorXd& orient,
                                   const Eigen::VectorXd& F,
                                   const gpr::TransitionParameters& param_trans,
-                                  gpr::TransInfo& transinfo, Eigen::VectorXd& R);
+                                  gpr::LBFGSInfo& transinfo, Eigen::VectorXd& R);
     
     /**
      * @brief Translate dimer for positive curvature.
@@ -151,13 +151,13 @@ private:
     void translateDimerForPosCurv(const Eigen::VectorXd& orient,
                                   const Eigen::VectorXd& F,
                                   const gpr::TransitionParameters& param_trans,
-                                  gpr::TransInfo& transinfo, Eigen::VectorXd& R);
+                                  gpr::LBFGSInfo& transinfo, Eigen::VectorXd& R);
     
     void updateRotInfoStruct(const gpr::Observation& observation,
                               const gpr::Coord& orient,
                               const gpr::Coord& orient_new,
                               gpr::Coord& F_rot,
-                              gpr::Rotinfo& rotinfo);
+                              gpr::LBFGSInfo& rotinfo);
     
     /**
      * @brief Calculate curvature of the energy along the dimer.
