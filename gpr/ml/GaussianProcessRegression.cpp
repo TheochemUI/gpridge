@@ -19,10 +19,6 @@
 #include <chrono>
 
 #include "../../backend/DistibutionFunctions.h"
-#include "../../managers/io/ErrorManager.h"
-#include "../../structures/Structures.h"
-#include "../Enums.h"
-#include "../auxiliary/AdditionalFunctionality.h"
 #include "../auxiliary/Distance.h"
 
 namespace gpr {

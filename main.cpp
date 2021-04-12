@@ -13,10 +13,6 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/AtomicDimer.h"
-#include "gpr/covariance_functions/ConstantCF.h"
-#include "gpr/covariance_functions/SexpatCF.h"
-#include "gpr/ml/GaussianProcessRegression.h"
-#include "gpr/Potentials/EAMPotential.h"
 #include "managers/io/FileManager.h"
 
 /**
