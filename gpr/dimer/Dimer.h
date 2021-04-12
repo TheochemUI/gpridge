@@ -74,7 +74,7 @@ public:
      * optimal rotation.
      * @param Curv Estimate for the curvature along the direction of the dimer
      * after the rotation (0 if estim_Curv = 0 or no rotation).
-     * @param observation Observation of the new observed location.
+     * @param image1 Observation of the new observed location.
      */
     void rotate(const gpr::Coord& R, const gpr::Coord& orient,
                 const gpr::Coord& G01, const uint8_t potential,
@@ -84,7 +84,7 @@ public:
                 gpr::GaussianProcessRegression* gpr_model,
                 gpr::LBFGSInfo& rotinfo,
                 gpr::Coord& orient_new, double& Curv,
-                gpr::Observation& observation);
+                gpr::Observation& image1);
 
     /**
      * @brief Calculate rotational force acting on image 1 of the dimer.
@@ -211,7 +211,7 @@ private:
      * optimal rotation.
      * @param Curv Estimate for the curvature along the direction of the dimer
      * after the rotation (0 if estim_Curv is false)
-     * @param dtheta_obs Observation of image 1 of the dimer after a small test
+     * @param image1 Observation of image 1 of the dimer after a small test
      * rotation
      */
     void optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
@@ -222,11 +222,84 @@ private:
                                const gpr::Coord& F_rot,
                                gpr::GaussianProcessRegression* gpr_model,
                                gpr::Coord& orient_new, double& Curv,
-                               gpr::Observation& dtheta_obs);
+                               gpr::Observation& image1);
 
+    /**
+     * @brief Calculate potential.
+     *
+     * @param potential Potential type.
+     * @param gpr_model Pointer to the GPR model (or nullptr).
+     * @param dtheta_obs Observed energy and gradients.
+     */
     void calculatePotential(const uint8_t potential,
                             gpr::GaussianProcessRegression* gpr_model,
-                            gpr::Observation& dtheta_obs);
+                            gpr::Observation& image1);
+
+    void calculateOrientedRotationalForce(const gpr::Coord& orient,
+                                          const Eigen::VectorXd& r,
+                                          const gpr::Coord& F_rot,
+                                          const gpr::Coord& G01,
+                                          const double dimer_sep,
+                                          gpr::Coord& F_rot_oriented);
+
+    /**
+     * @brief Calculate a rough estimate of the optimal Rotation angle.
+     *
+     * @param orient Unit vector along the direction of the dimer (before
+     * rotation).
+     * @param G01 Gradient at the middle point and image 1 of the dimer (before
+     * rotation). Each point occupies one row in the field.
+     * @param F_rot_oriented Oriented rotational force acting on image 1 of the
+     * dimer.
+     * @param dimer_sep Dimer separation (distance from the middle point of the
+     * dimer to the two images).
+     * @return Rough estimate of the optimal Rotation angle.
+     */
+    double estimateRotationalAngle(const gpr::Coord& orient,
+                                    const gpr::Coord& G01,
+                                    const gpr::Coord& F_rot_oriented,
+                                    const double dimer_sep);
+
+    /**
+     * @brief Calculate optimal Rotation angle.
+     *
+     * @param F_rot Rotational force acting on image 1 of the dimer.
+     * @param orient_rot Orientation of the rotation on image 1 of the dimer.
+     * @param F_rot_oriented Oriented rotational force acting on image 1 of the dimer.
+     * @param omega_est Estimated optimal Rotation angle.
+     * @return Optimal Rotation angle.
+     */
+    double calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
+                                    const gpr::Coord& orient_rot_omega_est,
+                                    const gpr::Coord& F_rot_oriented,
+                                    const double omega_est,
+                                    double& a1, double& b1);
+
+    /**
+     * @brief Calculate orientation vector of the dimer after the rotation.
+     *
+     * @param orient Old orientation vector.
+     * @param orient_rot Old rotation direction.
+     * @param omega Rotation angle.
+     * @param orient_new New orientation.
+     */
+    void calculateOrientationVector(const gpr::Coord& orient,
+                                      const gpr::Coord orient_rot,
+                                      const double omega,
+                                      gpr::Coord& orient_new);
+
+    /**
+     * @brief Calculate the rotation direction in the end of the rotation.
+     *
+     * @param orient Old orientation vector.
+     * @param orient_rot Old rotation direction.
+     * @param omega Rotation angle.
+     * @param orient_new New rotation direction.
+     */
+    void calculateRotationDirection(const gpr::Coord& orient,
+                                      const gpr::Coord orient_rot,
+                                      const double omega,
+                                      gpr::Coord& orient_rot_new);
 };
 
 } /* namespace dimer */

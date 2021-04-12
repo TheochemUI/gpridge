@@ -78,13 +78,13 @@ void Dimer::translateDimerForPosCurv(const gpr::Coord& orient,
     transinfo.deltaF.clear();
 }
 
-void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-                        const uint8_t potential, const double dimer_sep,
-                        const double T_anglerot, const bool estim_Curv,
-                        const gpr::Observation& all_obs,
-                        gpr::GaussianProcessRegression* gpr_model,
-                        gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new, double& Curv,
-                        gpr::Observation& observation)
+void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
+                   const gpr::Coord& G01, const uint8_t potential,
+                   const double dimer_sep, const double T_anglerot,
+                   const bool estim_Curv, const gpr::Observation& all_obs,
+                   gpr::GaussianProcessRegression* gpr_model,
+                   gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
+                   double& Curv, gpr::Observation& image1)
 {
     gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
     gpr::Coord F_rot;
@@ -100,10 +100,10 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coo
     lbfgs.execute(F_rot, rotinfo, r);
 
     optimizeRotationAngle(R, orient, G01, potential, dimer_sep, T_anglerot,
-                          estim_Curv, false, r, F_rot, gpr_model, orient_new, Curv,
-                          observation);
+                          estim_Curv, false, r, F_rot, gpr_model, orient_new,
+                          Curv, image1);
 
-    updateLBFGSInfoStructRot(observation, orient, orient_new, F_rot, rotinfo);
+    updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
 }
 
 void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
@@ -164,114 +164,68 @@ void Dimer::optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
                                 gpr::GaussianProcessRegression* gpr_model,
                                 gpr::Coord& orient_new,
                                 double& Curv,
-                                gpr::Observation& dtheta_obs)
+                                gpr::Observation& image1)
 {
     gpr::Coord F_rot_oriented;
-    gpr::Coord dummy_G1;              // We need these dummy objects only to make
-    gpr::Coord dummy_orient_rot_new;  // a proper call for the `rotate_dimer` method
-    Eigen::VectorXd orient_rot(r.rows());
     gpr::Coord orient_rot_new;
     gpr::Coord G1;
-
-    gpr::io::ErrorManager err;
     double F_0 = 0.;
     double C_0 = 0.;
-    double dtheta = 0.;
-    double tmp = 0.;
+    double omega_est = 0.;          // Estimated rotational angle
 
-    // //////////////////////// //
-    // //////////////////////// //
-    for (gpr::Index_t n = 0; n < r.rows(); ++n) {
-        tmp += orient[n] * r(n);
-    }
-    for (gpr::Index_t n = 0; n < r.rows(); ++n) {
-        orient_rot(n) = r(n) - tmp * orient[n];
-    }
+    calculateOrientedRotationalForce(orient, r, F_rot, G01, dimer_sep,
+                                     F_rot_oriented);
 
-    orient_rot /= orient_rot.norm();
-    F_rot_oriented.resize(1, (gpr::Index_t)orient_rot.rows());
-
-    tmp = 0.;
-    for (gpr::Index_t n = 0; n < orient_rot.rows(); ++n) {
-        tmp += F_rot[n] * orient_rot(n);
-    }
-    for (gpr::Index_t n = 0; n < F_rot_oriented.getSize(); ++n) {
-        F_rot_oriented[n] = tmp * orient_rot[n];
-    }
-    // //////////////////////// //
-    // //////////////////////// //
-    
-    F_0 = sqrt(F_rot_oriented.dot(F_rot_oriented));
-
+    F_0 = F_rot_oriented.norm();
     C_0 = calculateCurvature(dimer_sep, G01, orient);
 
-    dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
+    omega_est = estimateRotationalAngle(orient, G01, F_rot_oriented, dimer_sep);
 
-    if (dtheta < T_anglerot) {
+    if (omega_est < T_anglerot) {
         orient_new = orient;
         orient_rot_new.gpr::Field<double>::set(0.);
         Curv = 0.;
         G1.clear();
-        dtheta_obs.R.clear();
-        dtheta_obs.E.clear();
-        dtheta_obs.G.clear();
+        image1.R.clear();
+        image1.E.clear();
+        image1.G.clear();
     } else {
         gpr::Coord orient_rot;
-        gpr::Coord orient_dtheta;
-        gpr::Coord orient_rot_dtheta;
-        gpr::Coord F_rot_dtheta;
-        double F_dtheta;
+        gpr::Coord orient_omega_est;
+        gpr::Coord orient_rot_omega_est;
+        gpr::Coord F_rot_omega_est;
         gpr::Coord tmp_G;
         double a1;
         double b1;
-        double angle_rot;
+        double omega;               // Rotational angle
 
-        orient_rot.resize(F_rot_oriented.getNumRows(), F_rot_oriented.getNumCols());
-        dtheta_obs.R.resize(R.getNumRows(), R.getNumCols());
+        orient_rot = F_rot_oriented / F_0;
 
-        for (gpr::Index_t n = 0; n < orient_rot.getSize(); ++n)
-            orient_rot[n] = F_rot_oriented[n] / F_0;
+        // Estimate orientation and rotation direction
+        calculateOrientationVector(orient, orient_rot, omega_est, orient_omega_est);
+        calculateRotationDirection(orient, orient_rot, omega_est, orient_rot_omega_est);
 
-        orient_dtheta = orient;
-        orient_dtheta *= cos(dtheta);
-        orient_dtheta += orient_rot * sin(dtheta);
+        // New location of image 1
+        image1.R = R + orient_omega_est * dimer_sep;
 
-        orient_rot_dtheta = orient;
-        orient_rot_dtheta *= -sin(dtheta);
-        orient_rot_dtheta += orient_rot * cos(dtheta);
-
-        dtheta_obs.R = R;
-        dtheta_obs.R += orient_dtheta * dimer_sep;
-
-        calculatePotential(potential, gpr_model, dtheta_obs);
+        calculatePotential(potential, gpr_model, image1);
 
         tmp_G = G01;
         for (gpr::Index_t j = 0; j < tmp_G.getNumCols(); ++j)
-            tmp_G(1, j) = dtheta_obs.G(0, j);
+            tmp_G(1, j) = image1.G(0, j);
 
-        rotateForce(tmp_G, orient_dtheta, dimer_sep, F_rot_dtheta);
+        rotateForce(tmp_G, orient_omega_est, dimer_sep, F_rot_omega_est);
 
-        F_dtheta = F_rot_dtheta.dot(orient_rot_dtheta);
+        omega = calculateRotationAngle(F_rot_omega_est, orient_rot_omega_est,
+                                       F_rot_oriented, omega_est, a1, b1);
 
-        a1 = (F_dtheta - F_0 * cos(2. * dtheta)) / (2. * sin(2. * dtheta));
-        b1 = -0.5 * F_0;
-        angle_rot = 0.5 * atan(b1 / a1);
+        // Calculate orientation and rotation direction
+        calculateOrientationVector(orient, orient_rot, omega, orient_new);
+        calculateRotationDirection(orient, orient_rot, omega, orient_rot_new);
 
-        if (angle_rot < 0) angle_rot = M_PI_2 + angle_rot;
-
-        orient_new = orient;
-        orient_new *= cos(angle_rot);
-        orient_new += orient_rot * sin(angle_rot);
-        orient_new /= sqrt(orient_new.dot(orient_new));
-
-        orient_rot_new = orient;
-        orient_rot_new *= -sin(angle_rot);
-        orient_rot_new += orient_rot * cos(angle_rot);
-        orient_rot_new /= sqrt(orient_rot_new.dot(orient_rot_new));
-
+        // Calculate curvature energy along the new orientation
         if (estim_Curv)
-            Curv = C_0 + a1 * (cos(2. * angle_rot) - 1.) +
-                   b1 * sin(2. * angle_rot);
+            Curv = C_0 + a1 * (cos(2. * omega) - 1.) + b1 * sin(2. * omega);
         else
             Curv = 0.;
 
@@ -280,19 +234,20 @@ void Dimer::optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
             // process regression with inverse-distance covariance function",
             // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
             // Hannes Jonsson
-            double tmp_1 = sin(dtheta - angle_rot) / sin(dtheta);
-            double tmp_2 = sin(angle_rot) / sin(dtheta);
-            double tmp_3 = (1. - cos(angle_rot)
-                            - sin(angle_rot) * tan(dtheta * 0.5));
+            double tmp_1 = sin(omega_est - omega) / sin(omega_est);
+            double tmp_2 = sin(omega) / sin(omega_est);
+            double tmp_3 = (1. - cos(omega)
+                            - sin(omega) * tan(omega_est * 0.5));
 
             G1.resize(1, G01.getNumCols());
 
             for (gpr::Index_t j = 0; j < G1.getNumCols(); ++j) {
-                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * dtheta_obs.G(0, j) +
+                G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * image1.G(0, j) +
                            tmp_3 * G01(0, j);
             }
-        } else
+        } else {
             G1.clear();
+        }
     }
 }
 
@@ -340,7 +295,7 @@ double Dimer::calculateCurvature(const double dimer_sep, const gpr::Coord& G01,
 
 void Dimer::calculatePotential(const uint8_t potential,
                    gpr::GaussianProcessRegression* gpr_model,
-                   gpr::Observation& dtheta_obs)
+                   gpr::Observation& image1)
 {
     gpr::io::ErrorManager err;
 
@@ -349,38 +304,38 @@ void Dimer::calculatePotential(const uint8_t potential,
             gpr::assertMsg(
                 gpr_model != nullptr,
                 "Error! NULL pointer is passed!");
-            gpr_model->calculatePotential(dtheta_obs);
+            gpr_model->calculatePotential(image1);
             break;
 
         // This case is used in unit tests
         case POTENTIAL_TEST1:
-            dtheta_obs.E.resize(1, 1);
-            dtheta_obs.G.resize(1, 2 * 3);
+            image1.E.resize(1, 1);
+            image1.G.resize(1, 2 * 3);
 
-            dtheta_obs.E(0, 0) = 140.981934401792e-006;
+            image1.E(0, 0) = 140.981934401792e-006;
 
-            dtheta_obs.G(0, 0) = 22.0169292639464e-003;
-            dtheta_obs.G(0, 1) = -25.3799869163130e-003;
-            dtheta_obs.G(0, 2) = 20.4383773983493e-003;
-            dtheta_obs.G(0, 3) = -17.5501833843735e-003;
-            dtheta_obs.G(0, 4) = 21.9491835909580e-003;
-            dtheta_obs.G(0, 5) = -28.6553826196841e-003;
+            image1.G(0, 0) = 22.0169292639464e-003;
+            image1.G(0, 1) = -25.3799869163130e-003;
+            image1.G(0, 2) = 20.4383773983493e-003;
+            image1.G(0, 3) = -17.5501833843735e-003;
+            image1.G(0, 4) = 21.9491835909580e-003;
+            image1.G(0, 5) = -28.6553826196841e-003;
 
             break;
 
         // This case is used in unit tests
         case POTENTIAL_TEST2:
-            dtheta_obs.E.resize(1, 1);
-            dtheta_obs.G.resize(1, 2 * 3);
+            image1.E.resize(1, 1);
+            image1.G.resize(1, 2 * 3);
 
-            dtheta_obs.E(0, 0) = 268.422097239501e-006;
+            image1.E(0, 0) = 268.422097239501e-006;
 
-            dtheta_obs.G(0, 0) = 21.4263025463240e-003;
-            dtheta_obs.G(0, 1) = -30.4813824740716e-003;
-            dtheta_obs.G(0, 2) = 26.0833530773849e-003;
-            dtheta_obs.G(0, 3) = -16.2806875633080e-003;
-            dtheta_obs.G(0, 4) = 21.0852193621926e-003;
-            dtheta_obs.G(0, 5) = -35.3650094447835e-003;
+            image1.G(0, 0) = 21.4263025463240e-003;
+            image1.G(0, 1) = -30.4813824740716e-003;
+            image1.G(0, 2) = 26.0833530773849e-003;
+            image1.G(0, 3) = -16.2806875633080e-003;
+            image1.G(0, 4) = 21.0852193621926e-003;
+            image1.G(0, 5) = -35.3650094447835e-003;
 
             break;
 
@@ -389,6 +344,85 @@ void Dimer::calculatePotential(const uint8_t potential,
 
             break;
     }
+}
+
+void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
+                                             const Eigen::VectorXd& r,
+                                             const gpr::Coord& F_rot,
+                                             const gpr::Coord& G01,
+                                             const double dimer_sep,
+                                             gpr::Coord& F_rot_oriented)
+{
+    Eigen::VectorXd orient_rot(r.rows());
+    double tmp = 0.;
+
+    for (gpr::Index_t n = 0; n < r.rows(); ++n) {
+        tmp += orient[n] * r(n);
+    }
+    for (gpr::Index_t n = 0; n < r.rows(); ++n) {
+        orient_rot(n) = r(n) - tmp * orient[n];
+    }
+
+    orient_rot /= orient_rot.norm();
+    F_rot_oriented.resize(1, (gpr::Index_t)orient_rot.rows());
+
+    tmp = 0.;
+    for (gpr::Index_t n = 0; n < orient_rot.rows(); ++n) {
+        tmp += F_rot[n] * orient_rot(n);
+    }
+    for (gpr::Index_t n = 0; n < F_rot_oriented.getSize(); ++n) {
+        F_rot_oriented[n] = tmp * orient_rot[n];
+    }
+}
+
+double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
+                                       const gpr::Coord& G01,
+                                       const gpr::Coord& F_rot_oriented,
+                                       const double dimer_sep)
+{
+    double F_0 = F_rot_oriented.norm();
+    double C_0 = calculateCurvature(dimer_sep, G01, orient);
+
+    return 0.5 * atan(0.5 * F_0 / fabs(C_0));
+}
+
+double Dimer::calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
+                                       const gpr::Coord& orient_rot_omega_est,
+                                       const gpr::Coord& F_rot_oriented,
+                                       const double omega_est,
+                                       double& a1, double& b1)
+{
+    double F_0 = F_rot_oriented.norm();
+    double F_omega_est;
+    double omega = 0.;
+
+    F_omega_est = F_rot_omega_est.dot(orient_rot_omega_est);
+
+    a1 = (F_omega_est - F_0 * cos(2. * omega_est)) / (2. * sin(2. * omega_est));
+    b1 = -0.5 * F_0;
+    omega = 0.5 * atan(b1 / a1);
+
+    if (omega < 0.) omega = M_PI_2 + omega;
+
+    return omega;
+}
+
+void Dimer::calculateOrientationVector(const gpr::Coord& orient,
+                                const gpr::Coord orient_rot,
+                                const double omega,
+                                gpr::Coord& orient_new)
+{
+    orient_new = orient * cos(omega) + orient_rot * sin(omega);
+    orient_new /= orient_new.norm();
+}
+
+void Dimer::calculateRotationDirection(const gpr::Coord& orient,
+                                const gpr::Coord orient_rot,
+                                const double omega,
+                                gpr::Coord& orient_rot_new)
+{
+    orient_rot_new = orient_rot * cos(omega) - orient * sin(omega);
+    orient_rot_new /= orient_rot_new.norm();
 }
 
 } /* namespace dimer */
