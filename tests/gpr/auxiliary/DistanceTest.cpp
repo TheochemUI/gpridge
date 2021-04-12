@@ -25,7 +25,7 @@ DistanceTest::DistanceTest()
     conf_info.pairtype.resize(2, 2);
 
     io_manager.readFromPlainFile(
-        "tests/gpr/auxiliary/ref/ConfigurationFrozen.dat",
+        "tests/reference/gpr/auxiliary/ConfigurationFrozen.dat",
         conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);

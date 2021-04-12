@@ -8,17 +8,10 @@
 
 #include "ProblemSetUp.h"
 
-#include <Eigen/Dense>
 #include <algorithm>
 #include <cfloat>
-#include <cstdlib>
-#include <fstream>
 #include <iostream>
 #include <set>
-
-#include "../Enums.h"
-#include "../Potentials/EAMPotential.h"
-#include "../../managers/io/ErrorManager.h"
 
 namespace aux {
 

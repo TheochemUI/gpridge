@@ -48,12 +48,12 @@ TEST_F(EAMPotentialTest, CuH2)
     celldim[7] = 0.;
     celldim[8] = 100.0000000000000000;
 
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/InputRCuH2.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/potentials/InputRCuH2.dat",
                                  R.getInternalVector());
     // Reference
     E_ref = -696.58719149384660;
 
-    io_manager.readFromPlainFile("tests/gpr/auxiliary/ref/ReferenceFCuH2.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/potentials/ReferenceFCuH2.dat",
                                  F_ref.getInternalVector());
 
     eam_potential.force(num_atoms, R.getInternalVector().data(),
