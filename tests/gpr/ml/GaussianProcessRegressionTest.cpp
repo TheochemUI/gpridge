@@ -36,20 +36,20 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     conf_info.pairtype.resize(2, 2);
 
     tmp_vec.resize((gpr::Index_t)x1.rows(), (gpr::Index_t)x1.cols() + 1);
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX1.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
                                  tmp_vec.getInternalVector());
     tmp_matrix = tmp_vec.extractEigenMatrix();
     x1 = tmp_matrix.block(0, 0, 14, 6);
     x1_ind = tmp_matrix.col(6);
     
     tmp_vec.resize((gpr::Index_t)x2.rows(), (gpr::Index_t)x2.cols() + 1);
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/InputX2.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX2.dat",
                                  tmp_vec.getInternalVector());
     tmp_matrix = tmp_vec.extractEigenMatrix();
     x2 = tmp_matrix.block(0, 0, 7, 6);
     x2_ind = tmp_matrix.col(6);
 
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
                                  conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
@@ -87,7 +87,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
 
     io_manager.readFromPlainFile(
-        "tests/gpr/ml/ref/ReferenceKevalTrCovMatrix.dat",
+        "tests/reference/gpr/ml/ReferenceKevalTrCovMatrix.dat",
         K_ref.getInternalVector());
 
     this->evaluateTrainingCovarianceMatrix(x1, x1_ind, K);
@@ -127,7 +127,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);
 
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
                                  conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
@@ -151,7 +151,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
 
     // Reference C data stored in K_ref:
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/ReferenceKevalCovMatrix.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/ReferenceKevalCovMatrix.dat",
                                  K_ref.getInternalVector());
 
     this->evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, C);
@@ -429,7 +429,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     conf_info.pairtype.resize(2, 2);
 
     io_manager.readFromPlainFile(
-        "tests/gpr/ml/ref/InputMatrixRprepAuxVector.dat",
+        "tests/reference/gpr/ml/InputMatrixRprepAuxVector.dat",
         tmp.getInternalVector());
     R_matrix = tmp.extractEigenMatrix();
 
@@ -479,7 +479,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     a_ref(12) = 275.824432578006e+000;
     a_ref(13) = -298.995459107190e+000;
 
-    io_manager.readFromPlainFile("tests/gpr/ml/ref/ConfigurationFrozen.dat",
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
                                  conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);

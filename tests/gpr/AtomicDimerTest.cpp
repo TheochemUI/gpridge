@@ -60,7 +60,7 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
         atom_config.id[n] = n;
 
     io_manager.readFromPlainFile(
-        "tests/gpr/auxiliary/ref/InputAtomsPositions.dat",
+        "tests/reference/gpr/auxiliary/InputAtomsPositions.dat",
         atom_config.positions.getInternalVector());
     
     dimer.setAtomsConfiguration(atom_config);
