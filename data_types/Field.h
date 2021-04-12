@@ -486,6 +486,49 @@ public:
     }
 
     /**
+     * @brief Subtract elements of the \e other field from elements of \e this
+     * field.
+     * @note Fields should have the same sizes.
+     * @return Reference to \e this field.
+     */
+    inline Field<T>& operator-=(const Field<T>& other)
+    {
+#ifndef NDEBUG
+        assertMsg(getSize() == other.getSize(),
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
+#endif
+
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            operator[](n) -= other[n];
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Subtract elements of the \e other vector from elements of \e
+     * this field.
+     * @note Provided vector and \this field should have the same sizes.
+     * @note The \e other vector can be of any type, as long as it implements
+     * operator[] for element access.
+     * @return Reference to \e this field.
+     */
+     template <typename D>
+    inline Field<T>& operator-=(const D& other)
+    {
+#ifndef NDEBUG
+        assertMsg(getSize() == other.getSize(),
+                  "A mismatch between the size of the reference field "
+                  "and this field!");
+#endif
+
+        for (Index_t n = 0; n < _num_elts; ++n) {
+            operator[](n) -= other[n];
+        }
+        return *this;
+    }
+
+    /**
      * @brief Scale all elements of \e this field by \e value.
      * @param value Scaling factor.
      * @return Reference to \e this field.

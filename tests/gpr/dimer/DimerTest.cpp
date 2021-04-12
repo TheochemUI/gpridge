@@ -13,7 +13,7 @@
 namespace gpr {
 namespace tests {
 
-DimerTest::DimerTest()
+DimerTest::DimerTest() : dimer(0.01)
 {
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
                                     // are taken from the Matlab code.
