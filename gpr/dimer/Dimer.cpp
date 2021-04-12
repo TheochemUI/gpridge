@@ -9,6 +9,7 @@
 #include "Dimer.h"
 
 #include "../optimization/LBFGS.h"
+#include "../../managers/io/ErrorManager.h"
 
 namespace dimer {
 
@@ -16,144 +17,70 @@ Dimer::Dimer() { }
 
 Dimer::~Dimer() { }
 
-void Dimer::translateDimer(const gpr::Coord& R, const gpr::Coord& orient,
+void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
                            const gpr::Coord& F, const double curv,
                            const gpr::TransitionParameters& param_trans,
                            gpr::LBFGSInfo& transinfo, gpr::Coord& R_new)
 {
-    gpr::Index_t D = R.getNumCols();
-    Eigen::VectorXd R_copy(D);
-    Eigen::VectorXd F_copy(D);
-    Eigen::VectorXd orient_copy(D);
-    
-    R_copy = R.extractEigenVector();
-    F_copy = F.extractEigenVector();
-    orient_copy = orient.extractEigenVector();
-    
     R_new.clear();
-    
+    R_new = R;
+
     if (curv < 0.) {
-        translateDimerForNegCurv(orient_copy, F_copy, param_trans, transinfo, R_copy);
+        translateDimerForNegCurv(orient, F, param_trans, transinfo, R_new);
     } else {
-        translateDimerForPosCurv(orient_copy, F_copy, param_trans, transinfo, R_copy);
+        translateDimerForPosCurv(orient, F, param_trans, transinfo, R_new);
     }
-    
-    R_new = R_copy;
 }
 
-void Dimer::translateDimerForNegCurv(const Eigen::VectorXd& orient,
-                                     const Eigen::VectorXd& F,
+void Dimer::translateDimerForNegCurv(const gpr::Coord& orient,
+                                     const gpr::Coord& F,
                                      const gpr::TransitionParameters& param_trans,
-                                     gpr::LBFGSInfo& transinfo, Eigen::VectorXd& R)
+                                     gpr::LBFGSInfo& transinfo, gpr::Coord& R)
 {
-    gpr::Index_t D = (gpr::Index_t)R.rows();
-    gpr::Index_t m = transinfo.deltaOrient.getNumRows();
-    Eigen::VectorXd F_trans(D);     // FIXME: reduce number of duplicated vectors
-    F_trans.setZero();
+    gpr::Index_t m = transinfo.deltaOrient.getNumCols();
+    gpr::Coord F_trans;
+    gpr::optim::LBFGS lbfgs;
+    Eigen::VectorXd r;
 
-    /* ************************************************** */
-    /* ************************************************** */
-    Eigen::VectorXd q(D);
-    Eigen::VectorXd a_mem(m);
-    Eigen::VectorXd s(D);
-    Eigen::VectorXd y(D);
-    Eigen::VectorXd r(D);
-    gpr::EigenMatrix eye(D, D);
-    double rho = 0.;
-    double a = 0.;
-    double b = 0.;
-    double scaling = 0.;
-    double steplength = 0.;
-
-    eye.setIdentity();
-
-    F_trans = F - orient * (F.dot(orient)) * 2.;
+    translateForce(F, orient, F_trans);
 
     if (m > 0) {
-        Eigen::VectorXd tmp_vec = F_trans
-                                - transinfo.F_old.extractEigenVector();
-        transinfo.deltaF.appendVector(tmp_vec);
+        transinfo.deltaF.append(F_trans - transinfo.F_old);
     }
 
-    q = -F_trans;
+    lbfgs.execute(F_trans, transinfo, r);
 
-    for (gpr::Index_t k = 0; k < m; ++k) {
-        s = transinfo.deltaOrient.extractRowAsEigenVector(m - k - 1);
-        y = transinfo.deltaF.extractRowAsEigenVector(m - k - 1);
-        y *= -1.;
-        rho = 1. / y.dot(s);
-        a = s.dot(q) * rho;
-        a_mem(m - k - 1) = a;
-        q = q - y * a;
-    }
+    updateLBFGSInfoStructTrans(param_trans, F_trans, r, transinfo);
 
-    if (m > 0) {
-        s = transinfo.deltaOrient.extractRowAsEigenVector(m - 1);
-        y = transinfo.deltaF.extractRowAsEigenVector(m - 1);
-        y *= -1.;
-        scaling = s.dot(y) / y.dot(y);
-    } else {
-        scaling = 0.01;
-    }
-
-    // FIXME: remove identity matrix and perform multiplication in-place
-    r = scaling * eye * q;
-
-    for (gpr::Index_t k = 0; k < m; ++k) {
-        s = transinfo.deltaOrient.extractRowAsEigenVector(k);
-        y = transinfo.deltaF.extractRowAsEigenVector(k);
-        y *= -1.;
-        rho = 1. / y.dot(s);
-        b = y.dot(r) * rho;
-        r += s * (a_mem(k) - b);
-    }
-    /* ************************************************** */
-    /* ************************************************** */
-
-    steplength = r.norm();
-
-    if (steplength > param_trans.max_step_length) {
-        r = r * param_trans.max_step_length / steplength;
-        transinfo.F_old.setZero();
-        transinfo.deltaOrient.clear();
-        transinfo.deltaF.clear();
-    } else {
-        Eigen::VectorXd tmp(D);
-        tmp = -r;
-        transinfo.deltaOrient.appendVector(tmp);
-        if (m >= transinfo.num_lbfgs_iter) {
-            transinfo.deltaOrient.deleteRow(0);
-            transinfo.deltaF.deleteRow(0);
-        }
-        transinfo.F_old = F_trans;
-    }
-
-    R -= r;
+    gpr::Coord r_copy;
+    r_copy = r;
+    R = R - r_copy;
 }
 
-void Dimer::translateDimerForPosCurv(const Eigen::VectorXd& orient,
-                                     const Eigen::VectorXd& F,
+void Dimer::translateDimerForPosCurv(const gpr::Coord& orient,
+                                     const gpr::Coord& F,
                                      const gpr::TransitionParameters& param_trans,
-                                     gpr::LBFGSInfo& transinfo, Eigen::VectorXd& R)
+                                     gpr::LBFGSInfo& transinfo, gpr::Coord& R)
 {
-    gpr::Index_t D = (gpr::Index_t)R.rows();
-    Eigen::VectorXd F_trans(D);
-    Eigen::VectorXd orient_search(D);
+    gpr::Coord F_trans;
+    gpr::Coord orient_search;
 
+    F_trans.resize(1, R.getNumCols());
     F_trans.setZero();
 
-    F_trans = -orient * F.dot(orient);
+    F_trans = orient * F.dot(orient);
+    F_trans *= -1.;
     orient_search = F_trans / F_trans.norm();
-    R += orient_search * param_trans.step_length;
+    R = R + orient_search * param_trans.step_length;
 
     transinfo.F_old.setZero();
     transinfo.deltaOrient.clear();
     transinfo.deltaF.clear();
 }
 
-void Dimer::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
                         const uint8_t potential, const double dimer_sep,
-                        const double T_anglerot, const double estim_Curv,
+                        const double T_anglerot, const bool estim_Curv,
                         const gpr::Observation& all_obs,
                         gpr::GaussianProcessRegression* gpr_model,
                         gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new, double& Curv,
@@ -171,15 +98,15 @@ void Dimer::rotateDimer(const gpr::Coord& R, const gpr::Coord& orient, const gpr
     }
     
     lbfgs.execute(F_rot, rotinfo, r);
-    
-    rotateDimerInternal(R, orient, G01, potential, dimer_sep,
-                        T_anglerot, estim_Curv, 0, r, F_rot, gpr_model, orient_new,
-                        Curv, observation);
 
-    updateRotInfoStruct(observation, orient, orient_new, F_rot, rotinfo);
+    optimizeRotationAngle(R, orient, G01, potential, dimer_sep, T_anglerot,
+                          estim_Curv, false, r, F_rot, gpr_model, orient_new, Curv,
+                          observation);
+
+    updateLBFGSInfoStructRot(observation, orient, orient_new, F_rot, rotinfo);
 }
 
-void Dimer::updateRotInfoStruct(const gpr::Observation& observation,
+void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
                                  const gpr::Coord& orient,
                                  const gpr::Coord& orient_new,
                                  gpr::Coord& F_rot,
@@ -202,11 +129,36 @@ void Dimer::updateRotInfoStruct(const gpr::Observation& observation,
     rotinfo.F_old = F_rot;
 }
 
-void Dimer::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
+void Dimer::updateLBFGSInfoStructTrans(const gpr::TransitionParameters& param_trans,
+                                const gpr::Coord& F_trans,
+                                Eigen::VectorXd r,
+                                gpr::LBFGSInfo& transinfo)
+{
+    gpr::Index_t m = transinfo.deltaOrient.getNumRows();
+    double steplength = r.norm();
+
+    if (steplength > param_trans.max_step_length) {
+        r = r * param_trans.max_step_length / steplength;
+        transinfo.F_old.setZero();
+        transinfo.deltaOrient.clear();
+        transinfo.deltaF.clear();
+    } else {
+        Eigen::VectorXd tmp(F_trans.getNumCols());
+        tmp = -r;
+        transinfo.deltaOrient.appendVector(tmp);
+        if (m >= transinfo.num_lbfgs_iter) {
+            transinfo.deltaOrient.deleteRow(0);
+            transinfo.deltaF.deleteRow(0);
+        }
+        transinfo.F_old = F_trans;
+    }
+}
+
+void Dimer::optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
                                 const gpr::Coord& G01,
                                 const uint8_t potential, const double dimer_sep,
-                                const double T_anglerot, const double estim_Curv,
-                                const double estim_G1,
+                                const double T_anglerot, const bool estim_Curv,
+                                const bool estim_G1,
                                 const Eigen::VectorXd& r,
                                 const gpr::Coord& F_rot,
                                 gpr::GaussianProcessRegression* gpr_model,
@@ -220,8 +172,7 @@ void Dimer::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
     Eigen::VectorXd orient_rot(r.rows());
     gpr::Coord orient_rot_new;
     gpr::Coord G1;
-//    gpr::Coord r
-    
+
     gpr::io::ErrorManager err;
     double F_0 = 0.;
     double C_0 = 0.;
@@ -292,49 +243,7 @@ void Dimer::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
         dtheta_obs.R = R;
         dtheta_obs.R += orient_dtheta * dimer_sep;
 
-        // FIXME: here we should call for `potential_gp`. Something like this
-        // should work:
-        switch (potential) {
-            case POTENTIAL_GP:
-                gpr_model->calculatePotential(dtheta_obs);
-                break;
-
-            case POTENTIAL_TEST1:
-                dtheta_obs.E.resize(1, 1);
-                dtheta_obs.G.resize(1, 2 * 3);
-
-                dtheta_obs.E(0, 0) = 140.981934401792e-006;
-
-                dtheta_obs.G(0, 0) = 22.0169292639464e-003;
-                dtheta_obs.G(0, 1) = -25.3799869163130e-003;
-                dtheta_obs.G(0, 2) = 20.4383773983493e-003;
-                dtheta_obs.G(0, 3) = -17.5501833843735e-003;
-                dtheta_obs.G(0, 4) = 21.9491835909580e-003;
-                dtheta_obs.G(0, 5) = -28.6553826196841e-003;
-                    
-                break;
-                
-            case POTENTIAL_TEST2:
-                dtheta_obs.E.resize(1, 1);
-                dtheta_obs.G.resize(1, 2 * 3);
-
-                dtheta_obs.E(0, 0) = 268.422097239501e-006;
-
-                dtheta_obs.G(0, 0) = 21.4263025463240e-003;
-                dtheta_obs.G(0, 1) = -30.4813824740716e-003;
-                dtheta_obs.G(0, 2) = 26.0833530773849e-003;
-                dtheta_obs.G(0, 3) = -16.2806875633080e-003;
-                dtheta_obs.G(0, 4) = 21.0852193621926e-003;
-                dtheta_obs.G(0, 5) = -35.3650094447835e-003;
-                    
-                break;
-                
-            // This case is used to test the "rot_iter_lbfgs" method
-            default:
-                err << "Error! The type of the potential is unknown!";
-                
-                break;
-        }
+        calculatePotential(potential, gpr_model, dtheta_obs);
 
         tmp_G = G01;
         for (gpr::Index_t j = 0; j < tmp_G.getNumCols(); ++j)
@@ -360,13 +269,13 @@ void Dimer::rotateDimerInternal(const gpr::Coord& R, const gpr::Coord& orient,
         orient_rot_new += orient_rot * cos(angle_rot);
         orient_rot_new /= sqrt(orient_rot_new.dot(orient_rot_new));
 
-        if (estim_Curv > 0)
+        if (estim_Curv)
             Curv = C_0 + a1 * (cos(2. * angle_rot) - 1.) +
                    b1 * sin(2. * angle_rot);
         else
             Curv = 0.;
 
-        if (estim_G1 > 0.) {
+        if (estim_G1) {
             // Eq. 19 from "Minimum mode saddle point searches using Gaussian
             // process regression with inverse-distance covariance function",
             // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
@@ -411,6 +320,12 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
     F_rot = (F1_rot - F2_rot) / dimer_sep;
 }
 
+void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
+                           gpr::Coord& F_trans)
+{
+    F_trans = F - orient * (F.dot(orient)) * 2.;
+}
+
 double Dimer::calculateCurvature(const double dimer_sep, const gpr::Coord& G01,
                           const gpr::Coord& orient) {
     double C = 0.;
@@ -421,6 +336,59 @@ double Dimer::calculateCurvature(const double dimer_sep, const gpr::Coord& G01,
     C /= dimer_sep;
     
     return C;
+}
+
+void Dimer::calculatePotential(const uint8_t potential,
+                   gpr::GaussianProcessRegression* gpr_model,
+                   gpr::Observation& dtheta_obs)
+{
+    gpr::io::ErrorManager err;
+
+    switch (potential) {
+        case POTENTIAL_GP:
+            gpr::assertMsg(
+                gpr_model != nullptr,
+                "Error! NULL pointer is passed!");
+            gpr_model->calculatePotential(dtheta_obs);
+            break;
+
+        // This case is used in unit tests
+        case POTENTIAL_TEST1:
+            dtheta_obs.E.resize(1, 1);
+            dtheta_obs.G.resize(1, 2 * 3);
+
+            dtheta_obs.E(0, 0) = 140.981934401792e-006;
+
+            dtheta_obs.G(0, 0) = 22.0169292639464e-003;
+            dtheta_obs.G(0, 1) = -25.3799869163130e-003;
+            dtheta_obs.G(0, 2) = 20.4383773983493e-003;
+            dtheta_obs.G(0, 3) = -17.5501833843735e-003;
+            dtheta_obs.G(0, 4) = 21.9491835909580e-003;
+            dtheta_obs.G(0, 5) = -28.6553826196841e-003;
+
+            break;
+
+        // This case is used in unit tests
+        case POTENTIAL_TEST2:
+            dtheta_obs.E.resize(1, 1);
+            dtheta_obs.G.resize(1, 2 * 3);
+
+            dtheta_obs.E(0, 0) = 268.422097239501e-006;
+
+            dtheta_obs.G(0, 0) = 21.4263025463240e-003;
+            dtheta_obs.G(0, 1) = -30.4813824740716e-003;
+            dtheta_obs.G(0, 2) = 26.0833530773849e-003;
+            dtheta_obs.G(0, 3) = -16.2806875633080e-003;
+            dtheta_obs.G(0, 4) = 21.0852193621926e-003;
+            dtheta_obs.G(0, 5) = -35.3650094447835e-003;
+
+            break;
+
+        default:
+            err << "Error! The type of the potential is unknown!";
+
+            break;
+    }
 }
 
 } /* namespace dimer */

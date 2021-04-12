@@ -18,9 +18,9 @@ LBFGS::LBFGS()
 
 LBFGS::~LBFGS() { }
 
-void LBFGS::execute(const Coord& F_rot, const LBFGSInfo& info, Eigen::VectorXd& rot_orient)
+void LBFGS::execute(const Coord& F, const LBFGSInfo& info, Eigen::VectorXd& rot_orient)
 {
-    Index_t dof = F_rot.getNumCols();
+    Index_t dof = F.getNumCols();
     Index_t m = info.deltaOrient.getNumRows();    // History size
     Eigen::VectorXd q(dof);
     Eigen::VectorXd s(dof);
@@ -37,7 +37,7 @@ void LBFGS::execute(const Coord& F_rot, const LBFGSInfo& info, Eigen::VectorXd& 
     alpha.setZero();
     
     // The negative sign is due to conversion of forces to gradients
-    q = -F_rot.extractEigenVector();
+    q = -F.extractEigenVector();
 
     for (int i = m - 1; i >= 0; --i) {
         s = info.deltaOrient.extractRowAsEigenVector(i);
