@@ -28,11 +28,12 @@ public:
     
     /**
      * @brief Executes LBFGS algorithm to find rotational direction.
-     * @param F_rot Rotational force.
-     * @param rotinfo Structure of rotational information.
+     * @param F Force.
+     * @param info Structure with the information from the previous external
+     *             iterations.
      * @param z Final result on search direction.
      */
-    void execute(const Coord& F_rot, const LBFGSInfo& info, Eigen::VectorXd& z);
+    void execute(const Coord& F, const LBFGSInfo& info, Eigen::VectorXd& z);
     
 private:
     double default_scaling;
