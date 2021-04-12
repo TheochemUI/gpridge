@@ -422,12 +422,12 @@ private:
      * Type of the rotation method
      */
     uint8_t method_rot;
-    
+
     /**
      * Type of the translation method
      */
     uint8_t method_trans;
-    
+
     /**
      * Parameters of the translation method.
      */

@@ -109,21 +109,19 @@ bool AtomicDimer::isFinalConvergenceReached(const gpr::Observation& middle_point
 bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
                                                  gpr::Observation& middle_point)
 {
+    dimer::Dimer dimer(dimer_sep);
     gpr::Coord F_rot;
-    dimer::Dimer dimer;
-    gpr::Coord G_loc;
+    gpr::Coord G01_loc;
     bool is_convergence_rached = false;
 
-    G_loc = middle_point.G;
-    G_loc.append(image1.G);
+    G01_loc = middle_point.G;
+    G01_loc.append(image1.G);
 
-    dimer.rotateForce(G_loc, orient, dimer_sep, F_rot);
+    dimer.rotateForce(G01_loc, orient, F_rot);
 
-    double F_0 = sqrt(F_rot.dot(F_rot));
-    double C_0 = (image1.G - middle_point.G).dot(orient) / dimer_sep;
-    double dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
-    
-    if (dtheta <= stop_citeria_dimer.angle_rotation)
+    double omega = dimer.estimateRotationalAngle(orient, G01_loc, F_rot);
+
+    if (omega <= stop_citeria_dimer.angle_rotation)
         is_convergence_rached = true;
     else
         is_convergence_rached = false;
@@ -137,13 +135,12 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
                               gpr::Observation& middle_point,
                               gpr::Observation& approx_obs)
 {
-    dimer::Dimer dimer;
+    dimer::Dimer dimer(dimer_sep);
     gpr::Observation observed;   // observed coordinates, energy and gradient of the
                             // middle point and the image 1
     gpr::Observation reduced_obs;
     gpr::Coord orient_old;
     double curv_dummy = 0;        // dummy variable
-//    double curv_estim_dummy = 0;  // dummy variable
     bool terminate_loop = false;
 
     // if necessary, rotate the dimer and re-calculate approximated energy and
@@ -151,7 +148,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
     orient_old = orient;
 
     dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                 dimer_sep, stop_criteria, false, all_obs, gpr_model,
+                 stop_criteria, false, all_obs, gpr_model,
                  rot_info, orient, curv_dummy, observed);
     
     if (!observed.R.isEmpty()) {
@@ -203,7 +200,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  gpr::LBFGSInfo& trans_info,
                                  gpr::Coord& R_new)
 {
-    dimer::Dimer dimer;
+    dimer::Dimer dimer(dimer_sep);
     gpr::Coord G_R01_approx_negative;
 
     G_R01_approx_negative.resize(1, approx_obs.G.getNumCols());
