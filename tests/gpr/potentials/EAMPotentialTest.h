@@ -10,7 +10,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../gpr/Potentials/EAMPotential.h"
+#include "../../../gpr/potentials/EAMPotential.h"
 #include "../../../managers/io/FileManager.h"
 
 namespace gpr {

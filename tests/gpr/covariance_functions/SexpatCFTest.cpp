@@ -57,7 +57,7 @@ SexpAtTest::SexpAtTest()
     x2(1, 5) = 7.87274215046670e+000;
 
     io_manager.readFromPlainFile(
-        "tests/gpr/covariance_functions/ref/ConfigurationFrozen.dat",
+        "tests/reference/gpr/covariance_functions/ConfigurationFrozen.dat",
         conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
