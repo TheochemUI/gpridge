@@ -65,7 +65,7 @@ public:
     inline void setParameters(const Eigen::VectorXd& w);
     
     /**
-     * @brief Combine parameters of the gaussian likelyhood into one Eigen vector.
+     * @brief Combine parameters of the gaussian likelihood into one Eigen vector.
      */
     inline Eigen::VectorXd combineParameters();
 

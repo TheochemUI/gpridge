@@ -44,7 +44,7 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
           gpr/prior/PriorSqrtt.cpp
           gpr/prior/PriorT.cpp
           gpr/prior/PriorUnif.cpp
-          gpr/Potentials/EAMPotential.cpp
+          gpr/potentials/EAMPotential.cpp
           gpr/AtomicDimer.cpp
           gpr/AtomicDimerInit.cpp
           managers/io/FileManager.cpp
@@ -78,7 +78,7 @@ else()
           gpr/prior/PriorSqrtt.cpp
           gpr/prior/PriorT.cpp
           gpr/prior/PriorUnif.cpp
-          gpr/Potentials/EAMPotential.cpp
+          gpr/potentials/EAMPotential.cpp
           gpr/AtomicDimer.cpp
           gpr/AtomicDimerInit.cpp
   )

@@ -8,8 +8,6 @@
 
 #include "Gradient.h"
 
-#include "../Enums.h"
-
 namespace aux {
 
 double Gradient::calculateDerivative(const double lengtScale2_rec,

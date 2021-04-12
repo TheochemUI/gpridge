@@ -8,8 +8,6 @@
 
 #include "LBFGS.h"
 
-#include "../Enums.h"
-
 namespace dimer {
 
 LBFGS::LBFGS() { }

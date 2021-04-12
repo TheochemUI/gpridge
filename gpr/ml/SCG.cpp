@@ -8,8 +8,6 @@
 
 #include "SCG.h"
 
-#include "../../data_types/Coord.h"
-
 namespace funcmin {
 
 SCG::SCG()
