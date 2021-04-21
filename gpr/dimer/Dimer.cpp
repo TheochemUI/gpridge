@@ -124,7 +124,7 @@ void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
 
 void Dimer::updateLBFGSInfoStructTrans(
     const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
-    Eigen::VectorXd r, gpr::LBFGSInfo& transinfo)
+    Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo)
 {
     gpr::Index_t m = transinfo.deltaOrient.getNumRows();
     double steplength = r.norm();
