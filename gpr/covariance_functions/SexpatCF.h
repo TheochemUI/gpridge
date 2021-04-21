@@ -41,7 +41,7 @@ public:
      * W -> w = exp(W). See Gelman et al. (2013), Bayesian Data Analysis,
      * third edition, p. 21.
      */
-    double evaluateLogPrior();
+    double calculateLogPrior();
 
     /**
      * @brief Evaluate the gradient of the log prior density of the parameters
@@ -53,7 +53,7 @@ public:
      *
      * @param lpg
      */
-    void evaluateLogPriorGradient(Field<double>& lpg);
+    Field<double> calculateLogPriorGradient();
 
     /**
      * @brief Evaluate covariance matrix between two input vectors.
@@ -67,7 +67,7 @@ public:
      * @param x2 ???
      * @param C Covariance matrix
      */
-    void evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
+    void calculateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
 
     /**
      * @brief Evaluate training variance vector.
@@ -79,7 +79,7 @@ public:
      * @param x ???
      * @param C ???
      */
-    void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
+    void calculateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to the
@@ -94,8 +94,8 @@ public:
      * @param x2
      * @param DKff
      */
-    void evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
-                                 std::vector<Field<double> >& DKff);
+    void calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
+                                  std::vector<Field<double> >& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -125,9 +125,9 @@ public:
      * @param dims
      * @param DKff
      */
-    void evaluateGradOfCovMatrixWithDerivatives(
-        const Coord& x1, Coord& x2, Field<Index_t>& dims,
-        std::vector<Field<double> >& DKff);
+    void calculateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2,
+                                                 Field<Index_t>& dims,
+                                                 std::vector<Field<double> >& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -151,9 +151,10 @@ public:
      * @param dims2
      * @param DKff
      */
-    void evaluateGradOfCovMatrixWithDerivatives2(
-        const Coord& x1, Coord& x2, Field<Index_t>& dims1,
-        Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
+    void calculateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x2,
+                                                  Field<Index_t>& dims1,
+                                                  Field<Index_t>& dims2,
+                                                  std::vector<Field<double> >& DKff);
 
     // TODO: ginput2, ginput3, ginput4 can be merged
     /**

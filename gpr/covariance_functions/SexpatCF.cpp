@@ -27,7 +27,7 @@ SexpatCF::~SexpatCF()
     clear();
 }
 
-double SexpatCF::evaluateLogPrior()
+double SexpatCF::calculateLogPrior()
 {
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
@@ -47,44 +47,47 @@ double SexpatCF::evaluateLogPrior()
         sum_length_scale += log(lengthScale[n]);
     }
 
-    lp += prior_sqrtt.evaluateLogPrior(magnSigma2_loc) + log(magnSigma2);
+    lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) + log(magnSigma2);
 
-    lp += prior_gaussian.evaluateLogPrior(lengthScale) + sum_length_scale;
+    lp += prior_gaussian.calculateLogPrior(lengthScale) + sum_length_scale;
     
     return lp;
 }
 
-void SexpatCF::evaluateLogPriorGradient(Field<double>& lpg)
+Field<double> SexpatCF::calculateLogPriorGradient()
 {
+    Field<double> lpg;
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
     Field<double> lpgs;
     Field<double> magnSigma2_loc;
-    Index_t lll = lengthScale.getSize();
+    Index_t num_length_scales = lengthScale.getSize();
 
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
     // FIXME: check if magnSigma2 should be a Field, avoid unnecessary
     //        memory allocations
-    lpg.resize(1, 1 + lll);
+    lpg.resize(1, 1 + num_length_scales);
     magnSigma2_loc.resize(1, 1);
     magnSigma2_loc(0, 0) = magnSigma2;
 
     // FIXME: check if lpgs may have two elements
-    prior_sqrtt.evaluateLogPriorGradient(magnSigma2_loc, lpgs);
+    lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
     lpg(0, 0) = lpgs[0] * magnSigma2 + 1.;
     //    lpg(0, 1) = lpgs[1];
 
-    // FIXME: check if lpgs may have more then lll elements
-    prior_gaussian.evaluateLogPriorGradient(lengthScale, lpgs);
+    // FIXME: check if lpgs may have more then num_length_scales elements
+    lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
     for (Index_t n = 0; n < lengthScale.getSize(); ++n) {
         lpg(0, 1 + n) = lpgs[n] * lengthScale[n] + 1.;
-        //    lpg(0, 2) = lpgs[lll+1];
+        //    lpg(0, 2) = lpgs[num_length_scales+1];
     }
+
+    return lpg;
 }
 
-void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C)
+void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C)
 {
     // Based on equation (2.3)
     if (x2.isEmpty()) x2 = x1;
@@ -103,7 +106,7 @@ void SexpatCF::evaluateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double
     }
 }
 
-void SexpatCF::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
+void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
 {
     //    [n, m] =size(x);
     //    C = ones(n, 1).*gpcf.magnSigma2;
@@ -122,7 +125,7 @@ void SexpatCF::truncateValue(double& value)
     if (fabs(value) <= DBL_EPSILON) value = 0.;
 }
 
-void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
+void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
                                        std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
@@ -179,7 +182,7 @@ void SexpatCF::evaluateGradOfCovMatrix(const Coord& x1, Coord& x2,
     }
 }
 
-void SexpatCF::evaluateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2, Field<Index_t>& dims,
+void SexpatCF::calculateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2, Field<Index_t>& dims,
                   std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
@@ -230,7 +233,7 @@ void SexpatCF::evaluateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2
     }
 }
 
-void SexpatCF::evaluateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
                    Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;

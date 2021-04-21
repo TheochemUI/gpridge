@@ -17,35 +17,24 @@
 namespace gpr {
 
 /**
- * @brief Student-t prior structure
+ * @brief Student-t prior.
  *
- * Creates Student's t-distribution prior structure in which the
- * named parameters have the specified values. Any unspecified
- * parameters are set to default values.
- *
- * P = PRIOR_T(P, 'PARAM1', VALUE1, 'PARAM2', VALUE2, ...)
- * modify a prior structure with the named parameters altered
- * with the specified values.
+ * Creates Student's t-distribution prior in which the named parameters
+ * have the specified values. Any unspecified parameters are set to
+ * default values.
  *
  * The parameterization is as in Gelman, Carlin, Stern, Dunson, Vehtari,
  * and Rubin (2013). Bayesian Data Analysis, third edition.
- *
- * Parameters for Student-t prior [default]
- *   mu       - location [0]
- *   s2       - scale [1]
- *   nu       - degrees of freedom [4]
- *   mu_prior - prior for mu [prior_fixed]
- *   s2_prior - prior for s2 [prior_fixed]
- *   nu_prior - prior for nu [prior_fixed]
+
  */
 class PriorT : public PriorParameters {
 public:
     PriorT() { }
     virtual ~PriorT() { }
 
-    double evaluateLogPrior(const Field<double>& x);
+    double calculateLogPrior(const Field<double>& x);
 
-    void evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg);
+    Field<double> calculateLogPriorGradient(const Field<double>& x);
 };
 
 } /* namespace gpr */
