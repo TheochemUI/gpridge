@@ -62,7 +62,7 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   endif()
 else()
   message(STATUS "Building ${CMAKE_PROJECT_NAME} as a shared library")
-  add_executable(
+  add_library(
           ${CMAKE_PROJECT_NAME} SHARED
           backend/DistributionFunctions.cpp
           gpr/auxiliary/Distance.cpp
