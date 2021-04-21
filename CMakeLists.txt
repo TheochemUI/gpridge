@@ -10,9 +10,9 @@ include_directories(./googletest/googletest/include)
 link_directories(./googletest/googletest/build/lib)
 
 if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
-  message(STATUS "Building ${CMAKE_PROJECT_NAME} as a binary")
+  message(STATUS "Building ${PROJECT_NAME} as a binary")
   add_executable(
-          ${CMAKE_PROJECT_NAME}
+          ${PROJECT_NAME}
           tests/data_types/FieldTest.cpp
           tests/gpr/auxiliary/DistanceTest.cpp
           tests/gpr/auxiliary/ProblemSetUpTest.cpp
@@ -61,9 +61,9 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     file(COPY ${CMAKE_SOURCE_DIR}/input DESTINATION ${CMAKE_BINARY_DIR})
   endif()
 else()
-  message(STATUS "Building ${CMAKE_PROJECT_NAME} as a shared library")
-  add_executable(
-          ${CMAKE_PROJECT_NAME} SHARED
+  message(STATUS "Building ${PROJECT_NAME} as a shared library")
+  add_library(
+          ${PROJECT_NAME} SHARED
           backend/DistributionFunctions.cpp
           gpr/auxiliary/Distance.cpp
           gpr/auxiliary/ProblemSetUp.cpp
@@ -83,9 +83,10 @@ else()
           gpr/potentials/EAMPotential.cpp
           gpr/AtomicDimer.cpp
           gpr/AtomicDimerInit.cpp
+          managers/io/FileManager.cpp
   )
 endif()
 
-target_link_libraries(${CMAKE_PROJECT_NAME} gtest)
-target_link_libraries(${CMAKE_PROJECT_NAME} gtest_main)
-target_link_libraries(${CMAKE_PROJECT_NAME} pthread)
+target_link_libraries(${PROJECT_NAME} gtest)
+target_link_libraries(${PROJECT_NAME} gtest_main)
+target_link_libraries(${PROJECT_NAME} pthread)
