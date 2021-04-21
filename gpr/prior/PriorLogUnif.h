@@ -17,18 +17,16 @@
 namespace gpr {
 
 /**
- * @brief Uniform prior structure for the logarithm of the parameter
- *
- * Creates uniform prior structure for the logarithm of the parameter.
+ * @brief Uniform prior for the logarithm of the parameter.
  */
 class PriorLogUnif : public PriorParameters {
 public:
     PriorLogUnif() { }
     virtual ~PriorLogUnif() { }
 
-    double evaluateLogPrior(const Field<double>& x);
+    double calculateLogPrior(const Field<double>& x);
 
-    void evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg);
+    Field<double> calculateLogPriorGradient(const Field<double>& x);
 };
 
 } /* namespace gpr */

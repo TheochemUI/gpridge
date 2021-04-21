@@ -101,10 +101,9 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
 }
 
 void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
-                                 const gpr::Coord& orient,
-                                 const gpr::Coord& orient_new,
-                                 gpr::Coord& F_rot,
-                                 gpr::LBFGSInfo& rotinfo)
+                                     const gpr::Coord& orient,
+                                     const gpr::Coord& orient_new,
+                                     gpr::Coord& F_rot, gpr::LBFGSInfo& rotinfo)
 {
     gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
     gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgs_iter;
@@ -123,10 +122,9 @@ void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
     rotinfo.F_old = F_rot;
 }
 
-void Dimer::updateLBFGSInfoStructTrans(const gpr::TransitionParameters& param_trans,
-                                const gpr::Coord& F_trans,
-                                Eigen::VectorXd r,
-                                gpr::LBFGSInfo& transinfo)
+void Dimer::updateLBFGSInfoStructTrans(
+    const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
+    Eigen::VectorXd r, gpr::LBFGSInfo& transinfo)
 {
     gpr::Index_t m = transinfo.deltaOrient.getNumRows();
     double steplength = r.norm();
