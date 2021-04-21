@@ -17,26 +17,19 @@
 namespace gpr {
 
 /**
- * @brief Gaussian prior structure.
+ * @brief Gaussian prior.
  *
- * Creates Gaussian prior structure in which the named parameters have the
- * specified values. Any unspecified parameters are set to default values.
- *
- * Parameters for Gaussian prior [default]
- *  mu       - location [0]
- *  s2       - scale squared (variance) [1]
- *  mu_prior - prior for mu [prior_fixed]
- *  s2_prior - prior for s2 [prior_fixed]
- *
+ * Creates Gaussian prior in which parameters have the specified values. Any
+ * unspecified parameters are set to default values.
  */
 class PriorGaussian : public PriorParameters {
 public:
     PriorGaussian() { }
     virtual ~PriorGaussian() { }
 
-    double evaluateLogPrior(const Field<double>& x);
+    double calculateLogPrior(const Field<double>& x);
 
-    void evaluateLogPriorGradient(const Field<double>& x, Field<double>& lpg);
+    Field<double> calculateLogPriorGradient(const Field<double>& x);
 };
 
 } /* namespace gpr */

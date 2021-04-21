@@ -24,14 +24,14 @@ public:
      *
      * @return Result
      */
-    double evaluateLogPrior();
+    double calculateLogPrior();
 
     /**
      * @brief Evaluate gradient of the log prior with respect to the parameters.
      *
-     * @param lpg Result
+     * @return Result
      */
-    void evaluateLogPriorGradient(Field<double>& lpg);
+    Field<double> calculateLogPriorGradient();
 
     /**
      * @brief The function takes a matrix x of input vectors and returns DKff, the gradients of covariance
@@ -43,9 +43,8 @@ public:
      * @param x2
      * @param DKff
      */
-    // used to be cfg
-    void evaluateGradOfCovMatrix(const Coord& x, Coord& x2,
-                                 std::vector<Field<double> >& DKff);
+    void calculateGradOfCovMatrix(const Coord& x, Coord& x2,
+                                  std::vector<Field<double> >& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken partial
@@ -56,10 +55,9 @@ public:
      * @param dims
      * @param DKff
      */
-    // cfdg()
-    void evaluateGradOfCovMatrixWithDerivatives(const Coord& x, Coord &x2,
-                                                Field<Index_t> &dims,
-                                                std::vector<Field<double>> &DKff);
+    void calculateGradOfCovMatrixWithDerivatives(const Coord& x, Coord &x2,
+                                                 Field<Index_t> &dims,
+                                                 std::vector<Field<double>> &DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken partial derivatives with
@@ -74,11 +72,10 @@ public:
      * @param dims2
      * @param DKff
      */
-    // cfdg2()
-    void evaluateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2,
-                                                 Field<Index_t> &dims1,
-                                                 Field<Index_t> &dims2,
-                                                 std::vector<Field<double>> &DKff);
+    void calculateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2,
+                                                  Field<Index_t> &dims1,
+                                                  Field<Index_t> &dims2,
+                                                  std::vector<Field<double>> &DKff);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to both input variables x and x2 (in
@@ -149,7 +146,7 @@ public:
      * @param x2
      * @param C 
      */
-    void evaluateCovarianceMatrix(const Coord &x, Coord &x2, Field<double> &C);
+    void calculateCovarianceMatrix(const Coord &x, Coord &x2, Field<double> &C);
 
     /**
      * @brief Set the constSigma2 value.

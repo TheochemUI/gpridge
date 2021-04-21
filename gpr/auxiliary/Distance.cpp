@@ -18,7 +18,8 @@ Distance::Distance() { }
 Distance::~Distance() { }
 
 void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
-                             const gpr::AtomsConfiguration& conf_info, gpr::Field<double>& dist)
+                             const gpr::AtomsConfiguration& conf_info,
+                             gpr::Field<double>& dist)
 {
     gpr::Index_t n1 = x1.getNumRows();
     gpr::Index_t n2 = x2.getNumRows();
@@ -65,7 +66,8 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
 
 void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::AtomsConfiguration& conf_info,
-                       const gpr::Field<double>& lengthscale, gpr::Field<double>& dist)
+                       const gpr::Field<double>& lengthscale,
+                       gpr::Field<double>& dist)
 {
     gpr::Index_t n1 = x1.getNumRows();
     gpr::Index_t n2 = x2.getNumRows();

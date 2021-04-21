@@ -7,30 +7,31 @@ ConstantCF::ConstantCF()
     constSigma2 = 0.;
 }
 
-double ConstantCF::evaluateLogPrior()
+double ConstantCF::calculateLogPrior()
 {
     return 0;
 }
 
-void ConstantCF::evaluateLogPriorGradient(Field<double> &lpg)
+Field<double> ConstantCF::calculateLogPriorGradient()
 {
-    lpg.clear();
+//    Field<double>& lpg;
+    return Field<double>();
 }
 
-void ConstantCF::evaluateGradOfCovMatrix(const Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
+void ConstantCF::calculateGradOfCovMatrix(const Coord &x, Coord &x2, std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
 
     if (x2.isEmpty()) x2 = x;
 }
 
-void ConstantCF::evaluateGradOfCovMatrixWithDerivatives(const Coord &x, Coord &x2, Field<Index_t> &dims,
+void ConstantCF::calculateGradOfCovMatrixWithDerivatives(const Coord &x, Coord &x2, Field<Index_t> &dims,
                          std::vector<Field<double>> &DKff)
 {
     Field<double> temp;
 }
 
-void ConstantCF::evaluateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2, Field<Index_t> &dims1,
+void ConstantCF::calculateGradOfCovMatrixWithDerivatives2(const Coord &x, Coord &x2, Field<Index_t> &dims1,
                           Field<Index_t> &dims2,
                           std::vector<Field<double>> &DKff)
 {
@@ -90,11 +91,11 @@ void ConstantCF::ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
     }
 }
 
-void ConstantCF::evaluateCovarianceMatrix(const Coord &x1, Coord &x2, Field<double> &C)
+void ConstantCF::calculateCovarianceMatrix(const Coord &x, Coord &x2, Field<double> &C)
 {
     Field<double> temp;
-    temp.resize(x1.getNumRows(), x2.getNumRows());
-    C.resize(x1.getNumRows(), x2.getNumRows());
+    temp.resize(x.getNumRows(), x2.getNumRows());
+    C.resize(x.getNumRows(), x2.getNumRows());
 
     for (Index_t i = 0; i < temp.getSize(); ++i)
         temp[i] = this->constSigma2;

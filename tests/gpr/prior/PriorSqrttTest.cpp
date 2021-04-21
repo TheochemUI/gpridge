@@ -38,7 +38,7 @@ TEST_F(PriorSqrttTest, lp)
 
     x(0, 0) = 6.93874748072254e-009;
 
-    lp = prior.evaluateLogPrior(x);
+    lp = prior.calculateLogPrior(x);
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
         << "Value of `lp` is not equal to the expected one.";
@@ -58,7 +58,7 @@ TEST_F(PriorSqrttTest, lpg)
 
     x(0, 0) = 6.93874748072254e-009;
 
-    prior.evaluateLogPriorGradient(x, lpg);
+    lpg = prior.calculateLogPriorGradient(x);
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref), threshold * 1e5)
         << "Value of `lpg[0]` is not equal to the expected one.";

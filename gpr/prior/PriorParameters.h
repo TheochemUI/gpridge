@@ -26,9 +26,6 @@ public:
     void clear()
     {
         mu = s2 = nu = 0.;
-        //        mu.clear();
-        //        s2.clear();
-        //        nu.clear();
     }
 
     double getMu() const
@@ -69,8 +66,8 @@ public:
     }
 
 protected:
-    double mu;  // location [0]
-    double s2;  // scale squared (variance) [1]
+    double mu;  // location
+    double s2;  // scale squared (variance)
     double nu;  // degrees of freedom
 };
 

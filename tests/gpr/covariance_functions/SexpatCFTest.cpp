@@ -90,7 +90,7 @@ TEST_F(SexpAtTest, sexpat_lp)
     sexpat.setPriorParametersGaussian(parameters);
     sexpat.setPriorParametersSqrtt(parameters);
 
-    lp = sexpat.evaluateLogPrior();
+    lp = sexpat.calculateLogPrior();
 
     EXPECT_LE(fabs(lp - lp_ref), threshold)
         << "Value of `lp` is not equal to the expected one.";
@@ -113,7 +113,7 @@ TEST_F(SexpAtTest, sexpat_lpg)
     sexpat.setPriorParametersGaussian(parameters);
     sexpat.setPriorParametersSqrtt(parameters);
 
-    sexpat.evaluateLogPriorGradient(lpg);
+    lpg = sexpat.calculateLogPriorGradient();
 
     EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold)
         << "Value of `lpg[0]` is not equal to the expected one.";
@@ -165,7 +165,7 @@ TEST_F(SexpAtTest, sexpat_cfg)
     sexpat.setPriorParametersGaussian(parameters);
     sexpat.setPriorParametersSqrtt(parameters);
 
-    sexpat.evaluateGradOfCovMatrix(x1, x2, DKff);
+    sexpat.calculateGradOfCovMatrix(x1, x2, DKff);
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -212,7 +212,7 @@ TEST_F(SexpAtTest, sexpat_cfdg)
     DKff_ref[2](1, 0) = 3.02415591220194e-009;
     DKff_ref[2](1, 1) = 0.00000000000000e+000;
 
-    sexpat.evaluateGradOfCovMatrixWithDerivatives(x1, x2, dims, DKff);
+    sexpat.calculateGradOfCovMatrixWithDerivatives(x1, x2, dims, DKff);
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -374,7 +374,7 @@ TEST_F(SexpAtTest, sexpat_cfdg2)
     DKff_ref[2](1, 0) = 5.16484421469534e-006;
     DKff_ref[2](1, 1) = -1.88079147764354e-003;
 
-    sexpat.evaluateGradOfCovMatrixWithDerivatives2(x1, x2, dims1, dims2, DKff);
+    sexpat.calculateGradOfCovMatrixWithDerivatives2(x1, x2, dims1, dims2, DKff);
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].getSize(); ++m) {
@@ -406,7 +406,7 @@ TEST_F(SexpAtTest, sexpat_cov)
     C_ref[2] = 2.06010387765538e-006;
     C_ref[3] = 2.09859544785255e-006;
 
-    sexpat.evaluateCovarianceMatrix(x1, x2, C);
+    sexpat.calculateCovarianceMatrix(x1, x2, C);
 
     for (gpr::Index_t n = 0; n < C_ref.getSize(); ++n) {
         EXPECT_LE(fabs(C[n] - C_ref[n]), threshold)

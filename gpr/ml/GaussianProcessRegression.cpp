@@ -442,9 +442,9 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                   "Object of Gausian likelihood is not allocated!");
 #endif
 
-        eprior -= const_cov_fun->evaluateLogPrior();
+        eprior -= const_cov_fun->calculateLogPrior();
 
-        eprior -= sexpat_cov_func->evaluateLogPrior();
+        eprior -= sexpat_cov_func->calculateLogPrior();
 
         // Evaluate the prior contribution to the error from Gaussian likelihood
         eprior -= lik_gaussian->evaluateLogPrior();
@@ -466,7 +466,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     Field<double> gdata;
     Field<double> gprior;
 
-    // Note: the evaluateTrainingCovarianceMatrix() method is always called in
+    // Note: the calculateTrainingCovarianceMatrix() method is always called in
     // the evaluateEnergy() method, and we always call for the evaluateGradient()
     // method after evaluateEnergy() being called (see evaluateEnergyAndGradient().
     // So, there is no point to re-evaluate covariance metrix here. However, we

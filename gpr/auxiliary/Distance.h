@@ -18,7 +18,7 @@
 namespace aux {
 
 /**
- * @brief Methods to calculate distance between atoms.
+ * @brief Methods to calculate distances between atoms.
  */
 class Distance {
 public:
