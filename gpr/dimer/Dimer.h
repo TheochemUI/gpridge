@@ -184,7 +184,7 @@ private:
      */
     void updateLBFGSInfoStructTrans(const gpr::TransitionParameters& param_trans,
                                     const gpr::Coord& F_trans,
-                                    Eigen::VectorXd r,
+                                    Eigen::VectorXd& r,
                                     gpr::LBFGSInfo& transinfo);
     
     /**
