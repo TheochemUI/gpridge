@@ -3,7 +3,7 @@ RM := rm -rf
 
 # List of libraries and additional header files
 LIBS_PATHS := -L./googletest/googletest/build/lib
-INCS_PATHS := -I./googletest/googletest/include
+INCS_PATHS := -I./googletest/googletest/include -I/home/satish/Software/Eigen/include/eigen3
 LIBS := -lgtest -lgtest_main -lpthread
 INCL :=
 

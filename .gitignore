@@ -214,3 +214,6 @@ cppreference-doxygen-web.tag.xml
 
 # VS-code files
 .vscode/
+
+# .ccls file
+*.ccls
