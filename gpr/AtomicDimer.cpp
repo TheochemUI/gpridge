@@ -13,13 +13,13 @@
 #include <limits>
 
 #include "../backend/DistibutionFunctions.h"
+#include "../managers/io/FileManager.h"
 #include "Enums.h"
 #include "auxiliary/AdditionalFunctionality.h"
 #include "auxiliary/Distance.h"
 #include "dimer/LBFGS.h"
 #include "ml/GaussianProcessRegression.h"
 #include "observation_models/LikGaussian.h"
-#include "../managers/io/FileManager.h"
 
 namespace atmd {
 
@@ -31,9 +31,9 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[0] = {15.3455999999999992, 0., 0.};
     cell_dimensions[1] = {0., 21.7020000000000017, 0.};
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
-    
+
     gpr_model = new gpr::GaussianProcessRegression();
-    
+
     num_of_gen_potential_calls = 0;
 }
 
@@ -43,7 +43,7 @@ AtomicDimer::~AtomicDimer()
         delete gpr_model;
         gpr_model = nullptr;
     }
-    
+
     clear();
 }
 
@@ -54,15 +54,15 @@ void AtomicDimer::clear()
     cell_dimensions[1] = {};
     cell_dimensions[2] = {};
     orient_init.clear();
-    
+
     middle_point_init.clear();
     image1.clear();
     all_obs.clear();
-    
+
     E_zero_level.clear();
     stop_citeria_dimer.clear();
     stop_citeria_gpr.clear();
-    
+
     dimer_sep = 0.;
 
     max_iter_init_rot.setZero();
@@ -72,7 +72,7 @@ void AtomicDimer::clear()
     ratio_at_limit = 0;
     actdist_fro = 0.;
     num_bigiter_initparam = 0;
-    
+
     curvature_final = 0.;
 
     gpr_model = nullptr;
@@ -101,11 +101,12 @@ void AtomicDimer::updateLocation(const gpr::Coord orient,
 bool AtomicDimer::isFinalConvergenceReached(const gpr::Observation& middle_point,
                                             const double stop_criteria)
 {
-    // TODO: check if the implementation is fine. In matlab it is done as `max(abs(G_R))`
+    // TODO: check if the implementation is fine. In matlab it is done as
+    // `max(abs(G_R))`
     double max_value = middle_point.G.getMaxAbsElt();
 
     if (max_value < stop_criteria) return true;
-    std::cout<<"Current Max is "<<max_value<<"\n";
+    std::cout << "Current Max is " << max_value << "\n";
 
     return false;
 }
@@ -126,12 +127,12 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
     double F_0 = sqrt(F_rot.dot(F_rot));
     double C_0 = (image1.G - middle_point.G).dot(orient) / dimer_sep;
     double dtheta = 0.5 * atan(0.5 * F_0 / fabs(C_0));
-    
+
     if (dtheta <= stop_citeria_dimer.angle_rotation)
         is_convergence_rached = true;
     else
         is_convergence_rached = false;
-    
+
     return is_convergence_rached;
 }
 
@@ -154,28 +155,28 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
     // gradient at image 1
     orient_old = orient;
 
-    lbfgs_dimer.rotateDimer(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                            dimer_sep, stop_criteria, curv_estim_dummy, all_obs,
-                            gpr_model, rot_info,
+    lbfgs_dimer.rotateDimer(middle_point.R, orient_old, approx_obs.G,
+                            POTENTIAL_GP, dimer_sep, stop_criteria,
+                            curv_estim_dummy, all_obs, gpr_model, rot_info,
                             orient, curv_dummy, observed);
-    
+
     if (!observed.R.isEmpty()) {
         // TODO: refactor, this looks like updateLocation() method
         for(gpr::Index_t n = 0; n < approx_obs.R.getNumCols(); ++n) {
             approx_obs.R(1, n) = middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
-        
+
         // TODO: optimize!
         // Strictly speaking, this copy is unnecessary. We can modify
         // calculatePotential() method to consider only slice from the
         // input data sets
         reduced_obs.R.append(approx_obs.R, 1);
-        
+
         // TODO: check, do we really need G and E?
         reduced_obs.G.append(approx_obs.G, 1);
         reduced_obs.E.resize(1, 1);
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
-        
+
         gpr_model->calculatePotential(reduced_obs);
         
         for(gpr::Index_t j = 0; j < approx_obs.R.getNumCols(); ++j) {
@@ -183,21 +184,21 @@ bool AtomicDimer::rotateDimer(const double stop_criteria,
             approx_obs.G(1, j) = reduced_obs.G(0, j);
         }
         approx_obs.E(0, 1) = reduced_obs.E(0, 0);
-            
-        terminate_loop = checkRotationalConvergence(orient, orient_old, stop_criteria);
+
+        terminate_loop =
+            checkRotationalConvergence(orient, orient_old, stop_criteria);
     } else {
         terminate_loop = true;
     }
-    
+
     return terminate_loop;
 }
 
-bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient, const gpr::Coord& orient_old,
-                                const double stop_criteria)
+bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
+                                             const gpr::Coord& orient_old,
+                                             const double stop_criteria)
 {
-    if (acos(orient.dot(orient_old)) < stop_criteria) {
-        return true;
-    }
+    if (acos(orient.dot(orient_old)) < stop_criteria) { return true; }
     return false;
 }
 
@@ -250,22 +251,23 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     //         dummy[0] = 1.;
 
     //         log_man << "More frozen atoms activated. Now "
-    //                 << atoms_config.atoms_froz_active.positions.getNj() / 3 << " active and "
+    //                 << atoms_config.atoms_froz_active.positions.getNj() / 3
+    //                 << " active and "
     //                 << atoms_config.atoms_froz_inactive.positions.getNj() / 3
     //                 << " inactive frozen atoms.\n";
-            
-    //         gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
-    //         gpr_model->setHyperparameters(all_obs, atoms_config, true, false, false);
 
-           
+    //         gpr_model->getSexpAtCovarianceFunction()->setConfInfo(atoms_config);
+    //         gpr_model->setHyperparameters(all_obs, atoms_config, true, false,
+    //         false);
+
     //         rot_info.clearOld();
     //         rot_info.cgiter_rot = 0;
-            
+
     //         trans_info.clear();
     //         trans_info.zeroV = 1;
     //     }
     // }
-    
+
     return atoms_were_updated;
 }
 
@@ -280,7 +282,7 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R, gpr::TransInfo& trans_in
     double step_coeff = 0.;
     gpr::Field<double> steplength_atomwise_limit;
     bool step_length_is_larger_than_limit = false;
-    
+
     R_diff = R_new - R;
 
     // atom-wise step lengths
@@ -333,10 +335,10 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     aux::Distance distance;
     gpr::Field<double> dist;
     double disp1D_nearest;
-    
+
     distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
     disp1D_nearest = dist.getMinElt();
-    
+
     if (disp1D_nearest > fabs(log(ratio_at_limit))) {
         ++num_es1;
         res = true;
@@ -356,8 +358,8 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(const gpr::Index_t iter_c
                                                        const std::string& message)
 {
     if (iter_counter == iter_limit - 1) {
-        log_man << "WARNING: Maximum number of iterations "
-                << iter_counter << " was reached during the " << message << ".\n";
+        log_man << "WARNING: Maximum number of iterations " << iter_counter
+                << " was reached during the " << message << ".\n";
     }
 }
 
@@ -373,7 +375,8 @@ void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
         if (!R_latest_conv.isEmpty()) {
             middle_point.R = R_latest_conv;
             orient = orient_latest_conv;
-            log_man << "Started relaxation phase from the latest converged dimer.\n";
+            log_man << "Started relaxation phase from the latest converged "
+                       "dimer.\n";
         } else {
             middle_point.R = middle_point_init.R;
             orient = orient_init_gpr;
@@ -405,7 +408,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
-    
+
     rot_info.clear();
     rot_info.num_cgiter_rot = middle_point.R.getNumCols();
     rot_info.num_lbfgsiter_rot = middle_point.R.getNumCols();
@@ -417,7 +420,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
     
     for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner;
          ++inner_iter) {
-        
+     
         log_man << " Inner relaxation iteration: " << inner_iter << "\n";
 
         // Calculate approximated energy and gradient at the middle point
@@ -433,13 +436,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
             R_latest_conv = middle_point.R;
             orient_latest_conv = orient;
             log_man << "Stopped relaxation phase: converged after "
-                        << inner_iter + 1 << " inner iterations.\n";
+                    << inner_iter + 1 << " inner iterations.\n";
             break;
         }
-        
-//        E_R_gp.appendScalarAsSlice(approx_obs.E(0, 0));
-//        maxF_R_gp.push_back(middle_point.G.getMaxAbsElt());
-        
+
+        //        E_R_gp.appendScalarAsSlice(approx_obs.E(0, 0));
+        //        maxF_R_gp.push_back(middle_point.G.getMaxAbsElt());
+
         // Stop the relaxation phase if maximum number of inner iterations
         // reached
         if (inner_iter == max_iter_new_pairs.inner - 1) {
@@ -447,33 +450,32 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
                 R_previous = middle_point.R;
                 orient_previous = orient;
             }
-            log_man << "Stopped relaxation phase: maximum number of inner iterations "
-                        << inner_iter + 1 << " reached.\n";
+            log_man << "Stopped relaxation phase: maximum number of inner "
+                       "iterations "
+                    << inner_iter + 1 << " reached.\n";
             ++num_esmax;
             break;
         }
 
         // Use LBFGS to rotate and translate the dimer
-        curvature = performRotationAndTranslationPure(middle_point,
-                                                      approx_obs,
-                                                      orient,
-                                                      R_new,
-                                                      rot_info,
-                                                      trans_info);
+        curvature = performRotationAndTranslationPure(
+            middle_point, approx_obs, orient, R_new, rot_info, trans_info);
 
-        // Check if new active frozen atoms and update 'atoms_config' and 'atoms_config'
+        // Check if new active frozen atoms and update 'atoms_config' and
+        // 'atoms_config'
         if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
             log_man << "updateActiveFrozenAtoms\n";
             gpr_model->optimize(all_obs);
         }
-        
+
         // Limit the move if any atom-wise step length is larger than
-        // 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance
+        // 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic
+        // distance
         if (limitTranslation(middle_point.R, trans_info, R_new)) {
             log_man << "Warning: the step length of inner iteration "
-                        << inner_iter + 1 << " limited.\n";
+                    << inner_iter + 1 << " limited.\n";
         }
-        
+
         // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
         // reject the step and stop the relaxation phase if the following
         // does not hold:
@@ -481,9 +483,9 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
         // of the current image are more than 'ratio_at_limit' (by default 2/3)
         // but less than 1/'ratio_at_limit' (3/2) times the corresponding
         // inter-atomic distance of the observed data point, i.e.,
-        // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055 )
-        if (inner_iter > 0)
-        {
+        // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055
+        // )
+        if (inner_iter > 0) {
             if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
@@ -492,17 +494,14 @@ double AtomicDimer::performRotationAndTranslationWithGPR(const double stop_dimer
                 break;
             }
         }
-        
+
         // Otherwise accept the step and continue the relaxation
         middle_point.R = R_new;
 
-        if (debug_level == DEBUG_L3)
-            writeLatticeData(middle_point);
-        
+        if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
     }
-        if (debug_level == DEBUG_L2)
-            writeLatticeData(middle_point);
-    
+    if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
+
     return curvature;
 }
 
@@ -521,15 +520,17 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
     gpr::Index_t Kmax;
     
     orig_coord = middle_point.R.at(0);
+    orig_coord.x -= debug_output_info.offset;
     orig_coord.y -= debug_output_info.offset;
     orig_coord.z -= debug_output_info.offset;
     current_coord = orig_coord;
-    
-    // We consider only a small square arond the middle point
+
+    // We consider only a small square around the middle point
     // FIXME: make it generic (for arbitrary number of moving atoms)
-    Jmax = debug_output_info.offset * 2. / debug_output_info.dy + 1;
-    Kmax = debug_output_info.offset * 2. / debug_output_info.dz + 1;
-    
+    Jmax = debug_output_info.offset * 2. / debug_output_info.dx + 1;
+    Kmax = debug_output_info.offset * 2. / debug_output_info.dy + 1;
+    Lmax = debug_output_info.offset * 2. / debug_output_info.dz + 1;
+
     // make sure that the folder exists
     // FIXME: won't work on Windows system
     int error = system((std::string("mkdir -p ")
@@ -539,62 +540,57 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
               + std::to_string(error));
     
     std::cout << "...Writing output files: " << file_counter << "\n";
-    
+
     gpr::Field<double> loc_E;
     gpr::Coord loc_R, loc_G;
     gpr::Coord loc_grid;
-    
-    loc_grid.resize(Jmax, 3*Kmax);
-    loc_E.resize(Jmax, Kmax);
-    loc_R.resize(Jmax * Kmax, middle_point.R.getNumCols());
-    loc_G.resize(Jmax * Kmax, middle_point.G.getNumCols());
-    
-    // Assuming only 1 moving atom!
-    gpr::Index_t counter = 0;
-    for (gpr::Index_t j = 0; j < Jmax; ++j) {
-        current_coord.y = orig_coord.y + j * debug_output_info.dy;
-        current_coord.z = orig_coord.z;
-        for (gpr::Index_t k = 0; k < Kmax; ++k) {
-            tmp_obs = middle_point;
-            current_coord.z = orig_coord.z + k * debug_output_info.dz;
-            tmp_obs.R.set(0, 0, current_coord);
 
-            gpr_model->calculatePotential(tmp_obs);
-            
-            loc_R.assignToRow(counter, tmp_obs.R.getInternalVector());
-            loc_G.assignToRow(counter, tmp_obs.G.getInternalVector());
-            loc_E[counter] = tmp_obs.E[0];
-            loc_grid.set(j, k, current_coord);
-            ++counter;
+    loc_grid.resize(Jmax, 3 * Kmax, 3 * Lmax);
+    loc_E.resize(Jmax, Kmax, Lmax);
+    loc_R.resize(Jmax * Kmax * Lmax, middle_point.R.getNj());
+    loc_G.resize(Jmax * Kmax * Lmax, middle_point.G.getNj());
+
+    // Assuming only 1 moving atom!
+    Index_t counter = 0;
+    for (Index_t j = 0; j < Jmax; ++j) {
+        current_coord.x = orig_coord.x + j * debug_output_info.dx;
+        current_coord.y = orig_coord.y;
+        current_coord.z = orig_coord.z;
+        for (Index_t k = 0; k < Kmax; ++k) {
+            current_coord.y = orig_coord.y + j * debug_output_info.dy;
+            for (Index_t l = 0; l < Lmax; ++l) {
+                tmp_obs = middle_point;
+                current_coord.z = orig_coord.z + l * debug_output_info.dz;
+                tmp_obs.R.set(0, 0, current_coord);
+
+                gpr_model->calculatePotential(tmp_obs);
+
+                loc_R.assignToSlice(counter, tmp_obs.R.getInternalVector());
+                loc_G.assignToSlice(counter, tmp_obs.G.getInternalVector());
+                loc_E[counter] = tmp_obs.E[0];
+                loc_grid.set(j, k, l, current_coord);
+                ++counter;
+            }
         }
     }
 
-    full_file_name_E = debug_output_info.out_dir
-                    + "/"
-                    + debug_output_info.file_name_E
-                    + std::to_string(file_counter)
-                    + "."
-                    + debug_output_info.file_extension;
+    full_file_name_E =
+        debug_output_info.out_dir + "/" + debug_output_info.file_name_E +
+        std::to_string(file_counter) + "." + debug_output_info.file_extension;
 
-    full_file_name_R = debug_output_info.out_dir
-                    + "/"
-                    + debug_output_info.file_name_R
-                    + std::to_string(file_counter)
-                    + "."
-                    + debug_output_info.file_extension;
+    full_file_name_R =
+        debug_output_info.out_dir + "/" + debug_output_info.file_name_R +
+        std::to_string(file_counter) + "." + debug_output_info.file_extension;
 
-    full_file_name_G = debug_output_info.out_dir
-                    + "/"
-                    + debug_output_info.file_name_G
-                    + std::to_string(file_counter)
-                    + "."
-                    + debug_output_info.file_extension;
-    
+    full_file_name_G =
+        debug_output_info.out_dir + "/" + debug_output_info.file_name_G +
+        std::to_string(file_counter) + "." + debug_output_info.file_extension;
+
     file_man.writeXYZFile(full_file_name_R, loc_grid, std::ios::app);
-//    file_man.writeXYZFile(full_file_name_R, loc_R, std::ios::app);
+    //    file_man.writeXYZFile(full_file_name_R, loc_R, std::ios::app);
     file_man.writeXYZFile(full_file_name_G, loc_G, std::ios::app);
     file_man.writePlainFile(full_file_name_E, loc_E, std::ios::app);
-    
+
     ++file_counter;
 }
 
@@ -606,15 +602,16 @@ double AtomicDimer::performRotationAndTranslationPure(gpr::Observation& middle_p
                                                       gpr::TransInfo& trans_info)
 {
     double curvature = 0.;
-    
+
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1
     for (gpr::Index_t inner_iter_rot = 0;
          inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
         log_man << "  Inner rotational iteration: " << inner_iter_rot << "\n";
-        bool terminate_loop = rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
-                    middle_point, approx_obs);
-        
+        bool terminate_loop =
+            rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
+                        middle_point, approx_obs);
+
         if (terminate_loop) {
             log_man << "Terminated due to R_obs is empty\n";
             break;
@@ -625,8 +622,9 @@ double AtomicDimer::performRotationAndTranslationPure(gpr::Observation& middle_p
 
     // Translate the dimer
     curvature = calculateCurvature(orient, approx_obs);
-    translateDimer(middle_point, orient, approx_obs, curvature, trans_info, R_new);
-    
+    translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
+                   R_new);
+
     return curvature;
 }
 
@@ -662,5 +660,4 @@ void AtomicDimer::pruneObservedData()
         }
     }
 }
-
-} /* namespace atmd */
+}  // namespace atmd
