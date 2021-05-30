@@ -90,3 +90,6 @@ endif()
 target_link_libraries(${PROJECT_NAME} gtest)
 target_link_libraries(${PROJECT_NAME} gtest_main)
 target_link_libraries(${PROJECT_NAME} pthread)
+
+# Install
+install(TARGETS ${PROJECT_NAME})
