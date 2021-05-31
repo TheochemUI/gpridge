@@ -6,6 +6,12 @@ set(CMAKE_CXX_STANDARD 11)
 
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -std=c++11 -Wall -DNDEBUG")
 
+# Messages
+message(STATUS "Build type: " ${CMAKE_BUILD_TYPE})
+message(STATUS "Fortran compiler: " ${CMAKE_Fortran_COMPILER})
+message(STATUS "C compiler: " ${CMAKE_C_COMPILER})
+message(STATUS "CXX compiler: " ${CMAKE_CXX_COMPILER})
+
 include_directories(./googletest/googletest/include)
 link_directories(./googletest/googletest/build/lib)
 
@@ -90,6 +96,13 @@ endif()
 target_link_libraries(${PROJECT_NAME} gtest)
 target_link_libraries(${PROJECT_NAME} gtest_main)
 target_link_libraries(${PROJECT_NAME} pthread)
+
+if(FIND_EIGEN)
+  find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+  include_directories(${EIGEN3_INCLUDE_DIR})
+  message(STATUS "EIGEN: " ${EIGEN3_INCLUDE_DIR})
+  target_link_libraries(${PROJECT_NAME} Eigen3::Eigen)
+endif()
 
 # Install
 install(TARGETS ${PROJECT_NAME})
