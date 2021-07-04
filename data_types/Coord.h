@@ -14,7 +14,8 @@
 
 namespace gpr {
 /**
- * @brief Wrapper over the \e Field class. Allows operating on 3D vectors stored in a 1D std::vector.
+ * @brief Wrapper over the \e Field class. Allows operating on 3D vectors stored
+ * in a 1D std::vector.
  */
 class Coord : public Field<double> {
     typedef vector3_reg elt_type;
@@ -57,7 +58,7 @@ public:
         operator[](id + 1) = vec.y;
         operator[](id + 2) = vec.z;
     }
-    
+
     /**
      * @brief Assign coordinates of a vector to the corresponding location in
      *        the field.
@@ -75,7 +76,7 @@ public:
 
     /**
      * @brief Returns number of 3D vectors in \e this field.
-     * \note This function retunst number of 3D points, not number of
+     * \note This function returns the number of 3D points, not number of
      * elements!
      * @return Number of 3D vectors.
      */
@@ -93,26 +94,26 @@ public:
         Coord tmp;
         Index_t ni = this->getNumRows() > 0 ? this->getNumRows() : 1;
         Index_t nj = this->getNumCols() + 3;
-        
+
         tmp = *this;
-        
+
         this->resize(ni, nj);
 
         // Copy old field as it was (block)
-        for(Index_t i = 0; i < tmp.getNumRows(); ++i) {
-            for(Index_t j = 0; j < tmp.getNumCols(); ++j) {
+        for (Index_t i = 0; i < tmp.getNumRows(); ++i) {
+            for (Index_t j = 0; j < tmp.getNumCols(); ++j) {
                 this->operator()(i, j) = tmp(i, j);
             }
         }
-        
+
         // Append the new data
-        for(Index_t i = 0; i < ni; ++i) {
+        for (Index_t i = 0; i < ni; ++i) {
             set(i, old_nj / 3, vector);
         }
-        
+
         tmp.clear();
     }
-    
+
     /**
      * @brief Delete 3D vector from the column \e j.
      * \note This operation is expensive
@@ -126,7 +127,8 @@ public:
     }
 
     /**
-     * @brief Copy elements of the provided \e std::vector to elements of \e this field.
+     * @brief Copy elements of the provided \e std::vector to elements of \e
+     * this field.
      * @param other Reference vector.
      */
     inline void operator=(const std::vector<double>& other)
@@ -145,7 +147,7 @@ public:
         Field<double>::operator=(other);
         return *this;
     }
-    
+
     /**
      * @brief Assign the provided \e Eigen::Vector to \e this field.
      * @note \e this field will be resized according to the \e other field.
@@ -157,7 +159,7 @@ public:
         Field<double>::operator=(other);
         return *this;
     }
-    
+
     /**
      * @brief Assign elements of the \e other field to \e this field.
      * \note \e this object will be resized according to the \e other object.
@@ -175,24 +177,24 @@ public:
 
     /**
      * @brief Normalize row \e i.
-     * This function calculates the norm or row \e i and divides all elements in the row by the calculated
-     * norm.
+     * This function calculates the norm or row \e i and divides all elements in
+     * the row by the calculated norm.
      * @param i Row index.
      */
     // FIXME: add unit test
     inline void normalizeRow(const Index_t i)
     {
         double norm = 0.;
-        for(Index_t j = 0; j < this->getNumPoints(); ++j) {
+        for (Index_t j = 0; j < this->getNumPoints(); ++j) {
             norm += this->at(i, j).dot(this->at(i, j));
         }
         norm = sqrt(norm);
         double norm_rec = 1. / norm;
-        for(Index_t n = 0; n < this->getSize(); ++n) {
+        for (Index_t n = 0; n < this->getSize(); ++n) {
             this->operator[](n) *= norm_rec;
         }
     }
-    
+
 private:
     /**
      * @brief Returns a 3D vector from the specified index \e id.
