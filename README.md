@@ -86,7 +86,7 @@ cd ../ # now in doxygen
 wget  "https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz"
 tar xf doxyYoda_0.0.2.tar.gz
 cd ../ # now at project root
-doxygen apidocs/Doxyfile-prj.cfg
+doxygen apidocs/Doxygen-prj.cfg
 ```
 
 Note that:
