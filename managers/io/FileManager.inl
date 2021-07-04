@@ -21,8 +21,9 @@ inline std::vector<std::string> FileManager::splitString(const std::string &str,
 }
 
 template <typename T>
-void FileManager::convertStringToValue(std::map<std::string, std::vector<std::string> > &input_data,
-                                       gpr::KeyValuePair<T> &parameters)
+void FileManager::convertStringToValue(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         if (typeid(parameters.value) == typeid(int))
@@ -33,8 +34,9 @@ void FileManager::convertStringToValue(std::map<std::string, std::vector<std::st
 }
 
 template <typename T>
-void FileManager::convertStringToString(std::map<std::string, std::vector<std::string> > &input_data,
-                                        gpr::KeyValuePair<T> &parameters)
+void FileManager::convertStringToString(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         parameters.value = input_data[parameters.key][0];
@@ -42,8 +44,9 @@ void FileManager::convertStringToString(std::map<std::string, std::vector<std::s
 }
 
 template <typename T>
-void FileManager::convertStringToValueArray(std::map<std::string, std::vector<std::string> > &input_data,
-                                            gpr::KeyValuePair<T> &parameters)
+void FileManager::convertStringToValueArray(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         for (size_t n = 0; n < input_data[parameters.key].size(); ++n) {
@@ -58,8 +61,9 @@ void FileManager::convertStringToValueArray(std::map<std::string, std::vector<st
 }
 
 template <typename T>
-void FileManager::convertStringToStringArray(std::map<std::string, std::vector<std::string> > &input_data,
-                                             gpr::KeyValuePair<T> &parameters)
+void FileManager::convertStringToStringArray(
+    std::map<std::string, std::vector<std::string> > &input_data,
+    gpr::KeyValuePair<T> &parameters)
 {
     if (input_data.find(parameters.key) != input_data.end()) {
         for (size_t n = 0; n < input_data[parameters.key].size(); ++n) {
@@ -70,7 +74,7 @@ void FileManager::convertStringToStringArray(std::map<std::string, std::vector<s
 
 template <typename T>
 void FileManager::readDataFile(const std::string file_name,
-                               std::map<std::string, T*> &data)
+                               std::map<std::string, T *> &data)
 {
     std::ifstream is;
     std::string line;
@@ -138,19 +142,18 @@ void FileManager::readDataFile(const std::string file_name,
 }
 
 template <typename T>
-bool FileManager::readFromPlainFile(const std::string file_name, T& field)
+bool FileManager::readFromPlainFile(const std::string file_name, T &field)
 {
     std::ifstream in_stream;
     in_stream.open(file_name, std::ios::in);
-    
+
     if (in_stream.is_open()) {
         for (gpr::Index_t n = 0; n < field.size(); ++n) {
             in_stream >> field[n];
         }
         in_stream.close();
         return EXIT_SUCCESS;
-    }
-    else {
+    } else {
         io::ErrorManager err;
         err << "Error! File with the reference data not found!";
         return EXIT_FAILURE;
@@ -158,21 +161,21 @@ bool FileManager::readFromPlainFile(const std::string file_name, T& field)
 }
 
 template <typename T>
-bool FileManager::writePlainFile(const std::string file_name, const gpr::Field<T>& field,
-                                 std::ios::openmode mode) {
-    
+bool FileManager::writePlainFile(const std::string file_name,
+                                 const gpr::Field<T> &field,
+                                 std::ios::openmode mode)
+{
     std::ofstream out_stream;
-    
+
     out_stream.open(file_name, mode);
-    
+
     if (out_stream.is_open()) {
         for (gpr::Index_t n = 0; n < field.getSize(); ++n) {
             out_stream << field[n] << "\n";
         }
         out_stream.close();
         return EXIT_SUCCESS;
-    }
-    else {
+    } else {
         io::ErrorManager err;
         err << "Error! Can't create file '" << file_name << "'!";
         return EXIT_FAILURE;

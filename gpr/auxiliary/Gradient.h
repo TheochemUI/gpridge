@@ -18,7 +18,8 @@
 namespace aux {
 
 /**
- * @brief Methods to calculate gradients (derivatives) with respect to different directions.
+ * @brief Methods to calculate gradients (derivatives) with respect to different
+ * directions.
  */
 class Gradient {
 public:
@@ -45,13 +46,13 @@ public:
      * @param derivatives Field of derivatives calculated at each \e dims
      * @param derivatives_pt Field of pairtype derivatives
      */
-    void calculateDerivativesSameDim(const gpr::Coord& x1, const gpr::Coord& x2,
-                                     const gpr::AtomsConfiguration& conf_info,
-                                     const gpr::Field<double>& lengthScale,
-                                     const gpr::Field<gpr::Index_t>& dims,
-                                    uint8_t calc_options,
-                                     gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives,
-                                     gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
+    void calculateDerivativesSameDim(
+        const gpr::Coord& x1, const gpr::Coord& x2,
+        const gpr::AtomsConfiguration& conf_info,
+        const gpr::Field<double>& lengthScale,
+        const gpr::Field<gpr::Index_t>& dims, uint8_t calc_options,
+        gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+        gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -70,15 +71,15 @@ public:
      * @param derivatives Field of derivatives calculated at each \e dims
      * @param derivatives_pt Field of pairtype derivatives
      */
-    void calculateDerivativesDiffDim(const gpr::Coord& x1, const gpr::Coord& x2,
-                                     const gpr::AtomsConfiguration& conf_info,
-                                     const gpr::Field<double>& lengthScale,
-                                     const gpr::Field<gpr::Index_t>& dims1,
-                                     const gpr::Field<gpr::Index_t>& dims2,
-                                     const uint8_t calc_options,
-                                     const uint8_t direction_x2,
-                                     gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives,
-                                     gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
+    void calculateDerivativesDiffDim(
+        const gpr::Coord& x1, const gpr::Coord& x2,
+        const gpr::AtomsConfiguration& conf_info,
+        const gpr::Field<double>& lengthScale,
+        const gpr::Field<gpr::Index_t>& dims1,
+        const gpr::Field<gpr::Index_t>& dims2, const uint8_t calc_options,
+        const uint8_t direction_x2,
+        gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives,
+        gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
 private:
     /**
@@ -134,15 +135,13 @@ private:
      * @param derivatives Field of derivatives calculated at each \e dims
      * @param derivatives_pt Field of pairtype derivatives
      */
-    void calculateGradientBetweenMovingAtoms(const gpr::Coord& x1, const gpr::Coord& x2,
-                                             const gpr::AtomsConfiguration& conf_info,
-                                             const gpr::Field<double>& lengthScale,
-                                             const gpr::Index_t direction_x1,
-                                             const gpr::Index_t direction_x2,
-                                             const gpr::Indices2D& ind,
-                                             uint8_t calc_options,
-                                             gpr::Derivatives<gpr::Field<double>*> derivatives,
-                                             gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
+    void calculateGradientBetweenMovingAtoms(
+        const gpr::Coord& x1, const gpr::Coord& x2,
+        const gpr::AtomsConfiguration& conf_info,
+        const gpr::Field<double>& lengthScale, const gpr::Index_t direction_x1,
+        const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
+        uint8_t calc_options, gpr::Derivatives<gpr::Field<double>*> derivatives,
+        gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
      * @brief Calculate gradient between moving and frozen atoms
@@ -158,14 +157,13 @@ private:
      * @param derivatives Field of derivatives calculated at each \e dims
      * @param derivatives_pt Field of pairtype derivatives
      */
-    void calculateGradientBetweenMovingAndFrozenAtoms(const gpr::Coord& x1, const gpr::Coord& x2,
-                                                      const gpr::AtomsConfiguration& conf_info,
-                                                      const gpr::Field<double>& lengthScale,
-                                                      const gpr::Index_t direction_x1,
-                                                      const gpr::Index_t direction_x2,
-                                                      const gpr::Indices2D& ind, uint8_t calc_options,
-                                                      gpr::Derivatives<gpr::Field<double>*> derivatives,
-                                                      gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
+    void calculateGradientBetweenMovingAndFrozenAtoms(
+        const gpr::Coord& x1, const gpr::Coord& x2,
+        const gpr::AtomsConfiguration& conf_info,
+        const gpr::Field<double>& lengthScale, const gpr::Index_t direction_x1,
+        const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
+        uint8_t calc_options, gpr::Derivatives<gpr::Field<double>*> derivatives,
+        gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt);
 
     /**
      * @brief Resize derivative field and filed of pairtype derivatives.

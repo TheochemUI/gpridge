@@ -11,18 +11,19 @@
 
 namespace gpr {
 
-inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(const Eigen::VectorXd& ind_Ddim)
+inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
+    const Eigen::VectorXd& ind_Ddim)
 {
     Index_t counter = 1;
     Index_t first_elt = ind_Ddim(0);
-    
-    for(Index_t n = 1; n < ind_Ddim.rows(); ++n) {
+
+    for (Index_t n = 1; n < ind_Ddim.rows(); ++n) {
         if (ind_Ddim(n) == first_elt)
             ++counter;
         else
             break;
     }
-    
+
     return counter;
 }
 
@@ -38,7 +39,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
     Field<Index_t> dims1, dims2;
     Coord x_loc_0, x_loc_1, x_loc_2;
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
-    
+
     x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
     x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
     x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
@@ -48,7 +49,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
     // One dimensional input
     if (x.cols() < 2) {
-        // FIXME: this part is not not tested, because it is not executed in CuH2 case!
+        // FIXME: this part is not not tested, because it is not executed in
+        // CuH2 case!
 
         // FIXME: is it correct?
         dims1(0, 0) = 0;
@@ -76,7 +78,9 @@ void GaussianProcessRegression::applyCovarianceFunction(
             for (Index_t j = 0; j < Ktemp.cols(); ++j) {
                 // block by block
                 if (i > 0 && i < Kff.getNumRows()) {
-                    if (j > 0 && j < Kff.getNumCols()) { Ktemp(i, j) = Kff(i, j); }
+                    if (j > 0 && j < Kff.getNumCols()) {
+                        Ktemp(i, j) = Kff(i, j);
+                    }
                     if (j >= Kff.getNumCols() && j < Ktemp.cols()) {
                         Ktemp(i, j) = Kdf[0](j - Kff.getNumCols(), i);
                     }
@@ -174,8 +178,10 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
     Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(vec1.data(), vec1.size()),
         ind_Ddim2_copy(vec2.data(), vec2.size());
 
-    x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(), (Index_t)x1.cols() + 1);
-    x2_loc_0.resize((Index_t)(ind_Ddim2_copy == 0).count(), (Index_t)x2.cols() + 1);
+    x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
+                    (Index_t)x1.cols() + 1);
+    x2_loc_0.resize((Index_t)(ind_Ddim2_copy == 0).count(),
+                    (Index_t)x2.cols() + 1);
 
     extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
     extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
@@ -185,7 +191,7 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
         cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
         assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
     }
-    
+
     // % Non-derivative observation, derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim2.size(); ++i) {
@@ -261,7 +267,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     Field<Index_t> dims1, dims2;
     Field<double> gprior_cf;
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
-    
+
     // FIXME: check, currently we assume that ind_Ddim has pair of indices
     x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
     x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols() + 1);

@@ -20,23 +20,23 @@ public:
      * @brief Return true if the given matrix is Diagonally Dominant (DD).
      */
     bool isDD(const gpr::EigenMatrix& Matrix);
-    
+
     /**
      * @brief Return true if the given matrix is Positive Definite (PD).
      */
     bool isPD(const gpr::EigenMatrix& Matrix);
-    
+
     /**
      * @brief Return true if the given matrix is Positive Semi-Definite (PSD).
      */
     bool isPSD(const gpr::EigenMatrix& Matrix);
-    
+
 private:
     /**
      * @brief Calculate x^T A x, where 'x' is an arbitrary vector.
      */
     double xTAx(const gpr::EigenMatrix& Matrix);
 };
-} // namespace math
+}  // namespace math
 
 #endif /* MatrixProperties_hpp */

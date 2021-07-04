@@ -8,8 +8,8 @@
 #ifndef AdditionalFunctionality_h
 #define AdditionalFunctionality_h
 
-#include "../../structures/Structures.h"
 #include "../../data_types/Coord.h"
+#include "../../structures/Structures.h"
 
 namespace aux {
 
@@ -47,9 +47,9 @@ public:
     /**
      * @brief Combine Energy and gradient into a single Eigen vector.
      */
-    inline void assembleVectorFromEnergyAndGradient(const gpr::Observation& observation,
-                                                    Eigen::VectorXd& vector);
-    
+    inline void assembleVectorFromEnergyAndGradient(
+        const gpr::Observation& observation, Eigen::VectorXd& vector);
+
     /**
      * @brief Simple replica of the repmat from MATLAB.
      * \b repmat(ref_value, Ni, Nj)
