@@ -20,10 +20,10 @@ double PriorT::calculateLogPrior(const Field<double>& x)
 
     // TODO: optimize it
     for (Index_t n = 0; n < x.getSize(); ++n) {
-        lp += lgamma(0.5 * (nu + 1)) - lgamma(0.5 * nu)
-              - 0.5 * log(nu * M_PI * s2)
-              - 0.5 * (nu + 1)
-              * log(1. + (x[n] - mu) * (x[n] - mu) * nu_rec * s2_rec);
+        lp += lgamma(0.5 * (nu + 1)) - lgamma(0.5 * nu) -
+              0.5 * log(nu * M_PI * s2) -
+              0.5 * (nu + 1) *
+                  log(1. + (x[n] - mu) * (x[n] - mu) * nu_rec * s2_rec);
     }
 
     return lp;

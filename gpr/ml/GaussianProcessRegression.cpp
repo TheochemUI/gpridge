@@ -13,10 +13,10 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cfloat>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <vector>
-#include <chrono>
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../auxiliary/Distance.h"
@@ -32,10 +32,10 @@ GaussianProcessRegression::GaussianProcessRegression()
     lik_gaussian = new LikGaussian;
     const_cov_fun = new ConstantCF;
     sexpat_cov_func = new SexpatCF;
-    
+
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
-    
+
     num_of_potential_calls = 0;
 }
 
@@ -88,7 +88,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
 
     // Initialize constant covariance function
     const_cov_fun->setConstSigma2(parameters.constSigma2.value);
-    
+
     if (parameters.check_derivative.value == "true")
         opt_alg_settings.check_derivative = true;
     else
@@ -207,16 +207,13 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             cov_matrix(i, j) += C(i, j);
         }
     }
-    
+
     is_training_cov_matrix_evaluated = true;
 }
 
 void GaussianProcessRegression::evaluateCovarianceMatrix(
-                                                         const EigenMatrix& x1,
-                                                         const EigenMatrix& x2,
-                                                         const Eigen::VectorXd& x1_ind,
-                                                         const Eigen::VectorXd& x2_ind,
-                                                         EigenMatrix& C)
+    const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
+    const Eigen::VectorXd& x2_ind, EigenMatrix& C)
 {
     Index_t n = (Index_t)x1.rows();
     Index_t n1 = (Index_t)x2.rows();
@@ -232,20 +229,21 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     extractUniqueIndices(x2_ind, uDdim2);
 
     /* Evaluate all covariance matrices */
-    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind,
-                                 uDdim2, *sexpat_cov_func, Ktemp);
+    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
+                               *sexpat_cov_func, Ktemp);
     C += Ktemp;
 
-    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind,
-                                 uDdim2, *const_cov_fun, Ktemp);
+    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
+                               *const_cov_fun, Ktemp);
     C += Ktemp;
 }
 
-//void GaussianProcessRegression::extractCoordinatesByIndex(
+// void GaussianProcessRegression::extractCoordinatesByIndex(
 //    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
 //    const Index_t ind, Coord& x_loc)
 //{
-//    // We know that ind_Ddim is a vector of repetitive indices, starting from 0,
+//    // We know that ind_Ddim is a vector of repetitive indices, starting from
+//    0,
 //    // so we can use this information to determine the start/end rows of x_loc
 //    Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
 //    Index_t num_rep_Ddim = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
@@ -260,15 +258,15 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
 //        // Here we assume that the Eigen::Matrix is stored in a row-major
 //        // order
 //        std::copy(x.data() + i * x.cols(), x.data() + (i + 1) * x.cols(),
-//                  x_loc.getInternalVector().data() + counter_x_loc * x_loc.getNj());
+//                  x_loc.getInternalVector().data() + counter_x_loc *
+//                  x_loc.getNj());
 //        x_loc(counter_x_loc, x_loc.getNj() - 1) = ind;
 //        ++counter_x_loc;
 ////        for (Index_t j = 0; j < x.cols(); ++j) {
-////            // Here we assume that the Eigen::Matrix is stored in a row-major
-////            // order
-////            x_loc[counter_x_loc++] = x.data()[counter_x++]; // instead of x(i, j);
-////        }
-////        x_loc[counter_x_loc++] = ind;
+////            // Here we assume that the Eigen::Matrix is stored in a
+/// row-major /            // order /            x_loc[counter_x_loc++] =
+/// x.data()[counter_x++]; // instead of x(i, j); /        } /
+/// x_loc[counter_x_loc++] = ind;
 //    }
 //}
 //
@@ -278,8 +276,8 @@ void GaussianProcessRegression::assignBlockToMatrix(
     EigenMatrix& matrix, bool transpose_field)
 {
     // We know that ind_Ddim1 and ind_Ddim2 are vectors of repetitive indices,
-    // starting from 0, so we can use this information to determine the start/end
-    // rows and columns of the matrix
+    // starting from 0, so we can use this information to determine the
+    // start/end rows and columns of the matrix
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
     Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
@@ -300,8 +298,7 @@ void GaussianProcessRegression::assignBlockToMatrix(
             }
             ++i_conter;
         }
-    }
-    else {
+    } else {
         for (Index_t i = i_start; i < i_end; ++i) {
             Index_t j_conter = 0;
             for (Index_t j = j_start; j < j_end; ++j) {
@@ -314,8 +311,8 @@ void GaussianProcessRegression::assignBlockToMatrix(
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
-    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
-    const Index_t ind, Coord& x_loc)
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim, const Index_t ind,
+    Coord& x_loc)
 {
     Index_t row_counter = 0;
 
@@ -329,7 +326,7 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     }
 }
 
-//void GaussianProcessRegression::assignBlockToMatrix(
+// void GaussianProcessRegression::assignBlockToMatrix(
 //    const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
 //    const Index_t row_val, const Index_t col_val, const Field<double>& field,
 //    EigenMatrix& matrix, bool transpose_field)
@@ -354,7 +351,6 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
 //    }
 //}
 
-
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
                                              EigenMatrix& matrix)
 {
@@ -375,8 +371,8 @@ void GaussianProcessRegression::extractUniqueIndices(
     std::vector<double> unique_ind_loc;
 
     unique_ind_loc.insert(unique_ind_loc.begin(), input_ind.data(),
-                  input_ind.data() + input_ind.size());
-    
+                          input_ind.data() + input_ind.size());
+
     // erase all non positive values
     // FIXME: optimize
     auto it = std::remove_if(unique_ind_loc.begin(), unique_ind_loc.end(),
@@ -388,13 +384,15 @@ void GaussianProcessRegression::extractUniqueIndices(
     unique_ind_loc.erase(unique(unique_ind_loc.begin(), unique_ind_loc.end()),
                          unique_ind_loc.end());
 
-    Eigen::Map<Eigen::VectorXd> map(unique_ind_loc.data(), unique_ind_loc.size());
+    Eigen::Map<Eigen::VectorXd> map(unique_ind_loc.data(),
+                                    unique_ind_loc.size());
     output_ind = map;
 }
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
-    const Eigen::VectorXd& w, const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    EnergyAndGradient& energy_and_gradient)
 {
     setParameters(w);
 
@@ -402,7 +400,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 
     if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
-        err << "Energy field is empty!" << "\n";
+        err << "Energy field is empty!"
+            << "\n";
         energy_and_gradient.gradient->setZero();
     } else {
         evaluateGradient(x, x_ind, y, *energy_and_gradient.gradient);
@@ -416,16 +415,17 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     Index_t n = (Index_t)x.rows();
     double zc = 0., edata = 0., eprior = 0.;
     double energy = 0.;
-    
+
     is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
-    
+
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite" << "\n";
+        log_man << "Warning! Matrix L is not positive definite"
+                << "\n";
         energy = 0.;
     } else {
         calculateMeanPrediction(y);
-        
+
         zc = 0.;
         for (Index_t n = 0; n < L.rows(); ++n) {
             zc += log(L(n, n));
@@ -451,7 +451,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
 
         energy = edata + eprior;
     }
-//    std::cout << "\n in evaluateEnergy(): \n" << y << "\n\n";
+    //    std::cout << "\n in evaluateEnergy(): \n" << y << "\n\n";
     return energy;
 }
 
@@ -467,27 +467,28 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     Field<double> gprior;
 
     // Note: the calculateTrainingCovarianceMatrix() method is always called in
-    // the evaluateEnergy() method, and we always call for the evaluateGradient()
-    // method after evaluateEnergy() being called (see evaluateEnergyAndGradient().
-    // So, there is no point to re-evaluate covariance metrix here. However, we
-    // keep it hear guarded by an if-statement for sake of unit tests. Otherwise,
-    // the matrix C will not be allocated.
+    // the evaluateEnergy() method, and we always call for the
+    // evaluateGradient() method after evaluateEnergy() being called (see
+    // evaluateEnergyAndGradient(). So, there is no point to re-evaluate
+    // covariance metrix here. However, we keep it hear guarded by an
+    // if-statement for sake of unit tests. Otherwise, the matrix C will not be
+    // allocated.
     if (!is_training_cov_matrix_evaluated) {
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
     }
 
     invC = C.inverse();
-    
+
     b = C.lu().solve(y);
-    
+
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC,
-                                 *const_cov_fun, gdata, gprior);
+    calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC, *const_cov_fun,
+                                 gdata, gprior);
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC,
-                                 *sexpat_cov_func, gdata, gprior);
+    calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC, *sexpat_cov_func,
+                                 gdata, gprior);
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
@@ -530,11 +531,11 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
 }
 
-bool GaussianProcessRegression::decomposeCovarianceMatrix(const EigenMatrix& x,
-                                                          const Eigen::VectorXd& x_ind)
+bool GaussianProcessRegression::decomposeCovarianceMatrix(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     Eigen::LLT<EigenMatrix> llt;
-    
+
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
     llt.compute(C);
     L = llt.matrixL();
@@ -549,7 +550,8 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     a = L.transpose().triangularView<Eigen::Upper>().solve(b);
 }
 
-void GaussianProcessRegression::calculateMeanPrediction(const Eigen::VectorXd& y)
+void GaussianProcessRegression::calculateMeanPrediction(
+    const Eigen::VectorXd& y)
 {
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
@@ -591,7 +593,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             image1.G(i, j) = EG_R(counter++);
         }
     }
-    
+
     ++num_of_potential_calls;
 }
 
@@ -600,14 +602,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // FIXME: add check for the type of minimization algorithm
     aux::AuxiliaryFunctionality aux_func;
     funcmin::SCG scg;
-    Eigen::VectorXd parameters_cf;        // assembled parameters of covariance
-                                          // functions and likelihood
+    Eigen::VectorXd parameters_cf;  // assembled parameters of covariance
+                                    // functions and likelihood
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix,
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(observation,
                                                  energy_and_gradient);
-   
+
     // The order is taken from gp_pak.m from MATLAB.
     // Note that only sexpat_cov_func actually return some meaningful data
     // parameters_cf = const_cov_fun->combineParameters();
@@ -615,16 +617,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // parameters_cf = lik_gaussian->combineParameters();
 
     scg.setAlgorithmSettings(opt_alg_settings);
-    
+
     auto start = std::chrono::steady_clock::now();
-    
+
     scg.optimize(R_matrix, R_indices, energy_and_gradient, parameters_cf,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  *this);
-    
-    std::chrono::duration<double> elp_time = std::chrono::steady_clock::now() - start;
+
+    std::chrono::duration<double> elp_time =
+        std::chrono::steady_clock::now() - start;
     log_man << "optimize time: " << elp_time.count() << "s\n";
-    
+
     setParameters(parameters_cf);
     calculatePosteriorMeanPrediction();
 }

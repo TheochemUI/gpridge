@@ -8,15 +8,15 @@
 
 #include "Dimer.h"
 
-#include "../optimization/LBFGS.h"
 #include "../../managers/io/ErrorManager.h"
+#include "../optimization/LBFGS.h"
 
 namespace dimer {
 
 void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
-                           const gpr::Coord& F, const double curv,
-                           const gpr::TransitionParameters& param_trans,
-                           gpr::LBFGSInfo& transinfo, gpr::Coord& R_new)
+                      const gpr::Coord& F, const double curv,
+                      const gpr::TransitionParameters& param_trans,
+                      gpr::LBFGSInfo& transinfo, gpr::Coord& R_new)
 {
     R_new.clear();
     R_new = R;
@@ -28,10 +28,10 @@ void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
     }
 }
 
-void Dimer::translateDimerForNegCurv(const gpr::Coord& orient,
-                                     const gpr::Coord& F,
-                                     const gpr::TransitionParameters& param_trans,
-                                     gpr::LBFGSInfo& transinfo, gpr::Coord& R)
+void Dimer::translateDimerForNegCurv(
+    const gpr::Coord& orient, const gpr::Coord& F,
+    const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
+    gpr::Coord& R)
 {
     gpr::Index_t m = transinfo.deltaOrient.getNumCols();
     gpr::Coord F_trans;
@@ -40,9 +40,7 @@ void Dimer::translateDimerForNegCurv(const gpr::Coord& orient,
 
     translateForce(F, orient, F_trans);
 
-    if (m > 0) {
-        transinfo.deltaF.append(F_trans - transinfo.F_old);
-    }
+    if (m > 0) { transinfo.deltaF.append(F_trans - transinfo.F_old); }
 
     lbfgs.execute(F_trans, transinfo, r);
 
@@ -51,10 +49,10 @@ void Dimer::translateDimerForNegCurv(const gpr::Coord& orient,
     R -= r;
 }
 
-void Dimer::translateDimerForPosCurv(const gpr::Coord& orient,
-                                     const gpr::Coord& F,
-                                     const gpr::TransitionParameters& param_trans,
-                                     gpr::LBFGSInfo& transinfo, gpr::Coord& R)
+void Dimer::translateDimerForPosCurv(
+    const gpr::Coord& orient, const gpr::Coord& F,
+    const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
+    gpr::Coord& R)
 {
     gpr::Coord F_trans;
     gpr::Coord orient_search;
@@ -84,18 +82,15 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     gpr::Coord F_rot;
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r;
-    
+
     rotateForce(G01, orient, F_rot);
 
-    if (m > 0) {
-        rotinfo.deltaF.append(F_rot - rotinfo.F_old);
-    }
-    
+    if (m > 0) { rotinfo.deltaF.append(F_rot - rotinfo.F_old); }
+
     lbfgs.execute(F_rot, rotinfo, r);
 
-    optimizeRotationAngle(R, orient, G01, potential, T_anglerot,
-                          estim_Curv, false, r, F_rot, gpr_model, orient_new,
-                          Curv, image1);
+    optimizeRotationAngle(R, orient, G01, potential, T_anglerot, estim_Curv,
+                          false, r, F_rot, gpr_model, orient_new, Curv, image1);
 
     updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
 }
@@ -158,10 +153,9 @@ void Dimer::optimizeRotationAngle(
     gpr::Coord G1;
     double F_0 = 0.;
     double C_0 = 0.;
-    double omega_est = 0.;          // Estimated rotational angle
+    double omega_est = 0.;  // Estimated rotational angle
 
-    calculateOrientedRotationalForce(orient, r, F_rot, G01,
-                                     F_rot_oriented);
+    calculateOrientedRotationalForce(orient, r, F_rot, G01, F_rot_oriented);
 
     F_0 = F_rot_oriented.norm();
     C_0 = calculateCurvature(G01, orient);
@@ -184,7 +178,7 @@ void Dimer::optimizeRotationAngle(
         gpr::Coord tmp_G;
         double a1;
         double b1;
-        double omega;               // Rotational angle
+        double omega;  // Rotational angle
 
         orient_rot = F_rot_oriented / F_0;
 
@@ -224,8 +218,8 @@ void Dimer::optimizeRotationAngle(
             // Hannes Jonsson
             double tmp_1 = sin(omega_est - omega) / sin(omega_est);
             double tmp_2 = sin(omega) / sin(omega_est);
-            double tmp_3 = (1. - cos(omega)
-                            - sin(omega) * tan(omega_est * 0.5));
+            double tmp_3 =
+                (1. - cos(omega) - sin(omega) * tan(omega_est * 0.5));
 
             G1.resize(1, G01.getNumCols());
 
@@ -270,28 +264,28 @@ void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
 }
 
 double Dimer::calculateCurvature(const gpr::Coord& G01,
-                          const gpr::Coord& orient) {
+                                 const gpr::Coord& orient)
+{
     double C = 0.;
-    
+
     for (gpr::Index_t n = 0; n < G01.getNumCols(); ++n) {
         C += (G01(1, n) - G01(0, n)) * orient(0, n);
     }
     C /= dimer_sep;
-    
+
     return C;
 }
 
 void Dimer::calculatePotential(const uint8_t potential,
-                   gpr::GaussianProcessRegression* gpr_model,
-                   gpr::Observation& image1)
+                               gpr::GaussianProcessRegression* gpr_model,
+                               gpr::Observation& image1)
 {
     gpr::io::ErrorManager err;
 
     switch (potential) {
         case POTENTIAL_GP:
-            gpr::assertMsg(
-                gpr_model != nullptr,
-                "Error! NULL pointer is passed!");
+            gpr::assertMsg(gpr_model != nullptr,
+                           "Error! NULL pointer is passed!");
             gpr_model->calculatePotential(image1);
             break;
 
@@ -363,8 +357,8 @@ void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
 }
 
 double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
-                                       const gpr::Coord& G01,
-                                       const gpr::Coord& F_rot_oriented)
+                                      const gpr::Coord& G01,
+                                      const gpr::Coord& F_rot_oriented)
 {
     double F_0 = F_rot_oriented.norm();
     double C_0 = calculateCurvature(G01, orient);
@@ -373,10 +367,10 @@ double Dimer::estimateRotationalAngle(const gpr::Coord& orient,
 }
 
 double Dimer::calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
-                                       const gpr::Coord& orient_rot_omega_est,
-                                       const gpr::Coord& F_rot_oriented,
-                                       const double omega_est,
-                                       double& a1, double& b1)
+                                     const gpr::Coord& orient_rot_omega_est,
+                                     const gpr::Coord& F_rot_oriented,
+                                     const double omega_est, double& a1,
+                                     double& b1)
 {
     double F_0 = F_rot_oriented.norm();
     double F_omega_est;
@@ -394,18 +388,18 @@ double Dimer::calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
 }
 
 void Dimer::calculateOrientationVector(const gpr::Coord& orient,
-                                const gpr::Coord orient_rot,
-                                const double omega,
-                                gpr::Coord& orient_new)
+                                       const gpr::Coord orient_rot,
+                                       const double omega,
+                                       gpr::Coord& orient_new)
 {
     orient_new = orient * cos(omega) + orient_rot * sin(omega);
     orient_new /= orient_new.norm();
 }
 
 void Dimer::calculateRotationDirection(const gpr::Coord& orient,
-                                const gpr::Coord orient_rot,
-                                const double omega,
-                                gpr::Coord& orient_rot_new)
+                                       const gpr::Coord orient_rot,
+                                       const double omega,
+                                       gpr::Coord& orient_rot_new)
 {
     orient_rot_new = orient_rot * cos(omega) - orient * sin(omega);
     orient_rot_new /= orient_rot_new.norm();
