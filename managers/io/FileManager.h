@@ -38,7 +38,8 @@ public:
      * @param file_name Name of the input file.
      * @param parameters Structure of parameters
      */
-    void readInputFile(const std::string file_name, gpr::InputParameters &parameters);
+    void readInputFile(const std::string file_name,
+                       gpr::InputParameters &parameters);
 
     /**
      * @brief Read data file.
@@ -55,23 +56,23 @@ public:
 
     /**
      * @brief Read plain ASCII data file.
-     * This function reads data line-by-line from a plain text file. No memory allocation and no range chacks
-     * are invoked during the execution of the function.
-     * \warning \e field should be pre-allocated!
+     * This function reads data line-by-line from a plain text file. No memory
+     * allocation and no range chacks are invoked during the execution of the
+     * function. \warning \e field should be pre-allocated!
      * @param file_name File name
      * @param field 2D field of data
      * @return EXIT_SUCCESS or EXIT_FAILURE codes
      */
     template <typename T>
-    bool readFromPlainFile(const std::string file_name, T& field);
-    
+    bool readFromPlainFile(const std::string file_name, T &field);
+
     template <typename T>
-    bool writePlainFile(const std::string file_name, const gpr::Field<T>& field,
+    bool writePlainFile(const std::string file_name, const gpr::Field<T> &field,
                         std::ios::openmode mode);
-    
-    bool writeXYZFile(const std::string file_name, const gpr::Coord& field,
+
+    bool writeXYZFile(const std::string file_name, const gpr::Coord &field,
                       std::ios::openmode mode);
-    
+
 private:
     /**
      * @brief Split the given string using the regular expression.
@@ -92,8 +93,9 @@ private:
      * @param parameters Pair of string key and a scalar value.
      */
     template <typename T>
-    void convertStringToValue(std::map<std::string, std::vector<std::string> > &input_data,
-                              gpr::KeyValuePair<T> &parameters);
+    void convertStringToValue(
+        std::map<std::string, std::vector<std::string> > &input_data,
+        gpr::KeyValuePair<T> &parameters);
 
     /**
      * @brief Convert a string to a string value.
@@ -105,8 +107,9 @@ private:
      * @param parameters Pair of string key and a string value.
      */
     template <typename T>
-    void convertStringToString(std::map<std::string, std::vector<std::string> > &input_data,
-                               gpr::KeyValuePair<T> &parameters);
+    void convertStringToString(
+        std::map<std::string, std::vector<std::string> > &input_data,
+        gpr::KeyValuePair<T> &parameters);
 
     /**
      * @brief Convert an array of strings to an array of values.
@@ -119,8 +122,9 @@ private:
      * @param parameters Pair of string key and array.
      */
     template <typename T>
-    void convertStringToValueArray(std::map<std::string, std::vector<std::string> > &input_data,
-                                   gpr::KeyValuePair<T> &parameters);
+    void convertStringToValueArray(
+        std::map<std::string, std::vector<std::string> > &input_data,
+        gpr::KeyValuePair<T> &parameters);
 
     /**
      * @brief Convert an array of strings to an array of values.
@@ -133,8 +137,9 @@ private:
      * @param parameters Pair of string key and array of strings.
      */
     template <typename T>
-    void convertStringToStringArray(std::map<std::string, std::vector<std::string> > &input_data,
-                                    gpr::KeyValuePair<T> &parameters);
+    void convertStringToStringArray(
+        std::map<std::string, std::vector<std::string> > &input_data,
+        gpr::KeyValuePair<T> &parameters);
 };
 
 } /* namespace io */
