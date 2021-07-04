@@ -67,7 +67,8 @@ public:
      * @param x2 ???
      * @param C Covariance matrix
      */
-    void calculateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C);
+    void calculateCovarianceMatrix(const Coord& x1, Coord& x2,
+                                   Field<double>& C);
 
     /**
      * @brief Evaluate training variance vector.
@@ -119,15 +120,15 @@ public:
      * Note! When coding the derivatives of the covariance function, remember
      * to double check them. See gp_cov for lines of code to check the
      * matrices
-     * 
+     *
      * @param x1
      * @param x2
      * @param dims
      * @param DKff
      */
-    void calculateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2,
-                                                 Field<Index_t>& dims,
-                                                 std::vector<Field<double> >& DKff);
+    void calculateGradOfCovMatrixWithDerivatives(
+        const Coord& x1, Coord& x2, Field<Index_t>& dims,
+        std::vector<Field<double> >& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -151,10 +152,9 @@ public:
      * @param dims2
      * @param DKff
      */
-    void calculateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x2,
-                                                  Field<Index_t>& dims1,
-                                                  Field<Index_t>& dims2,
-                                                  std::vector<Field<double> >& DKff);
+    void calculateGradOfCovMatrixWithDerivatives2(
+        const Coord& x1, Coord& x2, Field<Index_t>& dims1,
+        Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
 
     // TODO: ginput2, ginput3, ginput4 can be merged
     /**
@@ -210,18 +210,19 @@ public:
     inline void setLengthScale(double value);
 
     inline void setConfInfo(const AtomsConfiguration& value);
-    
+
     /**
      * @brief Set  parameters of \e this covariance function  using the provided
      * vector.
-     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param w Vector of combined parameters from covariance functions and
+     * likelyhood
      */
     inline void setParameters(const Eigen::VectorXd& w);
 
     inline double getMagnSigma2();
-    
+
     inline Field<double>& getLengthScaleRef();
-    
+
     inline void clear();
 
     inline void setPriorParametersGaussian(const PriorParameters& prior);
@@ -233,10 +234,11 @@ public:
     inline PriorParameters getPriorParametersSqrtt();
 
     /**
-     * @brief Combine parameters of the covariance function into one Eigen vector.
+     * @brief Combine parameters of the covariance function into one Eigen
+     * vector.
      */
     inline Eigen::VectorXd combineParameters();
-    
+
 private:
     void truncateValue(double& value);
 

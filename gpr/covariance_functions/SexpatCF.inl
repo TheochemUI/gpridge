@@ -76,7 +76,7 @@ inline Eigen::VectorXd SexpatCF::combineParameters()
 
     res(0) = log(magnSigma2);
 
-    for (Index_t n = 0; n <  lengthScale.getSize(); ++n)
+    for (Index_t n = 0; n < lengthScale.getSize(); ++n)
         res(n + 1) = log(lengthScale[n]);
 
     // TODO: check if parameters or prior functions should also be appended

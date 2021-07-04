@@ -15,7 +15,8 @@ inline void LikGaussian::setSigma2(const double value)
     sigma2 = value;
 }
 
-inline void LikGaussian::setPriorParametersGaussian(const PriorParameters& prior)
+inline void LikGaussian::setPriorParametersGaussian(
+    const PriorParameters& prior)
 {
     prior_parameters_gaussian.setParameters(prior);
 }
@@ -34,7 +35,8 @@ inline void LikGaussian::setParameters(const Eigen::VectorXd& w)
 /**
  * @brief Combine parameters of the gaussian likelihood into one Eigen vector.
  */
-inline Eigen::VectorXd LikGaussian::combineParameters() {
+inline Eigen::VectorXd LikGaussian::combineParameters()
+{
     Eigen::VectorXd res;
     return res;
 }
