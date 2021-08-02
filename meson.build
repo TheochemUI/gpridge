@@ -1,3 +1,5 @@
+eigen_dep = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'])
+
 gprdlib = shared_library('gprdimer',
           'backend/DistributionFunctions.cpp',
           'gpr/auxiliary/Distance.cpp',
@@ -19,5 +21,5 @@ gprdlib = shared_library('gprdimer',
           'gpr/AtomicDimer.cpp',
           'gpr/AtomicDimerInit.cpp',
           'managers/io/FileManager.cpp',
-           include_directories : eigen_inc,
+           dependencies : eigen_dep,
            install : true)
