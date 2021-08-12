@@ -1,6 +1,6 @@
 eigen_dep = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'])
 
-gprdlib = shared_library('gprdimer',
+gprdlib = static_library('gprdimer',
           'backend/DistributionFunctions.cpp',
           'gpr/auxiliary/Distance.cpp',
           'gpr/auxiliary/ProblemSetUp.cpp',
