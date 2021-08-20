@@ -49,13 +49,26 @@ jobs:
           rm -rf *
           cmake -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_CXX_FLAGS="-std=c++11" ../
           make
+      - name: get Eigen3
+        env:
+          version: "3.3.9"
+          prefix: "$HOME/.local/eigen"
+        run: |
+          git clone --single-branch --depth=1 --branch "$version" \
+          https://gitlab.com/libeigen/eigen.git
+          mkdir eigen/build && cd eigen/build
+          cmake .. \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_INSTALL_PREFIX="$prefix"
+          make install
       - name: build
         env:
           CXX: ${{ matrix.cpp-version }}
+          prefix: "$HOME/.local/eigen"
         run: |
-          sudo apt update && sudo apt -y install libeigen3-dev
-          ls /usr/include/eigen3
-          export CPATH="/usr/include/eigen3:$CPATH"
+          export PATH="$prefix:$PATH"
+          export CPATH="$prefix/include/eigen3:$CPATH"
+          export CMAKE_PREFIX_PATH="$prefix/share/eigen3/cmake:$CMAKE_PREFIX_PATH"
           make clean OBJDIR=objdir EXE_NAME=gpr.out
           make OBJDIR=objdir EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib
           cd gpr/eam_potential_fortran
