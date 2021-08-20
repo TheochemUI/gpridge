@@ -67,8 +67,11 @@ jobs:
           prefix: "$HOME/.local/eigen"
         run: |
           export PATH="$prefix:$PATH"
+          echo $PATH
           export CPATH="$prefix/include/eigen3:$CPATH"
+          echo $CPATH
           export CMAKE_PREFIX_PATH="$prefix/share/eigen3/cmake:$CMAKE_PREFIX_PATH"
+          echo $CMAKE_PREFIX_PATH
           make clean OBJDIR=objdir EXE_NAME=gpr.out
           make OBJDIR=objdir EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib
           cd gpr/eam_potential_fortran
