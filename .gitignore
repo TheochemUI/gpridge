@@ -244,4 +244,5 @@ Network Trash Folder
 Temporary Items
 .apdisk
 
-
+# Meson wrap subprojects
+subprojects/
