@@ -2,7 +2,32 @@
 
 Port of the GPR-dimer code from Matlab to C++
 
-# HOWTO
+# Meson Usage
+
+1. Setup `gtests` (once)
+
+``` bash
+mkdir subprojects
+meson wrap install gtest
+```
+
+Note that optionally, if not using `nix` or something else, `meson wrap install eigen` will also help
+
+2. Compile (`input` is copied over at configuration)
+
+``` bash
+meson setup builddir
+meson compile -C builddir
+```
+
+3. Profit
+
+``` bash
+cd builddir
+./gprd
+```
+
+# HOWTO [Older]
 
 1. Download `googletests` framework:
 
