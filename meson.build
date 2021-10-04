@@ -2,8 +2,14 @@ project('gprd', 'cpp',
   version : '0.1',
   default_options : ['warning_level=3', 'cpp_std=c++17'])
 
-eigen_dep = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'], required : true)
-eon_deps = [ eigen_dep ]
+# Handle Eigen dependencies gracefully
+eigen = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'], required : false)
+if eigen.found()
+  eigen_dep = eigen
+else
+  eigen_proj = subproject(eigen)
+  eigen_dep = eigen_proj.get_variable('eigen_dep')
+endif
 
 libgprd = static_library('gprdimer',
           'backend/DistributionFunctions.cpp',
