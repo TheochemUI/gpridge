@@ -1,6 +1,11 @@
-eigen_dep = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'])
+project('gprd', 'cpp',
+  version : '0.1',
+  default_options : ['warning_level=3', 'cpp_std=c++17'])
 
-gprdlib = static_library('gprdimer',
+eigen_dep = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'], required : true)
+eon_deps = [ eigen_dep ]
+
+libgprd = static_library('gprdimer',
           'backend/DistributionFunctions.cpp',
           'gpr/auxiliary/Distance.cpp',
           'gpr/auxiliary/ProblemSetUp.cpp',
@@ -23,3 +28,35 @@ gprdlib = static_library('gprdimer',
           'managers/io/FileManager.cpp',
            dependencies : eigen_dep,
            install : true)
+
+libgprd_dep = declare_dependency(link_with : libgprd)
+
+if (not meson.is_subproject())
+  gtest_proj = subproject('gtest')
+  gtest_dep = gtest_proj.get_variable('gtest_dep')
+  gmock_dep = gtest_proj.get_variable('gmock_dep')
+
+  add_languages('fortran', required: true)
+  fc = meson.get_compiler('fortran')
+
+  executable('gprd',
+             'main.cpp',
+             dependencies : [
+               gtest_dep,
+               gmock_dep,
+               eigen_dep,
+               libgprd_dep
+             ],
+            install : true)
+
+  # For the tests
+  executable('mEAMCUH2',
+             'gpr/eam_potential_fortran/main.f90',
+             'gpr/eam_potential_fortran/eamroutines.f90',
+            )
+  # Needed to run the executable
+  configure_file(input: 'pot.par',  output: 'pot.par',  copy: true)
+  configure_file(input: 'tmp.con',  output: 'tmp.con',  copy: true)
+  run_command('bash', '-c', 'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input')
+
+endif
