@@ -12,8 +12,16 @@ let
     sha256 = "1lcif1qi20gf04qyjrx7x367669g17vz2ilgi4cmamp1whdsxbk7";
   };
   });
-  eigen339 = pkgs.eigen.overrideAttrs(old: rec {
+  eigen339 = pkgs.eigen.overrideAttrs (old: rec {
     version = "3.3.9";
+    src = pkgs.fetchFromGitLab {
+      owner = "libeigen";
+      repo = "eigen";
+      rev    = "${version}";
+      sha256 = "0m4h9fd5s1pzpncy17r3w0b5a6ywqjajmnr720ndb7fc4bn0dhi4";
+    };
+    # From https://github.com/foolnotion/aoc2020/blob/master/eigen_include_dir.patch
+    patches = [ ./eigen_include_dir.patch ];
   });
 in mkShellNewEnv {
   nativeBuildInputs = [ pkgs.cmake ];
@@ -23,6 +31,7 @@ in mkShellNewEnv {
     which
     gdb
     eigen339
+    gfortran
     doxygen191
   ];
 }
