@@ -12,21 +12,21 @@
 #include <string>
 
 #include "../../data_types/Field.h"
-#include "PriorParameters.h"
+#include "PriorBase.h"
 
 namespace gpr {
 
 /**
  * @brief Uniform prior.
  */
-class PriorUnif : public PriorParameters {
+class PriorUnif : public PriorBase {
 public:
     PriorUnif() { }
     virtual ~PriorUnif() { }
 
-    double calculateLogPrior(const Field<double>& x);
+    double calculateLogPrior(const Field<double>& x) override;
 
-    Field<double> calculateLogPriorGradient(const Field<double>& x);
+    Field<double> calculateLogPriorGradient(const Field<double>& x) override;
 };
 
 } /* namespace gpr */
