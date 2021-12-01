@@ -14,7 +14,7 @@
 
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
-#include "../prior/PriorParameters.h"
+#include "../prior/PriorBase.h"
 
 namespace gpr {
 
@@ -58,9 +58,9 @@ public:
      */
     inline void setSigma2(const double value);
 
-    inline void setPriorParametersGaussian(const PriorParameters& prior);
+    inline void setPriorParametersGaussian(const PriorBase& prior);
 
-    inline void setPriorParametersSqrtt(const PriorParameters& prior);
+    inline void setPriorParametersSqrtt(const PriorBase& prior);
 
     inline void setParameters(const Eigen::VectorXd& w);
     
@@ -71,8 +71,8 @@ public:
 
 private:
     double sigma2;
-    PriorParameters prior_parameters_gaussian;
-    PriorParameters prior_parameters_sqrtt;
+    PriorBase prior_parameters_gaussian;
+    PriorBase prior_parameters_sqrtt;
 };
 
 } /* namespace gpr */

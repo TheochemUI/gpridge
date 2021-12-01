@@ -180,7 +180,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     Eigen::VectorXd w;
     gpr::EigenMatrix K;
     gpr::EigenMatrix K_ref;
-    gpr::PriorParameters parameters;
+    gpr::PriorBase parameters;
     double energy;
     Eigen::VectorXd gradient;
     gpr::EnergyAndGradient energy_and_gradient;
