@@ -58,7 +58,7 @@ GaussianProcessRegression::~GaussianProcessRegression()
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
-    PriorParameters prior_parameters;
+    PriorBase prior_parameters;
 
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
@@ -115,7 +115,7 @@ void GaussianProcessRegression::setHyperparameters(
     double range_x;
     double range_y;
     double norm_inv;
-    PriorParameters prior_parameters;
+    PriorBase prior_parameters;
 
     math::DistributionFunctions distr_func;
     aux::AuxiliaryFunctionality aux_func;
