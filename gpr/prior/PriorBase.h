@@ -1,5 +1,5 @@
 /*
- * PriorParameters.h
+ * PriorBase.h
  *
  *  Created on: 10 Jul 2020
  *      Author: Maxim Masterov
@@ -16,49 +16,61 @@ namespace gpr {
 /**
  * @brief Class of prior parameters.
  */
-class PriorParameters {
+class PriorBase {
 public:
-    PriorParameters()
+    PriorBase()
     {
         clear();
     }
 
-    void clear()
+    virtual double calculateLogPrior(const Field<double>& x)
+    {
+        return 0.;
+    }
+
+    virtual Field<double> calculateLogPriorGradient(const Field<double>& x)
+    {
+        Field<double> lpg;
+        lpg.resize(x.getNumRows(), x.getNumCols(), true);
+        return lpg;
+    }
+
+    inline void clear()
     {
         mu = s2 = nu = 0.;
     }
 
-    double getMu() const
+    inline double getMu() const
     {
         return mu;
     }
 
-    double getS2() const
+    inline double getS2() const
     {
         return s2;
     }
 
-    double getNu() const
+    inline double getNu() const
     {
         return nu;
     }
 
-    void setMu(const double value)
+    inline void setMu(const double value)
     {
         mu = value;
     }
 
-    void setS2(const double value)
+    inline void setS2(const double value)
     {
         s2 = value;
     }
 
-    void setNu(const double value)
+    inline void setNu(const double value)
     {
         nu = value;
     }
 
-    void setParameters(const PriorParameters& other)
+    inline void setParameters(const PriorBase& other)
     {
         mu = other.getMu();
         s2 = other.getS2();

@@ -12,7 +12,7 @@
 #include <string>
 
 #include "../../data_types/Field.h"
-#include "PriorParameters.h"
+#include "PriorBase.h"
 
 namespace gpr {
 
@@ -22,14 +22,14 @@ namespace gpr {
  * Creates Gaussian prior in which parameters have the specified values. Any
  * unspecified parameters are set to default values.
  */
-class PriorGaussian : public PriorParameters {
+class PriorGaussian : public PriorBase {
 public:
     PriorGaussian() { }
     virtual ~PriorGaussian() { }
 
-    double calculateLogPrior(const Field<double>& x);
+    double calculateLogPrior(const Field<double>& x) override;
 
-    Field<double> calculateLogPriorGradient(const Field<double>& x);
+    Field<double> calculateLogPriorGradient(const Field<double>& x) override;
 };
 
 } /* namespace gpr */

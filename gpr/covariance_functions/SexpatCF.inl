@@ -50,22 +50,22 @@ inline void SexpatCF::clear()
     conf_info.clearDistribution();
 }
 
-inline void SexpatCF::setPriorParametersGaussian(const PriorParameters& prior)
+inline void SexpatCF::setPriorParametersGaussian(const PriorBase& prior)
 {
     prior_parameters_gaussian.setParameters(prior);
 }
 
-inline void SexpatCF::setPriorParametersSqrtt(const PriorParameters& prior)
+inline void SexpatCF::setPriorParametersSqrtt(const PriorBase& prior)
 {
     prior_parameters_sqrtt.setParameters(prior);
 }
 
-inline PriorParameters SexpatCF::getPriorParametersGaussian()
+inline PriorBase SexpatCF::getPriorParametersGaussian()
 {
     return prior_parameters_gaussian;
 }
 
-inline PriorParameters SexpatCF::getPriorParametersSqrtt()
+inline PriorBase SexpatCF::getPriorParametersSqrtt()
 {
     return prior_parameters_sqrtt;
 }
