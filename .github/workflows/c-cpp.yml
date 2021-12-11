@@ -14,7 +14,7 @@ jobs:
       max-parallel: 4
       matrix:
         os: [ubuntu-latest]
-        cpp-version: [g++-9 , g++-10, clang++]
+        # cpp-version: [g++-9 , g++-10, clang++]
 
     steps:
       - uses: actions/checkout@v2
@@ -31,52 +31,19 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: |
           sudo apt-get update
-          sudo apt-get -y install make autoconf cmake libeigen3-dev
-      - name: compilers_versions
-        env:
-          CXX: ${{ matrix.cpp-version }}
+          sudo apt-get -y install make autoconf
+      - name: install mamba
+        uses: mamba-org/provision-with-micromamba@main
+        with:
+          environment-file: environment.yml
+      - name: Build
+        shell: bash -l {0}
         run: |
-          $CXX --version
-          gfortran --version
-      - name: make_gtests
-        env:
-          CXX: ${{ matrix.cpp-version }}
+          mkdir subprojects
+          meson wrap install gtest
+          meson setup builddir
+          meson compile -C builddir
+      - name: Run
+        shell: bash -l {0}
         run: |
-          cd googletest/googletest
-          patch < ../../cmake_gtest.patch
-          mkdir -p build_gcc
-          cd build_gcc
-          rm -rf *
-          cmake -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_CXX_FLAGS="-std=c++11" ../
-          make
-      - name: get Eigen3
-        env:
-          version: "3.3.9"
-          prefix: "$HOME/.local/eigen"
-        run: |
-          git clone --single-branch --depth=1 --branch "$version" \
-          https://gitlab.com/libeigen/eigen.git
-          mkdir eigen/build && cd eigen/build
-          cmake .. \
-          -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_INSTALL_PREFIX="$prefix"
-          make install
-      - name: build
-        env:
-          CXX: ${{ matrix.cpp-version }}
-          prefix: "$HOME/.local/eigen"
-        run: |
-          export PATH="$prefix:$PATH"
-          echo $PATH
-          export CPATH="$prefix/include/eigen3:$CPATH"
-          echo $CPATH
-          export CMAKE_PREFIX_PATH="$prefix/share/eigen3/cmake:$CMAKE_PREFIX_PATH"
-          echo $CMAKE_PREFIX_PATH
-          make clean OBJDIR=objdir EXE_NAME=gpr.out
-          make OBJDIR=objdir EXE_NAME=gpr.out LIBS_PATHS=-L./googletest/googletest/build_gcc/lib
-          cd gpr/eam_potential_fortran
-          make clean && make
-          cp mEAMCUH2 ../../
-      - name: run
-        run: |
-          ./gpr.out
+          ./builddir/gprd
