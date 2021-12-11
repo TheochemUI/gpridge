@@ -75,7 +75,7 @@ SexpAtTest::~SexpAtTest() { }
 
 TEST_F(SexpAtTest, sexpat_lp)
 {
-    gpr::PriorParameters parameters;
+    gpr::PriorBase parameters;
     double lp;
     double lp_ref = -26.9064625685046e+000;
 
@@ -98,7 +98,7 @@ TEST_F(SexpAtTest, sexpat_lp)
 
 TEST_F(SexpAtTest, sexpat_lpg)
 {
-    gpr::PriorParameters parameters;
+    gpr::PriorBase parameters;
     gpr::Field<double> lpg;
     double lpg_ref[3] = {499.999996357158e-003, 999.999209762188e-003,
                          999.999209762188e-003};
@@ -127,7 +127,7 @@ TEST_F(SexpAtTest, sexpat_lpg)
 
 TEST_F(SexpAtTest, sexpat_cfg)
 {
-    gpr::PriorParameters parameters;
+    gpr::PriorBase parameters;
     std::vector<gpr::Field<double> > DKff;
     std::vector<gpr::Field<double> > DKff_ref;
 
@@ -387,7 +387,7 @@ TEST_F(SexpAtTest, sexpat_cfdg2)
 
 TEST_F(SexpAtTest, sexpat_cov)
 {
-    gpr::PriorParameters parameters;
+    gpr::PriorBase parameters;
     gpr::Field<double> C;
     gpr::Field<double> C_ref;
 

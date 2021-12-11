@@ -448,7 +448,6 @@ void AtomicDimer::execute(Pot& general_potential)
         // 5) Repeat initial rotations until rotational convergence
         performInitialRotations(middle_point, orient, general_potential);
     }
-    //    return;
 
     if (all_obs.R.getNumRows() < 2) {
         updateLocation(orient, middle_point.R, image1.R);
