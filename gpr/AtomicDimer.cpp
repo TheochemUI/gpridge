@@ -607,6 +607,15 @@ double AtomicDimer::performRotationAndTranslationPure(
 void AtomicDimer::pruneObservedData()
 {
     if (use_prune == true) {
+        // TODO: Make this generic, use parameters
+        if (all_obs.E.getSize() > start_prune_at * 2) {
+            log_man << "Reached twice pruning size at " << start_prune_at * 2
+                    << "\n";
+            prune_threshold = prune_threshold / 10;
+            log_man << "Reduced prune threshold to " << prune_threshold << "\n";
+            start_prune_at = start_prune_at * 2;
+            log_man << "Updated pruning start point " << start_prune_at << "\n";
+        }
         if (all_obs.E.getSize() > start_prune_at) {
             log_man << "Dropping values (max " << nprune_vals << ")\n";
             std::vector<double> allMax;
