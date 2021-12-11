@@ -10,11 +10,11 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
 
-    strategy:
-      max-parallel: 4
-      matrix:
-        os: [ubuntu-latest]
-        # cpp-version: [g++-9 , g++-10, clang++]
+    # strategy:
+    #   max-parallel: 4
+    #   matrix:
+    #     os: [ubuntu-latest]
+    #     cpp-version: [g++-9 , g++-10, clang++]
 
     steps:
       - uses: actions/checkout@v2
