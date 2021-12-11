@@ -2,6 +2,16 @@
 
 Port of the GPR-dimer code from Matlab to C++
 
+# Setup
+
+## Conda / Micromamba
+
+``` bash
+micromamba create -p $(pwd)/.tmp -c conda-forge compilers eigen meson cmake gfortran eigen==3.3.9 pkg-config
+micromamba activate $(pwd)/.tmp
+```
+
+
 # Meson Usage
 
 1. Setup `gtests` (once)
