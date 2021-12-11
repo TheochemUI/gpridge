@@ -42,7 +42,7 @@ jobs:
             ~/.cache/pip
             ~/micromamba/envs
           key: ${{ runner.os }}-conda-${{ env.CACHE_NUMBER }}-${{ hashFiles('.environment.yml' }}
-      - name: install mamba
+      - name: Install Micromamba
         uses: mamba-org/provision-with-micromamba@main
         with:
           environment-file: environment.yml
