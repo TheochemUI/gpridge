@@ -20,10 +20,29 @@ jobs:
         wget https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz
         tar xf doxyYoda_0.0.2.tar.gz
         cd ../
-    - uses: cachix/install-nix-action@v12
+
+    - name: Cache micromamba
+      uses: actions/cache@v2
+      env:
+        CACHE_NUMBER: 0
       with:
-        nix_path: nixpkgs=channel:nixos-unstable
-    - run: nix-shell --run "doxygen apidocs/Doxygen-prj.cfg"
+        path: |
+          ~/conda_pkgs_dir
+          ~/.cache/pip
+          ~/micromamba/envs
+        key: ${{ runner.os }}-conda-${{ env.CACHE_NUMBER }}-${{ hashFiles('.environment.yml' }}
+
+    - name: Install Micromamba
+      uses: mamba-org/provision-with-micromamba@main
+      with:
+        environment-file: environment.yml
+        extra-specs: |
+          doxygen==1.9.1
+
+    - name: Build
+      shell: bash -l {0}
+      run: doxygen apidocs/Doxygen-prj.cfg
+
     - name: Deploy
       uses: peaceiris/actions-gh-pages@v3
       with:
