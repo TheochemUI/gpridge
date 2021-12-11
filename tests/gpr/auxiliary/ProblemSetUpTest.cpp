@@ -56,15 +56,15 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/auxiliary/ConfigurationInactiveFrozen.dat",
-                                 atoms_conf.atoms_froz_inactive.positions.getInternalVector());
+        atoms_conf.atoms_froz_inactive.positions.getInternalVector());
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/auxiliary/ReferenceConfigurationFrozen.dat",
         conf_fro_ref.getInternalVector());
 
-    atoms_were_changed = setup.activateFrozenAtoms(
-        R_new, actdist_fro, atoms_conf);
-    
+    atoms_were_changed =
+        setup.activateFrozenAtoms(R_new, actdist_fro, atoms_conf);
+
     EXPECT_EQ(atoms_were_changed, true)
         << "Variable `atoms_were_changed` is not equal to 'true'.";
 
@@ -88,17 +88,20 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
         << "Wrong number of elements in j-th direction in field "
            "atoms_conf.atomtype_fro.";
 
-    for (gpr::Index_t i = 0; i < atoms_conf.atoms_froz_inactive.positions.getNumRows(); ++i) {
-        for (gpr::Index_t j = 0; j < atoms_conf.atoms_froz_inactive.positions.getNumCols(); ++j) {
-            EXPECT_LE(
-                fabs(atoms_conf.atoms_froz_inactive.positions(i, j) - conf_fro_ref(i, j)),
-                DBL_EPSILON)
+    for (gpr::Index_t i = 0;
+         i < atoms_conf.atoms_froz_inactive.positions.getNumRows(); ++i) {
+        for (gpr::Index_t j = 0;
+             j < atoms_conf.atoms_froz_inactive.positions.getNumCols(); ++j) {
+            EXPECT_LE(fabs(atoms_conf.atoms_froz_inactive.positions(i, j) -
+                           conf_fro_ref(i, j)),
+                      DBL_EPSILON)
                 << "Elements of the `atoms_conf.conf_fro` "
                    "are not equal to the expected ones.";
         }
     }
 
-    for (gpr::Index_t n = 0; n < atoms_conf.atoms_froz_inactive.type.getSize(); ++n) {
+    for (gpr::Index_t n = 0; n < atoms_conf.atoms_froz_inactive.type.getSize();
+         ++n) {
         EXPECT_EQ(atoms_conf.atoms_froz_inactive.type[n], 1)
             << "Elements of the `atoms_conf.atomtype_fro` are not "
                "equal to the expected ones.";

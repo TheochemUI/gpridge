@@ -1,8 +1,6 @@
 name: "Build GPRD API Docs"
 # TODO: Include master once merged
 on:
-  push:
-    branches: [docs, master]
   pull_request:
     branches: [docs, master]
 jobs:
@@ -25,9 +23,6 @@ jobs:
     - uses: cachix/install-nix-action@v12
       with:
         nix_path: nixpkgs=channel:nixos-unstable
-    - uses: cachix/cachix-action@v8
-      with:
-        name: dseams
     - run: nix-shell --run "doxygen apidocs/Doxygen-prj.cfg"
     - name: Deploy
       uses: peaceiris/actions-gh-pages@v3

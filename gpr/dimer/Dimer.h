@@ -29,7 +29,7 @@ public:
      *
      * @param separation Dimer separation
      */
-    Dimer(double separation) : dimer_sep(separation) { };
+    Dimer(double separation) : dimer_sep(separation){};
 
     virtual ~Dimer() { }
 
@@ -135,8 +135,7 @@ private:
      * iterations.
      * @param R Coordinates of the new middle point of the dimer.
      */
-    void translateDimerForNegCurv(const gpr::Coord& orient,
-                                  const gpr::Coord& F,
+    void translateDimerForNegCurv(const gpr::Coord& orient, const gpr::Coord& F,
                                   const gpr::TransitionParameters& param_trans,
                                   gpr::LBFGSInfo& transinfo, gpr::Coord& R);
 
@@ -151,8 +150,7 @@ private:
      * iterations.
      * @param R Coordinates of the new middle point of the dimer.
      */
-    void translateDimerForPosCurv(const gpr::Coord& orient,
-                                  const gpr::Coord& F,
+    void translateDimerForPosCurv(const gpr::Coord& orient, const gpr::Coord& F,
                                   const gpr::TransitionParameters& param_trans,
                                   gpr::LBFGSInfo& transinfo, gpr::Coord& R);
 
@@ -169,8 +167,7 @@ private:
     void updateLBFGSInfoStructRot(const gpr::Observation& observation,
                                   const gpr::Coord& orient,
                                   const gpr::Coord& orient_new,
-                                  gpr::Coord& F_rot,
-                                  gpr::LBFGSInfo& rotinfo);
+                                  gpr::Coord& F_rot, gpr::LBFGSInfo& rotinfo);
 
     /**
      * @brief Update \e LBFGSInfo structure for translational force.
@@ -182,11 +179,10 @@ private:
      * @param rotinfo Updated structure with information on previous external
      * iterations.
      */
-    void updateLBFGSInfoStructTrans(const gpr::TransitionParameters& param_trans,
-                                    const gpr::Coord& F_trans,
-                                    Eigen::VectorXd& r,
-                                    gpr::LBFGSInfo& transinfo);
-    
+    void updateLBFGSInfoStructTrans(
+        const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
+        Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo);
+
     /**
      * @brief Calculate curvature of the energy along the dimer.
      *
@@ -226,9 +222,8 @@ private:
      */
     void optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
                                const gpr::Coord& G01, const uint8_t potential,
-                               const double T_anglerot,
-                               const bool estim_Curv, const bool estim_G1,
-                               const Eigen::VectorXd& r,
+                               const double T_anglerot, const bool estim_Curv,
+                               const bool estim_G1, const Eigen::VectorXd& r,
                                const gpr::Coord& F_rot,
                                gpr::GaussianProcessRegression* gpr_model,
                                gpr::Coord& orient_new, double& Curv,
@@ -256,15 +251,16 @@ private:
      *
      * @param F_rot Rotational force acting on image 1 of the dimer.
      * @param orient_rot Orientation of the rotation on image 1 of the dimer.
-     * @param F_rot_oriented Oriented rotational force acting on image 1 of the dimer.
+     * @param F_rot_oriented Oriented rotational force acting on image 1 of the
+     * dimer.
      * @param omega_est Estimated optimal Rotation angle.
      * @return Optimal Rotation angle.
      */
     double calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
-                                    const gpr::Coord& orient_rot_omega_est,
-                                    const gpr::Coord& F_rot_oriented,
-                                    const double omega_est,
-                                    double& a1, double& b1);
+                                  const gpr::Coord& orient_rot_omega_est,
+                                  const gpr::Coord& F_rot_oriented,
+                                  const double omega_est, double& a1,
+                                  double& b1);
 
     /**
      * @brief Calculate orientation vector of the dimer after the rotation.
@@ -275,9 +271,8 @@ private:
      * @param orient_new New orientation.
      */
     void calculateOrientationVector(const gpr::Coord& orient,
-                                      const gpr::Coord orient_rot,
-                                      const double omega,
-                                      gpr::Coord& orient_new);
+                                    const gpr::Coord orient_rot,
+                                    const double omega, gpr::Coord& orient_new);
 
     /**
      * @brief Calculate the rotation direction in the end of the rotation.
@@ -288,13 +283,14 @@ private:
      * @param orient_new New rotation direction.
      */
     void calculateRotationDirection(const gpr::Coord& orient,
-                                      const gpr::Coord orient_rot,
-                                      const double omega,
-                                      gpr::Coord& orient_rot_new);
+                                    const gpr::Coord orient_rot,
+                                    const double omega,
+                                    gpr::Coord& orient_rot_new);
 
 private:
     /**
-     * Dimer separation (distance from the middle point of the dimer to the two images)
+     * Dimer separation (distance from the middle point of the dimer to the two
+     * images)
      */
     double dimer_sep;
 };

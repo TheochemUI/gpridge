@@ -25,7 +25,7 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 
     gpr::Field<double> tmp_vec;
     gpr::EigenMatrix tmp_matrix;
-    
+
     x1.resize(14, 6);
     x2.resize(7, 6);
     x1_ind.resize(x1.rows());
@@ -41,7 +41,7 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     tmp_matrix = tmp_vec.extractEigenMatrix();
     x1 = tmp_matrix.block(0, 0, 14, 6);
     x1_ind = tmp_matrix.col(6);
-    
+
     tmp_vec.resize((gpr::Index_t)x2.rows(), (gpr::Index_t)x2.cols() + 1);
     io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX2.dat",
                                  tmp_vec.getInternalVector());
@@ -49,8 +49,9 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     x2 = tmp_matrix.block(0, 0, 7, 6);
     x2_ind = tmp_matrix.col(6);
 
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
-                                 conf_info.atoms_froz_active.positions.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+        conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
     conf_info.atoms_froz_active.type.set(1);
@@ -78,10 +79,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);
 
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(
-        6.93874748072254e-009);
-    this->getSexpAtCovarianceFunction()->setLengthScale(
-        888.953211438594e-006);
+    this->getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
+    this->getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
     this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
@@ -127,8 +126,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);
 
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
-                                 conf_info.atoms_froz_active.positions.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+        conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
     conf_info.atoms_froz_active.type.set(1);
@@ -140,8 +140,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     conf_info.n_pt = 2;
 
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(
-        8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
     this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
         1.01550784341955e+000;
     this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
@@ -151,8 +150,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
 
     // Reference C data stored in K_ref:
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/ReferenceKevalCovMatrix.dat",
-                                 K_ref.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/reference/gpr/ml/ReferenceKevalCovMatrix.dat",
+        K_ref.getInternalVector());
 
     this->evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, C);
 
@@ -223,14 +223,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
-    this->getSexpAtCovarianceFunction()->setPriorParametersGaussian(
-        parameters);
-    this->getSexpAtCovarianceFunction()->setPriorParametersSqrtt(
-        parameters);
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(
-        6.93874748072254e-009);
-    this->getSexpAtCovarianceFunction()->setLengthScale(
-        888.953211438594e-006);
+    this->getSexpAtCovarianceFunction()->setPriorParametersGaussian(parameters);
+    this->getSexpAtCovarianceFunction()->setPriorParametersSqrtt(parameters);
+    this->getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
+    this->getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
     this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
@@ -270,7 +266,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     gpr::Observation observation_all;
     gpr::Observation observation_ref;
     aux::AuxiliaryFunctionality aux_func;
-    
+
     observation_all.R.resize(2, 6);
     observation_all.E.resize(1, 2);
     observation_all.G.resize(2, 6);
@@ -336,8 +332,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
         1.01550784341955e+000;
     this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(
-        8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
     this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     this->setJitterSigma2(0.);
@@ -359,9 +354,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     observation_ref.G(1, 4) = 20.8628503344299e-003;
     observation_ref.G(1, 5) = -38.3221119846374e-003;
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(observation_all.R,
-                                                   this->R_matrix,
-                                                   this->R_indices);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        observation_all.R, this->R_matrix, this->R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(observation_all,
                                                  this->energy_and_gradient);
     this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
@@ -463,7 +457,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     obs_all.R(1, 3) = 7.64888749663556e+000;
     obs_all.R(1, 4) = 9.95517051512886e+000;
     obs_all.R(1, 5) = 7.87274215046670e+000;
-    
+
     a_ref(0) = 70.4595903686042e+000;
     a_ref(1) = -70.4559397222489e+000;
     a_ref(2) = -126.589571024787e+000;
@@ -479,8 +473,9 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     a_ref(12) = 275.824432578006e+000;
     a_ref(13) = -298.995459107190e+000;
 
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/ConfigurationFrozen.dat",
-                                 conf_info.atoms_froz_active.positions.getInternalVector());
+    io_manager.readFromPlainFile(
+        "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+        conf_info.atoms_froz_active.positions.getInternalVector());
 
     conf_info.atoms_mov.type.set(0);
     conf_info.atoms_froz_active.type.set(1);
@@ -501,8 +496,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
         1.01550784341955e+000;
     this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(
-        8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
     this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
 
     //    this->setDeriv(7);
@@ -510,12 +504,13 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(obs_all.R, this->R_matrix,
                                                    this->R_indices);
-    aux_func.assembleVectorFromEnergyAndGradient(obs_all, this->energy_and_gradient);
+    aux_func.assembleVectorFromEnergyAndGradient(obs_all,
+                                                 this->energy_and_gradient);
 
     this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
     this->calculateMeanPrediction(this->energy_and_gradient);
     this->calculatePosteriorMeanPrediction();
-    
+
     EXPECT_EQ(this->a.rows(), a_ref.rows())
         << "Number of rows in the 'a' vector is not equal to the "
            "expected one.";

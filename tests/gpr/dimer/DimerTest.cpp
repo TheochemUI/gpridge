@@ -24,7 +24,7 @@ DimerTest::DimerTest() : dimer(0.01)
 
 DimerTest::~DimerTest() { }
 
-//TEST_F(DimerTest, RotateForce)
+// TEST_F(DimerTest, RotateForce)
 //{
 //    gpr::Coord G01;
 //    gpr::Coord orient;
@@ -55,8 +55,9 @@ DimerTest::~DimerTest() { }
 //    orient(0, 4) = -0.0734979445112717;
 //    orient(0, 5) = -0.5137439516964519;
 //
-//    F_rot_ref = {-1.0732676278061717, 0.5286706052417522,  -0.5347551668163790,
-//                 -1.4747003484244667, -0.0266229840558352, 0.8465087539411261};
+//    F_rot_ref = {-1.0732676278061717, 0.5286706052417522, -0.5347551668163790,
+//                 -1.4747003484244667, -0.0266229840558352,
+//                 0.8465087539411261};
 //
 //    dimer.rotateForce(G01, orient, dimer_sep, F_rot);
 //
@@ -66,7 +67,7 @@ DimerTest::~DimerTest() { }
 //    }
 //}
 
-//TEST_F(DimerTest, RotateDimerLow)
+// TEST_F(DimerTest, RotateDimerLow)
 //{
 //    gpr::Coord F_rot;
 //    gpr::Coord G01;
@@ -211,11 +212,11 @@ DimerTest::~DimerTest() { }
 ////    }
 ////    for (gpr::Index_t n = 0; n < G1_dtheta_ref.getSize(); ++n) {
 ////        EXPECT_LE(std::fabs(dtheta_obs.G[n] - G1_dtheta_ref[n]), threshold)
-////            << "Rotated gradient field is not equal to the expected one." << n;
-////    }
+////            << "Rotated gradient field is not equal to the expected one." <<
+/// n; /    }
 //}
 
-//TEST_F(DimerTest, RotateDimer)
+// TEST_F(DimerTest, RotateDimer)
 //{
 //    gpr::Coord R;
 //    gpr::Coord orient;
@@ -308,10 +309,11 @@ DimerTest::~DimerTest() { }
 //
 //    std::vector<double> rotinfo_deltaR_mem_ref(12);
 //    rotinfo_deltaR_mem_ref = {
-//        -246.667149885180e-003, 427.342775554119e-003,  -398.841023943885e-003,
+//        -246.667149885180e-003, 427.342775554119e-003, -398.841023943885e-003,
 //        -410.553329152038e-003, 21.8973870975285e-003,  550.679802381809e-003,
 //        17.3729963523277e-003,  -32.1830621117919e-003, 813.559724854092e-006,
-//        -10.6738961354504e-003, 6.58514322295999e-003,  -16.0723515226950e-003};
+//        -10.6738961354504e-003, 6.58514322295999e-003,
+//        -16.0723515226950e-003};
 //
 //    std::vector<double> rotinfo_deltaF_mem_ref(6);
 //    rotinfo_deltaF_mem_ref = {1.12592489298129e+000, -608.125175335322e-003,
@@ -334,7 +336,8 @@ DimerTest::~DimerTest() { }
 //    }
 //    for (gpr::Index_t n = 0; n < observation.R.getSize(); ++n) {
 //        EXPECT_LE(std::fabs(observation.R[n] - R_obs_ref[n]), threshold)
-//            << "Coordinates of the new observed location are not equal to the "
+//            << "Coordinates of the new observed location are not equal to the
+//            "
 //               "expected one."
 //            << n;
 //    }
@@ -345,23 +348,21 @@ DimerTest::~DimerTest() { }
 //    for (gpr::Index_t n = 0; n < rotinfo.F_old.getSize(); ++n) {
 //        EXPECT_LE(std::fabs(rotinfo.F_old[n] - rotinfo_F_rot_old_ref[n]),
 //                  threshold)
-//            << "Rotational force field is not equal to the expected one." << n;
+//            << "Rotational force field is not equal to the expected one." <<
+//            n;
 //    }
 ////    for (gpr::Index_t n = 0; n < rotinfo.deltaOrient.getSize(); ++n) {
-////        EXPECT_LE(std::fabs(rotinfo.deltaOrient[n] - rotinfo_deltaR_mem_ref[n]),
-////                  threshold)
-////            << "Change of orientation field is not equal to the expected one."
-////            << n;
-////    }
+////        EXPECT_LE(std::fabs(rotinfo.deltaOrient[n] -
+/// rotinfo_deltaR_mem_ref[n]), /                  threshold) /            <<
+///"Change of orientation field is not equal to the expected one." / << n; / }
 ////    for (gpr::Index_t n = 0; n < rotinfo.deltaF.getSize(); ++n) {
 ////        EXPECT_LE(std::fabs(rotinfo.deltaF[n] - rotinfo_deltaF_mem_ref[n]),
 ////                  threshold)
-////            << "Change of rotational field is not equal to the expected one."
-////            << n;
-////    }
+////            << "Change of rotational field is not equal to the expected
+/// one." /            << n; /    }
 //}
 
-//TEST_F(DimerTest, TranslateDimer)
+// TEST_F(DimerTest, TranslateDimer)
 //{
 //    gpr::Coord R;
 //    gpr::Coord orient;
@@ -387,8 +388,9 @@ DimerTest::~DimerTest() { }
 //    orient.set(0, 1,
 //               {-0.651738746177718, 0.007998301613614, -0.247458037267712});
 //
-//    F_R.set(0, 0, {-0.021182098720882, 0.021747610563288, -0.018160531471649});
-//    F_R.set(0, 1, {0.016361342402227, -0.021295086644017, 0.024996940898092});
+//    F_R.set(0, 0, {-0.021182098720882, 0.021747610563288,
+//    -0.018160531471649}); F_R.set(0, 1, {0.016361342402227,
+//    -0.021295086644017, 0.024996940898092});
 //
 //    curv = -5.156535441726833;
 //
@@ -417,7 +419,8 @@ DimerTest::~DimerTest() { }
 //                         R_new);
 //
 //    EXPECT_EQ(R_new.getSize(), 6)
-//        << "Number of elements in the field is not equal to the expected one.";
+//        << "Number of elements in the field is not equal to the expected
+//        one.";
 //
 //    for (gpr::Index_t n = 0; n < R_new.getSize(); ++n) {
 //        EXPECT_LE(fabs(R_new[n] - R_new_ref[n]), DBL_EPSILON * 1e3)
