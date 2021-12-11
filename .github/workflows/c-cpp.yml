@@ -32,6 +32,16 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get -y install make autoconf
+      - name: Cache micromamba
+        uses: actions/cache@v2
+        env:
+          CACHE_NUMBER: 0
+        with:
+          path: |
+            ~/conda_pkgs_dir
+            ~/.cache/pip
+            ~/micromamba/envs
+          key: ${{ runner.os }}-conda-${{ env.CACHE_NUMBER }}-${{ hashFiles('.environment.yml' }}
       - name: install mamba
         uses: mamba-org/provision-with-micromamba@main
         with:
@@ -39,6 +49,7 @@ jobs:
       - name: Build
         shell: bash -l {0}
         run: |
+          micromamba info
           mkdir subprojects
           meson wrap install gtest
           meson setup builddir
