@@ -246,3 +246,5 @@ Temporary Items
 
 # Meson wrap subprojects
 subprojects/
+# Environments
+.tmp/

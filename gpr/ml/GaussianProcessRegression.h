@@ -16,13 +16,13 @@
 #include <set>
 
 #include "../../data_types/Field.h"
+#include "../../managers/io/LogManager.h"
 #include "../../structures/Structures.h"
 #include "../auxiliary/AdditionalFunctionality.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "SCG.h"
-#include "../../managers/io/LogManager.h"
 
 namespace gpr {
 
@@ -41,15 +41,19 @@ public:
      * GPR model
      * @param parameters Structure of parameters
      */
-    void initialize(const InputParameters& parameters, const AtomsConfiguration& conf_info);
+    void initialize(const InputParameters& parameters,
+                    const AtomsConfiguration& conf_info);
 
     /**
      * @brief Set up hyperparameters for GPR.
      * @param all_obs Structure of all observations
      * @param conf_info Structure of atoms configuration
-     * @param update_sexpat_cf_param Set to "true" to update parameters of the SexpAt covariance function
-     * @param update_const_cf_param Set to "true" to update parameters of the Constant covariance function
-     * @param update_sqrt_prior_param Set to "true" to update parameters of the SQRT prior
+     * @param update_sexpat_cf_param Set to "true" to update parameters of the
+     * SexpAt covariance function
+     * @param update_const_cf_param Set to "true" to update parameters of the
+     * Constant covariance function
+     * @param update_sqrt_prior_param Set to "true" to update parameters of the
+     * SQRT prior
      */
     void setHyperparameters(const Observation& all_obs,
                             const AtomsConfiguration& conf_info,
@@ -102,8 +106,7 @@ public:
      * @param x2 Second input vector
      * @param C Covariance matrix
      */
-    void evaluateCovarianceMatrix(const EigenMatrix& x1,
-                                  const EigenMatrix& x2,
+    void evaluateCovarianceMatrix(const EigenMatrix& x1, const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
                                   const Eigen::VectorXd& x2_ind,
                                   EigenMatrix& C);
@@ -128,7 +131,8 @@ public:
      * where th represents the parameters (lengthScale, magnSigma2...), X is
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
-     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param w Vector of combined parameters from covariance functions and
+     * likelyhood
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
@@ -180,7 +184,7 @@ public:
      * @brief Get pointer to constant covariance function.
      */
     inline ConstantCF* getConstantCovarianceFunction();
-    
+
     /**
      * @brief Returns number of GPR potential calls.
      */
@@ -193,14 +197,14 @@ protected:
      *   a = L'\(L\[E_all;G_all(:)]);
      */
     void calculatePosteriorMeanPrediction();
-    
+
     /**
      * @brief Posterior mean prediction w.r.t energy.
      * This function mimics the following step from the MATLAB code:
      *   b = L\[E_all;G_all(:)];
      */
     void calculateMeanPrediction(const Eigen::VectorXd& y);
-    
+
     /**
      * @brief Evaluate the gradient of energy (GP_E) for Gaussian Process.
      *
@@ -247,21 +251,23 @@ protected:
      */
     // i.e. gp_e
     // FIXME: Consider breaking into a train and predict phase instead
-    double evaluateEnergy(const EigenMatrix& x,
-                          const Eigen::VectorXd& x_ind,
+    double evaluateEnergy(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
 
     /**
-     * @brief Evaluate and decompose the covariance matrix using Cholesky decomposition.
+     * @brief Evaluate and decompose the covariance matrix using Cholesky
+     * decomposition.
      */
-    bool decomposeCovarianceMatrix(const EigenMatrix& x, const Eigen::VectorXd& x_ind);
-    
+    bool decomposeCovarianceMatrix(const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind);
+
 private:
     /**
      * @brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
      * \e constant and in the Gaussian likelyhood \e lik_gaussian.
-     * @param w Vector of combined parameters from covariance functions and likelyhood
+     * @param w Vector of combined parameters from covariance functions and
+     * likelyhood
      */
     void setParameters(const Eigen::VectorXd& w);
 
@@ -284,16 +290,17 @@ private:
     void applyCovarianceFunction(const EigenMatrix& x,
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
-                                 CovFunc& sexpat_cov_func,
-                                 EigenMatrix& Ktemp);
+                                 CovFunc& sexpat_cov_func, EigenMatrix& Ktemp);
 
     // FIXME: rename!
     template <typename CovFunc>
-    void evaluateCovarianceFunction(
-        const EigenMatrix& x1, const EigenMatrix& x2,
-        const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
-        const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
-        CovFunc& cov_func, EigenMatrix& Ktemp);
+    void evaluateCovarianceFunction(const EigenMatrix& x1,
+                                    const EigenMatrix& x2,
+                                    const Eigen::VectorXd& ind_Ddim,
+                                    const Eigen::VectorXd& uDdim,
+                                    const Eigen::VectorXd& ind_Ddim2,
+                                    const Eigen::VectorXd& uDdim2,
+                                    CovFunc& cov_func, EigenMatrix& Ktemp);
 
 public:
     /**
@@ -324,8 +331,7 @@ public:
     void assignBlockToMatrix(const Eigen::VectorXd& ind_Ddim1,
                              const Eigen::VectorXd& ind_Ddim2,
                              const Index_t row_val, const Index_t col_val,
-                             const Field<double>& field,
-                             EigenMatrix& matrix,
+                             const Field<double>& field, EigenMatrix& matrix,
                              bool transpose_field = false);
 
     /**
@@ -351,21 +357,23 @@ private:
     ConstantCF* const_cov_fun;
 
     io::LogManager log_man;
-    
+
     OptimizationAlgorithmSettings opt_alg_settings;
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
-    
+
     Index_t num_of_potential_calls;
-    
+
 protected:
-    EigenMatrix C;                      // Auxiliary matrix
-    EigenMatrix L;                      // Low-triangle matrix of a decomposed covariance matrix
-    Eigen::VectorXd b;                      // Auxiliary vector
-    Eigen::VectorXd a;                      // Posterior mean prediction w.r.t energy
-    EigenMatrix R_matrix;               // Matrix of coordinates assembled from gpr::Coord
-    Eigen::VectorXd R_indices;              // Vector of indices that correspond to repetitive rows in R_matrix
-    Eigen::VectorXd energy_and_gradient;    // Vector of combined energy and gradients
+    EigenMatrix C;      // Auxiliary matrix
+    EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
+    Eigen::VectorXd b;  // Auxiliary vector
+    Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
+    EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
+    Eigen::VectorXd R_indices;  // Vector of indices that correspond to
+                                // repetitive rows in R_matrix
+    Eigen::VectorXd
+        energy_and_gradient;  // Vector of combined energy and gradients
 };
 
 } /* namespace gpr */

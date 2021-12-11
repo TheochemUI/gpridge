@@ -31,11 +31,13 @@ public:
 
     /**
      * @brief Optimization function.
-     * Incorporates Squared Conjugate Gradient method. See "A Scaled Conjugate Gradient Algorithm for
-     * Fast Supervised Learning", MARTIN FODSLETTE MEILLER, 1993, Neural Networks, vol. 6, pp 525-533
+     * Incorporates Squared Conjugate Gradient method. See "A Scaled Conjugate
+     * Gradient Algorithm for Fast Supervised Learning", MARTIN FODSLETTE
+     * MEILLER, 1993, Neural Networks, vol. 6, pp 525-533
      * @param x Training inputs
      * @param y Training targets
-     * @param w Combination of all parameters of covariance functions and likelihood
+     * @param w Combination of all parameters of covariance functions and
+     * likelihood
      * @param func_to_min Function pointer. Should consist of a full name of the
      * function that will be used during the minimization process (e.g.
      * ClassName::FunctionName)
@@ -49,7 +51,8 @@ public:
     /**
      * @brief Set parameters of the optimization algorithm.
      */
-    inline void setAlgorithmSettings(const gpr::OptimizationAlgorithmSettings& _settings);
+    inline void setAlgorithmSettings(
+        const gpr::OptimizationAlgorithmSettings& _settings);
 
 private:
     /**

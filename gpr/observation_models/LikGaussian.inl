@@ -34,7 +34,8 @@ inline void LikGaussian::setParameters(const Eigen::VectorXd& w)
 /**
  * @brief Combine parameters of the gaussian likelihood into one Eigen vector.
  */
-inline Eigen::VectorXd LikGaussian::combineParameters() {
+inline Eigen::VectorXd LikGaussian::combineParameters()
+{
     Eigen::VectorXd res;
     return res;
 }

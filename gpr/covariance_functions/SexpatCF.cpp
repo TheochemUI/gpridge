@@ -50,7 +50,7 @@ double SexpatCF::calculateLogPrior()
     lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) + log(magnSigma2);
 
     lp += prior_gaussian.calculateLogPrior(lengthScale) + sum_length_scale;
-    
+
     return lp;
 }
 
@@ -87,7 +87,8 @@ Field<double> SexpatCF::calculateLogPriorGradient()
     return lpg;
 }
 
-void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2, Field<double>& C)
+void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
+                                         Field<double>& C)
 {
     // Based on equation (2.3)
     if (x2.isEmpty()) x2 = x1;
@@ -106,7 +107,8 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2, Field<doubl
     }
 }
 
-void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
+void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
+                                                 Field<double>& C)
 {
     //    [n, m] =size(x);
     //    C = ones(n, 1).*gpcf.magnSigma2;
@@ -126,7 +128,7 @@ void SexpatCF::truncateValue(double& value)
 }
 
 void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
-                                       std::vector<Field<double> >& DKff)
+                                        std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     io::ErrorManager err;
@@ -182,8 +184,9 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
     }
 }
 
-void SexpatCF::calculateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x2, Field<Index_t>& dims,
-                  std::vector<Field<double> >& DKff)
+void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
+    const Coord& x1, Coord& x2, Field<Index_t>& dims,
+    std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
     aux::Distance dist_calculator;
@@ -233,8 +236,9 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(const Coord& x1, Coord& x
     }
 }
 
-void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
-                   Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
+void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
+    const Coord& x1, Coord& x2, Field<Index_t>& dims1, Field<Index_t>& dims2,
+    std::vector<Field<double> >& DKff)
 {
     std::vector<Field<double> > Cdm;
     aux::Distance dist_calculator;
@@ -288,7 +292,7 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(const Coord& x1, Coord& 
 }
 
 void SexpatCF::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
-                     std::vector<Field<double> >& DKff)
+                       std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
@@ -327,7 +331,7 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
 }
 
 void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
-                     Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
+                       Field<Index_t>& dims2, std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
@@ -370,7 +374,7 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
 }
 
 void SexpatCF::ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
-                     std::vector<Field<double> >& DKff)
+                       std::vector<Field<double> >& DKff)
 {
     aux::Distance dist_calculator;
     aux::Gradient grad_calculator;

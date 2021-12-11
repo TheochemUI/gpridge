@@ -22,7 +22,7 @@ FileManager::~FileManager()
 }
 
 void FileManager::readInputFile(const std::string file_name,
-                                gpr::InputParameters &parameters)
+                                gpr::InputParameters& parameters)
 {
     std::ifstream is;
     std::string line;
@@ -165,12 +165,12 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.start_prune_at);
     convertStringToValue(input_data, parameters.nprune_vals);
     convertStringToValue(input_data, parameters.prune_threshold);
-    
+
     convertStringToString(input_data, parameters.method_rot);
     convertStringToString(input_data, parameters.method_trans);
     convertStringToString(input_data, parameters.load_file);
     convertStringToString(input_data, parameters.save_file);
-    
+
     convertStringToString(input_data, parameters.debug_output_dir);
     convertStringToString(input_data, parameters.debug_output_file_R);
     convertStringToString(input_data, parameters.debug_output_file_E);
@@ -180,32 +180,31 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.debug_dy);
     convertStringToValue(input_data, parameters.debug_dz);
     convertStringToValue(input_data, parameters.debug_level);
-    
+
     convertStringToString(input_data, parameters.optimization_alg);
     convertStringToString(input_data, parameters.check_derivative);
 
     convertStringToValueArray(input_data, parameters.dist_sp);
     convertStringToValueArray(input_data, parameters.param_trans);
     convertStringToValueArray(input_data, parameters.cell_dimensions);
-    
+
     is.close();
 }
 
-bool FileManager::writeXYZFile(const std::string file_name, const gpr::Coord& field,
-                               std::ios::openmode mode) {
-    
+bool FileManager::writeXYZFile(const std::string file_name,
+                               const gpr::Coord& field, std::ios::openmode mode)
+{
     std::ofstream out_stream;
-    
+
     out_stream.open(file_name, mode);
-    
+
     if (out_stream.is_open()) {
         for (gpr::Index_t n = 0; n < field.getNumPoints(); ++n) {
             out_stream << field.at(0, n) << "\n";
         }
         out_stream.close();
         return EXIT_SUCCESS;
-    }
-    else {
+    } else {
         io::ErrorManager err;
         err << "Error! Can't create file '" << file_name << "'!";
         return EXIT_FAILURE;

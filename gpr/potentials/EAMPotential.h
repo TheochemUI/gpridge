@@ -22,9 +22,9 @@ public:
     /**
      * @brief Invoke EAM potential calculation.
      *
-     * Each row of 'R' represents one configuration including the coordinates of the moving atoms:
-     * [x_1,y_1,z_1,x_2,y_2,z_2,...].
-     * Note, \e F should be pre-allocated. The size of \e F should be equal to 3*N, same as the size
+     * Each row of 'R' represents one configuration including the coordinates of
+     * the moving atoms: [x_1,y_1,z_1,x_2,y_2,z_2,...]. Note, \e F should be
+     * pre-allocated. The size of \e F should be equal to 3*N, same as the size
      * of \e R.
      *
      * @param N Number of atoms
