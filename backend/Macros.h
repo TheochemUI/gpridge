@@ -9,8 +9,6 @@
 #ifndef BACKEND_MACROS_H_
 #define BACKEND_MACROS_H_
 
-#include <Eigen/src/Core/util/Constants.h>
-
 #include <Eigen/Core>
 #include <Eigen/Dense>
 #include <cinttypes>
