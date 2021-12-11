@@ -23,14 +23,12 @@ jobs:
 
     - name: Cache micromamba
       uses: actions/cache@v2
-      env:
-        CACHE_NUMBER: 0
       with:
         path: |
           ~/conda_pkgs_dir
           ~/.cache/pip
           ~/micromamba/envs
-        key: ${{ runner.os }}-conda-${{ env.CACHE_NUMBER }}-${{ hashFiles('.environment.yml' }}
+        key: ${{ runner.os }}-conda
 
     - name: Install Micromamba
       uses: mamba-org/provision-with-micromamba@main
