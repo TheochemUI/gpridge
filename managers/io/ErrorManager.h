@@ -12,7 +12,7 @@
 #include <iostream>
 #include <string>
 
-namespace  gpr {
+namespace gpr {
 namespace io {
 
 /**

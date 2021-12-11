@@ -2,6 +2,16 @@
 
 Port of the GPR-dimer code from Matlab to C++
 
+# Setup
+
+## Conda / Micromamba
+
+``` bash
+micromamba create -p $(pwd)/.tmp -c conda-forge compilers eigen meson cmake gfortran eigen==3.3.9 pkg-config
+micromamba activate $(pwd)/.tmp
+```
+
+
 # Meson Usage
 
 1. Setup `gtests` (once)
@@ -74,6 +84,18 @@ $ ./gpr.out
 
 7. Requires Eigen3 library, download the latest version.
 
+# Meson Alternative
+This will download the dependencies without manual intervention.
+
+``` bash
+mkdir subprojects
+meson wrap install eigen 
+meson wrap install gtest
+meson setup builddir
+meson compile -C builddir
+```
+
+
 # Documentation
 
 To build and view the documentation, we have to obtain the theme and tag files, this is done on the CI, but locally needs to be carried out by the user:
@@ -86,7 +108,7 @@ cd ../ # now in doxygen
 wget  "https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz"
 tar xf doxyYoda_0.0.2.tar.gz
 cd ../ # now at project root
-doxygen apidocs/Doxyfile-prj.cfg
+doxygen apidocs/Doxygen-prj.cfg
 ```
 
 Note that:

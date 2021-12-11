@@ -139,7 +139,8 @@ public:
      * @param dist         matrix including the minimum interatomic distances
      * for each moving atom in configurations C (n x N_mov)
      */
-    void mindist_interatomic(const gpr::Coord& x, const gpr::AtomsConfiguration& conf_info,
+    void mindist_interatomic(const gpr::Coord& x,
+                             const gpr::AtomsConfiguration& conf_info,
                              gpr::Field<double>& dist);
 };
 

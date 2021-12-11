@@ -14,8 +14,8 @@
 
 #include "../data_types/Coord.h"
 #include "../data_types/Field.h"
-#include "../managers/io/LogManager.h"
 #include "../gpr/Enums.h"
+#include "../managers/io/LogManager.h"
 
 namespace gpr {
 
@@ -87,12 +87,12 @@ struct GPRSetup {
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
-    
+
     GPRSetup()
     {
         clear();
     }
-    
+
     void clear()
     {
         sigma2 = 0.;
@@ -334,8 +334,8 @@ struct InputParameters {
 
     /* * --- FOR PRUNE * */
     /*
-    * Activation
-    */
+     * Activation
+     */
     KeyValuePair<bool> use_prune = {"use_prune", false};
 
     /**
@@ -360,48 +360,54 @@ struct InputParameters {
      * Name of the output folder
      */
     KeyValuePair<std::string> debug_output_dir = {"debug_output_dir", "output"};
-    
+
     /**
      * Name of the file with positions
      */
-    KeyValuePair<std::string> debug_output_file_R = {"debug_output_file_R", "position"};
-    
+    KeyValuePair<std::string> debug_output_file_R = {"debug_output_file_R",
+                                                     "position"};
+
     /**
      * Name of the file with energies
      */
-    KeyValuePair<std::string> debug_output_file_E = {"debug_output_file_E", "energy"};
-    
+    KeyValuePair<std::string> debug_output_file_E = {"debug_output_file_E",
+                                                     "energy"};
+
     /**
      * Name of the file with gradients
      */
-    KeyValuePair<std::string> debug_output_file_G = {"debug_output_file_G", "gradient"};
-    
+    KeyValuePair<std::string> debug_output_file_G = {"debug_output_file_G",
+                                                     "gradient"};
+
     /**
      * Extension of the output files
      */
-    KeyValuePair<std::string> debug_output_file_extension = {"debug_output_file_extension", "dat"};
-    
+    KeyValuePair<std::string> debug_output_file_extension = {
+        "debug_output_file_extension", "dat"};
+
     /**
-     * Offset for a sub-box (used to constract a smaller 2D cell around the middle pioint)
+     * Offset for a sub-box (used to constract a smaller 2D cell around the
+     * middle pioint)
      */
-    KeyValuePair<double> debug_offset_from_mid_point = {"debug_offset_from_mid_point", 3.};
-    
+    KeyValuePair<double> debug_offset_from_mid_point = {
+        "debug_offset_from_mid_point", 3.};
+
     /**
      * Grid step in Y direction
      */
     KeyValuePair<double> debug_dy = {"debug_dy", 0.1};
-    
+
     /**
      * Grid step in Z direction
      */
     KeyValuePair<double> debug_dz = {"debug_dz", 0.1};
-    
+
     /**
      * Debug level
      */
     KeyValuePair<int> debug_level = {"debug_level", 0};
     /* * --- FOR DEBUGGING * */
-    
+
     /**
      * Accurate potential and gradient function.
      */
@@ -433,9 +439,9 @@ struct InputParameters {
     /**
      * Dimensions of the computational domain.
      */
-    KeyValuePair<double[9]> cell_dimensions = {"cell_dimensions",
-                                               {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
-    
+    KeyValuePair<double[9]> cell_dimensions = {
+        "cell_dimensions", {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
+
     /*
      * GPR parameters.
      */
@@ -444,13 +450,14 @@ struct InputParameters {
      */
     KeyValuePair<double> gp_sigma2 = {"gp_sigma2", 0.};
     KeyValuePair<double> jitter_sigma2 = {"jitter_sigma2", 0.};
-    KeyValuePair<std::string> optimization_alg = {"optimization_alg", "SCG_opt"};
-    
+    KeyValuePair<std::string> optimization_alg = {"optimization_alg",
+                                                  "SCG_opt"};
+
     /**
      * Noise variance?
      */
     KeyValuePair<double> sigma2 = {"sigma2", 0.};
-    
+
     // (calculated on a fly):
     /**
      * SexpAt covariance.
@@ -461,14 +468,14 @@ struct InputParameters {
      * Constant covariance.
      */
     KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
-    
+
     /**
      * Prior parameters
      */
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
     KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
-    
+
     /**
      * Optimization algorithm
      */
@@ -479,50 +486,49 @@ struct InputParameters {
     KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
     KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
     KeyValuePair<double> lambda = {"lambda", 10.};
-    
+
     /**
      * @brief Print the content of the structure.
      */
     void print()
     {
         io::LogManager log_man;
-        
+
         log_man << i_dist.key << " : " << i_dist.value << "\n";
         log_man << i_run.key << " : " << i_run.value << "\n";
         log_man << dist_sp.key << " : " << dist_sp.value[0] << " "
-                  << dist_sp.value[1] << " " << dist_sp.value[2] << " "
-                  << dist_sp.value[3] << "\n";
+                << dist_sp.value[1] << " " << dist_sp.value[2] << " "
+                << dist_sp.value[3] << "\n";
         log_man << actdist_fro.key << " : " << actdist_fro.value << "\n";
         log_man << dimer_sep.key << " : " << dimer_sep.value << "\n";
         log_man << method_rot.key << " : " << method_rot.value << "\n";
         log_man << method_trans.key << " : " << method_trans.value << "\n";
         log_man << param_trans.key << " : " << param_trans.value[0] << " "
-                  << param_trans.value[1] << "\n";
+                << param_trans.value[1] << "\n";
         log_man << eval_image1.key << " : " << eval_image1.value << "\n";
         log_man << T_dimer.key << " : " << T_dimer.value << "\n";
         log_man << initrot_nogp.key << " : " << initrot_nogp.value << "\n";
         log_man << T_anglerot_init.key << " : " << T_anglerot_init.value
-                  << "\n";
+                << "\n";
         log_man << num_iter_initrot.key << " : " << num_iter_initrot.value
-                  << "\n";
-        log_man << inittrans_nogp.key << " : " << inittrans_nogp.value
-                  << "\n";
+                << "\n";
+        log_man << inittrans_nogp.key << " : " << inittrans_nogp.value << "\n";
         log_man << T_anglerot_gp.key << " : " << T_anglerot_gp.value << "\n";
         log_man << num_iter_rot_gp.key << " : " << num_iter_rot_gp.value
-                  << "\n";
+                << "\n";
         log_man << divisor_T_dimer_gp.key << " : " << divisor_T_dimer_gp.value
-                  << "\n";
+                << "\n";
         log_man << disp_max.key << " : " << disp_max.value << "\n";
-        log_man << ratio_at_limit.key << " : " << ratio_at_limit.value
-                  << "\n";
+        log_man << ratio_at_limit.key << " : " << ratio_at_limit.value << "\n";
         log_man << num_bigiter.key << " : " << num_bigiter.value << "\n";
         log_man << num_iter.key << " : " << num_iter.value << "\n";
         log_man << islarge_num_iter.key << " : " << islarge_num_iter.value
-                  << "\n";
+                << "\n";
         log_man << load_file.key << " : " << load_file.value << "\n";
         log_man << save_file.key << " : " << save_file.value << "\n";
-        
-        log_man << debug_output_dir.key << " : " << debug_output_dir.value << "\n";
+
+        log_man << debug_output_dir.key << " : " << debug_output_dir.value
+                << "\n";
         log_man << debug_output_file_R.key << " : " << debug_output_file_R.value
                 << "\n";
         log_man << debug_output_file_E.key << " : " << debug_output_file_E.value
@@ -536,26 +542,30 @@ struct InputParameters {
         log_man << debug_dy.key << " : " << debug_dy.value << "\n";
         log_man << debug_dz.key << " : " << debug_dz.value << "\n";
         log_man << debug_level.key << " : " << (int)debug_level.value << "\n";
-        
-        log_man << cell_dimensions.key << " : " << cell_dimensions.value[0] << " "
-                  << cell_dimensions.value[1] << " " << cell_dimensions.value[2] << " "
-                  << cell_dimensions.value[3] << " " << cell_dimensions.value[4] << " "
-                  << cell_dimensions.value[5] << " " << cell_dimensions.value[6] << " "
-                  << cell_dimensions.value[7] << " " << cell_dimensions.value[8] << "\n";
-        
+
+        log_man << cell_dimensions.key << " : " << cell_dimensions.value[0]
+                << " " << cell_dimensions.value[1] << " "
+                << cell_dimensions.value[2] << " " << cell_dimensions.value[3]
+                << " " << cell_dimensions.value[4] << " "
+                << cell_dimensions.value[5] << " " << cell_dimensions.value[6]
+                << " " << cell_dimensions.value[7] << " "
+                << cell_dimensions.value[8] << "\n";
+
         log_man << gp_sigma2.key << " : " << gp_sigma2.value << "\n";
         log_man << jitter_sigma2.key << " : " << jitter_sigma2.value << "\n";
-        log_man << optimization_alg.key << " : " << optimization_alg.value << "\n";
-        
+        log_man << optimization_alg.key << " : " << optimization_alg.value
+                << "\n";
+
         log_man << sigma2.key << " : " << sigma2.value << "\n";
         log_man << magnSigma2.key << " : " << magnSigma2.value << "\n";
         log_man << constSigma2.key << " : " << constSigma2.value << "\n";
-        
+
         log_man << prior_mu.key << " : " << prior_mu.value << "\n";
         log_man << prior_nu.key << " : " << prior_nu.value << "\n";
         log_man << prior_s2.key << " : " << prior_s2.value << "\n";
-        
-        log_man << check_derivative.key << " : " << check_derivative.value << "\n";
+
+        log_man << check_derivative.key << " : " << check_derivative.value
+                << "\n";
         log_man << report_level.key << " : " << report_level.value << "\n";
         log_man << max_iter.key << " : " << max_iter.value << "\n";
         log_man << tolerance_func.key << " : " << tolerance_func.value << "\n";
@@ -565,7 +575,8 @@ struct InputParameters {
 
         log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";
-        log_man << prune_threshold.key << " : " << prune_threshold.value << "\n";
+        log_man << prune_threshold.key << " : " << prune_threshold.value
+                << "\n";
     }
 };
 
@@ -575,12 +586,13 @@ struct InputParameters {
 struct AtomsPositionAndType {
     Coord positions;
     Field<Index_t> type;
-    
-    void resize(const Index_t num_atoms) {
+
+    void resize(const Index_t num_atoms)
+    {
         positions.resize(1, num_atoms * 3);
         type.resize(1, num_atoms);
     }
-    
+
     void clear()
     {
         positions.clear();
@@ -592,42 +604,42 @@ struct AtomsPositionAndType {
  * @brief Stores configurations of all atoms in the system.
  */
 struct AtomsConfiguration {
-    Coord positions;                       //!< Positions of all atoms in the system
-    Field<uint8_t> is_frozen;              //!< Indicates wheather atom is frozen or not
-    Field<Index_t> id;                     //!< ID of each atom (we do not use it)
-    Field<int> atomicNrs;              //!< Atomic Number of each atom
-    Field<Index_t> type;                   //!< Type of each atom
-    
-    AtomsPositionAndType atoms_froz_active;     //!< Info on active frozen atoms
-    AtomsPositionAndType atoms_froz_inactive;   //!< Info on inactive frozen atoms
-    AtomsPositionAndType atoms_mov;             //!< Info on moving atoms
-    
-    Field<int> pairtype;           //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
-                                        //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1. Inactive
-                                        //!< pairtypes are given index -1.
-    Index_t n_pt;                       //!< Number of active pairtypes
-    
+    Coord positions;           //!< Positions of all atoms in the system
+    Field<uint8_t> is_frozen;  //!< Indicates wheather atom is frozen or not
+    Field<Index_t> id;         //!< ID of each atom (we do not use it)
+    Field<int> atomicNrs;      //!< Atomic Number of each atom
+    Field<Index_t> type;       //!< Type of each atom
+
+    AtomsPositionAndType atoms_froz_active;  //!< Info on active frozen atoms
+    AtomsPositionAndType
+        atoms_froz_inactive;         //!< Info on inactive frozen atoms
+    AtomsPositionAndType atoms_mov;  //!< Info on moving atoms
+
+    Field<int>
+        pairtype;  //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
+                   //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
+                   //!< Inactive pairtypes are given index -1.
+    Index_t n_pt;  //!< Number of active pairtypes
+
     /**
      * @brief Extract data from a 5-column \e field.
-     * The field should have 5 column: 3 coordinates, indicator if atom is frozen, atom ID.
+     * The field should have 5 column: 3 coordinates, indicator if atom is
+     * frozen, atom ID.
      */
     void assignFromField(const Field<double>& field)
     {
 #ifndef NDEBUG
-        assertMsg(
-                  field.getSize() != 0,
-                  "The reference field cannot be empty!");
-        assertMsg(
-                  field.getNumCols() >= 5,
+        assertMsg(field.getSize() != 0, "The reference field cannot be empty!");
+        assertMsg(field.getNumCols() >= 5,
                   "The reference field should have 5 or more columns!");
 #endif
-        
+
         Index_t counter = 0;
-        
+
         positions.resize(1, 3 * field.getNumRows());
         is_frozen.resize(1, field.getNumRows());
         id.resize(1, field.getNumRows());
-        
+
         for (Index_t i = 0; i < field.getNumRows(); ++i) {
             for (Index_t j = 0; j < 3; ++j) {
                 positions[counter++] = field(i, j);
@@ -639,11 +651,12 @@ struct AtomsConfiguration {
             id[i] = field(i, 4);
         }
     }
-    
+
     /**
      * @brief Clear the structure.
      */
-    void clear() {
+    void clear()
+    {
         positions.clear();
         is_frozen.clear();
         id.clear();
@@ -653,18 +666,19 @@ struct AtomsConfiguration {
         pairtype.clear();
         n_pt = 0;
     }
-    
+
     /**
      * @brief Clear distribution of active and inactive atoms.
      */
-    void clearDistribution() {
+    void clearDistribution()
+    {
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
         atoms_mov.clear();
         pairtype.clear();
         n_pt = 0;
     }
-    
+
     /**
      * @brief Assign members of \e this structure to the \e other one.
      */
@@ -679,7 +693,7 @@ struct AtomsConfiguration {
         pairtype = other.pairtype;
         n_pt = other.n_pt;
     }
-    
+
     /**
      * @brief Return number of moving atoms.
      */
@@ -695,20 +709,19 @@ struct AtomsConfiguration {
  * @brief Structure with information for the LBFGS method.
  */
 struct LBFGSInfo {
+    Field<double> deltaOrient;  //!< Change of orientation in m previous
+                                //!< iterations
+    Field<double> deltaF;       //!< Change of rotational force in m
+                                //!< previous iterations excluding
+                                //!< the last one
 
-    Field<double> deltaOrient;      //!< Change of orientation in m previous
-                                    //!< iterations
-    Field<double> deltaF;           //!< Change of rotational force in m
-                                    //!< previous iterations excluding
-                                    //!< the last one
+    Coord F_old;  //!< Force from the previous iteration
 
-    Coord F_old;                    //!< Force from the previous iteration
-
-    Index_t num_cg_iter;             //!< Maximum number of conjugate gradient
-                                    //!< iterations before resetting the
-                                    //!< conjugate directions
-    Index_t num_lbfgs_iter;          //!< Maximum number of previous LBFGS
-                                    //!< iterations kept in memory
+    Index_t num_cg_iter;     //!< Maximum number of conjugate gradient
+                             //!< iterations before resetting the
+                             //!< conjugate directions
+    Index_t num_lbfgs_iter;  //!< Maximum number of previous LBFGS
+                             //!< iterations kept in memory
 
     void clear()
     {
@@ -742,12 +755,12 @@ struct LBFGSInfo {
 /**
  * @brief Structure of translation parameters
  */
-struct TransitionParameters{
+struct TransitionParameters {
     /**
      * Basic step length.
      */
     double step_length;
-    
+
     /**
      * Maximum permissible step length.
      */
@@ -768,7 +781,7 @@ struct StopCriteriaForDimer {
      */
     // used to be 2, also: T_anglerot_gp
     double angle_rotation = 0.;
-    
+
     void clear()
     {
         force = angle_rotation = 0.;
@@ -782,16 +795,17 @@ struct Observation {
     Coord R;
     Field<double> E;
     Coord G;
-    
+
     void clear()
     {
         R.clear();
         E.clear();
         G.clear();
     }
-    
+
     /**
-     * @brief Appends elements from \e other to correspoinding elemnets of \e this.
+     * @brief Appends elements from \e other to correspoinding elemnets of \e
+     * this.
      */
     void append(const Observation& other)
     {
@@ -799,24 +813,29 @@ struct Observation {
         E.append(other.E);
         G.append(other.G);
     }
-    
+
     // for debugging
-    void printSizes() {
+    void printSizes()
+    {
         io::LogManager log_man;
-        
+
         log_man << "R size: " << R.getSize() << "\n";
-        log_man << "R (_ni, _nj): " << R.getNumRows() << " " << R.getNumCols() << "\n\n";
-        
+        log_man << "R (_ni, _nj): " << R.getNumRows() << " " << R.getNumCols()
+                << "\n\n";
+
         log_man << "E size: " << E.getSize() << "\n";
-        log_man << "E (_ni, _nj): " << E.getNumRows() << " " << E.getNumCols() << "\n\n";
-        
+        log_man << "E (_ni, _nj): " << E.getNumRows() << " " << E.getNumCols()
+                << "\n\n";
+
         log_man << "G size: " << G.getSize() << "\n";
-        log_man << "G (_ni, _nj): " << G.getNumRows() << " " << G.getNumCols() << "\n\n";
+        log_man << "G (_ni, _nj): " << G.getNumRows() << " " << G.getNumCols()
+                << "\n\n";
     }
 };
 
 /**
- * @brief A structure with information used to write the energy surface to a file.
+ * @brief A structure with information used to write the energy surface to a
+ * file.
  */
 struct EnergySurfaceOutputInfo {
     std::string out_dir = "output";

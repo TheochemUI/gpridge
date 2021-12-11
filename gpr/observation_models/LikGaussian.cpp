@@ -20,7 +20,8 @@ void LikGaussian::evaluateLogPriorGradient(Field<double>& lpg)
     lpg.clear();
 }
 
-void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C)
+void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
+                                                   Field<double>& C)
 {
     Index_t n = x.getNumRows();
 

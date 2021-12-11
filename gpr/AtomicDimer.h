@@ -12,13 +12,13 @@
 #include <Eigen/Dense>
 #include <chrono>
 
-#include "auxiliary/ProblemSetUp.h"
 #include "../data_types/Field.h"
+#include "../managers/io/LogManager.h"
 #include "../structures/Structures.h"
+#include "auxiliary/ProblemSetUp.h"
 #include "covariance_functions/ConstantCF.h"
 #include "covariance_functions/SexpatCF.h"
 #include "ml/GaussianProcessRegression.h"
-#include "../managers/io/LogManager.h"
 
 namespace atmd {
 
@@ -41,7 +41,8 @@ public:
      *
      * @param parameters Structure of parameters from the input file
      * @param initial_data Initial observation (energy, gradients, positions)
-     * @param middle_point Initial observation at the middle point (energy, gradients, positions)
+     * @param middle_point Initial observation at the middle point (energy,
+     * gradients, positions)
      * @param initial_orientation Initial orientation of the dimer
      * @param init_atom_config Structure with initial configuration of atoms
      */
@@ -50,12 +51,15 @@ public:
                     const gpr::Observation& middle_point,
                     const gpr::Coord& initial_orientation,
                     const gpr::AtomsConfiguration& init_atom_config);
-    
+
     /**
      * @brief Set configuration of the atoms.
+     *
+     * @param _atoms_config A reference configuration
      */
-    inline void setAtomsConfiguration(const gpr::AtomsConfiguration& _atoms_config);
-    
+    inline void setAtomsConfiguration(
+        const gpr::AtomsConfiguration& _atoms_config);
+
     /**
      * @brief This function uses the atomic GP-dimer method to converge to a
      * saddle point, starting from somewhere inside the convergence area.
@@ -70,8 +74,8 @@ public:
      * the middle point of the dimer, and the GP hyperparameters are
      * reoptimized.
      *
-     * @param general_potential Reference to a class of general potential or to the object
-     *                          of \e Mater class (in a case of coupling with EON)
+     * @param general_potential Reference to a class of general potential or to
+     * the object of \e Matter class (in a case of coupling with EON)
      */
     template <typename Pot>
     void execute(Pot& general_potential);
@@ -83,7 +87,7 @@ public:
      * @brief Return final force at the middle point.
      */
     inline Eigen::VectorXd getFinalForceAtMidPoint();
-    
+
     /**
      * @brief Return final coordinates of the middle point.
      */
@@ -93,7 +97,7 @@ public:
      * @brief Return the total number of force calls
      */
     inline gpr::Index_t getTotalForceCalls();
-    
+
     /**
      * @brief Return the total number of force calls
      */
@@ -105,34 +109,34 @@ public:
      * This is essentially the number of relaxation phases
      */
     inline gpr::Index_t getIterations();
-    
+
     /**
      * @brief Return final energy.
      */
     inline double getFinalEnergy();
-    
+
     /**
      * @brief Return final curvature.
      */
     inline double getFinalCurvature();
-    
+
     /**
      * @brief Return final orientation of the dimer.
      */
     inline gpr::Coord* getFinalOrientation();
-    
+
     /**
-     * @brief Return gpr::Coordinates of all observation points.
+     * @brief Return gpr::Coordinates of all observed points.
      */
     inline gpr::Coord& getMidPointCoordForAllObservationPointsRef();
 
     /**
-     * @brief Return energies for all observation points.
+     * @brief Return energies for all observed points.
      */
     inline gpr::Field<double>& getEnergyForAllObservationPointsRef();
 
     /**
-     * @brief Return gradients for all observation points.
+     * @brief Return gradients for all observed points.
      */
     inline gpr::Coord& getGradientForAllObservationPointsRef();
 
@@ -141,34 +145,47 @@ public:
      */
     inline gpr::GaussianProcessRegression* getGPRModel();
 
-    template <typename T>
-    void callGeneralPotentialFromEON(const gpr::vector3_reg (&cell_dimensions)[3],
-                                     gpr::Observation& mid_point,
-                                     T& potential);
-    
     /**
-     * @brief Return \e true if final convergence is reached.
+     * @brief Call for a potential defined in a \e Matter object.
      *
-     * Function find maximum absolute component of the force acting on the
-     * middle point of the dimer and returns \e true if the value is less than
-     * \e T_dimer.
+     * @param cell_dimensions Dimensions of the cell in EON 9 element format
+     * @param mid_point The point on which to obtain the potential
+     * @param T The potential object pointer
+     */
+    template <typename T>
+    void callGeneralPotentialFromEON(
+        const gpr::vector3_reg (&cell_dimensions)[3],
+        gpr::Observation& mid_point, T& potential);
+
+    /**
+     * @brief Final convergence test for force.
+     *
+     * @detail Function find maximum absolute component of the force acting on
+     * the middle point of the dimer and returns \e true if the value is less
+     * than \e T_dimer.
+     *
+     * @param middle_point The current mid-point of the configuration
+     * @param stop_criteria The final convergence threshold
+     * @returns \e true if final convergence is reached
      */
     bool isFinalConvergenceReached(const gpr::Observation& middle_point,
                                    const double stop_criteria);
 
     /**
-     * @brief Return \e true if rotational convergence is reached.
+     * @brief Rotational convergence test
+     *
+     * @param orient The orientation coordinates
+     * @param stop_criteria The final convergence threshold
+     * @returns \e true if rotational convergence is reached
      */
     bool isRotationalConvergenceReached(const gpr::Coord& orient,
                                         gpr::Observation& middle_point);
-    
+
     /**
      * @brief Rotate the dimer.
      */
-    bool rotateDimer(const double stop_criteria,
-                     gpr::Coord& orient,
-                     gpr::LBFGSInfo& rot_info,
-                     gpr::Observation& middle_point,
+    bool rotateDimer(const double stop_criteria, gpr::Coord& orient,
+                     gpr::LBFGSInfo& rot_info, gpr::Observation& middle_point,
                      gpr::Observation& approx_obs);
 
     /**
@@ -177,33 +194,32 @@ public:
     void translateDimer(const gpr::Observation& middle_point,
                         const gpr::Coord& orient,
                         const gpr::Observation& approx_obs,
-                        const double curvature,
-                        gpr::LBFGSInfo& trans_info,
+                        const double curvature, gpr::LBFGSInfo& trans_info,
                         gpr::Coord& R_new);
-    
+
 private:
     /**
      * @brief Clears all internal data.
      */
     void clear();
-    
+
     bool isAtomsConfigurationCorrect();
 
     /**
      * @brief Evaluate accurate energy and force at middle point of the dimer.
      */
     template <typename Pot>
-    void evaluateAccurateEnergyAndForceAtMidPoint(gpr::Observation& middle_point,
-                                                  Pot& general_potential);
+    void evaluateAccurateEnergyAndForceAtMidPoint(
+        gpr::Observation& middle_point, Pot& general_potential);
 
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      */
     template <typename Pot>
-    void evaluateAccurateEnergyAndForce(gpr::Observation& obs, Pot& general_potential);
+    void evaluateAccurateEnergyAndForce(gpr::Observation& obs,
+                                        Pot& general_potential);
 
-    void updateLocation(const gpr::Coord orient,
-                        const gpr::Coord& middle_point,
+    void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
 
     /**
@@ -266,45 +282,39 @@ private:
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
                          const gpr::Coord& orient_init_gpr,
-                         gpr::Coord& R_previous,
-                         gpr::Coord& orient_previous,
-                         gpr::Observation& middle_point,
-                         gpr::Coord& orient);
-    
+                         gpr::Coord& R_previous, gpr::Coord& orient_previous,
+                         gpr::Observation& middle_point, gpr::Coord& orient);
+
     /**
      * @brief Perfom initial rotations of a dimer.
      *
-     * This function corresponds to step 5 from section 3.2: "Minimum mode saddle point searches using
-     * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
-     * Vilhjalmur Asgeirsson, Aki Vehtari, Hannes J ́onsson
+     * This function corresponds to step 5 from section 3.2: "Minimum mode
+     * saddle point searches using Gaussian process regression with
+     * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
+     * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
     template <typename Pot>
-    void performInitialRotations(gpr::Observation& middle_point, gpr::Coord& orient,
-                                 Pot& potential);
-    
+    void performInitialRotations(gpr::Observation& middle_point,
+                                 gpr::Coord& orient, Pot& potential);
+
     /**
      * @brief Perfom GPR iterations.
      *
-     * This function corresponds to step 6 from section 3.2: "Minimum mode saddle point searches using
-     * Gaussian process regression with inverse-distance covariance function", Olli-Pekka Koistinen,
-     * Vilhjalmur Asgeirsson, Aki Vehtari, Hannes J ́onsson
+     * This function corresponds to step 6 from section 3.2: "Minimum mode
+     * saddle point searches using Gaussian process regression with
+     * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
+     * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
     template <typename Pot>
-    std::pair<double, gpr::Coord> performGPRIterations(gpr::Observation& middle_point,
-                                                       gpr::Coord& orient,
-                                                       Pot& potential);
-    
+    std::pair<double, gpr::Coord> performGPRIterations(
+        gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential);
+
     // Returns curvature
-    double performRotationAndTranslationWithGPR(const double stop_dimer_gp,
-                                                gpr::Observation& middle_point,
-                                                gpr::Coord& orient,
-                                                gpr::Coord& R_latest_conv,
-                                                gpr::Coord& R_previous,
-                                                gpr::Coord& orient_latest_conv,
-                                                gpr::Coord& orient_previous,
-                                                gpr::Coord& R_new,
-                                                gpr::Index_t& num_esmax,
-                                                gpr::Index_t& num_es1);
+    double performRotationAndTranslationWithGPR(
+        const double stop_dimer_gp, gpr::Observation& middle_point,
+        gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+        gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1);
 
     // Returns curvature
     double performRotationAndTranslationPure(gpr::Observation& middle_point,
@@ -313,23 +323,24 @@ private:
                                              gpr::Coord& R_new,
                                              gpr::LBFGSInfo& rot_info,
                                              gpr::LBFGSInfo& trans_info);
-    
+
     inline double calculateCurvature(const gpr::Coord& orient,
                                      const gpr::Observation& approx_obs);
-    
-    inline void assignFinalResults(const gpr::Observation& middle_point,
-                                     const std::pair<double, gpr::Coord>& eigen_data);
-    
+
+    inline void assignFinalResults(
+        const gpr::Observation& middle_point,
+        const std::pair<double, gpr::Coord>& eigen_data);
+
     void writeLatticeData(gpr::Observation& middle_point);
-   
+
     void pruneObservedData();
-    
+
 private:
     /**
      * Configuration of atoms
      */
     gpr::AtomsConfiguration atoms_config;
-    
+
     /**
      * Dimensions of the computational box.
      */
@@ -354,7 +365,7 @@ private:
      * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
     gpr::Observation all_obs;
-    
+
     /**
      * Final results
      */
@@ -377,13 +388,14 @@ private:
      * Object of GPR model
      */
     gpr::GaussianProcessRegression* gpr_model;
-    
+
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
     double divisor_stop_criteria_gpr;
 
     /**
-     * Dimer separation (distance from the middle point of the dimer to the two images)
+     * Dimer separation (distance from the middle point of the dimer to the two
+     * images)
      */
     double dimer_sep;
 
@@ -391,11 +403,11 @@ private:
      * Maximum number of initial rotations (0 if initial rotations skipped)
      */
     gpr::IterationsLimits max_iter_init_rot;
-    
+
     gpr::IterationsLimits max_iter_new_pairs;
-    
+
     gpr::IterationsLimits max_iter_relax_rot;
-    
+
     bool assume_many_iterations;
 
     /**
@@ -440,7 +452,7 @@ private:
     gpr::Index_t start_prune_at;
     gpr::Index_t nprune_vals;
     double prune_threshold;
-    
+
     /**
      * Object for logging
      */
@@ -450,10 +462,10 @@ private:
      * Just a counter to be returned to EON
      */
     gpr::Index_t totalIterations;
-    
+
     gpr::Index_t num_of_gen_potential_calls;
     gpr::Index_t num_of_gpr_potential_calls;
-    
+
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
     gpr::EnergySurfaceOutputInfo debug_output_info;

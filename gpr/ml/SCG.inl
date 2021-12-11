@@ -12,8 +12,8 @@
 #include <cfloat>
 #include <cmath>
 
-#include "../../structures/Structures.h"
 #include "../../managers/io//LogManager.h"
+#include "../../structures/Structures.h"
 
 namespace funcmin {
 
@@ -33,8 +33,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::EnergyAndGradient energy_and_gradient;
     gpr::io::LogManager log_man;
-    
-    Eigen::VectorXd r, r_new, r_old;//, r_plus;
+
+    Eigen::VectorXd r, r_new, r_old;  //, r_plus;
     Eigen::VectorXd p;
     Eigen::VectorXd x_new, x_plus;
 
@@ -50,12 +50,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     energy_and_gradient.energy = &f_old;
     energy_and_gradient.gradient = &r_old;
     (holder.*func_to_min)(w, x, x_ind, y, energy_and_gradient);
-    
+
     r = r_old;
     p = -r;
-    
-    if (settings.report_level >= 1)
-        log_man << "\n";
+
+    if (settings.report_level >= 1) log_man << "\n";
 
     // Main optimization loop
     while (iter_counter < settings.max_iter) {
@@ -75,7 +74,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             if (kappa < DBL_EPSILON) {
                 if (settings.report_level >= 2) {
                     log_man << " Gradient smaller than machine precission"
-                              << "\n";
+                            << "\n";
                 }
                 exit_code = 1;
                 break;
@@ -122,7 +121,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
             log_man << " Warning! Function value at xnew not finite "
-                       "or a number" << "\n";
+                       "or a number"
+                    << "\n";
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
             delta = gamma + settings.lambda * kappa;
@@ -166,8 +166,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 r = r_new;
 
                 // If the gradient is zero then we are done.
-                if (r.dot(r) <
-                    DBL_EPSILON) {  //  && all(isreal(grad_new)
+                if (r.dot(r) < DBL_EPSILON) {  //  && all(isreal(grad_new)
                     exit_code = 1;
                     break;
                 }
@@ -188,9 +187,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             exit_code = 0;
             if (settings.report_level >= 1) {
                 log_man << " Warning: Optimization stopped because lambda "
-                             "parameter reached limit. Check that the analytic "
-                             "gradients are correct!"
-                          << "\n";
+                           "parameter reached limit. Check that the analytic "
+                           "gradients are correct!"
+                        << "\n";
             }
             break;
         }
@@ -215,17 +214,16 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     exit_code = 0;
     if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
         log_man << " Maximum number of iterations has been exceeded."
-                  << "\n";
+                << "\n";
     }
-    
+
     if (settings.report_level >= 2) {
         log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
-                  << "."
-                  << "\n";
+                << "."
+                << "\n";
     }
-    
-    if (settings.report_level >= 1)
-        log_man << "\n";
+
+    if (settings.report_level >= 1) log_man << "\n";
 }
 
 inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
@@ -234,9 +232,7 @@ inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
 
     for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
         double abs_val = fabs(vec(n));
-        if (abs_val > res) {
-            res = abs_val;
-        }
+        if (abs_val > res) { res = abs_val; }
     }
 
     return res;

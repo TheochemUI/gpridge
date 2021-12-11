@@ -11,8 +11,8 @@
 
 #include <Eigen/Core>
 
-#include "../../data_types/Coord.h"
 #include "../../backend/Macros.h"
+#include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
 
 namespace gpr {
@@ -25,7 +25,7 @@ class LBFGS {
 public:
     LBFGS();
     ~LBFGS();
-    
+
     /**
      * @brief Executes LBFGS algorithm to find rotational direction.
      * @param F Force.
@@ -34,7 +34,7 @@ public:
      * @param z Final result on search direction.
      */
     void execute(const Coord& F, const LBFGSInfo& info, Eigen::VectorXd& z);
-    
+
 private:
     double default_scaling;
 };
