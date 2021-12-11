@@ -57,4 +57,5 @@ jobs:
       - name: Run
         shell: bash -l {0}
         run: |
-          ./builddir/gprd
+          cd builddir
+          ./gprd
