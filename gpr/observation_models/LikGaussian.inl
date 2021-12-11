@@ -16,7 +16,7 @@ inline void LikGaussian::setSigma2(const double value)
 }
 
 inline void LikGaussian::setPriorParametersGaussian(const PriorBase& prior)
-
+{
     prior_parameters_gaussian.setParameters(prior);
 }
 
