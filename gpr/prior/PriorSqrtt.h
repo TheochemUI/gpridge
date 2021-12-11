@@ -12,7 +12,7 @@
 #include <string>
 
 #include "../../data_types/Field.h"
-#include "PriorParameters.h"
+#include "PriorBase.h"
 
 namespace gpr {
 
@@ -24,14 +24,14 @@ namespace gpr {
  * have the specified values. Any unspecified parameters are set
  * to default values.
  */
-class PriorSqrtt : public PriorParameters {
+class PriorSqrtt : public PriorBase {
 public:
     PriorSqrtt() { }
     virtual ~PriorSqrtt() { }
 
-    double calculateLogPrior(const Field<double>& x);
+    double calculateLogPrior(const Field<double>& x) override;
 
-    Field<double> calculateLogPriorGradient(const Field<double>& x);
+    Field<double> calculateLogPriorGradient(const Field<double>& x) override;
 };
 
 } /* namespace gpr */

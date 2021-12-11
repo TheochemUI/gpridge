@@ -34,7 +34,7 @@ TEST_F(SCGTest, optimization)
     Eigen::VectorXd w_ref(3);
     gpr::Field<double> tmp;
     gpr::AtomsConfiguration conf_info;
-    gpr::PriorParameters parameters;
+    gpr::PriorBase parameters;
     gpr::GPRSetup gpr_parameters;
     gpr::OptimizationAlgorithmSettings settings;
     io::FileManager io_manager;

@@ -15,7 +15,7 @@
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
-#include "../prior/PriorParameters.h"
+#include "../prior/PriorBase.h"
 
 namespace gpr {
 
@@ -225,13 +225,13 @@ public:
 
     inline void clear();
 
-    inline void setPriorParametersGaussian(const PriorParameters& prior);
+    inline void setPriorParametersGaussian(const PriorBase& prior);
 
-    inline void setPriorParametersSqrtt(const PriorParameters& prior);
+    inline void setPriorParametersSqrtt(const PriorBase& prior);
 
-    inline PriorParameters getPriorParametersGaussian();
+    inline PriorBase getPriorParametersGaussian();
 
-    inline PriorParameters getPriorParametersSqrtt();
+    inline PriorBase getPriorParametersSqrtt();
 
     /**
      * @brief Combine parameters of the covariance function into one Eigen
@@ -248,8 +248,8 @@ private:
     Field<double> lengthScale;
     AtomsConfiguration conf_info;
 
-    PriorParameters prior_parameters_gaussian;
-    PriorParameters prior_parameters_sqrtt;
+    PriorBase prior_parameters_gaussian;
+    PriorBase prior_parameters_sqrtt;
 };
 
 } /* namespace gpr */
