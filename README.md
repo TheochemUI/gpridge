@@ -36,6 +36,12 @@ meson setup builddir
 meson compile -C builddir
 ```
 
+Recall that a release build with `meson` is via:
+
+``` bash
+meson setup builddir --buildtype=release --optimization=3
+```
+
 3. Profit
 
 ``` bash
