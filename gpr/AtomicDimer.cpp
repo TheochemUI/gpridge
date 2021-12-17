@@ -102,7 +102,7 @@ bool AtomicDimer::isFinalConvergenceReached(
     double max_value = middle_point.G.getMaxAbsElt();
 
     if (max_value < stop_criteria) return true;
-    std::cout << "Current Max is " << max_value << "\n";
+    log_man << "Current Max is " << max_value << "\n";
 
     return false;
 }
@@ -181,6 +181,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             checkRotationalConvergence(orient, orient_old, stop_criteria);
     } else {
         terminate_loop = true;
+        log_man << "Terminated due to R_obs is empty\n";
     }
 
     return terminate_loop;
@@ -506,7 +507,7 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
     orig_coord.z -= debug_output_info.offset;
     current_coord = orig_coord;
 
-    // We consider only a small square arond the middle point
+    // We consider only a small square around the middle point
     // FIXME: make it generic (for arbitrary number of moving atoms)
     Jmax = debug_output_info.offset * 2. / debug_output_info.dy + 1;
     Kmax = debug_output_info.offset * 2. / debug_output_info.dz + 1;
@@ -520,7 +521,7 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
                                    "'. Command exited with the code " +
                                    std::to_string(error));
 
-    std::cout << "...Writing output files: " << file_counter << "\n";
+    log_man << "...Writing output files: " << file_counter << "\n";
 
     gpr::Field<double> loc_E;
     gpr::Coord loc_R, loc_G;
@@ -590,10 +591,7 @@ double AtomicDimer::performRotationAndTranslationPure(
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
                         middle_point, approx_obs);
 
-        if (terminate_loop) {
-            log_man << "Terminated due to R_obs is empty\n";
-            break;
-        }
+        if (terminate_loop) { break; }
     }
 
     // Translate the dimer
