@@ -42,7 +42,6 @@ jobs:
             ~/micromamba/envs
           key: ${{ runner.os }}-conda
       - name: Install Micromamba
-        if: steps.cache-mmamba.outputs.cache-hit != 'true'
         uses: mamba-org/provision-with-micromamba@main
         with:
           environment-file: environment.yml
