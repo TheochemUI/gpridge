@@ -4,3 +4,4 @@ ipython
 plotnine
 siuba
 pandas
+pybind11
