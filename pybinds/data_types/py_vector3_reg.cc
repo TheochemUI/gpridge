@@ -37,8 +37,10 @@ void py_vector3_reg(py::module_ &m) {
         .def(py::self -= double())
         .def(py::self *= double())
         .def(py::self /= double())
-        // .def("assign", &gpr::vector3_reg::operator=) // vector3_reg &operator=(const vector3_reg
-        // &other)
+        .def("assign",
+             [](gpr::vector3_reg &self) {
+                 self = gpr::vector3_reg(self);
+             }) // vector3_reg &operator=(const vector3_reg &other)
         .def("assign",
              py::overload_cast<double>(
                  &gpr::vector3_reg::operator=)) // vector3_reg &operator=(elt_type value)
@@ -47,10 +49,26 @@ void py_vector3_reg(py::module_ &m) {
         ** Methods
         */
         .def("set", &gpr::vector3_reg::set, py::arg("_x"), "_y"_a, "_z"_a)
+        .def("cross", &gpr::vector3_reg::cross, py::arg("other"))
+        .def("dot", &gpr::vector3_reg::dot, py::arg("other"))
+        .def("length", &gpr::vector3_reg::length)
+        .def("rlength", &gpr::vector3_reg::rlength)
+        .def("normalize", &gpr::vector3_reg::normalize)
+        .def("pack", &gpr::vector3_reg::pack)
+        // >> , << and the comma operator are not bound
+
+        /*
+        ** Properties
+        */
+        // TODO: Bind access to and from data and x,y,z
 
         /*
         ** Python helpers
         */
 
-        .def("__repr__", [](const gpr::vector3_reg &a) { return "<vector3_reg object>"; });
+        .def("__repr__", [](const gpr::vector3_reg &a) {
+            std::ostringstream stream;
+            stream << a;
+            return stream.str();
+        });
 }

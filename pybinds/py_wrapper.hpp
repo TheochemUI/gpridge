@@ -16,6 +16,9 @@
 #include <pybind11/operators.h> // For py::self
 #include <pybind11/stl.h>
 
+#include <fmt/core.h>
+#include <fmt/printf.h>
+
 // Namespaces
 using namespace std::string_literals; // For ""s
 using namespace pybind11::literals;   // For ""_a
