@@ -1,0 +1,6 @@
+numpy
+scipy
+ipython
+plotnine
+siuba
+pandas
