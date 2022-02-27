@@ -95,7 +95,8 @@ pyb11f = py.extension_module('pyegpr',
           sources : [
             'pybinds/py_wrapper.cc',
             'pybinds/data_types/py_vector3_reg.cc',
-            'pybinds/data_types/py_field.cc'
+            'pybinds/data_types/py_field.cc',
+            'pybinds/data_types/py_coord.cc'
             ],
           dependencies : pyb11f_deps,
           link_with : libgprd,

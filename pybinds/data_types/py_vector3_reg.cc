@@ -71,4 +71,5 @@ void py_vector3_reg(py::module_ &m) {
             stream << a;
             return stream.str();
         });
+    py::implicitly_convertible<std::vector<double>, gpr::vector3_reg>();
 }

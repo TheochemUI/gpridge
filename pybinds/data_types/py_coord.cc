@@ -10,31 +10,56 @@ void py_coord(py::module_ &m) {
         ** Constructors
         */
         .def(py::init<>())
+        // Copy constructors
+        .def("__copy__", [](const gpr::Coord &self) { return gpr::Coord(self); })
+        .def(
+            "__deepcopy__",
+            [](const gpr::Coord &self, py::dict) { return gpr::Coord(self); },
+            "memo"_a)
 
         /*
         ** Operators
         */
 
         /*
-        ** Methods
-        */
-        //  .def("at",
-        // [](gpr::Coord &self, const gpr::Index_t i, const gpr::Index_t j)
-        // {
-        //     self.at(i, j);
-        // })
-        // .def("at", py::overload_cast<const gpr::Index_t>(&gpr::Coord::at), py::arg("i"))
-        // .def("at", py::overload_cast<const gpr::Index_t /*i*/, const gpr::Index_t /*j*/>(&gpr::Coord::at), py::arg("i"), "j"_a)
-
-        /*
         ** Properties
         */
-        // TODO: Bind access to and from data and x,y,z
+        .def_property_readonly("npoints", &gpr::Coord::getNumPoints)
+
+        /*
+        ** Methods
+        */
+        // Since these use a lot of classes defined elsewhere these are easier to bind manually
+         .def("at",
+        [](gpr::Coord &self, const gpr::Index_t i, const gpr::Index_t j)
+        {
+            self.at(i, j);
+        })
+         .def("at",
+        [](gpr::Coord &self, const gpr::Index_t i)
+        {
+            self.at(i);
+        })
+         .def("set",
+        [](gpr::Coord &self, const gpr::Index_t i, const gpr::vector3_reg vec)
+        {
+            self.set(i, vec);
+        })
+         .def("set",
+        [](gpr::Coord &self, const gpr::Index_t i, const gpr::Index_t j, const gpr::vector3_reg vec)
+        {
+            self.set(i, j, vec);
+        })
+        // FIXME: This function does NOT do what one expects
+        .def("appendVector3D", &gpr::Coord::appendVector3D, py::arg("vector"))
+        .def("deleteColumnAt", &gpr::Coord::deleteColumnAt, py::arg("j"))
+        .def("normalizeRow", &gpr::Coord::normalizeRow, py::arg("i"))
 
         /*
         ** Python helpers
         */
         .def("__repr__", [](const gpr::Coord &a) {
+            a.print();
             return "<Coord object>";
         });
 }
