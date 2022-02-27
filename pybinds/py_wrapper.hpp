@@ -7,7 +7,10 @@
 #include <string>
 
 // Basics
+// clang-format off
 #include "../../data_types/Vector3_reg.h"
+#include "../../data_types/Field.h"
+#include "../../data_types/Coord.h"
 
 // Bindings
 #include <pybind11/pybind11.h>
@@ -17,7 +20,7 @@
 #include <pybind11/stl.h>
 
 #include <fmt/core.h>
-#include <fmt/printf.h>
+// clang-format on
 
 // Namespaces
 using namespace std::string_literals; // For ""s
@@ -26,5 +29,7 @@ namespace py = pybind11;              // Convention
 
 // Forward declarations
 void py_vector3_reg(py::module_ &m);
+void py_field(py::module_ &m);
+// void py_coord(py::module_ &m);
 
 #endif /* PY_WRAPPER_H */
