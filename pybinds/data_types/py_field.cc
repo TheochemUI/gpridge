@@ -86,6 +86,7 @@ void py_field(py::module_ &m) {
         .def("deleteColumn", &gpr::Field<double>::deleteColumn, py::arg("i"))
         .def("clear", &gpr::Field<double>::clear)
         .def("printSizes", &gpr::Field<double>::printSizes)
+        .def("print", &gpr::Field<double>::print)
         // // Redundant, these are read from properties
         // // .def("getDimensions", &gpr::Field::getDimensions)
         // // .def("getNumRows", &gpr::Field::getNumRows)
@@ -94,5 +95,5 @@ void py_field(py::module_ &m) {
         /*
         ** Python helpers
         */
-        .def("__repr__", [](const gpr::Field<double> &a) { a.print(); return "<gpr::Field object>"; });
+        .def("__repr__", [](const gpr::Field<double> &a) { return "<gpr::Field object>"; });
 }
