@@ -31,5 +31,6 @@ namespace py = pybind11;              // Convention
 void py_vector3_reg(py::module_ &m);
 void py_field(py::module_ &m);
 void py_coord(py::module_ &m);
+void py_structures(py::module_ &m);
 
 #endif /* PY_WRAPPER_H */

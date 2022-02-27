@@ -84,9 +84,10 @@ if (not meson.is_subproject())
 py = import('python').find_installation()
 python_dep = py.dependency()
 pyb11f_deps = [ python_dep ]
+fmt_dep = dependency('fmt', method : 'cmake',  modules : ['fmt::fmt'],  required : false)
 
 
-pyb11f_deps += [gprd_deps,
+pyb11f_deps += [gprd_deps, fmt_dep,
                dependency('python3'),
                dependency('pybind11'),
                declare_dependency(link_args: '-lstdc++') ]
@@ -96,7 +97,8 @@ pyb11f = py.extension_module('pyegpr',
             'pybinds/py_wrapper.cc',
             'pybinds/data_types/py_vector3_reg.cc',
             'pybinds/data_types/py_field.cc',
-            'pybinds/data_types/py_coord.cc'
+            'pybinds/data_types/py_coord.cc',
+            'pybinds/py_structures.cc',
             ],
           dependencies : pyb11f_deps,
           link_with : libgprd,
