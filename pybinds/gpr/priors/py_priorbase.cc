@@ -1,7 +1,7 @@
 #include "py_priorbase.hpp"
 
 void py_priorbase(py::module_ &m) {
-    py::class_<gpr::PriorBase, PyPriorBase<> >(m, "PriorBase")
+    py::class_<gpr::PriorBase, PyPriorBaseFactory<> >(m, "PriorBase")
         .def(py::init())
         .def_property("mu", &gpr::PriorBase::getMu, &gpr::PriorBase::setMu)
         .def_property("s2", &gpr::PriorBase::getS2, &gpr::PriorBase::setS2)

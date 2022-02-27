@@ -2,12 +2,12 @@
 #define PY_PRIORBASE_H
 
 // clang-format off
-#include "../../gpr/prior/PriorBase.h"
-#include "../py_wrapper.hpp"
+#include "../../../gpr/prior/PriorBase.h"
+#include "../../py_wrapper.hpp"
 // clang-format on
 
 template <class PriorBaseTmpl = gpr::PriorBase>
-class PyPriorBase : public PriorBaseTmpl {
+class PyPriorBaseFactory : public PriorBaseTmpl {
 public:
     using PriorBaseTmpl::PriorBaseTmpl;
     double calculateLogPrior(const gpr::Field<double> &x) override {
