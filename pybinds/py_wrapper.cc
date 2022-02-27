@@ -5,4 +5,5 @@ PYBIND11_MODULE(pyegpr, m) {
     py_field(m);
     py_coord(m);
     py_structures(m);
+    py_priorbase(m);
 }
