@@ -8,6 +8,15 @@ def test_repr():
     assert str(a) == "0 0 0"
 
 
+def test_members():
+    a = v3reg(1, 2, 3)
+    assert a.x == 1
+    assert a.y == 2
+    assert a.z == 3
+    np.testing.assert_array_equal(a.data,
+                                  np.array([1, 2, 3]))
+
+
 def test_default_constructor():
     a = v3reg()
     assert ut.npv3_eqv(v3r=a,

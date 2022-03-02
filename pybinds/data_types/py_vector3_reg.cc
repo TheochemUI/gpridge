@@ -1,5 +1,6 @@
 // clang-format off
 #include "../py_wrapper.hpp"
+#include <Eigen/Core>
 // clang-format on
 
 // Note that this assumes that the typename elt_type resolves to a double
@@ -60,7 +61,19 @@ void py_vector3_reg(py::module_ &m) {
         /*
         ** Properties
         */
-        // TODO: Bind access to and from data and x,y,z
+        // Possibly allow data() to be written to as well
+        .def_property("data", [](const gpr::vector3_reg &a){ return Eigen::RowVector3d(a.data); },
+                      [](gpr::vector3_reg &a, const Eigen::RowVector3d data){
+                              a.data[0] = data[0];
+                              a.data[1] = data[1];
+                              a.data[2] = data[2];
+                      })
+        .def_property("x", [](const gpr::vector3_reg &a){ return a.x; },
+                      [](gpr::vector3_reg &a, const double x){ a.x = x; })
+        .def_property("y", [](const gpr::vector3_reg &a){ return a.y; },
+                      [](gpr::vector3_reg &a, const double y){ a.y = y; })
+        .def_property("z", [](const gpr::vector3_reg &a){ return a.z; },
+                      [](gpr::vector3_reg &a, const double z){ a.z = z; })
 
         /*
         ** Python helpers
