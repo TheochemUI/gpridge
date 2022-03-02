@@ -48,7 +48,7 @@ void py_vector3_reg(py::module_ &m) {
         /*
         ** Methods
         */
-        .def("set", &gpr::vector3_reg::set, py::arg("_x"), "_y"_a, "_z"_a)
+        .def("set", &gpr::vector3_reg::set, py::kw_only(), py::arg("x"), "y"_a, "z"_a)
         .def("cross", &gpr::vector3_reg::cross, py::arg("other"))
         .def("dot", &gpr::vector3_reg::dot, py::arg("other"))
         .def("length", &gpr::vector3_reg::length)
