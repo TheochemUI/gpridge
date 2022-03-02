@@ -65,6 +65,28 @@ Elapsed time: 18.092s
 0.00123983 0.0022487 0.00325383 -1.93536e-07 -0.00136041 0.000147053 
 ```
 
+## Testing
+
+### Python bindings
+
+To run the tests for the python bindings (assuming the `conda` environment), we
+will need to ensure the installation is relative to the appropriate path. We
+will opt to also ensure static linkage for ease of use.
+
+``` bash
+meson setup bbdir --prefix=$CONDA_PREFIX \ # Set to correct writable path
+     --default-library=static \ # Default to static
+     -Dfortran_link_args=-static # Fortran needs a bit more information
+meson compile -C bbdir 
+meson install -C bbdir
+```
+
+Now the existing test suite with `pytest` can be run as usual.
+
+``` bash
+pytest tests/pybinds/
+```
+
 # HOWTO [Older]
 
 1. Download `googletests` framework:
