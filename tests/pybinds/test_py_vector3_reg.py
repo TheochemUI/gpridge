@@ -10,9 +10,10 @@ def test_repr():
 
 def test_default_constructor():
     a = v3reg()
-    assert ut.npv3_eqv(a, np.array([0, 0, 0]))
-    assert ut.npv3_eqv(v3reg(1, 2, 3),
-                       np.array([1, 2, 3]))
+    assert ut.npv3_eqv(v3r=a,
+                       npv=np.array([0, 0, 0]))
+    assert ut.npv3_eqv(v3r=v3reg(1, 2, 3),
+                       npv=np.array([1, 2, 3]))
     c = a.__copy__()
     assert str(c) == str(a)
 
@@ -22,10 +23,14 @@ def test_operators():
     a_np = np.array([1, 1, 18])
     b = v3reg(1, 2, 3)
     b_np = np.array([1, 2, 3])
-    assert ut.npv3_eqv(a + b, a_np + b_np)
-    assert ut.npv3_eqv(a - b, a_np - b_np)
-    assert ut.npv3_eqv(a * b, a_np * b_np)
-    assert ut.npv3_eqv(a / b, a_np / b_np)
+    assert ut.npv3_eqv(v3r=a + b,
+                       npv=a_np + b_np)
+    assert ut.npv3_eqv(v3r=a - b,
+                       npv=a_np - b_np)
+    assert ut.npv3_eqv(v3r=a * b,
+                       npv=a_np * b_np)
+    assert ut.npv3_eqv(v3r=a / b,
+                       npv=a_np / b_np)
     a += b
     assert str(a) == "2 3 21"
     a -= b
@@ -43,7 +48,8 @@ def test_operators():
 def test_set():
     a = v3reg()
     a.set(x=1, y=2, z=2.3)
-    assert ut.npv3_eqv(a, np.array([1, 2, 2.3]))
+    assert ut.npv3_eqv(v3r=a,
+                       npv=np.array([1, 2, 2.3]))
 
 
 def test_cross():
@@ -52,5 +58,40 @@ def test_cross():
     a_np = np.array([1, 2, 3])
     b_np = np.array([4, 5, 6])
     assert str(a.cross(b)) == "-3 6 -3"
-    assert ut.npv3_eqv(a.cross(b),
-                       np.cross(a_np, b_np))
+    assert ut.npv3_eqv(v3r=a.cross(b),
+                       npv=np.cross(a_np, b_np))
+
+
+def test_dot():
+    a = v3reg(1, 2, 3)
+    b = v3reg(4, 5, 6)
+    a_np = np.array([1, 2, 3])
+    b_np = np.array([4, 5, 6])
+    assert str(a.dot(b)) == "32.0"
+    assert ut.npv3_eqv(v3r=a.dot(b),
+                       npv=np.dot(a_np, b_np))
+
+
+def test_length_rlength():
+    a = v3reg(1, 2, 3)
+    a_np = np.array([1, 2, 3])
+    a_dist = np.sqrt(np.sum(a_np**2))
+    assert ut.npv3_eqv(v3r=a.length(),
+                       npv=a_dist)
+    assert ut.npv3_eqv(v3r=a.rlength(),
+                       npv=1/a_dist)
+
+
+def test_normalize():
+    a = v3reg(1, 2, 3)
+    a_np = np.array([1, 2, 3])
+    a_normalized = a_np / np.sqrt(np.sum(a_np**2))
+    assert ut.npv3_eqv(v3r=a.normalize(),
+                       npv=a_normalized)
+
+
+def test_pack():
+    a = v3reg(1, 2, 3)
+    a_np = np.array([1, 2, 3])
+    assert ut.npv3_eqv(v3r=a.pack(),
+                       npv=np.sum(a_np))
