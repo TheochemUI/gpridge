@@ -105,5 +105,6 @@ pyb11f = py.extension_module('pyegpr',
           dependencies : pyb11f_deps,
           link_with : libgprd,
           cpp_args : gprd_extra_args,
-          install : true)
+          install : true,
+          )
 endif
