@@ -65,12 +65,15 @@ void py_field(py::module_ &m) {
              py::overload_cast<const gpr::Index_t /*row*/>(&gpr::Field<double>::setZero),
              py::arg("row"))
         .def("set", &gpr::Field<double>::set, py::arg("value"))
+         // TODO: Document / overload set
+        .def("setval", [](gpr::Field<double> &self, gpr::Index_t b, gpr::Index_t c, double val){ self(b, c) = val; })
         .def("extractRowAsVector", &gpr::Field<double>::extractRowAsVector, py::arg("i"))
         .def("extractRowAsEigenVector", &gpr::Field<double>::extractRowAsEigenVector, py::arg("i"))
         .def("assignToRow", &gpr::Field<double>::assignToRow, py::arg("i"), "other"_a)
         .def("extractEigenMatrix", &gpr::Field<double>::extractEigenMatrix)
         .def("extractEigenVector", &gpr::Field<double>::extractEigenVector)
-        .def("assignFromEigenMatrix", &gpr::Field<double>::assignFromEigenMatrix, py::arg("reference_matrix"))
+        // TODO: make this work later
+        // .def("assignFromEigenMatrix", &gpr::Field<double>::assignFromEigenMatrix, py::arg("reference_matrix"))
         .def("dot", &gpr::Field<double>::dot, py::arg("other"))
         .def("norm", &gpr::Field<double>::norm)
         .def("getMean", &gpr::Field<double>::getMean)

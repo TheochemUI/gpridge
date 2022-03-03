@@ -62,8 +62,8 @@ void py_vector3_reg(py::module_ &m) {
         ** Properties
         */
         // Possibly allow data() to be written to as well
-        .def_property("data", [](const gpr::vector3_reg &a){ return Eigen::RowVector3d(a.data); },
-                      [](gpr::vector3_reg &a, const Eigen::RowVector3d data){
+        .def_property("data", [](const gpr::vector3_reg &a){ return Eigen::Vector3d(a.data); },
+                      [](gpr::vector3_reg &a, const Eigen::Vector3d data){
                               a.data[0] = data[0];
                               a.data[1] = data[1];
                               a.data[2] = data[2];

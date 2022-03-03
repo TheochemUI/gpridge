@@ -25,7 +25,10 @@ def test_prior_logunif():
     a.mu = 50
     a.s2 = 20
     a.nu = 100
-    x.assignFromEigenMatrix(np.array([5000, -5]))
+    # Broken assignment
+    # x.assignFromEigenMatrix(np.array([5000, -5]))
+    # Corrected
+    x.set(888.953211438594e-006)
     lpred = a.calculateLogPriorGradient(x).extractEigenMatrix()
     assert lpred[0][0] == -0.0002
     assert lpred[0][1] == -np.inf
