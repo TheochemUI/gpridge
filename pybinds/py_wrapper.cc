@@ -7,4 +7,5 @@ PYBIND11_MODULE(pyegpr, m) {
     py_structures(m);
     py_priorbase(m);
     py_priors(m);
+    py_likgaussian(m);
 }

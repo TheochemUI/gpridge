@@ -34,5 +34,6 @@ void py_coord(py::module_ &m);
 void py_structures(py::module_ &m);
 void py_priorbase(py::module_ &m);
 void py_priors(py::module_ &m);
+void py_likgaussian(py::module &m);
 
 #endif /* PY_WRAPPER_H */
