@@ -8,4 +8,6 @@ PYBIND11_MODULE(pyegpr, m) {
     py_priorbase(m);
     py_priors(m);
     py_likgaussian(m);
+    py_sexpatcf(m);
+    py_constantcf(m);
 }
