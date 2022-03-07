@@ -58,7 +58,7 @@ struct Derivatives {
 };
 
 /**
- * @brief Sturcture of pair of indices.
+ * @brief Stucture of pair of indices.
  */
 struct Indices2D {
     uint32_t i;

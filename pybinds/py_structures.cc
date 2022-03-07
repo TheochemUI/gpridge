@@ -31,4 +31,24 @@ void py_structures(py::module_ &m) {
         .def("__repr__", [](gpr::GPRSetup &self) {
             return fmt::format("sigma2: {}\t jitter_sigma2: {}\n <GPR GPRSetup>", self.sigma2, self.jitter_sigma2);
         });
+    py::class_<gpr::OptimizationAlgorithmSettings>(m, "OptimizationAlgorithmSettings")
+        .def(py::init<>())
+        .def_property("check_derivative", [](gpr::OptimizationAlgorithmSettings &self){return self.check_derivative; }, [](gpr::OptimizationAlgorithmSettings &self, bool check_derivative_val){self.check_derivative = check_derivative_val; })
+        .def_property("report_level", [](gpr::OptimizationAlgorithmSettings &self){return self.report_level; }, [](gpr::OptimizationAlgorithmSettings &self, uint8_t report_level_val){self.report_level = report_level_val; })
+        .def_property("max_iter", [](gpr::OptimizationAlgorithmSettings &self){return self.max_iter; }, [](gpr::OptimizationAlgorithmSettings &self, gpr::Index_t max_iter_val){self.max_iter = max_iter_val; })
+        .def_property("tolerance_func", [](gpr::OptimizationAlgorithmSettings &self){return self.tolerance_func; }, [](gpr::OptimizationAlgorithmSettings &self, double tolerance_func_val){self.tolerance_func = tolerance_func_val; })
+        .def_property("tolerance_sol", [](gpr::OptimizationAlgorithmSettings &self){return self.tolerance_sol; }, [](gpr::OptimizationAlgorithmSettings &self, double tolerance_sol_val){self.tolerance_sol = tolerance_sol_val; })
+        .def_property("lambda_limit", [](gpr::OptimizationAlgorithmSettings &self){return self.lambda_limit; }, [](gpr::OptimizationAlgorithmSettings &self, double lambda_limit_val){self.lambda_limit = lambda_limit_val; })
+        .def_property("lambda", [](gpr::OptimizationAlgorithmSettings &self){return self.lambda; }, [](gpr::OptimizationAlgorithmSettings &self, double lambda_val){self.lambda = lambda_val; })
+        .def("setDefault", &gpr::OptimizationAlgorithmSettings::setDefault)
+        .def("__repr__", [](gpr::OptimizationAlgorithmSettings &self) {
+                return fmt::format("check_derivative: {}\t report_level: {}\t max_iter: {}\n tolerance_func: {}\t tolerance_sol: {}\n lambda_limit: {}\t lambda: {}\n <GPR OptimizationAlgorithmSettings>", self.check_derivative, self.report_level, self.max_iter, self.tolerance_func, self.tolerance_sol, self.lambda_limit, self.lambda);
+        });
+    py::class_<gpr::EnergyAndGradient>(m, "EnergyAndGradient")
+        .def(py::init<>())
+        .def_property("energy", [](gpr::EnergyAndGradient &self){return self.energy; }, [](gpr::EnergyAndGradient &self, double energy_val){*self.energy = energy_val; })
+        .def_property("gradient", [](gpr::EnergyAndGradient &self){return self.gradient; }, [](gpr::EnergyAndGradient &self, Eigen::VectorXd gradient_val){*self.gradient = gradient_val; })
+        .def("__repr__", [](gpr::EnergyAndGradient &self) {
+            return fmt::format("energy: {}\n <GPR EnergyAndGradient>", *self.energy);
+        });
 }
