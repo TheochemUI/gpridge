@@ -51,4 +51,12 @@ void py_structures(py::module_ &m) {
         .def("__repr__", [](gpr::EnergyAndGradient &self) {
             return fmt::format("energy: {}\n <GPR EnergyAndGradient>", *self.energy);
         });
+    py::class_<gpr::AtomsPositionAndType>(m, "AtomsPositionAndType")
+        .def(py::init<>())
+            // squeeze if assigning only 1 row
+        .def_property("positions", [](gpr::AtomsPositionAndType &self){ return self.positions.extractEigenMatrix(); }, [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd pos){ self.positions.resize(pos.rows(), pos.cols(), true); self.positions.assignFromEigenMatrix(pos); })
+        .def_property("type", [](gpr::AtomsPositionAndType &self){return self.type.extractEigenMatrix(); }, [](gpr::AtomsPositionAndType &self, Eigen::MatrixXi typedets){ self.type.resize(typedets.rows(), typedets.cols(), true); self.type.assignFromEigenMatrix(typedets.cast<gpr::Index_t>() ) ;})
+        .def("__repr__", [](gpr::AtomsPositionAndType &self) {
+                return fmt::format("<GPR AtomsPositionAndType>");
+        });
 }
