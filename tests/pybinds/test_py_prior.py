@@ -1,9 +1,11 @@
 import pyegpr as egpr
 import numpy as np
+import pytest
 
+TOL_TEST = 1e-03
 
 def test_prior_gaussian():
-    a = a = egpr.PriorGaussian()
+    a = egpr.PriorGaussian()
     x = egpr.field()
     x.resize(1, 2, True)
     a.mu = 5
@@ -12,14 +14,15 @@ def test_prior_gaussian():
     x.assignFromEigenMatrix(np.array([888.953211438594e-006,
                                       888.953211438594e-006]))
     lpred = a.calculateLogPriorGradient(x).extractEigenMatrix()
-    assert lpred[0][0] == 0.2499555523394281
-    assert lpred[0][1] == 0.25
-    assert a.calculateLogPrior(x) == -6.083387121416422
+    assert lpred.squeeze()[0] == 0.2499555523394281
+    assert lpred.squeeze()[1] == 0.2499555523394281
+    assert a.calculateLogPrior(x) == pytest.approx(-6.083387121416422, TOL_TEST)
 
 
-# This feels wrong
 def test_prior_logunif():
-    a = a = egpr.PriorLogUnif()
+    lp_ref = 14.0509319087763e+000
+    lpg_ref = np.array([-1.12491859766354e+003, -1.12491859766354e+003])
+    a = egpr.PriorLogUnif()
     x = egpr.field()
     x.resize(1, 2, True)
     a.mu = 50
@@ -28,43 +31,44 @@ def test_prior_logunif():
     # Broken assignment
     # x.assignFromEigenMatrix(np.array([5000, -5]))
     # Corrected
-    x.set(888.953211438594e-006)
+    # x.set(888.953211438594e-006)
+    x.assignFromEigenMatrix(np.array([888.953211438594e-006,
+                                      888.953211438594e-006]))
     lpred = a.calculateLogPriorGradient(x).extractEigenMatrix()
-    assert lpred[0][0] == -0.0002
-    assert lpred[0][1] == -np.inf
-    assert a.calculateLogPrior(x) == 732.4571428271653
+    assert lpred.squeeze()[0] == pytest.approx(lpg_ref[0], TOL_TEST)
+    assert lpred.squeeze()[1] == pytest.approx(lpg_ref[1], TOL_TEST)
+    assert a.calculateLogPrior(x) == pytest.approx(lp_ref, TOL_TEST)
 
 
 def test_prior_sqrtt():
-    a = a = egpr.PriorSqrtt()
+    lp_ref = 7.76849175391677e+000
+    lpg_ref = -72.0591151402986e+006
+    a = egpr.PriorSqrtt()
     x = egpr.field()
-    x.resize(1, 2, True)
-    a.mu = 50
-    a.s2 = 20
-    a.nu = 10
-    x.assignFromEigenMatrix(np.array([5000, -500]))
-    lpred = a.calculateLogPriorGradient(x).extractEigenMatrix()
-    assert lpred[0][0] == -0.002661345617008592
-    assert lpred[0][1] == -np.inf
-    assert a.calculateLogPrior(x) == 339.3425733903286
+    a.mu = 0
+    a.s2 = 1
+    a.nu = 20
+    x.assignFromEigenMatrix(np.array([6.93874748072254e-009]))
+    assert a.calculateLogPrior(x) == pytest.approx(lp_ref, TOL_TEST)
+    assert a.calculateLogPriorGradient(x).extractEigenMatrix() == pytest.approx(lpg_ref, TOL_TEST)
 
 
 def test_prior_t():
-    a = a = egpr.PriorT()
+    lp_ref = -931.433340379401e-003
+    lpg_ref = -7.28568485475866e-009
+    a = egpr.PriorT()
     x = egpr.field()
-    x.resize(1, 2, True)
-    a.mu = 50
-    a.s2 = 20
-    a.nu = 100
+    a.mu = 0
+    a.s2 = 1
+    a.nu = 20
     x.assignFromEigenMatrix(np.array([5000, -5]))
-    lpred = a.calculateLogPriorGradient(x).extractEigenMatrix()
-    assert lpred[0][0] == -0.020402375073966007
-    assert lpred[0][1] == 1.1222222222222222
-    assert a.calculateLogPrior(x) == -521.1705612406704
+    x.assignFromEigenMatrix(np.array([6.93874748072254e-009]))
+    assert a.calculateLogPrior(x) == pytest.approx(lp_ref, TOL_TEST)
+    assert a.calculateLogPriorGradient(x).extractEigenMatrix() == pytest.approx(lpg_ref, TOL_TEST)
 
 
 def test_prior_unif():
-    a = a = egpr.PriorUnif()
+    a = egpr.PriorUnif()
     x = egpr.field()
     x.resize(1, 2, True)
     a.mu = 50
@@ -72,8 +76,8 @@ def test_prior_unif():
     a.nu = 10
     x.assignFromEigenMatrix(np.array([5000, -500]))
     lpred = a.calculateLogPriorGradient(x).extractEigenMatrix()
-    assert lpred[0][0] == 0.0
-    assert lpred[0][1] == 0.0
+    assert lpred.squeeze()[0] == 0.0
+    assert lpred.squeeze()[1] == 0.0
     assert a.calculateLogPrior(x) == 0.0
 
 # TODO: PriorUnif and the rest appear to be broken?
