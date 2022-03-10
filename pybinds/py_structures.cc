@@ -53,9 +53,26 @@ void py_structures(py::module_ &m) {
         });
     py::class_<gpr::AtomsPositionAndType>(m, "AtomsPositionAndType")
         .def(py::init<>())
-            // squeeze if assigning only 1 row
-        .def_property("positions", [](gpr::AtomsPositionAndType &self){ return self.positions.extractEigenMatrix(); }, [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd pos){ self.positions.resize(pos.rows(), pos.cols(), true); self.positions.assignFromEigenMatrix(pos); })
-        .def_property("type", [](gpr::AtomsPositionAndType &self){return self.type.extractEigenMatrix(); }, [](gpr::AtomsPositionAndType &self, Eigen::MatrixXi typedets){ self.type.resize(typedets.rows(), typedets.cols(), true); self.type.assignFromEigenMatrix(typedets.cast<gpr::Index_t>() ) ;})
+            .def_property("positions", [](gpr::AtomsPositionAndType &self){ return self.positions.extractEigenMatrix(); },
+                          [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd pos){
+                                  if (pos.cols() == 1){
+                                          self.positions.resize(pos.cols(), pos.rows(), true);
+                                          self.positions.assignFromEigenMatrix(pos.transpose());
+                                  } else if (pos.cols() > 1) {
+                                          self.positions.resize(pos.rows(), pos.cols(), true);
+                                          self.positions.assignFromEigenMatrix(pos);
+                                  }}
+            )
+            .def_property("type", [](gpr::AtomsPositionAndType &self){return self.type.extractEigenMatrix(); },
+                          [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd typedata){
+                                  if (typedata.cols() == 1){
+                                          self.positions.resize(typedata.cols(), typedata.rows(), true);
+                                          self.positions.assignFromEigenMatrix(typedata.transpose());
+                                  } else if (typedata.cols() > 1) {
+                                          self.positions.resize(typedata.rows(), typedata.cols(), true);
+                                          self.positions.assignFromEigenMatrix(typedata);
+                                  }}
+            )
         .def("__repr__", [](gpr::AtomsPositionAndType &self) {
                 return fmt::format("<GPR AtomsPositionAndType>");
         });

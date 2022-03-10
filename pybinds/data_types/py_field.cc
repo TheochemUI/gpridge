@@ -72,8 +72,16 @@ void py_field(py::module_ &m) {
         .def("assignToRow", &gpr::Field<double>::assignToRow, py::arg("i"), "other"_a)
         .def("extractEigenMatrix", &gpr::Field<double>::extractEigenMatrix)
         .def("extractEigenVector", &gpr::Field<double>::extractEigenVector)
-        // TODO: make this work later
-        // .def("assignFromEigenMatrix", &gpr::Field<double>::assignFromEigenMatrix, py::arg("reference_matrix"))
+        // The transpose is required to prevent awkward transposition in NumPy
+            .def("assignFromEigenMatrix", [](gpr::Field<double> &self, Eigen::MatrixXd refmat){if (refmat.cols() == 1) {
+                                    self.resize(refmat.cols(), refmat.rows(), true);
+                                    self.assignFromEigenMatrix(refmat.transpose());
+                            } else if (refmat.cols() > 1){ // Now this is fine
+                                    self.resize(refmat.rows(), refmat.cols(), true);
+                                    self.assignFromEigenMatrix(refmat);
+                            }
+            }
+                    , py::arg("reference_matrix"))
         .def("dot", &gpr::Field<double>::dot, py::arg("other"))
         .def("norm", &gpr::Field<double>::norm)
         .def("getMean", &gpr::Field<double>::getMean)
