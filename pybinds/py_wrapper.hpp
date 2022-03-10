@@ -37,5 +37,6 @@ void py_priors(py::module_ &m);
 void py_likgaussian(py::module &m);
 void py_sexpatcf(py::module &m);
 void py_constantcf(py::module &m);
+void py_dimer(py::module &m);
 
 #endif /* PY_WRAPPER_H */

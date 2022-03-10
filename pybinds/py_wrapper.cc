@@ -10,4 +10,5 @@ PYBIND11_MODULE(pyegpr, m) {
     py_likgaussian(m);
     py_sexpatcf(m);
     py_constantcf(m);
+    py_dimer(m);
 }
