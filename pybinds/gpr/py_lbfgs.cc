@@ -4,10 +4,10 @@
 // clang-format on
 
 void py_lbfgs(py::module_ &m) {
-    py::class_<gpr::optim::Dimer>(m, "Dimer")
-        .def(py::init<double /* separation */>())
-        .def("translate", &gpr::optim::gpr::optim::execute, py::arg("R"), "orient"_a, "F"_a, "curv"_a, "param_trans"_a, "transinfo"_a, "R_new"_a)
-        .def("__repr__", [](gpr::optim::Dimer &self) {
+    py::class_<gpr::optim::LBFGS>(m, "LBFGS")
+        .def(py::init<>())
+        .def("execute", &gpr::optim::LBFGS::execute, py::arg("F"), "info"_a, "z"_a)
+        .def("__repr__", [](gpr::optim::LBFGS &self) {
             return "<GPR OPTIM LBFGS>"s;
         });
 }

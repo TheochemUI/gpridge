@@ -11,4 +11,5 @@ PYBIND11_MODULE(pyegpr, m) {
     py_sexpatcf(m);
     py_constantcf(m);
     py_dimer(m);
+    py_lbfgs(m);
 }

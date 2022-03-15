@@ -53,27 +53,78 @@ void py_structures(py::module_ &m) {
         });
     py::class_<gpr::AtomsPositionAndType>(m, "AtomsPositionAndType")
         .def(py::init<>())
-            .def_property("positions", [](gpr::AtomsPositionAndType &self){ return self.positions.extractEigenMatrix(); },
-                          [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd pos){
-                                  if (pos.cols() == 1){
-                                          self.positions.resize(pos.cols(), pos.rows(), true);
-                                          self.positions.assignFromEigenMatrix(pos.transpose());
-                                  } else if (pos.cols() > 1) {
-                                          self.positions.resize(pos.rows(), pos.cols(), true);
-                                          self.positions.assignFromEigenMatrix(pos);
-                                  }}
+        .def_property("positions", [](gpr::AtomsPositionAndType &self){ return self.positions.extractEigenMatrix(); },
+                      [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd pos){
+                          if (pos.cols() == 1){
+                              self.positions.resize(pos.cols(), pos.rows(), true);
+                              self.positions.assignFromEigenMatrix(pos.transpose());
+                          } else if (pos.cols() > 1) {
+                              self.positions.resize(pos.rows(), pos.cols(), true);
+                              self.positions.assignFromEigenMatrix(pos);
+                          }}
             )
-            .def_property("type", [](gpr::AtomsPositionAndType &self){return self.type.extractEigenMatrix(); },
-                          [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd typedata){
-                                  if (typedata.cols() == 1){
-                                          self.positions.resize(typedata.cols(), typedata.rows(), true);
-                                          self.positions.assignFromEigenMatrix(typedata.transpose());
-                                  } else if (typedata.cols() > 1) {
-                                          self.positions.resize(typedata.rows(), typedata.cols(), true);
-                                          self.positions.assignFromEigenMatrix(typedata);
-                                  }}
+        .def_property("type", [](gpr::AtomsPositionAndType &self){return self.type.extractEigenMatrix(); },
+                      [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd typedata){
+                          if (typedata.cols() == 1){
+                              self.type.resize(typedata.cols(), typedata.rows(), true);
+                              self.type.assignFromEigenMatrix(typedata.cast<gpr::Index_t>().transpose());
+                          } else if (typedata.cols() > 1) {
+                              self.type.resize(typedata.rows(), typedata.cols(), true);
+                              self.type.assignFromEigenMatrix(typedata.cast<gpr::Index_t>());
+                          }}
             )
         .def("__repr__", [](gpr::AtomsPositionAndType &self) {
-                return fmt::format("<GPR AtomsPositionAndType>");
+            return fmt::format("positions:\n {}\n"
+                               "typedata:\n {}\n"
+                               "<GPR AtomsPositionAndType>",
+                               self.positions.extractEigenMatrix(),
+                               self.type.extractEigenMatrix()
+            );
+        });
+    py::class_<gpr::LBFGSInfo>(m, "LBFGSInfo")
+        .def(py::init<>())
+        .def_property("deltaOrient", [](gpr::LBFGSInfo &self){ return self.deltaOrient.extractEigenMatrix(); },
+                      [](gpr::LBFGSInfo &self, Eigen::MatrixXd tmpinEig){
+                          if (tmpinEig.cols() == 1){
+                              self.deltaOrient.resize(tmpinEig.cols(), tmpinEig.rows(), true);
+                              self.deltaOrient.assignFromEigenMatrix(tmpinEig.transpose());
+                          } else if (tmpinEig.cols() > 1) {
+                              self.deltaOrient.resize(tmpinEig.rows(), tmpinEig.cols(), true);
+                              self.deltaOrient.assignFromEigenMatrix(tmpinEig);
+                          }}
+        )
+        .def_property("deltaF", [](gpr::LBFGSInfo &self){ return self.deltaF.extractEigenMatrix(); },
+                      [](gpr::LBFGSInfo &self, Eigen::MatrixXd tmpinEig){
+                          if (tmpinEig.cols() == 1){
+                              self.deltaF.resize(tmpinEig.cols(), tmpinEig.rows(), true);
+                              self.deltaF.assignFromEigenMatrix(tmpinEig.transpose());
+                          } else if (tmpinEig.cols() > 1) {
+                              self.deltaF.resize(tmpinEig.rows(), tmpinEig.cols(), true);
+                              self.deltaF.assignFromEigenMatrix(tmpinEig);
+                          }}
+        )
+        .def_property("F_old", [](gpr::LBFGSInfo &self){ return self.F_old.extractEigenMatrix(); },
+                      [](gpr::LBFGSInfo &self, Eigen::MatrixXd tmpinEig){
+                          if (tmpinEig.cols() == 1){
+                              self.F_old.resize(tmpinEig.cols(), tmpinEig.rows(), true);
+                              self.F_old.assignFromEigenMatrix(tmpinEig.transpose());
+                          } else if (tmpinEig.cols() > 1) {
+                              self.F_old.resize(tmpinEig.rows(), tmpinEig.cols(), true);
+                              self.F_old.assignFromEigenMatrix(tmpinEig);
+                          }}
+        )
+        .def_property("num_cg_iter", [](gpr::LBFGSInfo &self){return self.num_cg_iter; }, [](gpr::LBFGSInfo &self, gpr::Index_t num_cg_iter_val){self.num_cg_iter = num_cg_iter_val; })
+        .def_property("num_lbfgs_iter", [](gpr::LBFGSInfo &self){return self.num_lbfgs_iter; }, [](gpr::LBFGSInfo &self, gpr::Index_t num_lbfgs_iter_val){self.num_lbfgs_iter = num_lbfgs_iter_val; })
+        .def("clear", &gpr::LBFGSInfo::clear)
+        .def("__repr__", [](gpr::LBFGSInfo &self) {
+            return fmt::format("CG_max: {}\n"
+                               "LBFGS_max: {}\n"
+                               "deltaOrient:\n {}\n"
+                               "deltaF:\n {}\n"
+                               "F_old:\n {}\n"
+                               "<GPR LBFGSInfo>", self.num_cg_iter,
+                               self.num_lbfgs_iter, self.deltaOrient.extractEigenMatrix(),
+                               self.deltaF.extractEigenMatrix(), self.F_old.extractEigenMatrix()
+                             );
         });
 }
