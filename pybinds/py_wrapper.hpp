@@ -33,6 +33,8 @@ void py_vector3_reg(py::module_ &m);
 void py_field(py::module_ &m);
 void py_coord(py::module_ &m);
 void py_structures(py::module_ &m);
+void py_managers(py::module &m);
+void py_eampotential(py::module &m);
 void py_priorbase(py::module_ &m);
 void py_priors(py::module_ &m);
 void py_likgaussian(py::module &m);
@@ -40,5 +42,9 @@ void py_sexpatcf(py::module &m);
 void py_constantcf(py::module &m);
 void py_dimer(py::module &m);
 void py_lbfgs(py::module &m);
+void py_scg(py::module &m);
+void py_gaussianprocessregression(py::module &m);
+void py_distance(py::module &m);
+void py_gradient(py::module &m);
 
 #endif /* PY_WRAPPER_H */
