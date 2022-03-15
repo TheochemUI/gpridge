@@ -16,7 +16,7 @@
 #include "../../structures/Structures.h"
 
 /**
- * \namespace fmin
+ * \namespace funcmin
  * @brief Function minimization algorithms
  */
 namespace funcmin {
