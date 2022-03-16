@@ -1,6 +1,6 @@
 project('gprd', 'cpp',
   version : '0.1',
-  default_options : ['warning_level=3', 'cpp_std=c++17'])
+  default_options : ['warning_level=3', 'cpp_std=c++2a'])
 
 host_system = host_machine.system()
 gprd_extra_args = ['-lpcap']
