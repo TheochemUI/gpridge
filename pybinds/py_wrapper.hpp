@@ -40,11 +40,12 @@ void py_priors(py::module_ &m);
 void py_likgaussian(py::module &m);
 void py_sexpatcf(py::module &m);
 void py_constantcf(py::module &m);
+void py_distance(py::module &m);
+void py_gradient(py::module &m);
 void py_dimer(py::module &m);
 void py_lbfgs(py::module &m);
 void py_scg(py::module &m);
 void py_gaussianprocessregression(py::module &m);
-void py_distance(py::module &m);
-void py_gradient(py::module &m);
+void py_atomicdimer(py::module &m);
 
 #endif /* PY_WRAPPER_H */

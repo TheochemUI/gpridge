@@ -12,10 +12,11 @@ PYBIND11_MODULE(pyegpr, m) {
     py_likgaussian(m);
     py_sexpatcf(m);
     py_constantcf(m);
+    py_distance(m);
+    py_gradient(m);
     py_dimer(m);
     py_lbfgs(m);
     py_scg(m);
     py_gaussianprocessregression(m);
-    py_distance(m);
-    py_gradient(m);
+    py_atomicdimer(m);
 }

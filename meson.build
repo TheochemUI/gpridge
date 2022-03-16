@@ -3,7 +3,7 @@ project('gprd', 'cpp',
   default_options : ['warning_level=3', 'cpp_std=c++17'])
 
 host_system = host_machine.system()
-gprd_extra_args = []
+gprd_extra_args = ['-lpcap']
 # Add conditionals
 if host_system == 'darwin'
   gprd_extra_args += ['-DOSX=TRUE']
@@ -106,12 +106,13 @@ pyb11f = py.extension_module('pyegpr',
             'pybinds/gpr/observation_models/py_likgaussian.cc',
             'pybinds/gpr/covariance_functions/py_sexpatcf.cc',
             'pybinds/gpr/covariance_functions/py_constantcf.cc',
+            'pybinds/gpr/auxiliary/py_distance.cc',
+            'pybinds/gpr/auxiliary/py_gradient.cc',
             'pybinds/gpr/py_dimer.cc',
             'pybinds/gpr/py_lbfgs.cc',
             'pybinds/gpr/py_scg.cc',
             'pybinds/gpr/py_gaussianprocessregression.cc',
-            'pybinds/gpr/auxiliary/py_distance.cc',
-            'pybinds/gpr/auxiliary/py_gradient.cc',
+            'pybinds/gpr/py_atomicdimer.cc',
             # 'pybinds/gpr/auxiliary/py_problemsetup.cc',
             ],
           dependencies : pyb11f_deps,
