@@ -19,7 +19,7 @@ void py_atomicdimer(py::module_ &m) {
         .def_property_readonly("TotalForceCalls", &atmd::AtomicDimer::getTotalForceCalls)
         .def_property_readonly("TotalGPRForceCalls", &atmd::AtomicDimer::getTotalGPRForceCalls)
         .def_property_readonly("Iterations", &atmd::AtomicDimer::getIterations)
-        .def_property_readonly("FinalEnergy", &atmd::AtomicDimer::getFinalEnergy)
+        // .def_property_readonly("FinalEnergy", &atmd::AtomicDimer::getFinalEnergy) // TODO: segfaults
         .def_property_readonly("FinalCurvature", &atmd::AtomicDimer::getFinalCurvature)
         .def_property_readonly("FinalOrientation", &atmd::AtomicDimer::getFinalOrientation)
         .def_property_readonly("MidPointCoordForAllObservationPointsRef", &atmd::AtomicDimer::getMidPointCoordForAllObservationPointsRef)
@@ -27,6 +27,6 @@ void py_atomicdimer(py::module_ &m) {
         .def_property_readonly("GradientForAllObservationPointsRef", &atmd::AtomicDimer::getGradientForAllObservationPointsRef)
         .def_property_readonly("GPRModel", &atmd::AtomicDimer::getGPRModel)
         .def("__repr__", [](atmd::AtomicDimer &self) {
-            return "<GPR AtomicDimer"s;
+            return "<GPR AtomicDimer>"s;
         });
 }
