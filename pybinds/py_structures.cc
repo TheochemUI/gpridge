@@ -233,6 +233,82 @@ void py_structures(py::module_ &m) {
                                self.deltaF.extractEigenMatrix(),
                                self.F_old.extractEigenMatrix());
         });
+    py::class_<gpr::TransitionParameters>(m, "TransitionParameters")
+        .def(py::init<>())
+        .def_readwrite("step_length", &gpr::TransitionParameters::step_length)
+        .def_readwrite("max_step_length", &gpr::TransitionParameters::max_step_length)
+        .def("__repr__", [](gpr::TransitionParameters &self) {
+            return fmt::format("Step length: {}\n"
+                               "Max step length: {}\n"
+                               "<GPR TransitionParameters>",
+                               self.step_length,
+                               self.max_step_length
+                               );
+        });
+    py::class_<gpr::StopCriteriaForDimer>(m, "StopCriteriaForDimer")
+        .def(py::init<>())
+        .def_readwrite("force", &gpr::StopCriteriaForDimer::force)
+        .def_readwrite("angle_rotation", &gpr::StopCriteriaForDimer::angle_rotation)
+        .def("clear", &gpr::StopCriteriaForDimer::clear)
+        .def("__repr__", [](gpr::StopCriteriaForDimer &self) {
+            return fmt::format("Force: {}\n"
+                               "Angle rotation: {}\n"
+                               "<GPR StopCriteriaForDimer>",
+                               self.force,
+                               self.angle_rotation
+                               );
+        });
+    py::class_<gpr::Observation>(m, "Observation")
+        .def(py::init<>())
+        .def_property(
+            "R",
+            [](gpr::Observation &self) { return self.R.extractEigenMatrix(); },
+            [](gpr::Observation &self, Eigen::MatrixXd tmpinEig) {
+                if (tmpinEig.cols() == 1) {
+                    self.R.resize(tmpinEig.cols(), tmpinEig.rows(), true);
+                    self.R.assignFromEigenMatrix(tmpinEig.transpose());
+                } else if (tmpinEig.cols() > 1) {
+                    self.R.resize(tmpinEig.rows(), tmpinEig.cols(), true);
+                    self.R.assignFromEigenMatrix(tmpinEig);
+                }
+            })
+        .def_property(
+            "E",
+            [](gpr::Observation &self) { return self.E.extractEigenMatrix(); },
+            [](gpr::Observation &self, Eigen::MatrixXd tmpinEig) {
+                if (tmpinEig.cols() == 1) {
+                    self.E.resize(tmpinEig.cols(), tmpinEig.rows(), true);
+                    self.E.assignFromEigenMatrix(tmpinEig.transpose());
+                } else if (tmpinEig.cols() > 1) {
+                    self.E.resize(tmpinEig.rows(), tmpinEig.cols(), true);
+                    self.E.assignFromEigenMatrix(tmpinEig);
+                }
+            })
+        .def_property(
+            "G",
+            [](gpr::Observation &self) { return self.G.extractEigenMatrix(); },
+            [](gpr::Observation &self, Eigen::MatrixXd tmpinEig) {
+                if (tmpinEig.cols() == 1) {
+                    self.G.resize(tmpinEig.cols(), tmpinEig.rows(), true);
+                    self.G.assignFromEigenMatrix(tmpinEig.transpose());
+                } else if (tmpinEig.cols() > 1) {
+                    self.G.resize(tmpinEig.rows(), tmpinEig.cols(), true);
+                    self.G.assignFromEigenMatrix(tmpinEig);
+                }
+            })
+        .def("clear", &gpr::Observation::clear)
+        .def("append", &gpr::Observation::append) // TODO: Maybe buggy
+        .def("printSizes", &gpr::Observation::printSizes) // TODO: Maybe buggy
+        .def("__repr__", [](gpr::Observation &self) {
+            return fmt::format("R:\n {}\n"
+                               "E:\n {}\n"
+                               "G:\n {}\n"
+                               "<GPR Observation>",
+                               self.R.extractEigenMatrix(),
+                               self.E.extractEigenMatrix(),
+                               self.G.extractEigenMatrix()
+                               );
+        });
     py::class_<gpr::AtomsConfiguration>(m, "AtomsConfiguration")
         .def(py::init<>())
         .def_property(
