@@ -31,9 +31,9 @@ void py_gaussianprocessregression(py::module_ &m) {
         .def("setParameters", [](gpr::GaussianProcessRegression &self,
                                  gpr::GPRSetup &params){ self.setParameters(params); },
              py::arg("parameters"))
-        .def("getLikGaussian", &gpr::GaussianProcessRegression::getLikGaussian)
-        .def("getSexpAtCovarianceFunction", &gpr::GaussianProcessRegression::getSexpAtCovarianceFunction)
-        .def("getConstantCovarianceFunction", &gpr::GaussianProcessRegression::getConstantCovarianceFunction)
+        .def("getLikGaussian", &gpr::GaussianProcessRegression::getLikGaussian, py::return_value_policy::reference)
+        .def("getSexpAtCovarianceFunction", &gpr::GaussianProcessRegression::getSexpAtCovarianceFunction, py::return_value_policy::reference)
+        .def("getConstantCovarianceFunction", &gpr::GaussianProcessRegression::getConstantCovarianceFunction, py::return_value_policy::reference)
         .def("getNumberOfPotentialCalls", &gpr::GaussianProcessRegression::getNumberOfPotentialCalls)
         .def("extractCoordinatesByIndex", &gpr::GaussianProcessRegression::extractCoordinatesByIndex,
              py::arg("x"), "ind_Ddim"_a, "ind"_a, "x_loc"_a)
