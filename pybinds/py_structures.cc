@@ -494,15 +494,9 @@ void py_structures(py::module_ &m) {
             })
         .def_property(
             "type",
-            [](gpr::AtomsPositionAndType &self) { return self.type.extractEigenMatrix(); },
-            [](gpr::AtomsPositionAndType &self, Eigen::MatrixXd typedata) {
-                if (typedata.cols() == 1) {
-                    self.type.resize(typedata.cols(), typedata.rows(), true);
-                    self.type.assignFromEigenMatrix(typedata.cast<gpr::Index_t>().transpose());
-                } else if (typedata.cols() > 1) {
-                    self.type.resize(typedata.rows(), typedata.cols(), true);
-                    self.type.assignFromEigenMatrix(typedata.cast<gpr::Index_t>());
-                }
+            [](gpr::AtomsConfiguration &self) { return self.type; },
+            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) {
+                self.type = val;
             })
         .def("__repr__", [](gpr::AtomsPositionAndType &self) {
             return fmt::format("positions:\n {}\n"
@@ -529,7 +523,9 @@ void py_structures(py::module_ &m) {
         .def_property(
             "is_frozen",
             [](gpr::AtomsConfiguration &self) { return self.is_frozen; },
-            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) { self.is_frozen = val; })
+            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) {
+                self.is_frozen = val;
+            })
         .def_property(
             "id",
             [](gpr::AtomsConfiguration &self) { return self.id; },
@@ -562,15 +558,9 @@ void py_structures(py::module_ &m) {
             })
         .def_property(
             "pairtype",
-            [](gpr::AtomsConfiguration &self) { return self.pairtype.extractEigenMatrix(); },
-            [](gpr::AtomsConfiguration &self, Eigen::MatrixXd tmpinEig) {
-                if (tmpinEig.cols() == 1) {
-                    self.pairtype.resize(tmpinEig.cols(), tmpinEig.rows(), true);
-                    self.pairtype.assignFromEigenMatrix(tmpinEig.transpose().cast<int>());
-                } else if (tmpinEig.cols() > 1) {
-                    self.pairtype.resize(tmpinEig.rows(), tmpinEig.cols(), true);
-                    self.pairtype.assignFromEigenMatrix(tmpinEig.cast<int>());
-                }
+            [](gpr::AtomsConfiguration &self) { return self.pairtype; },
+            [](gpr::AtomsConfiguration &self, gpr::Field<int> inpairtype) {
+                self.pairtype = inpairtype;
             })
         .def_property(
             "n_pt",

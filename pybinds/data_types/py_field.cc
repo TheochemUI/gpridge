@@ -6,7 +6,7 @@
 // Note that this assumes that the typename elt_type resolves to a double
 // TODO: Remove that restriction [WIP::precision]
 void py_field(py::module_ &m) {
-    py::class_<gpr::Field<double> >(m, "field")
+    py::class_<gpr::Field<double> >(m, "fieldDouble")
         /*
         ** Constructors
         */

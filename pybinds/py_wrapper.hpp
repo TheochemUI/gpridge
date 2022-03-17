@@ -19,6 +19,7 @@
 #include <pybind11/eigen.h>
 #include <pybind11/operators.h> // For py::self
 #include <pybind11/stl.h>
+#include <pybind11/functional.h>
 
 #include <fmt/core.h>
 #include <fmt/ostream.h> // for eigen

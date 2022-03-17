@@ -16,6 +16,7 @@ void py_constantcf(py::module_ &m) {
         .def("ginput2", &gpr::ConstantCF::ginput2)
         .def("ginput3", &gpr::ConstantCF::ginput3)
         .def("ginput4", &gpr::ConstantCF::ginput4)
+        .def("setConstSigma2", &gpr::ConstantCF::setConstSigma2)
         // .def("setMagnSigma2", &gpr::ConstantCF::setMagnSigma2)
         // .def("setLengthScale", &gpr::ConstantCF::setLengthScale)
         // .def("setConfInfo", &gpr::ConstantCF::setConfInfo)
