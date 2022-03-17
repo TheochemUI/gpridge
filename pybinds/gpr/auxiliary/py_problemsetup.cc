@@ -13,13 +13,13 @@ void py_problemsetup(py::module_ &m) {
              "atoms_config"_a)
         .def("cutOffEnergy", &aux::ProblemSetUp::cutOffEnergy, py::arg("E_reference"), "E_R"_a)
         // TBD template <typename Pot>
-        .def("initializeEnergyAndGradient",
-             &aux::ProblemSetUp::initializeEnergyAndGradient<pot::EAMPotential>,
-             py::arg("E_reference"),
-             "atoms_config"_a,
-             "system_size"_a,
-             "middle_point"_a,
-             "general_potential"_a,
-             "num_of_calls"_a)
+        // .def("initializeEnergyAndGradient",
+        //      &aux::ProblemSetUp::initializeEnergyAndGradient<pot::EAMPotential>,
+        //      py::arg("E_reference"),
+        //      "atoms_config"_a,
+        //      "system_size"_a,
+        //      "middle_point"_a,
+        //      "general_potential"_a,
+        //      "num_of_calls"_a)
         .def("__repr__", [](aux::ProblemSetUp &self) { return "<GPR ProblemSetUp>"s; });
 }

@@ -19,4 +19,5 @@ PYBIND11_MODULE(pyegpr, m) {
     py_scg(m);
     py_gaussianprocessregression(m);
     py_atomicdimer(m);
+    py_problemsetup(m);
 }

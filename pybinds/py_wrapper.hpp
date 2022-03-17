@@ -48,5 +48,6 @@ void py_lbfgs(py::module &m);
 void py_scg(py::module &m);
 void py_gaussianprocessregression(py::module &m);
 void py_atomicdimer(py::module &m);
+void py_problemsetup(py::module &m);
 
 #endif /* PY_WRAPPER_H */
