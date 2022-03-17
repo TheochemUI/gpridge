@@ -605,7 +605,7 @@ struct AtomsPositionAndType {
  */
 struct AtomsConfiguration {
     Coord positions;           //!< Positions of all atoms in the system
-    Field<uint8_t> is_frozen;  //!< Indicates wheather atom is frozen or not
+    Field<Index_t> is_frozen;  //!< Indicates wheather atom is frozen or not
     Field<Index_t> id;         //!< ID of each atom (we do not use it)
     Field<int> atomicNrs;      //!< Atomic Number of each atom
     Field<Index_t> type;       //!< Type of each atom

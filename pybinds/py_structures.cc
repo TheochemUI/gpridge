@@ -476,8 +476,7 @@ void py_structures(py::module_ &m) {
             [](gpr::InputParameters &self, double val) { self.tolerance_sol.value = val; })
         .def("print", &gpr::InputParameters::print)
         .def("__repr__",
-             [](gpr::InputParameters &self) { return fmt::format("<GPR InputParameters>");
-             });
+             [](gpr::InputParameters &self) { return fmt::format("<GPR InputParameters>"); });
 
     py::class_<gpr::AtomsPositionAndType>(m, "AtomsPositionAndType")
         .def(py::init<>())
@@ -529,52 +528,20 @@ void py_structures(py::module_ &m) {
             })
         .def_property(
             "is_frozen",
-            [](gpr::AtomsConfiguration &self) { return self.is_frozen.extractEigenMatrix(); },
-            [](gpr::AtomsConfiguration &self, Eigen::MatrixXd tmpinEig) {
-                if (tmpinEig.cols() == 1) {
-                    self.is_frozen.resize(tmpinEig.cols(), tmpinEig.rows(), true);
-                    self.is_frozen.assignFromEigenMatrix(tmpinEig.transpose().cast<uint8_t>());
-                } else if (tmpinEig.cols() > 1) {
-                    self.is_frozen.resize(tmpinEig.rows(), tmpinEig.cols(), true);
-                    self.is_frozen.assignFromEigenMatrix(tmpinEig.cast<uint8_t>());
-                }
-            })
+            [](gpr::AtomsConfiguration &self) { return self.is_frozen; },
+            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) { self.is_frozen = val; })
         .def_property(
             "id",
-            [](gpr::AtomsConfiguration &self) { return self.id.extractEigenMatrix(); },
-            [](gpr::AtomsConfiguration &self, Eigen::MatrixXd tmpinEig) {
-                if (tmpinEig.cols() == 1) {
-                    self.id.resize(tmpinEig.cols(), tmpinEig.rows(), true);
-                    self.id.assignFromEigenMatrix(tmpinEig.transpose().cast<gpr::Index_t>());
-                } else if (tmpinEig.cols() > 1) {
-                    self.id.resize(tmpinEig.rows(), tmpinEig.cols(), true);
-                    self.id.assignFromEigenMatrix(tmpinEig.cast<gpr::Index_t>());
-                }
-            })
+            [](gpr::AtomsConfiguration &self) { return self.id; },
+            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) { self.id = val; })
         .def_property(
             "atomicNrs",
-            [](gpr::AtomsConfiguration &self) { return self.atomicNrs.extractEigenMatrix(); },
-            [](gpr::AtomsConfiguration &self, Eigen::MatrixXd tmpinEig) {
-                if (tmpinEig.cols() == 1) {
-                    self.atomicNrs.resize(tmpinEig.cols(), tmpinEig.rows(), true);
-                    self.atomicNrs.assignFromEigenMatrix(tmpinEig.transpose().cast<int>());
-                } else if (tmpinEig.cols() > 1) {
-                    self.atomicNrs.resize(tmpinEig.rows(), tmpinEig.cols(), true);
-                    self.atomicNrs.assignFromEigenMatrix(tmpinEig.cast<int>());
-                }
-            })
+            [](gpr::AtomsConfiguration &self) { return self.atomicNrs; },
+            [](gpr::AtomsConfiguration &self, gpr::Field<int> val) { self.atomicNrs = val; })
         .def_property(
             "type",
-            [](gpr::AtomsConfiguration &self) { return self.type.extractEigenMatrix(); },
-            [](gpr::AtomsConfiguration &self, Eigen::MatrixXd tmpinEig) {
-                if (tmpinEig.cols() == 1) {
-                    self.type.resize(tmpinEig.cols(), tmpinEig.rows(), true);
-                    self.type.assignFromEigenMatrix(tmpinEig.transpose().cast<gpr::Index_t>());
-                } else if (tmpinEig.cols() > 1) {
-                    self.type.resize(tmpinEig.rows(), tmpinEig.cols(), true);
-                    self.type.assignFromEigenMatrix(tmpinEig.cast<gpr::Index_t>());
-                }
-            })
+            [](gpr::AtomsConfiguration &self) { return self.type; },
+            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) { self.type = val; })
         .def_property(
             "atoms_froz_active",
             [](gpr::AtomsConfiguration &self) { return self.atoms_froz_active; },
@@ -588,10 +555,10 @@ void py_structures(py::module_ &m) {
                 self.atoms_froz_inactive = inAtoms_froz_inactive;
             })
         .def_property(
-            "atoms_froz_inactive",
-            [](gpr::AtomsConfiguration &self) { return self.atoms_froz_inactive; },
-            [](gpr::AtomsConfiguration &self, gpr::AtomsPositionAndType inAtoms_froz_inactive) {
-                self.atoms_froz_inactive = inAtoms_froz_inactive;
+            "atoms_mov",
+            [](gpr::AtomsConfiguration &self) { return self.atoms_mov; },
+            [](gpr::AtomsConfiguration &self, gpr::AtomsPositionAndType inAtoms_mov) {
+                self.atoms_mov = inAtoms_mov;
             })
         .def_property(
             "pairtype",
@@ -758,5 +725,4 @@ void py_structures(py::module_ &m) {
                                self.E.extractEigenMatrix(),
                                self.G.extractEigenMatrix());
         });
-
 }
