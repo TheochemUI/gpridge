@@ -141,8 +141,10 @@ struct OptimizationAlgorithmSettings {
  * @brief Structure of energy and gradient stored in Eigen-compatible form.
  */
 struct EnergyAndGradient {
+    double energyval;
     double* energy;
     Eigen::VectorXd* gradient;
+    Eigen::VectorXd grd;
 };
 
 /**

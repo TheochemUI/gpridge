@@ -70,7 +70,7 @@ private:
      */
     inline bool isInfCoeff(const Eigen::VectorXd& vec);
 
-private:
+public:
     gpr::OptimizationAlgorithmSettings settings;
 };
 

@@ -127,16 +127,19 @@ void py_structures(py::module_ &m) {
         .def(py::init<>())
         .def_property(
             "energy",
-            [](gpr::EnergyAndGradient &self) { return self.energy; },
-            [](gpr::EnergyAndGradient &self, double energy_val) { *self.energy = energy_val; })
+            [](gpr::EnergyAndGradient &self) { return *self.energy; },
+            [](gpr::EnergyAndGradient &self, double energy_val) {
+                    self.energyval = energy_val;
+                    self.energy = &self.energyval; })
         .def_property(
             "gradient",
-            [](gpr::EnergyAndGradient &self) { return self.gradient; },
+            [](gpr::EnergyAndGradient &self) { return *self.gradient; },
             [](gpr::EnergyAndGradient &self, Eigen::VectorXd gradient_val) {
-                *self.gradient = gradient_val;
+                self.grd = gradient_val;
+                self.gradient = &self.grd;
             })
         .def("__repr__", [](gpr::EnergyAndGradient &self) {
-            return fmt::format("energy: {}\n <GPR EnergyAndGradient>", *self.energy);
+            return fmt::format("energy: {}\n gradient:{}\n <GPR EnergyAndGradient>", self.energyval, self.grd);
         });
 
     py::class_<gpr::InputParameters>(m, "InputParameters")
