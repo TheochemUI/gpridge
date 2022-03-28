@@ -17,6 +17,9 @@ void py_eampotential(py::module_ &m) {
                  double *frcs = forces.data();
                  double *bx = box.data();
                  double energy{0};
+                 // FORCES NEED ONLY THE FIXED POSITIONS
+                 // ENERGIES NEED ALL POSITIONS!!!!
+                 // TODO: !!! BUG: !!! XXX: !!!!!!
                  self.force(nAtoms, pos, atnrs, frcs, &energy, bx, 1);
                  return std::make_pair(energy, forces);
              })
