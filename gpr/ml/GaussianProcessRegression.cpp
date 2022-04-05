@@ -537,7 +537,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // the evaluateEnergy() method, and we always call for the
     // evaluateGradient() method after evaluateEnergy() being called (see
     // evaluateEnergyAndGradient(). So, there is no point to re-evaluate
-    // covariance metrix here. However, we keep it hear guarded by an
+    // covariance metric here. However, we keep it hear guarded by an
     // if-statement for sake of unit tests. Otherwise, the matrix C will not be
     // allocated.
     if (!is_training_cov_matrix_evaluated) {
