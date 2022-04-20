@@ -260,7 +260,6 @@ protected:
      */
     bool decomposeCovarianceMatrix(const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind);
-
 private:
     /**
      * @brief Set GP parameters.
@@ -347,6 +346,10 @@ public:
     inline Index_t getNumberOfRepetitiveIndices(
         const Eigen::VectorXd& ind_Ddim);
 
+    /**
+     * TODO: document, move, get_variance.m
+     * */
+    void calculateVariance(Observation& image1);
 private:
     double sigma2;
     double jitter_sigma2;
