@@ -422,7 +422,13 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     if (!is_decomposed_succesfully) {
         log_man << "Warning! Matrix L is not positive definite"
                 << "\n";
-        energy = 0.;
+        zc = 0.;
+        for (Index_t n = 0; n < L.rows(); ++n) {
+            zc += log(L(n, n));
+        }
+        edata = 0.5 * n * log(2 * M_PI) + zc +
+                0.5 * b.dot(b);  // Line 7, zc should be negative
+        return edata;
     } else {
         calculateMeanPrediction(y);
 
