@@ -17,6 +17,7 @@
 #include <cmath>
 #include <iostream>
 #include <vector>
+#include <limits>
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../auxiliary/Distance.h"
@@ -422,7 +423,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     if (!is_decomposed_succesfully) {
         log_man << "Warning! Matrix L is not positive definite"
                 << "\n";
-        energy = 0.;
+        energy = std::numeric_limits<double>::quiet_NaN();;
     } else {
         calculateMeanPrediction(y);
 
