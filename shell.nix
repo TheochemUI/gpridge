@@ -110,21 +110,21 @@ let
   notDarwin = pkgs.lib.optionals (! pkgs.stdenv.isDarwin ) [ pkgs.lldb pkgs.mold ];
   isDarwin = pkgs.lib.optionals (pkgs.stdenv.isDarwin) (with pkgs.darwin; [ cctools ]);
  # CoreFoundation CoreServices Foundation
-  compilerpkg = (if compilerUsed == "clang" then pkgs.clang_12 else pkgs.gcc10);
+  compilerpkg = (if compilerUsed == "clang" then pkgs.clang_12 else myCmop);
 in mkShellNewEnv {
   nativeBuildInputs = [ pkgs.cmake ];
   buildInputs = with pkgs; [
     notDarwin
     isDarwin
-    compilerpkg
     bashInteractive
     which
     meson ninja pkg-config cmake
-    gfortran
     eigen339
     myGoogleTest
     fmt881
     doxygen191
+    compilerpkg # myCmop has gfortran, if clang then grab that too
+    (if compilerUsed == "clang" then gfortran else null)
     customPython
   ];
 }
