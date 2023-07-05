@@ -162,6 +162,67 @@ void GaussianProcessRegression::setHyperparameters(
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
 }
 
+void GaussianProcessRegression::calculateVariance(Observation& image1)
+{
+    // NOTE: C is a truncated covariance!
+    Index_t n = image1.R.getNumRows();
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    EigenMatrix cov_matrix, KK;
+    Eigen::VectorXd V;
+    EigenMatrix v;
+    Eigen::VectorXd VarEG_R;
+    Index_t counter = 0;
+    aux::AuxiliaryFunctionality aux_func;
+
+    // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+
+   // KK =
+   // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+
+   // Cov = gp_trcov(gp,R2);
+    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
+
+   // V = diag(Cov);
+    V = cov_matrix.diagonal();
+
+   // v = L\KK;
+   // v = L.triangularView<Eigen::Upper>().solve(KK);
+    v = L.inverse() * KK;
+
+   // VarEG_R = V - sum(v'.*v',2);
+    VarEG_R.resize(v.rows());
+    std::cout<<"\nv is "<<v.rows()<<" "<<v.cols()<<std::endl;
+    std::cout<<"\nL is "<<L.rows()<<" "<<L.cols()<<std::endl;
+    std::cout<<"\nKK is "<<KK.rows()<<" "<<KK.cols()<<std::endl;
+    std::cout<<"\ncov_matrix is "<<cov_matrix.rows()<<" "<<cov_matrix.cols()<<std::endl;
+    for (Index_t i = 0; i < v.rows(); ++i) {
+        double tmp = 0.;
+        for (Index_t j = 0; j < v.cols(); ++j) {
+            tmp += v(j, i) * v(j, i);
+        }
+        VarEG_R(i) = V(i) - tmp;
+    }
+
+   // VarE_R = VarEG_R(1:n,:);
+    image1.E.resize(1, n);
+    for (Index_t n = 0; n < n; ++n){
+        image1.E[n] = VarEG_R(n);
+    }
+
+   // G_R = reshape(EG_R((n+1):end,1), n, D);
+   // G_R = reshape(EG_R((n+1):end,:), n, size(EG_R,1)/n-1);
+    counter = n;
+    image1.G.resize(n, image1.R.getNumCols());
+    for (Index_t j = 0; j < image1.G.getNumCols(); ++j) {
+        for (Index_t i = 0; i < image1.G.getNumRows(); ++i) {
+            image1.G(i, j) = VarEG_R(counter++);
+        }
+    }
+}
+
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
 {
