@@ -10,14 +10,15 @@
 
 #include <stdio.h>
 
+#define EIGEN_NO_DEBUG
 #include <Eigen/Core>
 #include <algorithm>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <iostream>
-#include <vector>
 #include <limits>
+#include <vector>
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../auxiliary/Distance.h"
@@ -178,42 +179,45 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
-   // KK =
-   // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
+    // KK =
+    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
 
-   // Cov = gp_trcov(gp,R2);
+    // Cov = gp_trcov(gp,R2);
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
 
-   // V = diag(Cov);
+    // V = diag(Cov);
     V = cov_matrix.diagonal();
 
-   // v = L\KK;
-   // v = L.triangularView<Eigen::Upper>().solve(KK);
+    // v = L\KK;
+    // v = L.triangularView<Eigen::Upper>().solve(KK);
     v = L.inverse() * KK;
 
-   // VarEG_R = V - sum(v'.*v',2);
-    VarEG_R.resize(v.rows());
-    std::cout<<"\nv is "<<v.rows()<<" "<<v.cols()<<std::endl;
-    std::cout<<"\nL is "<<L.rows()<<" "<<L.cols()<<std::endl;
-    std::cout<<"\nKK is "<<KK.rows()<<" "<<KK.cols()<<std::endl;
-    std::cout<<"\ncov_matrix is "<<cov_matrix.rows()<<" "<<cov_matrix.cols()<<std::endl;
-    for (Index_t i = 0; i < v.rows(); ++i) {
+    // VarEG_R = V - sum(v'.*v',2);
+    // VarEG_R.resize(v.rows());
+    // std::cout << "\nv is " << v.rows() << " " << v.cols() << std::endl;
+    // std::cout << "\nL is " << L.rows() << " " << L.cols() << std::endl;
+    // std::cout << "\nKK is " << KK.rows() << " " << KK.cols() << std::endl;
+    // std::cout << "\ncov_matrix is " << cov_matrix.rows() << " "
+    //           << cov_matrix.cols() << std::endl;
+    // VarEG_R = V - sum(v'.*v',2);
+    VarEG_R.resize(V.size());
+    for (Index_t i = 0; i < V.size(); ++i) {
         double tmp = 0.;
-        for (Index_t j = 0; j < v.cols(); ++j) {
+        for (Index_t j = 0; j < v.rows(); ++j) {
             tmp += v(j, i) * v(j, i);
         }
         VarEG_R(i) = V(i) - tmp;
     }
-
-   // VarE_R = VarEG_R(1:n,:);
+    // std::cout << VarEG_R;
+    // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
-    for (Index_t n = 0; n < n; ++n){
-        image1.E[n] = VarEG_R(n);
+    for (Index_t idx = 0; idx < n; ++idx) {
+        image1.E[idx] = VarEG_R(idx);
     }
 
-   // G_R = reshape(EG_R((n+1):end,1), n, D);
-   // G_R = reshape(EG_R((n+1):end,:), n, size(EG_R,1)/n-1);
+    // G_R = reshape(EG_R((n+1):end,1), n, D);
+    // G_R = reshape(EG_R((n+1):end,:), n, size(EG_R,1)/n-1);
     counter = n;
     image1.G.resize(n, image1.R.getNumCols());
     for (Index_t j = 0; j < image1.G.getNumCols(); ++j) {
@@ -484,7 +488,8 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     if (!is_decomposed_succesfully) {
         log_man << "Warning! Matrix L is not positive definite"
                 << "\n";
-        energy = std::numeric_limits<double>::quiet_NaN();;
+        energy = std::numeric_limits<double>::quiet_NaN();
+        ;
     } else {
         calculateMeanPrediction(y);
 
