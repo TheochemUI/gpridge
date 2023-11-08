@@ -12,5 +12,6 @@ dependencies:
   - cmake
   - gfortran
   - pkg-config
+  - gtest
   # Pinned
   - eigen==3.3.9
