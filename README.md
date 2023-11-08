@@ -7,7 +7,7 @@ Port of the GPR-dimer code from Matlab to C++
 ## Conda / Micromamba
 
 ``` bash
-micromamba create -p $(pwd)/.tmp -c conda-forge compilers meson cmake gfortran eigen==3.3.9 pkg-config
+micromamba create -p $(pwd)/.tmp -c conda-forge compilers meson cmake gfortran eigen==3.4.0 pkg-config gtest
 micromamba activate $(pwd)/.tmp
 ```
 
@@ -18,7 +18,12 @@ micromamba env create -f environment.yml
 micromamba activate gprd
 ```
 
+Alternatively, `pixi shell` can be used.
+
 # Meson Usage
+
+If for some reason no envionment manager is used, then one can manually setup
+`gtests` as below.
 
 1. Setup `gtests` (once)
 
@@ -47,6 +52,17 @@ meson setup builddir --buildtype=release --optimization=3
 ``` bash
 cd builddir
 ./gprd
+# Sample output
+Final convergence obtained after 2 relaxation phases (total number of image evaluations: 7).
+Elapsed time: 18.092s
+
+8.98514 9.948 7.88447 7.64819 9.94644 7.88399 
+
+
+-0.000319603 
+
+
+0.00123983 0.0022487 0.00325383 -1.93536e-07 -0.00136041 0.000147053 
 ```
 
 # HOWTO [Older]
