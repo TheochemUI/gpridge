@@ -38,9 +38,16 @@ libgprd = static_library('gprdimer',
 libgprd_dep = declare_dependency(link_with : libgprd)
 
 if (not meson.is_subproject())
-  gtest_proj = subproject('gtest')
-  gtest_dep = gtest_proj.get_variable('gtest_dep')
-  gmock_dep = gtest_proj.get_variable('gmock_dep')
+  test_deps = []
+  # Handle GTest dependencies gracefully
+  gtest = dependency('gtest', required : false)
+  if gtest.found()
+    test_deps += gtest
+  else
+    gtest_proj = subproject('gtest')
+    test_deps += gtest_proj.get_variable('gtest_dep')
+    test_deps += gtest_proj.get_variable('gmock_dep')
+  endif
 
   add_languages('fortran', required: true)
   fc = meson.get_compiler('fortran')
@@ -48,8 +55,7 @@ if (not meson.is_subproject())
   executable('gprd',
              'main.cpp',
              dependencies : [
-               gtest_dep,
-               gmock_dep,
+               test_deps,
                eigen_dep,
                libgprd_dep
              ],
