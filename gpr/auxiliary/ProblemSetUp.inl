@@ -48,7 +48,7 @@ void ProblemSetUp::calculateGeneralPotential(
         general_potential.force(
             num_atoms, coord_atom_new.getInternalVector().data(),
             atoms_config.atomicNrs.getData(),
-            G_local.getInternalVector().data(), &E_local, box, 1);
+            G_local.getInternalVector().data(), &E_local, 0, box);
 
         middle_point.E(n, 0) = E_local;
 
