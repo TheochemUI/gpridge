@@ -39,6 +39,7 @@ GaussianProcessRegression::GaussianProcessRegression()
     is_decomposed_succesfully = false;
 
     num_of_potential_calls = 0;
+    failedOptimizer = false;
 }
 
 GaussianProcessRegression::~GaussianProcessRegression()
@@ -694,6 +695,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     std::chrono::duration<double> elp_time =
         std::chrono::steady_clock::now() - start;
     log_man << "optimize time: " << elp_time.count() << "s\n";
+    if (scg.failedOptim) {
+        log_man << "Set optim failure in GP\n";
+        failedOptimizer = true;
+    } else {
+        log_man << "Optimize success \n";
+        failedOptimizer = false;
+    }
 
     setParameters(parameters_cf);
     calculatePosteriorMeanPrediction();
