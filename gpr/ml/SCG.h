@@ -27,6 +27,7 @@ namespace funcmin {
 class SCG {
 public:
     SCG();
+    bool failedOptim;
     virtual ~SCG();
 
     /**

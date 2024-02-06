@@ -25,10 +25,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
     gpr::Index_t grad_count = 1;
+    gpr::Index_t fail_count = 0;
     double lambdamin = 1.0e-15;
     double lambdamax = 1.0e100;
     gpr::Index_t iter_counter = 0;
     bool success = true;
+    this->failedOptim = false;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::EnergyAndGradient energy_and_gradient;
@@ -76,6 +78,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     log_man << " Gradient smaller than machine precission"
                             << "\n";
                 }
+                this->failedOptim = true;
                 exit_code = 1;
                 break;
             }
@@ -137,6 +140,13 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
             ++func_count;
             ++grad_count;
+            fail_count++;
+            if (fail_count > 100) {
+            log_man << " Critical! Too many failures"
+                    << "\n";
+                this->failedOptim = true;
+                break;
+            }
         }
 
         // Step 6
@@ -155,9 +165,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (success) {
             if (findMaxAbsValue(p * alpha) < settings.tolerance_sol) {
                 exit_code = 2;
+                this->failedOptim = false;
                 break;
             } else if (std::fabs(f_new - f_old) < settings.tolerance_func) {
                 exit_code = 3;
+                this->failedOptim = false;
                 break;
             } else {
                 // Update variables for new position
@@ -167,6 +179,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
                 // If the gradient is zero then we are done.
                 if (r.dot(r) < DBL_EPSILON) {  //  && all(isreal(grad_new)
+                    this->failedOptim = false;
                     exit_code = 1;
                     break;
                 }
@@ -184,6 +197,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         // If scale parameter is at its limit, stop optimization
         if (settings.lambda >= settings.lambda_limit) {
+            this->failedOptim = true;
             exit_code = 0;
             if (settings.report_level >= 1) {
                 log_man << " Warning: Optimization stopped because lambda "
@@ -213,6 +227,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // iterations.
     exit_code = 0;
     if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
+        this->failedOptim = true;
         log_man << " Maximum number of iterations has been exceeded."
                 << "\n";
     }
@@ -232,7 +247,9 @@ inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
 
     for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
         double abs_val = fabs(vec(n));
-        if (abs_val > res) { res = abs_val; }
+        if (abs_val > res) {
+            res = abs_val;
+        }
     }
 
     return res;
