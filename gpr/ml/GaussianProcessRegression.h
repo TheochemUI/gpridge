@@ -302,6 +302,7 @@ private:
                                     CovFunc& cov_func, EigenMatrix& Ktemp);
 
 public:
+    bool failedOptimizer;
     /**
      * @brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
