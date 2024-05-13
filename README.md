@@ -81,13 +81,14 @@ meson setup bbdir --buildtype=debug  \ # better for interactivity
      --default-library=static \ # Default to static
      -Dfortran_link_args=-static # Fortran needs a bit more information
 meson compile -C bbdir 
-meson install -C bbdir
+meson install -C bbdir --destdir $CONDA_PREFIX
 ```
 
 Now the existing test suite with `pytest` can be run as usual.
 
 ``` bash
-pytest tests/pybinds/
+# Capture stdout
+pytest --capture=tee-sys
 ```
 
 #### Nix
