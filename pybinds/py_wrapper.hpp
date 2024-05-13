@@ -6,6 +6,7 @@
 #include <iostream>
 #include <string>
 #include <array>
+#include <sstream>
 
 // Basics
 // clang-format off
@@ -20,9 +21,6 @@
 #include <pybind11/operators.h> // For py::self
 #include <pybind11/stl.h>
 #include <pybind11/functional.h>
-
-#include <fmt/core.h>
-#include <fmt/ostream.h> // for eigen
 // clang-format on
 
 // Namespaces

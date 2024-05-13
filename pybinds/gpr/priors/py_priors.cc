@@ -29,47 +29,53 @@ void py_priors(py::module_ &m) {
              &gpr::PriorGaussian::calculateLogPriorGradient,
              py::arg("x"))
         .def("__repr__", [](const gpr::PriorGaussian &self) {
-            return fmt::format(
-                "mu: {}\t s2: {}\t nu: {}\n <PriorGaussian>", self.getMu(), self.getS2(), self.getNu());
+            std::ostringstream oss;
+            oss << "mu: " << self.getMu() << "\t s2: " << self.getS2() << "\t nu: " << self.getNu()
+                << "\n <PriorGaussian>";
+            return oss.str();
         });
-    py::class_<gpr::PriorLogUnif, gpr::PriorBase, PyPriorBase<gpr::PriorLogUnif>>(m, "PriorLogUnif")
+    py::class_<gpr::PriorLogUnif, gpr::PriorBase, PyPriorBase<gpr::PriorLogUnif>>(m,
+                                                                                  "PriorLogUnif")
         .def(py::init<>())
         .def("calculateLogPrior", &gpr::PriorLogUnif::calculateLogPrior, py::arg("a"))
         .def("calculateLogPriorGradient",
              &gpr::PriorLogUnif::calculateLogPriorGradient,
              py::arg("x"))
         .def("__repr__", [](const gpr::PriorLogUnif &self) {
-            return fmt::format(
-                "mu: {}\t s2: {}\t nu: {}\n <PriorLogUnif>", self.getMu(), self.getS2(), self.getNu());
+            std::ostringstream oss;
+            oss << "mu: " << self.getMu() << "\t s2: " << self.getS2() << "\t nu: " << self.getNu()
+                << "\n <PriorLogUnif>";
+            return oss.str();
         });
     py::class_<gpr::PriorSqrtt, gpr::PriorBase, PyPriorBase<gpr::PriorSqrtt>>(m, "PriorSqrtt")
         .def(py::init<>())
         .def("calculateLogPrior", &gpr::PriorSqrtt::calculateLogPrior, py::arg("a"))
-        .def("calculateLogPriorGradient",
-             &gpr::PriorSqrtt::calculateLogPriorGradient,
-             py::arg("x"))
+        .def(
+            "calculateLogPriorGradient", &gpr::PriorSqrtt::calculateLogPriorGradient, py::arg("x"))
         .def("__repr__", [](const gpr::PriorSqrtt &self) {
-            return fmt::format(
-                "mu: {}\t s2: {}\t nu: {}\n <PriorSqrtt>", self.getMu(), self.getS2(), self.getNu());
+            std::ostringstream oss;
+            oss << "mu: " << self.getMu() << "\t s2: " << self.getS2() << "\t nu: " << self.getNu()
+                << "\n <PriorSqrtt>";
+            return oss.str();
         });
     py::class_<gpr::PriorT, gpr::PriorBase, PyPriorBase<gpr::PriorT>>(m, "PriorT")
         .def(py::init<>())
         .def("calculateLogPrior", &gpr::PriorT::calculateLogPrior, py::arg("a"))
-        .def("calculateLogPriorGradient",
-             &gpr::PriorT::calculateLogPriorGradient,
-             py::arg("x"))
+        .def("calculateLogPriorGradient", &gpr::PriorT::calculateLogPriorGradient, py::arg("x"))
         .def("__repr__", [](const gpr::PriorT &self) {
-            return fmt::format(
-                "mu: {}\t s2: {}\t nu: {}\n <PriorT>", self.getMu(), self.getS2(), self.getNu());
+            std::ostringstream oss;
+            oss << "mu: " << self.getMu() << "\t s2: " << self.getS2() << "\t nu: " << self.getNu()
+                << "\n <PriorT>";
+            return oss.str();
         });
     py::class_<gpr::PriorUnif, gpr::PriorBase, PyPriorBase<gpr::PriorUnif>>(m, "PriorUnif")
         .def(py::init<>())
         .def("calculateLogPrior", &gpr::PriorUnif::calculateLogPrior, py::arg("a"))
-        .def("calculateLogPriorGradient",
-             &gpr::PriorUnif::calculateLogPriorGradient,
-             py::arg("x"))
+        .def("calculateLogPriorGradient", &gpr::PriorUnif::calculateLogPriorGradient, py::arg("x"))
         .def("__repr__", [](const gpr::PriorUnif &self) {
-            return fmt::format(
-                "mu: {}\t s2: {}\t nu: {}\n <PriorUnif>", self.getMu(), self.getS2(), self.getNu());
+            std::ostringstream oss;
+            oss << "mu: " << self.getMu() << "\t s2: " << self.getS2() << "\t nu: " << self.getNu()
+                << "\n <PriorUnif>";
+            return oss.str();
         });
 }

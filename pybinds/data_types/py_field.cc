@@ -6,7 +6,7 @@
 // Note that this assumes that the typename elt_type resolves to a double
 // TODO: Remove that restriction [WIP::precision]
 void py_field(py::module_ &m) {
-    py::class_<gpr::Field<double> >(m, "fieldDouble")
+    py::class_<gpr::Field<double>>(m, "fieldDouble")
         /*
         ** Constructors
         */
@@ -123,12 +123,14 @@ void py_field(py::module_ &m) {
         ** Python helpers
         */
         .def("__repr__", [](const gpr::Field<double> &self) {
-            return fmt::format("Values:\n{}\n"
-                               "<gpr::Field<double> object>",
-                               self.extractEigenMatrix());
+            std::ostringstream oss;
+            oss << "Values:\n"
+                << self.extractEigenMatrix() << "\n"
+                << "<gpr::Field<double> object>";
+            return oss.str();
         });
 
-    py::class_<gpr::Field<int> >(m, "fieldInt")
+    py::class_<gpr::Field<int>>(m, "fieldInt")
         /*
         ** Constructors
         */
@@ -245,12 +247,14 @@ void py_field(py::module_ &m) {
         ** Python helpers
         */
         .def("__repr__", [](const gpr::Field<int> &self) {
-            return fmt::format("Values:\n{}\n"
-                               "<gpr::Field<int> object>",
-                               self.extractEigenMatrix());
+            std::ostringstream oss;
+            oss << "Values:\n"
+                << self.extractEigenMatrix() << "\n"
+                << "<gpr::Field<int> object>";
+            return oss.str();
         });
 
-    py::class_<gpr::Field<gpr::Index_t> >(m, "fieldIndex")
+    py::class_<gpr::Field<gpr::Index_t>>(m, "fieldIndex")
         /*
         ** Constructors
         */
@@ -375,8 +379,10 @@ void py_field(py::module_ &m) {
         ** Python helpers
         */
         .def("__repr__", [](const gpr::Field<gpr::Index_t> &self) {
-            return fmt::format("Values:\n{}\n"
-                               "<gpr::Field<gpr::Index_t> object>",
-                               self.extractEigenMatrix());
+            std::ostringstream oss;
+            oss << "Values:\n"
+                << self.extractEigenMatrix() << "\n"
+                << "<gpr::Field<gpr::Index_t> object>";
+            return oss.str();
         });
 }

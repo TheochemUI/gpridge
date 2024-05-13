@@ -15,7 +15,9 @@ void py_structures(py::module_ &m) {
             [](gpr::Indices2D &self) { return self.j; },
             [](gpr::Indices2D &self, uint32_t set_j) { self.j = set_j; })
         .def("__repr__", [](gpr::Indices2D &self) {
-            return fmt::format("i: {}\t j: {}\n <GPR Indices2D>", self.i, self.j);
+            std::ostringstream oss;
+            oss << "i: " << self.i << "\t j: " << self.j << "\n <GPR Indices2D>";
+            return oss.str();
         });
     py::class_<gpr::IterationsLimits>(m, "IterationsLimits")
         .def(py::init<>())
@@ -29,8 +31,10 @@ void py_structures(py::module_ &m) {
             [](gpr::IterationsLimits &self, gpr::Index_t inner_val) { self.inner = inner_val; })
         .def("setZero", &gpr::IterationsLimits::setZero)
         .def("__repr__", [](gpr::IterationsLimits &self) {
-            return fmt::format(
-                "outer: {}\t inner: {}\n <GPR IterationsLimits>", self.outer, self.inner);
+            std::ostringstream oss;
+            oss << "outer: " << self.outer << "\t inner: " << self.inner
+                << "\n <GPR IterationsLimits>";
+            return oss.str();
         });
     py::class_<gpr::GPRSetup>(m, "GPRSetup")
         .def(py::init<>())
@@ -60,9 +64,10 @@ void py_structures(py::module_ &m) {
             })
         .def("clear", &gpr::GPRSetup::clear)
         .def("__repr__", [](gpr::GPRSetup &self) {
-            return fmt::format("sigma2: {}\t jitter_sigma2: {}\n <GPR GPRSetup>",
-                               self.sigma2,
-                               self.jitter_sigma2);
+            std::ostringstream oss;
+            oss << "sigma2: " << self.sigma2 << "\t jitter_sigma2: " << self.jitter_sigma2
+                << "\n <GPR GPRSetup>";
+            return oss.str();
         });
 
     py::class_<gpr::OptimizationAlgorithmSettings>(m, "OptimizationAlgorithmSettings")
@@ -111,16 +116,14 @@ void py_structures(py::module_ &m) {
             })
         .def("setDefault", &gpr::OptimizationAlgorithmSettings::setDefault)
         .def("__repr__", [](gpr::OptimizationAlgorithmSettings &self) {
-            return fmt::format("check_derivative: {}\t report_level: {}\t max_iter: {}\n "
-                               "tolerance_func: {}\t tolerance_sol: {}\n lambda_limit: {}\t "
-                               "lambda: {}\n <GPR OptimizationAlgorithmSettings>",
-                               self.check_derivative,
-                               self.report_level,
-                               self.max_iter,
-                               self.tolerance_func,
-                               self.tolerance_sol,
-                               self.lambda_limit,
-                               self.lambda);
+            std::ostringstream oss;
+            oss << "check_derivative: " << self.check_derivative
+                << "\t report_level: " << self.report_level << "\t max_iter: " << self.max_iter
+                << "\n tolerance_func: " << self.tolerance_func
+                << "\t tolerance_sol: " << self.tolerance_sol
+                << "\n lambda_limit: " << self.lambda_limit << "\t lambda: " << self.lambda
+                << "\n <GPR OptimizationAlgorithmSettings>";
+            return oss.str();
         });
 
     py::class_<gpr::EnergyAndGradient>(m, "EnergyAndGradient")
@@ -129,8 +132,9 @@ void py_structures(py::module_ &m) {
             "energy",
             [](gpr::EnergyAndGradient &self) { return *self.energy; },
             [](gpr::EnergyAndGradient &self, double energy_val) {
-                    self.energyval = energy_val;
-                    self.energy = &self.energyval; })
+                self.energyval = energy_val;
+                self.energy = &self.energyval;
+            })
         .def_property(
             "gradient",
             [](gpr::EnergyAndGradient &self) { return *self.gradient; },
@@ -139,7 +143,10 @@ void py_structures(py::module_ &m) {
                 self.gradient = &self.grd;
             })
         .def("__repr__", [](gpr::EnergyAndGradient &self) {
-            return fmt::format("energy: {}\n gradient:{}\n <GPR EnergyAndGradient>", self.energyval, self.grd);
+            std::ostringstream oss;
+            oss << "energy: " << self.energyval << "\n gradient:" << self.grd
+                << "\n <GPR EnergyAndGradient>";
+            return oss.str();
         });
 
     py::class_<gpr::InputParameters>(m, "InputParameters")
@@ -478,8 +485,11 @@ void py_structures(py::module_ &m) {
             [](gpr::InputParameters &self) { return self.lambda.value; },
             [](gpr::InputParameters &self, double val) { self.tolerance_sol.value = val; })
         .def("print", &gpr::InputParameters::print)
-        .def("__repr__",
-             [](gpr::InputParameters &self) { return fmt::format("<GPR InputParameters>"); });
+        .def("__repr__", [](gpr::InputParameters &self) {
+            std::ostringstream oss;
+            oss << "<GPR InputParameters>";
+            return oss.str();
+        });
 
     py::class_<gpr::AtomsPositionAndType>(m, "AtomsPositionAndType")
         .def(py::init<>())
@@ -498,15 +508,12 @@ void py_structures(py::module_ &m) {
         .def_property(
             "type",
             [](gpr::AtomsConfiguration &self) { return self.type; },
-            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) {
-                self.type = val;
-            })
+            [](gpr::AtomsConfiguration &self, gpr::Field<gpr::Index_t> val) { self.type = val; })
         .def("__repr__", [](gpr::AtomsPositionAndType &self) {
-            return fmt::format("positions:\n {}\n"
-                               "typedata:\n {}\n"
-                               "<GPR AtomsPositionAndType>",
-                               self.positions.extractEigenMatrix(),
-                               self.type.extractEigenMatrix());
+            std::ostringstream oss;
+            oss << "positions:\n " << self.positions.extractEigenMatrix() << "\ntypedata:\n "
+                << self.type.extractEigenMatrix() << "\n<GPR AtomsPositionAndType>";
+            return oss.str();
         });
 
     py::class_<gpr::AtomsConfiguration>(m, "AtomsConfiguration")
@@ -575,7 +582,9 @@ void py_structures(py::module_ &m) {
         .def("copy", &gpr::AtomsConfiguration::copy)
         .def("countMovingAtoms", &gpr::AtomsConfiguration::countMovingAtoms)
         .def("__repr__", [](gpr::AtomsConfiguration &self) {
-            return fmt::format("<GPR AtomsConfiguration>");
+            std::ostringstream oss;
+            oss << "<GPR AtomsConfiguration>";
+            return oss.str();
         });
 
     py::class_<gpr::LBFGSInfo>(m, "LBFGSInfo")
@@ -630,17 +639,12 @@ void py_structures(py::module_ &m) {
             })
         .def("clear", &gpr::LBFGSInfo::clear)
         .def("__repr__", [](gpr::LBFGSInfo &self) {
-            return fmt::format("CG_max: {}\n"
-                               "LBFGS_max: {}\n"
-                               "deltaOrient:\n {}\n"
-                               "deltaF:\n {}\n"
-                               "F_old:\n {}\n"
-                               "<GPR LBFGSInfo>",
-                               self.num_cg_iter,
-                               self.num_lbfgs_iter,
-                               self.deltaOrient.extractEigenMatrix(),
-                               self.deltaF.extractEigenMatrix(),
-                               self.F_old.extractEigenMatrix());
+            std::ostringstream oss;
+            oss << "CG_max: " << self.num_cg_iter << "\nLBFGS_max: " << self.num_lbfgs_iter
+                << "\ndeltaOrient:\n " << self.deltaOrient.extractEigenMatrix() << "\ndeltaF:\n "
+                << self.deltaF.extractEigenMatrix() << "\nF_old:\n "
+                << self.F_old.extractEigenMatrix() << "\n<GPR LBFGSInfo>";
+            return oss.str();
         });
 
     py::class_<gpr::TransitionParameters>(m, "TransitionParameters")
@@ -648,11 +652,10 @@ void py_structures(py::module_ &m) {
         .def_readwrite("step_length", &gpr::TransitionParameters::step_length)
         .def_readwrite("max_step_length", &gpr::TransitionParameters::max_step_length)
         .def("__repr__", [](gpr::TransitionParameters &self) {
-            return fmt::format("Step length: {}\n"
-                               "Max step length: {}\n"
-                               "<GPR TransitionParameters>",
-                               self.step_length,
-                               self.max_step_length);
+            std::ostringstream oss;
+            oss << "Step length: " << self.step_length
+                << "\nMax step length: " << self.max_step_length << "\n<GPR TransitionParameters>";
+            return oss.str();
         });
 
     py::class_<gpr::StopCriteriaForDimer>(m, "StopCriteriaForDimer")
@@ -661,11 +664,10 @@ void py_structures(py::module_ &m) {
         .def_readwrite("angle_rotation", &gpr::StopCriteriaForDimer::angle_rotation)
         .def("clear", &gpr::StopCriteriaForDimer::clear)
         .def("__repr__", [](gpr::StopCriteriaForDimer &self) {
-            return fmt::format("Force: {}\n"
-                               "Angle rotation: {}\n"
-                               "<GPR StopCriteriaForDimer>",
-                               self.force,
-                               self.angle_rotation);
+            std::ostringstream oss;
+            oss << "Force: " << self.force << "\nAngle rotation: " << self.angle_rotation
+                << "\n<GPR StopCriteriaForDimer>";
+            return oss.str();
         });
 
     py::class_<gpr::Observation>(m, "Observation")
@@ -710,12 +712,9 @@ void py_structures(py::module_ &m) {
         .def("append", &gpr::Observation::append)         // TODO: Maybe buggy
         .def("printSizes", &gpr::Observation::printSizes) // TODO: Maybe buggy
         .def("__repr__", [](gpr::Observation &self) {
-            return fmt::format("R:\n {}\n"
-                               "E: {}\n"
-                               "G:\n {}\n"
-                               "<GPR Observation>",
-                               self.R.extractEigenMatrix(),
-                               self.E.extractEigenMatrix(),
-                               self.G.extractEigenMatrix());
+            std::ostringstream oss;
+            oss << "R:\n " << self.R.extractEigenMatrix() << "\nE: " << self.E.extractEigenMatrix()
+                << "\nG:\n " << self.G.extractEigenMatrix() << "\n<GPR Observation>";
+            return oss.str();
         });
 }
