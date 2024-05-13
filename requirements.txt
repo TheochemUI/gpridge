@@ -1,0 +1,9 @@
+numpy
+scipy
+ipython
+plotnine
+siuba
+pandas
+pybind11
+pytest
+mypy

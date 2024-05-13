@@ -1,6 +1,6 @@
 # To use:
 #
-#   $ micromamba env create -f environment.yml  # `micromamba` works too for this command
+#   $ micromamba create -f environment.yml
 #   $ micromamba activate gprd
 #
 name: gprd
@@ -13,5 +13,21 @@ dependencies:
   - gfortran
   - pkg-config
   - gtest
+  - gmock
+  - fmt
+  - meson
+  - ninja
+  - cmake
+  - pybind11
   # Pinned
   - eigen==3.3.9
+  - doxygen==1.9.1
+  # Python
+  - pytest
+  - mypy
+  - numpy
+  - scipy
+  - pandas
+  - siuba
+  - ipython
+  - plotnine

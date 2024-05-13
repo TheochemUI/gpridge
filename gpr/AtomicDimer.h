@@ -352,7 +352,7 @@ private:
     gpr::Coord orient_init;
 
     /**
-     * Initila coordinates, energy and gradient at the middle point
+     * Initial coordinates, energy and gradient at the middle point
      */
     gpr::Observation middle_point_init;
 

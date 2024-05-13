@@ -58,7 +58,7 @@ struct Derivatives {
 };
 
 /**
- * @brief Sturcture of pair of indices.
+ * @brief Stucture of pair of indices.
  */
 struct Indices2D {
     uint32_t i;
@@ -141,8 +141,10 @@ struct OptimizationAlgorithmSettings {
  * @brief Structure of energy and gradient stored in Eigen-compatible form.
  */
 struct EnergyAndGradient {
+    double energyval;
     double* energy;
     Eigen::VectorXd* gradient;
+    Eigen::VectorXd grd;
 };
 
 /**
@@ -605,7 +607,7 @@ struct AtomsPositionAndType {
  */
 struct AtomsConfiguration {
     Coord positions;           //!< Positions of all atoms in the system
-    Field<uint8_t> is_frozen;  //!< Indicates wheather atom is frozen or not
+    Field<Index_t> is_frozen;  //!< Indicates wheather atom is frozen or not
     Field<Index_t> id;         //!< ID of each atom (we do not use it)
     Field<int> atomicNrs;      //!< Atomic Number of each atom
     Field<Index_t> type;       //!< Type of each atom

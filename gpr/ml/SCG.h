@@ -16,7 +16,7 @@
 #include "../../structures/Structures.h"
 
 /**
- * \namespace fmin
+ * \namespace funcmin
  * @brief Function minimization algorithms
  */
 namespace funcmin {
@@ -70,7 +70,7 @@ private:
      */
     inline bool isInfCoeff(const Eigen::VectorXd& vec);
 
-private:
+public:
     gpr::OptimizationAlgorithmSettings settings;
 };
 

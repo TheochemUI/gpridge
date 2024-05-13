@@ -64,6 +64,8 @@ public:
     /**
      * @brief Set up default parameters.
      *
+     * TODO: Implement this.
+     *
      * This function allocates memory for the private pointers and calls for \b
      * setUpDefault() method on each pointer.
      */
@@ -132,7 +134,7 @@ public:
      * inputs and Y is observations (regression) or latent values (non-Gaussian
      * likelihood).
      * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
+     * likelihood
      */
     // i.e. gp_eg
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,

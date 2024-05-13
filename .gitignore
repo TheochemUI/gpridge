@@ -248,3 +248,7 @@ Temporary Items
 subprojects/
 # Environments
 .tmp/
+/tests/pybinds/*.dat
+/tests/pybinds/*.tmp
+/tests/pybinds/*.par
+/tests/pybinds/*.con

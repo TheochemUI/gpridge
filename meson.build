@@ -2,6 +2,13 @@ project('gprd', 'cpp',
   version : '0.1',
   default_options : ['warning_level=3', 'cpp_std=c++17'])
 
+host_system = host_machine.system()
+gprd_extra_args = []
+# Add conditionals
+if host_system == 'darwin'
+  gprd_extra_args += ['-DOSX=TRUE']
+endif
+
 # Handle Eigen dependencies gracefully
 eigen = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'], required : false)
 if eigen.found()
@@ -11,7 +18,7 @@ else
   eigen_dep = eigen_proj.get_variable('eigen_dep')
 endif
 
-libgprd = static_library('gprdimer',
+libgprd = library('gprdimer',
           'backend/DistributionFunctions.cpp',
           'gpr/auxiliary/Distance.cpp',
           'gpr/auxiliary/ProblemSetUp.cpp',
@@ -52,14 +59,16 @@ if (not meson.is_subproject())
   add_languages('fortran', required: true)
   fc = meson.get_compiler('fortran')
 
+  gprd_deps = [
+    test_deps,
+    eigen_dep,
+    libgprd_dep
+  ]
+
   executable('gprd',
              'main.cpp',
-             dependencies : [
-               test_deps,
-               eigen_dep,
-               libgprd_dep
-             ],
-            install : true)
+             dependencies : gprd_deps,
+             install : true)
 
   # For the tests
   executable('mEAMCUH2',
@@ -71,4 +80,42 @@ if (not meson.is_subproject())
   configure_file(input: 'tmp.con',  output: 'tmp.con',  copy: true)
   run_command('bash', '-c', 'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input')
 
+# ---------------------- Bindings
+  if get_option('with_pybind11')
+    py = import('python').find_installation()
+    python_dep = py.dependency()
+    pyb11f_deps = [
+      python_dep,
+      dependency('pybind11'),
+      gprd_deps,
+    ]
+
+    pyb11f = py.extension_module('pyegpr',
+              sources : [
+                'pybinds/py_wrapper.cc',
+                'pybinds/data_types/py_vector3_reg.cc',
+                'pybinds/data_types/py_field.cc',
+                'pybinds/data_types/py_coord.cc',
+                'pybinds/py_structures.cc',
+                'pybinds/py_managers.cc', # Not working
+                'pybinds/gpr/potentials/py_eampotential.cc',
+                'pybinds/gpr/priors/py_priorbase.cc',
+                'pybinds/gpr/priors/py_priors.cc',
+                'pybinds/gpr/observation_models/py_likgaussian.cc',
+                'pybinds/gpr/covariance_functions/py_sexpatcf.cc',
+                'pybinds/gpr/covariance_functions/py_constantcf.cc',
+                'pybinds/gpr/auxiliary/py_distance.cc',
+                'pybinds/gpr/auxiliary/py_gradient.cc',
+                'pybinds/gpr/py_dimer.cc',
+                'pybinds/gpr/py_lbfgs.cc',
+                'pybinds/gpr/py_scg.cc',
+                'pybinds/gpr/py_gaussianprocessregression.cc',
+                'pybinds/gpr/py_atomicdimer.cc',
+                'pybinds/gpr/auxiliary/py_problemsetup.cc',
+                ],
+              dependencies : pyb11f_deps,
+              cpp_args : gprd_extra_args,
+              install : true,
+              )
+  endif
 endif

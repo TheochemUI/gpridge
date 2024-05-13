@@ -27,7 +27,7 @@ public:
     virtual ~LikGaussian() { }
 
     /**
-     * \breif Evaluate the log prior of covariance function parameters.
+     * \brief Evaluate the log prior of covariance function parameters.
      *
      * This function returns \f[ log(p(th)) \f], where th collects the
      * parameters. This function is needed when there are likelihood parameters.

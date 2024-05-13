@@ -25,7 +25,7 @@ public:
      * @brief Assemble Eigen matrix with repetitive rows based on provided set
      * of coordinates \e R.
      *
-     * This function mimics the following MATAB code:
+     * This function mimics the following MATLAB code:
      * \code{.m}
      * [N_im,D] = size(R);
      * matrix = [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)];
