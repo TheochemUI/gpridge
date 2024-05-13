@@ -1,0 +1,56 @@
+// clang-format off
+#include "../py_wrapper.hpp"
+// clang-format on
+
+// Note that this assumes that the typename elt_type resolves to a double
+// TODO: Remove that restriction [WIP::precision]
+void py_vector3_reg(py::module_ &m) {
+    py::class_<gpr::vector3_reg>(m, "vector3_reg")
+        /*
+        ** Constructors
+        */
+        .def(py::init<>())
+        .def(py::init<double /*_x*/, double /*_y*/, double /*_z*/>())
+        // Copy constructors
+        .def("__copy__", [](const gpr::vector3_reg &self) { return gpr::vector3_reg(self); })
+        .def(
+            "__deepcopy__",
+            [](const gpr::vector3_reg &self, py::dict) { return gpr::vector3_reg(self); },
+            "memo"_a)
+
+        /*
+        ** Operators
+        */
+        .def(py::self + py::self)
+        .def(py::self - py::self)
+        .def(py::self * py::self)
+        .def(py::self / py::self)
+        .def(py::self += py::self)
+        .def(py::self -= py::self)
+        .def(py::self *= py::self)
+        .def(py::self /= py::self)
+        .def(py::self + double())
+        .def(py::self - double())
+        .def(py::self * double())
+        .def(py::self / double())
+        .def(py::self += double())
+        .def(py::self -= double())
+        .def(py::self *= double())
+        .def(py::self /= double())
+        // .def("assign", &gpr::vector3_reg::operator=) // vector3_reg &operator=(const vector3_reg
+        // &other)
+        .def("assign",
+             py::overload_cast<double>(
+                 &gpr::vector3_reg::operator=)) // vector3_reg &operator=(elt_type value)
+
+        /*
+        ** Methods
+        */
+        .def("set", &gpr::vector3_reg::set, py::arg("_x"), "_y"_a, "_z"_a)
+
+        /*
+        ** Python helpers
+        */
+
+        .def("__repr__", [](const gpr::vector3_reg &a) { return "<vector3_reg object>"; });
+}

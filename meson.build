@@ -2,6 +2,13 @@ project('gprd', 'cpp',
   version : '0.1',
   default_options : ['warning_level=3', 'cpp_std=c++17'])
 
+host_system = host_machine.system()
+gprd_extra_args = []
+# Add conditionals
+if host_system == 'darwin'
+  gprd_extra_args += ['-DOSX=TRUE']
+endif
+
 # Handle Eigen dependencies gracefully
 eigen = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'], required : false)
 if eigen.found()
@@ -11,7 +18,7 @@ else
   eigen_dep = eigen_proj.get_variable('eigen_dep')
 endif
 
-libgprd = static_library('gprdimer',
+libgprd = library('gprdimer',
           'backend/DistributionFunctions.cpp',
           'gpr/auxiliary/Distance.cpp',
           'gpr/auxiliary/ProblemSetUp.cpp',
@@ -52,14 +59,16 @@ if (not meson.is_subproject())
   add_languages('fortran', required: true)
   fc = meson.get_compiler('fortran')
 
+  gprd_deps = [
+    test_deps,
+    eigen_dep,
+    libgprd_dep
+  ]
+
   executable('gprd',
              'main.cpp',
-             dependencies : [
-               test_deps,
-               eigen_dep,
-               libgprd_dep
-             ],
-            install : true)
+             dependencies : gprd_deps,
+             install : true)
 
   # For the tests
   executable('mEAMCUH2',
@@ -71,4 +80,24 @@ if (not meson.is_subproject())
   configure_file(input: 'tmp.con',  output: 'tmp.con',  copy: true)
   run_command('bash', '-c', 'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input')
 
+# ---------------------- Bindings
+py = import('python').find_installation()
+python_dep = py.dependency()
+pyb11f_deps = [ python_dep ]
+
+
+pyb11f_deps += [gprd_deps,
+               dependency('python3'),
+               dependency('pybind11'),
+               declare_dependency(link_args: '-lstdc++') ]
+
+pyb11f = py.extension_module('pyegpr',
+          sources : [
+            'pybinds/py_wrapper.cc',
+            'pybinds/data_types/py_vector3_reg.cc'
+            ],
+          dependencies : pyb11f_deps,
+          link_with : libgprd,
+          cpp_args : gprd_extra_args,
+          install : true)
 endif
