@@ -6,7 +6,7 @@ TOL_TEST = 1e-03
 
 def test_prior_gaussian():
     a = egpr.PriorGaussian()
-    x = egpr.field()
+    x = egpr.fieldDouble()
     x.resize(1, 2, True)
     a.mu = 5
     a.s2 = 20
@@ -23,7 +23,7 @@ def test_prior_logunif():
     lp_ref = 14.0509319087763e+000
     lpg_ref = np.array([-1.12491859766354e+003, -1.12491859766354e+003])
     a = egpr.PriorLogUnif()
-    x = egpr.field()
+    x = egpr.fieldDouble()
     x.resize(1, 2, True)
     a.mu = 50
     a.s2 = 20
@@ -44,7 +44,7 @@ def test_prior_sqrtt():
     lp_ref = 7.76849175391677e+000
     lpg_ref = -72.0591151402986e+006
     a = egpr.PriorSqrtt()
-    x = egpr.field()
+    x = egpr.fieldDouble()
     a.mu = 0
     a.s2 = 1
     a.nu = 20
@@ -57,7 +57,7 @@ def test_prior_t():
     lp_ref = -931.433340379401e-003
     lpg_ref = -7.28568485475866e-009
     a = egpr.PriorT()
-    x = egpr.field()
+    x = egpr.fieldDouble()
     a.mu = 0
     a.s2 = 1
     a.nu = 20
@@ -69,7 +69,7 @@ def test_prior_t():
 
 def test_prior_unif():
     a = egpr.PriorUnif()
-    x = egpr.field()
+    x = egpr.fieldDouble()
     x.resize(1, 2, True)
     a.mu = 50
     a.s2 = 20

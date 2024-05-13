@@ -9,3 +9,7 @@ def gitroot():
     )
     git_root_path = Path(result.stdout.decode("utf-8").strip())
     yield git_root_path
+
+@pytest.fixture(scope="session")
+def test_refdat(gitroot):
+    yield gitroot / "tests" / "reference"
