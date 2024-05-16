@@ -27,8 +27,8 @@ namespace gpr {
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
-    sigma2 = 1e-7;
-    jitter_sigma2 = 1e-6;
+    sigma2 = 1e-8;
+    jitter_sigma2 = 0.;
     optimization_alg = SCG_opt;
 
     lik_gaussian = new LikGaussian;
