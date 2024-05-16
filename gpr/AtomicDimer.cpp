@@ -78,7 +78,9 @@ bool AtomicDimer::isAtomsConfigurationCorrect()
 {
     bool res = true;
 
-    if (atoms_config.atoms_froz_active.type.isEmpty()) { res = false; }
+    if (atoms_config.atoms_froz_active.type.isEmpty()) {
+        res = false;
+    }
     if (atoms_config.atoms_mov.positions.getSize() ==
         atoms_config.positions.getSize()) {
         res = true;
@@ -138,8 +140,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     dimer::Dimer dimer(dimer_sep);
     gpr::Observation observed{
         middle_point};  // observed coordinates, energy and gradient of
-                      // the middle point and the image 1
-                      // For starters it can just be the approx_obs
+                        // the middle point and the image 1
+                        // For starters it can just be the approx_obs
     gpr::Observation reduced_obs;
     gpr::Coord orient_old;
     double curv_dummy = 0;  // dummy variable
@@ -193,7 +195,9 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const gpr::Coord& orient_old,
                                              const double stop_criteria)
 {
-    if (acos(orient.dot(orient_old)) < stop_criteria) { return true; }
+    if (acos(orient.dot(orient_old)) < stop_criteria) {
+        return true;
+    }
     return false;
 }
 
@@ -305,7 +309,9 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
         step_coeff = std::numeric_limits<double>::max();
         for (gpr::Index_t n = 0; n < steplength_atomwise_limit.getSize(); ++n) {
             tmp = steplength_atomwise_limit[n] / step_length_atomwise[n];
-            if (tmp < step_coeff) { step_coeff = tmp; }
+            if (tmp < step_coeff) {
+                step_coeff = tmp;
+            }
         }
         step_coeff *= 0.99;
 
@@ -593,7 +599,9 @@ double AtomicDimer::performRotationAndTranslationPure(
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
                         middle_point, approx_obs);
 
-        if (terminate_loop) { break; }
+        if (terminate_loop) {
+            break;
+        }
     }
 
     // Translate the dimer
