@@ -12,8 +12,9 @@
 namespace pot {
 
 void EAMPotential::force(long N, const double *R, const int *atomicNrs,
-                         double *F, double *U, const double *box, int nImages)
+                         double *F, double *U, double *variance, const double *box)
 {
+    variance = nullptr;
     gpr::vector3_reg cell_dimensions[3];
     std::string con_file_name = "tmp.con";
     std::string forces_file_name = "forces.out";
