@@ -170,6 +170,7 @@ void Dimer::optimizeRotationAngle(
         image1.R.clear();
         image1.E.clear();
         image1.G.clear();
+        std::cout << "Emptying R_obs\n";
     } else {
         gpr::Coord orient_rot;
         gpr::Coord orient_est;
