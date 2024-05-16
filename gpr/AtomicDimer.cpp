@@ -136,8 +136,10 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::Observation& approx_obs)
 {
     dimer::Dimer dimer(dimer_sep);
-    gpr::Observation observed;  // observed coordinates, energy and gradient of
-                                // the middle point and the image 1
+    gpr::Observation observed{
+        middle_point};  // observed coordinates, energy and gradient of
+                      // the middle point and the image 1
+                      // For starters it can just be the approx_obs
     gpr::Observation reduced_obs;
     gpr::Coord orient_old;
     double curv_dummy = 0;  // dummy variable
