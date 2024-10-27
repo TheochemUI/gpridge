@@ -2,6 +2,8 @@ project('gprd', 'cpp',
   version : '0.1',
   default_options : ['warning_level=3', 'cpp_std=c++17'])
 
+gprd_deps = []
+
 # Handle Eigen dependencies gracefully
 eigen = dependency('Eigen3', method : 'cmake', modules : ['Eigen3::Eigen'], required : false)
 if eigen.found()
@@ -10,6 +12,11 @@ else
   eigen_proj = subproject(eigen)
   eigen_dep = eigen_proj.get_variable('eigen_dep')
 endif
+
+gprd_deps += eigen_dep
+gprd_deps += dependency('HighFive', method : 'cmake', modules : ['HighFive_HighFive'], required : true)
+
+
 
 libgprd = static_library('gprdimer',
           'backend/DistributionFunctions.cpp',
@@ -32,7 +39,7 @@ libgprd = static_library('gprdimer',
           'gpr/AtomicDimer.cpp',
           'gpr/AtomicDimerInit.cpp',
           'managers/io/FileManager.cpp',
-           dependencies : eigen_dep,
+           dependencies : gprd_deps,
            install : true)
 
 libgprd_dep = declare_dependency(link_with : libgprd)
@@ -56,7 +63,7 @@ if (not meson.is_subproject())
              'main.cpp',
              dependencies : [
                test_deps,
-               eigen_dep,
+               gprd_deps,
                libgprd_dep
              ],
             install : true)
