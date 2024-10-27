@@ -332,6 +332,7 @@ private:
         const std::pair<double, gpr::Coord>& eigen_data);
 
     void writeLatticeData(gpr::Observation& middle_point);
+    void writeHDF5(const gpr::Observation& middle_point, const std::string& addl_group);
 
     void pruneObservedData();
 
