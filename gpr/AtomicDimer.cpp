@@ -509,15 +509,23 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     return curvature;
 }
 
-void AtomicDimer::writeHDF5(const gpr::Observation& middle_point, const std::string& addl_group)
+void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
+                            const std::string& addl_group)
 {
     H5Easy::File file("gpr_optim_out.h5", H5Easy::File::ReadWrite);
-    H5Easy::dump(file, "/" + addl_group + "/" + std::to_string(file_counter)+ "/positions", middle_point.R.extractEigenVector());
-    H5Easy::dump(file, "/" + addl_group + "/" + std::to_string(file_counter) + "/gradients", middle_point.G.extractEigenVector());
-    H5Easy::dump(file, "/" + addl_group + "/" + std::to_string(file_counter) + "/energy", middle_point.E.extractEigenVector());
+    H5Easy::dump(
+        file,
+        "/" + addl_group + "/" + std::to_string(file_counter) + "/positions",
+        middle_point.R.extractEigenVector());
+    H5Easy::dump(
+        file,
+        "/" + addl_group + "/" + std::to_string(file_counter) + "/gradients",
+        middle_point.G.extractEigenVector());
+    H5Easy::dump(
+        file, "/" + addl_group + "/" + std::to_string(file_counter) + "/energy",
+        middle_point.E.extractEigenVector());
     ++file_counter;
 }
-
 
 void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
 {
