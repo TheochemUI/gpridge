@@ -373,7 +373,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                       update_sexpat_param);
         gpr_model->optimize(all_obs);
 
-        // Ddefine the convergence threshold for the relaxation phase
+        // Define the convergence threshold for the relaxation phase
         if (divisor_stop_criteria_gpr > 0) {
             // If this option is set on, the GP convergence threshold is
             // 1/'divisor_stop_criteria_gpr' of the smallest accurate 'maxF_R'
@@ -400,7 +400,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         //      using the GP approximation of the energy gradient.
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
-            orient_latest_conv, orient_previous, R_new, num_esmax, num_es1);
+            orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+            outer_iter);
 
         // 6.c) Evaluate accurate energy E0 and force F0 at R0.
         evaluateAccurateEnergyAndForce(middle_point, potential);

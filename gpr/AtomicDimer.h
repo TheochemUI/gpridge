@@ -11,6 +11,7 @@
 
 #include <Eigen/Dense>
 #include <chrono>
+#include <cstdint>
 
 #include "../data_types/Field.h"
 #include "../managers/io/LogManager.h"
@@ -314,7 +315,8 @@ private:
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
         gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
-        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1);
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+        const size_t& outer_iter_idx);
 
     // Returns curvature
     double performRotationAndTranslationPure(gpr::Observation& middle_point,
@@ -332,7 +334,8 @@ private:
         const std::pair<double, gpr::Coord>& eigen_data);
 
     void writeLatticeData(gpr::Observation& middle_point);
-    void writeHDF5(const gpr::Observation& middle_point, const std::string& addl_group);
+    void writeHDF5(const gpr::Observation& middle_point,
+                   const std::string& addl_group, const size_t& idx);
 
     void pruneObservedData();
 
