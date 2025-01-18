@@ -13,5 +13,6 @@ dependencies:
   - gfortran
   - pkg-config
   - gtest
+  - highfive
   # Pinned
-  - eigen==3.3.9
+  - eigen==3.4.0
