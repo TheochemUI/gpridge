@@ -275,6 +275,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         }
     }
 
+    // log_man << "Training covariance matrix is " << cov_matrix.size() << " over ( " << cov_matrix.rows() << ", " << cov_matrix.cols() << " )" << "\n";
     is_training_cov_matrix_evaluated = true;
 }
 
@@ -644,6 +645,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    // log_man << "KK is " << KK.size() << " over ( " << KK.rows() << ", " << KK.cols() << " )" << "\n";
 
     // EG_R = KK'*a;
     EG_R = KK.transpose() * a;
@@ -682,8 +684,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // Note that only sexpat_cov_func actually return some meaningful data
     // parameters_cf = const_cov_fun->combineParameters();
     parameters_cf = sexpat_cov_func->combineParameters();
+    Eigen::VectorXd old_parameters_cf = sexpat_cov_func->combineParameters();
     // parameters_cf = lik_gaussian->combineParameters();
 
+    // log_man << "Parameters before SCG: " << parameters_cf << "\n";
     scg.setAlgorithmSettings(opt_alg_settings);
 
     auto start = std::chrono::steady_clock::now();
@@ -691,6 +695,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     scg.optimize(R_matrix, R_indices, energy_and_gradient, parameters_cf,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  *this);
+    log_man << "R_matrix size for optimization " << R_matrix.size() << " over ( " << R_matrix.rows() << ", " << R_matrix.cols() << " )" << "\n";
 
     std::chrono::duration<double> elp_time =
         std::chrono::steady_clock::now() - start;
@@ -704,6 +709,9 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
 
     setParameters(parameters_cf);
+    // log_man << "Parameters after SCG: " << parameters_cf << "\n";
+    // log_man << "Difference: " << old_parameters_cf - parameters_cf << "\n";
+    log_man << "Parameter Norm: " << (old_parameters_cf - parameters_cf).norm() << "\n";
     calculatePosteriorMeanPrediction();
 }
 
