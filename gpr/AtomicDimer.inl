@@ -346,7 +346,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Coord orient_previous;
     gpr::Coord orient_latest_conv;
     gpr::Coord R_new;
-    gpr::Coord temp;              // Just a helper
     gpr::Observation approx_obs;  // Approximated observation at image1
     double stop_dimer_gp = 0.;
     gpr::Index_t outer_iter;
