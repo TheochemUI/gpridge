@@ -709,6 +709,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
 
     setParameters(parameters_cf);
+    log_man << "Parameter size " << parameters_cf.size() << "\n";
     // log_man << "Parameters after SCG: " << parameters_cf << "\n";
     // log_man << "Difference: " << old_parameters_cf - parameters_cf << "\n";
     log_man << "Parameter Norm: " << (old_parameters_cf - parameters_cf).norm() << "\n";
