@@ -920,7 +920,9 @@ public:
         T max_abs_val = (T)0;
         for (Index_t n = 0; n < getSize(); ++n) {
             T abs_val = std::fabs(operator[](n));
-            if (abs_val > max_abs_val) { max_abs_val = abs_val; }
+            if (abs_val > max_abs_val) {
+                max_abs_val = abs_val;
+            }
         }
         return max_abs_val;
     }
@@ -942,7 +944,9 @@ public:
         T max_abs_val = (T)0;
         for (Index_t j = 0; j < getNumCols(); ++j) {
             T abs_val = std::fabs(operator()(i, j));
-            if (abs_val > max_abs_val) { max_abs_val = abs_val; }
+            if (abs_val > max_abs_val) {
+                max_abs_val = abs_val;
+            }
         }
         return max_abs_val;
     }
@@ -957,6 +961,18 @@ public:
             res += operator[](n);
         }
         return res / getSize();
+    }
+
+    /**
+     * @brief Calculate the Euclidean norm (magnitude) of the field.
+     */
+    inline T getNorm() const
+    {
+        T res = (T)0;
+        for (Index_t n = 0; n < getSize(); ++n) {
+            res += operator[](n) * operator[](n);
+        }
+        return std::sqrt(res);
     }
 
     /**
