@@ -113,7 +113,8 @@ bool AtomicDimer::isFinalConvergenceReached(
 {
     // TODO: check if the implementation is fine. In matlab it is done as
     // `max(abs(G_R))`
-    double max_value = middle_point.G.getMaxAbsElt();
+    // TODO(rg): Take an input parameter and pick either norm, max_force_on_atom etc.
+    double max_value = middle_point.G.norm();
 
     if (max_value < stop_criteria) return true;
     log_man << "Current Max is " << max_value << "\n";
@@ -503,7 +504,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         middle_point.R = R_new;
 
         if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
-        writeHDF5(middle_point, "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop", inner_iter);
+        writeHDF5(
+            middle_point,
+            "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
+            inner_iter);
     }
     if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
     // TODO(rg): Use the debug_levels
