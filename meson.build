@@ -14,7 +14,14 @@ else
 endif
 
 gprd_deps += eigen_dep
-gprd_deps += dependency('HighFive', method : 'cmake', modules : ['HighFive_HighFive'], required : true)
+
+if get_option('use_hdf5')
+  gprd_deps += dependency('HighFive',
+                          method : 'cmake',
+                          modules : ['HighFive_HighFive'],
+                          required : true
+                         )
+endif
 
 
 if get_option('use_mkl')
