@@ -17,8 +17,15 @@ gprd_deps += eigen_dep
 gprd_deps += dependency('HighFive', method : 'cmake', modules : ['HighFive_HighFive'], required : true)
 
 
+if get_option('use_mkl')
+  message('Be warned, MKL has not been tested extensively!')
+  mkldep = dependency('mkl-dynamic-ilp64-iomp', required: true)
+  add_project_arguments('-DEIGEN_USE_MKL_ALL', language: 'cpp')
+  add_project_link_arguments('-lmkl_intel_lp64', '-lmkl_core', '-lmkl_sequential', language: 'cpp')
+endif
 
-libgprd = static_library('gprdimer',
+
+libgprd = library('gprdimer',
           'backend/DistributionFunctions.cpp',
           'gpr/auxiliary/Distance.cpp',
           'gpr/auxiliary/ProblemSetUp.cpp',
@@ -40,7 +47,7 @@ libgprd = static_library('gprdimer',
           'gpr/AtomicDimerInit.cpp',
           'managers/io/FileManager.cpp',
            dependencies : gprd_deps,
-           install : true)
+           install : get_option('do_install'))
 
 libgprd_dep = declare_dependency(link_with : libgprd)
 

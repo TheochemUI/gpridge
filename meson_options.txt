@@ -1,0 +1,2 @@
+option('use_mkl', type: 'boolean', value: false, description: 'Enable Intel MKL support')
+option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
