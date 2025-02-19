@@ -22,6 +22,7 @@
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../auxiliary/Distance.h"
+#include "../auxiliary/eigenHelpers.hpp"
 
 namespace gpr {
 
@@ -641,6 +642,17 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     Eigen::VectorXd EG_R;
     Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
+    image1.err = Errors::NONE;  // Initialize error flag
+    EigenMatrix dists = aux::eigen::obs_pairwise_distances(image1);
+    bool is_too_far = (dists.array() < 0.4).any();
+
+    log_man << "Hey we have \n" << dists << "\n so " << is_too_far << " in the frame \n";
+    // Check for close atoms *before* any other calculations
+    // TODO: Handle frozen atoms later
+    if (is_too_far) {
+        image1.err = Errors::ATOMS_TOO_CLOSE;
+        return;
+    }
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);

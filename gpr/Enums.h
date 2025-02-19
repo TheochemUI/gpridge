@@ -39,4 +39,9 @@ enum DebugLevels {
     DEBUG_L3 = 3,  // Write out after each inner relaxation loop
 };
 
+enum Errors {
+    NONE = 0,
+    ATOMS_TOO_CLOSE = 1,
+};
+
 #endif /* GPR_ENUMS_H_ */

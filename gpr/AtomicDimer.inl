@@ -271,7 +271,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         // Calculate approximated energy and gradient at the middle point
         // and image 1 of the dimer
         approx_obs.R = middle_point.R;
-        updateLocation(orient, middle_point.R, temp);
+        updateLocation(orient, middle_point.R, temp, false);
         approx_obs.R.append(temp);
         gpr_model->calculatePotential(approx_obs);
         H5Easy::dump(
@@ -328,7 +328,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                 }
             }
             // 5.c) Evaluate accurate energy E1 and force F1 at R1.
-            updateLocation(orient, middle_point.R, image1.R);
+            updateLocation(orient, middle_point.R, image1.R, false);
             evaluateAccurateEnergyAndForce(image1, potential);
         }
     }
@@ -464,7 +464,7 @@ void AtomicDimer::execute(Pot& general_potential)
 
     if (max_iter_init_rot.outer > 0) {
         // 3) Evaluate energy E1 and force F1 at R1
-        updateLocation(orient, middle_point.R, image1.R);
+        updateLocation(orient, middle_point.R, image1.R, false);
         evaluateAccurateEnergyAndForce(image1, general_potential);
 
         // 5) Repeat initial rotations until rotational convergence
@@ -472,7 +472,7 @@ void AtomicDimer::execute(Pot& general_potential)
     }
 
     if (all_obs.R.getNumRows() < 2) {
-        updateLocation(orient, middle_point.R, image1.R);
+        updateLocation(orient, middle_point.R, image1.R, false);
         evaluateAccurateEnergyAndForce(image1, general_potential);
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }

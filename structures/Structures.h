@@ -795,6 +795,7 @@ struct Observation {
     Coord R;
     Field<double> E;
     Coord G;
+    Errors err;
 
     void clear()
     {
