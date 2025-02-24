@@ -385,6 +385,7 @@ Eigen::Matrix3d kabsch(const AtomMatrix& set1, const AtomMatrix& set2)
         rotation.col(2) *= -1;  // Or another column
     }
 
+    // ToDo return the translation
     return rotation;
 }
 
@@ -414,7 +415,6 @@ Eigen::VectorXd dist_hd(const gpr::Coord& x1, const gpr::Coord& x2)
 {
     Eigen::VectorXd pt1 = x1.extractEigenVector();
     Eigen::MatrixXd allpts = x2.extractEigenMatrix();
-
     Eigen::VectorXd hd_distances(x2.getNumRows());
 
     for (int i = 0; i < x2.getNumRows(); ++i) {
@@ -423,6 +423,7 @@ Eigen::VectorXd dist_hd(const gpr::Coord& x1, const gpr::Coord& x2)
         int num_points = x1.getNumCols() / 3;
         set1_reshaped = pt1.reshaped(num_points, 3);
         set2_reshaped = allpts.row(i).reshaped(num_points, 3);
+// ToDo shift everything to the centroid first
 
         Eigen::Matrix3d rotation = auxy::kabsch(set1_reshaped, set2_reshaped);
         Eigen::MatrixXd set1_rotated = set1_reshaped * rotation;
