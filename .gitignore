@@ -248,3 +248,4 @@ Temporary Items
 subprojects/
 # Environments
 .tmp/
+bindings/python/pygpsaddle/.pdm-python

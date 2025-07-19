@@ -1,0 +1,20 @@
+[project]
+name = "pygpsaddle"
+dynamic = [
+    'version',
+]
+authors = [
+    {name = "Rohit Goswami", email = "rgoswami@ieee.org"},
+]
+license = {text = "MIT"}
+dependencies = []
+requires-python = ">=3.13"
+description = "Python bindings to Gaussian processes for accelerating saddle searches for atomistic systems."
+
+[build-system]
+requires = ['meson-python']
+build-backend = 'mesonpy'
+
+
+[tool.pdm]
+distribution = true
