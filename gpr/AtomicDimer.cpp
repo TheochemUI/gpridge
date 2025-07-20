@@ -19,15 +19,16 @@
 #include "ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
-#ifdef H5_USE_EIGEN
-#include <Eigen/Eigen>
-#endif
+#ifdef WITH_HDF5
 
 #define H5_USE_EIGEN
 #include <highfive/H5Easy.hpp>
 
-// #include <highfive/highfive.hpp>
-// #include <highfive/eigen.hpp>
+#ifdef H5_USE_EIGEN
+#include <Eigen/Eigen>
+#endif
+
+#endif
 
 namespace atmd {
 
@@ -504,18 +505,22 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         middle_point.R = R_new;
 
         if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
-        writeHDF5(
-            middle_point,
-            "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
-            inner_iter);
+#ifdef WITH_HDF5
+        writeHDF5(middle_point,
+                  "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
+                  inner_iter);
+#endif
     }
     if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
+#ifdef WITH_HDF5
     // TODO(rg): Use the debug_levels
     writeHDF5(middle_point, "outer_loop", outer_iter_idx);
+#endif
 
     return curvature;
 }
 
+#ifdef WITH_HDF5
 // TODO(rg): Take the openFlags as a parameter
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
@@ -530,6 +535,7 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
     H5Easy::dump(file, "/" + addl_group + "/" + std::to_string(idx) + "/energy",
                  middle_point.E.extractEigenVector());
 }
+#endif
 
 void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
 {
