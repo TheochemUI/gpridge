@@ -6,6 +6,7 @@ project(
 )
 
 gprd_deps = []
+gprd_args = []
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -24,6 +25,7 @@ endif
 gprd_deps += eigen_dep
 
 if get_option('use_hdf5')
+    gprd_args += ['-DWITH_HDF5']
     gprd_deps += dependency(
         'HighFive',
         method: 'cmake',
@@ -69,6 +71,7 @@ libgprd = library(
     'gpr/AtomicDimerInit.cpp',
     'managers/io/FileManager.cpp',
     dependencies: gprd_deps,
+    cpp_args: gprd_args,
     install: get_option('do_install'),
 )
 
@@ -93,6 +96,7 @@ if (not meson.is_subproject())
         'gprd',
         'main.cpp',
         dependencies: [test_deps, gprd_deps, libgprd_dep],
+        cpp_args: gprd_args,
         install: true,
     )
 
