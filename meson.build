@@ -7,6 +7,7 @@ project(
 
 gprd_deps = []
 gprd_args = []
+gprd_incdirs = []
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -75,7 +76,25 @@ libgprd = library(
     install: get_option('do_install'),
 )
 
-libgprd_dep = declare_dependency(link_with: libgprd)
+gprd_incdirs += [
+    include_directories('data_types'),
+    include_directories('backend'),
+    include_directories('managers/io'),
+    include_directories('gpr/auxiliary'),
+    include_directories('gpr/covariance_functions'),
+    include_directories('gpr/dimer'),
+    include_directories('gpr/optimization'),
+    include_directories('gpr/ml'),
+    include_directories('gpr/observation_models'),
+    include_directories('gpr/prior'),
+    include_directories('gpr/potentials'),
+    include_directories('gpr'),
+]
+
+libgprd_dep = declare_dependency(
+    link_with: libgprd,
+    include_directories: gprd_incdirs,
+)
 
 if (not meson.is_subproject())
     test_deps = []
