@@ -7,7 +7,7 @@ project(
 
 gprd_deps = []
 gprd_args = []
-gprd_incdirs = []
+gprd_incdirs = [include_directories('.')]
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -75,21 +75,6 @@ libgprd = library(
     cpp_args: gprd_args,
     install: get_option('do_install'),
 )
-
-gprd_incdirs += [
-    include_directories('data_types'),
-    include_directories('backend'),
-    include_directories('managers/io'),
-    include_directories('gpr/auxiliary'),
-    include_directories('gpr/covariance_functions'),
-    include_directories('gpr/dimer'),
-    include_directories('gpr/optimization'),
-    include_directories('gpr/ml'),
-    include_directories('gpr/observation_models'),
-    include_directories('gpr/prior'),
-    include_directories('gpr/potentials'),
-    include_directories('gpr'),
-]
 
 libgprd_dep = declare_dependency(
     link_with: libgprd,
