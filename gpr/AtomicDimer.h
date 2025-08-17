@@ -221,7 +221,7 @@ private:
                                         Pot& general_potential);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
-                        gpr::Coord& new_point);
+                        gpr::Coord& new_point, const bool check_dist);
 
     /**
      * @brief Update active frozen atoms.

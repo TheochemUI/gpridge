@@ -9,6 +9,7 @@
 #include "Dimer.h"
 
 #include "../../managers/io/ErrorManager.h"
+#include "../auxiliary/eigenHelpers.hpp"
 #include "../optimization/LBFGS.h"
 
 namespace dimer {
@@ -40,7 +41,9 @@ void Dimer::translateDimerForNegCurv(
 
     translateForce(F, orient, F_trans);
 
-    if (m > 0) { transinfo.deltaF.append(F_trans - transinfo.F_old); }
+    if (m > 0) {
+        transinfo.deltaF.append(F_trans - transinfo.F_old);
+    }
 
     lbfgs.execute(F_trans, transinfo, r);
 
@@ -85,7 +88,9 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
 
     rotateForce(G01, orient, F_rot);
 
-    if (m > 0) { rotinfo.deltaF.append(F_rot - rotinfo.F_old); }
+    if (m > 0) {
+        rotinfo.deltaF.append(F_rot - rotinfo.F_old);
+    }
 
     lbfgs.execute(F_rot, rotinfo, r);
 

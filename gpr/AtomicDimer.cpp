@@ -15,6 +15,7 @@
 #include "../managers/io/FileManager.h"
 #include "Enums.h"
 #include "auxiliary/Distance.h"
+#include "auxiliary/eigenHelpers.hpp"
 #include "dimer/Dimer.h"
 #include "ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
@@ -104,9 +105,32 @@ bool AtomicDimer::isAtomsConfigurationCorrect()
 
 void AtomicDimer::updateLocation(const gpr::Coord orient,
                                  const gpr::Coord& middle_point,
-                                 gpr::Coord& new_point)
+                                 gpr::Coord& new_point, const bool check_dist)
 {
     new_point = middle_point + orient * dimer_sep;
+
+    if (check_dist) {
+        new_point.print();
+        new_point.getNumPoints();
+        new_point.printSizes();
+        // Check for close atoms:
+        Eigen::MatrixXd pts = new_point.extractEigenMatrix();
+        int num_points = new_point.getNumCols() / 3;
+        Eigen::MatrixXd frame = pts.reshaped(num_points, 3);
+        auto mindist = aux::eigen::pairwise_distances(frame);
+        while (mindist.minCoeff() < 0.1) {
+            // Move backwards along the orientation vector:
+            log_man << "Moving back a bit because we have "
+                    << mindist.minCoeff() << "\n";
+            double step_back = 0.1;  // TODO: User defined
+            new_point -= orient * step_back;
+
+            // Recalculate distances:
+            pts = new_point.extractEigenMatrix();
+            frame = pts.reshaped(num_points, 3);
+            mindist = aux::eigen::pairwise_distances(frame);
+        }
+    }
 }
 
 bool AtomicDimer::isFinalConvergenceReached(
@@ -114,7 +138,8 @@ bool AtomicDimer::isFinalConvergenceReached(
 {
     // TODO: check if the implementation is fine. In matlab it is done as
     // `max(abs(G_R))`
-    // TODO(rg): Take an input parameter and pick either norm, max_force_on_atom etc.
+    // TODO(rg): Take an input parameter and pick either norm, max_force_on_atom
+    // etc.
     double max_value = middle_point.G.norm();
 
     if (max_value < stop_criteria) return true;
@@ -337,6 +362,79 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
     return step_length_is_larger_than_limit;
 }
 
+namespace auxy {
+
+using AtomMatrix = Eigen::MatrixXd;
+
+// Kabsch algorithm for alignment (using JacobiSVD)
+Eigen::Matrix3d kabsch(const AtomMatrix& set1, const AtomMatrix& set2)
+{
+    Eigen::Vector3d centroid1 = set1.colwise().mean();
+    Eigen::Vector3d centroid2 = set2.colwise().mean();
+
+    Eigen::MatrixXd centered1 = set1.rowwise() - centroid1.transpose();
+    Eigen::MatrixXd centered2 = set2.rowwise() - centroid2.transpose();
+
+    Eigen::Matrix3d covariance = centered1.transpose() * centered2;
+
+    Eigen::JacobiSVD<Eigen::Matrix3d> svd(
+        covariance, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Eigen::Matrix3d rotation = svd.matrixV() * svd.matrixU().transpose();
+
+    // Handle reflections (determinant -1)
+    if (rotation.determinant() < 0) {
+        rotation.col(2) *= -1;  // Or another column
+    }
+
+    // ToDo return the translation
+    return rotation;
+}
+
+// Function to calculate the Hausdorff distance between two sets of points
+double hausdorffDistance(const AtomMatrix& set1, const AtomMatrix& set2)
+{
+    // Handle empty sets
+    if (set1.rows() == 0 || set2.rows() == 0) {
+        return 0.0;
+    }
+
+    // Calculate all pairwise distances
+    Eigen::MatrixXd dists(set1.rows(), set2.rows());
+    for (int i = 0; i < set1.rows(); ++i) {
+        dists.row(i) = (set2.rowwise() - set1.row(i)).rowwise().norm();
+    }
+
+    // Find the maximum of the minimum distances for each set
+    return dists.colwise().minCoeff().maxCoeff();
+}
+
+}  // namespace auxy
+
+// Function to calculate the Hausdorff distance between two sets of atomic
+// coordinates after aligning them using the Kabsch algorithm
+Eigen::VectorXd dist_hd(const gpr::Coord& x1, const gpr::Coord& x2)
+{
+    Eigen::VectorXd pt1 = x1.extractEigenVector();
+    Eigen::MatrixXd allpts = x2.extractEigenMatrix();
+    Eigen::VectorXd hd_distances(x2.getNumRows());
+
+    for (int i = 0; i < x2.getNumRows(); ++i) {
+        Eigen::MatrixXd set1_reshaped;
+        Eigen::MatrixXd set2_reshaped;
+        int num_points = x1.getNumCols() / 3;
+        set1_reshaped = pt1.reshaped(num_points, 3);
+        set2_reshaped = allpts.row(i).reshaped(num_points, 3);
+// ToDo shift everything to the centroid first
+
+        Eigen::Matrix3d rotation = auxy::kabsch(set1_reshaped, set2_reshaped);
+        Eigen::MatrixXd set1_rotated = set1_reshaped * rotation;
+
+        hd_distances(i) = auxy::hausdorffDistance(set1_rotated, set2_reshaped);
+    }
+
+    return hd_distances;
+}
+
 bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                               const gpr::Coord& R_all,
                                               gpr::Index_t& num_es1)
@@ -347,9 +445,17 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     double disp1D_nearest;
 
     distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
+    // Now from max
     disp1D_nearest = dist.getMinElt();
-
-    if (disp1D_nearest > fabs(log(ratio_at_limit))) {
+    auto disp_hd = dist_hd(R_new, R_all);
+    log_man << "1D lognorm distance is " << disp1D_nearest << "\n";
+    log_man << "HD min distance is " << disp_hd.minCoeff() << " and max is "
+            << disp_hd.maxCoeff() << "\n";
+    // disp1D_nearest > 0.2 ||   // C-C bond length
+    //  || disp_hd.minCoeff() > 1.53
+    //  disp_hd.maxCoeff() > 0.8 && disp_hd.minCoeff() > 0.1
+    if (disp1D_nearest > 0.2 ||
+        (disp_hd.minCoeff() > 0.5 && disp_hd.maxCoeff() > 1.53)) {
         ++num_es1;
         res = true;
     }
@@ -416,6 +522,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
+    constexpr double MAX_TO_RESTART = 15;  // be user defined
 
     rot_info.clear();
     rot_info.num_cg_iter = middle_point.R.getNumCols();
@@ -431,18 +538,40 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Calculate approximated energy and gradient at the middle point
         // and image 1 of the dimer
         approx_obs.R = middle_point.R;
-        updateLocation(orient, middle_point.R, temp);
+        updateLocation(orient, middle_point.R, temp, false);
         approx_obs.R.append(temp);
         gpr_model->calculatePotential(approx_obs);
+
+        // if (inner_iter > 0) {
+        //     if (approx_obs.err == Errors::ATOMS_TOO_CLOSE) {
+        //         log_man << "Stopped the relaxation phase after "
+        //                 << inner_iter + 1
+        //                 << " inner iterations: Atoms too close.\n";
+
+        //         // log_man << "Emptying R_latest and R_previous to start from
+        //         // initial\n";
+        //         R_latest_conv.clear(); R_previous.clear();
+        //         break;
+        //     }
+        // }
 
         // Stop the relaxation phase if converged
         // TODO: move evaluation to something similar to
         // isFinal0ConvergenceReached
+        double max_value = middle_point.G.norm();
         if (approx_obs.G.getMaxAbsEltInRow(0) < stop_dimer_gp) {
-            R_latest_conv = middle_point.R;
-            orient_latest_conv = orient;
+            // updateLocation(orient, middle_point.R, R_latest_conv, true);
+            // R_latest_conv = middle_point.R;
+            // orient_latest_conv = orient;
             log_man << "Stopped relaxation phase: converged after "
                     << inner_iter + 1 << " inner iterations.\n";
+            if (max_value > MAX_TO_RESTART &&
+                dist_hd(R_new, all_obs.R).minCoeff() > 0.8) {
+                log_man << "Emptying R_latest and R_previous to start from "
+                           "initial\n";
+                R_latest_conv.clear();
+                R_previous.clear();
+            }
             break;
         }
 
@@ -460,6 +589,12 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                        "iterations "
                     << inner_iter + 1 << " reached.\n";
             ++num_esmax;
+            if (max_value > MAX_TO_RESTART) {
+                log_man << "Emptying R_previous and R_latest to start from "
+                           "initial\n";
+                R_latest_conv.clear();
+                R_previous.clear();
+            }
             break;
         }
 
@@ -497,6 +632,13 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
+
+                if (max_value > MAX_TO_RESTART) {
+                    log_man << "Emptying R_latest and R_previous to start from "
+                               "initial\n";
+                    R_latest_conv.clear();
+                    R_previous.clear();
+                }
                 break;
             }
         }
