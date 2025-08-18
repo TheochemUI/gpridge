@@ -1,9 +1,9 @@
 /*
  * GPR.h
  *
- * Created on: 23 Oct 2020
- * Author: Maxim Masterov
- * Company: SURFSara
+ *  Created on: 23 Oct 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
  */
 
 #ifndef GPR_GPR_H_
@@ -213,10 +213,6 @@ private:
     void evaluateAccurateEnergyAndForceAtMidPoint(
         gpr::Observation& middle_point, Pot& general_potential);
 
-    template <typename TargetPot, typename BasePot>
-    void evaluateAccurateEnergyAndForceAtMidPoint(
-        gpr::Observation& middle_point);
-
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      */
@@ -224,10 +220,7 @@ private:
     void evaluateAccurateEnergyAndForce(gpr::Observation& obs,
                                         Pot& general_potential);
 
-    template <typename TargetPot, typename BasePot>
-    void evaluateAccurateEnergyAndForce(gpr::Observation& obs);
-
-    void updateLocation(const gpr::Coord& orient, const gpr::Coord& middle_point,
+    void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
 
     /**
@@ -301,9 +294,9 @@ private:
      * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
-    template <typename BasePot>
+    template <typename Pot>
     void performInitialRotations(gpr::Observation& middle_point,
-                                 gpr::Coord& orient, BasePot& potential);
+                                 gpr::Coord& orient, Pot& potential);
 
     /**
      * @brief Perfom GPR iterations.
@@ -313,12 +306,11 @@ private:
      * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
-    template <typename Pot, typename BasePot>
+    template <typename Pot>
     std::pair<double, gpr::Coord> performGPRIterations(
         gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential);
 
     // Returns curvature
-    template <typename BasePot>
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -490,6 +482,7 @@ private:
     // Void pointers for the potentials
     void* bpot_ptr;
     void* tpot_ptr;
+
 };
 
 } /* namespace atmd */

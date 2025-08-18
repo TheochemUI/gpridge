@@ -102,7 +102,7 @@ bool AtomicDimer::isAtomsConfigurationCorrect()
     return res;
 }
 
-void AtomicDimer::updateLocation(const gpr::Coord& orient,
+void AtomicDimer::updateLocation(const gpr::Coord orient,
                                  const gpr::Coord& middle_point,
                                  gpr::Coord& new_point)
 {
@@ -399,6 +399,125 @@ void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
         R_previous.clear();
         orient_previous.clear();
     }
+}
+
+double AtomicDimer::performRotationAndTranslationWithGPR(
+    const double stop_dimer_gp, gpr::Observation& middle_point,
+    gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+    gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+    gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+    const size_t& outer_iter_idx)
+{
+    //    gpr::LBFGSInfo rot_info;               // Information on rotation
+    //    gpr::LBFGSInfo trans_info;           // Information on translation
+    gpr::LBFGSInfo rot_info;
+    gpr::LBFGSInfo trans_info;
+    gpr::Observation approx_obs;
+    gpr::Coord temp;
+    gpr::Index_t inner_iter;
+    double curvature = 0.;
+
+    rot_info.clear();
+    rot_info.num_cg_iter = middle_point.R.getNumCols();
+    rot_info.num_lbfgs_iter = middle_point.R.getNumCols();
+
+    trans_info.clear();
+    trans_info.num_cg_iter = middle_point.R.getNumCols();
+    trans_info.num_lbfgs_iter = middle_point.R.getNumCols();
+
+    for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner; ++inner_iter) {
+        log_man << " Inner relaxation iteration: " << inner_iter << "\n";
+
+        // Calculate approximated energy and gradient at the middle point
+        // and image 1 of the dimer
+        approx_obs.R = middle_point.R;
+        updateLocation(orient, middle_point.R, temp);
+        approx_obs.R.append(temp);
+        gpr_model->calculatePotential(approx_obs);
+
+        // Stop the relaxation phase if converged
+        // TODO: move evaluation to something similar to
+        // isFinal0ConvergenceReached
+        if (approx_obs.G.getMaxAbsEltInRow(0) < stop_dimer_gp) {
+            R_latest_conv = middle_point.R;
+            orient_latest_conv = orient;
+            log_man << "Stopped relaxation phase: converged after "
+                    << inner_iter + 1 << " inner iterations.\n";
+            break;
+        }
+
+        //        E_R_gp.appendScalarAsSlice(approx_obs.E(0, 0));
+        //        maxF_R_gp.push_back(middle_point.G.getMaxAbsElt());
+
+        // Stop the relaxation phase if maximum number of inner iterations
+        // reached
+        if (inner_iter == max_iter_new_pairs.inner - 1) {
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
+            log_man << "Stopped relaxation phase: maximum number of inner "
+                       "iterations "
+                    << inner_iter + 1 << " reached.\n";
+            ++num_esmax;
+            break;
+        }
+
+        // Use LBFGS to rotate and translate the dimer
+        curvature = performRotationAndTranslationPure(
+            middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+
+        // Check if new active frozen atoms and update 'atoms_config' and
+        // 'atoms_config'
+        if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
+            log_man << "updateActiveFrozenAtoms\n";
+            gpr_model->optimize(all_obs);
+        }
+
+        // Limit the move if any atom-wise step length is larger than
+        // 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic
+        // distance
+        if (limitTranslation(middle_point.R, trans_info, R_new)) {
+            log_man << "Warning: the step length of inner iteration "
+                    << inner_iter + 1 << " limited.\n";
+        }
+
+        // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
+        // reject the step and stop the relaxation phase if the following
+        // does not hold:
+        // there is an observed data point so that all inter-atomic distances
+        // of the current image are more than 'ratio_at_limit' (by default 2/3)
+        // but less than 1/'ratio_at_limit' (3/2) times the corresponding
+        // inter-atomic distance of the observed data point, i.e.,
+        // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055
+        // )
+        if (inner_iter > 0) {
+            if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+                log_man
+                    << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: inter-atomic distance changes too"
+                       " much compared to 'nearest' observed data point.\n";
+                break;
+            }
+        }
+
+        // Otherwise accept the step and continue the relaxation
+        middle_point.R = R_new;
+
+        if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
+#ifdef WITH_HDF5
+        writeHDF5(middle_point,
+                  "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
+                  inner_iter);
+#endif
+    }
+    if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
+#ifdef WITH_HDF5
+    // TODO(rg): Use the debug_levels
+    writeHDF5(middle_point, "outer_loop", outer_iter_idx);
+#endif
+
+    return curvature;
 }
 
 #ifdef WITH_HDF5
