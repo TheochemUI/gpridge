@@ -249,10 +249,12 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs)
     problem_setup.cutOffEnergy(E_target_zero_level, obs.E);
     problem_setup.cutOffEnergy(E_base_zero_level, base.E);
 
-    obs.E -= base.E;
-    obs.G -= base.G;
+    gpr::Observation diff_obs;
+    diff_obs.R = obs.R;
+    diff_obs.E = obs.E - base.E;
+    diff_obs.G = obs.G - base.G;
 
-    all_obs.append(obs);
+    all_obs.append(diff_obs);
 }
 
 template <typename Pot>
@@ -431,7 +433,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             outer_iter);
 
         // 6.c) Evaluate accurate energy E0 and force F0 at R0.
-        evaluateAccurateEnergyAndForce(middle_point, tpot);
+        aux::ProblemSetUp problem_setup;
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                middle_point, tpot,
+                                                num_of_base_potential_calls);
 
         // 6.d) Check final convergence using accurate force F0.
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
@@ -588,6 +593,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
                                                 base_obs_0, bpot,
                                                 num_of_base_potential_calls);
+        base_obs_0.E -= E_base_zero_level;
         log_man << "Base Potential for GPRD MP\n E=" << base_obs_0.E.norm()
                 << ", |F|=" << base_obs_0.G.norm() << "\n";
 
@@ -597,13 +603,19 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
                                                 base_obs_1, bpot,
                                                 num_of_base_potential_calls);
+        base_obs_1.E -= E_base_zero_level;
         log_man << "Base Potential for GPRD R1\n E=" << base_obs_1.E.norm()
                 << ", |F|=" << base_obs_1.G.norm() << "\n";
 
-        // Add the base potential back to the delta to get the total
-        // approximated potential
+        // Handle the shape, since approx_obs also appends
         base_obs_0.G.append(base_obs_1.G);
         base_obs_0.E.append(base_obs_1.E);
+
+        // Add the base potential back to the delta to get the total
+        // approximated potential
+        approx_obs.R.append(temp);
+        gpr_model->calculatePotential(approx_obs);
+
         approx_obs.G += base_obs_0.G;
         approx_obs.E += base_obs_0.E;
 
