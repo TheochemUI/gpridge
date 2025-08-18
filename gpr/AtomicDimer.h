@@ -311,6 +311,7 @@ private:
         gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential);
 
     // Returns curvature
+    template <typename TargetPot>
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -334,11 +335,6 @@ private:
         const std::pair<double, gpr::Coord>& eigen_data);
 
     void writeLatticeData(gpr::Observation& middle_point);
-
-#ifdef WITH_HDF5
-    void writeHDF5(const gpr::Observation& middle_point,
-                   const std::string& addl_group, const size_t& idx);
-#endif
 
     void pruneObservedData();
 
@@ -482,7 +478,6 @@ private:
     // Void pointers for the potentials
     void* bpot_ptr;
     void* tpot_ptr;
-
 };
 
 } /* namespace atmd */

@@ -9,15 +9,11 @@
 #ifndef GPR_ATOMICDIMER_INL_
 #define GPR_ATOMICDIMER_INL_
 
-#ifdef WITH_HDF5
-
 #define H5_USE_EIGEN
 #include <highfive/H5Easy.hpp>
 
 #ifdef H5_USE_EIGEN
 #include <Eigen/Eigen>
-#endif
-
 #endif
 
 namespace atmd {
@@ -189,29 +185,12 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 
         // Set zero level of biased potential to the energy of the middle point
         // of the initial dimer
-        // E_zero_level = middle_point.E;
-        // middle_point.E.setZero();
-        // problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+        E_zero_level = middle_point.E;
+        middle_point.E.setZero();
+        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
 
         // Assemble coordinates, energy and gradients of all Observation& points
         all_obs.append(middle_point);
-    } else {
-        // TODO(rg): AFAIK this doesn't run...
-        // E_zero_level = middle_point_init.E;
-
-        throw("Who sent you!?\n");
-        // // OR call for
-        // // callGeneralPotentialFromEON(...);
-
-        // middle_point.R = middle_point_init.R;
-        // middle_point.E = middle_point_init.E;
-        // middle_point.G = middle_point_init.G;
-        // problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
-
-        // all_obs.R = middle_point_init.R;
-        // all_obs.E = middle_point_init.E;
-        // all_obs.G = middle_point_init.G;
-        // problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
     }
 }
 
@@ -228,7 +207,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
     // OR call for
     // callGeneralPotentialFromEON(...);
 
-    // problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    problem_setup.cutOffEnergy(E_zero_level, obs.E);
 
     all_obs.append(obs);
 }
@@ -405,7 +384,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence
         //      using the GP approximation of the energy gradient.
-        curvature = performRotationAndTranslationWithGPR(
+        curvature = performRotationAndTranslationWithGPR<Pot>(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
@@ -507,6 +486,139 @@ void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
     middle_point.R.print();
     middle_point.E.print();
     middle_point.G.print();
+}
+
+template <typename TargetPot>
+double AtomicDimer::performRotationAndTranslationWithGPR(
+    const double stop_dimer_gp, gpr::Observation& middle_point,
+    gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+    gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+    gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+    const size_t& outer_iter_idx)
+{
+    //    gpr::LBFGSInfo rot_info;               // Information on rotation
+    //    gpr::LBFGSInfo trans_info;           // Information on translation
+    gpr::LBFGSInfo rot_info;
+    gpr::LBFGSInfo trans_info;
+    gpr::Observation approx_obs;
+    gpr::Coord temp;
+    gpr::Index_t inner_iter;
+    double curvature = 0.;
+
+    // This now needs to be here since the one in the cpp is not in scope at the
+    // time of this call
+    auto write_hdf5 = [this](const gpr::Observation& middle_point,
+                             const std::string& addl_group, const size_t& idx) {
+        H5Easy::File file("gpr_optim_out.h5", H5Easy::File::OpenOrCreate);
+        H5Easy::dump(
+            file, "/" + addl_group + "/" + std::to_string(idx) + "/positions",
+            middle_point.R.extractEigenVector());
+        H5Easy::dump(
+            file, "/" + addl_group + "/" + std::to_string(idx) + "/gradients",
+            middle_point.G.extractEigenVector());
+        H5Easy::dump(file,
+                     "/" + addl_group + "/" + std::to_string(idx) + "/energy",
+                     middle_point.E.extractEigenVector());
+    };
+
+    rot_info.clear();
+    rot_info.num_cg_iter = middle_point.R.getNumCols();
+    rot_info.num_lbfgs_iter = middle_point.R.getNumCols();
+
+    trans_info.clear();
+    trans_info.num_cg_iter = middle_point.R.getNumCols();
+    trans_info.num_lbfgs_iter = middle_point.R.getNumCols();
+
+    for (inner_iter = 0; inner_iter < max_iter_new_pairs.inner; ++inner_iter) {
+        log_man << " Inner relaxation iteration: " << inner_iter << "\n";
+
+        // Calculate approximated energy and gradient at the middle point
+        // and image 1 of the dimer
+        approx_obs.R = middle_point.R;
+        updateLocation(orient, middle_point.R, temp);
+        approx_obs.R.append(temp);
+        gpr_model->calculatePotential(approx_obs);
+
+        // Stop the relaxation phase if converged
+        // TODO: move evaluation to something similar to
+        // isFinal0ConvergenceReached
+        if (approx_obs.G.getMaxAbsEltInRow(0) < stop_dimer_gp) {
+            R_latest_conv = middle_point.R;
+            orient_latest_conv = orient;
+            log_man << "Stopped relaxation phase: converged after "
+                    << inner_iter + 1 << " inner iterations.\n";
+            break;
+        }
+
+        //        E_R_gp.appendScalarAsSlice(approx_obs.E(0, 0));
+        //        maxF_R_gp.push_back(middle_point.G.getMaxAbsElt());
+
+        // Stop the relaxation phase if maximum number of inner iterations
+        // reached
+        if (inner_iter == max_iter_new_pairs.inner - 1) {
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
+            log_man << "Stopped relaxation phase: maximum number of inner "
+                       "iterations "
+                    << inner_iter + 1 << " reached.\n";
+            ++num_esmax;
+            break;
+        }
+
+        // Use LBFGS to rotate and translate the dimer
+        curvature = performRotationAndTranslationPure(
+            middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+
+        // Check if new active frozen atoms and update 'atoms_config' and
+        // 'atoms_config'
+        if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
+            log_man << "updateActiveFrozenAtoms\n";
+            gpr_model->optimize(all_obs);
+        }
+
+        // Limit the move if any atom-wise step length is larger than
+        // 99 % of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic
+        // distance
+        if (limitTranslation(middle_point.R, trans_info, R_new)) {
+            log_man << "Warning: the step length of inner iteration "
+                    << inner_iter + 1 << " limited.\n";
+        }
+
+        // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
+        // reject the step and stop the relaxation phase if the following
+        // does not hold:
+        // there is an observed data point so that all inter-atomic distances
+        // of the current image are more than 'ratio_at_limit' (by default 2/3)
+        // but less than 1/'ratio_at_limit' (3/2) times the corresponding
+        // inter-atomic distance of the observed data point, i.e.,
+        // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055
+        // )
+        if (inner_iter > 0) {
+            if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+                log_man
+                    << "Stopped the relaxation phase after " << inner_iter + 1
+                    << " inner iterations: inter-atomic distance changes too"
+                       " much compared to 'nearest' observed data point.\n";
+                break;
+            }
+        }
+
+        // Otherwise accept the step and continue the relaxation
+        middle_point.R = R_new;
+
+        if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
+
+        write_hdf5(
+            middle_point,
+            "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
+            inner_iter);
+    }
+    if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
+    write_hdf5(middle_point, "outer_loop", outer_iter_idx);
+
+    return curvature;
 }
 
 } /* namespace atmd */
