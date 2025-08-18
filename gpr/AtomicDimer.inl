@@ -189,27 +189,29 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 
         // Set zero level of biased potential to the energy of the middle point
         // of the initial dimer
-        E_zero_level = middle_point.E;
-        middle_point.E.setZero();
-        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+        // E_zero_level = middle_point.E;
+        // middle_point.E.setZero();
+        // problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
 
         // Assemble coordinates, energy and gradients of all Observation& points
         all_obs.append(middle_point);
     } else {
-        E_zero_level = middle_point_init.E;
+        // TODO(rg): AFAIK this doesn't run...
+        // E_zero_level = middle_point_init.E;
 
-        // OR call for
-        // callGeneralPotentialFromEON(...);
+        throw("Who sent you!?\n");
+        // // OR call for
+        // // callGeneralPotentialFromEON(...);
 
-        middle_point.R = middle_point_init.R;
-        middle_point.E = middle_point_init.E;
-        middle_point.G = middle_point_init.G;
-        problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
+        // middle_point.R = middle_point_init.R;
+        // middle_point.E = middle_point_init.E;
+        // middle_point.G = middle_point_init.G;
+        // problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
 
-        all_obs.R = middle_point_init.R;
-        all_obs.E = middle_point_init.E;
-        all_obs.G = middle_point_init.G;
-        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+        // all_obs.R = middle_point_init.R;
+        // all_obs.E = middle_point_init.E;
+        // all_obs.G = middle_point_init.G;
+        // problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
     }
 }
 
@@ -226,7 +228,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
     // OR call for
     // callGeneralPotentialFromEON(...);
 
-    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    // problem_setup.cutOffEnergy(E_zero_level, obs.E);
 
     all_obs.append(obs);
 }
@@ -429,8 +431,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     return {curvature, orient};
 }
 
-template <typename Pot>
-void AtomicDimer::execute(Pot& general_potential)
+template <typename TargetPot, typename BasePot>
+void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
 {
     gpr::Observation middle_point;  // Observation at the middle point:
                                     // coordinates, energy and gradient
@@ -451,12 +453,15 @@ void AtomicDimer::execute(Pot& general_potential)
         return;
     }
 
+    this->tpot_ptr = &tpot;
+    this->bpot_ptr = &bpot;
+
     orient_init.normalizeRow(0);
     middle_point.R = middle_point_init.R;
     orient = orient_init;
 
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
-    evaluateAccurateEnergyAndForceAtMidPoint(middle_point, general_potential);
+    evaluateAccurateEnergyAndForceAtMidPoint(middle_point, tpot);
 
     // 2) Check final convergence using accurate force F0
     if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
@@ -471,20 +476,20 @@ void AtomicDimer::execute(Pot& general_potential)
     if (max_iter_init_rot.outer > 0) {
         // 3) Evaluate energy E1 and force F1 at R1
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, general_potential);
+        evaluateAccurateEnergyAndForce(image1, tpot);
 
         // 5) Repeat initial rotations until rotational convergence
-        performInitialRotations(middle_point, orient, general_potential);
+        performInitialRotations(middle_point, orient, tpot);
     }
 
     if (all_obs.R.getNumRows() < 2) {
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, general_potential);
+        evaluateAccurateEnergyAndForce(image1, tpot);
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }
 
     // 6) Repeat GPR iterations until final convergence
-    eigen_data = performGPRIterations(middle_point, orient, general_potential);
+    eigen_data = performGPRIterations(middle_point, orient, tpot);
 
     assignFinalResults(middle_point, eigen_data);
 
