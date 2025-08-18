@@ -208,9 +208,9 @@ private:
     /**
      * @brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    template <typename Pot>
+    template <typename TargetPot, typename BasePot>
     void evaluateAccurateEnergyAndForceAtMidPoint(
-        gpr::Observation& middle_point, Pot& general_potential);
+        gpr::Observation& middle_point);
 
     template <typename TargetPot, typename BasePot>
     void evaluateAccurateEnergyAndForce(gpr::Observation& obs);
@@ -387,7 +387,8 @@ private:
     /**
      * Zero level of biased potential
      */
-    gpr::Field<double> E_zero_level;
+    gpr::Field<double> E_target_zero_level;
+    gpr::Field<double> E_base_zero_level;
 
     /**
      * Object of GPR model

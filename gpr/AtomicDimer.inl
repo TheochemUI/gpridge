@@ -168,26 +168,37 @@ void AtomicDimer::callGeneralPotentialFromEON(
     potential.force(N, R, atomicNrs, F, U, &variance_dummy, box);
 }
 
-template <typename Pot>
+template <typename TargetPot, typename BasePot>
 void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
-    gpr::Observation& middle_point, Pot& general_potential)
+    gpr::Observation& middle_point)
 {
+    TargetPot& tpot = *static_cast<TargetPot*>(tpot_ptr);
+    BasePot& bpot = *static_cast<BasePot*>(bpot_ptr);
     aux::ProblemSetUp problem_setup;
 
     if (middle_point_init.E.isEmpty()) {
         // Calculate energy and gradient at the middle point of the dimer
         problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential,
+                                                middle_point, tpot,
                                                 num_of_gen_potential_calls);
+        log_man << "Target Potential @ midpoint\n E=" << middle_point.E.norm()
+                << ", |F|=" << middle_point.G.norm() << "\n";
 
-        // OR call for
-        // callGeneralPotentialFromEON(...);
-
-        // Set zero level of biased potential to the energy of the middle point
-        // of the initial dimer
-        E_zero_level = middle_point.E;
+        E_target_zero_level = middle_point.E;
         middle_point.E.setZero();
-        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+        // problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+        gpr::Observation base = middle_point;
+
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                base, bpot,
+                                                num_of_gen_potential_calls);
+        log_man << "Base Potential @ midpoint\n E=" << base.E.norm()
+                << ", |F|=" << base.G.norm() << "\n";
+        E_base_zero_level = base.E;
+
+        // Start working on the difference
+        middle_point.E.setZero();
+        middle_point.G -= base.G;
 
         // Assemble coordinates, energy and gradients of all Observation& points
         all_obs.append(middle_point);
@@ -207,7 +218,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
     // OR call for
     // callGeneralPotentialFromEON(...);
 
-    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    problem_setup.cutOffEnergy(E_target_zero_level, obs.E);
 
     all_obs.append(obs);
 }
@@ -235,7 +246,11 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs)
     // OR call for
     // callGeneralPotentialFromEON(...);
 
-    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+    problem_setup.cutOffEnergy(E_target_zero_level, obs.E);
+    problem_setup.cutOffEnergy(E_base_zero_level, base.E);
+
+    obs.E -= base.E;
+    obs.G -= base.G;
 
     all_obs.append(obs);
 }
@@ -464,7 +479,7 @@ void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
     orient = orient_init;
 
     // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
-    evaluateAccurateEnergyAndForceAtMidPoint(middle_point, tpot);
+    evaluateAccurateEnergyAndForceAtMidPoint<TargetPot, BasePot>(middle_point);
 
     // 2) Check final convergence using accurate force F0
     if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
