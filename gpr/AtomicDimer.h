@@ -212,6 +212,9 @@ private:
     void evaluateAccurateEnergyAndForceAtMidPoint(
         gpr::Observation& middle_point, Pot& general_potential);
 
+    template <typename TargetPot, typename BasePot>
+    void evaluateAccurateEnergyAndForce(gpr::Observation& obs);
+
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      */

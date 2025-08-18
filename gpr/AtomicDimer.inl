@@ -212,6 +212,34 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
     all_obs.append(obs);
 }
 
+template <typename TargetPot, typename BasePot>
+void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs)
+{
+    TargetPot& tpot = *static_cast<TargetPot*>(tpot_ptr);
+    BasePot& bpot = *static_cast<BasePot*>(bpot_ptr);
+
+    aux::ProblemSetUp problem_setup;
+
+    problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, obs,
+                                            tpot, num_of_gen_potential_calls);
+    log_man << "Target Potential E=" << obs.E.norm() << ", |F|=" << obs.G.norm()
+            << "\n";
+
+    gpr::Observation base = obs;
+
+    problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, base,
+                                            bpot, num_of_gen_potential_calls);
+    log_man << "Base Potential E=" << base.E.norm() << ", |F|=" << base.G.norm()
+            << "\n";
+
+    // OR call for
+    // callGeneralPotentialFromEON(...);
+
+    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+
+    all_obs.append(obs);
+}
+
 template <typename Pot>
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                                           gpr::Coord& orient, Pot& potential)
@@ -451,7 +479,7 @@ void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
     if (max_iter_init_rot.outer > 0) {
         // 3) Evaluate energy E1 and force F1 at R1
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, tpot);
+        evaluateAccurateEnergyAndForce<TargetPot, BasePot>(image1);
 
         // 5) Repeat initial rotations until rotational convergence
         performInitialRotations(middle_point, orient, tpot);
@@ -459,7 +487,7 @@ void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
 
     if (all_obs.R.getNumRows() < 2) {
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, tpot);
+        evaluateAccurateEnergyAndForce<TargetPot, BasePot>(image1);
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }
 
