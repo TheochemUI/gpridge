@@ -308,12 +308,12 @@ private:
      * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
-    template <typename Pot>
+    template <typename TargetPot, typename BasePot>
     std::pair<double, gpr::Coord> performGPRIterations(
-        gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential);
+        gpr::Observation& middle_point, gpr::Coord& orient);
 
     // Returns curvature
-    template <typename TargetPot>
+    template <typename TargetPot, typename BasePot>
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
