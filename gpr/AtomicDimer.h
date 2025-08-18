@@ -9,7 +9,6 @@
 #ifndef GPR_GPR_H_
 #define GPR_GPR_H_
 
-#include <Eigen/Dense>
 #include <chrono>
 #include <cstdint>
 

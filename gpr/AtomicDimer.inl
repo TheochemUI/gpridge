@@ -226,11 +226,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
     stop_citeria_gpr_init =
         std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
 
-#ifdef WITH_HDF5
     // TODO(rg): This can use the writeHDF5 function as well, its the same
     // structure, maybe pass the mode via parameter
     H5Easy::File file("gpr_optim_out.h5", H5Easy::File::Overwrite);
-#endif
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
         log_man << "Outer rotational iteration: " << outer_iter << "\n";
 
@@ -259,7 +257,6 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         updateLocation(orient, middle_point.R, temp);
         approx_obs.R.append(temp);
         gpr_model->calculatePotential(approx_obs);
-#ifdef WITH_HDF5
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/positions",
@@ -272,7 +269,6 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/energy",
             approx_obs.E.extractEigenVector());
-#endif
 
         rot_info.clear();
         rot_info.num_cg_iter = middle_point.R.getNumCols();
