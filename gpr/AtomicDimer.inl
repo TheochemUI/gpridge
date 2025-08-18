@@ -141,6 +141,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
     const int* atomicNrs;
     double* F;
     double* U;
+    double variance_dummy = 0.0;
     const double box[9] = {
         cell_dimensions[0].x, cell_dimensions[0].y, cell_dimensions[0].z,
         cell_dimensions[1].x, cell_dimensions[1].y, cell_dimensions[1].z,
@@ -168,7 +169,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
         atoms_config.is_frozen.getInternalVector().data());
 
     // Call for the potential calculations
-    potential.force(N, R, atomicNrs, F, U, box);
+    potential.force(N, R, atomicNrs, F, U, &variance_dummy, box);
 }
 
 template <typename Pot>
