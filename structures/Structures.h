@@ -831,7 +831,44 @@ struct Observation {
         log_man << "G (_ni, _nj): " << G.getNumRows() << " " << G.getNumCols()
                 << "\n\n";
     }
+
+    /**
+     * @brief Adds the energy and gradient of another observation.
+     */
+    Observation& operator+=(const Observation& other)
+    {
+        this->E += other.E;
+        this->G += other.G;
+        return *this;
+    }
+
+    /**
+     * @brief Subtracts the energy and gradient of another observation.
+     */
+    Observation& operator-=(const Observation& other)
+    {
+        this->E -= other.E;
+        this->G -= other.G;
+        return *this;
+    }
 };
+/**
+ * @brief Returns a new Observation that is the sum of two others.
+ */
+inline Observation operator+(Observation lhs, const Observation& rhs)
+{
+    lhs += rhs;
+    return lhs;
+}
+
+/**
+ * @brief Returns a new Observation that is the difference of two others.
+ */
+inline Observation operator-(Observation lhs, const Observation& rhs)
+{
+    lhs -= rhs;
+    return lhs;
+}
 
 /**
  * @brief A structure with information used to write the energy surface to a
