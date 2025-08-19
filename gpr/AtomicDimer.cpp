@@ -155,6 +155,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     // gradient at image 1
     orient_old = orient;
 
+    // XXX: This also needs the baseline potential
     dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
                  stop_criteria, false, all_obs, gpr_model, rot_info, orient,
                  curv_dummy, observed);
@@ -178,6 +179,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
 
         gpr_model->calculatePotential(reduced_obs);
+        // XXX: This also needs the baseline potential
 
         for (gpr::Index_t j = 0; j < approx_obs.R.getNumCols(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
