@@ -57,8 +57,7 @@ void AtomicDimer::clear()
     image1.clear();
     all_obs.clear();
 
-    E_base_zero_level.clear();
-    E_target_zero_level.clear();
+    E_zero_level.clear();
     stop_citeria_dimer.clear();
     stop_citeria_gpr.clear();
 
