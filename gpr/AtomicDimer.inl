@@ -362,9 +362,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                                          "initial rotations");
 }
 
-template <typename TargetPot, typename BasePot>
+template <typename Pot>
 std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
-    gpr::Observation& middle_point, gpr::Coord& orient)
+    gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential)
 {
     gpr::Coord orient_init_gpr;  // Initial orientation before applying GPR???
     gpr::Coord R_previous;
@@ -378,8 +378,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     gpr::Index_t num_esmax = 0;
     gpr::Index_t num_es1 = 0;  // FIXME:: this variable is reduntant
     double curvature = 0.;
-    TargetPot& tpot = *static_cast<TargetPot*>(tpot_ptr);
-    BasePot& bpot = *static_cast<BasePot*>(bpot_ptr);
 
     orient_init_gpr = orient;
 
@@ -425,13 +423,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // 6.b) Rotate and translate the dimer until early stopping or
         // convergence
         //      using the GP approximation of the energy gradient.
-        curvature = performRotationAndTranslationWithGPR<TargetPot, BasePot>(
+        curvature = performRotationAndTranslationWithGPR<Pot>(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
 
         // 6.c) Evaluate accurate energy E0 and force F0 at R0.
-        evaluateAccurateEnergyAndForce(middle_point, tpot);
+        evaluateAccurateEnergyAndForce(middle_point, potential);
 
         // 6.d) Check final convergence using accurate force F0.
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
@@ -509,7 +507,7 @@ void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
     }
 
     // 6) Repeat GPR iterations until final convergence
-    eigen_data = performGPRIterations<TargetPot, BasePot>(middle_point, orient);
+    eigen_data = performGPRIterations(middle_point, orient, tpot);
 
     assignFinalResults(middle_point, eigen_data);
 
@@ -529,7 +527,7 @@ void AtomicDimer::execute(TargetPot& tpot, BasePot& bpot)
     middle_point.G.print();
 }
 
-template <typename TargetPot, typename BasePot>
+template <typename TargetPot>
 double AtomicDimer::performRotationAndTranslationWithGPR(
     const double stop_dimer_gp, gpr::Observation& middle_point,
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -545,9 +543,6 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord temp;
     gpr::Index_t inner_iter;
     double curvature = 0.;
-    aux::ProblemSetUp problem_setup;
-    TargetPot& tpot = *static_cast<TargetPot*>(tpot_ptr);
-    BasePot& bpot = *static_cast<BasePot*>(bpot_ptr);
 
     // This now needs to be here since the one in the cpp is not in scope at the
     // time of this call
@@ -580,32 +575,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // and image 1 of the dimer
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
-        // Augment forces with baseline
-
-        // Point 0 (Middle Point)
-        gpr::Observation base_obs_0 = middle_point;
-        base_obs_0.R = middle_point.R;
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                base_obs_0, bpot,
-                                                num_of_base_potential_calls);
-        log_man << "Base Potential for GPRD MP\n E=" << base_obs_0.E.norm()
-                << ", |F|=" << base_obs_0.G.norm() << "\n";
-
-        // Point 1 (Image 1)
-        gpr::Observation base_obs_1 = middle_point;
-        base_obs_1.R = temp;
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                base_obs_1, bpot,
-                                                num_of_base_potential_calls);
-        log_man << "Base Potential for GPRD R1\n E=" << base_obs_1.E.norm()
-                << ", |F|=" << base_obs_1.G.norm() << "\n";
-
-        // Add the base potential back to the delta to get the total
-        // approximated potential
-        base_obs_0.G.append(base_obs_1.G);
-        base_obs_0.E.append(base_obs_1.E);
-        approx_obs.G += base_obs_0.G;
-        approx_obs.E += base_obs_0.E;
+        approx_obs.R.append(temp);
+        gpr_model->calculatePotential(approx_obs);
 
         // Stop the relaxation phase if converged
         // TODO: move evaluation to something similar to
