@@ -175,7 +175,7 @@ int main(int argc, char** argv)
     setUpProblem(atomic_dimer);
 
     // Execute the dimer method with GPR
-    atomic_dimer.execute(*eam_potential);
+    atomic_dimer.execute(*eam_potential, *eam_potential);
 
     delete eam_potential;
 
