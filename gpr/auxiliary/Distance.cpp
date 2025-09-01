@@ -252,6 +252,7 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
     // Loop over configurations first to improve memory access patterns
     // (cache-friendlier)
     for (gpr::Index_t n = 0; n < num_configs; ++n) {
+        // --- Distances between moving atoms for configuration 'n' ---
         if (num_moving_atoms > 1) {
             for (gpr::Index_t i = 0; i < num_moving_atoms - 1; ++i) {
                 for (gpr::Index_t j = i + 1; j < num_moving_atoms; ++j) {
