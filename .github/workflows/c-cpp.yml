@@ -16,9 +16,6 @@ jobs:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
 
-      - name: Install HDF5
-        run: sudo apt install -y libhdf5-dev
-
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
@@ -36,5 +33,5 @@ jobs:
           echo "--- Running main executable ---"
           ln -sf builddir/mEAMCUH2 .
           ./builddir/gprd
-          # echo "--- Running tests ---"
-          # meson test -C builddir --verbose
+          echo "--- Running tests ---"
+          LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose
