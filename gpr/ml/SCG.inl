@@ -8,12 +8,8 @@
 #ifndef SCG_h
 #define SCG_h
 
-#include <algorithm>
 #include <cfloat>
 #include <cmath>
-
-#include "../../managers/io//LogManager.h"
-#include "../../structures/Structures.h"
 
 namespace funcmin {
 
@@ -142,8 +138,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ++grad_count;
             fail_count++;
             if (fail_count > 100) {
-            log_man << " Critical! Too many failures"
-                    << "\n";
+                log_man << " Critical! Too many failures"
+                        << "\n";
                 this->failedOptim = true;
                 break;
             }
@@ -241,15 +237,18 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (settings.report_level >= 1) log_man << "\n";
 }
 
-inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec) {
+inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
+{
     return vec.lpNorm<Eigen::Infinity>();
 }
 
-inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec) {
+inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
+{
     return vec.array().isNaN().any();
 }
 
-inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec) {
+inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
+{
     return vec.array().isInf().any();
 }
 
