@@ -165,7 +165,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
         atoms_config.is_frozen.getInternalVector().data());
 
     // Call for the potential calculations
-    potential.force(N, R, atomicNrs, F, U, &variance_dummy, box);
+    potential.force(N, R, atomicNrs, F, U, box);
 }
 
 template <typename Pot>
