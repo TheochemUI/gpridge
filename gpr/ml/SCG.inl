@@ -170,8 +170,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             } else {
                 // Update variables for new position
                 f_old = f_new;
-                r_old = r;
-                r = r_new;
+
+                r_old.swap(r);
+                r.swap(r_new);
 
                 // If the gradient is zero then we are done.
                 if (r.dot(r) < DBL_EPSILON) {  //  && all(isreal(grad_new)
