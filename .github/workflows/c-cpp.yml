@@ -58,3 +58,11 @@ jobs:
         run: |
           cd builddir
           ./gprd
+      - name: Build and run tests
+        shell: bash -l {0}
+        run: |
+          cd ${{ github.workspace }}
+          meson setup builddir -Dwith_tests=True --reconfigure
+          meson compile -C builddir
+          ln -sf builddir/mEAMCUH2 .
+          meson test -C builddir
