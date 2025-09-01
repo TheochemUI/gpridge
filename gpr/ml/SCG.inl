@@ -241,36 +241,16 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     if (settings.report_level >= 1) log_man << "\n";
 }
 
-inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
-{
-    double res = 0.;
-
-    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
-        double abs_val = fabs(vec(n));
-        if (abs_val > res) {
-            res = abs_val;
-        }
-    }
-
-    return res;
+inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec) {
+    return vec.lpNorm<Eigen::Infinity>();
 }
 
-inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
-{
-    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
-        if (std::isnan(vec(n))) return true;
-    }
-
-    return false;
+inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec) {
+    return vec.array().isNaN().any();
 }
 
-inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
-{
-    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
-        if (std::isinf(vec(n))) return true;
-    }
-
-    return false;
+inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec) {
+    return vec.array().isInf().any();
 }
 
 inline void SCG::setAlgorithmSettings(
