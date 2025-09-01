@@ -16,14 +16,6 @@ jobs:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
 
-      - name: Checkout private submodules
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.SUBMODULE_PRIVATE }}" > ~/.ssh/id_rsa
-          chmod 600 ~/.ssh/id_rsa
-          ssh-keyscan github.com >> ~/.ssh/known_hosts
-          git submodule update --init --recursive
-
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
