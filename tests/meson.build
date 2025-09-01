@@ -17,6 +17,17 @@ test_array = [  #
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
+    ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
+    ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
+    ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
+    ['test_eampot', files('gpr/potentials/EAMPotentialTest.cpp')],
+    ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
+    ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
+    ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
+    ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
+    ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
+    ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
 ]
 
 foreach test : test_array
