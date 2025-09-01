@@ -10,6 +10,8 @@
 
 namespace gpr {
 namespace tests {
+using gpr::AtomsConfiguration;
+using gpr::Field;
 
 DistanceTest::DistanceTest()
 {
@@ -223,6 +225,51 @@ TEST_F(DistanceTest, MinDistInteratomic)
                 << "Elements of the matrix are not equal to the expected ones.";
         }
     }
+}
+
+TEST_F(DistanceTest, RotationalInvarianceNoPermute)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+
+    // Define the original atomic coordinates
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+    x1.set(0, 2, {0.0, 1.0, 0.0});
+
+    // Define the rotated atomic coordinates
+    // x2.set(0, 0, {0.0, 0.0, 0.0});   // Rotated Atom 1
+    // x2.set(0, 1, {0.0, 1.0, 0.0});   // Rotated Atom 2
+    // x2.set(0, 2, {-1.0, 0.0, 0.0});  // Rotated Atom 3
+
+    // Rotate again
+    x2.set(0, 0, {0.05555556, -0.5, 0.0});
+    x2.set(0, 1, {-0.44444444, 0.5, 0.0});
+    x2.set(0, 2, {0.38888889, 0.0, 0.0});
+
+    // Define the atom types and configuration
+    AtomsConfiguration conf_info;
+    conf_info.atoms_mov.type.resize(1, 3);
+    conf_info.atoms_mov.type(0, 0) = 0;  // Type of Atom 1
+    conf_info.atoms_mov.type(0, 1) = 1;  // Type of Atom 2
+    conf_info.atoms_mov.type(0, 2) = 0;  // Type of Atom 3
+
+    conf_info.n_pt = 3;
+    conf_info.pairtype.resize(2, 2);
+    conf_info.pairtype.set(EMPTY);
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = 2;
+
+    gpr::Field<double> lengthscale(1, 1);
+    lengthscale.set(1.0);
+
+    Field<double> dist;
+    distance.dist_at(x1, x2, conf_info, lengthscale, dist);
+
+    ASSERT_NEAR(dist(0, 0), 0.0, 1e-9);
 }
 
 } /* namespace tests */
