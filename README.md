@@ -137,17 +137,13 @@ meson compile -C builddir
 
 # Documentation
 
-To build and view the documentation, we have to obtain the theme and tag files, this is done on the CI, but locally needs to be carried out by the user:
+To build and view the documentation, we have to obtain the theme and tag files:
 
 ```bash
-mkdir -p apidocs/tags
-cd apidocs/tags
-curl https://upload.cppreference.com/mwiki/images/f/f8/cppreference-doxygen-web.tag.xml -o cppreference-doxygen-web.tag.xml
-cd ../ # now in doxygen
-wget  "https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz"
-tar xf doxyYoda_0.0.2.tar.gz
-cd ../ # now at project root
-doxygen apidocs/Doxygen-prj.cfg
+# To build
+pixi r mkdoxydoc
+# To serve directly
+pixi r srv_docs
 ```
 
 Note that:
