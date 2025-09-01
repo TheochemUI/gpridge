@@ -1,50 +1,29 @@
 name: "Build GPRD API Docs"
-# TODO: Include master once merged
 on:
+  push:
   pull_request:
-    branches: [docs, master]
 jobs:
   build_apidocs:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
     steps:
-    - uses: actions/checkout@v2.3.4
-    - name: Get external tags
-      run: |
-        mkdir -p apidocs/tags
-        cd apidocs/tags
-        curl https://upload.cppreference.com/mwiki/images/f/f8/cppreference-doxygen-web.tag.xml -o cppreference-doxygen-web.tag.xml
-        cd ../../
-    - name: Get Theme
-      run: |
-        cd apidocs/
-        wget https://github.com/HaoZeke/doxyYoda/releases/download/0.0.2/doxyYoda_0.0.2.tar.gz
-        tar xf doxyYoda_0.0.2.tar.gz
-        cd ../
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
 
-    - name: Cache micromamba
-      id: cache-mmamba
-      uses: actions/cache@v2
-      with:
-        path: |
-          ~/conda_pkgs_dir
-          ~/.cache/pip
-          ~/micromamba/envs
-        key: ${{ runner.os }}-conda
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
-    - name: Install Micromamba
-      if: steps.cache-mmamba.outputs.cache-hit != 'true'
-      uses: mamba-org/provision-with-micromamba@main
-      with:
-        environment-file: environment.yml
-        extra-specs: |
-          doxygen==1.9.1
+      - name: Build documentation
+        run: pixi r mkdoxydoc
 
-    - name: Build
-      shell: bash -l {0}
-      run: doxygen apidocs/Doxygen-prj.cfg
-
-    - name: Deploy
-      uses: peaceiris/actions-gh-pages@v3
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-        publish_dir: ./html
+      - name: Deploy
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./html
