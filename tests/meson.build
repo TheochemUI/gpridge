@@ -12,8 +12,13 @@ else
 endif
 
 test_array = [  #
-    ['test_field', 'data_types/FieldTest.cpp'],
+    ['test_field', files('data_types/FieldTest.cpp')],
+    ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
+    ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
+    ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
+    ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
 ]
+
 foreach test : test_array
     test(
         test.get(0),
@@ -22,8 +27,9 @@ foreach test : test_array
             sources: [test.get(1)],
             dependencies: test_deps,
             include_directories: gprd_incdirs,
+            link_with: libgprd,
             cpp_args: test_args,
         ),
-        workdir: meson.source_root(),
+        workdir: meson.project_source_root(),
     )
 endforeach

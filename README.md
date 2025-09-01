@@ -65,6 +65,17 @@ Elapsed time: 18.092s
 0.00123983 0.0022487 0.00325383 -1.93536e-07 -0.00136041 0.000147053 
 ```
 
+4. Test
+
+To run the tests, the EAM potential binary must be in the source root.
+
+``` bash
+meson setup bbdir -Dwith_tests=True --reconfigure --buildtype="debug"
+ln -sf bbdir/mEAMCUH2 .
+meson test -C bbdir
+```
+
+
 # HOWTO [Older]
 
 1. Download `googletests` framework:
