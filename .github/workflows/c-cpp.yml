@@ -2,67 +2,38 @@ name: GPR-dimer CI
 
 on:
   push:
-    branches: [main, refactoring]
   pull_request:
-    branches: [main, refactoring]
 
 jobs:
-  build:
+  build-and-test:
+    name: Build and Test on ${{ matrix.os }} with ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
-
     strategy:
-    #   max-parallel: 4
+      fail-fast: false
       matrix:
         os: [ubuntu-latest]
-    #     cpp-version: [g++-9 , g++-10, clang++]
-
     steps:
-      - uses: actions/checkout@v2
-      - name: get_subm
-        env:
-          SSHK: ${{ secrets.SUBMODULE_PRIVATE }}
-        run: |
-          rm -rf googletest && mkdir -p $HOME/.ssh
-          echo "$SSHK" > $HOME/.ssh/ssh.key
-          chmod 600 $HOME/.ssh/ssh.key
-          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/ssh.key"
-          git submodule update --init --recursive
-      - name: update
-        if: startsWith(matrix.os, 'ubuntu')
-        run: |
-          sudo apt-get update
-          sudo apt-get -y install make autoconf
-      - name: Cache micromamba
-        id: cache-mmamba
-        uses: actions/cache@v2
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
         with:
-          path: |
-            ~/conda_pkgs_dir
-            ~/.cache/pip
-            ~/micromamba/envs
-          key: ${{ runner.os }}-conda
-      - name: Install Micromamba
-        uses: mamba-org/provision-with-micromamba@main
+          submodules: 'recursive'
+          ssh-key: ${{ secrets.SUBMODULE_PRIVATE }}
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
         with:
-          environment-file: environment.yml
-      - name: Build
-        shell: bash -l {0}
+          activate-environment: true
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Configure, Build, and Test
         run: |
-          micromamba info
-          mkdir subprojects
-          meson wrap install gtest
-          meson setup builddir
+          meson setup builddir -Dwith_tests=True
           meson compile -C builddir
-      - name: Run
-        shell: bash -l {0}
-        run: |
-          cd builddir
-          ./gprd
-      - name: Build and run tests
-        shell: bash -l {0}
-        run: |
-          cd ${{ github.workspace }}
-          meson setup builddir -Dwith_tests=True --reconfigure
-          meson compile -C builddir
+
+          echo "--- Running main executable ---"
+          ./builddir/gprd
+
           ln -sf builddir/mEAMCUH2 .
-          meson test -C builddir
+          echo "--- Running tests ---"
+          meson test -C builddir --verbose
