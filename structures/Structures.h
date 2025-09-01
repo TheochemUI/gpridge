@@ -120,6 +120,8 @@ struct OptimizationAlgorithmSettings {
     double beta1;
     double beta2;
     double epsilon;
+    double weight_decay;
+    bool amsgrad;
     OptimizationAlgorithmSettings()
     {
         setDefault();
@@ -140,11 +142,13 @@ struct OptimizationAlgorithmSettings {
         lambda_limit = 1e20;
         lambda = 10.;
         // ADAM-specific parameters
-        learning_rate = 0.8;
+        learning_rate = 0.1;
         learning_rate_decay = 0.999;
         beta1 = 0.9;
-        beta2 = 0.999;
+        beta2 = 0.99;
         epsilon = 1.0e-8;
+        weight_decay = 0.0;
+        amsgrad = false;
     }
 };
 

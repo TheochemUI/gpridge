@@ -61,6 +61,7 @@ libgprd = library(
     'gpr/optimization/LBFGS.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/SCG.cpp',
+    'gpr/ml/ADAM.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogUnif.cpp',

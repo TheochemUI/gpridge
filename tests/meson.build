@@ -20,6 +20,7 @@ test_array = [  #
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    ['test_adam', files('gpr/ml/ADAMTest.cpp')],
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     ['test_eampot', files('gpr/potentials/EAMPotentialTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
