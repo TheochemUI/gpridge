@@ -1,8 +1,8 @@
 [project]
 name = "gpr_optim"
 version = "0.1.0"
-description = "Add a short description here"
-authors = ["Rohit Goswami <rog32@hi.is>"]
+description = "Library for working with an atomic GP Dimer"
+authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
