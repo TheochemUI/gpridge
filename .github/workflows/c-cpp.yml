@@ -16,6 +16,9 @@ jobs:
       - name: Checkout repository and submodules
         uses: actions/checkout@v4
 
+      - name: Install HDF5
+        run: sudo apt install -y libhdf5-dev
+
       - name: Setup Pixi
         uses: prefix-dev/setup-pixi@v0.9.0
         with:
@@ -26,13 +29,13 @@ jobs:
       - name: Configure, Build, and Test
         shell: pixi shell {0}
         run: |
-          pixi r meson setup builddir -Dwith_tests=True \
-                                      -Duse_hdf5=True \
-                                      --buildtype="release"
-          pixi r meson compile -C builddir
+          meson setup builddir -Dwith_tests=True \
+                               -Duse_hdf5=True \
+                               --buildtype="release"
+          meson compile -C builddir
 
           echo "--- Running main executable ---"
           ln -sf builddir/mEAMCUH2 .
-          pixi r ./builddir/gprd
+          ./builddir/gprd
           echo "--- Running tests ---"
-          pixi r meson test -C builddir --verbose
+          meson test -C builddir --verbose
