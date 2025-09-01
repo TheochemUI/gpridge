@@ -114,7 +114,12 @@ struct OptimizationAlgorithmSettings {
     double tolerance_sol;
     double lambda_limit;
     double lambda;
-
+    // ADAM-specific parameters
+    double learning_rate;
+    double learning_rate_decay;
+    double beta1;
+    double beta2;
+    double epsilon;
     OptimizationAlgorithmSettings()
     {
         setDefault();
@@ -134,6 +139,12 @@ struct OptimizationAlgorithmSettings {
         tolerance_sol = 1e-4;
         lambda_limit = 1e20;
         lambda = 10.;
+        // ADAM-specific parameters
+        learning_rate = 0.8;
+        learning_rate_decay = 0.999;
+        beta1 = 0.9;
+        beta2 = 0.999;
+        epsilon = 1.0e-8;
     }
 };
 
