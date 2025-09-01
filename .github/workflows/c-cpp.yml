@@ -24,6 +24,7 @@ jobs:
           cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
 
       - name: Configure, Build, and Test
+        shell: pixi shell {0}
         run: |
           pixi r meson setup builddir -Dwith_tests=True \
                                       -Duse_hdf5=True \
