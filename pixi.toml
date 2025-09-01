@@ -16,3 +16,10 @@ meson = "1.2.3.*"
 pkgconfig = "1.5.5.*"
 highfive = ">=2.10.1,<3"
 hdf5 = ">=1.14.3,<2"
+
+[environments]
+analysis = {features = ["analyze"]}
+
+[feature.analyze.dependencies]
+ase = "*"
+h5py = "*"
