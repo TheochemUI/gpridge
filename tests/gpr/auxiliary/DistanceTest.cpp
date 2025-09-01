@@ -272,5 +272,49 @@ TEST_F(DistanceTest, RotationalInvarianceNoPermute)
     ASSERT_NEAR(dist(0, 0), 0.0, 1e-9);
 }
 
+TEST_F(DistanceTest, RotationalInvarianceWithPermutations)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+
+    // Define the original atomic coordinates.
+    // Atom at index 0 is type 0.
+    // Atom at index 2 is type 0.
+    x1.set(0, 0, {0.0, 0.0, 0.0});  // Atom 0 (type 0)
+    x1.set(0, 1, {1.0, 0.0, 0.0});  // Atom 1 (type 1)
+    x1.set(0, 2, {0.0, 1.0, 0.0});  // Atom 2 (type 0)
+
+    // Define the rotated AND permuted atomic coordinates.
+    // The molecule is rotated 90 degrees, and the identical atoms
+    // (original indices 0 and 2) have their final positions swapped.
+    x2.set(0, 0, {-1.0, 0.0, 0.0});  // <-- Rotated position of original Atom 2
+    x2.set(0, 1, {0.0, 1.0, 0.0});   // <-- Rotated position of original Atom 1
+    x2.set(0, 2, {0.0, 0.0, 0.0});   // <-- Rotated position of original Atom 0
+
+    // Define the atom types and configuration.
+    AtomsConfiguration conf_info;
+    conf_info.atoms_mov.type.resize(1, 3);
+    conf_info.atoms_mov.type(0, 0) = 0;  // Type of Atom 1
+    conf_info.atoms_mov.type(0, 1) = 1;  // Type of Atom 2
+    conf_info.atoms_mov.type(0, 2) = 0;  // Type of Atom 3
+
+    conf_info.n_pt = 3;
+    conf_info.pairtype.resize(2, 2);
+    conf_info.pairtype.set(EMPTY);
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = 2;
+
+    gpr::Field<double> lengthscale(1, 1);
+    lengthscale.set(1.0);
+
+    Field<double> dist;
+    distance.dist_at(x1, x2, conf_info, lengthscale, dist);
+
+    ASSERT_NEAR(dist(0, 0), 0.0, 1e-9);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
