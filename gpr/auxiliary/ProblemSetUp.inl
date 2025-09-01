@@ -45,10 +45,11 @@ void ProblemSetUp::calculateGeneralPotential(
     G_local.resize(coord_atom_new.getNumRows() * coord_atom_new.getNumCols());
 
     for (gpr::Index_t n = 0; n < num_im; ++n) {
-        general_potential.force(
-            num_atoms, coord_atom_new.getInternalVector().data(),
-            atoms_config.atomicNrs.getData(),
-            G_local.getInternalVector().data(), &E_local, 0, box);
+        general_potential.force(num_atoms,
+                                coord_atom_new.getInternalVector().data(),
+                                atoms_config.atomicNrs.getData(),
+                                G_local.getInternalVector().data(), &E_local,
+                                nullptr /*variance*/, box);
 
         middle_point.E(n, 0) = E_local;
 
