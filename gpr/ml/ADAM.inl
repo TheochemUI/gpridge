@@ -1,13 +1,7 @@
-// ADAM.inl (Final Version)
 #ifndef ADAM_inl
 #define ADAM_inl
 
 #include <cmath>
-#include <limits>
-#include <iostream> // For debugging if needed
-
-#include "../../managers/io//LogManager.h"
-#include "../../structures/Structures.h"
 
 namespace funcmin {
 
@@ -19,8 +13,8 @@ inline void ADAM::setAlgorithmSettings(
 
 template <typename ClassName, typename FuncName>
 void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
-                  const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                  FuncName func_to_min, ClassName& holder)
+                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
+                    FuncName func_to_min, ClassName& holder)
 {
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
@@ -29,18 +23,21 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     Eigen::VectorXd v = Eigen::VectorXd::Zero(nparams);
     Eigen::VectorXd g(nparams);
 
+    Eigen::VectorXd v_max = Eigen::VectorXd::Zero(nparams);
+
     double current_energy = 0.0;
     double last_energy = std::numeric_limits<double>::max();
-
-    // Use a local variable for the learning rate so we can decay it
     double current_lr = settings.learning_rate;
 
     this->failedOptim = true;
-
     if (settings.report_level >= 1) log_man << "\n";
 
-    for (gpr::Index_t t = 1; t <= settings.max_iter; ++t) {
+    const double one_minus_beta1 = 1.0 - settings.beta1;
+    const double one_minus_beta2 = 1.0 - settings.beta2;
+    double beta1_t = 1.0;
+    double beta2_t = 1.0;
 
+    for (gpr::Index_t t = 1; t <= settings.max_iter; ++t) {
         gpr::EnergyAndGradient energy_and_gradient;
         energy_and_gradient.energy = &current_energy;
         energy_and_gradient.gradient = &g;
@@ -52,21 +49,35 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             return;
         }
 
-        // Standard ADAM update rule for MINIMIZATION
-        m = settings.beta1 * m + (1.0 - settings.beta1) * g;
-        v = settings.beta2 * v + (1.0 - settings.beta2) * g.array().square().matrix();
+        // --- NEW: Apply weight decay (L2 regularization) ---
+        if (settings.weight_decay > 0.0) {
+            g += settings.weight_decay * w;
+        }
 
-        double beta1_t = std::pow(settings.beta1, t);
-        double beta2_t = std::pow(settings.beta2, t);
+        // Standard ADAM moment updates
+        m = settings.beta1 * m + one_minus_beta1 * g;
+        v = settings.beta2 * v + one_minus_beta2 * g.array().square().matrix();
+
+        beta1_t *= settings.beta1;
+        beta2_t *= settings.beta2;
+
         Eigen::VectorXd m_hat = m / (1.0 - beta1_t);
-        Eigen::VectorXd v_hat = v / (1.0 - beta2_t);
+        Eigen::VectorXd v_hat;
 
-        Eigen::VectorXd w_update = (current_lr * m_hat.array() / (v_hat.array().sqrt() + settings.epsilon)).matrix();
+        if (settings.amsgrad) {
+            // --- NEW: Update v_max and use it for the v_hat calculation ---
+            v_max = v_max.array().max(v.array()).matrix();
+            v_hat = v_max / (1.0 - beta2_t);
+        } else {
+            // Standard bias correction for v
+            v_hat = v / (1.0 - beta2_t);
+        }
 
-        // Standard ADDITIVE update for MINIMIZATION
+        Eigen::VectorXd w_update = (current_lr * m_hat.array() /
+                                    (v_hat.array().sqrt() + settings.epsilon))
+                                       .matrix();
         w -= w_update;
 
-        // Apply learning rate decay for the next iteration
         current_lr *= settings.learning_rate_decay;
 
         if (settings.report_level >= 2 && (t % 10 == 0 || t == 1)) {
@@ -78,14 +89,17 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (w_update.norm() < settings.tolerance_sol) {
             if (settings.report_level >= 1)
-                log_man << "ADAM Converged: Parameter change below tolerance.\n";
+                log_man
+                    << "ADAM Converged: Parameter change below tolerance.\n";
             this->failedOptim = false;
             break;
         }
 
-        if (t > 1 && std::abs(last_energy - current_energy) < settings.tolerance_func) {
+        if (t > 1 &&
+            std::abs(last_energy - current_energy) < settings.tolerance_func) {
             if (settings.report_level >= 1)
-                log_man << "ADAM Converged: Function value change below tolerance.\n";
+                log_man << "ADAM Converged: Function value change below "
+                           "tolerance.\n";
             this->failedOptim = false;
             break;
         }
@@ -94,7 +108,8 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     }
 
     if (this->failedOptim && settings.report_level >= 1) {
-        log_man << "ADAM Warning: Maximum number of iterations has been exceeded.\n";
+        log_man << "ADAM Warning: Maximum number of iterations has been "
+                   "exceeded.\n";
     }
 
     if (settings.report_level >= 1) log_man << "\n";
