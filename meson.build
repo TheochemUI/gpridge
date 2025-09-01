@@ -81,17 +81,8 @@ libgprd_dep = declare_dependency(
     include_directories: gprd_incdirs,
 )
 
-if (not meson.is_subproject())
-    test_deps = []
-    # Handle GTest dependencies gracefully
-    gtest = dependency('gtest', required: false)
-    if gtest.found()
-        test_deps += gtest
-    else
-        gtest_proj = subproject('gtest')
-        test_deps += gtest_proj.get_variable('gtest_dep')
-        test_deps += gtest_proj.get_variable('gmock_dep')
-    endif
+if (not meson.is_subproject()) or get_option('with_tests')
+    subdir('tests')
 
     add_languages('fortran', required: true)
     fc = meson.get_compiler('fortran')
