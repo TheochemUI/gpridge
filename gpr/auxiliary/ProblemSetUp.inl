@@ -22,6 +22,7 @@ void ProblemSetUp::calculateGeneralPotential(
     gpr::Coord coord_atom_new;
     gpr::Coord G_local;
     double E_local = 0.;
+    double variance_dummy = 0.0;
     gpr::Index_t num_atoms = atoms_config.is_frozen.getSize();
     double box[9];
 
@@ -48,7 +49,7 @@ void ProblemSetUp::calculateGeneralPotential(
         general_potential.force(
             num_atoms, coord_atom_new.getInternalVector().data(),
             atoms_config.atomicNrs.getData(),
-            G_local.getInternalVector().data(), &E_local, 0, box);
+            G_local.getInternalVector().data(), &E_local, &variance_dummy, box);
 
         middle_point.E(n, 0) = E_local;
 

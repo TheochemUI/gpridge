@@ -9,7 +9,6 @@
 #ifndef GPR_GPR_H_
 #define GPR_GPR_H_
 
-#include <Eigen/Dense>
 #include <chrono>
 #include <cstdint>
 
@@ -78,8 +77,8 @@ public:
      * @param general_potential Reference to a class of general potential or to
      * the object of \e Matter class (in a case of coupling with EON)
      */
-    template <typename Pot>
-    void execute(Pot& general_potential);
+    template <typename TargetPot, typename BasePot>
+    void execute(TargetPot& tpot, BasePot& bpot);
 
     /* *********************************** */
     /* ************* Getters ************* */
@@ -311,6 +310,7 @@ private:
         gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential);
 
     // Returns curvature
+    template <typename TargetPot>
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -334,11 +334,6 @@ private:
         const std::pair<double, gpr::Coord>& eigen_data);
 
     void writeLatticeData(gpr::Observation& middle_point);
-
-#ifdef WITH_HDF5
-    void writeHDF5(const gpr::Observation& middle_point,
-                   const std::string& addl_group, const size_t& idx);
-#endif
 
     void pruneObservedData();
 
@@ -471,12 +466,17 @@ private:
     gpr::Index_t totalIterations;
 
     gpr::Index_t num_of_gen_potential_calls;
+    gpr::Index_t num_of_base_potential_calls;
     gpr::Index_t num_of_gpr_potential_calls;
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
     gpr::EnergySurfaceOutputInfo debug_output_info;
     gpr::Index_t debug_level;
+
+    // Void pointers for the potentials
+    void* bpot_ptr;
+    void* tpot_ptr;
 };
 
 } /* namespace atmd */
