@@ -88,8 +88,8 @@ pixi r srv_docs
 ```
 
 Note that:
+
 - We expect `doxygen` to be at **1.9.1**
-  - Otherwise, leave the builds to the CI
 - Use Javadoc
 
 Once built, they can be perused with any HTTP/S server:
@@ -100,4 +100,3 @@ darkhttpd html
 # OR
 python -m http.server 8888 --directory html
 ```
-
