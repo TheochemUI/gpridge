@@ -19,7 +19,20 @@ hdf5 = ">=1.14.3,<2"
 
 [environments]
 analysis = {features = ["analyze"]}
+docs = {features = ["docs"]}
 
 [feature.analyze.dependencies]
 ase = "*"
 h5py = "*"
+
+[feature.docs.dependencies]
+doxygen = "==1.9.1"
+
+[feature.docs.tasks.mkdoxydoc]
+cmd = """
+./scripts/get_doc_requirements.sh &&
+doxygen apidocs/Doxygen-prj.cfg
+"""
+
+[feature.docs.tasks]
+srv_docs = {cmd = "python -m http.server -d html", depends_on = "mkdoxydoc"}
