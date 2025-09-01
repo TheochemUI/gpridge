@@ -25,7 +25,9 @@ jobs:
 
       - name: Configure, Build, and Test
         run: |
-          pixi r meson setup builddir -Dwith_tests=True --buildtype="release"
+          pixi r meson setup builddir -Dwith_tests=True \
+                                      -Duse_hdf5=True \
+                                      --buildtype="release"
           pixi r meson compile -C builddir
 
           echo "--- Running main executable ---"
