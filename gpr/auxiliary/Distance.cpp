@@ -61,6 +61,66 @@ std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
     return {x_canonical, types_canonical};
 }
 
+double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix) {
+    const int n = cost_matrix.rows();
+    if (n == 0) return 0.0;
+
+    // We want to find a maximum weight matching, so we use max costs.
+    // EMD is a minimum cost problem, so we negate the distances later.
+    const Eigen::MatrixXd costs = -cost_matrix;
+
+    Eigen::VectorXd lx = costs.rowwise().maxCoeff();
+    Eigen::VectorXd ly = Eigen::VectorXd::Zero(n);
+    std::vector<int> xy(n, -1);
+    std::vector<int> yx(n, -1);
+    std::vector<bool> S(n), T(n);
+
+    auto match = [&](int u, auto& self) -> bool {
+        S[u] = true;
+        for (int v = 0; v < n; ++v) {
+            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < 1e-9) {
+                T[v] = true;
+                if (yx[v] == -1 || self(yx[v], self)) {
+                    yx[v] = u;
+                    xy[u] = v;
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    for (int i = 0; i < n; ++i) {
+        while (true) {
+            std::fill(S.begin(), S.end(), false);
+            std::fill(T.begin(), T.end(), false);
+            if (match(i, match)) break;
+
+            double delta = std::numeric_limits<double>::max();
+            for (int u = 0; u < n; ++u) {
+                if (S[u]) {
+                    for (int v = 0; v < n; ++v) {
+                        if (!T[v]) {
+                            delta = std::min(delta, lx(u) + ly(v) - costs(u, v));
+                        }
+                    }
+                }
+            }
+
+            for (int j = 0; j < n; ++j) {
+                if (S[j]) lx(j) -= delta;
+                if (T[j]) ly(j) += delta;
+            }
+        }
+    }
+
+    double min_cost = 0.0;
+    for (int i = 0; i < n; ++i) {
+        min_cost += cost_matrix(i, xy[i]);
+    }
+    return min_cost;
+}
+
 double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
 {
     // Assumes P and Q are single configurations (e.g., 1xN*3 vectors or Nx3
@@ -293,7 +353,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::AtomsConfiguration& conf_info,
                            const gpr::Field<double>& lengthscale,
-                           std::vector<gpr::Field<double> >& dist)
+                           std::vector<gpr::Field<double>>& dist)
 {
     gpr::Index_t n1 = x1.getNumRows();
     gpr::Index_t n2 = x2.getNumRows();
@@ -424,6 +484,57 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
                     dist(n, j) = std::min(dist(n, j), r_ij);
                 }
             }
+        }
+    }
+}
+
+void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
+                        const gpr::AtomsConfiguration& conf_info,
+                        gpr::Field<double>& dist)
+{
+    gpr::Index_t n1 = x1.getNumRows(); // Number of configurations in x1
+    gpr::Index_t n2 = x2.getNumRows(); // Number of configurations in x2
+    gpr::Index_t num_atoms = x1.getNumCols() / 3;
+
+    if (num_atoms != x2.getNumCols() / 3) {
+        dist.clear();
+        return;
+    }
+
+    dist.resize(n1, n2);
+    const gpr::Field<gpr::Index_t>& types = conf_info.atoms_mov.type;
+
+    // Group atom indices by type
+    std::map<gpr::Index_t, std::vector<gpr::Index_t>> indices_by_type;
+    for (gpr::Index_t i = 0; i < types.getSize(); ++i) {
+        indices_by_type[types(0, i)].push_back(i);
+    }
+
+    for (gpr::Index_t n = 0; n < n1; ++n) {
+        for (gpr::Index_t m = 0; m < n2; ++m) {
+
+            double total_emd = 0.0;
+
+            // Calculate EMD for each atom type separately and sum the results
+            for (auto const& [type, indices] : indices_by_type) {
+                int num_type_atoms = indices.size();
+                if (num_type_atoms == 0) continue;
+
+                // Build the cost matrix for this type
+                Eigen::MatrixXd cost_matrix(num_type_atoms, num_type_atoms);
+                for (int i = 0; i < num_type_atoms; ++i) {
+                    for (int j = 0; j < num_type_atoms; ++j) {
+                        gpr::Index_t atom_idx1 = indices[i];
+                        gpr::Index_t atom_idx2 = indices[j];
+                        cost_matrix(i, j) = (x1.at(n, atom_idx1) - x2.at(m, atom_idx2)).length();
+                    }
+                }
+
+                // Solve the assignment problem for this atom type
+                total_emd += solve_assignment_problem(cost_matrix);
+            }
+
+            dist(n, m) = total_emd;
         }
     }
 }
