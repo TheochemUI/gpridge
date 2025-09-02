@@ -9,20 +9,16 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_H_
 
-#include <stdio.h>
-
 #include <Eigen/Dense>
 #include <cmath>
-#include <set>
 
 #include "../../data_types/Field.h"
 #include "../../managers/io/LogManager.h"
 #include "../../structures/Structures.h"
-#include "../auxiliary/AdditionalFunctionality.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
-#include "SCG.h"
+#include "gpr/ml/ParamOpt.h"
 
 namespace gpr {
 
@@ -363,6 +359,7 @@ private:
 
     io::LogManager log_man;
 
+    funcmin::ParamOptimizer popt;
     OptimizationAlgorithmSettings opt_alg_settings;
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;

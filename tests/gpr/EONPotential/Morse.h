@@ -33,7 +33,7 @@ public:
     ~Morse() { }
 
     void force(long N, const double *R, const int *, double *F, double *U,
-               const double *box)
+               double *variance, const double *box)
     {
         assert((box[0] > 0) and (box[4] > 0) and (box[8] > 0));
         double diffR = 0, diffRX, diffRY, diffRZ;
@@ -73,9 +73,11 @@ public:
                 }
             }
         }
+        if (variance != nullptr) {
+            *variance = 0.0;
+        }
         return;
     }
-    void initialize(){};  // required by PotentialsInterface
     void setParameters(double De, double a, double re, double cutoff)
     {
         re_ = re;
