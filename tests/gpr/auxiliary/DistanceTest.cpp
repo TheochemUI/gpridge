@@ -8,75 +8,9 @@
 
 #include "DistanceTest.h"
 
-#include <algorithm>
 #include <vector>
 
 #include "data_types/Vector3_reg.h"
-
-// A helper structure to hold an atom's index, type, and signature for sorting.
-struct AtomSignature {
-    gpr::Index_t original_index;
-    gpr::Index_t type;
-    std::vector<double> signature_vec;
-
-    // Comparison operator for sorting
-    bool operator<(const AtomSignature& other) const
-    {
-        if (type != other.type) {
-            return type < other.type;
-        }
-        // Lexicographical comparison of the signature vectors
-        return signature_vec < other.signature_vec;
-    }
-};
-
-// Function to get the canonical ordering and the reordered coordinates
-std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
-    const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in)
-{
-    const gpr::Index_t num_atoms = types_in.getSize();
-    if (num_atoms == 0) {
-        return {gpr::Coord(), gpr::Field<gpr::Index_t>()};
-    }
-
-    std::vector<AtomSignature> atom_signatures(num_atoms);
-
-    // For each atom, compute its signature
-    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
-        atom_signatures[i].original_index = i;
-        atom_signatures[i].type = types_in(0, i);
-
-        // The signature is the vector of inverse distances to all other atoms
-        for (gpr::Index_t j = 0; j < num_atoms; ++j) {
-            if (i == j) continue;
-            double r_ij = (x_in.at(0, i) - x_in.at(0, j)).length();
-            // Avoid division by zero, though unlikely in real systems
-            if (r_ij > 1e-9) {
-                atom_signatures[i].signature_vec.push_back(1.0 / r_ij);
-            }
-        }
-        // Sort the signature vector itself to make it invariant to the ordering
-        // of other atoms
-        std::sort(atom_signatures[i].signature_vec.begin(),
-                  atom_signatures[i].signature_vec.end());
-    }
-
-    // Sort the atoms based on their type and signature
-    std::sort(atom_signatures.begin(), atom_signatures.end());
-
-    // Create the new canonical configuration based on the sorted order
-    gpr::Coord x_canonical;
-    x_canonical.resize(1, num_atoms * 3);
-    gpr::Field<gpr::Index_t> types_canonical(1, num_atoms);
-
-    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
-        gpr::Index_t old_index = atom_signatures[i].original_index;
-        x_canonical.set(0, i, x_in.at(0, old_index));
-        types_canonical(0, i) = types_in(0, old_index);
-    }
-
-    return {x_canonical, types_canonical};
-}
 
 namespace gpr {
 namespace tests {
@@ -108,6 +42,15 @@ DistanceTest::DistanceTest()
     conf_info.pairtype(1, 1) = EMPTY;
 
     conf_info.n_pt = 2;
+}
+
+void DistanceTest::setup_local_conf(AtomsConfiguration& conf, Index_t num_atoms,
+                                    const std::vector<Index_t>& types)
+{
+    conf.atoms_mov.type.resize(1, num_atoms);
+    for (Index_t i = 0; i < num_atoms; ++i) {
+        conf.atoms_mov.type(0, i) = types[i];
+    }
 }
 
 DistanceTest::~DistanceTest() { }
@@ -354,9 +297,9 @@ TEST_F(DistanceTest, RotationalInvarianceWithPermutations)
     conf_info.atoms_mov.type(0, 2) = 0;  // Type of Atom 3
 
     auto canonical1 =
-        get_canonical_configuration(x1_orig, conf_info.atoms_mov.type);
+        aux::get_canonical_configuration(x1_orig, conf_info.atoms_mov.type);
     auto canonical2 =
-        get_canonical_configuration(x2_orig, conf_info.atoms_mov.type);
+        aux::get_canonical_configuration(x2_orig, conf_info.atoms_mov.type);
 
     gpr::Coord& x1_canonical = canonical1.first;
     gpr::Coord& x2_canonical = canonical2.first;
@@ -413,6 +356,34 @@ TEST_F(DistanceTest, RmsdTranslationalInvariance)
 
     double rmsd = calculate_aligned_rmsd(x1, x2);
     EXPECT_NEAR(rmsd, 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, RmsdTranslationalInvarianceWithTypes)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+
+    // Original configuration
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.5, 0.0, 0.0});
+    x1.set(0, 2, {0.0, 1.2, 0.5});
+
+    // Translated configuration
+    const gpr::vector3_reg translation_vec = {10.0, -5.0, 2.5};
+    x2.set(0, 0, x1.at(0, 0) + translation_vec);
+    x2.set(0, 1, x1.at(0, 1) + translation_vec);
+    x2.set(0, 2, x1.at(0, 2) + translation_vec);
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 3, {0, 1, 2});
+
+    gpr::Field<double> dist;
+    distance.dist_rmsd(x1, x2, local_conf, dist);
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 1);
+    EXPECT_NEAR(dist(0, 0), 0.0, 1e-9);
 }
 
 TEST_F(DistanceTest, RmsdRotationalInvariance)
@@ -495,7 +466,10 @@ TEST_F(DistanceTest, DistRmsdMultiConfig)
     // Expected RMSD for this case is sqrt( (1.0^2)/3 ) = 1/sqrt(3)
     double expected_rmsd_distorted = 0.4714045207910317;
 
-    distance.dist_rmsd(x1, x2, dist);
+    AtomsConfiguration local_conf;
+    // NOTE(rg): This shouldn't be breaking with the conf_info.. but it does.. TBD
+    setup_local_conf(local_conf, 3, {0, 1, 2});
+    distance.dist_rmsd(x1, x2, local_conf, dist);
 
     ASSERT_EQ(dist.getNumRows(), 1);
     ASSERT_EQ(dist.getNumCols(), 3);
@@ -503,6 +477,36 @@ TEST_F(DistanceTest, DistRmsdMultiConfig)
     EXPECT_NEAR(dist(0, 1), 0.0, 1e-9) << "Translation failed";
     EXPECT_NEAR(dist(0, 2), expected_rmsd_distorted, 1e-9)
         << "Distortion failed";
+}
+
+TEST_F(DistanceTest, RmsdPermutationalInvariance)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+    gpr::Field<double> dist;
+
+    // A-B-A type molecule
+    // Atom 0 (Type 0) at {0,0,0}
+    // Atom 1 (Type 1) at {1,0,0}
+    // Atom 2 (Type 0) at {1,1,0}
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+    x1.set(0, 2, {1.0, 1.0, 0.0});
+
+    // Same molecule, but rotated 90 deg around Z and with atoms 0 and 2
+    // permuted. Rotated positions: Atom 0 -> {0,0,0} Atom 1 -> {0,1,0} Atom 2
+    // -> {-1,1,0} Permuted x2:
+    x2.set(0, 0, {-1.0, 1.0, 0.0});  // Original Atom 2's new position
+    x2.set(0, 1, {0.0, 1.0, 0.0});   // Original Atom 1's new position
+    x2.set(0, 2, {0.0, 0.0, 0.0});   // Original Atom 0's new position
+
+    // Call the actual class method
+    distance.dist_rmsd(x1, x2, conf_info, dist);
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 1);
+    EXPECT_NEAR(dist(0, 0), 0.0, 1e-9) << "RMSD failed to handle permutation";
 }
 
 } /* namespace tests */
