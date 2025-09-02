@@ -8,7 +8,7 @@
 
 #include "GaussianProcessRegression.h"
 
-#include <stdio.h>
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
@@ -16,7 +16,6 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
-#include <iostream>
 #include <limits>
 #include <vector>
 
@@ -68,11 +67,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     report_level = parameters.report_level.value;
 
     if (parameters.optimization_alg.value == "SCG_opt") {
-        optimization_alg = SCG_opt;
-    }
-    // Add "else if" here for yet another algorithm
-    else {
-        optimization_alg = SCG_opt;
+        popt.emplace<funcmin::SCG>();
+    } else if (parameters.optimization_alg.value == "ADAM_opt") {
+        popt.emplace<funcmin::ADAM>();
+    } else {
+        popt.emplace<funcmin::SCG>();
     }
 
     // Initialize Gaussian likelihood
@@ -673,9 +672,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
-    // FIXME: add check for the type of minimization algorithm
     aux::AuxiliaryFunctionality aux_func;
-    funcmin::SCG scg;
     Eigen::VectorXd parameters_cf;  // assembled parameters of covariance
                                     // functions and likelihood
 
@@ -692,17 +689,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // parameters_cf = lik_gaussian->combineParameters();
 
     // log_man << "Parameters before SCG: " << parameters_cf << "\n";
-    scg.setAlgorithmSettings(opt_alg_settings);
-
-    std::chrono::time_point<std::chrono::steady_clock> start;
-
-    if (this->report_level >= 2) {
-        start = std::chrono::steady_clock::now();
-    }
-
-    scg.optimize(R_matrix, R_indices, energy_and_gradient, parameters_cf,
-                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                 *this);
+    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_alg_settings); },
+               popt);
 
     if (this->report_level >= 2) {
         log_man << "R_matrix size for optimization " << R_matrix.size()
@@ -711,18 +699,32 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 << "\n";
     }
 
+    std::chrono::time_point<std::chrono::steady_clock> start;
+
+    if (this->report_level >= 2) {
+        start = std::chrono::steady_clock::now();
+    }
+
+    std::visit(
+        [&](auto& _popt) {
+            _popt.optimize(
+                R_matrix, R_indices, energy_and_gradient, parameters_cf,
+                &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                *this);
+            if (_popt.failedOptim) {
+                log_man << "Set optim failure in GP\n";
+                failedOptimizer = true;
+            } else {
+                log_man << "Optimize success \n";
+                failedOptimizer = false;
+            }
+        },
+        popt);
+
     if (this->report_level >= 2) {
         std::chrono::duration<double> elp_time =
             std::chrono::steady_clock::now() - start;
         log_man << "optimize time: " << elp_time.count() << "s\n";
-    }
-
-    if (scg.failedOptim) {
-        log_man << "Set optim failure in GP\n";
-        failedOptimizer = true;
-    } else {
-        log_man << "Optimize success \n";
-        failedOptimizer = false;
     }
 
     setParameters(parameters_cf);
