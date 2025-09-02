@@ -13,9 +13,98 @@
 
 namespace aux {
 
+double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
+{
+    // Assumes P and Q are single configurations (e.g., 1xN*3 vectors or Nx3
+    // matrices)
+    const gpr::Index_t num_atoms = P.getNumCols() / 3;
+    if (num_atoms != Q.getNumCols() / 3) {
+        // Handle error: structures must have the same number of atoms
+        return std::numeric_limits<double>::max();
+    }
+
+    // Convert to a more convenient format, e.g., Eigen::MatrixX3d
+    Eigen::MatrixX3d P_mat(num_atoms, 3);
+    Eigen::MatrixX3d Q_mat(num_atoms, 3);
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        P_mat.row(i) << P(0, 3 * i), P(0, 3 * i + 1), P(0, 3 * i + 2);
+        Q_mat.row(i) << Q(0, 3 * i), Q(0, 3 * i + 1), Q(0, 3 * i + 2);
+    }
+
+    // 1. Center the coordinates
+    Eigen::RowVector3d p_centroid = P_mat.colwise().mean();
+    Eigen::RowVector3d q_centroid = Q_mat.colwise().mean();
+    P_mat.rowwise() -= p_centroid;
+    Q_mat.rowwise() -= q_centroid;
+
+    // 2. Calculate the covariance matrix H = P_centered^T * Q_centered
+    Eigen::Matrix3d H = P_mat.transpose() * Q_mat;
+
+    // 3. Compute SVD of H
+    Eigen::JacobiSVD<Eigen::Matrix3d> svd(
+        H, Eigen::ComputeFullU | Eigen::ComputeFullV);
+    Eigen::Matrix3d V = svd.matrixV();
+    Eigen::Matrix3d U = svd.matrixU();
+
+    // 4. Calculate the optimal rotation matrix R
+    double d = (V * U.transpose()).determinant();
+    Eigen::Matrix3d D = Eigen::Matrix3d::Identity();
+    D(2, 2) = d;
+    Eigen::Matrix3d R = V * D * U.transpose();
+
+    // 5. Apply rotation to P and calculate RMSD
+    P_mat = (R * P_mat.transpose()).transpose();
+
+    double sum_sq_dist = (P_mat - Q_mat).squaredNorm();
+    return std::sqrt(sum_sq_dist / num_atoms);
+}
+
 Distance::Distance() { }
 
 Distance::~Distance() { }
+
+/**
+ * @brief Calculates the aligned Root Mean Square Deviation (RMSD) between
+ * sets of configurations.
+ */
+void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
+                         gpr::Field<double>& dist)
+{
+    gpr::Index_t n1 = x1.getNumRows();  // Number of configurations in x1
+    gpr::Index_t n2 = x2.getNumRows();  // Number of configurations in x2
+    gpr::Index_t num_cols = x1.getNumCols();
+
+    // Basic check for consistent atom numbers
+    if (num_cols != x2.getNumCols()) {
+        // Or throw an exception for a more robust error handling
+        dist.clear();
+        return;
+    }
+
+    dist.resize(n1, n2);
+
+    for (gpr::Index_t n = 0; n < n1; ++n) {
+        // Manually extract the n-th configuration (row) from x1 into a new
+        // single-row Coord object 'p'.
+        gpr::Coord p;
+        p.resize(1, num_cols);
+        for (gpr::Index_t k = 0; k < num_cols; ++k) {
+            p(0, k) = x1(n, k);
+        }
+
+        for (gpr::Index_t m = 0; m < n2; ++m) {
+            // Manually extract the m-th configuration (row) from x2 into 'q'.
+            gpr::Coord q;
+            q.resize(1, num_cols);
+            for (gpr::Index_t k = 0; k < num_cols; ++k) {
+                q(0, k) = x2(m, k);
+            }
+
+            // Calculate the aligned RMSD and store it in the distance matrix.
+            dist(n, m) = calculate_aligned_rmsd(p, q);
+        }
+    }
+}
 
 void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                              const gpr::AtomsConfiguration& conf_info,
