@@ -12,6 +12,8 @@
 #include "../optimization/LBFGS.h"
 
 namespace dimer {
+using gpr::Index_t;
+using gpr::vector3_reg;
 
 void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
                       const gpr::Coord& F, const double curv,
@@ -28,6 +30,88 @@ void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
     }
 }
 
+double project_out_rot_trans_with_feedback(const gpr::Coord& R,
+                                           Eigen::VectorXd& step)
+{
+    const Index_t num_atoms = R.getNumCols() / 3;
+    const Index_t dof = num_atoms * 3;
+
+    if (num_atoms == 0) {
+        throw;
+    }
+
+    // 1. Calculate the Center of Mass (COM)
+    vector3_reg com(0.0, 0.0, 0.0);
+    for (Index_t i = 0; i < num_atoms; ++i) {
+        com += R.at(0, i);
+    }
+    com /= static_cast<double>(num_atoms);
+
+    // 2. Construct the 6 basis vectors for translation and rotation
+    std::vector<Eigen::VectorXd> basis;
+    basis.reserve(6);
+
+    // Translational basis vectors
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd t = Eigen::VectorXd::Zero(dof);
+        for (Index_t j = 0; j < num_atoms; ++j) {
+            t(3 * j + i) = 1.0;
+        }
+        basis.push_back(t);
+    }
+
+    // Rotational basis vectors (using coordinates relative to COM)
+    Eigen::VectorXd r_x = Eigen::VectorXd::Zero(dof);
+    Eigen::VectorXd r_y = Eigen::VectorXd::Zero(dof);
+    Eigen::VectorXd r_z = Eigen::VectorXd::Zero(dof);
+
+    for (Index_t i = 0; i < num_atoms; ++i) {
+        vector3_reg pos = R.at(0, i) - com;
+        // Rotation around x-axis: dR = a * (i x R) = a * (0, -z, y)
+        r_x(3 * i + 1) = -pos.z;
+        r_x(3 * i + 2) = pos.y;
+        // Rotation around y-axis: dR = a * (j x R) = a * (z, 0, -x)
+        r_y(3 * i + 0) = pos.z;
+        r_y(3 * i + 2) = -pos.x;
+        // Rotation around z-axis: dR = a * (k x R) = a * (-y, x, 0)
+        r_z(3 * i + 0) = -pos.y;
+        r_z(3 * i + 1) = pos.x;
+    }
+    basis.push_back(r_x);
+    basis.push_back(r_y);
+    basis.push_back(r_z);
+
+    // 3. Orthonormalize the basis using Gram-Schmidt
+    std::vector<Eigen::VectorXd> ortho_basis;
+    ortho_basis.reserve(6);
+
+    for (auto& v: basis) {
+        Eigen::VectorXd u = v;
+        for (const auto& ou: ortho_basis) {
+            u -= v.dot(ou) * ou;
+        }
+
+        // This check correctly handles linear molecules, where one rotational
+        // basis vector will be linearly dependent on the others.
+        if (u.norm() > 1e-9) {
+            u.normalize();
+            ortho_basis.push_back(u);
+        }
+    }
+
+    // Calculate the projection and its magnitude before modifying the step
+    Eigen::VectorXd removed_component = Eigen::VectorXd::Zero(dof);
+    for (const auto& u: ortho_basis) {
+        removed_component += step.dot(u) * u;
+    }
+
+    // Now, modify the step
+    step -= removed_component;
+
+    // Return the norm of what was removed
+    return removed_component.norm();
+}
+
 void Dimer::translateDimerForNegCurv(
     const gpr::Coord& orient, const gpr::Coord& F,
     const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
@@ -36,17 +120,43 @@ void Dimer::translateDimerForNegCurv(
     gpr::Index_t m = transinfo.deltaOrient.getNumCols();
     gpr::Coord F_trans;
     gpr::optim::LBFGS lbfgs;
-    Eigen::VectorXd r;
+    Eigen::VectorXd r_raw;
+    // TODO(rg): Parameterize
+    const double projection_threshold = 0.1;
+    const int max_consecutive_large_projections = 3;
 
     translateForce(F, orient, F_trans);
 
-    if (m > 0) { transinfo.deltaF.append(F_trans - transinfo.F_old); }
+    if (m > 0) {
+        transinfo.deltaF.append(F_trans - transinfo.F_old);
+    }
 
-    lbfgs.execute(F_trans, transinfo, r);
+    lbfgs.execute(F_trans, transinfo, r_raw);
+   // --- NEW CONDITIONAL LOGIC ---
+    Eigen::VectorXd r_projected = r_raw; // Make a copy to project
+    double removed_magnitude = project_out_rot_trans_with_feedback(R, r_projected);
 
-    updateLBFGSInfoStructTrans(param_trans, F_trans, r, transinfo);
+    // This is the final step vector we will actually use
+    Eigen::VectorXd r_final;
 
-    R -= r;
+    if (removed_magnitude > projection_threshold) {
+        // The rotational component is large. The GPR model is likely producing
+        // a large, unphysical torque. We will use the original, unprojected
+        // step. This large rotation will be caught by the existing step length
+        // checks, triggering the original recovery/resampling mechanism.
+        std::cout << "Warning: Large rotational component (" << removed_magnitude
+                  << " A) detected. Using raw step to trigger recovery." << std::endl;
+        r_final = r_raw;
+    } else {
+        // The rotational component is small. The GPR is behaving.
+        // We use the cleaned-up, projected step for a more precise movement.
+        r_final = r_projected;
+    }
+    // --- END OF CONDITIONAL LOGIC ---
+
+    // The rest of the function uses the decided-upon final step
+    updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
+    R -= r_final;
 }
 
 void Dimer::translateDimerForPosCurv(
@@ -85,7 +195,9 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
 
     rotateForce(G01, orient, F_rot);
 
-    if (m > 0) { rotinfo.deltaF.append(F_rot - rotinfo.F_old); }
+    if (m > 0) {
+        rotinfo.deltaF.append(F_rot - rotinfo.F_old);
+    }
 
     lbfgs.execute(F_rot, rotinfo, r);
 
