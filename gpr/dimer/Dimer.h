@@ -29,7 +29,7 @@ public:
      *
      * @param separation Dimer separation
      */
-    Dimer(double separation) : dimer_sep(separation){};
+    Dimer(double separation) : dimer_sep(separation) { };
 
     virtual ~Dimer() { }
 
@@ -293,7 +293,6 @@ private:
      * images)
      */
     double dimer_sep;
-    int consecutive_large_projections_;
 };
 
 } /* namespace dimer */

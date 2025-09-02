@@ -69,6 +69,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     transition_param.step_length = parameters.param_trans.value[0];
     transition_param.max_step_length = parameters.param_trans.value[1];
+    transition_param.rotrem_thresh = parameters.rotation_removal_projection_threshold.value;
 
     use_prune = parameters.use_prune.value;
     start_prune_at = parameters.start_prune_at.value;
