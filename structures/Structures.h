@@ -511,6 +511,7 @@ struct InputParameters {
     KeyValuePair<double> epsilon = {"epsilon", 1.0e-8};
     KeyValuePair<double> weight_decay = {"weight_decay", 0.0};
     KeyValuePair<bool> amsgrad = {"amsgrad", true};
+    KeyValuePair<double> rotation_removal_projection_threshold = {"rotation_removal_projection_threshold", 0.1};
 
     /**
      * @brief Print the content of the structure.
@@ -790,6 +791,11 @@ struct TransitionParameters {
      * Maximum permissible step length.
      */
     double max_step_length;
+
+    /**
+     * Threshold at which to apply the rotation removal
+     */
+    double rotrem_thresh;
 };
 
 /**
