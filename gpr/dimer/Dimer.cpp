@@ -137,10 +137,6 @@ void Dimer::translateDimerForNegCurv(
         // producing a large, unphysical torque. Use the original, unprojected
         // step. This large rotation will be caught by the existing step length
         // checks, triggering the original resampling mechanism.
-        std::cout << "Warning: Large rotational component ("
-                  << removed_magnitude
-                  << " A) detected. Using raw step to trigger recovery."
-                  << std::endl;
         r_final = r_raw;
     } else {
         // The rotational component is small. The GPR is behaving.
