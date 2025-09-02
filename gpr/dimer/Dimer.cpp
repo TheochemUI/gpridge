@@ -13,7 +13,67 @@
 
 namespace dimer {
 using gpr::Index_t;
-using gpr::vector3_reg;
+
+double project_out_rot_trans_with_feedback(const gpr::Coord& R,
+                                           Eigen::VectorXd& step)
+{
+    const gpr::Index_t num_atoms = R.getNumCols() / 3;
+    const gpr::Index_t dof = num_atoms * 3;
+
+    if (num_atoms == 0) {
+        return 0.0;
+    }
+
+    gpr::vector3_reg com(0.0, 0.0, 0.0);
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        com += R.at(0, i);
+    }
+    com /= static_cast<double>(num_atoms);
+
+    // --- Build basis vectors explicitly first, then load into matrix ---
+    std::vector<Eigen::VectorXd> basis_vectors;
+    basis_vectors.reserve(6);
+
+    // Translational basis vectors
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd t = Eigen::VectorXd::Zero(dof);
+        for (gpr::Index_t j = 0; j < num_atoms; ++j) {
+            t(3 * j + i) = 1.0;
+        }
+        basis_vectors.push_back(t);
+    }
+
+    // Rotational basis vectors
+    Eigen::VectorXd r_x = Eigen::VectorXd::Zero(dof);
+    Eigen::VectorXd r_y = Eigen::VectorXd::Zero(dof);
+    Eigen::VectorXd r_z = Eigen::VectorXd::Zero(dof);
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        gpr::vector3_reg pos = R.at(0, i) - com;
+        r_x(3 * i + 1) = -pos.z;
+        r_x(3 * i + 2) = pos.y;
+        r_y(3 * i + 0) = pos.z;
+        r_y(3 * i + 2) = -pos.x;
+        r_z(3 * i + 0) = -pos.y;
+        r_z(3 * i + 1) = pos.x;
+    }
+    basis_vectors.push_back(r_x);
+    basis_vectors.push_back(r_y);
+    basis_vectors.push_back(r_z);
+
+    // Load the correctly formed basis vectors into the matrix A
+    Eigen::MatrixXd A(dof, 6);
+    for (int i = 0; i < 6; ++i) {
+        A.col(i) = basis_vectors[i];
+    }
+
+    Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr(A);
+    Eigen::MatrixXd Q =
+        qr.householderQ() * Eigen::MatrixXd::Identity(dof, qr.rank());
+
+    Eigen::VectorXd removed_component = Q * (Q.transpose() * step);
+    step -= removed_component;
+    return removed_component.norm();
+}
 
 void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
                       const gpr::Coord& F, const double curv,
@@ -28,88 +88,6 @@ void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
     } else {
         translateDimerForPosCurv(orient, F, param_trans, transinfo, R_new);
     }
-}
-
-double project_out_rot_trans_with_feedback(const gpr::Coord& R,
-                                           Eigen::VectorXd& step)
-{
-    const Index_t num_atoms = R.getNumCols() / 3;
-    const Index_t dof = num_atoms * 3;
-
-    if (num_atoms == 0) {
-        throw;
-    }
-
-    // 1. Calculate the Center of Mass (COM)
-    vector3_reg com(0.0, 0.0, 0.0);
-    for (Index_t i = 0; i < num_atoms; ++i) {
-        com += R.at(0, i);
-    }
-    com /= static_cast<double>(num_atoms);
-
-    // 2. Construct the 6 basis vectors for translation and rotation
-    std::vector<Eigen::VectorXd> basis;
-    basis.reserve(6);
-
-    // Translational basis vectors
-    for (int i = 0; i < 3; ++i) {
-        Eigen::VectorXd t = Eigen::VectorXd::Zero(dof);
-        for (Index_t j = 0; j < num_atoms; ++j) {
-            t(3 * j + i) = 1.0;
-        }
-        basis.push_back(t);
-    }
-
-    // Rotational basis vectors (using coordinates relative to COM)
-    Eigen::VectorXd r_x = Eigen::VectorXd::Zero(dof);
-    Eigen::VectorXd r_y = Eigen::VectorXd::Zero(dof);
-    Eigen::VectorXd r_z = Eigen::VectorXd::Zero(dof);
-
-    for (Index_t i = 0; i < num_atoms; ++i) {
-        vector3_reg pos = R.at(0, i) - com;
-        // Rotation around x-axis: dR = a * (i x R) = a * (0, -z, y)
-        r_x(3 * i + 1) = -pos.z;
-        r_x(3 * i + 2) = pos.y;
-        // Rotation around y-axis: dR = a * (j x R) = a * (z, 0, -x)
-        r_y(3 * i + 0) = pos.z;
-        r_y(3 * i + 2) = -pos.x;
-        // Rotation around z-axis: dR = a * (k x R) = a * (-y, x, 0)
-        r_z(3 * i + 0) = -pos.y;
-        r_z(3 * i + 1) = pos.x;
-    }
-    basis.push_back(r_x);
-    basis.push_back(r_y);
-    basis.push_back(r_z);
-
-    // 3. Orthonormalize the basis using Gram-Schmidt
-    std::vector<Eigen::VectorXd> ortho_basis;
-    ortho_basis.reserve(6);
-
-    for (auto& v: basis) {
-        Eigen::VectorXd u = v;
-        for (const auto& ou: ortho_basis) {
-            u -= v.dot(ou) * ou;
-        }
-
-        // This check correctly handles linear molecules, where one rotational
-        // basis vector will be linearly dependent on the others.
-        if (u.norm() > 1e-9) {
-            u.normalize();
-            ortho_basis.push_back(u);
-        }
-    }
-
-    // Calculate the projection and its magnitude before modifying the step
-    Eigen::VectorXd removed_component = Eigen::VectorXd::Zero(dof);
-    for (const auto& u: ortho_basis) {
-        removed_component += step.dot(u) * u;
-    }
-
-    // Now, modify the step
-    step -= removed_component;
-
-    // Return the norm of what was removed
-    return removed_component.norm();
 }
 
 void Dimer::translateDimerForNegCurv(
