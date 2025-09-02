@@ -509,5 +509,119 @@ TEST_F(DistanceTest, RmsdPermutationalInvariance)
     EXPECT_NEAR(dist(0, 0), 0.0, 1e-9) << "RMSD failed to handle permutation";
 }
 
+TEST_F(DistanceTest, EmdIdentity)
+{
+    gpr::Coord x;
+    x.resize(1, 3 * 3);
+    x.set(0, 0, {0.0, 0.0, 0.0});
+    x.set(0, 1, {1.5, 0.0, 0.0});
+    x.set(0, 2, {0.0, 1.2, 0.5});
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 3, {0, 1, 2});
+
+    gpr::Field<double> dist;
+    distance.dist_emd(x, x, local_conf, dist);
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 1);
+    EXPECT_NEAR(dist(0, 0), 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, EmdSimpleTranslation)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 2);
+    x2.resize(1, 3 * 2);
+
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+
+    const gpr::vector3_reg T = {3.0, 4.0, 0.0};  // length = 5.0
+    x2.set(0, 0, x1.at(0, 0) + T);
+    x2.set(0, 1, x1.at(0, 1) + T);
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 2, {0, 1});
+
+    gpr::Field<double> dist;
+    distance.dist_emd(x1, x2, local_conf, dist);
+
+    // EMD is the sum of distances each atom travels.
+    // Each of the 2 atoms travels a distance of 5.0.
+    double expected_emd = 5.0 + 5.0;
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 1);
+    EXPECT_NEAR(dist(0, 0), expected_emd, 1e-9);
+}
+
+TEST_F(DistanceTest, EmdPermutationInvariance)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+    gpr::Field<double> dist;
+
+    // A-B-A type molecule, e.g. water
+    // Atom 0 (Type 0) at {0,0,0}
+    // Atom 1 (Type 1) at {1,0,0}
+    // Atom 2 (Type 0) at {1,1,0}
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+    x1.set(0, 2, {1.0, 1.0, 0.0});
+
+    // Same molecule, but with atoms 0 and 2 permuted in the list.
+    // The EMD should be 0 because the Hungarian algorithm finds the
+    // optimal zero-cost assignment for the identical atoms.
+    x2.set(0, 0, {1.0, 1.0, 0.0});  // Original Atom 2's position
+    x2.set(0, 1, {1.0, 0.0, 0.0});  // Original Atom 1's position
+    x2.set(0, 2, {0.0, 0.0, 0.0});  // Original Atom 0's position
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 3, {0, 1, 0});
+
+    distance.dist_emd(x1, x2, local_conf, dist);
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 1);
+    EXPECT_NEAR(dist(0, 0), 0.0, 1e-9) << "EMD failed to handle permutation";
+}
+
+TEST_F(DistanceTest, EmdMultiTypeAndDistortion)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 4 * 3);
+    x2.resize(1, 4 * 3);
+    gpr::Field<double> dist;
+
+    // Two atoms of type 0, two of type 1
+    x1.set(0, 0, {0.0, 0.0, 0.0});  // Type 0, idx 0
+    x1.set(0, 1, {1.0, 0.0, 0.0});  // Type 0, idx 1
+    x1.set(0, 2, {5.0, 0.0, 0.0});  // Type 1, idx 2
+    x1.set(0, 3, {6.0, 0.0, 0.0});  // Type 1, idx 3
+
+    // Distort one atom (idx 1 -> moved by 2.0)
+    // and permute the type 1 atoms (idx 2 and 3)
+    x2.set(0, 0, {0.0, 0.0, 0.0});  // Original pos of idx 0
+    x2.set(0, 1, {1.0, 2.0, 0.0});  // Original pos of idx 1 is moved
+    x2.set(0, 2, {6.0, 0.0, 0.0});  // Original pos of idx 3
+    x2.set(0, 3, {5.0, 0.0, 0.0});  // Original pos of idx 2
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 4, {0, 0, 1, 1});
+
+    distance.dist_emd(x1, x2, local_conf, dist);
+
+    // The optimal assignment for type 0 will be (0->0, 1->1), cost = 2.0
+    // The optimal assignment for type 1 will be (2->3, 3->2), cost = 0.0
+    // Total EMD should be the sum of costs = 2.0
+    double expected_emd = 2.0;
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 1);
+    EXPECT_NEAR(dist(0, 0), expected_emd, 1e-9);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

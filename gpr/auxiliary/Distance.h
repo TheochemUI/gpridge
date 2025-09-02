@@ -39,6 +39,19 @@ std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
     const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in);
 
 /**
+ * @brief Solves the assignment problem using the Hungarian algorithm.
+ *
+ * Given a cost matrix, this function finds the minimum cost assignment of
+ * workers to jobs, which is equivalent to finding the minimum total distance
+ * when pairing atoms of the same type.
+ *
+ * @param cost_matrix A square matrix where cost_matrix(i, j) is the cost of
+ * assigning worker i to job j.
+ * @return The minimum total cost of the optimal assignment.
+ */
+double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix);
+
+/**
  * @brief Methods to calculate distances between atoms.
  */
 class Distance {
@@ -169,6 +182,19 @@ public:
     void mindist_interatomic(const gpr::Coord& x,
                              const gpr::AtomsConfiguration& conf_info,
                              gpr::Field<double>& dist);
+
+    /**
+     * @brief Calculates the Earth Mover's Distance between sets of
+     * configurations.
+     *
+     * This method is fully permutation-invariant without needing a
+     * canonicalization step. It solves the assignment problem for each atom
+     * type to find the minimum "work" required to transform one configuration
+     * into another.
+     */
+    void dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
+                  const gpr::AtomsConfiguration& conf_info,
+                  gpr::Field<double>& dist);
 };
 
 } /* namespace aux */
