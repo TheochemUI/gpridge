@@ -19,6 +19,25 @@ namespace aux {
 
 double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q);
 
+struct AtomSignature {
+    gpr::Index_t original_index;
+    gpr::Index_t type;
+    std::vector<double> signature_vec;
+
+    // Comparison operator for sorting
+    bool operator<(const AtomSignature& other) const
+    {
+        if (type != other.type) {
+            return type < other.type;
+        }
+        // Lexicographical comparison of the signature vectors
+        return signature_vec < other.signature_vec;
+    }
+};
+
+std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
+    const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in);
+
 /**
  * @brief Methods to calculate distances between atoms.
  */
@@ -62,6 +81,7 @@ public:
                        gpr::Field<double>& dist);
 
     void dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
+                   const gpr::AtomsConfiguration& conf_info,
                    gpr::Field<double>& dist);
 
     /**

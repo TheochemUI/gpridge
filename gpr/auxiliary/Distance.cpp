@@ -10,8 +10,56 @@
 
 #include <cfloat>
 #include <cmath>
+#include <map>
 
 namespace aux {
+
+std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
+    const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in)
+{
+    const gpr::Index_t num_atoms = types_in.getSize();
+    if (num_atoms == 0) {
+        return {gpr::Coord(), gpr::Field<gpr::Index_t>()};
+    }
+
+    std::vector<AtomSignature> atom_signatures(num_atoms);
+
+    // For each atom, compute its signature
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        atom_signatures[i].original_index = i;
+        atom_signatures[i].type = types_in(0, i);
+
+        // The signature is the vector of inverse distances to all other atoms
+        for (gpr::Index_t j = 0; j < num_atoms; ++j) {
+            if (i == j) continue;
+            double r_ij = (x_in.at(0, i) - x_in.at(0, j)).length();
+            // Avoid division by zero, though unlikely in real systems
+            if (r_ij > 1e-9) {
+                atom_signatures[i].signature_vec.push_back(1.0 / r_ij);
+            }
+        }
+        // Sort the signature vector itself to make it invariant to the ordering
+        // of other atoms
+        std::sort(atom_signatures[i].signature_vec.begin(),
+                  atom_signatures[i].signature_vec.end());
+    }
+
+    // Sort the atoms based on their type and signature
+    std::sort(atom_signatures.begin(), atom_signatures.end());
+
+    // Create the new canonical configuration based on the sorted order
+    gpr::Coord x_canonical;
+    x_canonical.resize(1, num_atoms * 3);
+    gpr::Field<gpr::Index_t> types_canonical(1, num_atoms);
+
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        gpr::Index_t old_index = atom_signatures[i].original_index;
+        x_canonical.set(0, i, x_in.at(0, old_index));
+        types_canonical(0, i) = types_in(0, old_index);
+    }
+
+    return {x_canonical, types_canonical};
+}
 
 double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
 {
@@ -68,6 +116,7 @@ Distance::~Distance() { }
  * sets of configurations.
  */
 void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
+                         const gpr::AtomsConfiguration& conf_info,
                          gpr::Field<double>& dist)
 {
     gpr::Index_t n1 = x1.getNumRows();  // Number of configurations in x1
@@ -82,6 +131,7 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
     }
 
     dist.resize(n1, n2);
+    const gpr::Field<gpr::Index_t>& types = conf_info.atoms_mov.type;
 
     for (gpr::Index_t n = 0; n < n1; ++n) {
         // Manually extract the n-th configuration (row) from x1 into a new
@@ -92,6 +142,8 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
             p(0, k) = x1(n, k);
         }
 
+        auto p_canonical_pair = get_canonical_configuration(p, types);
+
         for (gpr::Index_t m = 0; m < n2; ++m) {
             // Manually extract the m-th configuration (row) from x2 into 'q'.
             gpr::Coord q;
@@ -100,8 +152,11 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
                 q(0, k) = x2(m, k);
             }
 
+            auto q_canonical_pair = get_canonical_configuration(q, types);
+
             // Calculate the aligned RMSD and store it in the distance matrix.
-            dist(n, m) = calculate_aligned_rmsd(p, q);
+            dist(n, m) = calculate_aligned_rmsd(p_canonical_pair.first,
+                                                q_canonical_pair.first);
         }
     }
 }
