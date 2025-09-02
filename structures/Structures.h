@@ -143,8 +143,9 @@ struct OptimizationAlgorithmSettings {
         lambda_limit = 1e20;
         lambda = 10.;
         // ADAM-specific parameters
-        // High learning rate here is fine, just need to reach a low value, fast
-        learning_rate = 0.8; // very aggressive
+        // NOTE(rg): Generally a high learning rate here is fine, just need to
+        // reach a low value, fast
+        learning_rate = 1e-3; // from PyTorch
         learning_rate_decay = 0.999;
         beta1 = 0.9;
         beta2 = 0.99;
