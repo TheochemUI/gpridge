@@ -8,6 +8,74 @@
 
 #include "DistanceTest.h"
 
+#include <algorithm>
+#include <vector>
+
+// A helper structure to hold an atom's index, type, and signature for sorting.
+struct AtomSignature {
+    gpr::Index_t original_index;
+    gpr::Index_t type;
+    std::vector<double> signature_vec;
+
+    // Comparison operator for sorting
+    bool operator<(const AtomSignature& other) const
+    {
+        if (type != other.type) {
+            return type < other.type;
+        }
+        // Lexicographical comparison of the signature vectors
+        return signature_vec < other.signature_vec;
+    }
+};
+
+// Function to get the canonical ordering and the reordered coordinates
+std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
+    const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in)
+{
+    const gpr::Index_t num_atoms = types_in.getSize();
+    if (num_atoms == 0) {
+        return {gpr::Coord(), gpr::Field<gpr::Index_t>()};
+    }
+
+    std::vector<AtomSignature> atom_signatures(num_atoms);
+
+    // For each atom, compute its signature
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        atom_signatures[i].original_index = i;
+        atom_signatures[i].type = types_in(0, i);
+
+        // The signature is the vector of inverse distances to all other atoms
+        for (gpr::Index_t j = 0; j < num_atoms; ++j) {
+            if (i == j) continue;
+            double r_ij = (x_in.at(0, i) - x_in.at(0, j)).length();
+            // Avoid division by zero, though unlikely in real systems
+            if (r_ij > 1e-9) {
+                atom_signatures[i].signature_vec.push_back(1.0 / r_ij);
+            }
+        }
+        // Sort the signature vector itself to make it invariant to the ordering
+        // of other atoms
+        std::sort(atom_signatures[i].signature_vec.begin(),
+                  atom_signatures[i].signature_vec.end());
+    }
+
+    // Sort the atoms based on their type and signature
+    std::sort(atom_signatures.begin(), atom_signatures.end());
+
+    // Create the new canonical configuration based on the sorted order
+    gpr::Coord x_canonical;
+    x_canonical.resize(1, num_atoms * 3);
+    gpr::Field<gpr::Index_t> types_canonical(1, num_atoms);
+
+    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+        gpr::Index_t old_index = atom_signatures[i].original_index;
+        x_canonical.set(0, i, x_in.at(0, old_index));
+        types_canonical(0, i) = types_in(0, old_index);
+    }
+
+    return {x_canonical, types_canonical};
+}
+
 namespace gpr {
 namespace tests {
 
@@ -223,6 +291,92 @@ TEST_F(DistanceTest, MinDistInteratomic)
                 << "Elements of the matrix are not equal to the expected ones.";
         }
     }
+}
+
+TEST_F(DistanceTest, RotationalInvarianceNoPermute)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+    // Define the original atomic coordinates
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+    x1.set(0, 2, {0.0, 1.0, 0.0});
+    // Define the rotated atomic coordinates
+    x2.set(0, 0, {0.0, 0.0, 0.0});   // Rotated Atom 1
+    x2.set(0, 1, {0.0, 1.0, 0.0});   // Rotated Atom 2
+    x2.set(0, 2, {-1.0, 0.0, 0.0});  // Rotated Atom 3
+    // Define the atom types and configuration
+    AtomsConfiguration conf_info;
+    conf_info.atoms_mov.type.resize(1, 3);
+    conf_info.atoms_mov.type(0, 0) = 0;  // Type of Atom 1
+    conf_info.atoms_mov.type(0, 1) = 1;  // Type of Atom 2
+    conf_info.atoms_mov.type(0, 2) = 0;  // Type of Atom 3
+    conf_info.n_pt = 3;
+    conf_info.pairtype.resize(2, 2);
+    conf_info.pairtype.set(EMPTY);
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = 2;
+    gpr::Field<double> lengthscale(1, 1);
+    lengthscale.set(1.0);
+    Field<double> dist;
+    distance.dist_at(x1, x2, conf_info, lengthscale, dist);
+    ASSERT_NEAR(dist(0, 0), 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, RotationalInvarianceWithPermutations)
+/* nice idea, but breaks the GP pretty badly, need to do more */
+{
+    gpr::Coord x1_orig, x2_orig;
+    x1_orig.resize(1, 3 * 3);
+    x2_orig.resize(1, 3 * 3);
+
+    // Define the original atomic coordinates.
+    x1_orig.set(0, 0, {0.0, 0.0, 0.0});  // Atom 0 (type 0)
+    x1_orig.set(0, 1, {1.0, 0.0, 0.0});  // Atom 1 (type 1)
+    x1_orig.set(0, 2, {0.0, 1.0, 0.0});  // Atom 2 (type 0)
+
+    // Define the rotated AND permuted atomic coordinates.
+    x2_orig.set(0, 0, {-1.0, 0.0, 0.0});  // Rotated position of original Atom 2
+    x2_orig.set(0, 1, {0.0, 1.0, 0.0});   // Rotated position of original Atom 1
+    x2_orig.set(0, 2, {0.0, 0.0, 0.0});   // Rotated position of original Atom 0
+
+    // Define the atom types and configuration.
+    AtomsConfiguration conf_info;
+    conf_info.atoms_mov.type.resize(1, 3);
+    conf_info.atoms_mov.type(0, 0) = 0;  // Type of Atom 1
+    conf_info.atoms_mov.type(0, 1) = 1;  // Type of Atom 2
+    conf_info.atoms_mov.type(0, 2) = 0;  // Type of Atom 3
+
+    auto canonical1 =
+        get_canonical_configuration(x1_orig, conf_info.atoms_mov.type);
+    auto canonical2 =
+        get_canonical_configuration(x2_orig, conf_info.atoms_mov.type);
+
+    gpr::Coord& x1_canonical = canonical1.first;
+    gpr::Coord& x2_canonical = canonical2.first;
+
+    // The canonicalization should reorder the types as well.
+    // Update conf_info to reflect the new canonical order for atom types.
+    conf_info.atoms_mov.type = canonical1.second;
+
+    conf_info.n_pt = 3;
+    conf_info.pairtype.resize(2, 2);
+    conf_info.pairtype.set(EMPTY);
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = 2;
+
+    gpr::Field<double> lengthscale(1, 1);
+    lengthscale.set(1.0);
+
+    Field<double> dist;
+    distance.dist_at(x1_canonical, x2_canonical, conf_info, lengthscale, dist);
+
+    ASSERT_NEAR(dist(0, 0), 0.0, 1e-9);
 }
 
 } /* namespace tests */
