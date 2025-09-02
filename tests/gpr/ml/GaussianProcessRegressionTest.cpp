@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "../../../gpr/observation_models/LikGaussian.h"
+#include "gpr/auxiliary/AdditionalFunctionality.h"
 
 namespace gpr {
 namespace tests {

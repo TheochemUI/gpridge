@@ -8,12 +8,8 @@
 #ifndef SCG_h
 #define SCG_h
 
-#include <algorithm>
 #include <cfloat>
 #include <cmath>
-
-#include "../../managers/io//LogManager.h"
-#include "../../structures/Structures.h"
 
 namespace funcmin {
 
@@ -142,8 +138,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ++grad_count;
             fail_count++;
             if (fail_count > 100) {
-            log_man << " Critical! Too many failures"
-                    << "\n";
+                log_man << " Critical! Too many failures"
+                        << "\n";
                 this->failedOptim = true;
                 break;
             }
@@ -174,8 +170,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             } else {
                 // Update variables for new position
                 f_old = f_new;
-                r_old = r;
-                r = r_new;
+
+                r_old.swap(r);
+                r.swap(r_new);
 
                 // If the gradient is zero then we are done.
                 if (r.dot(r) < DBL_EPSILON) {  //  && all(isreal(grad_new)
@@ -243,34 +240,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
 inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
 {
-    double res = 0.;
-
-    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
-        double abs_val = fabs(vec(n));
-        if (abs_val > res) {
-            res = abs_val;
-        }
-    }
-
-    return res;
+    return vec.lpNorm<Eigen::Infinity>();
 }
 
 inline bool SCG::isNanCoeff(const Eigen::VectorXd& vec)
 {
-    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
-        if (std::isnan(vec(n))) return true;
-    }
-
-    return false;
+    return vec.array().isNaN().any();
 }
 
 inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
 {
-    for (gpr::Index_t n = 0; n < vec.rows(); ++n) {
-        if (std::isinf(vec(n))) return true;
-    }
-
-    return false;
+    return vec.array().isInf().any();
 }
 
 inline void SCG::setAlgorithmSettings(

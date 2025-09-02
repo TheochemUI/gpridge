@@ -525,7 +525,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
-    H5Easy::File file("gpr_optim_out.h5", H5Easy::File::ReadWrite);
+    H5Easy::File file("gpr_optim_out.h5", H5Easy::File::OpenOrCreate);
     H5Easy::dump(file,
                  "/" + addl_group + "/" + std::to_string(idx) + "/positions",
                  middle_point.R.extractEigenVector());

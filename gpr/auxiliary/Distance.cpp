@@ -234,40 +234,50 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
                                    const gpr::AtomsConfiguration& conf_info,
                                    gpr::Field<double>& dist)
 {
-    gpr::Index_t n1 = x.getNumRows();
-    gpr::Index_t N_mov = x.getSize() / 3;
-    gpr::Index_t N_fro = conf_info.atoms_froz_active.positions.getSize() / 3;
+    // Use clearer variable names and correct size calculations
+    const auto num_configs = x.getNumRows();
+    const auto num_moving_atoms = x.getNumCols() / 3;
+    const auto& frozen_pos = conf_info.atoms_froz_active.positions;
+    const auto num_frozen_atoms = frozen_pos.getNumCols() / 3;
 
-    dist.resize(n1, N_mov);
+    // Handle the edge case of no moving atoms
+    if (num_moving_atoms == 0) {
+        dist.clear();
+        return;
+    }
+
+    dist.resize(num_configs, num_moving_atoms);
     dist.set(DBL_MAX);
 
-    // Distances between moving atoms
-    if (N_mov > 1) {
-        for (gpr::Index_t i = 0; i < N_mov - 1; ++i) {
-            for (gpr::Index_t j = i + 1; j < N_mov; ++j) {
-                for (gpr::Index_t n = 0; n < n1; ++n) {
-                    double r_ij = (x.at(n, j) - x.at(n, i)).length();
-                    for (gpr::Index_t m = 0; m < N_mov; ++m) {
-                        if (r_ij < dist(n, i)) dist(n, i) = r_ij;
-                        if (r_ij < dist(n, j)) dist(n, j) = r_ij;
-                    }
+    // Loop over configurations first to improve memory access patterns
+    // (cache-friendlier)
+    for (gpr::Index_t n = 0; n < num_configs; ++n) {
+        // --- Distances between moving atoms for configuration 'n' ---
+        if (num_moving_atoms > 1) {
+            for (gpr::Index_t i = 0; i < num_moving_atoms - 1; ++i) {
+                for (gpr::Index_t j = i + 1; j < num_moving_atoms; ++j) {
+                    const double r_ij = (x.at(n, j) - x.at(n, i)).length();
+
+                    // Update the minimum distance for both atoms in the pair
+                    // Use std::min for clarity and correctness.
+                    dist(n, i) = std::min(dist(n, i), r_ij);
+                    dist(n, j) = std::min(dist(n, j), r_ij);
                 }
             }
         }
-    }
 
-    // Distances from moving atoms to active frozen atoms
-    if (N_fro > 0) {
-        for (gpr::Index_t j = 0; j < N_mov; ++j) {
-            for (gpr::Index_t i = 0; i < N_fro; ++i) {
-                for (gpr::Index_t n = 0; n < n1; ++n) {
-                    double r_ij =
-                        (x.at(n, j) -
-                         conf_info.atoms_froz_active.positions.at(0, i))
-                            .length();
-                    for (gpr::Index_t m = 0; m < N_mov; ++m) {
-                        if (r_ij < dist(n, m)) dist(n, m) = r_ij;
-                    }
+        // --- Distances from moving to frozen atoms for configuration 'n' ---
+        if (num_frozen_atoms > 0) {
+            for (gpr::Index_t j = 0; j < num_moving_atoms;
+                 ++j) {  // For each moving atom
+                for (gpr::Index_t i = 0; i < num_frozen_atoms;
+                     ++i) {  // Check against each frozen atom
+                    const double r_ij =
+                        (x.at(n, j) - frozen_pos.at(0, i)).length();
+
+                    // Update the minimum distance ONLY for the current moving
+                    // atom 'j'
+                    dist(n, j) = std::min(dist(n, j), r_ij);
                 }
             }
         }
