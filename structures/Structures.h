@@ -107,11 +107,12 @@ struct GPRSetup {
  * @brief Settings for the optimization algorithm.
  */
 struct OptimizationAlgorithmSettings {
-    bool check_derivative;
+    bool check_derivative; // TODO(rg): Unused?
     uint8_t report_level;
     Index_t max_iter;
     double tolerance_func;
     double tolerance_sol;
+    // SCG parameters
     double lambda_limit;
     double lambda;
     // ADAM-specific parameters
@@ -142,13 +143,14 @@ struct OptimizationAlgorithmSettings {
         lambda_limit = 1e20;
         lambda = 10.;
         // ADAM-specific parameters
-        learning_rate = 0.1;
+        // High learning rate here is fine, just need to reach a low value, fast
+        learning_rate = 0.8; // very aggressive
         learning_rate_decay = 0.999;
         beta1 = 0.9;
         beta2 = 0.99;
         epsilon = 1.0e-8;
         weight_decay = 0.0;
-        amsgrad = false;
+        amsgrad = true;
     }
 };
 
@@ -501,6 +503,13 @@ struct InputParameters {
     KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
     KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
     KeyValuePair<double> lambda = {"lambda", 10.};
+    KeyValuePair<double> learning_rate = {"learning_rate", 0.8};
+    KeyValuePair<double> learning_rate_decay = {"learning_rate_decay", 0.999};
+    KeyValuePair<double> beta1 = {"beta1", 0.9};
+    KeyValuePair<double> beta2 = {"beta2", 0.99};
+    KeyValuePair<double> epsilon = {"epsilon", 1.0e-8};
+    KeyValuePair<double> weight_decay = {"weight_decay", 0.0};
+    KeyValuePair<bool> amsgrad = {"amsgrad", true};
 
     /**
      * @brief Print the content of the structure.
