@@ -121,10 +121,6 @@ void Dimer::translateDimerForNegCurv(
     gpr::Coord F_trans;
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r_raw;
-    // TODO(rg): Parameterize
-    const double projection_threshold = 0.1;
-    const int max_consecutive_large_projections = 3;
-
     translateForce(F, orient, F_trans);
 
     if (m > 0) {
@@ -132,29 +128,27 @@ void Dimer::translateDimerForNegCurv(
     }
 
     lbfgs.execute(F_trans, transinfo, r_raw);
-   // --- NEW CONDITIONAL LOGIC ---
-    Eigen::VectorXd r_projected = r_raw; // Make a copy to project
-    double removed_magnitude = project_out_rot_trans_with_feedback(R, r_projected);
-
-    // This is the final step vector we will actually use
+    Eigen::VectorXd r_projected = r_raw;
+    double removed_magnitude =
+        project_out_rot_trans_with_feedback(R, r_projected);
     Eigen::VectorXd r_final;
 
-    if (removed_magnitude > projection_threshold) {
-        // The rotational component is large. The GPR model is likely producing
-        // a large, unphysical torque. We will use the original, unprojected
+    if (removed_magnitude > param_trans.rotrem_thresh) {
+        // The rotational component is large. So the GPR model is likely
+        // producing a large, unphysical torque. Use the original, unprojected
         // step. This large rotation will be caught by the existing step length
-        // checks, triggering the original recovery/resampling mechanism.
-        std::cout << "Warning: Large rotational component (" << removed_magnitude
-                  << " A) detected. Using raw step to trigger recovery." << std::endl;
+        // checks, triggering the original resampling mechanism.
+        std::cout << "Warning: Large rotational component ("
+                  << removed_magnitude
+                  << " A) detected. Using raw step to trigger recovery."
+                  << std::endl;
         r_final = r_raw;
     } else {
         // The rotational component is small. The GPR is behaving.
         // We use the cleaned-up, projected step for a more precise movement.
         r_final = r_projected;
     }
-    // --- END OF CONDITIONAL LOGIC ---
 
-    // The rest of the function uses the decided-upon final step
     updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
     R -= r_final;
 }
