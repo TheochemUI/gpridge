@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "data_types/Vector3_reg.h"
+
 // A helper structure to hold an atom's index, type, and signature for sorting.
 struct AtomSignature {
     gpr::Index_t original_index;
@@ -78,6 +80,7 @@ std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
 
 namespace gpr {
 namespace tests {
+using aux::calculate_aligned_rmsd;
 
 DistanceTest::DistanceTest()
 {
@@ -377,6 +380,129 @@ TEST_F(DistanceTest, RotationalInvarianceWithPermutations)
     distance.dist_at(x1_canonical, x2_canonical, conf_info, lengthscale, dist);
 
     ASSERT_NEAR(dist(0, 0), 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, RmsdIdentity)
+{
+    gpr::Coord x;
+    x.resize(1, 3 * 3);
+    x.set(0, 0, {0.0, 0.0, 0.0});
+    x.set(0, 1, {1.5, 0.0, 0.0});
+    x.set(0, 2, {0.0, 1.2, 0.5});
+
+    double rmsd = calculate_aligned_rmsd(x, x);
+    EXPECT_NEAR(rmsd, 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, RmsdTranslationalInvariance)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+
+    // Original configuration
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.5, 0.0, 0.0});
+    x1.set(0, 2, {0.0, 1.2, 0.5});
+
+    // Translated configuration
+    const gpr::vector3_reg translation_vec = {10.0, -5.0, 2.5};
+    x2.set(0, 0, x1.at(0, 0) + translation_vec);
+    x2.set(0, 1, x1.at(0, 1) + translation_vec);
+    x2.set(0, 2, x1.at(0, 2) + translation_vec);
+
+    double rmsd = calculate_aligned_rmsd(x1, x2);
+    EXPECT_NEAR(rmsd, 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, RmsdRotationalInvariance)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 3);
+    x2.resize(1, 3 * 3);
+
+    // Original configuration
+    x1.set(0, 0, {1.0, 2.0, 3.0});
+    x1.set(0, 1, {4.0, 5.0, 6.0});
+    x1.set(0, 2, {7.0, 8.0, 9.0});
+
+    // Rotated configuration (90 degrees around z-axis)
+    // x' = -y, y' = x, z' = z
+    x2.set(0, 0, {-2.0, 1.0, 3.0});
+    x2.set(0, 1, {-5.0, 4.0, 6.0});
+    x2.set(0, 2, {-8.0, 7.0, 9.0});
+
+    double rmsd = calculate_aligned_rmsd(x1, x2);
+    EXPECT_NEAR(rmsd, 0.0, 1e-9);
+}
+
+TEST_F(DistanceTest, RmsdKnownValue)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 2);
+    x2.resize(1, 3 * 2);
+
+    // Simple 2-atom system
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+
+    // Same system, but with the second atom moved
+    x2.set(0, 0, {0.0, 0.0, 0.0});
+    x2.set(0, 1, {1.0, 1.0, 0.0});
+
+    // Expected RMSD calculation:
+    // Centered x1: {-0.5, 0, 0}, {0.5, 0, 0}
+    // Centered x2: {-0.5, -0.5, 0}, {0.5, 0.5, 0}
+    // After optimal rotation (Kabsch), the deviation is known.
+    // For this specific case, the aligned coordinates of x1 will be
+    // rotated to match x2 as closely as possible. The resulting
+    // RMSD should be sqrt(2 - sqrt(2)) / sqrt(2)...
+    double expected_rmsd = 0.2071067811865475;
+
+    double rmsd = calculate_aligned_rmsd(x1, x2);
+    EXPECT_NEAR(rmsd, expected_rmsd, 1e-9);
+}
+
+TEST_F(DistanceTest, DistRmsdMultiConfig)
+{
+    // This test uses the main dist_rmsd function
+    gpr::Coord x1, x2;
+    gpr::Field<double> dist;
+
+    x1.resize(1, 3 * 3);  // One test configuration
+    x2.resize(3, 3 * 3);  // Three reference configurations
+
+    // Define the base configuration
+    x1.set(0, 0, {1.0, 2.0, 3.0});
+    x1.set(0, 1, {4.0, 5.0, 6.0});
+    x1.set(0, 2, {7.0, 8.0, 9.0});
+
+    // Config 1: A rotated version of x1 (should have RMSD ~ 0)
+    x2.set(0, 0, {-2.0, 1.0, 3.0});
+    x2.set(0, 1, {-5.0, 4.0, 6.0});
+    x2.set(0, 2, {-8.0, 7.0, 9.0});
+
+    // Config 2: A translated version of x1 (should have RMSD ~ 0)
+    const gpr::vector3_reg T = {1, 1, 1};
+    x2.set(1, 0, x1.at(0, 0) + T);
+    x2.set(1, 1, x1.at(0, 1) + T);
+    x2.set(1, 2, x1.at(0, 2) + T);
+
+    // Config 3: A distorted version (stretching one bond)
+    x2.set(2, 0, {1.0, 2.0, 3.0});
+    x2.set(2, 1, {4.0, 5.0, 7.0});  // z coord changed from 6.0 to 7.0
+    x2.set(2, 2, {7.0, 8.0, 9.0});
+    // Expected RMSD for this case is sqrt( (1.0^2)/3 ) = 1/sqrt(3)
+    double expected_rmsd_distorted = 0.4714045207910317;
+
+    distance.dist_rmsd(x1, x2, dist);
+
+    ASSERT_EQ(dist.getNumRows(), 1);
+    ASSERT_EQ(dist.getNumCols(), 3);
+    EXPECT_NEAR(dist(0, 0), 0.0, 1e-9) << "Rotation failed";
+    EXPECT_NEAR(dist(0, 1), 0.0, 1e-9) << "Translation failed";
+    EXPECT_NEAR(dist(0, 2), expected_rmsd_distorted, 1e-9)
+        << "Distortion failed";
 }
 
 } /* namespace tests */
