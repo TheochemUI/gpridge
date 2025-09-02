@@ -293,6 +293,7 @@ private:
      * images)
      */
     double dimer_sep;
+    int consecutive_large_projections_;
 };
 
 } /* namespace dimer */
