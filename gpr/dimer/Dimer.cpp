@@ -198,6 +198,8 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
         rotinfo.deltaF.append(F_rot - rotinfo.F_old);
     }
 
+    // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
+    // esp. without rotation removal..
     lbfgs.execute(F_rot, rotinfo, r);
 
     optimizeRotationAngle(R, orient, G01, potential, T_anglerot, estim_Curv,
