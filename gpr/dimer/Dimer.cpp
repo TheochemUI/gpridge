@@ -128,20 +128,28 @@ void Dimer::translateDimerForNegCurv(
 
     lbfgs.execute(F_trans, transinfo, r_raw);
     Eigen::VectorXd r_projected = r_raw;
-    double removed_magnitude =
-        project_out_rot_trans_with_feedback(R, r_projected);
     Eigen::VectorXd r_final;
 
-    if (removed_magnitude > param_trans.rotrem_thresh) {
-        // The rotational component is large. So the GPR model is likely
-        // producing a large, unphysical torque. Use the original, unprojected
-        // step. This large rotation will be caught by the existing step length
-        // checks, triggering the original resampling mechanism.
+    if (this->is_subsystem) {
         r_final = r_raw;
     } else {
-        // The rotational component is small. The GPR is behaving.
-        // We use the cleaned-up, projected step for a more precise movement.
-        r_final = r_projected;
+        Eigen::VectorXd r_projected = r_raw;
+        double removed_magnitude =
+            project_out_rot_trans_with_feedback(R, r_projected);
+
+        if (removed_magnitude > param_trans.rotrem_thresh) {
+            // The rotational component is large. So the GPR model is likely
+            // producing a large, unphysical torque. Use the original,
+            // unprojected step. This large rotation will be caught by the
+            // existing step length checks, triggering the original resampling
+            // mechanism.
+            r_final = r_raw;
+        } else {
+            // The rotational component is small. The GPR is behaving.
+            // We use the cleaned-up, projected step for a more precise
+            // movement.
+            r_final = r_projected;
+        }
     }
 
     updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);

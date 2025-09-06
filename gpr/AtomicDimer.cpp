@@ -32,6 +32,12 @@
 
 namespace atmd {
 
+bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
+{
+    return atoms_config.atoms_froz_active.positions.getSize() > 0 ||
+           atoms_config.atoms_froz_inactive.positions.getSize() > 0;
+}
+
 AtomicDimer::AtomicDimer()
 {
     clear();
@@ -127,7 +133,7 @@ bool AtomicDimer::isFinalConvergenceReached(
 bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
                                                  gpr::Observation& middle_point)
 {
-    dimer::Dimer dimer(dimer_sep);
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     gpr::Coord F_rot;
     gpr::Coord G01_loc;
     bool is_convergence_rached = false;
@@ -152,7 +158,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::Observation& middle_point,
                               gpr::Observation& approx_obs)
 {
-    dimer::Dimer dimer(dimer_sep);
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     gpr::Observation observed{
         middle_point};  // observed coordinates, energy and gradient of
                         // the middle point and the image 1
@@ -222,7 +228,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const double curvature,
                                  gpr::LBFGSInfo& trans_info, gpr::Coord& R_new)
 {
-    dimer::Dimer dimer(dimer_sep);
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     gpr::Coord G01_approx_negative;
 
     G01_approx_negative.append(approx_obs.G, 0);
