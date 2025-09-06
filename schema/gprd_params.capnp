@@ -31,6 +31,26 @@ struct TranslationParams {
   rotremThresh @2 :Float64;
 }
 
+# --- Phase-Specific Control Structs ---
+
+# Control parameters for the initial rotation phase.
+struct InitialRotationControl {
+  maxIterations @0 :UInt64;    # Maps to num_iter_initrot
+  useGpr @1 :Bool = true;        # Maps to initrot_nogp (inverted: false if initrot_nogp=1)
+  convergenceAngle @2 :Float64;  # Maps to T_anglerot_init
+}
+
+# Control parameters for the main relaxation loop (outer/inner iterations).
+struct RelaxationControl {
+  maxOuterIterations @0 :UInt64; # Maps to num_bigiter
+  maxInnerIterations @1 :UInt64; # Maps to num_iter
+  maxRotationIterations @2 :UInt64; # Maps to num_iter_rot_gp
+  convergence @3 :ConvergenceCriteria; # Holds T_anglerot_gp and the force criterion for the GP surface
+  assumeManyIterations @4 :Bool; # Maps to islarge_num_iter
+  useGprForInitialTranslation @5 :Bool = true; # Maps to inittrans_nogp (inverted)
+}
+
+
 # Parameters for the GPR model itself.
 struct GprModel {
   gpSigma2 @0 :Float64;
@@ -73,11 +93,39 @@ struct HyperparameterOptimization {
   }
 }
 
+# --- Ancillary Modules ---
+struct Pruning {
+  usePrune @0 :Bool;
+  pruneBegin @1 :Int32;
+  pruneNVals @2 :Int32;
+  pruneThreshold @3 :Float64;
+}
+
+struct Debug {
+  reportLevel @0 :Int32;
+  debugLevel @1 :Int32;
+  debugOutDir @2 :Text;
+  debugPosFile @3 :Text;
+  debugEnergyFile @4 :Text;
+  debugGradFile @5 :Text;
+  debugOutExt @6 :Text;
+  debugOffsetMidPoint @7 :Float64;
+  debugDy @8 :Float64;
+  debugDz @9 :Float64;
+}
+
+# --- Run-Specific Setup (Not part of the core algorithm parameters) ---
+struct RunSelector {
+  iDist @0 :Int32;
+  iRun @1 :Int32;
+  sepDists @2 :List(Float64);
+}
+
 # --- Top-Level Configuration Struct ---
+
 
 struct InputParameters {
   # --- Problem Setup and Dimer Control ---
-  # These parameters define the core physics and setup of the GPR-Dimer problem.
   problem :group {
     actdistFro @0 :Float64;
     dimerSep @1 :Float64;
@@ -86,51 +134,33 @@ struct InputParameters {
 
     paramTrans @4 :TranslationParams;
 
-    # Convergence and iteration control
-    finalConvergence @5 :ConvergenceCriteria;
-    initialRotations @6 :IterationControl;
-    relaxationRotations @7 :IterationControl;
+    # --- Iteration and Convergence Control ---
+    # Grouped by calculation phase for clarity.
 
+    # Final convergence criteria on the *true* potential energy surface.
+    finalConvergenceForce @5 :Float64; # Maps to T_dimer
+
+    # Controls for the initial setup rotations.
+    initialRotations @6 :InitialRotationControl;
+
+    # Controls for the main GPR-driven relaxation loops.
+    relaxation @7 :RelaxationControl;
+
+    # --- Other Algorithm Parameters ---
     divisorTdimerGP @8 :Int32;
-    midpointMaxDisp @9 :Float64;
+    midpointMaxDisp @9 :Float64; # Maps to disp_max
     ratioAtLimit @10 :Float64;
-    maxOuterIterations @11 :Int32;
   }
 
   # --- GPR Model & Optimization ---
-  gpr @12 :GprModel;
-  optimizer @13 :HyperparameterOptimization;
+  gpr @11 :GprModel;
+  optimizer @12 :HyperparameterOptimization;
 
   # --- Ancillary Modules ---
-  struct Pruning {
-    usePrune @0 :Bool;
-    pruneBegin @1 :Int32;
-    pruneNVals @2 :Int32;
-    pruneThreshold @3 :Float64;
-  }
-  pruning @14 :Pruning;
+  pruning @13 :Pruning;
+  debug @14 :Debug;
 
-  struct Debug {
-    reportLevel @0 :Int32;
-    debugLevel @1 :Int32;
-    debugOutDir @2 :Text;
-    debugPosFile @3 :Text;
-    debugEnergyFile @4 :Text;
-    debugGradFile @5 :Text;
-    debugOutExt @6 :Text;
-    debugOffsetMidPoint @7 :Float64;
-    debugDy @8 :Float64;
-    debugDz @9 :Float64;
-  }
-  debug @15 :Debug;
-
-  # --- Run-Specific Setup (Not part of the core algorithm parameters) ---
-  struct RunSelector {
-    iDist @0 :Int32;
-    iRun @1 :Int32;
-    sepDists @2 :List(Float64);
-  }
-  runSelector @16 :RunSelector;
-
-  cellDimensions @17 :List(Float64);
+  # --- Run-Specific Setup ---
+  runSelector @15 :RunSelector;
+  cellDimensions @16 :List(Float64);
 }
