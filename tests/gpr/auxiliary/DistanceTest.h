@@ -27,6 +27,9 @@ public:
     io::FileManager io_manager;
 
     double threshold;  // Epsilon for comparison operators.
+protected:
+    void setup_local_conf(AtomsConfiguration& conf, Index_t num_atoms,
+                          const std::vector<Index_t>& types);
 };
 
 } /* namespace tests */
