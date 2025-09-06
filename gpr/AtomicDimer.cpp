@@ -345,16 +345,22 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     bool res = false;
     aux::Distance distance;
     gpr::Field<double> dist;
-    double disp1D_nearest;
+    double __dist;
+    // double disp1D_nearest;
 
-    distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
-    disp1D_nearest = dist.getMinElt();
+    // distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
+    // disp1D_nearest = dist.getMinElt();
+    // distance.dist_rmsd(R_new, R_all, atoms_config, dist);
+    distance.dist_emd(R_new, R_all, atoms_config, dist);
+    __dist = dist.getMinElt();
 
-    if (disp1D_nearest > fabs(log(ratio_at_limit))) {
+    double thresh = 1.2; // 0.4 // fabs(log(ratio_at_limit));
+    if (__dist > thresh) {
         ++num_es1;
         res = true;
     }
 
+    log_man << "NOTE: got " << __dist << " compared to " << thresh << ".\n";
     return res;
 }
 
