@@ -511,7 +511,7 @@ struct InputParameters {
     KeyValuePair<double> epsilon = {"epsilon", 1.0e-8};
     KeyValuePair<double> weight_decay = {"weight_decay", 0.0};
     KeyValuePair<bool> amsgrad = {"amsgrad", true};
-    KeyValuePair<double> rotation_removal_projection_threshold = {"rotation_removal_projection_threshold", 0.1};
+    KeyValuePair<double> rotation_removal_projection_threshold = {"rotation_removal_projection_threshold", std::numeric_limits<double>::infinity()};
 
     /**
      * @brief Print the content of the structure.
