@@ -143,6 +143,8 @@ void Dimer::translateDimerForNegCurv(
             // unprojected step. This large rotation will be caught by the
             // existing step length checks, triggering the original resampling
             // mechanism.
+            // NOTE(rg): In practice this should never happen, just remove all
+            // rotations with a gaint threshold
             r_final = r_raw;
         } else {
             // The rotational component is small. The GPR is behaving.
