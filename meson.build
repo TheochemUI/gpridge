@@ -48,6 +48,10 @@ if get_option('use_mkl')
     )
 endif
 
+if get_option('use_capnp')
+    gprd_args += ['-DUSE_CAPNP=TRUE']
+    subdir('schema')
+endif
 
 libgprd = library(
     'gprdimer',
@@ -88,13 +92,24 @@ if (not meson.is_subproject()) or get_option('with_tests')
     add_languages('fortran', required: true)
     fc = meson.get_compiler('fortran')
 
-    executable(
-        'gprd',
-        'main.cpp',
-        dependencies: [test_deps, gprd_deps, libgprd_dep],
-        cpp_args: gprd_args,
-        install: true,
-    )
+    if get_option('use_capnp')
+        executable(
+            'gprd',
+            'main.cpp',
+            dependencies: [test_deps, gprd_deps, libgprd_dep, capnp_rpc_dep],
+            link_with: param_capnp,
+            cpp_args: gprd_args,
+            install: true,
+        )
+    else
+        executable(
+            'gprd',
+            'main.cpp',
+            dependencies: [test_deps, gprd_deps, libgprd_dep],
+            cpp_args: gprd_args,
+            install: true,
+        )
+    endif
 
     # For the tests
     executable(
