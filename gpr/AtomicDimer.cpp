@@ -32,6 +32,12 @@
 
 namespace atmd {
 
+bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
+{
+    return atoms_config.atoms_froz_active.positions.getSize() > 0 ||
+           atoms_config.atoms_froz_inactive.positions.getSize() > 0;
+}
+
 AtomicDimer::AtomicDimer()
 {
     clear();
@@ -114,7 +120,8 @@ bool AtomicDimer::isFinalConvergenceReached(
 {
     // TODO: check if the implementation is fine. In matlab it is done as
     // `max(abs(G_R))`
-    // TODO(rg): Take an input parameter and pick either norm, max_force_on_atom etc.
+    // TODO(rg): Take an input parameter and pick either norm, max_force_on_atom
+    // etc.
     double max_value = middle_point.G.norm();
 
     if (max_value < stop_criteria) return true;
@@ -126,7 +133,7 @@ bool AtomicDimer::isFinalConvergenceReached(
 bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
                                                  gpr::Observation& middle_point)
 {
-    dimer::Dimer dimer(dimer_sep);
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     gpr::Coord F_rot;
     gpr::Coord G01_loc;
     bool is_convergence_rached = false;
@@ -151,7 +158,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::Observation& middle_point,
                               gpr::Observation& approx_obs)
 {
-    dimer::Dimer dimer(dimer_sep);
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     gpr::Observation observed{
         middle_point};  // observed coordinates, energy and gradient of
                         // the middle point and the image 1
@@ -221,7 +228,7 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const double curvature,
                                  gpr::LBFGSInfo& trans_info, gpr::Coord& R_new)
 {
-    dimer::Dimer dimer(dimer_sep);
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
     gpr::Coord G01_approx_negative;
 
     G01_approx_negative.append(approx_obs.G, 0);
@@ -344,16 +351,22 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     bool res = false;
     aux::Distance distance;
     gpr::Field<double> dist;
-    double disp1D_nearest;
+    double __dist;
+    // double disp1D_nearest;
 
-    distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
-    disp1D_nearest = dist.getMinElt();
+    // distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
+    // disp1D_nearest = dist.getMinElt();
+    // distance.dist_rmsd(R_new, R_all, atoms_config, dist);
+    distance.dist_emd(R_new, R_all, atoms_config, dist);
+    __dist = dist.getMinElt();
 
-    if (disp1D_nearest > fabs(log(ratio_at_limit))) {
+    double thresh = 1.2; // 0.4 // fabs(log(ratio_at_limit));
+    if (__dist > thresh) {
         ++num_es1;
         res = true;
     }
 
+    log_man << "NOTE: got " << __dist << " compared to " << thresh << ".\n";
     return res;
 }
 
@@ -506,9 +519,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 
         if (debug_level == DEBUG_L3) writeLatticeData(middle_point);
 #ifdef WITH_HDF5
-        writeHDF5(middle_point,
-                  "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
-                  inner_iter);
+        writeHDF5(
+            middle_point,
+            "outer_loop/" + std::to_string(outer_iter_idx) + "/inner_loop",
+            inner_iter);
 #endif
     }
     if (debug_level == DEBUG_L2) writeLatticeData(middle_point);

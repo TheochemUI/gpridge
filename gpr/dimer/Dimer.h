@@ -10,10 +10,8 @@
 #define GPR_DIMER_H_
 
 #include <Eigen/Dense>
-#include <vector>
 
 #include "../../data_types/Coord.h"
-#include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 #include "../ml/GaussianProcessRegression.h"
 
@@ -48,8 +46,11 @@ public:
      * @brief Default constructor.
      *
      * @param separation Dimer separation
+     * @param has_frozen_atoms Flag to indicate if the system is a subset of a
+     * larger system
      */
-    Dimer(double separation) : dimer_sep(separation) { };
+    Dimer(double separation, bool is_subsystem = false)
+        : dimer_sep(separation), is_subsystem(is_subsystem) { };
 
     virtual ~Dimer() { }
 
@@ -313,6 +314,12 @@ private:
      * images)
      */
     double dimer_sep;
+    /**
+     * Flag for deactivating the rotation removal, since it is not robust when
+     * applied to parts of a larger system
+     * Practically this is just a check for if frozen atoms exist
+     */
+    bool is_subsystem;
 };
 
 } /* namespace dimer */

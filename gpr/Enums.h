@@ -39,4 +39,6 @@ enum DebugLevels {
     DEBUG_L3 = 3,  // Write out after each inner relaxation loop
 };
 
+enum class DistanceMetricType { MAX_1D, RMSD, EMD };
+
 #endif /* GPR_ENUMS_H_ */
