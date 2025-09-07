@@ -196,7 +196,14 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         all_obs.append(middle_point);
     } else {
         E_zero_level = middle_point_init.E;
-        middle_point.R = middle_point_init.R;
+
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                middle_point, general_potential,
+                                                num_of_gen_potential_calls);
+
+        // OR call for
+        // callGeneralPotentialFromEON(...);
+
         middle_point.E = middle_point_init.E;
         middle_point.G = middle_point_init.G;
         problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
