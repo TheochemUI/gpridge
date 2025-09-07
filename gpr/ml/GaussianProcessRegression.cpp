@@ -29,9 +29,6 @@ GaussianProcessRegression::GaussianProcessRegression()
     sigma2 = 1e-7;
     jitter_sigma2 = 1e-6;
     optimization_alg = SCG_opt;
-    m_hyperparameter_patience = 3;
-    m_patience_counter = -1;
-    m_patience_threshold = 0.1;
 
     lik_gaussian = new LikGaussian;
     const_cov_fun = new ConstantCF;
@@ -689,17 +686,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // parameters_cf = const_cov_fun->combineParameters();
     parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = sexpat_cov_func->combineParameters();
-    if (m_patience_counter > 0) {
-        if (this->report_level >= 2) {
-            log_man << "Skipping hyperparameter optimization due to patience. "
-                    << m_patience_counter << " steps remaining.\n";
-        }
-        m_patience_counter--;
-        setParameters(parameters_cf);
-        calculatePosteriorMeanPrediction();
-        return;
-    }
     // parameters_cf = lik_gaussian->combineParameters();
+
     // log_man << "Parameters before SCG: " << parameters_cf << "\n";
     std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_alg_settings); },
                popt);
@@ -752,16 +740,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 << (old_parameters_cf - parameters_cf).norm() << "\n";
     }
     calculatePosteriorMeanPrediction();
-    // After a successful optimization, check if parameters have stabilized.
-    // If so, activate the patience mechanism to skip future optimizations.
-    double param_change_norm = (old_parameters_cf - parameters_cf).norm();
-    if (param_change_norm < m_patience_threshold) {
-        m_patience_counter = m_hyperparameter_patience;
-        if (this->report_level >= 2) {
-            log_man << "Hyperparameters stabilized. Activating patience for "
-                    << m_patience_counter << " steps.\n";
-        }
-    }
 }
 
 } /* namespace gpr */
