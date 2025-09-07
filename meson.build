@@ -48,11 +48,6 @@ if get_option('use_mkl')
     )
 endif
 
-if get_option('use_capnp')
-    gprd_args += ['-DUSE_CAPNP=TRUE']
-    subdir('schema')
-endif
-
 libgprd = library(
     'gprdimer',
     'backend/DistributionFunctions.cpp',
@@ -86,6 +81,20 @@ libgprd_dep = declare_dependency(
     include_directories: gprd_incdirs,
 )
 
+
+if get_option('use_capnp')
+    gprd_args += ['-DUSE_CAPNP=TRUE']
+    subdir('schema')
+    capnp_fileloader = library(
+        'capnp_fileloader',
+        'managers/io/CapnProtoManager.cpp',
+        dependencies: [gprd_deps, capnp_rpc_dep, libgprd_dep],
+        cpp_args: gprd_args,
+        link_with: param_capnp,
+        install: get_option('do_install'),
+    )
+endif
+
 if (not meson.is_subproject()) or get_option('with_tests')
     subdir('tests')
 
@@ -97,7 +106,7 @@ if (not meson.is_subproject()) or get_option('with_tests')
             'gprd',
             'main.cpp',
             dependencies: [test_deps, gprd_deps, libgprd_dep, capnp_rpc_dep],
-            link_with: param_capnp,
+            link_with: capnp_fileloader,
             cpp_args: gprd_args,
             install: true,
         )
