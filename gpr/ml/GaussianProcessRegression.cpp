@@ -676,10 +676,31 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     Eigen::VectorXd parameters_cf;  // assembled parameters of covariance
                                     // functions and likelihood
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix,
-                                                   R_indices);
-    aux_func.assembleVectorFromEnergyAndGradient(observation,
-                                                 energy_and_gradient);
+    // --- Partial (subset) optimization ---
+    Observation optimization_observation;
+    const int num_optimization_points = 5;
+    const int num_total_points = observation.R.getNumRows();
+
+    if (num_total_points > num_optimization_points) {
+        for (int i = num_total_points - num_optimization_points;
+             i < num_total_points; ++i) {
+            optimization_observation.R.append(observation.R, i);
+            optimization_observation.E.append(observation.E, i);
+            optimization_observation.G.append(observation.G, i);
+        }
+    } else {
+        optimization_observation = observation;
+    }
+
+    Eigen::MatrixXd opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(optimization_observation.R,
+                                                   opt_R_matrix, opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
+                                                 opt_energy_and_gradient);
+    // ---end subset--
 
     // The order is taken from gp_pak.m from MATLAB.
     // Note that only sexpat_cov_func actually return some meaningful data
@@ -693,9 +714,9 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                popt);
 
     if (this->report_level >= 2) {
-        log_man << "R_matrix size for optimization " << R_matrix.size()
-                << " over ( " << R_matrix.rows() << ", " << R_matrix.cols()
-                << " )"
+        log_man << "R_matrix size for optimization " << opt_R_matrix.size()
+                << " over ( " << opt_R_matrix.rows() << ", "
+                << opt_R_matrix.cols() << " )"
                 << "\n";
     }
 
@@ -708,7 +729,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     std::visit(
         [&](auto& _popt) {
             _popt.optimize(
-                R_matrix, R_indices, energy_and_gradient, parameters_cf,
+                opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                parameters_cf,
                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                 *this);
             if (_popt.failedOptim) {
@@ -739,7 +761,23 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         log_man << "Parameter Norm: "
                 << (old_parameters_cf - parameters_cf).norm() << "\n";
     }
-    calculatePosteriorMeanPrediction();
+
+    // --- Re-calculate with full dataset ---
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix,
+                                                   R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                 energy_and_gradient);
+
+    is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
+
+    if (!is_decomposed_succesfully) {
+        log_man << "Warning! Matrix L is not positive definite after "
+                   "re-evaluation with full dataset."
+                << "\n";
+    } else {
+        calculateMeanPrediction(energy_and_gradient);
+        calculatePosteriorMeanPrediction();
+    }
 }
 
 } /* namespace gpr */
