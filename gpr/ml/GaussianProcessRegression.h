@@ -347,6 +347,7 @@ public:
      * TODO: document, move, get_variance.m
      * */
     void calculateVariance(Observation& image1);
+    int m_patience_counter;
 private:
     double sigma2;
     double jitter_sigma2;
@@ -356,6 +357,10 @@ private:
     LikGaussian* lik_gaussian;
     SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
+
+    // --- Patience parameters to skip redundant optimizations ---
+    int m_hyperparameter_patience;
+    double m_patience_threshold;
 
     io::LogManager log_man;
 

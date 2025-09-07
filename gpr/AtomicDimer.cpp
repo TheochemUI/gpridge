@@ -126,6 +126,10 @@ bool AtomicDimer::isFinalConvergenceReached(
 
     if (max_value < stop_criteria) return true;
     log_man << "Current Max is " << max_value << "\n";
+    if ((gpr_model->m_patience_counter > 0) && (max_value > stop_criteria * 100)) {
+        log_man << "Turning on hyperparameter optimization\n";
+        gpr_model->m_patience_counter = -1;
+    }
 
     return false;
 }
