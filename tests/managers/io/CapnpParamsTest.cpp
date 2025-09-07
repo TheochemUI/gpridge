@@ -55,7 +55,8 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     capnp::FlatArrayMessageReader reader(wordPtr);
     auto paramsReader = reader.getRoot<::InputParameters>();
 
-    // --- Adapt from Cap'n Proto Reader to legacy gpr::InputParameters struct ---
+    // --- Adapt from Cap'n Proto Reader to legacy gpr::InputParameters struct
+    // ---
 
     // --- Run Selector ---
     auto runSelectorReader = paramsReader.getRunSelector();
@@ -78,26 +79,32 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     auto paramTransReader = problemReader.getParamTrans();
     parameters.param_trans.value[0] = paramTransReader.getStepLength();
     parameters.param_trans.value[1] = paramTransReader.getMaxStepLength();
-    parameters.rotation_removal_projection_threshold.value = paramTransReader.getRotremThresh();
+    parameters.rotation_removal_projection_threshold.value =
+        paramTransReader.getRotremThresh();
 
     // Final convergence on the true PES
     parameters.T_dimer.value = problemReader.getFinalConvergenceForce();
 
     // Initial rotations phase
     auto initialRotationsReader = problemReader.getInitialRotations();
-    parameters.num_iter_initrot.value = initialRotationsReader.getMaxIterations();
+    parameters.num_iter_initrot.value =
+        initialRotationsReader.getMaxIterations();
     // Note the inversion: initrot_nogp=1 means NO GP, so useGpr=false
     parameters.initrot_nogp.value = initialRotationsReader.getUseGpr() ? 0 : 1;
-    parameters.T_anglerot_init.value = initialRotationsReader.getConvergenceAngle();
+    parameters.T_anglerot_init.value =
+        initialRotationsReader.getConvergenceAngle();
 
     // Main relaxation phase
     auto relaxationReader = problemReader.getRelaxation();
     parameters.num_bigiter.value = relaxationReader.getMaxOuterIterations();
     parameters.num_iter.value = relaxationReader.getMaxInnerIterations();
-    parameters.num_iter_rot_gp.value = relaxationReader.getMaxRotationIterations();
-    parameters.islarge_num_iter.value = relaxationReader.getAssumeManyIterations() ? 1 : 0;
-    // Note: 'inittrans_nogp' is not present in the legacy struct, but if it were,
-    // the logic would be: !relaxationReader.getUseGprForInitialTranslation()
+    parameters.num_iter_rot_gp.value =
+        relaxationReader.getMaxRotationIterations();
+    parameters.islarge_num_iter.value =
+        relaxationReader.getAssumeManyIterations() ? 1 : 0;
+    // Note: 'inittrans_nogp' is not present in the legacy struct, but if it
+    // were, the logic would be:
+    // !relaxationReader.getUseGprForInitialTranslation()
 
     auto relaxationConvergenceReader = relaxationReader.getConvergence();
     parameters.T_anglerot_gp.value = relaxationConvergenceReader.getAngle();
@@ -121,7 +128,8 @@ void loadParametersFromCapnp(const std::string& binary_filename,
 
     // --- Hyperparameter Optimizer ---
     auto optimizerReader = paramsReader.getOptimizer();
-    parameters.check_derivative.value = optimizerReader.getCheckDerivative() ? "true" : "false";
+    parameters.check_derivative.value =
+        optimizerReader.getCheckDerivative() ? "true" : "false";
     parameters.max_iter.value = optimizerReader.getMaxIter();
     parameters.tolerance_func.value = optimizerReader.getTolFunc();
     parameters.tolerance_sol.value = optimizerReader.getTolSol();
@@ -135,7 +143,8 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             break;
         }
         case HyperparameterOptimizer::ADAM: {
-            parameters.optimization_alg.value = "ADAM_opt"; // Assuming this legacy string
+            parameters.optimization_alg.value =
+                "ADAM_opt";  // Assuming this legacy string
             auto adamReader = optimizerReader.getAdam();
             parameters.learning_rate.value = adamReader.getLr();
             parameters.learning_rate_decay.value = adamReader.getLrd();
@@ -161,16 +170,20 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.debug_level.value = debugReader.getDebugLevel();
     parameters.debug_output_dir.value = debugReader.getDebugOutDir().cStr();
     parameters.debug_output_file_R.value = debugReader.getDebugPosFile().cStr();
-    parameters.debug_output_file_E.value = debugReader.getDebugEnergyFile().cStr();
-    parameters.debug_output_file_G.value = debugReader.getDebugGradFile().cStr();
-    parameters.debug_output_file_extension.value = debugReader.getDebugOutExt().cStr();
-    parameters.debug_offset_from_mid_point.value = debugReader.getDebugOffsetMidPoint();
+    parameters.debug_output_file_E.value =
+        debugReader.getDebugEnergyFile().cStr();
+    parameters.debug_output_file_G.value =
+        debugReader.getDebugGradFile().cStr();
+    parameters.debug_output_file_extension.value =
+        debugReader.getDebugOutExt().cStr();
+    parameters.debug_offset_from_mid_point.value =
+        debugReader.getDebugOffsetMidPoint();
     parameters.debug_dy.value = debugReader.getDebugDy();
     parameters.debug_dz.value = debugReader.getDebugDz();
 
     // --- Cell Dimensions ---
     auto cellDimsReader = paramsReader.getCellDimensions();
-    for(size_t i=0; i < cellDimsReader.size() && i < 9; ++i) {
+    for (size_t i = 0; i < cellDimsReader.size() && i < 9; ++i) {
         parameters.cell_dimensions.value[i] = cellDimsReader[i];
     }
 
@@ -195,31 +208,61 @@ TEST(ParameterLoading, LegacyVsCapnp)
 
     // --- Phase 3: Assert that the two structures are identical ---
 
-    // Integers
+    // Integers & Bools
     EXPECT_EQ(params_legacy.i_dist.value, params_capnp.i_dist.value);
     EXPECT_EQ(params_legacy.i_run.value, params_capnp.i_run.value);
     EXPECT_EQ(params_legacy.actdist_fro.value, params_capnp.actdist_fro.value);
     EXPECT_EQ(params_legacy.num_iter_initrot.value,
               params_capnp.num_iter_initrot.value);
+    EXPECT_EQ(params_legacy.num_iter_rot_gp.value,
+              params_capnp.num_iter_rot_gp.value);
+    EXPECT_EQ(params_legacy.num_bigiter.value, params_capnp.num_bigiter.value);
+    EXPECT_EQ(params_legacy.num_iter.value, params_capnp.num_iter.value);
+    EXPECT_EQ(params_legacy.islarge_num_iter.value,
+              params_capnp.islarge_num_iter.value);
     EXPECT_EQ(params_legacy.max_iter.value, params_capnp.max_iter.value);
     EXPECT_EQ(params_legacy.start_prune_at.value,
               params_capnp.start_prune_at.value);
-
+    EXPECT_EQ(params_legacy.nprune_vals.value, params_capnp.nprune_vals.value);
+    EXPECT_EQ(params_legacy.divisor_T_dimer_gp.value,
+              params_capnp.divisor_T_dimer_gp.value);
+    EXPECT_EQ(params_legacy.report_level.value,
+              params_capnp.report_level.value);
+    EXPECT_EQ(params_legacy.debug_level.value, params_capnp.debug_level.value);
     EXPECT_EQ(static_cast<bool>(params_legacy.initrot_nogp.value),
               static_cast<bool>(params_capnp.initrot_nogp.value));
-    EXPECT_EQ(params_legacy.check_derivative.value,
-              params_capnp.check_derivative.value);
+    EXPECT_EQ(params_legacy.use_prune.value, params_capnp.use_prune.value);
 
     // Doubles
     EXPECT_DOUBLE_EQ(params_legacy.dimer_sep.value,
                      params_capnp.dimer_sep.value);
     EXPECT_DOUBLE_EQ(params_legacy.T_dimer.value, params_capnp.T_dimer.value);
+    EXPECT_DOUBLE_EQ(params_legacy.T_anglerot_init.value,
+                     params_capnp.T_anglerot_init.value);
+    EXPECT_DOUBLE_EQ(params_legacy.T_anglerot_gp.value,
+                     params_capnp.T_anglerot_gp.value);
+    EXPECT_DOUBLE_EQ(params_legacy.disp_max.value, params_capnp.disp_max.value);
+    EXPECT_DOUBLE_EQ(params_legacy.ratio_at_limit.value,
+                     params_capnp.ratio_at_limit.value);
+    EXPECT_DOUBLE_EQ(params_legacy.gp_sigma2.value,
+                     params_capnp.gp_sigma2.value);
+    EXPECT_DOUBLE_EQ(params_legacy.jitter_sigma2.value,
+                     params_capnp.jitter_sigma2.value);
+    EXPECT_DOUBLE_EQ(params_legacy.sigma2.value, params_capnp.sigma2.value);
+    EXPECT_DOUBLE_EQ(params_legacy.prior_mu.value, params_capnp.prior_mu.value);
     EXPECT_DOUBLE_EQ(params_legacy.prior_nu.value, params_capnp.prior_nu.value);
+    EXPECT_DOUBLE_EQ(params_legacy.prior_s2.value, params_capnp.prior_s2.value);
     EXPECT_DOUBLE_EQ(params_legacy.lambda.value, params_capnp.lambda.value);
+    EXPECT_DOUBLE_EQ(params_legacy.lambda_limit.value,
+                     params_capnp.lambda_limit.value);
     EXPECT_DOUBLE_EQ(params_legacy.tolerance_func.value,
                      params_capnp.tolerance_func.value);
+    EXPECT_DOUBLE_EQ(params_legacy.tolerance_sol.value,
+                     params_capnp.tolerance_sol.value);
     EXPECT_DOUBLE_EQ(params_legacy.prune_threshold.value,
                      params_capnp.prune_threshold.value);
+    EXPECT_DOUBLE_EQ(params_legacy.rotation_removal_projection_threshold.value,
+                     params_capnp.rotation_removal_projection_threshold.value);
 
     // Strings
     EXPECT_STREQ(params_legacy.method_rot.value.c_str(),
@@ -228,6 +271,10 @@ TEST(ParameterLoading, LegacyVsCapnp)
                  params_capnp.method_trans.value.c_str());
     EXPECT_STREQ(params_legacy.optimization_alg.value.c_str(),
                  params_capnp.optimization_alg.value.c_str());
+    EXPECT_STREQ(params_legacy.check_derivative.value.c_str(),
+                 params_capnp.check_derivative.value.c_str());
+    EXPECT_STREQ(params_legacy.debug_output_dir.value.c_str(),
+                 params_capnp.debug_output_dir.value.c_str());
 
     // Arrays
     for (int i = 0; i < 4; ++i) {
@@ -237,6 +284,10 @@ TEST(ParameterLoading, LegacyVsCapnp)
     for (int i = 0; i < 2; ++i) {
         EXPECT_DOUBLE_EQ(params_legacy.param_trans.value[i],
                          params_capnp.param_trans.value[i]);
+    }
+    for (int i = 0; i < 9; ++i) {
+        EXPECT_DOUBLE_EQ(params_legacy.cell_dimensions.value[i],
+                         params_capnp.cell_dimensions.value[i]);
     }
 }
 
