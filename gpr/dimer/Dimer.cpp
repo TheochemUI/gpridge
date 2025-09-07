@@ -10,6 +10,7 @@
 
 #include "../../managers/io/ErrorManager.h"
 #include "../optimization/LBFGS.h"
+#include "gpr/optimization/CG.h"
 
 namespace dimer {
 using gpr::Index_t;
@@ -189,23 +190,62 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
 {
     gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
     gpr::Coord F_rot;
-    gpr::optim::LBFGS lbfgs;
+    gpr::optim::CG cg_optimizer;
+    gpr::optim::CGInfo cg_info;
     Eigen::VectorXd r;
 
     rotateForce(G01, orient, F_rot);
 
+    // For the LBFGS but just kept for rotinfo consistency
     if (m > 0) {
         rotinfo.deltaF.append(F_rot - rotinfo.F_old);
     }
 
-    // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
+    // --- Bridge from LBFGSInfo to CGInfo ---
+    // "Fake set" the CG history by populating the temporary cg_info struct
+    // from the persistent rotinfo struct.
+    cg_info.initialized = (m > 0);
+    if (cg_info.initialized) {
+        cg_info.forceOld = rotinfo.F_old.extractEigenVector();
+        // The previous search direction is the last recorded change in
+        // orientation.
+        cg_info.directionOld =
+            rotinfo.deltaOrient.extractRowAsEigenVector(m - 1);
+    }
+
+    // DONE(rg): As per the brms_dimer_rot paper this ought to be the CG
     // esp. without rotation removal..
-    lbfgs.execute(F_rot, rotinfo, r);
+    // As expected, switch converges in less total calls
+    cg_optimizer.execute(F_rot, cg_info, r);
 
     optimizeRotationAngle(R, orient, G01, potential, T_anglerot, estim_Curv,
                           false, r, F_rot, gpr_model, orient_new, Curv, image1);
 
-    updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
+    // --- Update history in `rotinfo` for the next CG step ---
+    // TODO(rg): This is very hacky, but in the absence of more OOP it's the only way..
+    // The `rotinfo` struct must be correctly updated with the results from the
+    // CG calculation before this function returns. The old
+    // `updateLBFGSInfoStructRot` function is replaced with this manual update
+    // because it stored the step taken, but CG requires the raw search
+    // direction.
+
+    // CG history is only the immediately preceding step. We keep history size at 1.
+    if (rotinfo.deltaOrient.getNumRows() > 0) {
+        rotinfo.deltaOrient.deleteRow(0);
+        // Keep the deltaF field in sync if it's used elsewhere.
+        if (rotinfo.deltaF.getNumRows() > 0) {
+            rotinfo.deltaF.deleteRow(0);
+        }
+    }
+
+    // Repurpose `deltaOrient` to store the search direction `r`.
+    gpr::Coord search_direction_coord;
+    search_direction_coord.resize(1, r.size());
+    search_direction_coord = r;
+    rotinfo.deltaOrient.append(search_direction_coord);
+
+    // Store the current force for the next iteration's history.
+    rotinfo.F_old = F_rot;
 }
 
 void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
