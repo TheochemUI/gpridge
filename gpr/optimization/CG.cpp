@@ -2,8 +2,6 @@
 
 #include <cmath>
 
-#include "CG.h"
-
 namespace gpr {
 namespace optim {
 
