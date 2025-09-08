@@ -269,12 +269,6 @@ struct InputParameters {
     KeyValuePair<int> num_iter_initrot = {"num_iter_initrot", 0};
 
     /**
-     * Indicator if an initial test translation step is taken without GP (1) or
-     * if GP is used right after initial rotations (0).
-     */
-    KeyValuePair<int> inittrans_nogp = {"inittrans_nogp", 0};
-
-    /**
      * Convergence threshold for rotation angle during a relaxation phase.
      */
     KeyValuePair<double> T_anglerot_gp = {"T_anglerot_gp", 0.};
@@ -538,7 +532,6 @@ struct InputParameters {
                 << "\n";
         log_man << num_iter_initrot.key << " : " << num_iter_initrot.value
                 << "\n";
-        log_man << inittrans_nogp.key << " : " << inittrans_nogp.value << "\n";
         log_man << T_anglerot_gp.key << " : " << T_anglerot_gp.value << "\n";
         log_man << num_iter_rot_gp.key << " : " << num_iter_rot_gp.value
                 << "\n";

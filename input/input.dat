@@ -46,6 +46,7 @@ num_iter_initrot = 6 % because we have 6 DoFs
 
 % 'inittrans_nogp' is an indicator if an initial test translation step is taken without GP (1)
 % or if GP is used right after initial rotations (0).
+% NOTE(rg): Unused
 inittrans_nogp = 0
 
 % 'T_anglerot_gp' defines a convergence threshold for the rotation angle

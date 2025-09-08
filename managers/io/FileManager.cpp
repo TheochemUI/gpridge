@@ -134,7 +134,6 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.eval_image1);
     convertStringToValue(input_data, parameters.initrot_nogp);
     convertStringToValue(input_data, parameters.num_iter_initrot);
-    convertStringToValue(input_data, parameters.inittrans_nogp);
     convertStringToValue(input_data, parameters.num_iter_rot_gp);
     convertStringToValue(input_data, parameters.divisor_T_dimer_gp);
     convertStringToValue(input_data, parameters.T_dimer);
