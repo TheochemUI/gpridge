@@ -35,3 +35,16 @@ jobs:
           ./builddir/gprd
           echo "--- Running tests ---"
           LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose
+
+
+      - name: Check with Capn'Proto
+        run: |
+          meson setup builddir -Dwith_tests=True \
+                               -Duse_hdf5=True \
+                               -Duse_capnp=True \
+                               --buildtype="release" \
+                               --reconfigure
+          meson compile -C builddir
+
+          ./builddir/gprd
+          LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose

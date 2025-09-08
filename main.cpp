@@ -6,9 +6,6 @@
  *     Company: SURFSara
  */
 
-#include <gtest/gtest.h>
-
-#include <algorithm>
 #include <unordered_map>
 
 #include "gpr/AtomicDimer.h"
@@ -16,6 +13,17 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/EAMPotential.h"
 #include "managers/io/FileManager.h"
+
+#ifdef USE_CAPNP
+#include <capnp/message.h>
+#include <capnp/serialize.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+
+#include "managers/io/CapnProtoManager.h"
+#endif
+
 
 /**
  * @brief Fill in the structure of \e atoms_config.
@@ -103,7 +111,16 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
     atoms_config.clear();
 
     // Read input parameters
+#ifdef USE_CAPNP
+    try {
+        gpr::io::loadParametersFromCapnp("input/capnp_params.bin", parameters);
+    } catch (const std::exception& e) {
+        std::cerr << "Fatal Error: " << e.what() << std::endl;
+        exit(EXIT_FAILURE);
+    }
+#else
     fm.readInputFile("input/input.dat", parameters);
+#endif
 
     // Read the initial orientation from the input file
     dict_coord["orient_init"] = &orient_init;

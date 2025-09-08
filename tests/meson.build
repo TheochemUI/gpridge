@@ -46,3 +46,19 @@ foreach test : test_array
         workdir: meson.project_source_root(),
     )
 endforeach
+
+
+if get_option('use_capnp')
+    test(
+        'test_capnp_params',
+        executable(
+            'test_capnp_params',
+            sources: [files('managers/io/CapnpParamsTest.cpp')],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gprd_incdirs,
+            link_with: [libgprd, capnp_fileloader],
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+    )
+endif
