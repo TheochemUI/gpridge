@@ -25,6 +25,13 @@ endif
 
 gprd_deps += eigen_dep
 
+if get_option('use_highs')
+    gprd_args += ['-DUSE_HIGHS=TRUE']
+    highs_proj = subproject('highs')
+    gprd_deps += highs_proj.get_variable('highs_dep')
+    gprd_incdirs += highs_proj.get_variable('_incdirs')
+endif
+
 if get_option('use_hdf5')
     gprd_args += ['-DWITH_HDF5']
     gprd_deps += dependency(

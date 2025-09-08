@@ -12,6 +12,10 @@
 #include <cmath>
 #include <map>
 
+#ifdef USE_HIGHS
+#include "Highs.h"
+#endif
+
 namespace aux {
 
 std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
@@ -120,6 +124,79 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix) {
     }
     return min_cost;
 }
+
+#ifdef USE_HIGHS
+// NOTE(rg):: Weirdly this is slower and spikier than the basic implementation above
+double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix) {
+    const int n = cost_matrix.rows();
+    if (n == 0) return 0.0;
+
+    // 1. Create a HiGHS instance
+    Highs highs;
+    highs.setOptionValue("output_flag", false); // Suppress solver output
+
+    // 2. Define the LP model
+    HighsModel model;
+    model.lp_.num_col_ = n * n; // n*n variables x_ij
+    model.lp_.num_row_ = 2 * n; // 2*n constraints
+
+    // 3. Define the objective function (costs)
+    // The variables are flattened: x_00, x_01, ..., x_0(n-1), x_10, ...
+    model.lp_.col_cost_.resize(n * n);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            model.lp_.col_cost_[i * n + j] = cost_matrix(i, j);
+        }
+    }
+
+    // 4. Define variable bounds (0 <= x_ij <= 1)
+    model.lp_.col_lower_.assign(n * n, 0.0);
+    model.lp_.col_upper_.assign(n * n, 1.0);
+
+    // 5. Define the constraints
+    // All constraint right-hand-sides are 1.
+    model.lp_.row_lower_.assign(2 * n, 1.0);
+    model.lp_.row_upper_.assign(2 * n, 1.0);
+
+    // The constraint matrix A is very sparse. We define it in column-major format.
+    // Each variable x_ij appears in exactly two constraints: row i and row n+j.
+    model.lp_.a_matrix_.start_.resize(n * n + 1);
+    model.lp_.a_matrix_.index_.resize(2 * n * n);
+    model.lp_.a_matrix_.value_.resize(2 * n * n);
+
+    int nz = 0; // Non-zero counter
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            int var_idx = i * n + j;
+            model.lp_.a_matrix_.start_[var_idx] = nz;
+
+            // Entry for the "sum over j" constraint (row i)
+            model.lp_.a_matrix_.index_[nz] = i;
+            model.lp_.a_matrix_.value_[nz] = 1.0;
+            nz++;
+
+            // Entry for the "sum over i" constraint (row n+j)
+            model.lp_.a_matrix_.index_[nz] = n + j;
+            model.lp_.a_matrix_.value_[nz] = 1.0;
+            nz++;
+        }
+    }
+    model.lp_.a_matrix_.start_[n * n] = nz;
+    model.lp_.a_matrix_.format_ = MatrixFormat::kColwise; // Specify format
+
+    // 6. Solve the model
+    highs.passModel(model);
+    HighsStatus status = highs.run();
+
+    if (status != HighsStatus::kOk) {
+        // Handle error
+        return std::numeric_limits<double>::max();
+    }
+
+    // 7. Return the optimal objective value
+    return highs.getInfo().objective_function_value;
+}
+#endif
 
 double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
 {
@@ -531,7 +608,11 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
                 }
 
                 // Solve the assignment problem for this atom type
+#ifdef USE_HIGHS
+                total_emd += solve_assignment_problem_highs(cost_matrix);
+#else
                 total_emd += solve_assignment_problem(cost_matrix);
+#endif
             }
 
             dist(n, m) = total_emd;
