@@ -50,6 +50,8 @@ AtomicDimer::AtomicDimer()
     gpr_model = new gpr::GaussianProcessRegression();
 
     num_of_gen_potential_calls = 0;
+    early_params._threshold = 1.2;
+    early_params._dist_metric = DistanceMetricType::EMD;
 }
 
 AtomicDimer::~AtomicDimer()
@@ -352,15 +354,27 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     aux::Distance distance;
     gpr::Field<double> dist;
     double __dist;
-    // double disp1D_nearest;
-
-    // distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
-    // disp1D_nearest = dist.getMinElt();
-    // distance.dist_rmsd(R_new, R_all, atoms_config, dist);
-    distance.dist_emd(R_new, R_all, atoms_config, dist);
+    double thresh = early_params._threshold;
+    switch (early_params._dist_metric) {
+        case DistanceMetricType::MAX_1D_LOG: {
+            distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
+            // NOTE(rg): This restores MATLAB/JCTC settings
+            thresh = fabs(log(ratio_at_limit));
+            break;
+        }
+        case DistanceMetricType::EMD: {
+            distance.dist_emd(R_new, R_all, atoms_config, dist);
+            break;
+        }
+        case DistanceMetricType::RMSD: {
+            distance.dist_rmsd(R_new, R_all, atoms_config, dist);
+            break;
+        }
+        default:
+            throw("Shouldn't be here");
+    }
     __dist = dist.getMinElt();
 
-    double thresh = 1.2;  // 0.4 // fabs(log(ratio_at_limit));
     if (__dist > thresh) {
         ++num_es1;
         res = true;

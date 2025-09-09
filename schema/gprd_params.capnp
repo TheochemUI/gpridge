@@ -11,6 +11,12 @@ enum HyperparameterOptimizer {
   adam @1;
 }
 
+enum DistanceMetric{
+  max1DLog @0;
+  RMSD @1;
+  EMD @2;
+}
+
 # --- Reusable Building Block Structs ---
 
 # A generic block for defining convergence criteria.
@@ -63,6 +69,12 @@ struct GprModel {
     s2 @2 :Float64;
   }
   prior @3 :Prior;
+
+  struct EarlyStopping{
+  distMetric @0 :DistanceMetric;
+  threshold  @1 :Float64;
+  }
+  earlyStopping @4 :EarlyStopping;
 }
 
 # Settings for optimizing the GPR hyperparameters.

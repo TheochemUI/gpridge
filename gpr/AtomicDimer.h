@@ -19,6 +19,7 @@
 #include "auxiliary/ProblemSetUp.h"
 #include "covariance_functions/ConstantCF.h"
 #include "covariance_functions/SexpatCF.h"
+#include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
 
 namespace atmd {
@@ -446,6 +447,20 @@ private:
      * Type of the translation method
      */
     uint8_t method_trans;
+
+    /**
+     * Early stopping criteria
+     */
+    struct early_stopping_t {
+        /**
+         * Distance measure used for early stopping
+         */
+        DistanceMetricType _dist_metric;
+        /**
+         * Threshold for early stopping
+         */
+        double _threshold;
+    } early_params;
 
     /**
      * Parameters of the translation method.
