@@ -623,5 +623,44 @@ TEST_F(DistanceTest, EmdMultiTypeAndDistortion)
     EXPECT_NEAR(dist(0, 0), expected_emd, 1e-9);
 }
 
+TEST_F(DistanceTest, EmdFailsRotationInvariance)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 2);
+    x2.resize(1, 3 * 2);
+
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+
+    // Create a 90-degree rotation matrix around the Z-axis
+    Eigen::Matrix3d R;
+    R << cos(M_PI/2), -sin(M_PI/2), 0,
+         sin(M_PI/2),  cos(M_PI/2), 0,
+         0,            0,           1;
+
+    // Convert gpr::vector3_reg to Eigen::Vector3d to rotate
+    Eigen::Vector3d p0(x1.at(0, 0).x, x1.at(0, 0).y, x1.at(0, 0).z);
+    Eigen::Vector3d p1(x1.at(0, 1).x, x1.at(0, 1).y, x1.at(0, 1).z);
+
+    Eigen::Vector3d p0_rot = R * p0; // Stays at origin
+    Eigen::Vector3d p1_rot = R * p1; // Moves to {0, 1, 0}
+
+    x2.set(0, 0, {p0_rot.x(), p0_rot.y(), p0_rot.z()});
+    x2.set(0, 1, {p1_rot.x(), p1_rot.y(), p1_rot.z()});
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 2, {0, 0});
+
+    gpr::Field<double> dist;
+    distance.dist_emd(x1, x2, local_conf, dist);
+
+    // An ideal rotation-invariant distance should be 0.
+    // The current EMD will be non-zero.
+    // Expected cost: dist(p0 to p0_rot) + dist(p1 to p1_rot) = 0 + sqrt((1-0)^2 + (0-1)^2) = sqrt(2)
+    // NOTE(rg): Given that the inverse distance kernel is not invariant to rotations, this shouldn't be either
+    EXPECT_GT(dist(0, 0), 1.0);
+    EXPECT_FALSE(std::abs(dist(0, 0)) < 1e-9) << "Metric should NOT be rotation invariant";
+}
+
 } /* namespace tests */
 } /* namespace gpr */
