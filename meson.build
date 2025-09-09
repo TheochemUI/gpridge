@@ -65,7 +65,6 @@ libgprd = library(
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
     'gpr/optimization/LBFGS.cpp',
-    'gpr/optimization/CG.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/ADAM.cpp',
