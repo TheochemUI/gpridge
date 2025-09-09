@@ -13,8 +13,8 @@ enum HyperparameterOptimizer {
 
 enum DistanceMetric{
   max1DLog @0;
-  RMSD @1;
-  EMD @2;
+  rmsd @1;
+  emd @2;
 }
 
 # --- Reusable Building Block Structs ---
@@ -69,12 +69,6 @@ struct GprModel {
     s2 @2 :Float64;
   }
   prior @3 :Prior;
-
-  struct EarlyStopping{
-  distMetric @0 :DistanceMetric;
-  threshold  @1 :Float64;
-  }
-  earlyStopping @4 :EarlyStopping;
 }
 
 # Settings for optimizing the GPR hyperparameters.
@@ -133,6 +127,11 @@ struct RunSelector {
   sepDists @2 :List(Float64);
 }
 
+struct EarlyStopping{
+  distMetric @0 :DistanceMetric;
+  threshold  @1 :Float64;
+}
+
 # --- Top-Level Configuration Struct ---
 
 
@@ -168,11 +167,13 @@ struct InputParameters {
   gpr @11 :GprModel;
   optimizer @12 :HyperparameterOptimization;
 
+  earlyStopping @13 :EarlyStopping;
+
   # --- Ancillary Modules ---
-  pruning @13 :Pruning;
-  debug @14 :Debug;
+  pruning @14 :Pruning;
+  debug @15 :Debug;
 
   # --- Run-Specific Setup ---
-  runSelector @15 :RunSelector;
-  cellDimensions @16 :List(Float64);
+  runSelector @16 :RunSelector;
+  cellDimensions @17 :List(Float64);
 }
