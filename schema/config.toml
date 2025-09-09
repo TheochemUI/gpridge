@@ -74,6 +74,10 @@ lambda = 10.0
 # weightDecay = 0.0
 # amsgrad = false
 
+[early_stopping]
+dist_metric = "emd"
+threshold = 1.2
+
 # --- Ancillary Modules ---
 [pruning]
 usePrune = false
