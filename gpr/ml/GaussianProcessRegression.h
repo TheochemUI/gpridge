@@ -18,6 +18,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
+#include "gpr/Enums.h"
 #include "gpr/ml/ParamOpt.h"
 
 namespace gpr {
@@ -256,6 +257,7 @@ protected:
      */
     bool decomposeCovarianceMatrix(const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind);
+
 private:
     /**
      * @brief Set GP parameters.
@@ -347,6 +349,7 @@ public:
      * TODO: document, move, get_variance.m
      * */
     void calculateVariance(Observation& image1);
+
 private:
     double sigma2;
     double jitter_sigma2;
@@ -366,6 +369,10 @@ private:
 
     Index_t num_of_potential_calls;
     AtomsConfiguration atoms_config;
+    struct farthest_point_sampling_t {
+        int history;
+        DistanceMetricType metric;
+    } fps_options;
 
 protected:
     EigenMatrix C;      // Auxiliary matrix
