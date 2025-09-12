@@ -8,6 +8,7 @@
 
 #include "GaussianProcessRegression.h"
 
+#include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 
 #define EIGEN_NO_DEBUG
@@ -39,6 +40,8 @@ GaussianProcessRegression::GaussianProcessRegression()
 
     num_of_potential_calls = 0;
     failedOptimizer = false;
+    fps_options.history = 5;
+    fps_options.metric = DistanceMetricType::EMD;
 }
 
 GaussianProcessRegression::~GaussianProcessRegression()
@@ -61,6 +64,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
+    fps_options.history = parameters.fps_history.value;
+    fps_options.metric = parameters.fps_metric.value;
     PriorBase prior_parameters;
 
     sigma2 = parameters.gp_sigma2.value;
@@ -679,7 +684,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
     // --- Partial (subset) optimization ---
     Observation optimization_observation;
-    const int num_optimization_points = 5;
+    const int num_optimization_points = fps_options.history;
     const int num_total_points = observation.R.getNumRows();
 
     if (num_total_points <= num_optimization_points) {
@@ -695,7 +700,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         selected_indices.push_back(current_idx);
         is_selected[current_idx] = true;
 
-        // Vector to store the minimum distance of each point to the selected set
+        // Vector storing the min distance of each point to the selected set
         std::vector<double> min_dists(num_total_points,
                                       std::numeric_limits<double>::max());
 
@@ -712,10 +717,28 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                     candidate_coord.append(observation.R, j);
 
                     Field<double> dist_matrix;
-                    distance_calculator.dist_emd(
-                        candidate_coord, last_added_coord, this->atoms_config,
-                        dist_matrix);
-
+                    switch (fps_options.metric) {
+                        case DistanceMetricType::MAX_1D_LOG: {
+                            distance_calculator.dist_max1Dlog(
+                                candidate_coord, last_added_coord,
+                                this->atoms_config, dist_matrix);
+                            break;
+                        }
+                        case DistanceMetricType::EMD: {
+                            distance_calculator.dist_emd(
+                                candidate_coord, last_added_coord,
+                                this->atoms_config, dist_matrix);
+                            break;
+                        }
+                        case DistanceMetricType::RMSD: {
+                            distance_calculator.dist_rmsd(
+                                candidate_coord, last_added_coord,
+                                this->atoms_config, dist_matrix);
+                            break;
+                        }
+                        default:
+                            throw("Shouldn't be here");
+                    }
                     // dist_matrix will be 1x1, containing the distance
                     min_dists[j] = std::min(min_dists[j], dist_matrix(0, 0));
                 }
@@ -744,7 +767,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
         // 3. Build the final optimization_observation from the selected indices
         std::sort(selected_indices.begin(), selected_indices.end());
-        for (int idx : selected_indices) {
+        for (int idx: selected_indices) {
             optimization_observation.R.append(observation.R, idx);
             optimization_observation.E.append(observation.E, idx);
             optimization_observation.G.append(observation.G, idx);
@@ -755,8 +778,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(
-        optimization_observation.R, opt_R_matrix, opt_R_indices);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(optimization_observation.R,
+                                                   opt_R_matrix, opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
     // ---end subset--

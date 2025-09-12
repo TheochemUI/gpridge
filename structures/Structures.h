@@ -496,6 +496,13 @@ struct InputParameters {
     KeyValuePair<double> es_threshold = {"es_threshold", 1.2};
 
     /**
+     * Farthest point sampling parameters
+     */
+    KeyValuePair<DistanceMetricType> fps_metric = {"fps_metric",
+                                                       DistanceMetricType::EMD};
+    KeyValuePair<int> fps_history = {"fps_history", 5};
+
+    /**
      * Dimer details
      */
     // TODO(rg):: Need to actually log these below
