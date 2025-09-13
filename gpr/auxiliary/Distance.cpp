@@ -615,7 +615,9 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
 #endif
             }
 
-            dist(n, m) = total_emd;
+            // NOTE(rg): This is now INTENSIVE, so on average no atom should
+            // move more than this amount
+            dist(n, m) = total_emd / num_atoms;
         }
     }
 }
