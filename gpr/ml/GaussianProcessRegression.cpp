@@ -832,6 +832,72 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
 
     setParameters(parameters_cf);
+
+    // 1. Store the latest hyperparameter vector
+    hyperparameter_history_.push_back(parameters_cf);
+
+    // 2. Keep the history buffer at a fixed size. We need at least 3 points to
+    // check for one sign flip.
+    while (hyperparameter_history_.size() > monitoring_window_ + 1) {
+        hyperparameter_history_.pop_front();
+    }
+
+    // 3. Run the check only if we have enough data and history is not maxed out
+    if (hyperparameter_history_.size() == monitoring_window_ + 1 &&
+        fps_options.history < max_history_) {
+        int num_params = parameters_cf.size();
+        // With M points, we can calculate M-2 sign flips using a 3-point
+        // window. Here, we have monitoring_window_ + 1 points, so we can check
+        // monitoring_window_ - 1 flips.
+        int total_possible_flips = num_params * (monitoring_window_ - 1);
+        int sign_flips = 0;
+
+        // Iterate through the history to check for oscillations.
+        // The loop must stop earlier to prevent out-of-bounds access on `i+2`.
+        for (int i = 0; i < monitoring_window_ - 1; ++i) {
+            // Get three consecutive hyperparameter sets: h_old, h_mid, h_new
+            const Eigen::VectorXd& h_old = hyperparameter_history_[i];
+            const Eigen::VectorXd& h_mid = hyperparameter_history_[i + 1];
+            // The highest index for h_new will be (monitoring_window_ - 2) + 2
+            // = monitoring_window_ which is valid since the size is
+            // monitoring_window_ + 1.
+            const Eigen::VectorXd& h_new = hyperparameter_history_[i + 2];
+
+            // Calculate the update vectors
+            Eigen::VectorXd delta1 = h_mid - h_old;
+            Eigen::VectorXd delta2 = h_new - h_mid;
+
+            // Check for sign flips for each hyperparameter component
+            for (int j = 0; j < num_params; ++j) {
+                if (delta1(j) * delta2(j) < -1e-9) {
+                    sign_flips++;
+                }
+            }
+        }
+
+        // Avoid division by zero if total_possible_flips is 0 (e.g., if
+        // monitoring_window_ <= 1)
+        if (total_possible_flips > 0) {
+            double flip_ratio =
+                static_cast<double>(sign_flips) / total_possible_flips;
+
+            if (flip_ratio > flip_threshold_) {
+                log_man << "Hyperparameter instability detected! Flip ratio: "
+                        << flip_ratio << " > " << flip_threshold_ << "\n";
+
+                int old_history = fps_options.history;
+                fps_options.history =
+                    std::min(old_history + history_increment_, max_history_);
+
+                log_man << "Increasing FPS history size from " << old_history
+                        << " to " << fps_options.history << "\n";
+
+                // Clear history after adjustment to start fresh monitoring
+                hyperparameter_history_.clear();
+            }
+        }
+    }
+
     if (this->report_level >= 2) {
         log_man << "Parameter size " << parameters_cf.size() << "\n";
         log_man << "magnSigma2: " << sexpat_cov_func->getMagnSigma2() << "\n";
