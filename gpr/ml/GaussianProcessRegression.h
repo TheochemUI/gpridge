@@ -11,6 +11,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <deque>
 
 #include "../../data_types/Field.h"
 #include "../../managers/io/LogManager.h"
@@ -384,6 +385,18 @@ protected:
                                 // repetitive rows in R_matrix
     Eigen::VectorXd
         energy_and_gradient;  // Vector of combined energy and gradients
+    // --- Members for Dynamic History Sizing ---
+    std::deque<Eigen::VectorXd> hyperparameter_history_;
+
+    // --- Tunable parameters for the heuristic ---
+    // How many past steps to look at.
+    const int monitoring_window_ = 5;
+    // If >40% of updates are oscillations, increase history.
+    const double flip_threshold_ = 0.4;
+    // How much to increase history by.
+    const int history_increment_ = 2;
+    // A sane upper limit to prevent performance issues.
+    const int max_history_ = 30;
 };
 
 } /* namespace gpr */
