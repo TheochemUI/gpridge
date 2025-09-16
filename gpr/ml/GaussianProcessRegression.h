@@ -389,6 +389,7 @@ protected:
     std::deque<Eigen::VectorXd> hyperparameter_history_;
 
     // --- Tunable parameters for the heuristic ---
+    const bool use_hod = true; // hyperparameter oscillation detection
     // How many past steps to look at.
     const int monitoring_window_ = 5;
     // If >40% of updates are oscillations, increase history.
