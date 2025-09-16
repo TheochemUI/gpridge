@@ -397,6 +397,12 @@ protected:
     const int history_increment_ = 2;
     // A sane upper limit to prevent performance issues.
     const int max_history_ = 30;
+    Observation selectOptimizationSubset(
+        const Observation& full_observation) const;
+    Eigen::VectorXd performHyperparameterOptimization(
+        const Observation& opt_observation);
+    bool monitorAndAdaptHyperparameters(const Eigen::VectorXd& new_parameters);
+    void updateModelWithFullData(const Observation& full_observation);
 };
 
 } /* namespace gpr */
