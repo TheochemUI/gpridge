@@ -723,18 +723,24 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         setParameters(optimized_parameters);
 
         // 4. Monitor for instability. If it returns true, we need to retry.
-        bool should_retry =
-            monitorAndAdaptHyperparameters(optimized_parameters);
+        if (use_hod) {
+            bool should_retry =
+                monitorAndAdaptHyperparameters(optimized_parameters);
 
-        if (should_retry) {
-            retry_count++;
-            log_man << "Instability detected. Re-running optimization with an "
+            if (should_retry) {
+                retry_count++;
+                log_man
+                    << "Instability detected. Re-running optimization with an "
                        "increased dataset. Attempt "
                     << retry_count << "/" << max_retries << ".\n";
+            } else {
+                // Stability is acceptable, optimization is complete.
+                log_man << "Hyperparameters appear stable. Finalizing "
+                           "optimization.\n";
+                break;  // Exit the while loop
+            }
         } else {
-            // Stability is acceptable, optimization is complete.
-            log_man
-                << "Hyperparameters appear stable. Finalizing optimization.\n";
+            // no oscillation check, just exit
             break;  // Exit the while loop
         }
     }
