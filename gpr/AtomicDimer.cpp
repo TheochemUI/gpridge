@@ -50,7 +50,10 @@ AtomicDimer::AtomicDimer()
     gpr_model = new gpr::GaussianProcessRegression();
 
     num_of_gen_potential_calls = 0;
-    early_params._threshold = 1.2;
+    early_params._threshold = 0.4;
+    early_params._use_adaptive_threshold = true;
+    early_params._adaptive_A = 1.3;
+    early_params._adaptive_floor = 0.25;
     early_params._dist_metric = DistanceMetricType::EMD;
 }
 
@@ -353,8 +356,19 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     bool res = false;
     aux::Distance distance;
     gpr::Field<double> dist;
-    double __dist;
-    double thresh = early_params._threshold;
+    double __dist{0};
+    double thresh{0};
+    if (early_params._use_adaptive_threshold) {
+        const double num_atoms =
+            static_cast<double>(atoms_config.atoms_mov.type.getSize());
+
+        thresh = std::max(early_params._adaptive_floor,
+                          early_params._adaptive_A / sqrt(num_atoms));
+
+    } else {
+        thresh = early_params._threshold;
+    }
+    // Now get the actual distance
     switch (early_params._dist_metric) {
         case DistanceMetricType::MAX_1D_LOG: {
             distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
