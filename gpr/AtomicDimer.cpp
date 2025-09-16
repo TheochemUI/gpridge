@@ -155,6 +155,36 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
     return is_convergence_rached;
 }
 
+bool AtomicDimer::isLookAheadVarianceTooHigh(const gpr::Coord& R_current,
+                                             const gpr::Coord& R_next_step)
+{
+    // When this is 1 it is the same as just checking the variance at R_new
+    const double lookahead_factor = 2.0;  // TODO: be a parameter
+
+    auto step_vector = R_next_step - R_current;
+    auto R_probe = R_current + step_vector * lookahead_factor;
+    gpr::Observation variance_obs;
+    variance_obs.R = R_probe;
+    gpr_model->calculateVariance(variance_obs);
+    double predicted_variance = variance_obs.E[0];
+
+    const double signal_variance =
+        gpr_model->getSexpAtCovarianceFunction()->getMagnSigma2();
+
+    const double rel_thresh = 0.1;  // TODO early_params._variance_threshold;
+    const double dynamic_thresh = rel_thresh * signal_variance;
+
+    log_man << "NOTE: variance look-ahead " << lookahead_factor << ": "
+            << predicted_variance << " dynamic_threshold " << dynamic_thresh
+            << ".\n";
+
+    if (predicted_variance > dynamic_thresh) {
+        return true;
+    }
+
+    return false;
+}
+
 bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::LBFGSInfo& rot_info,
                               gpr::Observation& middle_point,
@@ -519,11 +549,17 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055
         // )
         if (inner_iter > 0) {
-            if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+            bool variance_is_high =
+                isLookAheadVarianceTooHigh(middle_point.R, R_new);
+            bool distance_is_big =
+                isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1);
+
+            if (distance_is_big || variance_is_high) {
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
-                       " much compared to 'nearest' observed data point.\n";
+                    << " much compared to 'nearest' observed data point"
+                       " or the variance changes too much\n";
                 break;
             }
         }

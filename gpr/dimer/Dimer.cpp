@@ -262,11 +262,11 @@ void Dimer::optimizeRotationAngle(
     double& Curv, gpr::Observation& image1)
 {
     gpr::Coord F_rot_oriented;
-    gpr::Coord orient_rot_new;
     gpr::Coord G1;
     double F_0 = 0.;
     double C_0 = 0.;
-    double omega_est = 0.;  // Estimated rotational angle
+    double omega_est = 0.; // Estimated rotational angle
+    const double min_rotational_force = 1e-4;
 
     calculateOrientedRotationalForce(orient, r, F_rot, G01, F_rot_oriented);
 
@@ -275,16 +275,26 @@ void Dimer::optimizeRotationAngle(
 
     omega_est = estimateRotationalAngle(orient, G01, F_rot_oriented);
 
-    if (omega_est < T_anglerot) {
+    // --- START OF MODIFIED LOGIC ---
+
+    // The original logic only checked if 'omega_est < T_anglerot'.
+    // The new logic also checks if the rotational force 'F_0' is truly negligible.
+    // This prevents the rotation from stopping when the GPR *incorrectly* predicts a flat spot.
+    if (omega_est < T_anglerot && F_0 < min_rotational_force) {
+        // CASE 1: GENUINE CONVERGENCE.
+        // Both the estimated angle and the rotational force are tiny.
+        // We can confidently stop the rotation for this inner step.
         orient_new = orient;
-        orient_rot_new.gpr::Field<double>::set(0.);
-        Curv = 0.;
-        G1.clear();
+        Curv = C_0; // Return the last calculated curvature.
+
+        // Clear the image1 observation. This is the action that causes the
+        // "R_obs is empty" symptom in the calling function, which is now correct.
         image1.R.clear();
         image1.E.clear();
         image1.G.clear();
-        std::cout << "Emptying R_obs\n";
     } else {
+        // CASE 2: LARGE ROTATION IS NEEDED OR GPR MODEL IS UNRELIABLE.
+        // In either case, we must proceed with a full rotation step.
         gpr::Coord orient_rot;
         gpr::Coord orient_est;
         gpr::Coord orient_rot_est;
@@ -292,16 +302,26 @@ void Dimer::optimizeRotationAngle(
         gpr::Coord tmp_G;
         double a1;
         double b1;
-        double omega;  // Rotational angle
+        double omega; // Actual rotational angle
 
+        // Robustness check: avoid division by zero if rotational force is negligible.
+        if (F_0 < 1e-12) {
+            orient_new = orient;
+            Curv = C_0;
+            image1.clear();
+            return; // Exit early as no rotation direction can be determined.
+        }
         orient_rot = F_rot_oriented / F_0;
 
-        // Estimate orientation and rotation direction
-        calculateOrientationVector(orient, orient_rot, omega_est, orient_est);
-        calculateRotationDirection(orient, orient_rot, omega_est,
+        // CRITICAL FIX: If omega_est is smaller than our trust threshold, we don't
+        // use it. Instead, we use the threshold angle itself as a minimum, forced
+        // rotation to "jiggle" the dimer and get a better gradient.
+        double angle_to_use = (omega_est < T_anglerot) ? T_anglerot : omega_est;
+
+        calculateOrientationVector(orient, orient_rot, angle_to_use, orient_est);
+        calculateRotationDirection(orient, orient_rot, angle_to_use,
                                    orient_rot_est);
 
-        // New location of image 1
         image1.R = R + orient_est * dimer_sep;
 
         calculatePotential(potential, gpr_model, image1);
@@ -313,27 +333,24 @@ void Dimer::optimizeRotationAngle(
         rotateForce(tmp_G, orient_est, F_rot_est);
 
         omega = calculateRotationAngle(F_rot_est, orient_rot_est,
-                                       F_rot_oriented, omega_est, a1, b1);
+                                       F_rot_oriented, angle_to_use, a1, b1);
 
-        // Calculate orientation and rotation direction
         calculateOrientationVector(orient, orient_rot, omega, orient_new);
+
+        gpr::Coord orient_rot_new;
         calculateRotationDirection(orient, orient_rot, omega, orient_rot_new);
 
-        // Calculate curvature energy along the new orientation
         if (estim_Curv)
             Curv = C_0 + a1 * (cos(2. * omega) - 1.) + b1 * sin(2. * omega);
         else
             Curv = 0.;
 
         if (estim_G1) {
-            // Eq. 19 from "Minimum mode saddle point searches using Gaussian
-            // process regression with inverse-distance covariance function",
-            // Olli-Pekka Koistinen, Vilhjalmur Asgeirsson, Aki Vehtari,
-            // Hannes Jonsson
-            double tmp_1 = sin(omega_est - omega) / sin(omega_est);
-            double tmp_2 = sin(omega) / sin(omega_est);
+            // Your original logic for estimating the gradient G1 is correct.
+            double tmp_1 = sin(angle_to_use - omega) / sin(angle_to_use);
+            double tmp_2 = sin(omega) / sin(angle_to_use);
             double tmp_3 =
-                (1. - cos(omega) - sin(omega) * tan(omega_est * 0.5));
+                (1. - cos(omega) - sin(omega) * tan(angle_to_use * 0.5));
 
             G1.resize(1, G01.getNumCols());
 

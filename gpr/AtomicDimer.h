@@ -252,6 +252,9 @@ private:
                                      const gpr::Coord& R_all,
                                      gpr::Index_t& num_es1);
 
+    bool isLookAheadVarianceTooHigh(const gpr::Coord& R_current,
+                                    const gpr::Coord& R_next_step);
+
     /**
      * @brief Return total number of evaluations passed.
      */
