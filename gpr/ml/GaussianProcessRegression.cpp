@@ -676,217 +676,137 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     ++num_of_potential_calls;
 }
 
-/**
- * @brief Main function to optimize the Gaussian Process hyperparameters.
- *
- * This function orchestrates the optimization process. It runs in a loop to
- * ensure that the resulting hyperparameters are stable.
- *
- * 1. Selects a representative subset of data.
- * 2. Performs numerical optimization of hyperparameters on this subset.
- * 3. Monitors the new parameters for instability.
- * 4. If instability is detected, the history size for the subset is increased,
- * and the entire process is repeated.
- * 5. If the parameters are stable, the loop terminates, and the final model is
- * updated with the full dataset.
- *
- * @param observation The full set of observed data (coordinates, energies,
- * gradients).
- */
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
-    const int max_retries = 3;  // To prevent potential infinite loops
-    int retry_count = 0;
+    aux::AuxiliaryFunctionality aux_func;
+    Eigen::VectorXd parameters_cf;  // assembled parameters of covariance
+                                    // functions and likelihood
 
-    while (retry_count <= max_retries) {
-        // 1. Select a subset of data for efficient optimization based on the
-        // current history size.
-        Observation optimization_observation =
-            selectOptimizationSubset(observation);
-
-        // 2. Run the numerical optimization on the subset.
-        Eigen::VectorXd optimized_parameters =
-            performHyperparameterOptimization(optimization_observation);
-
-        // If the numerical optimization itself fails, retrying with more data
-        // is unlikely to help. We break the loop and proceed with the failed
-        // state.
-        if (failedOptimizer) {
-            log_man << "Numerical optimization failed. Aborting optimization "
-                       "attempts.\n";
-            setParameters(
-                optimized_parameters);  // Set the (likely poor) parameters
-            break;
-        }
-
-        // 3. Set the new parameters so they can be monitored.
-        setParameters(optimized_parameters);
-
-        // 4. Monitor for instability. If it returns true, we need to retry.
-        bool should_retry =
-            monitorAndAdaptHyperparameters(optimized_parameters);
-
-        if (should_retry) {
-            retry_count++;
-            log_man << "Instability detected. Re-running optimization with an "
-                       "increased dataset. Attempt "
-                    << retry_count << "/" << max_retries << ".\n";
-        } else {
-            // Stability is acceptable, optimization is complete.
-            log_man
-                << "Hyperparameters appear stable. Finalizing optimization.\n";
-            break;  // Exit the while loop
-        }
-    }
-
-    if (retry_count > max_retries) {
-        log_man << "Warning: Reached max retries for optimization due to "
-                   "persistent instability.\n";
-    }
-
-    // 5. Update the model's internal state using the full dataset and the last
-    // successful set of hyperparameters.
-    updateModelWithFullData(observation);
-}
-
-/**
- * @brief Selects a subset of observations for hyperparameter optimization using
- * Farthest Point Sampling (FPS).
- *
- * If the total number of points is below a certain threshold
- * (fps_options.history), all points are used. Otherwise, FPS is used to select
- * a diverse subset, starting with the most recent point.
- *
- * @param full_observation The complete set of observations.
- * @return An Observation object containing the selected subset.
- */
-Observation GaussianProcessRegression::selectOptimizationSubset(
-    const Observation& full_observation) const
-{
+    // --- Partial (subset) optimization ---
     Observation optimization_observation;
     const int num_optimization_points = fps_options.history;
-    const int num_total_points = full_observation.R.getNumRows();
+    const int num_total_points = observation.R.getNumRows();
 
     if (num_total_points <= num_optimization_points) {
-        return full_observation;
-    }
+        optimization_observation = observation;
+    } else {
+        aux::Distance distance_calculator;
 
-    // --- Farthest Point Sampling (FPS) Implementation ---
-    aux::Distance distance_calculator;
-    std::vector<int> selected_indices;
-    std::vector<bool> is_selected(num_total_points, false);
+        std::vector<int> selected_indices;
+        std::vector<bool> is_selected(num_total_points, false);
 
-    // 1. Start with the most recent point.
-    int current_idx = num_total_points - 1;
-    selected_indices.push_back(current_idx);
-    is_selected[current_idx] = true;
+        // 1. Start with the most recent point.
+        int current_idx = num_total_points - 1;
+        selected_indices.push_back(current_idx);
+        is_selected[current_idx] = true;
 
-    std::vector<double> min_dists(num_total_points,
-                                  std::numeric_limits<double>::max());
+        // Vector storing the min distance of each point to the selected set
+        std::vector<double> min_dists(num_total_points,
+                                      std::numeric_limits<double>::max());
 
-    // 2. Iteratively select the remaining points.
-    for (int i = 1; i < num_optimization_points; ++i) {
-        Coord last_added_coord;
-        last_added_coord.append(full_observation.R, current_idx);
+        // 2. Iteratively select the remaining points.
+        for (int i = 1; i < num_optimization_points; ++i) {
+            // Coords of the point just added to the set
+            Coord last_added_coord;
+            last_added_coord.append(observation.R, current_idx);
 
-        // Update minimum distances for all unselected points
-        for (int j = 0; j < num_total_points; ++j) {
-            if (!is_selected[j]) {
-                Coord candidate_coord;
-                candidate_coord.append(full_observation.R, j);
+            // Update distances for all unselected points
+            for (int j = 0; j < num_total_points; ++j) {
+                if (!is_selected[j]) {
+                    Coord candidate_coord;
+                    candidate_coord.append(observation.R, j);
 
-                Field<double> dist_matrix;
-                // Note: This switch block could also be refactored into a
-                // separate function.
-                switch (fps_options.metric) {
-                    case DistanceMetricType::MAX_1D_LOG:
-                        distance_calculator.dist_max1Dlog(
-                            candidate_coord, last_added_coord,
-                            this->atoms_config, dist_matrix);
-                        break;
-                    case DistanceMetricType::EMD:
-                        distance_calculator.dist_emd(
-                            candidate_coord, last_added_coord,
-                            this->atoms_config, dist_matrix);
-                        break;
-                    case DistanceMetricType::RMSD:
-                        distance_calculator.dist_rmsd(
-                            candidate_coord, last_added_coord,
-                            this->atoms_config, dist_matrix);
-                        break;
-                    default:
-                        throw("Invalid distance metric for FPS.");
+                    Field<double> dist_matrix;
+                    switch (fps_options.metric) {
+                        case DistanceMetricType::MAX_1D_LOG: {
+                            distance_calculator.dist_max1Dlog(
+                                candidate_coord, last_added_coord,
+                                this->atoms_config, dist_matrix);
+                            break;
+                        }
+                        case DistanceMetricType::EMD: {
+                            distance_calculator.dist_emd(
+                                candidate_coord, last_added_coord,
+                                this->atoms_config, dist_matrix);
+                            break;
+                        }
+                        case DistanceMetricType::RMSD: {
+                            distance_calculator.dist_rmsd(
+                                candidate_coord, last_added_coord,
+                                this->atoms_config, dist_matrix);
+                            break;
+                        }
+                        default:
+                            throw("Shouldn't be here");
+                    }
+                    // dist_matrix will be 1x1, containing the distance
+                    min_dists[j] = std::min(min_dists[j], dist_matrix(0, 0));
                 }
-                min_dists[j] = std::min(min_dists[j], dist_matrix(0, 0));
+            }
+
+            // Find the unselected point with the maximum minimum distance
+            double max_min_dist = -1.0;
+            int farthest_point_idx = -1;
+            for (int j = 0; j < num_total_points; ++j) {
+                if (!is_selected[j]) {
+                    if (min_dists[j] > max_min_dist) {
+                        max_min_dist = min_dists[j];
+                        farthest_point_idx = j;
+                    }
+                }
+            }
+
+            if (farthest_point_idx != -1) {
+                current_idx = farthest_point_idx;
+                selected_indices.push_back(current_idx);
+                is_selected[current_idx] = true;
+            } else {
+                break;
             }
         }
 
-        // Find the unselected point with the maximum minimum distance
-        double max_min_dist = -1.0;
-        int farthest_point_idx = -1;
-        for (int j = 0; j < num_total_points; ++j) {
-            if (!is_selected[j] && min_dists[j] > max_min_dist) {
-                max_min_dist = min_dists[j];
-                farthest_point_idx = j;
-            }
-        }
-
-        if (farthest_point_idx != -1) {
-            current_idx = farthest_point_idx;
-            selected_indices.push_back(current_idx);
-            is_selected[current_idx] = true;
-        } else {
-            break;  // No more points to select
+        // 3. Build the final optimization_observation from the selected indices
+        std::sort(selected_indices.begin(), selected_indices.end());
+        for (int idx: selected_indices) {
+            optimization_observation.R.append(observation.R, idx);
+            optimization_observation.E.append(observation.E, idx);
+            optimization_observation.G.append(observation.G, idx);
         }
     }
 
-    // 3. Build the final optimization_observation from the selected indices
-    std::sort(selected_indices.begin(), selected_indices.end());
-    for (int idx: selected_indices) {
-        optimization_observation.R.append(full_observation.R, idx);
-        optimization_observation.E.append(full_observation.E, idx);
-        optimization_observation.G.append(full_observation.G, idx);
-    }
-
-    return optimization_observation;
-}
-
-/**
- * @brief Performs the numerical optimization of hyperparameters.
- *
- * This function assembles the necessary matrices from the observation subset,
- * invokes the chosen optimization algorithm, and returns the optimized
- * parameters.
- *
- * @param opt_observation The subset of data to use for optimization.
- * @return An Eigen::VectorXd containing the optimized hyperparameters.
- */
-Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
-    const Observation& opt_observation)
-{
-    aux::AuxiliaryFunctionality aux_func;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
+    aux_func.assembleMatrixOfRepetitiveCoordinates(optimization_observation.R,
                                                    opt_R_matrix, opt_R_indices);
-    aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
+    aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
+    // ---end subset--
 
-    // Get current parameters to serve as the initial guess
-    Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
-    Eigen::VectorXd old_parameters_cf = parameters_cf;
+    // The order is taken from gp_pak.m from MATLAB.
+    // Note that only sexpat_cov_func actually return some meaningful data
+    // parameters_cf = const_cov_fun->combineParameters();
+    parameters_cf = sexpat_cov_func->combineParameters();
+    Eigen::VectorXd old_parameters_cf = sexpat_cov_func->combineParameters();
+    // parameters_cf = lik_gaussian->combineParameters();
 
+    // log_man << "Parameters before SCG: " << parameters_cf << "\n";
     std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_alg_settings); },
                popt);
 
     if (this->report_level >= 2) {
-        log_man << "Starting optimization with " << opt_R_matrix.rows()
-                << " data points.\n";
+        log_man << "R_matrix size for optimization " << opt_R_matrix.size()
+                << " over ( " << opt_R_matrix.rows() << ", "
+                << opt_R_matrix.cols() << " )"
+                << "\n";
     }
 
-    auto start = std::chrono::steady_clock::now();
+    std::chrono::time_point<std::chrono::steady_clock> start;
+
+    if (this->report_level >= 2) {
+        start = std::chrono::steady_clock::now();
+    }
 
     std::visit(
         [&](auto& _popt) {
@@ -895,140 +815,116 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 parameters_cf,
                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                 *this);
-            failedOptimizer =
-                _popt.failedOptim;  // Set member flag based on result
+            if (_popt.failedOptim) {
+                log_man << "Set optim failure in GP\n";
+                failedOptimizer = true;
+            } else {
+                log_man << "Optimize success \n";
+                failedOptimizer = false;
+            }
         },
         popt);
 
     if (this->report_level >= 2) {
-        auto elp_time = (std::chrono::steady_clock::now() - start);
-        auto elp_seconds =
-            std::chrono::duration_cast<std::chrono::duration<double>>(elp_time);
-
-        log_man << "Optimization finished in: " << elp_seconds.count()
-                << "s. Success: " << !failedOptimizer << "\n";
-        log_man << "Parameter change norm: "
-                << (old_parameters_cf - parameters_cf).norm() << "\n";
+        std::chrono::duration<double> elp_time =
+            std::chrono::steady_clock::now() - start;
+        log_man << "optimize time: " << elp_time.count() << "s\n";
     }
 
-    return parameters_cf;
-}
+    setParameters(parameters_cf);
 
-/**
- * @brief Monitors hyperparameter history for oscillations and adapts the FPS
- * history size.
- *
- * If the ratio of sign flips in the recent history of hyperparameter updates
- * exceeds a threshold, it indicates instability. In response, the size of the
- * data subset for future optimizations is increased.
- *
- * @param new_parameters The latest vector of optimized hyperparameters.
- * @return bool Returns 'true' if the history size was increased (signaling a
- * need to retry), 'false' otherwise.
- */
-bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
-    const Eigen::VectorXd& new_parameters)
-{
-    // 1. Store the latest hyperparameter vector and maintain history buffer
-    // size.
-    hyperparameter_history_.push_back(new_parameters);
+    // 1. Store the latest hyperparameter vector
+    hyperparameter_history_.push_back(parameters_cf);
+
+    // 2. Keep the history buffer at a fixed size. We need at least 3 points to
+    // check for one sign flip.
     while (hyperparameter_history_.size() > monitoring_window_ + 1) {
         hyperparameter_history_.pop_front();
     }
 
-    // 2. Check for instability only if we have enough data and history is not
-    // maxed out.
-    if (hyperparameter_history_.size() != monitoring_window_ + 1 ||
-        fps_options.history >= max_history_) {
-        return false;  // Not enough data or already maxed out, so no retry.
-    }
+    // 3. Run the check only if we have enough data and history is not maxed out
+    if (hyperparameter_history_.size() == monitoring_window_ + 1 &&
+        fps_options.history < max_history_) {
+        int num_params = parameters_cf.size();
+        // With M points, we can calculate M-2 sign flips using a 3-point
+        // window. Here, we have monitoring_window_ + 1 points, so we can check
+        // monitoring_window_ - 1 flips.
+        int total_possible_flips = num_params * (monitoring_window_ - 1);
+        int sign_flips = 0;
 
-    const int num_params = new_parameters.size();
-    const int total_possible_flips = num_params * (monitoring_window_ - 1);
-    if (total_possible_flips <= 0) {
-        return false;  // Cannot compute flips, so no retry.
-    }
+        // Iterate through the history to check for oscillations.
+        // The loop must stop earlier to prevent out-of-bounds access on `i+2`.
+        for (int i = 0; i < monitoring_window_ - 1; ++i) {
+            // Get three consecutive hyperparameter sets: h_old, h_mid, h_new
+            const Eigen::VectorXd& h_old = hyperparameter_history_[i];
+            const Eigen::VectorXd& h_mid = hyperparameter_history_[i + 1];
+            // The highest index for h_new will be (monitoring_window_ - 2) + 2
+            // = monitoring_window_ which is valid since the size is
+            // monitoring_window_ + 1.
+            const Eigen::VectorXd& h_new = hyperparameter_history_[i + 2];
 
-    int sign_flips = 0;
-    // Iterate through a 3-point sliding window to check for oscillations.
-    for (size_t i = 0; i < monitoring_window_ - 1; ++i) {
-        const Eigen::VectorXd& h_old = hyperparameter_history_[i];
-        const Eigen::VectorXd& h_mid = hyperparameter_history_[i + 1];
-        const Eigen::VectorXd& h_new = hyperparameter_history_[i + 2];
+            // Calculate the update vectors
+            Eigen::VectorXd delta1 = h_mid - h_old;
+            Eigen::VectorXd delta2 = h_new - h_mid;
 
-        Eigen::VectorXd delta1 = h_mid - h_old;
-        Eigen::VectorXd delta2 = h_new - h_mid;
+            // Check for sign flips for each hyperparameter component
+            for (int j = 0; j < num_params; ++j) {
+                if (delta1(j) * delta2(j) < -1e-9) {
+                    sign_flips++;
+                }
+            }
+        }
 
-        // Check for sign flips for each hyperparameter component
-        for (int j = 0; j < num_params; ++j) {
-            if (delta1(j) * delta2(j) < -1e-9) {  // Using a small tolerance
-                sign_flips++;
+        // Avoid division by zero if total_possible_flips is 0 (e.g., if
+        // monitoring_window_ <= 1)
+        if (total_possible_flips > 0) {
+            double flip_ratio =
+                static_cast<double>(sign_flips) / total_possible_flips;
+
+            if (flip_ratio > flip_threshold_) {
+                log_man << "Hyperparameter instability detected! Flip ratio: "
+                        << flip_ratio << " > " << flip_threshold_ << "\n";
+
+                int old_history = fps_options.history;
+                fps_options.history =
+                    std::min(old_history + history_increment_, max_history_);
+
+                log_man << "Increasing FPS history size from " << old_history
+                        << " to " << fps_options.history << "\n";
+
+                // Clear history after adjustment to start fresh monitoring
+                hyperparameter_history_.clear();
             }
         }
     }
 
-    // 3. If instability is detected, increase the history size and signal for a
-    // retry.
-    double flip_ratio = static_cast<double>(sign_flips) / total_possible_flips;
-    if (flip_ratio > flip_threshold_) {
-        log_man << "Hyperparameter instability detected! Flip ratio: "
-                << flip_ratio << " > " << flip_threshold_ << "\n";
-
-        int old_history = fps_options.history;
-        fps_options.history =
-            std::min(old_history + history_increment_, max_history_);
-
-        log_man << "Increasing FPS history size from " << old_history << " to "
-                << fps_options.history << "\n";
-
-        // Clear history after adjustment to start fresh monitoring on the next
-        // attempt.
-        hyperparameter_history_.clear();
-        return true;  // Signal to retry
-    }
-
-    // No instability detected, no retry needed.
-    return false;
-}
-
-/**
- * @brief Updates the GPR model's internal state using the full dataset.
- *
- * After hyperparameters are optimized, this function re-evaluates the
- * covariance matrix and its Cholesky decomposition using all available data
- * points.
- *
- * @param full_observation The complete set of observations.
- */
-void GaussianProcessRegression::updateModelWithFullData(
-    const Observation& full_observation)
-{
-    aux::AuxiliaryFunctionality aux_func;
-
-    // Assemble matrices with the full dataset
-    aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R, R_matrix,
-                                                   R_indices);
-    aux_func.assembleVectorFromEnergyAndGradient(full_observation,
-                                                 energy_and_gradient);
-
-    // Re-decompose the covariance matrix with new hyperparameters and full data
-    is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
-
-    if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite after "
-                   "re-evaluation with full dataset.\n";
-    } else {
-        calculateMeanPrediction(energy_and_gradient);
-        calculatePosteriorMeanPrediction();
-    }
-
     if (this->report_level >= 2) {
-        log_man << "Final model updated with "
-                << full_observation.R.getNumRows() << " data points.\n";
+        log_man << "Parameter size " << parameters_cf.size() << "\n";
         log_man << "magnSigma2: " << sexpat_cov_func->getMagnSigma2() << "\n";
         log_man << "lengthScales:\n"
                 << sexpat_cov_func->getLengthScaleRef().extractEigenVector()
                 << "\n";
+        // log_man << "Difference: " << old_parameters_cf - parameters_cf <<
+        // "\n";
+        log_man << "Parameter Norm: "
+                << (old_parameters_cf - parameters_cf).norm() << "\n";
+    }
+
+    // --- Re-calculate with full dataset ---
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix,
+                                                   R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                 energy_and_gradient);
+
+    is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
+
+    if (!is_decomposed_succesfully) {
+        log_man << "Warning! Matrix L is not positive definite after "
+                   "re-evaluation with full dataset."
+                << "\n";
+    } else {
+        calculateMeanPrediction(energy_and_gradient);
+        calculatePosteriorMeanPrediction();
     }
 }
 
