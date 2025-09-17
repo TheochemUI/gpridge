@@ -47,7 +47,33 @@ double SexpatCF::calculateLogPrior()
         sum_length_scale += log(lengthScale[n]);
     }
 
-    lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) + log(magnSigma2);
+    // lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) + log(magnSigma2);
+
+    // Prior for magnSigma2 (Signal Variance) ---
+    // We use a Log-Normal prior to keep magnSigma2 positive and penalize large
+    // values. A LogNormal(mu, sigma) distribution for a variable x has the
+    // log-probability: log(P(x)) = - (log(x) - mu)^2 / (2*sigma^2) -
+    // log(x*sigma*sqrt(2*pi))
+
+    const double magnSigma2_target = 0.2;  // Desired center of the distribution
+    const double prior_mu =
+        std::log(magnSigma2_target);  // mu parameter for the log-normal
+    const double prior_sigma =
+        0.5;  // Controls the strength of the penalty. Smaller = stronger.
+
+    if (magnSigma2 > 1e-9)  // Ensure magnSigma2 is positive for log
+    {
+        const double log_magnSigma2 = std::log(magnSigma2);
+        // We only need the terms that depend on magnSigma2 for optimization
+        const double lp_magnSigma2 =
+            -std::pow(log_magnSigma2 - prior_mu, 2) /
+                (2.0 * prior_sigma * prior_sigma) -
+            log_magnSigma2;  // From the jacobian/transformation
+        lp += lp_magnSigma2;
+    } else {
+        // Return a very large penalty if magnSigma2 is zero or negative
+        return -std::numeric_limits<double>::infinity();
+    }
 
     lp += prior_gaussian.calculateLogPrior(lengthScale) + sum_length_scale;
 
@@ -66,16 +92,31 @@ Field<double> SexpatCF::calculateLogPriorGradient()
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-    // FIXME: check if magnSigma2 should be a Field, avoid unnecessary
-    //        memory allocations
+    // // FIXME: check if magnSigma2 should be a Field, avoid unnecessary
+    // //        memory allocations
     lpg.resize(1, 1 + num_length_scales);
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
+    // magnSigma2_loc.resize(1, 1);
+    // magnSigma2_loc(0, 0) = magnSigma2;
 
-    // FIXME: check if lpgs may have two elements
-    lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
-    lpg(0, 0) = lpgs[0] * magnSigma2 + 1.;
-    //    lpg(0, 1) = lpgs[1];
+    // // FIXME: check if lpgs may have two elements
+    // lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
+    // lpg(0, 0) = lpgs[0] * magnSigma2 + 1.;
+    // //    lpg(0, 1) = lpgs[1];
+
+    // --- Gradient for magnSigma2 ---
+    const double magnSigma2_target = 0.2;
+    const double prior_mu = std::log(magnSigma2_target);
+    const double prior_sigma = 0.5;
+
+    if (magnSigma2 > 1e-9) {
+        const double log_magnSigma2 = std::log(magnSigma2);
+        // Gradient of logP w.r.t log(magnSigma2) is: -(log(magnSigma2) -
+        // mu)/sigma^2 - 1
+        lpg(0, 0) =
+            -(log_magnSigma2 - prior_mu) / (prior_sigma * prior_sigma) - 1.0;
+    } else {
+        lpg(0, 0) = 0;  // Or handle as an error
+    }
 
     // FIXME: check if lpgs may have more then num_length_scales elements
     lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
