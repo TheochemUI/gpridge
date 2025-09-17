@@ -365,6 +365,7 @@ private:
     bool is_decomposed_succesfully;
 
     Index_t num_of_potential_calls;
+    AtomsConfiguration atoms_config;
 
 protected:
     EigenMatrix C;      // Auxiliary matrix
