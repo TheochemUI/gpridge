@@ -60,6 +60,7 @@ GaussianProcessRegression::~GaussianProcessRegression()
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
+    this->atoms_config = conf_info;
     PriorBase prior_parameters;
 
     sigma2 = parameters.gp_sigma2.value;
@@ -676,10 +677,89 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     Eigen::VectorXd parameters_cf;  // assembled parameters of covariance
                                     // functions and likelihood
 
-    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix,
-                                                   R_indices);
-    aux_func.assembleVectorFromEnergyAndGradient(observation,
-                                                 energy_and_gradient);
+    // --- Partial (subset) optimization ---
+    Observation optimization_observation;
+    const int num_optimization_points = 5;
+    const int num_total_points = observation.R.getNumRows();
+
+    if (num_total_points <= num_optimization_points) {
+        optimization_observation = observation;
+    } else {
+        aux::Distance distance_calculator;
+
+        std::vector<int> selected_indices;
+        std::vector<bool> is_selected(num_total_points, false);
+
+        // 1. Start with the most recent point.
+        int current_idx = num_total_points - 1;
+        selected_indices.push_back(current_idx);
+        is_selected[current_idx] = true;
+
+        // Vector to store the minimum distance of each point to the selected set
+        std::vector<double> min_dists(num_total_points,
+                                      std::numeric_limits<double>::max());
+
+        // 2. Iteratively select the remaining points.
+        for (int i = 1; i < num_optimization_points; ++i) {
+            // Coords of the point just added to the set
+            Coord last_added_coord;
+            last_added_coord.append(observation.R, current_idx);
+
+            // Update distances for all unselected points
+            for (int j = 0; j < num_total_points; ++j) {
+                if (!is_selected[j]) {
+                    Coord candidate_coord;
+                    candidate_coord.append(observation.R, j);
+
+                    Field<double> dist_matrix;
+                    distance_calculator.dist_emd(
+                        candidate_coord, last_added_coord, this->atoms_config,
+                        dist_matrix);
+
+                    // dist_matrix will be 1x1, containing the distance
+                    min_dists[j] = std::min(min_dists[j], dist_matrix(0, 0));
+                }
+            }
+
+            // Find the unselected point with the maximum minimum distance
+            double max_min_dist = -1.0;
+            int farthest_point_idx = -1;
+            for (int j = 0; j < num_total_points; ++j) {
+                if (!is_selected[j]) {
+                    if (min_dists[j] > max_min_dist) {
+                        max_min_dist = min_dists[j];
+                        farthest_point_idx = j;
+                    }
+                }
+            }
+
+            if (farthest_point_idx != -1) {
+                current_idx = farthest_point_idx;
+                selected_indices.push_back(current_idx);
+                is_selected[current_idx] = true;
+            } else {
+                break;
+            }
+        }
+
+        // 3. Build the final optimization_observation from the selected indices
+        std::sort(selected_indices.begin(), selected_indices.end());
+        for (int idx : selected_indices) {
+            optimization_observation.R.append(observation.R, idx);
+            optimization_observation.E.append(observation.E, idx);
+            optimization_observation.G.append(observation.G, idx);
+        }
+    }
+
+    Eigen::MatrixXd opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        optimization_observation.R, opt_R_matrix, opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
+                                                 opt_energy_and_gradient);
+    // ---end subset--
 
     // The order is taken from gp_pak.m from MATLAB.
     // Note that only sexpat_cov_func actually return some meaningful data
@@ -693,9 +773,9 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                popt);
 
     if (this->report_level >= 2) {
-        log_man << "R_matrix size for optimization " << R_matrix.size()
-                << " over ( " << R_matrix.rows() << ", " << R_matrix.cols()
-                << " )"
+        log_man << "R_matrix size for optimization " << opt_R_matrix.size()
+                << " over ( " << opt_R_matrix.rows() << ", "
+                << opt_R_matrix.cols() << " )"
                 << "\n";
     }
 
@@ -708,7 +788,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     std::visit(
         [&](auto& _popt) {
             _popt.optimize(
-                R_matrix, R_indices, energy_and_gradient, parameters_cf,
+                opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                parameters_cf,
                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                 *this);
             if (_popt.failedOptim) {
@@ -739,7 +820,23 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         log_man << "Parameter Norm: "
                 << (old_parameters_cf - parameters_cf).norm() << "\n";
     }
-    calculatePosteriorMeanPrediction();
+
+    // --- Re-calculate with full dataset ---
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, R_matrix,
+                                                   R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                 energy_and_gradient);
+
+    is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
+
+    if (!is_decomposed_succesfully) {
+        log_man << "Warning! Matrix L is not positive definite after "
+                   "re-evaluation with full dataset."
+                << "\n";
+    } else {
+        calculateMeanPrediction(energy_and_gradient);
+        calculatePosteriorMeanPrediction();
+    }
 }
 
 } /* namespace gpr */

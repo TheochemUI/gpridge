@@ -360,7 +360,7 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     distance.dist_emd(R_new, R_all, atoms_config, dist);
     __dist = dist.getMinElt();
 
-    double thresh = 1.2; // 0.4 // fabs(log(ratio_at_limit));
+    double thresh = 1.2;  // 0.4 // fabs(log(ratio_at_limit));
     if (__dist > thresh) {
         ++num_es1;
         res = true;
