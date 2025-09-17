@@ -18,6 +18,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder)
 {
+    const double max_log_magnSigma2 = std::log(1.5);
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
     gpr::Index_t grad_count = 1;
@@ -81,6 +82,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
             sigma = sigma0 / sqrt(kappa);
             x_plus = w + sigma * p;
+            if (x_plus(0) > max_log_magnSigma2) {
+                x_plus(0) = max_log_magnSigma2;
+            }
             energy_and_gradient.energy = &tmp;
             energy_and_gradient.gradient = &r_new;
             (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
@@ -112,6 +116,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         // Calculate the comparison ratio
         x_new = w + alpha * p;
+        if (x_new(0) > max_log_magnSigma2) {
+            x_new(0) = max_log_magnSigma2;
+        }
         energy_and_gradient.energy = &f_new;
         energy_and_gradient.gradient = &r_new;
         (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
