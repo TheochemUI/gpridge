@@ -894,6 +894,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << " data points.\n";
     }
 
+    double initial_strength = 1e-4;
+    double growth_factor = 1e-3;
+    double current_barrier_strength =
+        initial_strength + growth_factor * opt_observation.R.getNumPoints();
     auto start = std::chrono::steady_clock::now();
 
     std::visit(
@@ -902,7 +906,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                 parameters_cf,
                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                *this);
+                *this, current_barrier_strength);
             failedOptimizer =
                 _popt.failedOptim;  // Set member flag based on result
         },
