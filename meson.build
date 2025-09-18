@@ -25,12 +25,12 @@ endif
 
 gprd_deps += eigen_dep
 
-# if get_option('use_highs')
+if get_option('use_highs')
     gprd_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
     gprd_deps += highs_proj.get_variable('highs_dep')
     gprd_incdirs += highs_proj.get_variable('_incdirs')
-# endif
+endif
 
 if get_option('use_hdf5')
     gprd_args += ['-DWITH_HDF5']
@@ -68,7 +68,6 @@ libgprd = library(
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/ADAM.cpp',
-    'gpr/ml/HiGHS_IPM.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogUnif.cpp',
