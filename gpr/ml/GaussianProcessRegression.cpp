@@ -10,6 +10,7 @@
 
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/ml/HiGHS_IPM.hpp"
 
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
@@ -72,13 +73,14 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     jitter_sigma2 = parameters.jitter_sigma2.value;
     report_level = parameters.report_level.value;
 
-    if (parameters.optimization_alg.value == "SCG_opt") {
-        popt.emplace<funcmin::SCG>();
-    } else if (parameters.optimization_alg.value == "ADAM_opt") {
-        popt.emplace<funcmin::ADAM>();
-    } else {
-        popt.emplace<funcmin::SCG>();
-    }
+    // if (parameters.optimization_alg.value == "SCG_opt") {
+    //     popt.emplace<funcmin::SCG>();
+    // } else if (parameters.optimization_alg.value == "ADAM_opt") {
+    //     popt.emplace<funcmin::ADAM>();
+    // } else {
+    //     popt.emplace<funcmin::SCG>();
+    // }
+    popt.emplace<funcmin::HiGHS_IPM>();
 
     // Initialize Gaussian likelihood
     prior_parameters.setMu(parameters.prior_mu.value);
