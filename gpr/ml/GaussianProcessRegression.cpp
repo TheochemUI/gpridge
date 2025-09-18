@@ -616,6 +616,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 {
     Eigen::LLT<EigenMatrix> llt;
 
+    const double minimum_jitter = 1e-8;
+    C.diagonal().array() += minimum_jitter;
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
     llt.compute(C);
     L = llt.matrixL();

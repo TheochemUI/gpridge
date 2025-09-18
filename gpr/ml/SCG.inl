@@ -18,7 +18,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder)
 {
-    const double max_log_magnSigma2 = std::log(1.5);
+    const double max_log_magnSigma2 = std::log(2);
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
     gpr::Index_t grad_count = 1;
