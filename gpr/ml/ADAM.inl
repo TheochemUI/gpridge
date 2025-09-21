@@ -2,6 +2,7 @@
 #define ADAM_inl
 
 #include <cmath>
+#include <cfloat>
 
 namespace funcmin {
 
@@ -29,6 +30,8 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     double last_energy = std::numeric_limits<double>::max();
     double current_lr = settings.learning_rate;
 
+    double grad_norm = 1.0;
+
     this->failedOptim = true;
     if (settings.report_level >= 1) log_man << "\n";
 
@@ -49,12 +52,25 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             return;
         }
 
-        // --- NEW: Apply weight decay (L2 regularization) ---
+        // --- NORMALIZATION START ---
+        // On the first step, determine the gradient's characteristic scale.
+        if (t == 1) {
+            grad_norm = g.norm();
+            // If the initial gradient is effectively zero, avoid normalization.
+            if (grad_norm < DBL_EPSILON) {
+                grad_norm = 1.0;
+            }
+        }
+        // Normalize the current gradient by the initial gradient's norm.
+        g /= grad_norm;
+        // --- NORMALIZATION END ---
+
+        // Apply weight decay (L2 regularization) to the normalized gradient
         if (settings.weight_decay > 0.0) {
             g += settings.weight_decay * w;
         }
 
-        // Standard ADAM moment updates
+        // Standard ADAM moment updates with the normalized gradient
         m = settings.beta1 * m + one_minus_beta1 * g;
         v = settings.beta2 * v + one_minus_beta2 * g.array().square().matrix();
 
@@ -65,11 +81,9 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         Eigen::VectorXd v_hat;
 
         if (settings.amsgrad) {
-            // --- NEW: Update v_max and use it for the v_hat calculation ---
             v_max = v_max.array().max(v.array()).matrix();
             v_hat = v_max / (1.0 - beta2_t);
         } else {
-            // Standard bias correction for v
             v_hat = v / (1.0 - beta2_t);
         }
 
