@@ -32,6 +32,27 @@ if get_option('use_highs')
     gprd_incdirs += highs_proj.get_variable('_incdirs')
 endif
 
+ceres_dep = dependency('Ceres', required: false, not_found_message: 'falling back to subproject')
+
+if not ceres_dep.found()
+    ceres_opts = cmake.subproject_options()
+    ceres_opts.add_cmake_defines(
+        {
+            'BUILD_BENCHMARKS': false,
+            'BUILD_EXAMPLES': false,
+            'BUILD_TESTING': false,
+            'MINIGLOG': true,
+            'USE_CUDA': false,
+            'GFLAGS': false,
+        },
+    )
+    ceres_opts.set_install(false)
+    ceres = cmake.subproject('ceres-solver', options: ceres_opts)
+    ceres_dep = ceres.dependency('ceres')
+endif
+
+gprd_deps += ceres_dep
+
 if get_option('use_hdf5')
     gprd_args += ['-DWITH_HDF5']
     gprd_deps += dependency(
@@ -68,6 +89,7 @@ libgprd = library(
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/ADAM.cpp',
+    'gpr/ml/Ceres.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogUnif.cpp',

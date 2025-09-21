@@ -76,6 +76,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
         popt.emplace<funcmin::SCG>();
     } else if (parameters.optimization_alg.value == "ADAM_opt") {
         popt.emplace<funcmin::ADAM>();
+    } else if (parameters.optimization_alg.value == "Ceres_opt") {
+        popt.emplace<funcmin::Ceres>();
     } else {
         popt.emplace<funcmin::SCG>();
     }
