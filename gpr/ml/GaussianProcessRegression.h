@@ -351,6 +351,7 @@ public:
      * */
     void calculateVariance(Observation& image1);
 
+    SexpatCF* sexpat_cov_func;
 private:
     double sigma2;
     double jitter_sigma2;
@@ -358,7 +359,6 @@ private:
     uint8_t report_level;
 
     LikGaussian* lik_gaussian;
-    SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
 
     io::LogManager log_man;
