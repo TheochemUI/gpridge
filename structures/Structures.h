@@ -145,12 +145,12 @@ struct OptimizationAlgorithmSettings {
         // ADAM-specific parameters
         // NOTE(rg): Generally a high learning rate here is fine, just need to
         // reach a low value, fast
-        learning_rate = 1e-3;  // from PyTorch
-        learning_rate_decay = 0.999;
+        learning_rate = 1e-1;  // from PyTorch
+        learning_rate_decay = 0.99;
         beta1 = 0.9;
-        beta2 = 0.99;
+        beta2 = 0.999;
         epsilon = 1.0e-8;
-        weight_decay = 0.0;
+        weight_decay = 0.1;
         amsgrad = true;
     }
 };
