@@ -372,6 +372,7 @@ private:
     AtomsConfiguration atoms_config;
     struct farthest_point_sampling_t {
         int history;
+        int latest_points;
         DistanceMetricType metric;
     } fps_options;
 
