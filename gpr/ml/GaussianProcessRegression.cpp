@@ -974,21 +974,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     double growth_factor = 1e-3;
     double current_barrier_strength =
         initial_strength + growth_factor * opt_observation.R.getNumPoints();
-    // Pre-compute the normalization factor before starting the optimization.
-    gpr::EnergyAndGradient eg;
-    double raw_energy;
-    Eigen::VectorXd raw_gradient(parameters_cf.size());
-    eg.energy = &raw_energy;
-    eg.gradient = &raw_gradient;
-
-    // Use a temporary instance to compute the initial gradient.
-    evaluateEnergyAndGradient(parameters_cf, opt_R_matrix, opt_R_indices,
-                              opt_energy_and_gradient, eg);
-
-    double normalization_factor = raw_gradient.norm();
-    if (normalization_factor < DBL_EPSILON) {
-        normalization_factor = 1.0;
-    }
     auto start = std::chrono::steady_clock::now();
 
     std::visit(
@@ -997,7 +982,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                 parameters_cf,
                 &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                *this, current_barrier_strength, normalization_factor);
+                *this, current_barrier_strength);
             failedOptimizer =
                 _popt.failedOptim;  // Set member flag based on result
         },
