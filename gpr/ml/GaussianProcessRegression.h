@@ -372,7 +372,6 @@ private:
     AtomsConfiguration atoms_config;
     struct farthest_point_sampling_t {
         int history;
-        int latest_points;
         DistanceMetricType metric;
     } fps_options;
 
@@ -394,11 +393,11 @@ protected:
     // How many past steps to look at.
     const int monitoring_window_ = 5;
     // If >this% of updates are oscillations, increase history.
-    const double flip_threshold_ = 0.9;
+    const double flip_threshold_ = 0.6;
     // How much to increase history by.
-    const int history_increment_ = 5;
+    const int history_increment_ = 2;
     // A sane upper limit to prevent performance issues.
-    const int max_history_ = 20;
+    const int max_history_ = 30;
     Observation selectOptimizationSubset(
         const Observation& full_observation) const;
     Eigen::VectorXd performHyperparameterOptimization(

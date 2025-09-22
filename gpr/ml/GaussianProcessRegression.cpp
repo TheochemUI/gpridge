@@ -41,7 +41,6 @@ GaussianProcessRegression::GaussianProcessRegression()
     num_of_potential_calls = 0;
     failedOptimizer = false;
     fps_options.history = 5;
-    fps_options.latest_points = 2;
     fps_options.metric = DistanceMetricType::EMD;
 }
 
@@ -776,83 +775,62 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 {
     Observation optimization_observation;
     const int num_optimization_points = fps_options.history;
-    const int num_latest_points = fps_options.latest_points;
     const int num_total_points = full_observation.R.getNumRows();
 
     if (num_total_points <= num_optimization_points) {
         return full_observation;
     }
 
-    // --- Combined Latest + Farthest Point Sampling (FPS) Implementation ---
+    // --- Farthest Point Sampling (FPS) Implementation ---
     aux::Distance distance_calculator;
     std::vector<int> selected_indices;
     std::vector<bool> is_selected(num_total_points, false);
 
-    // 1. Start with the 'num_latest_points' most recent points.
-    int num_fps_points_to_select = num_optimization_points - num_latest_points;
+    // 1. Start with the most recent point.
+    int current_idx = num_total_points - 1;
+    selected_indices.push_back(current_idx);
+    is_selected[current_idx] = true;
 
-    // Ensure we don't try to select more "latest" points than available
-    int actual_latest_points = std::min(num_latest_points, num_total_points);
-    num_fps_points_to_select =
-        std::max(0, num_optimization_points - actual_latest_points);
-
-    for (int i = 0; i < actual_latest_points; ++i) {
-        int current_idx = num_total_points - 1 - i;
-        selected_indices.push_back(current_idx);
-        is_selected[current_idx] = true;
-    }
-
-    if (num_fps_points_to_select <= 0) {
-        // We've already selected enough points just from the latest ones.
-        std::sort(selected_indices.begin(), selected_indices.end());
-        for (int idx: selected_indices) {
-            optimization_observation.R.append(full_observation.R, idx);
-            optimization_observation.E.append(full_observation.E, idx);
-            optimization_observation.G.append(full_observation.G, idx);
-        }
-        return optimization_observation;
-    }
-
-    // --- FPS Implementation for the remaining points ---
     std::vector<double> min_dists(num_total_points,
                                   std::numeric_limits<double>::max());
 
-    // Initialize min_dists based on the latest points already selected
-    for (int i = 0; i < num_total_points; ++i) {
-        if (!is_selected[i]) {
-            Coord candidate_coord;
-            candidate_coord.append(full_observation.R, i);
-            for (int latest_idx: selected_indices) {
-                Coord latest_coord;
-                latest_coord.append(full_observation.R, latest_idx);
+    // 2. Iteratively select the remaining points.
+    for (int i = 1; i < num_optimization_points; ++i) {
+        Coord last_added_coord;
+        last_added_coord.append(full_observation.R, current_idx);
+
+        // Update minimum distances for all unselected points
+        for (int j = 0; j < num_total_points; ++j) {
+            if (!is_selected[j]) {
+                Coord candidate_coord;
+                candidate_coord.append(full_observation.R, j);
 
                 Field<double> dist_matrix;
+                // Note: This switch block could also be refactored into a
+                // separate function.
                 switch (fps_options.metric) {
                     case DistanceMetricType::MAX_1D_LOG:
                         distance_calculator.dist_max1Dlog(
-                            candidate_coord, latest_coord, this->atoms_config,
-                            dist_matrix);
+                            candidate_coord, last_added_coord,
+                            this->atoms_config, dist_matrix);
                         break;
                     case DistanceMetricType::EMD:
                         distance_calculator.dist_emd(
-                            candidate_coord, latest_coord, this->atoms_config,
-                            dist_matrix);
+                            candidate_coord, last_added_coord,
+                            this->atoms_config, dist_matrix);
                         break;
                     case DistanceMetricType::RMSD:
                         distance_calculator.dist_rmsd(
-                            candidate_coord, latest_coord, this->atoms_config,
-                            dist_matrix);
+                            candidate_coord, last_added_coord,
+                            this->atoms_config, dist_matrix);
                         break;
                     default:
                         throw("Invalid distance metric for FPS.");
                 }
-                min_dists[i] = std::min(min_dists[i], dist_matrix(0, 0));
+                min_dists[j] = std::min(min_dists[j], dist_matrix(0, 0));
             }
         }
-    }
 
-    // 2. Iteratively select the remaining FPS points.
-    for (int i = 0; i < num_fps_points_to_select; ++i) {
         // Find the unselected point with the maximum minimum distance
         double max_min_dist = -1.0;
         int farthest_point_idx = -1;
@@ -864,42 +842,9 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
         }
 
         if (farthest_point_idx != -1) {
-            // Add the new point and update min_dists for all other unselected
-            // points
-            selected_indices.push_back(farthest_point_idx);
-            is_selected[farthest_point_idx] = true;
-
-            Coord farthest_coord;
-            farthest_coord.append(full_observation.R, farthest_point_idx);
-
-            for (int j = 0; j < num_total_points; ++j) {
-                if (!is_selected[j]) {
-                    Coord candidate_coord;
-                    candidate_coord.append(full_observation.R, j);
-
-                    Field<double> dist_matrix;
-                    switch (fps_options.metric) {
-                        case DistanceMetricType::MAX_1D_LOG:
-                            distance_calculator.dist_max1Dlog(
-                                candidate_coord, farthest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        case DistanceMetricType::EMD:
-                            distance_calculator.dist_emd(
-                                candidate_coord, farthest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        case DistanceMetricType::RMSD:
-                            distance_calculator.dist_rmsd(
-                                candidate_coord, farthest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        default:
-                            throw("Invalid distance metric for FPS.");
-                    }
-                    min_dists[j] = std::min(min_dists[j], dist_matrix(0, 0));
-                }
-            }
+            current_idx = farthest_point_idx;
+            selected_indices.push_back(current_idx);
+            is_selected[current_idx] = true;
         } else {
             break;  // No more points to select
         }
