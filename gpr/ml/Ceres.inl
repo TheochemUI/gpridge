@@ -17,7 +17,7 @@ public:
           y_(y_data),
           func_to_min_(func),
           holder_(gpr_instance),
-          normalization_factor_(-1.0)  // Renamed for clarity
+          normalization_factor_(-1.0)
     {
         const int n_vars = holder_.sexpat_cov_func->combineParameters().size();
         mutable_parameter_block_sizes()->push_back(n_vars);
@@ -33,7 +33,6 @@ public:
         Eigen::Map<const Eigen::VectorXd> w_current(parameters[0], n_vars);
 
         gpr::EnergyAndGradient eg;
-        // Point to a temporary energy variable first. We will scale it later.
         double raw_energy;
         eg.energy = &raw_energy;
 
@@ -55,16 +54,12 @@ public:
 
             // 3. Scale BOTH the energy (residual) and the gradient (Jacobian).
             residuals[0] = raw_energy / normalization_factor_;
-
-            // Map the output jacobian AFTER scaling
             Eigen::Map<Eigen::VectorXd> jacobian_map(jacobians[0], n_vars);
             jacobian_map = raw_gradient / normalization_factor_;
 
-            // Note: The sign_correction logic is likely no longer needed, as
-            // the main issue was the inconsistent scaling. You can try removing
-            // it. If energy can be negative, it may still be useful.
-            const double sign_correction = (residuals[0] < 0.0) ? -1.0 : 1.0;
-            jacobian_map *= sign_correction;
+            // --- THE HACK HAS BEEN REMOVED ---
+            // const double sign_correction = (residuals[0] < 0.0) ? -1.0 : 1.0;
+            // jacobian_map *= sign_correction;
 
         } else {
             // Gradient is not requested.
@@ -94,9 +89,9 @@ private:
 
 template <typename ClassName, typename FuncName>
 void Ceres::optimize(const gpr::EigenMatrix& x_data,
-                         const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-                         Eigen::VectorXd& w, FuncName func_to_min,
-                         ClassName& holder, double)
+                     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+                     Eigen::VectorXd& w, FuncName func_to_min,
+                     ClassName& holder, double)
 {
     const int n_vars = w.size();
     this->failedOptim = true;
@@ -108,8 +103,8 @@ void Ceres::optimize(const gpr::EigenMatrix& x_data,
     Eigen::VectorXd lower_bounds(n_vars);
     Eigen::VectorXd upper_bounds(n_vars);
     for (int i = 0; i < n_vars; ++i) {
-        lower_bounds(i) = std::log(0.4);
-        upper_bounds(i) = std::log(3.0);
+        lower_bounds(i) = std::log(0.1);
+        upper_bounds(i) = std::log(8.0);
     }
     upper_bounds(0) = std::log(20);
 
