@@ -268,7 +268,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
 
         // 5.a) Update the GP model based on the energy and force evaluations
         gpr_model->setHyperparameters(all_obs, atoms_config);
-        gpr_model->optimize(all_obs);
+        // NOTE(rg): no need to optimize hyperparameters during rotation
+        // gpr_model->optimize(all_obs);
+        gpr_model->updateModelWithFullData(all_obs);
 
         // Define the initial dimer orientation for the inner iteration loop
         orient_old = orient;
