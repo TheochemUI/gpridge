@@ -25,7 +25,7 @@ public:
     void optimize(const gpr::EigenMatrix& x_data,
                          const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
                          Eigen::VectorXd& w, FuncName func_to_min,
-                         ClassName& holder, double);
+                         ClassName& holder, double, double);
 
     inline void setAlgorithmSettings(
         const gpr::OptimizationAlgorithmSettings& _settings);

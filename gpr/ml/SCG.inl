@@ -17,7 +17,7 @@ template <typename ClassName, typename FuncName>
 void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
                    FuncName func_to_min, ClassName& holder,
-                   double current_barrier_strength)
+                   double current_barrier_strength, double normalization_factor)
 {
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
