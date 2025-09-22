@@ -15,7 +15,7 @@ inline void ADAM::setAlgorithmSettings(
 template <typename ClassName, typename FuncName>
 void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                     const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                    FuncName func_to_min, ClassName& holder, double, double)
+                    FuncName func_to_min, ClassName& holder, double)
 {
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
     gpr::io::LogManager log_man;
