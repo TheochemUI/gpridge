@@ -351,7 +351,10 @@ public:
      * */
     void calculateVariance(Observation& image1);
 
+    // NOTE(rg): should be private
     SexpatCF* sexpat_cov_func;
+    // NOTE(rg): should be protected
+    void updateModelWithFullData(const Observation& full_observation);
 private:
     double sigma2;
     double jitter_sigma2;
@@ -404,7 +407,6 @@ protected:
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
     bool monitorAndAdaptHyperparameters(const Eigen::VectorXd& new_parameters);
-    void updateModelWithFullData(const Observation& full_observation);
 };
 
 } /* namespace gpr */
