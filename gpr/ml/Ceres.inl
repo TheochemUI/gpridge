@@ -103,10 +103,10 @@ void Ceres::optimize(const gpr::EigenMatrix& x_data,
     Eigen::VectorXd lower_bounds(n_vars);
     Eigen::VectorXd upper_bounds(n_vars);
     for (int i = 0; i < n_vars; ++i) {
-        lower_bounds(i) = std::log(0.1);
-        upper_bounds(i) = std::log(8.0);
+        lower_bounds(i) = std::log(0.2);
+        upper_bounds(i) = std::log(3.0);
     }
-    upper_bounds(0) = std::log(20);
+    upper_bounds(0) = std::log(10);
 
     ceres::Problem problem;
     ceres::CostFunction* cost_function =
