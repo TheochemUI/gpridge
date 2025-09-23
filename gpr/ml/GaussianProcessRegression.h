@@ -397,7 +397,7 @@ protected:
     // How many past steps to look at.
     const int monitoring_window_ = 5;
     // If >this% of updates are oscillations, increase history.
-    const double flip_threshold_ = 0.6;
+    const double flip_threshold_ = 0.8;
     // How much to increase history by.
     const int history_increment_ = 2;
     // A sane upper limit to prevent performance issues.
