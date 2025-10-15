@@ -51,6 +51,19 @@ std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
  */
 double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix);
 
+#ifdef USE_HIGHS
+/**
+ * @brief Solves the assignment problem using HIGHS defaults.
+ *
+ * Basically similar to the one above
+ *
+ * @param cost_matrix A square matrix where cost_matrix(i, j) is the cost of
+ * assigning worker i to job j.
+ * @return The minimum total cost of the optimal assignment.
+ */
+double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix);
+#endif
+
 /**
  * @brief Methods to calculate distances between atoms.
  */
@@ -153,7 +166,7 @@ public:
     void dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                      const gpr::AtomsConfiguration& conf_info,
                      const gpr::Field<double>& lengthscale,
-                     std::vector<gpr::Field<double> >& dist);
+                     std::vector<gpr::Field<double>>& dist);
 
     /**
      * @brief Give the distance from each moving atom to its nearest neighbour

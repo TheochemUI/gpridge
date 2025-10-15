@@ -19,6 +19,7 @@
 #include "auxiliary/ProblemSetUp.h"
 #include "covariance_functions/ConstantCF.h"
 #include "covariance_functions/SexpatCF.h"
+#include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
 
 namespace atmd {
@@ -446,6 +447,54 @@ private:
      * Type of the translation method
      */
     uint8_t method_trans;
+
+    /**
+     * Early stopping criteria
+     */
+    struct early_stopping_t {
+        /**
+         * @brief The distance metric (e.g., EMD, RMSD) used to quantify the
+         * change between two atomic configurations.
+         */
+        DistanceMetricType _dist_metric;
+
+        /**
+         * @brief A fixed distance threshold. This value is used directly when
+         * the adaptive threshold mechanism is disabled.
+         */
+        double _threshold;
+
+        /**
+         * @brief A master switch to enable the size-dependent adaptive
+         * threshold. If true, the threshold is calculated dynamically using
+         * `_adaptive_A` and `_adaptive_floor`. If false, the fixed `_threshold`
+         * is used.
+         */
+        bool _use_adaptive_threshold;
+
+        /**
+         * @brief The permissiveness constant for the adaptive threshold.
+         *
+         * This value controls the overall scale of the threshold, especially
+         * for small-to-medium systems, following the relation `thresh ≈ A /
+         * sqrt(N)`. A larger 'A' results in a looser (more permissive)
+         * threshold. A good starting value for exploratory searches is ~1.3,
+         * which yields a threshold of ~0.4 Å for a 10-atom system.
+         */
+        double _adaptive_A;
+
+        /**
+         * @brief The floor value, or minimum threshold, for the adaptive
+         * mechanism.
+         *
+         * This is the most critical parameter for tailoring the check to the
+         * specific scientific goal. It prevents the threshold from becoming
+         * overly restrictive ("crippling") for very large systems.
+         *
+         */
+        double _adaptive_floor;
+
+    } early_params;
 
     /**
      * Parameters of the translation method.

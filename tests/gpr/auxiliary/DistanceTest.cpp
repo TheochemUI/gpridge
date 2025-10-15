@@ -12,6 +12,10 @@
 
 #include "data_types/Vector3_reg.h"
 
+#ifdef USE_HIGHS
+#include "Highs.h"
+#endif
+
 namespace gpr {
 namespace tests {
 using aux::calculate_aligned_rmsd;
@@ -467,7 +471,8 @@ TEST_F(DistanceTest, DistRmsdMultiConfig)
     double expected_rmsd_distorted = 0.4714045207910317;
 
     AtomsConfiguration local_conf;
-    // NOTE(rg): This shouldn't be breaking with the conf_info.. but it does.. TBD
+    // NOTE(rg): This shouldn't be breaking with the conf_info.. but it does..
+    // TBD
     setup_local_conf(local_conf, 3, {0, 1, 2});
     distance.dist_rmsd(x1, x2, local_conf, dist);
 
@@ -622,6 +627,67 @@ TEST_F(DistanceTest, EmdMultiTypeAndDistortion)
     ASSERT_EQ(dist.getNumCols(), 1);
     EXPECT_NEAR(dist(0, 0), expected_emd, 1e-9);
 }
+
+TEST_F(DistanceTest, EmdFailsRotationInvariance)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 2);
+    x2.resize(1, 3 * 2);
+
+    x1.set(0, 0, {0.0, 0.0, 0.0});
+    x1.set(0, 1, {1.0, 0.0, 0.0});
+
+    // Create a 90-degree rotation matrix around the Z-axis
+    Eigen::Matrix3d R;
+    R << cos(M_PI / 2), -sin(M_PI / 2), 0, sin(M_PI / 2), cos(M_PI / 2), 0, 0,
+        0, 1;
+
+    // Convert gpr::vector3_reg to Eigen::Vector3d to rotate
+    Eigen::Vector3d p0(x1.at(0, 0).x, x1.at(0, 0).y, x1.at(0, 0).z);
+    Eigen::Vector3d p1(x1.at(0, 1).x, x1.at(0, 1).y, x1.at(0, 1).z);
+
+    Eigen::Vector3d p0_rot = R * p0;  // Stays at origin
+    Eigen::Vector3d p1_rot = R * p1;  // Moves to {0, 1, 0}
+
+    x2.set(0, 0, {p0_rot.x(), p0_rot.y(), p0_rot.z()});
+    x2.set(0, 1, {p1_rot.x(), p1_rot.y(), p1_rot.z()});
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 2, {0, 0});
+
+    gpr::Field<double> dist;
+    distance.dist_emd(x1, x2, local_conf, dist);
+
+    // An ideal rotation-invariant distance should be 0.
+    // The current EMD will be non-zero.
+    // Expected cost: dist(p0 to p0_rot) + dist(p1 to p1_rot) = 0 + sqrt((1-0)^2
+    // + (0-1)^2) = sqrt(2) NOTE(rg): Given that the inverse distance kernel is
+    // not invariant to rotations, this shouldn't be either
+    EXPECT_GT(dist(0, 0), 1.0);
+    EXPECT_FALSE(std::abs(dist(0, 0)) < 1e-9)
+        << "Metric should NOT be rotation invariant";
+}
+
+#ifdef USE_HIGHS
+TEST_F(DistanceTest, AssignmentSolversGiveSameResult)
+{
+    Eigen::MatrixXd cost_matrix(4, 4);
+    cost_matrix << 10, 19, 8, 15, 10, 18, 7, 17, 13, 16, 9, 14, 12, 19, 8, 18;
+    double custom_solver_result = aux::solve_assignment_problem(cost_matrix);
+    double highs_solver_result =
+        aux::solve_assignment_problem_highs(cost_matrix);
+
+    std::cout << "Custom solver result: " << custom_solver_result << std::endl;
+    std::cout << "HiGHS solver result:  " << highs_solver_result << std::endl;
+
+    EXPECT_NEAR(custom_solver_result, highs_solver_result, 1e-9)
+        << "The custom solver and the HiGHS-based solver produced different "
+           "minimum costs.";
+
+    // See scripts/gen_constraint_test.py to verify
+    EXPECT_NEAR(custom_solver_result, 49.0, 1e-9);
+}
+#endif  // USE_HIGHS
 
 } /* namespace tests */
 } /* namespace gpr */

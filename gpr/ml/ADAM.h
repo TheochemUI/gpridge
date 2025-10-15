@@ -34,7 +34,7 @@ public:
     template <typename ClassName, typename FuncName>
     void optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                   const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                  FuncName func_to_min, ClassName& holder);
+                  FuncName func_to_min, ClassName& holder, double);
 
     /**
      * @brief Set parameters of the optimization algorithm.
