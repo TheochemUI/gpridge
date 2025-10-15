@@ -25,6 +25,30 @@ endif
 
 gprd_deps += eigen_dep
 
+gprd_sources = files(
+    'backend/DistributionFunctions.cpp',
+    'gpr/AtomicDimer.cpp',
+    'gpr/AtomicDimerInit.cpp',
+    'gpr/auxiliary/Distance.cpp',
+    'gpr/auxiliary/Gradient.cpp',
+    'gpr/auxiliary/ProblemSetUp.cpp',
+    'gpr/covariance_functions/ConstantCF.cpp',
+    'gpr/covariance_functions/SexpatCF.cpp',
+    'gpr/dimer/Dimer.cpp',
+    'gpr/ml/ADAM.cpp',
+    'gpr/ml/GaussianProcessRegression.cpp',
+    'gpr/ml/SCG.cpp',
+    'gpr/observation_models/LikGaussian.cpp',
+    'gpr/optimization/LBFGS.cpp',
+    'gpr/potentials/EAMPotential.cpp',
+    'gpr/prior/PriorGaussian.cpp',
+    'gpr/prior/PriorLogUnif.cpp',
+    'gpr/prior/PriorSqrtt.cpp',
+    'gpr/prior/PriorT.cpp',
+    'gpr/prior/PriorUnif.cpp',
+    'managers/io/FileManager.cpp',
+)
+
 if get_option('use_highs')
     gprd_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
@@ -32,26 +56,32 @@ if get_option('use_highs')
     gprd_incdirs += highs_proj.get_variable('_incdirs')
 endif
 
-ceres_dep = dependency('Ceres', required: false, not_found_message: 'falling back to subproject')
-
-if not ceres_dep.found()
-    ceres_opts = cmake.subproject_options()
-    ceres_opts.add_cmake_defines(
-        {
-            'BUILD_BENCHMARKS': false,
-            'BUILD_EXAMPLES': false,
-            'BUILD_TESTING': false,
-            'MINIGLOG': true,
-            'USE_CUDA': false,
-            'GFLAGS': false,
-        },
+if get_option('use_ceres')
+    gprd_args += ['-DUSE_CERES=TRUE']
+    ceres_dep = dependency(
+        'Ceres',
+        required: false,
+        not_found_message: 'falling back to subproject',
     )
-    ceres_opts.set_install(false)
-    ceres = cmake.subproject('ceres-solver', options: ceres_opts)
-    ceres_dep = ceres.dependency('ceres')
+    if not ceres_dep.found()
+        ceres_opts = cmake.subproject_options()
+        ceres_opts.add_cmake_defines(
+            {
+                'BUILD_BENCHMARKS': false,
+                'BUILD_EXAMPLES': false,
+                'BUILD_TESTING': false,
+                'MINIGLOG': true,
+                'USE_CUDA': false,
+                'GFLAGS': false,
+            },
+        )
+        ceres_opts.set_install(false)
+        ceres = cmake.subproject('ceres-solver', options: ceres_opts)
+        ceres_dep = ceres.dependency('ceres')
+    endif
+    gprd_deps += ceres_dep
+    gprd_sources += files('gpr/ml/Ceres.cpp')
 endif
-
-gprd_deps += ceres_dep
 
 if get_option('use_hdf5')
     gprd_args += ['-DWITH_HDF5']
@@ -78,28 +108,7 @@ endif
 
 libgprd = library(
     'gprdimer',
-    'backend/DistributionFunctions.cpp',
-    'gpr/auxiliary/Distance.cpp',
-    'gpr/auxiliary/ProblemSetUp.cpp',
-    'gpr/auxiliary/Gradient.cpp',
-    'gpr/covariance_functions/ConstantCF.cpp',
-    'gpr/covariance_functions/SexpatCF.cpp',
-    'gpr/dimer/Dimer.cpp',
-    'gpr/optimization/LBFGS.cpp',
-    'gpr/ml/GaussianProcessRegression.cpp',
-    'gpr/ml/SCG.cpp',
-    'gpr/ml/ADAM.cpp',
-    'gpr/ml/Ceres.cpp',
-    'gpr/observation_models/LikGaussian.cpp',
-    'gpr/prior/PriorGaussian.cpp',
-    'gpr/prior/PriorLogUnif.cpp',
-    'gpr/prior/PriorSqrtt.cpp',
-    'gpr/prior/PriorT.cpp',
-    'gpr/prior/PriorUnif.cpp',
-    'gpr/potentials/EAMPotential.cpp',
-    'gpr/AtomicDimer.cpp',
-    'gpr/AtomicDimerInit.cpp',
-    'managers/io/FileManager.cpp',
+    gprd_sources,
     dependencies: gprd_deps,
     cpp_args: gprd_args,
     install: get_option('do_install'),
