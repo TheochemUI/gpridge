@@ -123,7 +123,7 @@ TEST_F(SCGTest, optimization)
 
     scg.optimize(x, x_ind, y, w,
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                 gpr_model);
+                 gpr_model, /*current barrier strength*/0);
 
     for (gpr::Index_t n = 0; n < w_ref.rows(); ++n)
         EXPECT_LE(std::fabs(w(0) - w_ref(0)), settings.tolerance_func)
