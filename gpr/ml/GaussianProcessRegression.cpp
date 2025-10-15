@@ -18,7 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
-#include <vector>
+#include <unordered_set>
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../auxiliary/Distance.h"
@@ -77,8 +77,10 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
         popt.emplace<funcmin::SCG>();
     } else if (parameters.optimization_alg.value == "ADAM_opt") {
         popt.emplace<funcmin::ADAM>();
+#ifdef USE_CERES
     } else if (parameters.optimization_alg.value == "Ceres_opt") {
         popt.emplace<funcmin::Ceres>();
+#endif
     } else {
         popt.emplace<funcmin::SCG>();
     }

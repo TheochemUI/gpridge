@@ -36,4 +36,6 @@ private:
 
 }  // namespace funcmin
 
+#ifdef USE_CERES
 #include "Ceres.inl"
+#endif
