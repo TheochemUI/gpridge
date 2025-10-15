@@ -122,7 +122,7 @@ TEST_F(ADAMTest, optimization)
 
     adam.optimize(x, x_ind, y, w,
                   &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                  gpr_model);
+                  gpr_model, /*current barrier strength*/0);
 
     const double absolute_tolerance = 1e-3;
 
