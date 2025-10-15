@@ -50,6 +50,11 @@ AtomicDimer::AtomicDimer()
     gpr_model = new gpr::GaussianProcessRegression();
 
     num_of_gen_potential_calls = 0;
+    early_params._threshold = 0.4;
+    early_params._use_adaptive_threshold = true;
+    early_params._adaptive_A = 1.3;
+    early_params._adaptive_floor = 0.25;
+    early_params._dist_metric = DistanceMetricType::EMD;
 }
 
 AtomicDimer::~AtomicDimer()
@@ -351,16 +356,72 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     bool res = false;
     aux::Distance distance;
     gpr::Field<double> dist;
-    double __dist;
-    // double disp1D_nearest;
+    double __dist{0};
+    double thresh{0};
+    if (early_params._use_adaptive_threshold) {
+        // thresh = std::max(early_params._adaptive_floor,
+        //                   early_params._adaptive_A / sqrt(num_atoms));
 
-    // distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
-    // disp1D_nearest = dist.getMinElt();
-    // distance.dist_rmsd(R_new, R_all, atoms_config, dist);
-    distance.dist_emd(R_new, R_all, atoms_config, dist);
+        // This block implements an adaptive threshold that grows with the
+        // number of data points but is capped by a physically motivated,
+        // size-dependent upper limit. This prevents the step from becoming too
+        // large, even with many data points, and enforces a stricter learning
+        // curve at the beginning of the search.
+
+        // Assumption: Get the current number of data points in the history.
+        const int num_data_points = static_cast<int>(all_obs.E.getSize());
+
+        // Unpack parameters for clarity.
+        const double t_min = 0.15;
+        // early_params._adaptive_t_min;  // e.g., 0.2
+        const double delta_t_explore = 0.35;  // 0.35
+        // early_params._adaptive_delta_t_explore;           // e.g., 0.4
+        const int n_half = 50;  // early_params._adaptive_n_half;  // e.g., 20.0
+        // used to be 50
+
+        // Calculate the rate constant k from N_half.
+        const double k = std::log(2.0) / n_half;
+        const double earned_thresh =
+            t_min + delta_t_explore * (1.0 - std::exp(-k * num_data_points));
+
+        const int num_atoms =
+            static_cast<int>(atoms_config.atoms_mov.type.getSize());
+        const double adaptive_A = early_params._adaptive_A;  // e.g., 1.3
+        const double adaptive_floor =
+            early_params._adaptive_floor;  // e.g., 0.2
+        const double physical_limit =
+            std::max(adaptive_floor, adaptive_A / std::sqrt(num_atoms));
+        // const double physical_limit = 10000;
+
+        // Part 3: The final threshold is the minimum of the two.
+        // The step can be as large as the data allows, but never larger than
+        // the physical limit.
+        thresh = std::min(earned_thresh, physical_limit);
+
+    } else {
+        thresh = early_params._threshold;
+    }
+    // Now get the actual distance
+    switch (early_params._dist_metric) {
+        case DistanceMetricType::MAX_1D_LOG: {
+            distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
+            // NOTE(rg): This restores MATLAB/JCTC settings
+            thresh = fabs(log(ratio_at_limit));
+            break;
+        }
+        case DistanceMetricType::EMD: {
+            distance.dist_emd(R_new, R_all, atoms_config, dist);
+            break;
+        }
+        case DistanceMetricType::RMSD: {
+            distance.dist_rmsd(R_new, R_all, atoms_config, dist);
+            break;
+        }
+        default:
+            throw("Shouldn't be here");
+    }
     __dist = dist.getMinElt();
 
-    double thresh = 1.2;  // 0.4 // fabs(log(ratio_at_limit));
     if (__dist > thresh) {
         ++num_es1;
         res = true;

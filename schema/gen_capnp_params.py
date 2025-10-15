@@ -164,6 +164,11 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
             params.gpr.prior.nu = cfg["prior"].get("nu", 0.0)
             params.gpr.prior.s2 = cfg["prior"].get("s2", 0.0)
 
+    if "early_stopping" in config:
+        cfg = config["early_stopping"]
+        params.earlyStopping.distMetric = cfg.get("dist_metric", "emd")
+        params.earlyStopping.threshold = cfg.get("threshold", 1.2)
+
     if "pruning" in config:
         cfg = config["pruning"]
         params.pruning.usePrune = cfg.get("usePrune", False)

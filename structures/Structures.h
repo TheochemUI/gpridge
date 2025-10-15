@@ -58,7 +58,7 @@ struct Derivatives {
 };
 
 /**
- * @brief Sturcture of pair of indices.
+ * @brief Structure of pair of indices.
  */
 struct Indices2D {
     uint32_t i;
@@ -107,7 +107,7 @@ struct GPRSetup {
  * @brief Settings for the optimization algorithm.
  */
 struct OptimizationAlgorithmSettings {
-    bool check_derivative; // TODO(rg): Unused?
+    bool check_derivative;  // TODO(rg): Unused?
     uint8_t report_level;
     Index_t max_iter;
     double tolerance_func;
@@ -145,12 +145,12 @@ struct OptimizationAlgorithmSettings {
         // ADAM-specific parameters
         // NOTE(rg): Generally a high learning rate here is fine, just need to
         // reach a low value, fast
-        learning_rate = 1e-3; // from PyTorch
-        learning_rate_decay = 0.999;
+        learning_rate = 1e-1;  // from PyTorch
+        learning_rate_decay = 0.99;
         beta1 = 0.9;
-        beta2 = 0.99;
+        beta2 = 0.999;
         epsilon = 1.0e-8;
-        weight_decay = 0.0;
+        weight_decay = 0.1;
         amsgrad = true;
     }
 };
@@ -489,6 +489,29 @@ struct InputParameters {
     KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
 
     /**
+     * Early stopping parameters
+     */
+    KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
+                                                       DistanceMetricType::EMD};
+    KeyValuePair<double> es_threshold = {"es_threshold", 1.2};
+
+    /**
+     * Farthest point sampling parameters
+     */
+    KeyValuePair<DistanceMetricType> fps_metric = {"fps_metric",
+                                                       DistanceMetricType::EMD};
+    KeyValuePair<int> fps_history = {"fps_history", 5};
+
+    /**
+     * Dimer details
+     */
+    // TODO(rg):: Need to actually log these below
+    KeyValuePair<double> rotation_removal_projection_threshold = {
+        "rotation_removal_projection_threshold",
+        std::numeric_limits<double>::infinity()};
+    KeyValuePair<std::string> rot_opt = {"rot_opt", "lbfgs"};
+
+    /**
      * Optimization algorithm
      */
     KeyValuePair<std::string> check_derivative = {"check_derivative", "false"};
@@ -498,6 +521,7 @@ struct InputParameters {
     KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
     KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
     KeyValuePair<double> lambda = {"lambda", 10.};
+    // TODO(rg):: Need to actually log these below
     KeyValuePair<double> learning_rate = {"learning_rate", 0.8};
     KeyValuePair<double> learning_rate_decay = {"learning_rate_decay", 0.999};
     KeyValuePair<double> beta1 = {"beta1", 0.9};
@@ -505,7 +529,6 @@ struct InputParameters {
     KeyValuePair<double> epsilon = {"epsilon", 1.0e-8};
     KeyValuePair<double> weight_decay = {"weight_decay", 0.0};
     KeyValuePair<bool> amsgrad = {"amsgrad", true};
-    KeyValuePair<double> rotation_removal_projection_threshold = {"rotation_removal_projection_threshold", std::numeric_limits<double>::infinity()};
 
     /**
      * @brief Print the content of the structure.

@@ -1,5 +1,6 @@
 #include "CapnProtoManager.h"
 
+#include "gpr/Enums.h"
 #include "schema/gprd_params.capnp.h"
 
 namespace gpr::io {
@@ -109,6 +110,26 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.prior_mu.value = priorReader.getMu();
     parameters.prior_nu.value = priorReader.getNu();
     parameters.prior_s2.value = priorReader.getS2();
+
+    // --- Early stopping
+    auto earlyStoppingReader = paramsReader.getEarlyStopping();
+    switch (earlyStoppingReader.getDistMetric()) {
+        case (::DistanceMetric::MAX1_D_LOG): {
+            parameters.es_dist_metric.value = DistanceMetricType::MAX_1D_LOG;
+            break;
+        }
+        case (::DistanceMetric::RMSD): {
+            parameters.es_dist_metric.value = DistanceMetricType::RMSD;
+            break;
+        }
+        case (::DistanceMetric::EMD): {
+            parameters.es_dist_metric.value = DistanceMetricType::EMD;
+            break;
+        }
+        default:
+            throw("Shouldn't be here");
+    }
+    parameters.es_threshold.value = earlyStoppingReader.getThreshold();
 
     // --- Hyperparameter Optimizer ---
     auto optimizerReader = paramsReader.getOptimizer();

@@ -11,6 +11,12 @@ enum HyperparameterOptimizer {
   adam @1;
 }
 
+enum DistanceMetric{
+  max1DLog @0;
+  rmsd @1;
+  emd @2;
+}
+
 # --- Reusable Building Block Structs ---
 
 # A generic block for defining convergence criteria.
@@ -121,6 +127,11 @@ struct RunSelector {
   sepDists @2 :List(Float64);
 }
 
+struct EarlyStopping{
+  distMetric @0 :DistanceMetric;
+  threshold  @1 :Float64;
+}
+
 # --- Top-Level Configuration Struct ---
 
 
@@ -156,11 +167,13 @@ struct InputParameters {
   gpr @11 :GprModel;
   optimizer @12 :HyperparameterOptimization;
 
+  earlyStopping @13 :EarlyStopping;
+
   # --- Ancillary Modules ---
-  pruning @13 :Pruning;
-  debug @14 :Debug;
+  pruning @14 :Pruning;
+  debug @15 :Debug;
 
   # --- Run-Specific Setup ---
-  runSelector @15 :RunSelector;
-  cellDimensions @16 :List(Float64);
+  runSelector @16 :RunSelector;
+  cellDimensions @17 :List(Float64);
 }

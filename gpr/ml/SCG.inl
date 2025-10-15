@@ -16,7 +16,8 @@ namespace funcmin {
 template <typename ClassName, typename FuncName>
 void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
-                   FuncName func_to_min, ClassName& holder)
+                   FuncName func_to_min, ClassName& holder,
+                   double current_barrier_strength)
 {
     double sigma0 = 1e-4;
     gpr::Index_t func_count = 1;
@@ -29,7 +30,6 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     this->failedOptim = false;
     gpr::Index_t nsuccess = 0;
     gpr::Index_t nparams = (gpr::Index_t)w.rows();
-    gpr::EnergyAndGradient energy_and_gradient;
     gpr::io::LogManager log_man;
 
     Eigen::VectorXd r, r_new, r_old;  //, r_plus;
@@ -44,10 +44,47 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     uint8_t exit_code = 0;
 
+    // --- Lambda wrapper for adaptive barriers ---
+    const double max_log_magnSigma2 = std::log(2.0);
+    const double barrier_strength = std::min(current_barrier_strength, 0.5);
+    if (settings.report_level >= 1)
+        log_man << "Effective barrier strength " << barrier_strength << "\n";
+    if (settings.report_level >= 1)
+        log_man << "Barrier at " << max_log_magnSigma2 << "\n";
+
+    // This lambda calls the original objective function and applies the barrier
+    // penalty.
+    auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
+                                  double& energy, Eigen::VectorXd& gradient) {
+        // 1. Call the original function to get the base energy and gradient
+        gpr::EnergyAndGradient eg_wrapper;
+        eg_wrapper.energy = &energy;
+        eg_wrapper.gradient = &gradient;
+        (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
+        func_count++;
+        grad_count++;
+
+        // 2. Apply the barrier penalty
+        const double boundary_gap = max_log_magnSigma2 - w_current(0);
+
+        if (boundary_gap <= 1e-9) {  // Use a small tolerance
+            // Hit or crossed the boundary. This is an invalid state for the
+            // optimizer.
+            energy = std::numeric_limits<double>::infinity();
+            // if (settings.report_level >= 2)
+            //     log_man << "Invalid, hit barrier\n";
+        } else {
+            // Add the barrier's contribution to the energy and gradient
+            energy -= barrier_strength * std::log(boundary_gap);
+            gradient(0) += barrier_strength / boundary_gap;
+            // if (settings.report_level >= 2)
+            //     log_man << "Barrier contribution (-e,g) " << energy << ", "
+            //             << gradient(0) << "\n";
+        }
+    };
+
     // Initial function value and gradient
-    energy_and_gradient.energy = &f_old;
-    energy_and_gradient.gradient = &r_old;
-    (holder.*func_to_min)(w, x, x_ind, y, energy_and_gradient);
+    evaluate_penalized(w, f_old, r_old);
 
     r = r_old;
     p = -r;
@@ -81,21 +118,15 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
             sigma = sigma0 / sqrt(kappa);
             x_plus = w + sigma * p;
-            energy_and_gradient.energy = &tmp;
-            energy_and_gradient.gradient = &r_new;
-            (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
+            evaluate_penalized(x_plus, tmp, r_new);
             while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
                    !std::isnan(f_old)) {
                 sigma = 2. * sigma;
                 kappa = 0.25 * kappa;
                 x_plus = w + sigma * p;
                 // [tmp,gplus] = fun(xplus);
-                energy_and_gradient.energy = &tmp;
-                energy_and_gradient.gradient = &r_new;
-                (holder.*func_to_min)(x_plus, x, x_ind, y, energy_and_gradient);
+                evaluate_penalized(x_plus, tmp, r_new);
             }
-            ++func_count;
-            ++grad_count;
             gamma = (p.dot(r_new - r)) / sigma;
         }
 
@@ -112,11 +143,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         // Calculate the comparison ratio
         x_new = w + alpha * p;
-        energy_and_gradient.energy = &f_new;
-        energy_and_gradient.gradient = &r_new;
-        (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
-        ++func_count;
-        ++grad_count;
+        evaluate_penalized(x_new, f_new, r_new);
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
             log_man << " Warning! Function value at xnew not finite "
@@ -131,9 +158,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             }
             alpha = -mu / delta;
             x_new = w + alpha * p;
-            energy_and_gradient.energy = &f_new;
-            energy_and_gradient.gradient = &r_new;
-            (holder.*func_to_min)(x_new, x, x_ind, y, energy_and_gradient);
+            evaluate_penalized(x_new, f_new, r_new);
             ++func_count;
             ++grad_count;
             fail_count++;

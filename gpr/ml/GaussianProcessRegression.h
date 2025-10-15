@@ -11,6 +11,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <deque>
 
 #include "../../data_types/Field.h"
 #include "../../managers/io/LogManager.h"
@@ -18,6 +19,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
+#include "gpr/Enums.h"
 #include "gpr/ml/ParamOpt.h"
 
 namespace gpr {
@@ -256,6 +258,7 @@ protected:
      */
     bool decomposeCovarianceMatrix(const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind);
+
 private:
     /**
      * @brief Set GP parameters.
@@ -347,6 +350,11 @@ public:
      * TODO: document, move, get_variance.m
      * */
     void calculateVariance(Observation& image1);
+
+    // NOTE(rg): should be private
+    SexpatCF* sexpat_cov_func;
+    // NOTE(rg): should be protected
+    void updateModelWithFullData(const Observation& full_observation);
 private:
     double sigma2;
     double jitter_sigma2;
@@ -354,7 +362,6 @@ private:
     uint8_t report_level;
 
     LikGaussian* lik_gaussian;
-    SexpatCF* sexpat_cov_func;
     ConstantCF* const_cov_fun;
 
     io::LogManager log_man;
@@ -366,6 +373,11 @@ private:
 
     Index_t num_of_potential_calls;
     AtomsConfiguration atoms_config;
+    struct farthest_point_sampling_t {
+        int history;
+        int latest_points;
+        DistanceMetricType metric;
+    } fps_options;
 
 protected:
     EigenMatrix C;      // Auxiliary matrix
@@ -377,6 +389,24 @@ protected:
                                 // repetitive rows in R_matrix
     Eigen::VectorXd
         energy_and_gradient;  // Vector of combined energy and gradients
+    // --- Members for Dynamic History Sizing ---
+    std::deque<Eigen::VectorXd> hyperparameter_history_;
+
+    // --- Tunable parameters for the heuristic ---
+    const bool use_hod = true; // hyperparameter oscillation detection
+    // How many past steps to look at.
+    const int monitoring_window_ = 5;
+    // If >this% of updates are oscillations, increase history.
+    const double flip_threshold_ = 0.8;
+    // How much to increase history by.
+    const int history_increment_ = 2;
+    // A sane upper limit to prevent performance issues.
+    const int max_history_ = 30;
+    Observation selectOptimizationSubset(
+        const Observation& full_observation) const;
+    Eigen::VectorXd performHyperparameterOptimization(
+        const Observation& opt_observation);
+    bool monitorAndAdaptHyperparameters(const Eigen::VectorXd& new_parameters);
 };
 
 } /* namespace gpr */
