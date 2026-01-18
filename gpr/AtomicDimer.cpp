@@ -288,6 +288,26 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     //     }
     // }
 
+    if (std::isfinite(actdist_fro)) {
+        atoms_were_updated =
+            setup.activateFrozenAtoms(R_new, actdist_fro, atoms_config);
+        if (atoms_were_updated) {
+            log_man << "More frozen atoms activated. Syncing GPR.\n";
+
+            // --- FIX START ---
+            // Propagate the updated configuration to the GPR model
+            gpr_model->updateConfiguration(atoms_config);
+            // --- FIX END ---
+
+            // Existing logic to reset optimizer history
+            rot_info.clear();
+            trans_info.clear();
+
+            // Re-optimize hyperparameters with new neighborhood
+            // (This is already called in performRotationAndTranslationWithGPR,
+            // but ensuring the config is correct beforehand is key).
+        }
+    }
     return atoms_were_updated;
 }
 

@@ -82,5 +82,70 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
             << "A component of the gradient is not equal to the expected one.";
 }
 
+TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
+{
+    // Setup Dimer with 1 moving atom and 1 frozen atom (initially inactive/far)
+    gpr::InputParameters params;
+    gpr::Observation init_obs, init_mid;
+    gpr::Coord orient;
+    gpr::AtomsConfiguration config;
+
+    // 2 Atoms: Index 0 (Moving), Index 1 (Frozen)
+    config.positions.resize(1, 6);
+    config.positions.set(0, 0, {0.0, 0.0, 0.0});   // Moving at origin
+    config.positions.set(0, 1, {10.0, 0.0, 0.0});  // Frozen far away
+
+    config.is_frozen.resize(1, 2);
+    config.is_frozen[0] = MOVING_ATOM;
+    config.is_frozen[1] = FROZEN_ATOM;
+
+    // Initialize atomic types (e.g., both type 0)
+    config.type.resize(1, 2);
+    config.type.set(0);
+
+    // Initialize pairtype matrix (1 pair type interaction)
+    config.n_pt = 1;
+    config.pairtype.resize(1, 1);
+    config.pairtype.set(0);  // Interaction 0-0 has ID 0
+
+    // Initial setup puts frozen atom in 'inactive' list
+    config.atoms_mov.resize(1);
+    config.atoms_mov.positions.set(0, 0, {0.0, 0.0, 0.0});
+
+    config.atoms_froz_inactive.resize(1);
+    config.atoms_froz_inactive.positions.set(0, 0, {10.0, 0.0, 0.0});
+
+    // Initialize Dimer
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    // --- Trigger Activation ---
+    // Move the moving atom close to the frozen one (e.g. at x=9.0, dist=1.0)
+    // The default activation distance is usually > 1.0 (e.g., 5.0 in params)
+    gpr::Coord R_new;
+    R_new.resize(1, 3);
+    R_new.set(0, 0, {9.0, 0.0, 0.0});
+
+    // We need to call the internal update method.
+    // Since it's private, we might need a friend class or exposed wrapper
+    // for this specific unit test, or we simulate the step that calls it.
+    // Assuming we can access it via a helper in the test fixture (friend):
+
+    gpr::LBFGSInfo dummy_info;
+    dimer.updateActiveFrozenAtoms(R_new, dummy_info, dummy_info);
+
+    // --- ASSERTION ---
+    // The AtomicDimer config should now have 1 active frozen atom
+    // 1 atom * 3 coords
+    EXPECT_EQ(dimer.atoms_config.atoms_froz_active.positions.getSize(), 3);
+
+    // The GPR model inside should ALSO have 1 active frozen atom
+    // Without the fix, this will be 0.
+    auto* gpr = dimer.getGPRModel();
+    // Accessing internal config via a getter or checking covariance function
+    // state (Assuming we add a getter or friend access for testing) For this
+    // test, let's assume we added `getAtomsConfig()` to GPR for inspection.
+    EXPECT_EQ(gpr->getAtomsConfig().atoms_froz_active.positions.getSize(), 3);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

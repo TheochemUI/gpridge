@@ -499,7 +499,7 @@ struct InputParameters {
      * Farthest point sampling parameters
      */
     KeyValuePair<DistanceMetricType> fps_metric = {"fps_metric",
-                                                       DistanceMetricType::EMD};
+                                                   DistanceMetricType::EMD};
     KeyValuePair<int> fps_history = {"fps_history", 5};
 
     /**
@@ -859,6 +859,35 @@ struct Observation {
         R.append(other.R);
         E.append(other.E);
         G.append(other.G);
+    }
+
+    /**
+     * @brief Resize this observation to have 'num_rows' and match the column
+     * dimensions of 'other'.
+     * @param other The observation to mimic column sizes from.
+     * @param num_rows The number of rows to resize to.
+     */
+    void resizeToMatch(const Observation& other, const Index_t num_rows)
+    {
+        R.resize(num_rows, other.R.getNumCols());
+        E.resize(num_rows, other.E.getNumCols());
+        G.resize(num_rows, other.G.getNumCols());
+    }
+
+    /**
+     * @brief Copy a complete observation (R, E, G) from 'other' at
+     * 'src_row_idx' to 'this' at 'dest_row_idx'.
+     * @param dest_row_idx Index of the row in this observation to write to.
+     * @param other Source observation.
+     * @param src_row_idx Index of the row in the source observation to read
+     * from.
+     */
+    void copyRow(const Index_t dest_row_idx, const Observation& other,
+                 const Index_t src_row_idx)
+    {
+        R.copyRow(dest_row_idx, other.R, src_row_idx);
+        E.copyRow(dest_row_idx, other.E, src_row_idx);
+        G.copyRow(dest_row_idx, other.G, src_row_idx);
     }
 
     // for debugging
