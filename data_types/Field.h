@@ -295,6 +295,27 @@ public:
         }
     }
 
+    /**
+     * @brief Copy a row from another field into a specific row of this field.
+     * @param dest_row_idx Index of the row in this field to write to.
+     * @param source Source field.
+     * @param src_row_idx Index of the row in the source field to read from.
+     */
+    inline void copyRow(const Index_t dest_row_idx, const Field<T>& source,
+                        const Index_t src_row_idx)
+    {
+#ifndef NDEBUG
+        assertMsg(dest_row_idx < _rows, "Destination row index out of bounds!");
+        assertMsg(src_row_idx < source.getNumRows(),
+                  "Source row index out of bounds!");
+        assertMsg(_cols == source.getNumCols(),
+                  "Column dimensions must match!");
+#endif
+        const T* src_ptr = source.getData() + src_row_idx * _cols;
+        T* dest_ptr = data.data() + dest_row_idx * _cols;
+        std::copy(src_ptr, src_ptr + _cols, dest_ptr);
+    }
+
     /* ************************************************************ */
     /* ******************* Eigen based operations ***************** */
     /* ************************************************************ */

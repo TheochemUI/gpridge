@@ -798,13 +798,6 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     }
 
     const int num_valid_points = valid_indices.size();
-    // Helper lambda to copy a row from src to dest at specific row indices
-    auto copy_row = [](const Field<double>& src, Field<double>& dest,
-                       int src_row, int dest_row) {
-        for (int c = 0; c < src.getNumCols(); ++c) {
-            dest(dest_row, c) = src(src_row, c);
-        }
-    };
 
     if (num_valid_points <= num_optimization_points) {
         // Take all valid points
@@ -817,9 +810,9 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
         for (int i = 0; i < num_valid_points; ++i) {
             int idx = valid_indices[i];
-            copy_row(full_observation.R, optimization_observation.R, idx, i);
-            copy_row(full_observation.E, optimization_observation.E, idx, i);
-            copy_row(full_observation.G, optimization_observation.G, idx, i);
+            optimization_observation.R.copyRow(i, full_observation.R, idx);
+            optimization_observation.E.copyRow(i, full_observation.E, idx);
+            optimization_observation.G.copyRow(i, full_observation.G, idx);
         }
         return optimization_observation;
     }
@@ -851,12 +844,12 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
                 double current_min_dist = std::numeric_limits<double>::max();
                 Coord candidate_coord;
                 candidate_coord.resize(1, full_observation.R.getNumCols());
-                copy_row(full_observation.R, candidate_coord, candidate_idx, 0);
+                candidate_coord.copyRow(0, full_observation.R, candidate_idx);
 
                 for (int latest_idx: selected_indices) {
                     Coord latest_coord;
                     latest_coord.resize(1, full_observation.R.getNumCols());
-                    copy_row(full_observation.R, latest_coord, latest_idx, 0);
+                    latest_coord.copyRow(0, full_observation.R, latest_idx);
 
                     Field<double> dist_matrix;
                     switch (fps_options.metric) {
@@ -907,8 +900,8 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
                 Coord farthest_coord;
                 farthest_coord.resize(1, full_observation.R.getNumCols());
-                copy_row(full_observation.R, farthest_coord, farthest_point_idx,
-                         0);
+                farthest_coord.copyRow(0, full_observation.R,
+                                       farthest_point_idx);
 
                 // Update min_dists for all other unselected points
                 for (auto& entry: min_dists_map) {
@@ -917,8 +910,8 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
                     Coord candidate_coord;
                     candidate_coord.resize(1, full_observation.R.getNumCols());
-                    copy_row(full_observation.R, candidate_coord, candidate_idx,
-                             0);
+                    candidate_coord.copyRow(0, full_observation.R,
+                                            candidate_idx);
 
                     Field<double> dist_matrix;
                     switch (fps_options.metric) {
@@ -961,9 +954,9 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
     for (int i = 0; i < num_final; ++i) {
         int idx = selected_indices[i];
-        copy_row(full_observation.R, optimization_observation.R, idx, i);
-        copy_row(full_observation.E, optimization_observation.E, idx, i);
-        copy_row(full_observation.G, optimization_observation.G, idx, i);
+        optimization_observation.R.copyRow(i, full_observation.R, idx);
+        optimization_observation.E.copyRow(i, full_observation.E, idx);
+        optimization_observation.G.copyRow(i, full_observation.G, idx);
     }
 
     return optimization_observation;
