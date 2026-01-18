@@ -801,18 +801,12 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
     if (num_valid_points <= num_optimization_points) {
         // Take all valid points
-        optimization_observation.R.resize(num_valid_points,
-                                          full_observation.R.getNumCols());
-        optimization_observation.E.resize(num_valid_points,
-                                          full_observation.E.getNumCols());
-        optimization_observation.G.resize(num_valid_points,
-                                          full_observation.G.getNumCols());
+        optimization_observation.resizeToMatch(full_observation,
+                                               num_valid_points);
 
         for (int i = 0; i < num_valid_points; ++i) {
             int idx = valid_indices[i];
-            optimization_observation.R.copyRow(i, full_observation.R, idx);
-            optimization_observation.E.copyRow(i, full_observation.E, idx);
-            optimization_observation.G.copyRow(i, full_observation.G, idx);
+            optimization_observation.copyRow(i, full_observation, idx);
         }
         return optimization_observation;
     }
@@ -945,18 +939,11 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     // 3. Build the final optimization_observation from the selected indices
     std::sort(selected_indices.begin(), selected_indices.end());
     int num_final = selected_indices.size();
-    optimization_observation.R.resize(num_final,
-                                      full_observation.R.getNumCols());
-    optimization_observation.E.resize(num_final,
-                                      full_observation.E.getNumCols());
-    optimization_observation.G.resize(num_final,
-                                      full_observation.G.getNumCols());
+    optimization_observation.resizeToMatch(full_observation, num_final);
 
     for (int i = 0; i < num_final; ++i) {
         int idx = selected_indices[i];
-        optimization_observation.R.copyRow(i, full_observation.R, idx);
-        optimization_observation.E.copyRow(i, full_observation.E, idx);
-        optimization_observation.G.copyRow(i, full_observation.G, idx);
+        optimization_observation.copyRow(i, full_observation, idx);
     }
 
     return optimization_observation;
