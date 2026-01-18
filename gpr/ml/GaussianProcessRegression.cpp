@@ -800,10 +800,13 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     const int num_valid_points = valid_indices.size();
 
     if (num_valid_points <= num_optimization_points) {
-        for (int idx: valid_indices) {
-            optimization_observation.R.append(full_observation.R, idx);
-            optimization_observation.E.append(full_observation.E, idx);
-            optimization_observation.G.append(full_observation.G, idx);
+        // Take all valid points
+        optimization_observation.resizeToMatch(full_observation,
+                                               num_valid_points);
+
+        for (int i = 0; i < num_valid_points; ++i) {
+            int idx = valid_indices[i];
+            optimization_observation.copyRow(i, full_observation, idx);
         }
         return optimization_observation;
     }
@@ -834,11 +837,14 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
             if (selected_indices_set.count(candidate_idx) == 0) {
                 double current_min_dist = std::numeric_limits<double>::max();
                 Coord candidate_coord;
-                candidate_coord.append(full_observation.R, candidate_idx);
+                candidate_coord.resize(1, full_observation.R.getNumCols());
+                candidate_coord.copyRow(0, full_observation.R, candidate_idx);
 
                 for (int latest_idx: selected_indices) {
                     Coord latest_coord;
-                    latest_coord.append(full_observation.R, latest_idx);
+                    latest_coord.resize(1, full_observation.R.getNumCols());
+                    latest_coord.copyRow(0, full_observation.R, latest_idx);
+
                     Field<double> dist_matrix;
                     switch (fps_options.metric) {
                         case DistanceMetricType::MAX_1D_LOG:
@@ -887,7 +893,9 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
                     farthest_point_idx);  // Remove from candidates
 
                 Coord farthest_coord;
-                farthest_coord.append(full_observation.R, farthest_point_idx);
+                farthest_coord.resize(1, full_observation.R.getNumCols());
+                farthest_coord.copyRow(0, full_observation.R,
+                                       farthest_point_idx);
 
                 // Update min_dists for all other unselected points
                 for (auto& entry: min_dists_map) {
@@ -895,7 +903,9 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
                     double& current_min_dist = entry.second;
 
                     Coord candidate_coord;
-                    candidate_coord.append(full_observation.R, candidate_idx);
+                    candidate_coord.resize(1, full_observation.R.getNumCols());
+                    candidate_coord.copyRow(0, full_observation.R,
+                                            candidate_idx);
 
                     Field<double> dist_matrix;
                     switch (fps_options.metric) {
@@ -928,10 +938,12 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
     // 3. Build the final optimization_observation from the selected indices
     std::sort(selected_indices.begin(), selected_indices.end());
-    for (int idx: selected_indices) {
-        optimization_observation.R.append(full_observation.R, idx);
-        optimization_observation.E.append(full_observation.E, idx);
-        optimization_observation.G.append(full_observation.G, idx);
+    int num_final = selected_indices.size();
+    optimization_observation.resizeToMatch(full_observation, num_final);
+
+    for (int i = 0; i < num_final; ++i) {
+        int idx = selected_indices[i];
+        optimization_observation.copyRow(i, full_observation, idx);
     }
 
     return optimization_observation;
@@ -1120,6 +1132,20 @@ void GaussianProcessRegression::updateModelWithFullData(
                 << sexpat_cov_func->getLengthScaleRef().extractEigenVector()
                 << "\n";
     }
+}
+
+void GaussianProcessRegression::updateConfiguration(
+    const AtomsConfiguration& conf_info)
+{
+    this->atoms_config = conf_info;
+
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->setConfInfo(conf_info);
+    }
+
+    // Important: Invalidate the training covariance matrix so it gets
+    // recomputed with the new neighbors.
+    is_training_cov_matrix_evaluated = false;
 }
 
 } /* namespace gpr */

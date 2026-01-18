@@ -201,8 +201,7 @@ void ProblemSetUp::removeDuplicatedAtoms(
     gpr::Index_t num_inactive_atoms = inactive_atoms.type.getSize();
     gpr::Index_t num_moving_atoms = moving_atoms.type.getSize();
 
-    if (num_inactive_atoms == 0 || num_moving_atoms == 0 ||
-        num_active_atoms == 0)
+    if (num_moving_atoms == 0)
         return;
 
     for (gpr::Index_t m = 0; m < num_moving_atoms; ++m) {
@@ -220,6 +219,15 @@ void ProblemSetUp::removeDuplicatedAtoms(
             }
         }
     }
+
+    // Sort and Unique to ensure safe backward deletion
+    std::sort(clones_act.begin(), clones_act.end());
+    auto last_act = std::unique(clones_act.begin(), clones_act.end());
+    clones_act.erase(last_act, clones_act.end());
+
+    std::sort(clones_inact.begin(), clones_inact.end());
+    auto last_inact = std::unique(clones_inact.begin(), clones_inact.end());
+    clones_inact.erase(last_inact, clones_inact.end());
 
     eraseClones(clones_act, active_atoms);
     eraseClones(clones_inact, inactive_atoms);

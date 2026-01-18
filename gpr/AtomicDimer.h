@@ -199,6 +199,20 @@ public:
                         const double curvature, gpr::LBFGSInfo& trans_info,
                         gpr::Coord& R_new);
 
+    // TODO(rg): Should be private
+    /**
+     * @brief Update active frozen atoms.
+     * @return True if new atoms are activated
+     */
+    bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
+                                 gpr::LBFGSInfo& rot_info,
+                                 gpr::LBFGSInfo& trans_info);
+
+    // TODO(rg): Should be private
+    /**
+     * Configuration of atoms
+     */
+    gpr::AtomsConfiguration atoms_config;
 private:
     /**
      * @brief Clears all internal data.
@@ -223,14 +237,6 @@ private:
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
-
-    /**
-     * @brief Update active frozen atoms.
-     * @return True if new atoms are activated
-     */
-    bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
-                                 gpr::LBFGSInfo& rot_info,
-                                 gpr::LBFGSInfo& trans_info);
 
     /**
      * @brief Limit translation of the atom.
@@ -344,10 +350,6 @@ private:
     void pruneObservedData();
 
 private:
-    /**
-     * Configuration of atoms
-     */
-    gpr::AtomsConfiguration atoms_config;
 
     /**
      * Dimensions of the computational box.
