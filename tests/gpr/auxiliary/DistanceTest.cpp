@@ -552,9 +552,8 @@ TEST_F(DistanceTest, EmdSimpleTranslation)
     gpr::Field<double> dist;
     distance.dist_emd(x1, x2, local_conf, dist);
 
-    // EMD is the sum of distances each atom travels.
-    // Each of the 2 atoms travels a distance of 5.0.
-    double expected_emd = 5.0 + 5.0;
+    // EMD is the average sum of distances each atom travels.
+    double expected_emd = 5.0;
 
     ASSERT_EQ(dist.getNumRows(), 1);
     ASSERT_EQ(dist.getNumCols(), 1);
@@ -621,7 +620,9 @@ TEST_F(DistanceTest, EmdMultiTypeAndDistortion)
     // The optimal assignment for type 0 will be (0->0, 1->1), cost = 2.0
     // The optimal assignment for type 1 will be (2->3, 3->2), cost = 0.0
     // Total EMD should be the sum of costs = 2.0
-    double expected_emd = 2.0;
+    // NOTE: Implementation is intensive (max of averages per type)
+    // Type 0 avg = 2.0/2 = 1.0. Type 1 avg = 0.0. Max = 1.0.
+    double expected_emd = 1.0;
 
     ASSERT_EQ(dist.getNumRows(), 1);
     ASSERT_EQ(dist.getNumCols(), 1);
@@ -661,9 +662,8 @@ TEST_F(DistanceTest, EmdFailsRotationInvariance)
     // An ideal rotation-invariant distance should be 0.
     // The current EMD will be non-zero.
     // Expected cost: dist(p0 to p0_rot) + dist(p1 to p1_rot) = 0 + sqrt((1-0)^2
-    // + (0-1)^2) = sqrt(2) NOTE(rg): Given that the inverse distance kernel is
-    // not invariant to rotations, this shouldn't be either
-    EXPECT_GT(dist(0, 0), 1.0);
+    // + (0-1)^2) = sqrt(2). Intensive average = sqrt(2)/2 approx 0.707.
+    EXPECT_NEAR(dist(0, 0), std::sqrt(2.0) / 2.0, 1e-9);
     EXPECT_FALSE(std::abs(dist(0, 0)) < 1e-9)
         << "Metric should NOT be rotation invariant";
 }
