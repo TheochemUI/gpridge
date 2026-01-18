@@ -355,6 +355,19 @@ public:
     SexpatCF* sexpat_cov_func;
     // NOTE(rg): should be protected
     void updateModelWithFullData(const Observation& full_observation);
+
+    /**
+     * @brief Update the internal atoms configuration.
+     * Use this when the set of active/frozen atoms changes dynamically.
+     */
+    void updateConfiguration(const AtomsConfiguration& conf_info);
+
+    // Helper for testing
+    const AtomsConfiguration& getAtomsConfig() const
+    {
+        return atoms_config;
+    }
+
 private:
     double sigma2;
     double jitter_sigma2;
@@ -393,7 +406,7 @@ protected:
     std::deque<Eigen::VectorXd> hyperparameter_history_;
 
     // --- Tunable parameters for the heuristic ---
-    const bool use_hod = true; // hyperparameter oscillation detection
+    const bool use_hod = true;  // hyperparameter oscillation detection
     // How many past steps to look at.
     const int monitoring_window_ = 5;
     // If >this% of updates are oscillations, increase history.

@@ -1122,4 +1122,18 @@ void GaussianProcessRegression::updateModelWithFullData(
     }
 }
 
+void GaussianProcessRegression::updateConfiguration(
+    const AtomsConfiguration& conf_info)
+{
+    this->atoms_config = conf_info;
+
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->setConfInfo(conf_info);
+    }
+
+    // Important: Invalidate the training covariance matrix so it gets
+    // recomputed with the new neighbors.
+    is_training_cov_matrix_evaluated = false;
+}
+
 } /* namespace gpr */
