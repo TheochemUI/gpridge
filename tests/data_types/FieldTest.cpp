@@ -344,5 +344,28 @@ TEST_F(FieldTest, DeleteSliceV)
     }
 }
 
+TEST_F(FieldTest, CopyRow)
+{
+    gpr::Field<int> src(3, 2);
+    gpr::Field<int> dest(2, 2);
+
+    // Fill source: [[0, 1], [2, 3], [4, 5]]
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            src(i, j) = i * 2 + j;
+        }
+    }
+
+    // Copy src row 1 ([2, 3]) to dest row 0
+    dest.copyRow(0, src, 1);
+    // Copy src row 2 ([4, 5]) to dest row 1
+    dest.copyRow(1, src, 2);
+
+    EXPECT_EQ(dest(0, 0), 2);
+    EXPECT_EQ(dest(0, 1), 3);
+    EXPECT_EQ(dest(1, 0), 4);
+    EXPECT_EQ(dest(1, 1), 5);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
