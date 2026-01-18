@@ -363,5 +363,38 @@ TEST_F(ProblemSetUpTest, generalPotential)
     }
 }
 
+TEST_F(ProblemSetUpTest, RemoveDuplicatesUnsortedOrder)
+{
+    gpr::AtomsPositionAndType active_atoms;
+    gpr::AtomsPositionAndType inactive_atoms;
+    gpr::AtomsPositionAndType moving_atoms;
+
+    // Setup: 3 frozen atoms at (0,0,0), (2,0,0), (4,0,0)
+    active_atoms.positions.resize(1, 9);
+    active_atoms.positions.set(0, 0, {0.0, 0.0, 0.0}); // Index 0
+    active_atoms.positions.set(0, 1, {2.0, 0.0, 0.0}); // Index 1
+    active_atoms.positions.set(0, 2, {4.0, 0.0, 0.0}); // Index 2
+    active_atoms.type.resize(1, 3); 
+    active_atoms.type.set(1);
+
+    // Setup: 2 moving atoms overlapping index 2 and index 0 (Order matters!)
+    moving_atoms.positions.resize(1, 6);
+    moving_atoms.positions.set(0, 0, {4.0, 0.0, 0.0}); // Overlaps Index 2
+    moving_atoms.positions.set(0, 1, {0.0, 0.0, 0.0}); // Overlaps Index 0
+    moving_atoms.type.resize(1, 2);
+    moving_atoms.type.set(0);
+
+    // Execution
+    // This will generate clones = {2, 0} (unsorted). 
+    // Without the fix: 
+    // 1. Loop deletes index 0 (First atom removed). Index 1 becomes 0. Index 2 becomes 1.
+    // 2. Loop tries to delete index 2. CRASH (Size is now 2).
+    setup.removeDuplicatedAtoms(moving_atoms, active_atoms, inactive_atoms);
+
+    // Assertion
+    EXPECT_EQ(active_atoms.positions.getNumCols(), 3); // 1 atom left * 3 coords
+    EXPECT_NEAR(active_atoms.positions(0, 0), 2.0, 1e-6); // Only middle atom remains
+}
+
 } /* namespace tests */
 } /* namespace gpr */
