@@ -4,7 +4,6 @@
 #include <Eigen/Dense>
 
 #include "../../backend/Macros.h"
-#include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
 
 namespace funcmin {

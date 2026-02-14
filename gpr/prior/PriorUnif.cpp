@@ -10,16 +10,16 @@
 
 namespace gpr {
 
-double PriorUnif::calculateLogPrior(const Field<double>& x)
+double PriorUnif::calculateLogPrior(const FieldMatrixd& x)
 {
     return 0.;
 }
 
-Field<double> PriorUnif::calculateLogPriorGradient(const Field<double>& x)
+FieldMatrixd PriorUnif::calculateLogPriorGradient(const FieldMatrixd& x)
 {
-    Field<double> lpg;
+    FieldMatrixd lpg;
 
-    lpg.resize(x.getNumRows(), x.getNumCols());
+    lpg.resize(x.rows(), x.cols());
     lpg.setZero();
 
     return lpg;

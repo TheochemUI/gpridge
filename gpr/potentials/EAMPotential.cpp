@@ -18,7 +18,7 @@ void EAMPotential::force(long N, const double *R, const int * /*atomicNrs*/,
     if (variance != nullptr) {
         *variance = 0.0;
     }
-    gpr::vector3_reg cell_dimensions[3];
+    Eigen::Vector3d cell_dimensions[3];
     std::string con_file_name = "tmp.con";
     std::string forces_file_name = "forces.out";
     std::string energy_file_name = "energy.out";
@@ -27,20 +27,20 @@ void EAMPotential::force(long N, const double *R, const int * /*atomicNrs*/,
     std::ifstream is;
     gpr::Index_t num_atoms = (gpr::Index_t)N;
 
-    cell_dimensions[0].x = box[0];
-    cell_dimensions[0].y = box[1];
-    cell_dimensions[0].z = box[2];
+    cell_dimensions[0](0) = box[0];
+    cell_dimensions[0](1) = box[1];
+    cell_dimensions[0](2) = box[2];
 
-    cell_dimensions[1].x = box[3];
-    cell_dimensions[1].y = box[4];
-    cell_dimensions[1].z = box[5];
+    cell_dimensions[1](0) = box[3];
+    cell_dimensions[1](1) = box[4];
+    cell_dimensions[1](2) = box[5];
 
-    cell_dimensions[2].x = box[6];
-    cell_dimensions[2].y = box[7];
-    cell_dimensions[2].z = box[8];
+    cell_dimensions[2](0) = box[6];
+    cell_dimensions[2](1) = box[7];
+    cell_dimensions[2](2) = box[8];
 
-    gpr::vector3_reg celldim = {cell_dimensions[0].x, cell_dimensions[1].y,
-                                cell_dimensions[2].z};
+    Eigen::Vector3d celldim = {cell_dimensions[0](0), cell_dimensions[1](1),
+                               cell_dimensions[2](2)};
 
     /*
      * THIS BLOCK WRITES PROPER INPUT (.con) FOR THE POTENTIAL
@@ -55,7 +55,7 @@ void EAMPotential::force(long N, const double *R, const int * /*atomicNrs*/,
     os << "Time"
        << "\n";
 
-    os << celldim << "\n";
+    os << celldim(0) << " " << celldim(1) << " " << celldim(2) << "\n";
 
     // FIXME: should not be hard-coded, or there should be a comment
     os << "90.0000000000000000 90.0000000000000000 90.0000000000000000"
@@ -104,12 +104,12 @@ void EAMPotential::force(long N, const double *R, const int * /*atomicNrs*/,
     // Get forces
     is.open(forces_file_name.c_str(), std::ios::in);
     gpr::Index_t dummy_id;
-    gpr::vector3_reg dummy_vec;
+    double dvx, dvy, dvz;
     for (gpr::Index_t n = 0; n < num_atoms; ++n) {
-        is >> dummy_id >> dummy_vec.x >> dummy_vec.y >> dummy_vec.z;
-        F[3 * n] = dummy_vec.x;
-        F[3 * n + 1] = dummy_vec.y;
-        F[3 * n + 2] = dummy_vec.z;
+        is >> dummy_id >> dvx >> dvy >> dvz;
+        F[3 * n] = dvx;
+        F[3 * n + 1] = dvy;
+        F[3 * n + 2] = dvz;
     }
     is.close();
 

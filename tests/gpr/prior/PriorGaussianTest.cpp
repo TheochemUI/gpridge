@@ -26,7 +26,7 @@ PriorGaussianTest::~PriorGaussianTest() { }
 
 TEST_F(PriorGaussianTest, lp)
 {
-    gpr::Field<double> x;
+    gpr::FieldMatrixd x;
     double lp = 0.;
     double lp_ref = -1.83787785664716e+000;
 
@@ -47,8 +47,8 @@ TEST_F(PriorGaussianTest, lp)
 
 TEST_F(PriorGaussianTest, lpg)
 {
-    gpr::Field<double> x;
-    gpr::Field<double> lpg;
+    gpr::FieldMatrixd x;
+    gpr::FieldMatrixd lpg;
     double lpg_ref[2] = {-888.953211438594e-006, -888.953211438594e-006};
 
     x.resize(1, 2);
@@ -62,9 +62,9 @@ TEST_F(PriorGaussianTest, lpg)
 
     lpg = prior.calculateLogPriorGradient(x);
 
-    EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold)
+    EXPECT_LE(fabs(*(lpg.data() + 0) - lpg_ref[0]), threshold)
         << "Value of `lpg[0]` is not equal to the expected one.";
-    EXPECT_LE(fabs(lpg[1] - lpg_ref[1]), threshold)
+    EXPECT_LE(fabs(*(lpg.data() + 1) - lpg_ref[1]), threshold)
         << "Value of `lpg[1]` is not equal to the expected one.";
 }
 

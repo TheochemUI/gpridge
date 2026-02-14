@@ -24,7 +24,7 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
                                     // between C++ and Matlab, we are
                                     // scaling the threshold by 1e3.
 
-    gpr::Field<double> tmp_vec;
+    gpr::FieldMatrixd tmp_vec;
     gpr::EigenMatrix tmp_matrix;
 
     x1.resize(14, 6);
@@ -38,24 +38,24 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 
     tmp_vec.resize((gpr::Index_t)x1.rows(), (gpr::Index_t)x1.cols() + 1);
     io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
-                                 tmp_vec.getInternalVector());
-    tmp_matrix = tmp_vec.extractEigenMatrix();
+                                 tmp_vec);
+    tmp_matrix = tmp_vec;
     x1 = tmp_matrix.block(0, 0, 14, 6);
     x1_ind = tmp_matrix.col(6);
 
     tmp_vec.resize((gpr::Index_t)x2.rows(), (gpr::Index_t)x2.cols() + 1);
     io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX2.dat",
-                                 tmp_vec.getInternalVector());
-    tmp_matrix = tmp_vec.extractEigenMatrix();
+                                 tmp_vec);
+    tmp_matrix = tmp_vec;
     x2 = tmp_matrix.block(0, 0, 7, 6);
     x2_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ConfigurationFrozen.dat",
-        conf_info.atoms_froz_active.positions.getInternalVector());
+        conf_info.atoms_froz_active.positions);
 
-    conf_info.atoms_mov.type.set(0);
-    conf_info.atoms_froz_active.type.set(1);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;
@@ -70,7 +70,7 @@ GaussianProcessRegressionTest::~GaussianProcessRegressionTest() { }
 TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 {
     gpr::EigenMatrix K;
-    gpr::Field<double> K_ref;
+    gpr::FieldMatrixd K_ref;
     gpr::GPRSetup gpr_parameters;
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
@@ -88,20 +88,20 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ReferenceKevalTrCovMatrix.dat",
-        K_ref.getInternalVector());
+        K_ref);
 
     this->evaluateTrainingCovarianceMatrix(x1, x1_ind, K);
 
-    EXPECT_EQ(K.rows(), K_ref.getNumRows())
+    EXPECT_EQ(K.rows(), K_ref.rows())
         << "Number of rows in the result matrix and the reference matrix "
            "are not equal.";
 
-    EXPECT_EQ(K.cols(), K_ref.getNumCols())
+    EXPECT_EQ(K.cols(), K_ref.cols())
         << "Number of columns in the result matrix and the reference matrix "
            "are not equal.";
 
-    for (gpr::Index_t i = 0; i < K_ref.getNumRows(); ++i) {
-        for (gpr::Index_t j = 0; j < K_ref.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < K_ref.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_ref.cols(); ++j) {
             EXPECT_LE(std::fabs(K(i, j) - K_ref(i, j)), threshold)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
@@ -114,7 +114,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 {
     gpr::EigenMatrix C;
     gpr::AtomsConfiguration conf_info;
-    gpr::Field<double> K_ref;
+    gpr::FieldMatrixd K_ref;
     gpr::GPRSetup gpr_parameters;
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
@@ -129,10 +129,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ConfigurationFrozen.dat",
-        conf_info.atoms_froz_active.positions.getInternalVector());
+        conf_info.atoms_froz_active.positions);
 
-    conf_info.atoms_mov.type.set(0);
-    conf_info.atoms_froz_active.type.set(1);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;
@@ -153,20 +153,20 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     // Reference C data stored in K_ref:
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ReferenceKevalCovMatrix.dat",
-        K_ref.getInternalVector());
+        K_ref);
 
     this->evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, C);
 
-    EXPECT_EQ(C.rows(), K_ref.getNumRows())
+    EXPECT_EQ(C.rows(), K_ref.rows())
         << "Number of rows in the result matrix and the reference matrix "
            "are not equal.";
 
-    EXPECT_EQ(C.cols(), K_ref.getNumCols())
+    EXPECT_EQ(C.cols(), K_ref.cols())
         << "Number of columns in the result matrix and the reference matrix "
            "are not equal.";
 
-    for (gpr::Index_t i = 0; i < K_ref.getNumRows(); ++i) {
-        for (gpr::Index_t j = 0; j < K_ref.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < K_ref.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_ref.cols(); ++j) {
             EXPECT_LE(std::fabs(C(i, j) - K_ref(i, j)), threshold)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
@@ -187,7 +187,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     gpr::EnergyAndGradient energy_and_gradient;
     gpr::GPRSetup gpr_parameters;
     double energy_ref = -2.04481678030626e+000;
-    gpr::vector3_reg gradient_ref;
+    Eigen::Vector3d gradient_ref;
 
     y.resize(14);
     w.resize(3);
@@ -197,7 +197,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
 
-    gradient_ref.set(3.02932909658129e+000, -2.72358921850395e+000,
+    gradient_ref = Eigen::Vector3d(3.02932909658129e+000, -2.72358921850395e+000,
                      -7.57715196734936e+000);
 
     w(0) = -18.7861445569979e+000;
@@ -245,17 +245,17 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
            "expected one.";
 
     EXPECT_LE(
-        std::fabs(energy_and_gradient.gradient->operator()(0) - gradient_ref.x),
+        std::fabs(energy_and_gradient.gradient->operator()(0) - gradient_ref(0)),
         threshold * 1e3)
         << "X-component of the gradient is not equal "
            "to the expected one.";
     EXPECT_LE(
-        std::fabs(energy_and_gradient.gradient->operator()(1) - gradient_ref.y),
+        std::fabs(energy_and_gradient.gradient->operator()(1) - gradient_ref(1)),
         threshold * 1e3)
         << "Y-component of the gradient is not equal "
            "to the expected one.";
     EXPECT_LE(
-        std::fabs(energy_and_gradient.gradient->operator()(2) - gradient_ref.z),
+        std::fabs(energy_and_gradient.gradient->operator()(2) - gradient_ref(2)),
         threshold * 1e3)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
@@ -273,8 +273,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     observation_all.G.resize(2, 6);
 
     observation_image1.R.resize(2, 6);
-    observation_image1.E.clear();
-    observation_image1.G.clear();
+    observation_image1.E.resize(0, 0);
+    observation_image1.G.resize(0, 0);
 
     observation_ref.E.resize(1, 2);
     observation_ref.G.resize(2, 6);
@@ -364,24 +364,24 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     this->calculatePosteriorMeanPrediction();
     this->calculatePotential(observation_image1);
 
-    EXPECT_EQ(observation_image1.E.getNumRows(), observation_ref.E.getNumRows())
+    EXPECT_EQ(observation_image1.E.rows(), observation_ref.E.rows())
         << "Number of rows in the field of energy is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(observation_image1.E.getNumCols(), observation_ref.E.getNumCols())
+    EXPECT_EQ(observation_image1.E.cols(), observation_ref.E.cols())
         << "Number of columns in the field of energy is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(observation_image1.G.getNumRows(), observation_ref.G.getNumRows())
+    EXPECT_EQ(observation_image1.G.rows(), observation_ref.G.rows())
         << "Number of rows in the field of gradients is not equal to the "
            "expected one.";
 
-    EXPECT_EQ(observation_image1.G.getNumCols(), observation_ref.G.getNumCols())
+    EXPECT_EQ(observation_image1.G.cols(), observation_ref.G.cols())
         << "Number of columns in the field of gradients is not equal to the "
            "expected one.";
 
-    for (gpr::Index_t i = 0; i < observation_image1.E.getNumRows(); ++i) {
-        for (gpr::Index_t j = 0; j < observation_image1.E.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < observation_image1.E.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < observation_image1.E.cols(); ++j) {
             EXPECT_LE(
                 std::fabs(observation_image1.E(i, j) - observation_ref.E(i, j)),
                 threshold)
@@ -391,8 +391,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
         }
     }
 
-    for (gpr::Index_t i = 0; i < observation_image1.G.getNumRows(); ++i) {
-        for (gpr::Index_t j = 0; j < observation_image1.G.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < observation_image1.G.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < observation_image1.G.cols(); ++j) {
             EXPECT_LE(
                 std::fabs(observation_image1.G(i, j) - observation_ref.G(i, j)),
                 threshold)
@@ -405,7 +405,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 
 TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 {
-    gpr::Field<double> tmp;
+    gpr::FieldMatrixd tmp;
     gpr::Observation obs_all;
     aux::AuxiliaryFunctionality aux_func;
 
@@ -425,8 +425,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/InputMatrixRprepAuxVector.dat",
-        tmp.getInternalVector());
-    R_matrix = tmp.extractEigenMatrix();
+        tmp);
+    R_matrix = tmp;
 
     obs_all.E(0, 0) = 0.00000000000000e+000;
     obs_all.E(0, 1) = 370.498489473903e-006;
@@ -476,10 +476,10 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ConfigurationFrozen.dat",
-        conf_info.atoms_froz_active.positions.getInternalVector());
+        conf_info.atoms_froz_active.positions);
 
-    conf_info.atoms_mov.type.set(0);
-    conf_info.atoms_froz_active.type.set(1);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;

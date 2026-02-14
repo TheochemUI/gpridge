@@ -8,6 +8,8 @@
 
 #include "FieldTest.h"
 
+#include "../../data_types/EigenHelpers.h"
+
 namespace gpr {
 namespace tests {
 
@@ -21,73 +23,47 @@ FieldTest::~FieldTest()
     // TODO Auto-generated destructor stub
 }
 
-TEST_F(FieldTest, Resize1D)
-{
-    gpr::Field<double> field;
-    gpr::Index_t size = 10;
-
-    field.resize(size);
-
-    EXPECT_EQ(field.getDimensions(), 1)
-        << "The field has the wrong number of dimensions..";
-    EXPECT_EQ(field.getSize(), size)
-        << "The field has wrong number of elements.";
-}
-
 TEST_F(FieldTest, Resize2D)
 {
-    gpr::Field<double> field;
+    gpr::FieldMatrixd field;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 10;
 
     field.resize(size_i, size_j);
 
-    EXPECT_EQ(field.getDimensions(), 2)
-        << "The field has the wrong number of dimensions..";
-    EXPECT_EQ(field.getNumRows(), size_i)
+    EXPECT_EQ(field.rows(), size_i)
         << "The field has wrong number of elements in i-th dimension.";
-    EXPECT_EQ(field.getNumCols(), size_j)
+    EXPECT_EQ(field.cols(), size_j)
         << "The field has wrong number of elements in j-st dimension.";
-}
-
-TEST_F(FieldTest, ResizeOneElement)
-{
-    gpr::Field<double> field;
-
-    field.resize(1, 1, 1);
-
-    EXPECT_EQ(field.getDimensions(), 1)
-        << "The field has the wrong number of dimensions..";
-    EXPECT_EQ(field.getSize(), 1) << "The field has wrong number of elements.";
 }
 
 TEST_F(FieldTest, ExtractDimension)
 {
-    gpr::Field<int> field1, field2;
+    gpr::FieldMatrixi field1, field2;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 10;
     std::vector<int> ref(size_j);
 
     field1.resize(size_i, size_j);
-    field2.resize(1, field1.getNumCols());
+    field2.resize(1, field1.cols());
 
     ref = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
 
-    for (gpr::Index_t n = 0; n < field1.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field1.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field1.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field1.cols(); ++m) {
             field1(n, m) = n + m;
         }
     }
 
-    field2 = field1.extractRowAsVector(1);
-    for (gpr::Index_t n = 0; n < field2.getNumCols(); ++n) {
+    field2.row(0) = field1.row(1);
+    for (gpr::Index_t n = 0; n < field2.cols(); ++n) {
         EXPECT_EQ(field2(0, n), ref[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, OperatorStarEqScalar)
 {
-    gpr::Field<int> field;
+    gpr::FieldMatrixi field;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 10;
     std::vector<int> ref(size_j);
@@ -97,22 +73,22 @@ TEST_F(FieldTest, OperatorStarEqScalar)
 
     ref = {-1, -2, -3, -4, -5, -6, -7, -8, -9, -10};
 
-    for (gpr::Index_t n = 0; n < field.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field.cols(); ++m) {
             field(n, m) = n + m;
         }
     }
 
     field *= factor;
 
-    for (gpr::Index_t n = 0; n < field.getNumCols(); ++n) {
+    for (gpr::Index_t n = 0; n < field.cols(); ++n) {
         EXPECT_EQ(field(1, n), ref[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, OperatorDivEqScalar)
 {
-    gpr::Field<double> field;
+    gpr::FieldMatrixd field;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 10;
     std::vector<double> ref(size_j);
@@ -122,92 +98,22 @@ TEST_F(FieldTest, OperatorDivEqScalar)
 
     ref = {-0.5, -1, -1.5, -2, -2.5, -3, -3.5, -4, -4.5, -5};
 
-    for (gpr::Index_t n = 0; n < field.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field.cols(); ++m) {
             field(n, m) = n + m;
         }
     }
 
     field /= factor;
 
-    for (gpr::Index_t n = 0; n < field.getNumCols(); ++n) {
+    for (gpr::Index_t n = 0; n < field.cols(); ++n) {
         EXPECT_EQ(field(1, n), ref[n]) << "The field has wrong values.";
-    }
-}
-
-TEST_F(FieldTest, OperatorPlusEqVector)
-{
-    gpr::Field<int> field;
-    gpr::Index_t size_i = 3;
-    gpr::Index_t size_j = 10;
-    std::vector<int> data(size_j);
-    std::vector<int> ref(size_j);
-
-    field.resize(size_i, size_j);
-
-    data = {-2, -3, -4, -5, -6, -7, -8, -9, -10, -11};
-    ref = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
-
-    for (gpr::Index_t n = 0; n < field.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field.getNumCols(); ++m) {
-            field(n, m) = n + m;
-        }
-    }
-
-    field += data;
-
-    for (gpr::Index_t n = 0; n < field.getNumCols(); ++n) {
-        EXPECT_EQ(field(1, n), ref[n]) << "The field has wrong values.";
-    }
-}
-
-TEST_F(FieldTest, OperatorMinusEqVector)
-{
-    gpr::Field<int> field;
-    gpr::Index_t size_i = 3;
-    gpr::Index_t size_j = 10;
-    std::vector<int> data(size_j);
-    std::vector<int> ref(size_j);
-
-    field.resize(size_i, size_j);
-
-    data = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-    ref = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
-
-    for (gpr::Index_t n = 0; n < field.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field.getNumCols(); ++m) {
-            field(n, m) = n + m;
-        }
-    }
-
-    field -= data;
-
-    for (gpr::Index_t n = 0; n < field.getNumCols(); ++n) {
-        EXPECT_EQ(field(1, n), ref[n]) << "The field has wrong values.";
-    }
-}
-
-TEST_F(FieldTest, OperatorEqVector)
-{
-    gpr::Field<int> field;
-    gpr::Index_t size_i = 3;
-    gpr::Index_t size_j = 10;
-    std::vector<int> data(size_j);
-
-    field.resize(size_i, size_j);
-
-    data = {-2, -3, -4, -5, -6, -7, -8, -9, -10, -11};
-
-    field = data;
-
-    for (gpr::Index_t n = 0; n < field.getNumCols(); ++n) {
-        EXPECT_EQ(field(1, n), data[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, OperatorParentheses)
 {
-    gpr::Field<int> field;
+    gpr::FieldMatrixi field;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 10;
     int ref_value = 5;
@@ -221,7 +127,7 @@ TEST_F(FieldTest, OperatorParentheses)
 
 TEST_F(FieldTest, AppendField)
 {
-    gpr::Field<int> field1, field2;
+    gpr::FieldMatrixi field1, field2;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 4;
     std::vector<int> ref(2 * size_i * size_j);
@@ -232,23 +138,23 @@ TEST_F(FieldTest, AppendField)
     ref = {0, -1, -2, -3, 1, 0, -1, -2, 2, 1, 0, -1,
            0, 1,  2,  3,  1, 2, 3,  4,  2, 3, 4, 5};
 
-    for (gpr::Index_t n = 0; n < field1.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field1.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field1.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field1.cols(); ++m) {
             field1(n, m) = n + m;
             field2(n, m) = n - m;
         }
     }
 
-    field2.append(field1);
+    gpr::field::appendRows(field2, field1);
 
-    for (gpr::Index_t n = 0; n < field2.getSize(); ++n) {
-        EXPECT_EQ(field2.getData()[n], ref[n]) << "The field has wrong values.";
+    for (gpr::Index_t n = 0; n < field2.size(); ++n) {
+        EXPECT_EQ(*(field2.data() + n), ref[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, AppendFieldSlice)
 {
-    gpr::Field<int> field1, field2;
+    gpr::FieldMatrixi field1, field2;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 4;
     std::vector<int> ref((1 + size_i) * size_j);
@@ -258,47 +164,47 @@ TEST_F(FieldTest, AppendFieldSlice)
 
     ref = {0, -1, -2, -3, 1, 0, -1, -2, 2, 1, 0, -1, 2, 3, 4, 5};
 
-    for (gpr::Index_t n = 0; n < field1.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field1.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field1.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field1.cols(); ++m) {
             field1(n, m) = n + m;
             field2(n, m) = n - m;
         }
     }
 
-    field2.append(field1, 2);
+    gpr::field::appendRow(field2, field1, 2);
 
-    for (gpr::Index_t n = 0; n < field2.getSize(); ++n) {
-        EXPECT_EQ(field2.getData()[n], ref[n]) << "The field has wrong values.";
+    for (gpr::Index_t n = 0; n < field2.size(); ++n) {
+        EXPECT_EQ(*(field2.data() + n), ref[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, Clear)
 {
-    gpr::Field<int> field1;
+    gpr::FieldMatrixi field1;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 4;
 
     field1.resize(size_i, size_j);
 
-    for (gpr::Index_t n = 0; n < field1.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field1.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field1.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field1.cols(); ++m) {
             field1(n, m) = n + m;
         }
     }
 
-    field1.clear();
+    field1.resize(0, 0);
 
-    EXPECT_EQ(field1.getSize(), 0)
+    EXPECT_EQ(field1.size(), 0)
         << "The field was not cleared (size is wrong).";
-    EXPECT_EQ(field1.getNumRows(), 0)
+    EXPECT_EQ(field1.rows(), 0)
         << "The field was not cleared (_ni is wrong).";
-    EXPECT_EQ(field1.getNumCols(), 0)
+    EXPECT_EQ(field1.cols(), 0)
         << "The field was not cleared (_nj is wrong).";
 }
 
 TEST_F(FieldTest, DeleteSlice)
 {
-    gpr::Field<int> field1;
+    gpr::FieldMatrixi field1;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 4;
     std::vector<int> ref((size_i - 1) * size_j);
@@ -307,22 +213,22 @@ TEST_F(FieldTest, DeleteSlice)
 
     ref = {0, 1, 2, 3, 2, 3, 4, 5};
 
-    for (gpr::Index_t n = 0; n < field1.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field1.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field1.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field1.cols(); ++m) {
             field1(n, m) = n + m;
         }
     }
 
-    field1.deleteRow(1);
+    gpr::field::deleteRow(field1, 1);
 
-    for (gpr::Index_t n = 0; n < field1.getSize(); ++n) {
-        EXPECT_EQ(field1[n], ref[n]) << "The field has wrong values.";
+    for (gpr::Index_t n = 0; n < field1.size(); ++n) {
+        EXPECT_EQ(*(field1.data() + n), ref[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, DeleteSliceV)
 {
-    gpr::Field<int> field1;
+    gpr::FieldMatrixi field1;
     gpr::Index_t size_i = 3;
     gpr::Index_t size_j = 4;
     std::vector<int> ref(size_i * (size_j - 1));
@@ -331,23 +237,23 @@ TEST_F(FieldTest, DeleteSliceV)
 
     ref = {0, 1, 3, 1, 2, 4, 2, 3, 5};
 
-    for (gpr::Index_t n = 0; n < field1.getNumRows(); ++n) {
-        for (gpr::Index_t m = 0; m < field1.getNumCols(); ++m) {
+    for (gpr::Index_t n = 0; n < field1.rows(); ++n) {
+        for (gpr::Index_t m = 0; m < field1.cols(); ++m) {
             field1(n, m) = n + m;
         }
     }
 
-    field1.deleteColumn(2);
+    gpr::field::deleteColumn(field1, 2);
 
-    for (gpr::Index_t n = 0; n < field1.getSize(); ++n) {
-        EXPECT_EQ(field1[n], ref[n]) << "The field has wrong values.";
+    for (gpr::Index_t n = 0; n < field1.size(); ++n) {
+        EXPECT_EQ(*(field1.data() + n), ref[n]) << "The field has wrong values.";
     }
 }
 
 TEST_F(FieldTest, CopyRow)
 {
-    gpr::Field<int> src(3, 2);
-    gpr::Field<int> dest(2, 2);
+    gpr::FieldMatrixi src(3, 2);
+    gpr::FieldMatrixi dest(2, 2);
 
     // Fill source: [[0, 1], [2, 3], [4, 5]]
     for (int i = 0; i < 3; ++i) {
@@ -357,9 +263,9 @@ TEST_F(FieldTest, CopyRow)
     }
 
     // Copy src row 1 ([2, 3]) to dest row 0
-    dest.copyRow(0, src, 1);
+    dest.row(0) = src.row(1);
     // Copy src row 2 ([4, 5]) to dest row 1
-    dest.copyRow(1, src, 2);
+    dest.row(1) = src.row(2);
 
     EXPECT_EQ(dest(0, 0), 2);
     EXPECT_EQ(dest(0, 1), 3);

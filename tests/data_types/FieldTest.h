@@ -11,7 +11,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../data_types/Field.h"
+#include "../../data_types/Field.h"
 
 namespace gpr {
 namespace tests {

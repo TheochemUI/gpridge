@@ -9,6 +9,7 @@
 #include "AtomicDimerTest.h"
 
 #include "../../managers/io/FileManager.h"
+#include "data_types/EigenHelpers.h"
 #include "EONPotential/Morse.h"
 
 namespace gpr {
@@ -36,7 +37,7 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     double E_ref;
     gpr::Coord G_ref;
 
-    middle_point.E.resize(1);
+    middle_point.E.resize(1, 1);
     middle_point.R.resize(1, num_atoms * 3);
     G_ref.resize(1, num_atoms * 3);
 
@@ -44,9 +45,9 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     atom_config.is_frozen.resize(1, num_atoms);
     atom_config.id.resize(1, num_atoms);
 
-    box[0].set(10., 0., 0.);
-    box[1].set(0., 10., 0.);
-    box[2].set(0., 0., 10.);
+    box[0] = Eigen::Vector3d(10., 0., 0.);
+    box[1] = Eigen::Vector3d(0., 10., 0.);
+    box[2] = Eigen::Vector3d(0., 0., 10.);
 
     middle_point.R(0, 0) = 0.;
     middle_point.R(0, 1) = 0.;
@@ -55,14 +56,14 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     middle_point.R(0, 4) = 0.;
     middle_point.R(0, 5) = 3.29849910454155237;
 
-    atom_config.is_frozen.set(MOVING_ATOM);
+    atom_config.is_frozen.setConstant(MOVING_ATOM);
 
     for (gpr::Index_t n = 0; n < num_atoms; ++n)
-        atom_config.id[n] = n;
+        *(atom_config.id.data() + n) = n;
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/auxiliary/InputAtomsPositions.dat",
-        atom_config.positions.getInternalVector());
+        atom_config.positions);
 
     dimer.setAtomsConfiguration(atom_config);
     dimer.callGeneralPotentialFromEON(box, middle_point, morse);
@@ -75,10 +76,10 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     G_ref(0, 4) = 0.;
     G_ref(0, 5) = 6.5505184668007e-06;
 
-    EXPECT_LE(fabs(middle_point.E[0] - E_ref), threshold)
+    EXPECT_LE(fabs(*(middle_point.E.data()) - E_ref), threshold)
         << "Energy is not equal to the expected one.";
-    for (gpr::Index_t n = 0; n < G_ref.getSize(); ++n)
-        EXPECT_LE(fabs(middle_point.G[n] - G_ref[n]), threshold)
+    for (gpr::Index_t n = 0; n < G_ref.size(); ++n)
+        EXPECT_LE(fabs(*(middle_point.G.data() + n) - *(G_ref.data() + n)), threshold)
             << "A component of the gradient is not equal to the expected one.";
 }
 
@@ -92,28 +93,28 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
 
     // 2 Atoms: Index 0 (Moving), Index 1 (Frozen)
     config.positions.resize(1, 6);
-    config.positions.set(0, 0, {0.0, 0.0, 0.0});   // Moving at origin
-    config.positions.set(0, 1, {10.0, 0.0, 0.0});  // Frozen far away
+    gpr::coord::set(config.positions, 0, 0, {0.0, 0.0, 0.0});   // Moving at origin
+    gpr::coord::set(config.positions, 0, 1, {10.0, 0.0, 0.0});  // Frozen far away
 
     config.is_frozen.resize(1, 2);
-    config.is_frozen[0] = MOVING_ATOM;
-    config.is_frozen[1] = FROZEN_ATOM;
+    *(config.is_frozen.data() + 0) = MOVING_ATOM;
+    *(config.is_frozen.data() + 1) = FROZEN_ATOM;
 
     // Initialize atomic types (e.g., both type 0)
     config.type.resize(1, 2);
-    config.type.set(0);
+    config.type.setConstant(0);
 
     // Initialize pairtype matrix (1 pair type interaction)
     config.n_pt = 1;
     config.pairtype.resize(1, 1);
-    config.pairtype.set(0);  // Interaction 0-0 has ID 0
+    config.pairtype.setConstant(0);  // Interaction 0-0 has ID 0
 
     // Initial setup puts frozen atom in 'inactive' list
     config.atoms_mov.resize(1);
-    config.atoms_mov.positions.set(0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
 
     config.atoms_froz_inactive.resize(1);
-    config.atoms_froz_inactive.positions.set(0, 0, {10.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_froz_inactive.positions, 0, 0, {10.0, 0.0, 0.0});
 
     // Initialize Dimer
     dimer.initialize(params, init_obs, init_mid, orient, config);
@@ -123,7 +124,7 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
     // The default activation distance is usually > 1.0 (e.g., 5.0 in params)
     gpr::Coord R_new;
     R_new.resize(1, 3);
-    R_new.set(0, 0, {9.0, 0.0, 0.0});
+    gpr::coord::set(R_new, 0, 0, {9.0, 0.0, 0.0});
 
     // We need to call the internal update method.
     // Since it's private, we might need a friend class or exposed wrapper
@@ -136,7 +137,7 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
     // --- ASSERTION ---
     // The AtomicDimer config should now have 1 active frozen atom
     // 1 atom * 3 coords
-    EXPECT_EQ(dimer.atoms_config.atoms_froz_active.positions.getSize(), 3);
+    EXPECT_EQ(dimer.atoms_config.atoms_froz_active.positions.size(), 3);
 
     // The GPR model inside should ALSO have 1 active frozen atom
     // Without the fix, this will be 0.
@@ -144,7 +145,7 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
     // Accessing internal config via a getter or checking covariance function
     // state (Assuming we add a getter or friend access for testing) For this
     // test, let's assume we added `getAtomsConfig()` to GPR for inspection.
-    EXPECT_EQ(gpr->getAtomsConfig().atoms_froz_active.positions.getSize(), 3);
+    EXPECT_EQ(gpr->getAtomsConfig().atoms_froz_active.positions.size(), 3);
 }
 
 } /* namespace tests */

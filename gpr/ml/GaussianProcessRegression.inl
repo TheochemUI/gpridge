@@ -32,17 +32,20 @@ void GaussianProcessRegression::applyCovarianceFunction(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp)
 {
-    Field<double> Kff;
-    std::vector<Field<double> > Kdf;
-    std::vector<Field<double> > Kdf2;
-    std::vector<Field<double> > D;
-    Field<Index_t> dims1, dims2;
-    Coord x_loc_0, x_loc_1, x_loc_2;
+    FieldMatrixd Kff;
+    std::vector<FieldMatrixd> Kdf;
+    std::vector<FieldMatrixd> Kdf2;
+    std::vector<FieldMatrixd> D;
+    FieldMatrixIdx dims1, dims2;
+    FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
 
     x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
+    x_loc_0.setZero();
     x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
+    x_loc_1.setZero();
     x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
+    x_loc_2.setZero();
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
@@ -70,34 +73,34 @@ void GaussianProcessRegression::applyCovarianceFunction(
         //      size(Kdf,1) == size(D{1},1)
         //      size(Kff Kdf{1}',2) == size(Kdf{1} D{1},2)
         //      size(Kdf,1) == size(Kdf,2)
-        Ktemp.resize(Kff.getNumRows() + Kdf[0].getNumRows(),
-                     Kff.getNumCols() + Kdf[0].getNumCols());
+        Ktemp.resize(Kff.rows() + Kdf[0].rows(),
+                     Kff.cols() + Kdf[0].cols());
         Ktemp.setZero();
 
         for (Index_t i = 0; i < Ktemp.rows(); ++i) {
             for (Index_t j = 0; j < Ktemp.cols(); ++j) {
                 // block by block
-                if (i > 0 && i < Kff.getNumRows()) {
-                    if (j > 0 && j < Kff.getNumCols()) {
+                if (i > 0 && i < Kff.rows()) {
+                    if (j > 0 && j < Kff.cols()) {
                         Ktemp(i, j) = Kff(i, j);
                     }
-                    if (j >= Kff.getNumCols() && j < Ktemp.cols()) {
-                        Ktemp(i, j) = Kdf[0](j - Kff.getNumCols(), i);
+                    if (j >= Kff.cols() && j < Ktemp.cols()) {
+                        Ktemp(i, j) = Kdf[0](j - Kff.cols(), i);
                     }
                 }
 
-                if (i >= Kff.getNumRows() && i < Ktemp.rows()) {
-                    if (j > 0 && j < Kdf[0].getNumCols()) {
+                if (i >= Kff.rows() && i < Ktemp.rows()) {
+                    if (j > 0 && j < Kdf[0].cols()) {
                         Ktemp(i, j) = Kdf[0](i, j);
                     }
-                    if (j >= Kdf[0].getNumCols() && j < Ktemp.cols()) {
-                        Ktemp(i, j) = D[0](i, j - Kdf[0].getNumCols());
+                    if (j >= Kdf[0].cols() && j < Ktemp.cols()) {
+                        Ktemp(i, j) = D[0](i, j - Kdf[0].cols());
                     }
                 }
             }
         }
     } else {
-        Field<double> tmp_cov;
+        FieldMatrixd tmp_cov;
 
         Ktemp.resize(x.rows(), x.rows());
         Ktemp.setZero();
@@ -162,10 +165,10 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
      * NOTE: This is a preliminary working implementation. Need to optimize.
      */
 
-    Coord x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
-    Field<double> C_temp;
-    Field<Index_t> dims1, dims2;
-    std::vector<Field<double> > Kdf(1), Kdf2(1);
+    FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
+    FieldMatrixd C_temp;
+    FieldMatrixIdx dims1, dims2;
+    std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
 
     Eigen::VectorXd vec1 = ind_Ddim, vec2 = ind_Ddim2;
 
@@ -180,8 +183,10 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)x1.cols() + 1);
+    x1_loc_0.setZero();
     x2_loc_0.resize((Index_t)(ind_Ddim2_copy == 0).count(),
                     (Index_t)x2.cols() + 1);
+    x2_loc_0.setZero();
 
     extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
     extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
@@ -198,6 +203,7 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
             dims2(0, 0) = uDdim2[i];
             x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[i]).count(),
                             (Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
             extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
 
             // Kdf = gpcf.fh.ginput4(gpcf, x2(ind_Ddim2==uDdim2(u2),:),
@@ -215,6 +221,7 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
             dims1(0, 0) = uDdim[i];
             x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
                             (Index_t)x1.cols() + 1);
+            x1_loc_1.setZero();
             extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
 
             // Kdf = gpcf.fh.ginput4(gpcf, x1(ind_Ddim==uDdim(u1),:),
@@ -232,11 +239,13 @@ void GaussianProcessRegression::evaluateCovarianceFunction(
         dims1(0, 0) = uDdim[i];
         x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
                         (Index_t)x1.cols() + 1);
+        x1_loc_1.setZero();
         extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
         for (Index_t j = 0; j < uDdim2.size(); ++j) {
             dims2(0, 0) = uDdim2[j];
             x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
                             (Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
             extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
             if (uDdim[i] == uDdim2[j]) {
                 // Kdf2 = gpcf.fh.ginput2(gpcf, x1(ind_Ddim==uDdim(u1),:)
@@ -258,20 +267,23 @@ template <typename CovFunc>
 void GaussianProcessRegression::calculateGradientWithCovFunc(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
-    const EigenMatrix& invC, CovFunc& cov_func, Field<double>& gdata,
-    Field<double>& gprior)
+    const EigenMatrix& invC, CovFunc& cov_func, FieldMatrixd& gdata,
+    FieldMatrixd& gprior)
 {
-    std::vector<Field<double> > DKffa;
-    Coord x_loc_0, x_loc_1, x_loc_2;
+    std::vector<FieldMatrixd> DKffa;
+    FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     std::vector<EigenMatrix> DKffc;
-    Field<Index_t> dims1, dims2;
-    Field<double> gprior_cf;
+    FieldMatrixIdx dims1, dims2;
+    FieldMatrixd gprior_cf;
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
 
     // FIXME: check, currently we assume that ind_Ddim has pair of indices
     x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
+    x_loc_0.setZero();
     x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
+    x_loc_1.setZero();
     x_loc_2.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
+    x_loc_2.setZero();
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
@@ -283,7 +295,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     cov_func.calculateGradOfCovMatrix(x_loc_0, x_loc_0, DKffa);
 
     if (DKffa.size() != 0) {
-        gdata.resize((Index_t)DKffa.size());
+        gdata.resize(1, (Index_t)DKffa.size());
         DKffc.resize(DKffa.size());
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             DKffc[elt].resize(x.rows(), x.rows());
@@ -292,9 +304,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         }
 
         for (Index_t n = 0; n < uDdim.size(); ++n) {
-            std::vector<Field<double> > Kdf;
-            std::vector<Field<double> > Kdf2;
-            std::vector<Field<double> > D;
+            std::vector<FieldMatrixd> Kdf;
+            std::vector<FieldMatrixd> Kdf2;
+            std::vector<FieldMatrixd> D;
 
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
@@ -349,9 +361,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     Cdl += invC(i, j) * DKffc[elt](i, j);
                 }
             }
-            gdata[elt] = 0.5 * (Cdl - Bdl);
+            *(gdata.data() + elt) = 0.5 * (Cdl - Bdl);
         }
-        gprior.append(gprior_cf);
+        gpr::field::appendRows(gprior, gprior_cf);
     }
 }
 

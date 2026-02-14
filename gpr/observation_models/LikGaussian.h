@@ -43,7 +43,7 @@ public:
      *
      * @param lpg Result
      */
-    void evaluateLogPriorGradient(Field<double>& lpg);
+    void evaluateLogPriorGradient(FieldMatrixd& lpg);
 
     /**
      * @brief Evaluate training covariance matrix of inputs.
@@ -51,7 +51,7 @@ public:
      * @param x Set of coordinates
      * @param C Covariance matrix
      */
-    void evaluateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
+    void evaluateTrainingCovarianceMatrix(const Coord& x, FieldMatrixd& C);
 
     /**
      * @brief Set sigma2 value.

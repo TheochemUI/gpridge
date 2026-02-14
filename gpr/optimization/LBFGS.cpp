@@ -18,11 +18,11 @@ LBFGS::LBFGS()
 
 LBFGS::~LBFGS() { }
 
-void LBFGS::execute(const Coord& F, const LBFGSInfo& info,
+void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
                     Eigen::VectorXd& rot_orient)
 {
-    Index_t dof = F.getNumCols();
-    Index_t m = info.deltaOrient.getNumRows();  // History size
+    Index_t dof = F.cols();
+    Index_t m = info.deltaOrient.rows();  // History size
     Eigen::VectorXd q(dof);
     Eigen::VectorXd s(dof);
     Eigen::VectorXd y(dof);
@@ -38,19 +38,19 @@ void LBFGS::execute(const Coord& F, const LBFGSInfo& info,
     alpha.setZero();
 
     // The negative sign is due to conversion of forces to gradients
-    q = -F.extractEigenVector();
+    q = -Eigen::Map<const Eigen::VectorXd>(F.data(), F.size());
 
     for (int i = m - 1; i >= 0; --i) {
-        s = info.deltaOrient.extractRowAsEigenVector(i);
-        y = -info.deltaF.extractRowAsEigenVector(i);
+        s = info.deltaOrient.row(i);
+        y = -info.deltaF.row(i);
         rho = 1. / y.dot(s);
         alpha(i) = rho * s.dot(q);
         q = q - alpha(i) * y;
     }
 
     if (m > 0) {
-        s = info.deltaOrient.extractRowAsEigenVector(m - 1);
-        y = -info.deltaF.extractRowAsEigenVector(m - 1);
+        s = info.deltaOrient.row(m - 1);
+        y = -info.deltaF.row(m - 1);
         gamma = s.dot(y) / y.dot(y);
     } else {
         gamma = default_scaling;
@@ -59,8 +59,8 @@ void LBFGS::execute(const Coord& F, const LBFGSInfo& info,
     *z = q * gamma;
 
     for (gpr::Index_t i = 0; i < m; ++i) {
-        s = info.deltaOrient.extractRowAsEigenVector(i);
-        y = -info.deltaF.extractRowAsEigenVector(i);
+        s = info.deltaOrient.row(i);
+        y = -info.deltaF.row(i);
         rho = 1. / y.dot(s);
         beta = rho * y.dot(*z);
         *z = *z + s * (alpha(i) - beta);

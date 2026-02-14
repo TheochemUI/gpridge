@@ -8,6 +8,8 @@
 
 #include "FileManager.h"
 
+#include "../../data_types/EigenHelpers.h"
+
 namespace gpr {
 namespace io {
 
@@ -198,8 +200,9 @@ bool FileManager::writeXYZFile(const std::string file_name,
     out_stream.open(file_name, mode);
 
     if (out_stream.is_open()) {
-        for (gpr::Index_t n = 0; n < field.getNumPoints(); ++n) {
-            out_stream << field.at(0, n) << "\n";
+        for (gpr::Index_t n = 0; n < gpr::coord::numPoints(field); ++n) {
+            Eigen::Vector3d v = gpr::coord::at(field, 0, n);
+            out_stream << v(0) << " " << v(1) << " " << v(2) << "\n";
         }
         out_stream.close();
         return EXIT_SUCCESS;

@@ -23,15 +23,16 @@ public:
         clear();
     }
 
-    virtual double calculateLogPrior(const Field<double>& x)
+    virtual double calculateLogPrior(const FieldMatrixd& x)
     {
         return 0.;
     }
 
-    virtual Field<double> calculateLogPriorGradient(const Field<double>& x)
+    virtual FieldMatrixd calculateLogPriorGradient(const FieldMatrixd& x)
     {
-        Field<double> lpg;
-        lpg.resize(x.getNumRows(), x.getNumCols(), true);
+        FieldMatrixd lpg;
+        lpg.resize(x.rows(), x.cols());
+        lpg.setZero();
         return lpg;
     }
 

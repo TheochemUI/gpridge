@@ -8,6 +8,7 @@
 
 #include <unordered_map>
 
+#include "data_types/EigenHelpers.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
@@ -47,24 +48,25 @@ void initializeAtomsConfiguration(
     aux::ProblemSetUp problem_setup;
     gpr::Index_t number_of_mov_atoms = atoms_config.countMovingAtoms();
     gpr::Index_t number_of_fro_atoms =
-        atoms_config.is_frozen.getSize() - number_of_mov_atoms;
+        static_cast<gpr::Index_t>(atoms_config.is_frozen.size()) - number_of_mov_atoms;
 
     // Resize structures for moving and frozen atoms
     atoms_config.atoms_mov.resize(number_of_mov_atoms);
     atoms_config.atoms_froz_inactive.resize(number_of_fro_atoms);
 
-    atoms_config.atoms_mov.type.set(atomtypes.at("H2"));
-    atoms_config.atoms_froz_inactive.type.set(atomtypes.at("Cu"));
+    atoms_config.atoms_mov.type.setConstant(atomtypes.at("H2"));
+    atoms_config.atoms_froz_inactive.type.setConstant(atomtypes.at("Cu"));
 
     // Assign moving and frozen atoms and list all frozen atoms as inactive
     gpr::Index_t counter_f = 0, counter_m = 0;
-    for (gpr::Index_t n = 0; n < atoms_config.is_frozen.getSize(); ++n) {
-        if (atoms_config.is_frozen[n] == MOVING_ATOM)
-            atoms_config.atoms_mov.positions.set(0, counter_m++,
-                                                 atoms_config.positions.at(n));
+    for (Eigen::Index n = 0; n < atoms_config.is_frozen.size(); ++n) {
+        if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM)
+            gpr::coord::set(atoms_config.atoms_mov.positions, 0, counter_m++,
+                            gpr::coord::at(atoms_config.positions, static_cast<gpr::Index_t>(n)));
         else
-            atoms_config.atoms_froz_inactive.positions.set(
-                0, counter_f++, atoms_config.positions.at(n));
+            gpr::coord::set(atoms_config.atoms_froz_inactive.positions,
+                            0, counter_f++,
+                            gpr::coord::at(atoms_config.positions, static_cast<gpr::Index_t>(n)));
     }
 
     // Pairtype indices for pairs of atomtypes (n_at x n_at)
@@ -72,7 +74,7 @@ void initializeAtomsConfiguration(
     // given index EMPTY.
     atoms_config.pairtype.resize((gpr::Index_t)atomtypes.size(),
                                  (gpr::Index_t)atomtypes.size());
-    atoms_config.pairtype.set(EMPTY);
+    atoms_config.pairtype.setConstant(EMPTY);
 
     // Set pairtype indices for moving+moving atom pairs (and update number of
     // active pairtypes)
@@ -86,23 +88,21 @@ void initializeAtomsConfiguration(
 
 void setUpProblem(atmd::AtomicDimer& atomic_dimer)
 {
-    typedef gpr::Field<double> FieldDbl;
-
     std::map<std::string, gpr::Coord*> dict_coord;
-    std::map<std::string, FieldDbl*> dict_field;
+    std::map<std::string, gpr::FieldMatrixd*> dict_field;
 
     gpr::io::FileManager fm;
 
     aux::ProblemSetUp problem_setup;
     gpr::Coord R_all_init;  // no initial data points
-    FieldDbl E_all_init;    // no initial data
+    gpr::FieldMatrixd E_all_init;    // no initial data
     gpr::Coord G_all_init;  // no initial data
     gpr::Coord R_init;
-    FieldDbl E_init;
+    gpr::FieldMatrixd E_init;
     gpr::Coord G_init;
     gpr::Coord orient_init, orient_init_tmp, orient_start;
     gpr::Coord R_sp, R;
-    FieldDbl conf;
+    gpr::FieldMatrixd conf;
     gpr::InputParameters parameters;
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -143,13 +143,13 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
 
     // Define the initial middle point of the dimer
     // Initial middle point not observed
-    R_init.resize(1, R_sp.getNumCols());
+    R_init.resize(1, R_sp.cols());
     double dist_sp = parameters.dist_sp.value[parameters.i_dist.value];
-    for (gpr::Index_t n = 0; n < R_sp.getNumCols(); ++n) {
-        R_init[n] = R_sp[n] + dist_sp * orient_start(parameters.i_run.value, n);
+    for (Eigen::Index n = 0; n < R_sp.cols(); ++n) {
+        *(R_init.data() + n) = *(R_sp.data() + n) + dist_sp * orient_start(parameters.i_run.value, n);
     }
-    E_init.clear();
-    G_init.clear();
+    E_init.resize(0, 0);
+    G_init.resize(0, 0);
 
     /* ********************************************************* */
     /* ********************************************************* */
@@ -157,10 +157,10 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
     std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"H2", 0},
                                                                {"Cu", 1}};
     // We know that only the last two atoms are H2
-    atoms_config.type.resize(1, atoms_config.id.getSize());
-    atoms_config.type.set(atomtypes["Cu"]);
-    atoms_config.type[atoms_config.type.getSize() - 2] = atomtypes["H2"];
-    atoms_config.type[atoms_config.type.getSize() - 1] = atomtypes["H2"];
+    atoms_config.type.resize(1, atoms_config.id.size());
+    atoms_config.type.setConstant(atomtypes["Cu"]);
+    *(atoms_config.type.data() + atoms_config.type.size() - 2) = atomtypes["H2"];
+    *(atoms_config.type.data() + atoms_config.type.size() - 1) = atomtypes["H2"];
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
     /* ********************************************************* */
     /* ********************************************************* */

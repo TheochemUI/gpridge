@@ -27,7 +27,7 @@ inline double AtomicDimer::calculateCurvature(
 {
     double curvature = 0.;
 
-    for (gpr::Index_t j = 0; j < approx_obs.G.getNumCols(); ++j) {
+    for (gpr::Index_t j = 0; j < approx_obs.G.cols(); ++j) {
         curvature += (approx_obs.G(1, j) - approx_obs.G(0, j)) * orient(0, j);
     }
     curvature /= dimer_sep;
@@ -37,7 +37,7 @@ inline double AtomicDimer::calculateCurvature(
 
 inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint()
 {
-    Eigen::VectorXd force(middle_point_final.G.getNumCols());
+    Eigen::VectorXd force(middle_point_final.G.cols());
 
     for (gpr::Index_t n = 0; n < force.rows(); ++n)
         force(n) = middle_point_final.G(0, n);
@@ -47,7 +47,7 @@ inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint()
 
 inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint()
 {
-    Eigen::VectorXd coord(middle_point_final.R.getNumCols());
+    Eigen::VectorXd coord(middle_point_final.R.cols());
 
     for (gpr::Index_t n = 0; n < coord.rows(); ++n)
         coord(n) = middle_point_final.R(0, n);
@@ -93,7 +93,7 @@ inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
 /**
  * @brief Return energies for all observation points.
  */
-inline gpr::Field<double>& AtomicDimer::getEnergyForAllObservationPointsRef()
+inline gpr::FieldMatrixd& AtomicDimer::getEnergyForAllObservationPointsRef()
 {
     return all_obs.E;
 }
@@ -142,30 +142,30 @@ void AtomicDimer::callGeneralPotentialFromEON(
     double* F;
     double* U;
     const double box[9] = {
-        cell_dimensions[0].x, cell_dimensions[0].y, cell_dimensions[0].z,
-        cell_dimensions[1].x, cell_dimensions[1].y, cell_dimensions[1].z,
-        cell_dimensions[2].x, cell_dimensions[2].y, cell_dimensions[2].z};
+        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
+        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
+        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
 
     // FIXME: check if the size is correct!!!
-    mid_point.E.resize(mid_point.R.getNumRows(), 1);
-    mid_point.G.resize(mid_point.R.getNumRows(), mid_point.R.getNumCols());
+    mid_point.E.resize(mid_point.R.rows(), 1);
+    mid_point.G.resize(mid_point.R.rows(), mid_point.R.cols());
 
     // Total number of moving atoms
-    N = mid_point.R.getNumPoints();
+    N = gpr::coord::numPoints(mid_point.R);
 
     // Position at middle point
-    R = mid_point.R.getInternalVector().data();
+    R = mid_point.R.data();
 
     // Force at middle point
-    F = mid_point.G.getInternalVector().data();
+    F = mid_point.G.data();
 
     // Energy at middle point
-    U = mid_point.E.getInternalVector().data();
+    U = mid_point.E.data();
 
     // FIXME: Maybe ditch atomicNrs altogether?
     // Atom types
     atomicNrs = reinterpret_cast<const int*>(
-        atoms_config.is_frozen.getInternalVector().data());
+        atoms_config.is_frozen.data());
 
     // Call for the potential calculations
     potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
@@ -177,7 +177,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 {
     aux::ProblemSetUp problem_setup;
 
-    if (middle_point_init.E.isEmpty()) {
+    if (middle_point_init.E.size() == 0) {
         // Calculate energy and gradient at the middle point of the dimer
         problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
                                                 middle_point, general_potential,
@@ -280,26 +280,26 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         // and image 1 of the dimer
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
-        approx_obs.R.append(temp);
+        gpr::field::appendRows(approx_obs.R, temp);
         gpr_model->calculatePotential(approx_obs);
 #ifdef WITH_HDF5
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/positions",
-            approx_obs.R.extractEigenVector());
+            Eigen::Map<Eigen::VectorXd>(approx_obs.R.data(), approx_obs.R.size()));
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/gradients",
-            approx_obs.G.extractEigenVector());
+            Eigen::Map<Eigen::VectorXd>(approx_obs.G.data(), approx_obs.G.size()));
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/energy",
-            approx_obs.E.extractEigenVector());
+            Eigen::Map<Eigen::VectorXd>(approx_obs.E.data(), approx_obs.E.size()));
 #endif
 
         rot_info.clear();
-        rot_info.num_cg_iter = middle_point.R.getNumCols();
-        rot_info.num_lbfgs_iter = middle_point.R.getNumCols();
+        rot_info.num_cg_iter = middle_point.R.cols();
+        rot_info.num_lbfgs_iter = middle_point.R.cols();
 
         // 5.b) Rotate the dimer until rotational convergence using the GP
         // approximation of the energy gradient.
@@ -375,7 +375,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (outer_iter < 1 ||
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     ->getLengthScaleRef()
-                                    .getNumCols()) {
+                                    .cols()) {
             update_sexpat_param = true;
         }
         gpr_model->setHyperparameters(all_obs, atoms_config,
@@ -388,7 +388,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // 1/'divisor_stop_criteria_gpr' of the smallest accurate 'maxF_R'
             // obtained so far, but not less than 1/10 of the final threshold
             stop_dimer_gp = std::max(
-                middle_point.G.getMaxAbsElt() / divisor_stop_criteria_gpr,
+                middle_point.G.cwiseAbs().maxCoeff() / divisor_stop_criteria_gpr,
                 stop_citeria_dimer.force * 0.1);
         } else {
             // otherwise the GP convergence threshold is always 1/10 of the
@@ -439,7 +439,7 @@ void AtomicDimer::execute(Pot& general_potential)
     gpr::Observation middle_point;  // Observation at the middle point:
                                     // coordinates, energy and gradient
 
-    gpr::Field<double>
+    gpr::FieldMatrixd
         E_gp;           // Vector gathering approximated energy of the
                         // middle point of the dimer for each inner iteration
     gpr::Coord orient;  // Unit vector along the direction of the dimer
@@ -455,7 +455,7 @@ void AtomicDimer::execute(Pot& general_potential)
         return;
     }
 
-    orient_init.normalizeRow(0);
+    gpr::coord::normalizeRow(orient_init, 0);
     middle_point.R = middle_point_init.R;
     orient = orient_init;
 
@@ -481,7 +481,7 @@ void AtomicDimer::execute(Pot& general_potential)
         performInitialRotations(middle_point, orient, general_potential);
     }
 
-    if (all_obs.R.getNumRows() < 2) {
+    if (all_obs.R.rows() < 2) {
         updateLocation(orient, middle_point.R, image1.R);
         evaluateAccurateEnergyAndForce(image1, general_potential);
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
@@ -503,9 +503,9 @@ void AtomicDimer::execute(Pot& general_potential)
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
 
-    middle_point.R.print();
-    middle_point.E.print();
-    middle_point.G.print();
+    std::cout << middle_point.R << std::endl;
+    std::cout << middle_point.E << std::endl;
+    std::cout << middle_point.G << std::endl;
 }
 
 } /* namespace atmd */

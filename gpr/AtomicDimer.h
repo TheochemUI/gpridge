@@ -135,7 +135,7 @@ public:
     /**
      * @brief Return energies for all observed points.
      */
-    inline gpr::Field<double>& getEnergyForAllObservationPointsRef();
+    inline gpr::FieldMatrixd& getEnergyForAllObservationPointsRef();
 
     /**
      * @brief Return gradients for all observed points.
@@ -387,12 +387,12 @@ private:
      * @brief Reference energy level
      */
     // FIXME: the reference energy level should be a scalar, not field!
-    gpr::Field<double> E_all_init;
+    gpr::FieldMatrixd E_all_init;
 
     /**
      * Zero level of biased potential
      */
-    gpr::Field<double> E_zero_level;
+    gpr::FieldMatrixd E_zero_level;
 
     /**
      * Object of GPR model
