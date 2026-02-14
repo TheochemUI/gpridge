@@ -17,7 +17,7 @@ inline void SexpatCF::setMagnSigma2(double value)
 
 inline void SexpatCF::setLengthScale(double value)
 {
-    lengthScale.set(value);
+    lengthScale.setConstant(value);
 }
 
 inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
@@ -28,8 +28,8 @@ inline void SexpatCF::setConfInfo(const AtomsConfiguration& value)
 inline void SexpatCF::setParameters(const Eigen::VectorXd& w)
 {
     magnSigma2 = std::exp(w(0));
-    for (Index_t n = 0; n < lengthScale.getSize(); ++n)
-        lengthScale[n] = std::exp(w(n + 1));
+    for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
+        *(lengthScale.data() + n) = std::exp(w(n + 1));
 }
 
 inline double SexpatCF::getMagnSigma2()
@@ -37,7 +37,7 @@ inline double SexpatCF::getMagnSigma2()
     return magnSigma2;
 }
 
-inline Field<double>& SexpatCF::getLengthScaleRef()
+inline FieldMatrixd& SexpatCF::getLengthScaleRef()
 {
     return lengthScale;
 }
@@ -46,7 +46,7 @@ inline void SexpatCF::clear()
 {
     initialized = false;
     magnSigma2 = 0.;
-    lengthScale.set(0.);
+    lengthScale.setConstant(0.);
     conf_info.clearDistribution();
 }
 
@@ -72,12 +72,12 @@ inline PriorBase SexpatCF::getPriorParametersSqrtt()
 
 inline Eigen::VectorXd SexpatCF::combineParameters()
 {
-    Eigen::VectorXd res(1 + lengthScale.getSize());
+    Eigen::VectorXd res(1 + lengthScale.size());
 
     res(0) = log(magnSigma2);
 
-    for (Index_t n = 0; n < lengthScale.getSize(); ++n)
-        res(n + 1) = log(lengthScale[n]);
+    for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
+        res(n + 1) = log(*(lengthScale.data() + n));
 
     // TODO: check if parameters or prior functions should also be appended
     return res;

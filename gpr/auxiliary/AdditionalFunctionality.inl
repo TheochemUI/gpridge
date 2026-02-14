@@ -14,20 +14,20 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(
     const gpr::Coord& coord, gpr::EigenMatrix& matrix, Eigen::VectorXd& ind)
 {
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
-    gpr::Index_t N_im = coord.getNumRows();
+    Eigen::Index N_im = coord.rows();
 
-    matrix.resize(coord.getNumRows() * (coord.getNumCols() + 1),
-                  coord.getNumCols() + 1);
-    ind.resize(coord.getNumRows() * (coord.getNumCols() + 1));
+    matrix.resize(coord.rows() * (coord.cols() + 1),
+                  coord.cols() + 1);
+    ind.resize(coord.rows() * (coord.cols() + 1));
 
-    for (gpr::Index_t i = 0; i < matrix.rows(); ++i) {
-        for (gpr::Index_t j = 0; j < matrix.cols() - 1; ++j) {
+    for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
+        for (Eigen::Index j = 0; j < matrix.cols() - 1; ++j) {
             matrix(i, j) = coord(i % N_im, j);
         }
     }
 
-    gpr::Index_t counter = 0;
-    for (gpr::Index_t i = 0; i < matrix.rows(); ++i) {
+    Eigen::Index counter = 0;
+    for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
         matrix(i, matrix.cols() - 1) = counter;
         ind(i) = counter;
         if (((i + 1) % N_im) == 0 || N_im == 1) ++counter;
@@ -37,15 +37,15 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(
 inline void AuxiliaryFunctionality::assembleVectorFromEnergyAndGradient(
     const gpr::Observation& observation, Eigen::VectorXd& vector)
 {
-    gpr::Index_t counter = 0;
+    Eigen::Index counter = 0;
 
-    vector.resize(observation.E.getSize() + observation.G.getSize());
+    vector.resize(observation.E.size() + observation.G.size());
 
-    for (gpr::Index_t n = 0; n < observation.E.getSize(); ++n)
-        vector(counter++) = observation.E[n];
+    for (Eigen::Index n = 0; n < observation.E.size(); ++n)
+        vector(counter++) = *(observation.E.data() + n);
 
-    for (gpr::Index_t j = 0; j < observation.G.getNumCols(); ++j) {
-        for (gpr::Index_t i = 0; i < observation.G.getNumRows(); ++i) {
+    for (Eigen::Index j = 0; j < observation.G.cols(); ++j) {
+        for (Eigen::Index i = 0; i < observation.G.rows(); ++i) {
             vector(counter++) = observation.G(i, j);
         }
     }
@@ -57,7 +57,7 @@ inline void AuxiliaryFunctionality::repmatConst(const gpr::Index_t Ni,
                                                 const D value, T<D>& field)
 {
     field.resize(Ni, Nj);
-    field.set(value);
+    field.setConstant(value);
 }
 
 } /* namespace aux */

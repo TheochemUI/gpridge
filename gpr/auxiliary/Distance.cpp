@@ -18,25 +18,25 @@
 
 namespace aux {
 
-std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
-    const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in)
+std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
+    const gpr::Coord& x_in, const gpr::FieldMatrixIdx& types_in)
 {
-    const gpr::Index_t num_atoms = types_in.getSize();
+    const Eigen::Index num_atoms = types_in.size();
     if (num_atoms == 0) {
-        return {gpr::Coord(), gpr::Field<gpr::Index_t>()};
+        return {gpr::Coord(), gpr::FieldMatrixIdx()};
     }
 
     std::vector<AtomSignature> atom_signatures(num_atoms);
 
     // For each atom, compute its signature
-    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+    for (Eigen::Index i = 0; i < num_atoms; ++i) {
         atom_signatures[i].original_index = i;
         atom_signatures[i].type = types_in(0, i);
 
         // The signature is the vector of inverse distances to all other atoms
-        for (gpr::Index_t j = 0; j < num_atoms; ++j) {
+        for (Eigen::Index j = 0; j < num_atoms; ++j) {
             if (i == j) continue;
-            double r_ij = (x_in.at(0, i) - x_in.at(0, j)).length();
+            double r_ij = (gpr::coord::at(x_in, 0, i) - gpr::coord::at(x_in, 0, j)).norm();
             // Avoid division by zero, though unlikely in real systems
             if (r_ij > 1e-9) {
                 atom_signatures[i].signature_vec.push_back(1.0 / r_ij);
@@ -54,11 +54,11 @@ std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
     // Create the new canonical configuration based on the sorted order
     gpr::Coord x_canonical;
     x_canonical.resize(1, num_atoms * 3);
-    gpr::Field<gpr::Index_t> types_canonical(1, num_atoms);
+    gpr::FieldMatrixIdx types_canonical(1, num_atoms);
 
-    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+    for (Eigen::Index i = 0; i < num_atoms; ++i) {
         gpr::Index_t old_index = atom_signatures[i].original_index;
-        x_canonical.set(0, i, x_in.at(0, old_index));
+        gpr::coord::set(x_canonical, 0, i, gpr::coord::at(x_in, 0, old_index));
         types_canonical(0, i) = types_in(0, old_index);
     }
 
@@ -207,8 +207,8 @@ double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
 {
     // Assumes P and Q are single configurations (e.g., 1xN*3 vectors or Nx3
     // matrices)
-    const gpr::Index_t num_atoms = P.getNumCols() / 3;
-    if (num_atoms != Q.getNumCols() / 3) {
+    const Eigen::Index num_atoms = P.cols() / 3;
+    if (num_atoms != Q.cols() / 3) {
         // Handle error: structures must have the same number of atoms
         return std::numeric_limits<double>::max();
     }
@@ -216,7 +216,7 @@ double calculate_aligned_rmsd(const gpr::Coord& P, const gpr::Coord& Q)
     // Convert to a more convenient format, e.g., Eigen::MatrixX3d
     Eigen::MatrixX3d P_mat(num_atoms, 3);
     Eigen::MatrixX3d Q_mat(num_atoms, 3);
-    for (gpr::Index_t i = 0; i < num_atoms; ++i) {
+    for (Eigen::Index i = 0; i < num_atoms; ++i) {
         P_mat.row(i) << P(0, 3 * i), P(0, 3 * i + 1), P(0, 3 * i + 2);
         Q_mat.row(i) << Q(0, 3 * i), Q(0, 3 * i + 1), Q(0, 3 * i + 2);
     }
@@ -259,38 +259,38 @@ Distance::~Distance() { }
  */
 void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
                          const gpr::AtomsConfiguration& conf_info,
-                         gpr::Field<double>& dist)
+                         gpr::FieldMatrixd& dist)
 {
-    gpr::Index_t n1 = x1.getNumRows();  // Number of configurations in x1
-    gpr::Index_t n2 = x2.getNumRows();  // Number of configurations in x2
-    gpr::Index_t num_cols = x1.getNumCols();
+    Eigen::Index n1 = x1.rows();  // Number of configurations in x1
+    Eigen::Index n2 = x2.rows();  // Number of configurations in x2
+    Eigen::Index num_cols = x1.cols();
 
     // Basic check for consistent atom numbers
-    if (num_cols != x2.getNumCols()) {
+    if (num_cols != x2.cols()) {
         // Or throw an exception for a more robust error handling
-        dist.clear();
+        dist.resize(0, 0);
         return;
     }
 
     dist.resize(n1, n2);
-    const gpr::Field<gpr::Index_t>& types = conf_info.atoms_mov.type;
+    const gpr::FieldMatrixIdx& types = conf_info.atoms_mov.type;
 
-    for (gpr::Index_t n = 0; n < n1; ++n) {
+    for (Eigen::Index n = 0; n < n1; ++n) {
         // Manually extract the n-th configuration (row) from x1 into a new
         // single-row Coord object 'p'.
         gpr::Coord p;
         p.resize(1, num_cols);
-        for (gpr::Index_t k = 0; k < num_cols; ++k) {
+        for (Eigen::Index k = 0; k < num_cols; ++k) {
             p(0, k) = x1(n, k);
         }
 
         auto p_canonical_pair = get_canonical_configuration(p, types);
 
-        for (gpr::Index_t m = 0; m < n2; ++m) {
+        for (Eigen::Index m = 0; m < n2; ++m) {
             // Manually extract the m-th configuration (row) from x2 into 'q'.
             gpr::Coord q;
             q.resize(1, num_cols);
-            for (gpr::Index_t k = 0; k < num_cols; ++k) {
+            for (Eigen::Index k = 0; k < num_cols; ++k) {
                 q(0, k) = x2(m, k);
             }
 
@@ -305,23 +305,24 @@ void Distance::dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
 
 void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                              const gpr::AtomsConfiguration& conf_info,
-                             gpr::Field<double>& dist)
+                             gpr::FieldMatrixd& dist)
 {
-    gpr::Index_t n1 = x1.getNumRows();
-    gpr::Index_t n2 = x2.getNumRows();
-    gpr::Index_t N_mov = x1.getNumCols() / 3;
-    gpr::Index_t N_fro = conf_info.atoms_froz_active.positions.getNumCols() / 3;
+    Eigen::Index n1 = x1.rows();
+    Eigen::Index n2 = x2.rows();
+    Eigen::Index N_mov = x1.cols() / 3;
+    Eigen::Index N_fro = conf_info.atoms_froz_active.positions.cols() / 3;
 
     dist.resize(n1, n2);
+    dist.setZero();
 
     // Distances between moving atoms
     if (N_mov > 1) {
-        for (gpr::Index_t i = 0; i < N_mov - 1; ++i) {
-            for (gpr::Index_t j = i + 1; j < N_mov; ++j) {
-                for (gpr::Index_t n = 0; n < n1; ++n) {
-                    double r_ij_1 = (x1.at(n, j) - x1.at(n, i)).length();
-                    for (gpr::Index_t m = 0; m < n2; ++m) {
-                        double r_ij_2 = (x2.at(m, j) - x2.at(m, i)).length();
+        for (Eigen::Index i = 0; i < N_mov - 1; ++i) {
+            for (Eigen::Index j = i + 1; j < N_mov; ++j) {
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    double r_ij_1 = (gpr::coord::at(x1, n, j) - gpr::coord::at(x1, n, i)).norm();
+                    for (Eigen::Index m = 0; m < n2; ++m) {
+                        double r_ij_2 = (gpr::coord::at(x2, m, j) - gpr::coord::at(x2, m, i)).norm();
                         double tmp = fabs(log(r_ij_2 / r_ij_1));
                         if (tmp > dist(n, m)) dist(n, m) = tmp;
                     }
@@ -332,18 +333,18 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        for (gpr::Index_t j = 0; j < N_mov; ++j) {
-            for (gpr::Index_t i = 0; i < N_fro; ++i) {
-                for (gpr::Index_t n = 0; n < n1; ++n) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
+                for (Eigen::Index n = 0; n < n1; ++n) {
                     double r_ij_1 =
-                        (x1.at(n, j) -
-                         conf_info.atoms_froz_active.positions.at(0, i))
-                            .length();
-                    for (gpr::Index_t m = 0; m < n2; ++m) {
+                        (gpr::coord::at(x1, n, j) -
+                         gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i))
+                            .norm();
+                    for (Eigen::Index m = 0; m < n2; ++m) {
                         double r_ij_2 =
-                            (x2.at(m, j) -
-                             conf_info.atoms_froz_active.positions.at(0, i))
-                                .length();
+                            (gpr::coord::at(x2, m, j) -
+                             gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i))
+                                .norm();
                         double tmp = fabs(log(r_ij_2 / r_ij_1));
                         if (tmp > dist(n, m)) dist(n, m) = tmp;
                     }
@@ -355,44 +356,45 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
 
 void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::AtomsConfiguration& conf_info,
-                       const gpr::Field<double>& lengthscale,
-                       gpr::Field<double>& dist)
+                       const gpr::FieldMatrixd& lengthscale,
+                       gpr::FieldMatrixd& dist)
 {
-    gpr::Index_t n1 = x1.getNumRows();
-    gpr::Index_t n2 = x2.getNumRows();
-    gpr::Index_t N_mov = conf_info.atoms_mov.type.getSize();
-    gpr::Index_t N_fro = conf_info.atoms_froz_active.type.getSize();
-    gpr::Field<double> s2;
-    gpr::Index_t size_s2 = lengthscale.getSize();
+    Eigen::Index n1 = x1.rows();
+    Eigen::Index n2 = x2.rows();
+    Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
+    gpr::FieldMatrixd s2;
+    Eigen::Index size_s2 = lengthscale.size();
 
     dist.resize(n1, n2);
+    dist.setZero();
 
     s2.resize(1, size_s2);
-    for (gpr::Index_t n = 0; n < s2.getSize(); ++n)
-        s2[n] = 1. / (lengthscale[n] * lengthscale[n]);
+    for (Eigen::Index n = 0; n < s2.size(); ++n)
+        *(s2.data() + n) = 1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
 
     // If ARD is not used make s a vector of equal elements
     if (size_s2 == 1) {
         double ref_s2 = s2(0, 0);
         size_s2 = conf_info.n_pt;
         s2.resize(1, size_s2);
-        for (gpr::Index_t n = 0; n < size_s2; ++n) {
+        for (Eigen::Index n = 0; n < size_s2; ++n) {
             s2(0, n) = ref_s2;
         }
     }
 
     // Distances between moving atoms
     if (N_mov > 1) {
-        for (gpr::Index_t j = 0; j < N_mov - 1; ++j) {
-            for (gpr::Index_t i = j + 1; i < N_mov; ++i) {
+        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 double s2_val =
                     s2(0, conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                              conf_info.atoms_mov.type(0, j)));
-                for (gpr::Index_t n = 0; n < n1; ++n) {
-                    double invr_ij_1 = (x1.at(n, j) - x1.at(n, i)).rlength();
-                    for (gpr::Index_t m = 0; m < n2; ++m) {
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) - gpr::coord::at(x1, n, i)).norm();
+                    for (Eigen::Index m = 0; m < n2; ++m) {
                         double invr_ij_2 =
-                            (x2.at(m, j) - x2.at(m, i)).rlength();
+                            1.0 / (gpr::coord::at(x2, m, j) - gpr::coord::at(x2, m, i)).norm();
                         double invr_diff = invr_ij_1 - invr_ij_2;
                         dist(n, m) += 2. * s2_val * invr_diff * invr_diff;
                     }
@@ -403,22 +405,22 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        for (gpr::Index_t j = 0; j < N_mov; ++j) {
-            for (gpr::Index_t i = 0; i < N_fro; ++i) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
                 double s2_val = s2(
                     0,
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j)));
-                for (gpr::Index_t n = 0; n < n1; ++n) {
+                for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =
-                        (x1.at(n, j) -
-                         conf_info.atoms_froz_active.positions.at(0, i))
-                            .rlength();
-                    for (gpr::Index_t m = 0; m < n2; ++m) {
+                        1.0 / (gpr::coord::at(x1, n, j) -
+                         gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i))
+                            .norm();
+                    for (Eigen::Index m = 0; m < n2; ++m) {
                         double invr_ij_2 =
-                            (x2.at(m, j) -
-                             conf_info.atoms_froz_active.positions.at(0, i))
-                                .rlength();
+                            1.0 / (gpr::coord::at(x2, m, j) -
+                             gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i))
+                                .norm();
                         double invr_diff = invr_ij_1 - invr_ij_2;
                         dist(n, m) += 2. * s2_val * invr_diff * invr_diff;
                     }
@@ -427,29 +429,31 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         }
     }
 
-    for (gpr::Index_t n = 0; n < dist.getSize(); ++n) {
-        dist[n] = sqrt(dist[n]);
+    for (Eigen::Index n = 0; n < dist.size(); ++n) {
+        *(dist.data() + n) = sqrt(*(dist.data() + n));
     }
 }
 
 void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                            const gpr::AtomsConfiguration& conf_info,
-                           const gpr::Field<double>& lengthscale,
-                           std::vector<gpr::Field<double>>& dist)
+                           const gpr::FieldMatrixd& lengthscale,
+                           std::vector<gpr::FieldMatrixd>& dist)
 {
-    gpr::Index_t n1 = x1.getNumRows();
-    gpr::Index_t n2 = x2.getNumRows();
-    gpr::Index_t N_mov = conf_info.atoms_mov.type.getSize();
-    gpr::Index_t N_fro = conf_info.atoms_froz_active.type.getSize();
-    gpr::Field<double> s2;
-    gpr::Index_t size_s2 = lengthscale.getSize();
+    Eigen::Index n1 = x1.rows();
+    Eigen::Index n2 = x2.rows();
+    Eigen::Index N_mov = conf_info.atoms_mov.type.size();
+    Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
+    gpr::FieldMatrixd s2;
+    Eigen::Index size_s2 = lengthscale.size();
 
     dist.resize(conf_info.n_pt);
-    for (gpr::Index_t n = 0; n < dist.size(); ++n)
+    for (gpr::Index_t n = 0; n < static_cast<gpr::Index_t>(dist.size()); ++n) {
         dist[n].resize(n1, n2);
+        dist[n].setZero();
+    }
 
     s2.resize(1, size_s2);
-    for (gpr::Index_t n = 0; n < size_s2; ++n)
+    for (Eigen::Index n = 0; n < size_s2; ++n)
         s2(0, n) = 1. / (lengthscale(0, n) * lengthscale(0, n));
 
     // If ARD is not used make s a vector of equal elements
@@ -457,24 +461,24 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
         double ref_s2 = s2(0, 0);
         size_s2 = conf_info.n_pt;
         s2.resize(1, size_s2);
-        for (gpr::Index_t n = 0; n < size_s2; ++n) {
+        for (Eigen::Index n = 0; n < size_s2; ++n) {
             s2(0, n) = ref_s2;
         }
     }
 
     // Distances between moving atoms
     if (N_mov > 1) {
-        for (gpr::Index_t j = 0; j < N_mov - 1; ++j) {
-            for (gpr::Index_t i = j + 1; i < N_mov; ++i) {
+        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 double s2_val = s2(0, pt);
-                for (gpr::Index_t n = 0; n < n1; ++n) {
-                    double invr_ij_1 = (x1.at(n, j) - x1.at(n, i)).rlength();
-                    for (gpr::Index_t m = 0; m < n2; ++m) {
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) - gpr::coord::at(x1, n, i)).norm();
+                    for (Eigen::Index m = 0; m < n2; ++m) {
                         double invr_ij_2 =
-                            (x2.at(m, j) - x2.at(m, i)).rlength();
+                            1.0 / (gpr::coord::at(x2, m, j) - gpr::coord::at(x2, m, i)).norm();
                         double invr_diff = invr_ij_1 - invr_ij_2;
                         dist[pt](n, m) -= 2. * s2_val * invr_diff * invr_diff;
                     }
@@ -485,22 +489,22 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        for (gpr::Index_t j = 0; j < N_mov; ++j) {
-            for (gpr::Index_t i = 0; i < N_fro; ++i) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
                 double s2_val = s2(0, pt);
-                for (gpr::Index_t n = 0; n < n1; ++n) {
+                for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =
-                        (x1.at(n, j) -
-                         conf_info.atoms_froz_active.positions.at(0, i))
-                            .rlength();
-                    for (gpr::Index_t m = 0; m < n2; ++m) {
+                        1.0 / (gpr::coord::at(x1, n, j) -
+                         gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i))
+                            .norm();
+                    for (Eigen::Index m = 0; m < n2; ++m) {
                         double invr_ij_2 =
-                            (x2.at(m, j) -
-                             conf_info.atoms_froz_active.positions.at(0, i))
-                                .rlength();
+                            1.0 / (gpr::coord::at(x2, m, j) -
+                             gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i))
+                                .norm();
                         double invr_diff = invr_ij_1 - invr_ij_2;
                         dist[pt](n, m) -= 2. * s2_val * invr_diff * invr_diff;
                     }
@@ -509,8 +513,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
         }
     }
 
-    //    for(gpr::Index_t n = 0; n < n1; ++n) {
-    //        for(gpr::Index_t m = 0; m < n2; ++m) {
+    //    for(Eigen::Index n = 0; n < n1; ++n) {
+    //        for(Eigen::Index m = 0; m < n2; ++m) {
     //            dist(n, m) = sqrt(dist(n, m));
     //        }
     //    }
@@ -518,31 +522,31 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 
 void Distance::mindist_interatomic(const gpr::Coord& x,
                                    const gpr::AtomsConfiguration& conf_info,
-                                   gpr::Field<double>& dist)
+                                   gpr::FieldMatrixd& dist)
 {
     // Use clearer variable names and correct size calculations
-    const auto num_configs = x.getNumRows();
-    const auto num_moving_atoms = x.getNumCols() / 3;
+    const auto num_configs = x.rows();
+    const auto num_moving_atoms = x.cols() / 3;
     const auto& frozen_pos = conf_info.atoms_froz_active.positions;
-    const auto num_frozen_atoms = frozen_pos.getNumCols() / 3;
+    const auto num_frozen_atoms = frozen_pos.cols() / 3;
 
     // Handle the edge case of no moving atoms
     if (num_moving_atoms == 0) {
-        dist.clear();
+        dist.resize(0, 0);
         return;
     }
 
     dist.resize(num_configs, num_moving_atoms);
-    dist.set(DBL_MAX);
+    dist.setConstant(DBL_MAX);
 
     // Loop over configurations first to improve memory access patterns
     // (cache-friendlier)
-    for (gpr::Index_t n = 0; n < num_configs; ++n) {
+    for (Eigen::Index n = 0; n < num_configs; ++n) {
         // --- Distances between moving atoms for configuration 'n' ---
         if (num_moving_atoms > 1) {
-            for (gpr::Index_t i = 0; i < num_moving_atoms - 1; ++i) {
-                for (gpr::Index_t j = i + 1; j < num_moving_atoms; ++j) {
-                    const double r_ij = (x.at(n, j) - x.at(n, i)).length();
+            for (Eigen::Index i = 0; i < num_moving_atoms - 1; ++i) {
+                for (Eigen::Index j = i + 1; j < num_moving_atoms; ++j) {
+                    const double r_ij = (gpr::coord::at(x, n, j) - gpr::coord::at(x, n, i)).norm();
 
                     // Update the minimum distance for both atoms in the pair
                     // Use std::min for clarity and correctness.
@@ -554,12 +558,12 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
 
         // --- Distances from moving to frozen atoms for configuration 'n' ---
         if (num_frozen_atoms > 0) {
-            for (gpr::Index_t j = 0; j < num_moving_atoms;
+            for (Eigen::Index j = 0; j < num_moving_atoms;
                  ++j) {  // For each moving atom
-                for (gpr::Index_t i = 0; i < num_frozen_atoms;
+                for (Eigen::Index i = 0; i < num_frozen_atoms;
                      ++i) {  // Check against each frozen atom
                     const double r_ij =
-                        (x.at(n, j) - frozen_pos.at(0, i)).length();
+                        (gpr::coord::at(x, n, j) - gpr::coord::at(frozen_pos, 0, i)).norm();
 
                     // Update the minimum distance ONLY for the current moving
                     // atom 'j'
@@ -572,28 +576,28 @@ void Distance::mindist_interatomic(const gpr::Coord& x,
 
 void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
                         const gpr::AtomsConfiguration& conf_info,
-                        gpr::Field<double>& dist)
+                        gpr::FieldMatrixd& dist)
 {
-    gpr::Index_t n1 = x1.getNumRows();  // Number of configurations in x1
-    gpr::Index_t n2 = x2.getNumRows();  // Number of configurations in x2
-    gpr::Index_t num_atoms = x1.getNumCols() / 3;
+    Eigen::Index n1 = x1.rows();  // Number of configurations in x1
+    Eigen::Index n2 = x2.rows();  // Number of configurations in x2
+    Eigen::Index num_atoms = x1.cols() / 3;
 
-    if (num_atoms != x2.getNumCols() / 3) {
-        dist.clear();
+    if (num_atoms != x2.cols() / 3) {
+        dist.resize(0, 0);
         return;
     }
 
     dist.resize(n1, n2);
-    const gpr::Field<gpr::Index_t>& types = conf_info.atoms_mov.type;
+    const gpr::FieldMatrixIdx& types = conf_info.atoms_mov.type;
 
     // Group atom indices by type
     std::map<gpr::Index_t, std::vector<gpr::Index_t>> indices_by_type;
-    for (gpr::Index_t i = 0; i < types.getSize(); ++i) {
+    for (Eigen::Index i = 0; i < types.size(); ++i) {
         indices_by_type[types(0, i)].push_back(i);
     }
 
-    for (gpr::Index_t n = 0; n < n1; ++n) {
-        for (gpr::Index_t m = 0; m < n2; ++m) {
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        for (Eigen::Index m = 0; m < n2; ++m) {
             double max_of_avg_type_emds = 0.0;
             double total_emd_for_type = 0.0;
 
@@ -609,8 +613,8 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
                         gpr::Index_t atom_idx1 = indices[i];
                         gpr::Index_t atom_idx2 = indices[j];
                         cost_matrix(i, j) =
-                            (x1.at(n, atom_idx1) - x2.at(m, atom_idx2))
-                                .length();
+                            (gpr::coord::at(x1, n, atom_idx1) - gpr::coord::at(x2, m, atom_idx2))
+                                .norm();
                     }
                 }
 

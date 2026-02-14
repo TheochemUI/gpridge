@@ -17,46 +17,46 @@ void ProblemSetUp::calculateGeneralPotential(
     gpr::Observation& middle_point, Pot& general_potential,
     gpr::Index_t& num_of_calls)
 {
-    gpr::Index_t num_im = middle_point.R.getNumRows();
-    gpr::Index_t dim = middle_point.R.getNumCols();
+    Eigen::Index num_im = middle_point.R.rows();
+    Eigen::Index dim = middle_point.R.cols();
     gpr::Coord coord_atom_new;
     gpr::Coord G_local;
     double E_local = 0.;
-    gpr::Index_t num_atoms = atoms_config.is_frozen.getSize();
+    Eigen::Index num_atoms = atoms_config.is_frozen.size();
     double box[9];
 
-    box[0] = cell_dimensions[0].x;
-    box[1] = cell_dimensions[0].y;
-    box[2] = cell_dimensions[0].z;
+    box[0] = cell_dimensions[0](0);
+    box[1] = cell_dimensions[0](1);
+    box[2] = cell_dimensions[0](2);
 
-    box[3] = cell_dimensions[1].x;
-    box[4] = cell_dimensions[1].y;
-    box[5] = cell_dimensions[1].z;
+    box[3] = cell_dimensions[1](0);
+    box[4] = cell_dimensions[1](1);
+    box[5] = cell_dimensions[1](2);
 
-    box[6] = cell_dimensions[2].x;
-    box[7] = cell_dimensions[2].y;
-    box[8] = cell_dimensions[2].z;
+    box[6] = cell_dimensions[2](0);
+    box[7] = cell_dimensions[2](1);
+    box[8] = cell_dimensions[2](2);
 
     middle_point.E.resize(num_im, 1);
     middle_point.G.resize(num_im, dim);
 
     updateConf(middle_point.R, atoms_config, coord_atom_new);
 
-    G_local.resize(coord_atom_new.getNumRows() * coord_atom_new.getNumCols());
+    G_local.resize(coord_atom_new.rows(), coord_atom_new.cols());
 
-    for (gpr::Index_t n = 0; n < num_im; ++n) {
+    for (Eigen::Index n = 0; n < num_im; ++n) {
         general_potential.force(num_atoms,
-                                coord_atom_new.getInternalVector().data(),
-                                atoms_config.atomicNrs.getData(),
-                                G_local.getInternalVector().data(), &E_local,
+                                coord_atom_new.data(),
+                                atoms_config.atomicNrs.data(),
+                                G_local.data(), &E_local,
                                 nullptr /*variance*/, box);
 
         middle_point.E(n, 0) = E_local;
 
         gpr::Index_t counter = 0;
-        for (gpr::Index_t m = 0; m < num_atoms; ++m) {
-            if (atoms_config.is_frozen[m] == MOVING_ATOM) {
-                middle_point.G.set(n, counter, G_local.at(n, m));
+        for (Eigen::Index m = 0; m < num_atoms; ++m) {
+            if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
+                gpr::coord::set(middle_point.G, n, counter, gpr::coord::at(G_local, n, m));
                 counter++;
                 if (!((counter) % (dim / 3))) counter = 0;
             }
@@ -72,12 +72,12 @@ void ProblemSetUp::calculateGeneralPotential(
 
 template <typename Pot>
 void ProblemSetUp::initializeEnergyAndGradient(
-    const gpr::Field<double>& E_reference,
+    const gpr::FieldMatrixd& E_reference,
     const gpr::AtomsConfiguration& atoms_config,
     const gpr::vector3_reg (&system_size)[3], gpr::Observation& middle_point,
     Pot& general_potential, gpr::Index_t& num_of_calls)
 {
-    middle_point.E.resize(E_reference.getNumRows(), E_reference.getNumCols());
+    middle_point.E.resize(E_reference.rows(), E_reference.cols());
     calculateGeneralPotential(atoms_config, system_size, middle_point,
                               general_potential, num_of_calls);
 }

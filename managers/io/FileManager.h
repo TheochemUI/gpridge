@@ -67,7 +67,7 @@ public:
     bool readFromPlainFile(const std::string file_name, T &field);
 
     template <typename T>
-    bool writePlainFile(const std::string file_name, const gpr::Field<T> &field,
+    bool writePlainFile(const std::string file_name, const T &field,
                         std::ios::openmode mode);
 
     bool writeXYZFile(const std::string file_name, const gpr::Coord &field,

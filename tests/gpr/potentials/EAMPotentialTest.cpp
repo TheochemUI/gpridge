@@ -6,6 +6,7 @@
 //
 
 #include "EAMPotentialTest.h"
+#include "data_types/EigenHelpers.h"
 
 namespace gpr {
 namespace tests {
@@ -49,30 +50,32 @@ TEST_F(EAMPotentialTest, CuH2)
     celldim[8] = 100.0000000000000000;
 
     io_manager.readFromPlainFile(
-        "tests/reference/gpr/potentials/InputRCuH2.dat", R.getInternalVector());
+        "tests/reference/gpr/potentials/InputRCuH2.dat", R);
     // Reference
     E_ref = -696.58719149384660;
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/potentials/ReferenceFCuH2.dat",
-        F_ref.getInternalVector());
+        F_ref);
 
-    eam_potential.force(num_atoms, R.getInternalVector().data(), nullptr,
-                        F.getInternalVector().data(), &E, nullptr, celldim);
+    eam_potential.force(num_atoms, R.data(), nullptr,
+                        F.data(), &E, nullptr, celldim);
 
     EXPECT_LE(std::fabs(E - E_ref), threshold)
         << "Energy value is greater than the expected one.";
 
-    for (gpr::Index_t n = 0; n < R.getNumPoints(); ++n) {
-        EXPECT_LE(std::fabs(F.at(n).x - F_ref.at(n).x), threshold)
+    for (gpr::Index_t n = 0; n < gpr::coord::numPoints(R); ++n) {
+        Eigen::Vector3d f_n = gpr::coord::at(F, n);
+        Eigen::Vector3d f_ref_n = gpr::coord::at(F_ref, n);
+        EXPECT_LE(std::fabs(f_n(0) - f_ref_n(0)), threshold)
             << "X-component of the force field is greater than the expected "
                "one."
             << n;
-        EXPECT_LE(std::fabs(F.at(n).y - F_ref.at(n).y), threshold)
+        EXPECT_LE(std::fabs(f_n(1) - f_ref_n(1)), threshold)
             << "Y-component of the force field is greater than the expected "
                "one."
             << n;
-        EXPECT_LE(std::fabs(F.at(n).z - F_ref.at(n).z), threshold)
+        EXPECT_LE(std::fabs(f_n(2) - f_ref_n(2)), threshold)
             << "Z-component of the force field is greater than the expected "
                "one."
             << n;

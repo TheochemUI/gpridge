@@ -12,15 +12,15 @@
 
 namespace gpr {
 
-double PriorSqrtt::calculateLogPrior(const Field<double>& x)
+double PriorSqrtt::calculateLogPrior(const FieldMatrixd& x)
 {
     double lp = 0.;
     double nu_rec = 1. / nu;
     double s2_rec = 1. / s2;
 
     // TODO: optimize it
-    for (Index_t n = 0; n < x.getSize(); ++n) {
-        double sqrt_x = sqrt(x[n]);
+    for (Eigen::Index n = 0; n < x.size(); ++n) {
+        double sqrt_x = sqrt(*(x.data() + n));
         lp += lgamma(0.5 * (nu + 1)) - lgamma(0.5 * nu) -
               0.5 * log(nu * M_PI * s2) -
               0.5 * (nu + 1) *
@@ -31,19 +31,19 @@ double PriorSqrtt::calculateLogPrior(const Field<double>& x)
     return lp;
 }
 
-Field<double> PriorSqrtt::calculateLogPriorGradient(const Field<double>& x)
+FieldMatrixd PriorSqrtt::calculateLogPriorGradient(const FieldMatrixd& x)
 {
-    Field<double> lpg;
+    FieldMatrixd lpg;
 
-    lpg.resize(x.getNumRows(), x.getNumCols());
+    lpg.resize(x.rows(), x.cols());
 
     // TODO: optimize it
-    for (Index_t n = 0; n < x.getSize(); ++n) {
-        double sqrt_x = sqrt(x[n]);
+    for (Eigen::Index n = 0; n < x.size(); ++n) {
+        double sqrt_x = sqrt(*(x.data() + n));
         double sqrt_x_2_rec = 0.5 / sqrt_x;
-        lpg[n] = sqrt_x_2_rec * (-(nu + 1) * (sqrt_x - mu) /
+        *(lpg.data() + n) = sqrt_x_2_rec * (-(nu + 1) * (sqrt_x - mu) /
                                  (nu * s2 + (sqrt_x - mu) * (sqrt_x - mu))) -
-                 0.5 / x[n];
+                 0.5 / *(x.data() + n);
     }
 
     return lpg;

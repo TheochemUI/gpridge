@@ -10,7 +10,6 @@
 
 #include <Eigen/Dense>
 
-#include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
 
 namespace pot {

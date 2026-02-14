@@ -17,7 +17,7 @@ using gpr::Index_t;
 double project_out_rot_trans_with_feedback(const gpr::Coord& R,
                                            Eigen::VectorXd& step)
 {
-    const gpr::Index_t num_atoms = R.getNumCols() / 3;
+    const gpr::Index_t num_atoms = R.cols() / 3;
     const gpr::Index_t dof = num_atoms * 3;
 
     if (num_atoms == 0) {
@@ -27,7 +27,7 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
     // 1. Calculate the Center of Mass (COM)
     gpr::vector3_reg com(0.0, 0.0, 0.0);
     for (Index_t i = 0; i < num_atoms; ++i) {
-        com += R.at(0, i);
+        com += gpr::coord::at(R, 0, i);
     }
     com /= static_cast<double>(num_atoms);
 
@@ -50,16 +50,16 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
     Eigen::VectorXd r_z = Eigen::VectorXd::Zero(dof);
 
     for (Index_t i = 0; i < num_atoms; ++i) {
-        gpr::vector3_reg pos = R.at(0, i) - com;
+        gpr::vector3_reg pos = gpr::coord::at(R, 0, i) - com;
         // Rotation around x-axis: dR = a * (i x R) = a * (0, -z, y)
-        r_x(3 * i + 1) = -pos.z;
-        r_x(3 * i + 2) = pos.y;
+        r_x(3 * i + 1) = -pos(2);
+        r_x(3 * i + 2) = pos(1);
         // Rotation around y-axis: dR = a * (j x R) = a * (z, 0, -x)
-        r_y(3 * i + 0) = pos.z;
-        r_y(3 * i + 2) = -pos.x;
+        r_y(3 * i + 0) = pos(2);
+        r_y(3 * i + 2) = -pos(0);
         // Rotation around z-axis: dR = a * (k x R) = a * (-y, x, 0)
-        r_z(3 * i + 0) = -pos.y;
-        r_z(3 * i + 1) = pos.x;
+        r_z(3 * i + 0) = -pos(1);
+        r_z(3 * i + 1) = pos(0);
     }
     basis.push_back(r_x);
     basis.push_back(r_y);
@@ -101,7 +101,7 @@ void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
                       const gpr::TransitionParameters& param_trans,
                       gpr::LBFGSInfo& transinfo, gpr::Coord& R_new)
 {
-    R_new.clear();
+    R_new.resize(0, 0);
     R_new = R;
 
     if (curv < 0.) {
@@ -116,14 +116,14 @@ void Dimer::translateDimerForNegCurv(
     const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
     gpr::Coord& R)
 {
-    gpr::Index_t m = transinfo.deltaOrient.getNumCols();
+    gpr::Index_t m = transinfo.deltaOrient.cols();
     gpr::Coord F_trans;
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r_raw;
     translateForce(F, orient, F_trans);
 
     if (m > 0) {
-        transinfo.deltaF.append(F_trans - transinfo.F_old);
+        gpr::field::appendRows(transinfo.deltaF, gpr::FieldMatrixd(F_trans - transinfo.F_old));
     }
 
     lbfgs.execute(F_trans, transinfo, r_raw);
@@ -155,7 +155,7 @@ void Dimer::translateDimerForNegCurv(
     }
 
     updateLBFGSInfoStructTrans(param_trans, F_trans, r_final, transinfo);
-    R -= r_final;
+    Eigen::Map<Eigen::VectorXd>(R.data(), R.size()) -= r_final;
 }
 
 void Dimer::translateDimerForPosCurv(
@@ -166,17 +166,17 @@ void Dimer::translateDimerForPosCurv(
     gpr::Coord F_trans;
     gpr::Coord orient_search;
 
-    F_trans.resize(1, R.getNumCols());
+    F_trans.resize(1, R.cols());
     F_trans.setZero();
 
-    F_trans = orient * F.dot(orient);
+    F_trans = orient * gpr::field::flatDot(F, orient);
     F_trans *= -1.;
     orient_search = F_trans / F_trans.norm();
     R = R + orient_search * param_trans.step_length;
 
     transinfo.F_old.setZero();
-    transinfo.deltaOrient.clear();
-    transinfo.deltaF.clear();
+    transinfo.deltaOrient.resize(0, 0);
+    transinfo.deltaF.resize(0, 0);
 }
 
 void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
@@ -187,7 +187,7 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                    gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
                    double& Curv, gpr::Observation& image1)
 {
-    gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
+    gpr::Index_t m = rotinfo.deltaOrient.rows();
     gpr::Coord F_rot;
     gpr::optim::LBFGS lbfgs;
     Eigen::VectorXd r;
@@ -195,7 +195,7 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     rotateForce(G01, orient, F_rot);
 
     if (m > 0) {
-        rotinfo.deltaF.append(F_rot - rotinfo.F_old);
+        gpr::field::appendRows(rotinfo.deltaF, gpr::FieldMatrixd(F_rot - rotinfo.F_old));
     }
 
     // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
@@ -213,17 +213,17 @@ void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
                                      const gpr::Coord& orient_new,
                                      gpr::Coord& F_rot, gpr::LBFGSInfo& rotinfo)
 {
-    gpr::Index_t m = rotinfo.deltaOrient.getNumRows();
+    gpr::Index_t m = rotinfo.deltaOrient.rows();
     gpr::Index_t num_lbfgsiter_rot = rotinfo.num_lbfgs_iter;
 
-    if (observation.R.isEmpty()) {
-        rotinfo.deltaOrient.clear();
-        rotinfo.deltaF.clear();
+    if (observation.R.size() == 0) {
+        rotinfo.deltaOrient.resize(0, 0);
+        rotinfo.deltaF.resize(0, 0);
     } else {
-        rotinfo.deltaOrient.append(orient_new - orient);
+        gpr::field::appendRows(rotinfo.deltaOrient, gpr::FieldMatrixd(orient_new - orient));
         if (m >= num_lbfgsiter_rot) {
-            rotinfo.deltaOrient.deleteRow(0);
-            rotinfo.deltaF.deleteRow(0);
+            gpr::field::deleteRow(rotinfo.deltaOrient, 0);
+            gpr::field::deleteRow(rotinfo.deltaF, 0);
         }
     }
 
@@ -234,21 +234,21 @@ void Dimer::updateLBFGSInfoStructTrans(
     const gpr::TransitionParameters& param_trans, const gpr::Coord& F_trans,
     Eigen::VectorXd& r, gpr::LBFGSInfo& transinfo)
 {
-    gpr::Index_t m = transinfo.deltaOrient.getNumRows();
+    gpr::Index_t m = transinfo.deltaOrient.rows();
     double steplength = r.norm();
 
     if (steplength > param_trans.max_step_length) {
         r = r * param_trans.max_step_length / steplength;
         transinfo.F_old.setZero();
-        transinfo.deltaOrient.clear();
-        transinfo.deltaF.clear();
+        transinfo.deltaOrient.resize(0, 0);
+        transinfo.deltaF.resize(0, 0);
     } else {
-        Eigen::VectorXd tmp(F_trans.getNumCols());
+        Eigen::VectorXd tmp(F_trans.cols());
         tmp = -r;
-        transinfo.deltaOrient.appendVector(tmp);
+        gpr::field::appendVector(transinfo.deltaOrient, tmp);
         if (m >= transinfo.num_lbfgs_iter) {
-            transinfo.deltaOrient.deleteRow(0);
-            transinfo.deltaF.deleteRow(0);
+            gpr::field::deleteRow(transinfo.deltaOrient, 0);
+            gpr::field::deleteRow(transinfo.deltaF, 0);
         }
         transinfo.F_old = F_trans;
     }
@@ -277,12 +277,12 @@ void Dimer::optimizeRotationAngle(
 
     if (omega_est < T_anglerot) {
         orient_new = orient;
-        orient_rot_new.gpr::Field<double>::set(0.);
+        orient_rot_new.setConstant(0.);
         Curv = 0.;
-        G1.clear();
-        image1.R.clear();
-        image1.E.clear();
-        image1.G.clear();
+        G1.resize(0, 0);
+        image1.R.resize(0, 0);
+        image1.E.resize(0, 0);
+        image1.G.resize(0, 0);
         std::cout << "Emptying R_obs\n";
     } else {
         gpr::Coord orient_rot;
@@ -307,7 +307,7 @@ void Dimer::optimizeRotationAngle(
         calculatePotential(potential, gpr_model, image1);
 
         tmp_G = G01;
-        for (gpr::Index_t j = 0; j < tmp_G.getNumCols(); ++j)
+        for (gpr::Index_t j = 0; j < tmp_G.cols(); ++j)
             tmp_G(1, j) = image1.G(0, j);
 
         rotateForce(tmp_G, orient_est, F_rot_est);
@@ -335,14 +335,14 @@ void Dimer::optimizeRotationAngle(
             double tmp_3 =
                 (1. - cos(omega) - sin(omega) * tan(omega_est * 0.5));
 
-            G1.resize(1, G01.getNumCols());
+            G1.resize(1, G01.cols());
 
-            for (gpr::Index_t j = 0; j < G1.getNumCols(); ++j) {
+            for (gpr::Index_t j = 0; j < G1.cols(); ++j) {
                 G1(0, j) = tmp_1 * G01(1, j) + tmp_2 * image1.G(0, j) +
                            tmp_3 * G01(0, j);
             }
         } else {
-            G1.clear();
+            G1.resize(0, 0);
         }
     }
 }
@@ -350,23 +350,23 @@ void Dimer::optimizeRotationAngle(
 void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
                         gpr::Coord& F_rot)
 {
-    gpr::Index_t D = G01.getNumCols();
-    gpr::Field<double> F1(1, D);
-    gpr::Field<double> F2(1, D);
-    gpr::Field<double> F1_rot(1, D);
-    gpr::Field<double> F2_rot(1, D);
+    gpr::Index_t D = G01.cols();
+    gpr::FieldMatrixd F1(1, D);
+    gpr::FieldMatrixd F2(1, D);
+    gpr::FieldMatrixd F1_rot(1, D);
+    gpr::FieldMatrixd F2_rot(1, D);
 
-    F_rot.resize(1, G01.getNumCols());
+    F_rot.resize(1, G01.cols());
 
-    F1 = G01.extractRowAsVector(1);
+    F1 = G01.row(1);
     F1 *= -1.;
 
-    F2 = G01.extractRowAsVector(0);
+    F2 = G01.row(0);
     F2 *= -2.;
-    F2 += G01.extractRowAsVector(1);
+    F2 += G01.row(1);
 
-    F1_rot = F1 - orient * F1.dot(orient);
-    F2_rot = F2 - orient * F2.dot(orient);
+    F1_rot = F1 - orient * gpr::field::flatDot(F1, orient);
+    F2_rot = F2 - orient * gpr::field::flatDot(F2, orient);
 
     F_rot = (F1_rot - F2_rot) / dimer_sep;
 }
@@ -374,7 +374,7 @@ void Dimer::rotateForce(const gpr::Coord& G01, const gpr::Coord& orient,
 void Dimer::translateForce(const gpr::Coord& F, const gpr::Coord& orient,
                            gpr::Coord& F_trans)
 {
-    F_trans = F - orient * (F.dot(orient)) * 2.;
+    F_trans = F - orient * (gpr::field::flatDot(F, orient)) * 2.;
 }
 
 double Dimer::calculateCurvature(const gpr::Coord& G01,
@@ -382,7 +382,7 @@ double Dimer::calculateCurvature(const gpr::Coord& G01,
 {
     double C = 0.;
 
-    for (gpr::Index_t n = 0; n < G01.getNumCols(); ++n) {
+    for (gpr::Index_t n = 0; n < G01.cols(); ++n) {
         C += (G01(1, n) - G01(0, n)) * orient(0, n);
     }
     C /= dimer_sep;
@@ -452,10 +452,10 @@ void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
     double tmp = 0.;
 
     for (gpr::Index_t n = 0; n < r.rows(); ++n) {
-        tmp += orient[n] * r(n);
+        tmp += *(orient.data() + n) * r(n);
     }
     for (gpr::Index_t n = 0; n < r.rows(); ++n) {
-        orient_rot(n) = r(n) - tmp * orient[n];
+        orient_rot(n) = r(n) - tmp * *(orient.data() + n);
     }
 
     orient_rot /= orient_rot.norm();
@@ -463,10 +463,10 @@ void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
 
     tmp = 0.;
     for (gpr::Index_t n = 0; n < orient_rot.rows(); ++n) {
-        tmp += F_rot[n] * orient_rot(n);
+        tmp += *(F_rot.data() + n) * orient_rot(n);
     }
-    for (gpr::Index_t n = 0; n < F_rot_oriented.getSize(); ++n) {
-        F_rot_oriented[n] = tmp * orient_rot[n];
+    for (gpr::Index_t n = 0; n < F_rot_oriented.size(); ++n) {
+        *(F_rot_oriented.data() + n) = tmp * orient_rot[n];
     }
 }
 
@@ -490,7 +490,7 @@ double Dimer::calculateRotationAngle(const gpr::Coord& F_rot_omega_est,
     double F_omega_est;
     double omega = 0.;
 
-    F_omega_est = F_rot_omega_est.dot(orient_rot_omega_est);
+    F_omega_est = gpr::field::flatDot(F_rot_omega_est, orient_rot_omega_est);
 
     a1 = (F_omega_est - F_0 * cos(2. * omega_est)) / (2. * sin(2. * omega_est));
     b1 = -0.5 * F_0;

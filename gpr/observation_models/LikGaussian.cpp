@@ -15,18 +15,19 @@ double LikGaussian::evaluateLogPrior()
     return 0.;
 }
 
-void LikGaussian::evaluateLogPriorGradient(Field<double>& lpg)
+void LikGaussian::evaluateLogPriorGradient(FieldMatrixd& lpg)
 {
-    lpg.clear();
+    lpg.resize(0, 0);
 }
 
 void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
-                                                   Field<double>& C)
+                                                   FieldMatrixd& C)
 {
-    Index_t n = x.getNumRows();
+    Eigen::Index n = x.rows();
 
     C.resize(n, n);
-    for (Index_t i = 0; i < C.getNumRows(); ++i) {
+    C.setZero();
+    for (Eigen::Index i = 0; i < C.rows(); ++i) {
         C(i, i) = sigma2;
     }
 }

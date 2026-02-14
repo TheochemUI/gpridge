@@ -12,25 +12,25 @@
 
 namespace gpr {
 
-double PriorLogUnif::calculateLogPrior(const Field<double>& x)
+double PriorLogUnif::calculateLogPrior(const FieldMatrixd& x)
 {
     double res = 0.;
 
-    for (Index_t n = 0; n < x.getSize(); ++n) {
-        res -= log(x[n]);
+    for (Eigen::Index n = 0; n < x.size(); ++n) {
+        res -= log(*(x.data() + n));
     }
 
     return res;
 }
 
-Field<double> PriorLogUnif::calculateLogPriorGradient(const Field<double>& x)
+FieldMatrixd PriorLogUnif::calculateLogPriorGradient(const FieldMatrixd& x)
 {
-    Field<double> lpg;
+    FieldMatrixd lpg;
 
-    lpg.resize(x.getNumRows(), x.getNumCols());
+    lpg.resize(x.rows(), x.cols());
 
-    for (Index_t n = 0; n < x.getSize(); ++n) {
-        lpg[n] = -1. / x[n];
+    for (Eigen::Index n = 0; n < x.size(); ++n) {
+        *(lpg.data() + n) = -1. / *(x.data() + n);
     }
 
     return lpg;
