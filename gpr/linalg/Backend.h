@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+/**
+ * @file Backend.h
+ * @brief Linear algebra abstraction layer for GPR hot-path operations.
+ *
+ * Declares 7 free functions in the @c gpr::linalg namespace that wrap every
+ * dense linear algebra call on the GPR critical path (Cholesky, triangular
+ * solves, inverse, trace-product, log-determinant).  The concrete
+ * implementation is selected at compile time via the @c linalg_backend meson
+ * option, which sets one of:
+ *
+ * | Define                  | Backend header      | Runtime           |
+ * |-------------------------|---------------------|-------------------|
+ * | (none / default)        | EigenBackend.h      | Eigen (+ OpenBLAS)|
+ * | @c GPR_LINALG_STDPAR    | StdParBackend.h     | CBLAS/LAPACKE+TBB |
+ * | @c GPR_LINALG_KOKKOS    | KokkosBackend.h     | KokkosKernels     |
+ * | @c GPR_LINALG_CUSOLVER  | CusolverBackend.h   | cuSOLVER/cuBLAS   |
+ *
+ * All backends operate on @c EigenMatrix (ColMajor) and
+ * @c Eigen::VectorXd — the data type used throughout the GPR core.
+ * GPU backends copy data to device, compute, and copy back.
+ *
+ * @see EigenBackend.h, StdParBackend.h, KokkosBackend.h, CusolverBackend.h
+ */
+
+#ifndef GPR_LINALG_BACKEND_H_
+#define GPR_LINALG_BACKEND_H_
+
+#include <Eigen/Dense>
+
+#include "../../backend/Macros.h"
+
+namespace gpr {
+namespace linalg {
+
+/**
+ * @brief Cholesky decomposition (LAPACK equivalent: dpotrf).
+ *
+ * Decomposes a symmetric positive-definite matrix @f$ C = L L^T @f$.
+ *
+ * @param[in]  C  Symmetric positive-definite matrix.
+ * @param[out] L  Lower-triangular Cholesky factor.
+ * @return @c true if @p C is positive-definite, @c false otherwise.
+ */
+bool cholesky(const EigenMatrix& C, EigenMatrix& L);
+
+/**
+ * @brief Forward triangular solve with vector RHS (BLAS equivalent: dtrsv).
+ *
+ * Solves @f$ L\,x = b @f$ where @p L is lower-triangular.
+ *
+ * @param[in] L  Lower-triangular matrix (e.g. from cholesky()).
+ * @param[in] b  Right-hand side vector.
+ * @return Solution vector @f$ x = L^{-1} b @f$.
+ */
+Eigen::VectorXd forward_solve(const EigenMatrix& L, const Eigen::VectorXd& b);
+
+/**
+ * @brief Back triangular solve with vector RHS (BLAS equivalent: dtrsv).
+ *
+ * Solves @f$ L^T x = b @f$ where @p L is lower-triangular.
+ *
+ * @param[in] L  Lower-triangular matrix.
+ * @param[in] b  Right-hand side vector.
+ * @return Solution vector @f$ x = L^{-T} b @f$.
+ */
+Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b);
+
+/**
+ * @brief Forward triangular solve with matrix RHS (BLAS equivalent: dtrsm).
+ *
+ * Solves @f$ L\,X = B @f$ where @p L is lower-triangular.
+ *
+ * @param[in] L  Lower-triangular matrix.
+ * @param[in] B  Right-hand side matrix.
+ * @return Solution matrix @f$ X = L^{-1} B @f$.
+ */
+EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B);
+
+/**
+ * @brief Symmetric inverse from Cholesky factor (LAPACK equivalent: dpotri).
+ *
+ * Computes @f$ C^{-1} = L^{-T} L^{-1} @f$ given the lower-triangular
+ * Cholesky factor @p L.
+ *
+ * @param[in] L  Lower-triangular Cholesky factor.
+ * @return The symmetric positive-definite inverse @f$ C^{-1} @f$.
+ */
+EigenMatrix cholesky_inverse(const EigenMatrix& L);
+
+/**
+ * @brief Frobenius inner product / trace of matrix product.
+ *
+ * Computes @f$ \operatorname{tr}(A\,B) = \sum_{ij} A_{ij}\,B_{ij} @f$.
+ * Equivalent to the Frobenius inner product when one of the matrices is
+ * symmetric.
+ *
+ * @param[in] A  First matrix.
+ * @param[in] B  Second matrix (same dimensions as @p A).
+ * @return The scalar trace-product.
+ */
+double trace_product(const EigenMatrix& A, const EigenMatrix& B);
+
+/**
+ * @brief Half log-determinant from Cholesky factor.
+ *
+ * Computes @f$ \sum_i \ln L_{ii} = \tfrac{1}{2}\ln|C| @f$.
+ *
+ * @param[in] L  Lower-triangular Cholesky factor.
+ * @return The half log-determinant.
+ */
+double log_det_cholesky(const EigenMatrix& L);
+
+}  // namespace linalg
+}  // namespace gpr
+
+// Compile-time backend selection
+#if defined(GPR_LINALG_CUSOLVER)
+#include "CusolverBackend.h"
+#elif defined(GPR_LINALG_KOKKOS)
+#include "KokkosBackend.h"
+#elif defined(GPR_LINALG_STDPAR)
+#include "StdParBackend.h"
+#else
+#include "EigenBackend.h"
+#endif
+
+#endif  // GPR_LINALG_BACKEND_H_

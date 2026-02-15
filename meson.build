@@ -1,7 +1,7 @@
 project(
     'gprd',
     'cpp',
-    version: '0.1',
+    version: '0.1.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
 
@@ -26,6 +26,39 @@ else
 endif
 
 gprd_deps += eigen_dep
+
+if get_option('use_openblas')
+    openblas_dep = dependency('openblas', required: true)
+    gprd_deps += openblas_dep
+    add_project_arguments(
+        '-DEIGEN_USE_BLAS',
+        '-DEIGEN_USE_LAPACKE',
+        language: 'cpp',
+    )
+endif
+
+linalg_backend = get_option('linalg_backend')
+if linalg_backend == 'cusolver'
+    gprd_args += ['-DGPR_LINALG_CUSOLVER']
+    cc = meson.get_compiler('cpp')
+    gprd_deps += cc.find_library('cusolver', required: true)
+    gprd_deps += cc.find_library('cublas', required: true)
+    gprd_deps += cc.find_library('cudart', required: true)
+elif linalg_backend == 'kokkos'
+    gprd_args += ['-DGPR_LINALG_KOKKOS']
+    gprd_deps += dependency('Kokkos', method: 'cmake', required: true)
+    gprd_deps += dependency('KokkosKernels', method: 'cmake', required: true)
+elif linalg_backend == 'stdpar'
+    gprd_args += ['-DGPR_LINALG_STDPAR']
+    # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
+    # for std::execution::par_unseq (GCC libstdc++ parallel STL).
+    if not get_option('use_openblas')
+        cc = meson.get_compiler('cpp')
+        gprd_deps += cc.find_library('lapacke', required: true)
+        gprd_deps += cc.find_library('cblas', required: true)
+    endif
+    gprd_deps += dependency('tbb', required: true)
+endif
 
 gprd_sources = files(
     'backend/DistributionFunctions.cpp',

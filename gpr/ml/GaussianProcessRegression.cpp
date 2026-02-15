@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
 /*
  * GaussianProcessRegression.cpp
  *
@@ -10,6 +14,7 @@
 
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/linalg/Backend.h"
 
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
@@ -203,25 +208,10 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     V = cov_matrix.diagonal();
 
     // v = L\KK;
-    // v = L.triangularView<Eigen::Upper>().solve(KK);
-    v = L.inverse() * KK;
+    v = linalg::forward_solve_mat(L, KK);
 
     // VarEG_R = V - sum(v'.*v',2);
-    // VarEG_R.resize(v.rows());
-    // std::cout << "\nv is " << v.rows() << " " << v.cols() << std::endl;
-    // std::cout << "\nL is " << L.rows() << " " << L.cols() << std::endl;
-    // std::cout << "\nKK is " << KK.rows() << " " << KK.cols() << std::endl;
-    // std::cout << "\ncov_matrix is " << cov_matrix.rows() << " "
-    //           << cov_matrix.cols() << std::endl;
-    // VarEG_R = V - sum(v'.*v',2);
-    VarEG_R.resize(V.size());
-    for (Index_t i = 0; i < V.size(); ++i) {
-        double tmp = 0.;
-        for (Index_t j = 0; j < v.rows(); ++j) {
-            tmp += v(j, i) * v(j, i);
-        }
-        VarEG_R(i) = V(i) - tmp;
-    }
+    VarEG_R = V - v.colwise().squaredNorm().transpose();
     // std::cout << VarEG_R;
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
@@ -499,10 +489,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     } else {
         calculateMeanPrediction(y);
 
-        zc = 0.;
-        for (Index_t n = 0; n < L.rows(); ++n) {
-            zc += log(L(n, n));
-        }
+        zc = linalg::log_det_cholesky(L);
         edata = 0.5 * n * log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
@@ -534,7 +521,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  Eigen::VectorXd& gradient)
 {
     EigenMatrix invC;
-    Eigen::VectorXd b;
+    Eigen::VectorXd alpha;
     Eigen::VectorXd uDdim;
     FieldMatrixd gdata;
     FieldMatrixd gprior;
@@ -550,18 +537,21 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
     }
 
-    invC = C.inverse();
+    // Compute C⁻¹ via the already-available Cholesky factor L:
+    // L⁻¹ via forward substitution, then C⁻¹ = L⁻ᵀ L⁻¹
+    invC = linalg::cholesky_inverse(L);
 
-    b = C.lu().solve(y);
+    // alpha = C⁻¹y, computed consistently from invC
+    alpha.noalias() = invC * y;
 
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC, *const_cov_fun,
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior);
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, b, invC, *sexpat_cov_func,
-                                 gdata, gprior);
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
+                                 *sexpat_cov_func, gdata, gprior);
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
@@ -606,22 +596,19 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    Eigen::LLT<EigenMatrix> llt;
-
-    const double minimum_jitter = 1e-8;
-    C.diagonal().array() += minimum_jitter;
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
-    llt.compute(C);
-    L = llt.matrixL();
+    if (jitter_sigma2 > 0.) {
+        C.diagonal().array() += jitter_sigma2;
+    }
 
-    return llt.info() == Eigen::NumericalIssue ? false : true;
+    return linalg::cholesky(C, L);
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
-    a = L.transpose().triangularView<Eigen::Upper>().solve(b);
+    a = linalg::back_solve(L, b);
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(
@@ -629,7 +616,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
 {
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
-    b = L.triangularView<Eigen::Lower>().solve(y);
+    b = linalg::forward_solve(L, y);
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)

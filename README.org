@@ -1,0 +1,115 @@
+* About
+- A C++ library (with Python bindings) implementing Gaussian Process Regression
+  (GPR) algorithms for saddle point searches on potential energy surfaces
+- Port of the original MATLAB GPR-dimer, with pluggable linear algebra backends
+  for portable CPU and GPU execution
+- [[https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml][https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml/badge.svg]]
+  [[https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml][https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg]]
+
+** Features
+- GPR-accelerated dimer method for saddle point searches
+- Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
+  C++17 parallel STL)
+- Python bindings via [[https://github.com/wjakob/nanobind][nanobind]] with
+  [[https://wiki.fysik.dtu.dk/ase/][ASE]] calculator integration
+- HDF5 output via [[https://github.com/BlueBrain/HighFive][HighFive]]
+- Serialization via [[https://capnproto.org/][Cap'n Proto]]
+
+** Build
+*** Pixi
+#+begin_src bash
+pixi shell
+meson setup builddir
+meson compile -C builddir
+#+end_src
+
+A release build:
+#+begin_src bash
+meson setup builddir --buildtype=release --optimization=3
+#+end_src
+
+*** Python
+#+begin_src bash
+pip install gpr_optim
+#+end_src
+
+Or from source:
+#+begin_src bash
+pixi run -e python build
+#+end_src
+
+** Running Tests
+*** C++
+#+begin_src bash
+meson setup bbdir -Dwith_tests=true --buildtype=debug
+meson test -C bbdir
+#+end_src
+
+*** Python
+#+begin_src bash
+pixi run -e python test
+#+end_src
+
+** Linear Algebra Backends
+The 7 hot-path linear algebra operations (Cholesky, triangular solves, inverse,
+trace-product, log-determinant) are abstracted behind ~gpr::linalg~ free
+functions so that different backends can be compared without modifying the GPR
+core.  Select one at configure time:
+
+#+begin_src bash
+meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
+meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
+meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
+meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
+#+end_src
+
+| Backend    | Header             | Runtime needs               |
+|------------+--------------------+-----------------------------|
+| ~eigen~    | ~EigenBackend.h~   | Eigen (optionally OpenBLAS) |
+| ~stdpar~   | ~StdParBackend.h~  | CBLAS + LAPACKE + TBB       |
+| ~kokkos~   | ~KokkosBackend.h~  | Kokkos + KokkosKernels      |
+| ~cusolver~ | ~CusolverBackend.h~| CUDA runtime + cuSOLVER     |
+
+All backends operate on the existing ~EigenMatrix~ (ColMajor) data type.  GPU
+backends copy data to device, compute, and copy back.
+
+** Documentation
+The API documentation uses the [[https://github.com/HaoZeke/doxyYoda][doxyYoda]]
+theme.  The release tarball is downloaded automatically on first build:
+
+#+begin_src bash
+pixi r -e docs mkdoxydoc
+# Or build and serve
+pixi r -e docs srv_docs
+#+end_src
+
+Javadoc-style comments are used throughout.
+
+* Citation
+If you use this software please cite the following:
+
+#+begin_src bibtex
+@software{goswami2025gprdimer,
+  author    = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish},
+  title     = {{GPR Dimer}: {G}aussian Process Regression for Saddle Point Searches},
+  year      = {2025},
+  url       = {https://github.com/TheochemUI/gpr_optim},
+  license   = {MIT}
+}
+#+end_src
+
+* Contributing
+*Do* run ~pre-commit~ before actually submitting pull requests!
+#+begin_src bash
+pipx run pre-commit run --all-files
+#+end_src
+
+For best results, consider installing the ~git~ hook as well.
+#+begin_src bash
+pipx run pre-commit install
+#+end_src
+
+See [[file:CONTRIBUTING.md][CONTRIBUTING]] and [[file:CODE_OF_CONDUCT.md][Code of Conduct]].
+
+* License
+[[https://opensource.org/licenses/MIT][MIT]].

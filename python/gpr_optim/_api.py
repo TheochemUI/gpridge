@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2022 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
 """Core convenience functions for running GPR dimer searches."""
 
 import numpy as np
