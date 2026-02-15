@@ -25,6 +25,7 @@ test_array = [  #
     ['test_adam', files('gpr/ml/ADAMTest.cpp')],
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     ['test_eampot', files('gpr/potentials/EAMPotentialTest.cpp')],
+    ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
@@ -47,6 +48,21 @@ foreach test : test_array
         workdir: meson.project_source_root(),
     )
 endforeach
+
+if get_option('use_rgpot')
+    test(
+        'test_rgpot_wrapper',
+        executable(
+            'test_rgpot_wrapper',
+            sources: [files('gpr/potentials/RgpotWrapperTest.cpp')],
+            dependencies: test_deps,
+            include_directories: gprd_incdirs,
+            link_with: libgprd,
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+    )
+endif
 
 if get_option('use_chemfiles')
     test(
