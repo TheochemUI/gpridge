@@ -5,9 +5,22 @@ build-backend = "mesonpy"
 [project]
 name = "gpr_optim"
 version = "0.1.0"
+authors = [ { name = "Rohit Goswami", email = "rgoswami@ieee.org" } ]
 description = "Python bindings for GPR atomic dimer saddle point searches"
 requires-python = ">=3.9"
 dependencies = ["numpy"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Programming Language :: Python",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: Implementation :: CPython",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
 
 [tool.meson-python.args]
 setup = ['-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
