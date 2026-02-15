@@ -253,7 +253,7 @@ if get_option('use_capnp')
     )
 endif
 
-if (not meson.is_subproject()) or get_option('with_tests')
+if get_option('with_tests')
     subdir('tests')
 
     add_languages('fortran', required: true)
