@@ -1,116 +1,204 @@
-# gpr_dimer
 
-Port of the GPR-dimer code from Matlab to C++
+# Table of Contents
 
-# Setup
-
-## Conda / Micromamba
-
-``` bash
-micromamba create -p $(pwd)/.tmp -c conda-forge compilers meson cmake gfortran eigen==3.4.0 pkg-config gtest
-micromamba activate $(pwd)/.tmp
-```
-
-Or perhaps if this is used very often, install the environment globally.
-
-``` bash
-micromamba env create -f environment.yml
-micromamba activate gprd
-```
-
-Alternatively, `pixi shell` can be used.
-
-# Meson Usage
-
-If for some reason no envionment manager is used, then one can manually setup
-`gtests` as below.
-
-1. Setup `gtests` (once)
-
-``` bash
-mkdir subprojects
-meson wrap install gtest
-```
-
-Note that optionally, if not using `nix` or something else, `meson wrap install eigen` will also help
-
-2. Compile (`input` is copied over at configuration)
-
-``` bash
-meson setup builddir
-meson compile -C builddir
-```
-
-Recall that a release build with `meson` is via:
-
-``` bash
-meson setup builddir --buildtype=release --optimization=3
-```
-
-3. Profit
-
-``` bash
-cd builddir
-./gprd
-# Sample output
-Final convergence obtained after 2 relaxation phases (total number of image evaluations: 7).
-Elapsed time: 18.092s
-
-8.98514 9.948 7.88447 7.64819 9.94644 7.88399
+1.  [About](#org41ad504)
+    1.  [Features](#orgfb2d373)
+    2.  [Build](#org7ec0e27)
+        1.  [Pixi](#orgcc46ad9)
+        2.  [Python](#orgcb798b6)
+    3.  [Running Tests](#org9799af3)
+        1.  [C++](#org320dc2e)
+        2.  [Python](#org29b96ef)
+    4.  [Linear Algebra Backends](#orgb943a38)
+    5.  [Documentation](#orgd0efab9)
+2.  [Citation](#org0fe3d67)
+3.  [Contributing](#org20b4547)
+4.  [License](#org4962df1)
 
 
--0.000319603
+<a id="org41ad504"></a>
+
+# About
+
+-   A C++ library (with Python bindings) implementing Gaussian Process Regression
+    (GPR) algorithms for saddle point searches on potential energy surfaces
+-   Port of the original MATLAB GPR-dimer, with pluggable linear algebra backends
+    for portable CPU and GPU execution
+-   [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/c-cpp.yml)
+    [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml)
 
 
-0.00123983 0.0022487 0.00325383 -1.93536e-07 -0.00136041 0.000147053
-```
+<a id="orgfb2d373"></a>
 
-4. Test
+## Features
 
-To run the tests, the EAM potential binary must be in the source root.
+-   GPR-accelerated dimer method for saddle point searches
+-   Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
+    C++17 parallel STL)
+-   Python bindings via [nanobind](https://github.com/wjakob/nanobind) with
+    [ASE](https://wiki.fysik.dtu.dk/ase/) calculator integration
+-   HDF5 output via [HighFive](https://github.com/BlueBrain/HighFive)
+-   Serialization via [Cap'n Proto](https://capnproto.org/)
 
-``` bash
-meson setup bbdir -Dwith_tests=True --reconfigure --buildtype="debug"
-ln -sf bbdir/mEAMCUH2 .
-meson test -C bbdir
-```
+
+<a id="org7ec0e27"></a>
+
+## Build
 
 
-# Linear Algebra Backends
+<a id="orgcc46ad9"></a>
+
+### Pixi
+
+    pixi shell
+    meson setup builddir
+    meson compile -C builddir
+
+A release build:
+
+    meson setup builddir --buildtype=release --optimization=3
+
+
+<a id="orgcb798b6"></a>
+
+### Python
+
+    pip install gpr_optim
+
+Or from source:
+
+    pixi run -e python build
+
+
+<a id="org9799af3"></a>
+
+## Running Tests
+
+
+<a id="org320dc2e"></a>
+
+### C++
+
+    meson setup bbdir -Dwith_tests=true --buildtype=debug
+    meson test -C bbdir
+
+
+<a id="org29b96ef"></a>
+
+### Python
+
+    pixi run -e python test
+
+
+<a id="orgb943a38"></a>
+
+## Linear Algebra Backends
 
 The 7 hot-path linear algebra operations (Cholesky, triangular solves, inverse,
 trace-product, log-determinant) are abstracted behind `gpr::linalg` free
 functions so that different backends can be compared without modifying the GPR
 core.  Select one at configure time:
 
-```bash
-meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
-meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
-meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
-meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
-```
+    meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
+    meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
+    meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
+    meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
 
-| Backend    | Header                | Runtime needs              |
-|------------|-----------------------|----------------------------|
-| `eigen`    | `EigenBackend.h`      | Eigen (optionally OpenBLAS)|
-| `stdpar`   | `StdParBackend.h`     | CBLAS + LAPACKE + TBB      |
-| `kokkos`   | `KokkosBackend.h`     | Kokkos + KokkosKernels     |
-| `cusolver` | `CusolverBackend.h`   | CUDA runtime + cuSOLVER    |
+<table border="2" cellspacing="0" cellpadding="6" rules="groups" frame="hsides">
+
+
+<colgroup>
+<col  class="org-left" />
+
+<col  class="org-left" />
+
+<col  class="org-left" />
+</colgroup>
+<thead>
+<tr>
+<th scope="col" class="org-left">Backend</th>
+<th scope="col" class="org-left">Header</th>
+<th scope="col" class="org-left">Runtime needs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="org-left"><code>eigen</code></td>
+<td class="org-left"><code>EigenBackend.h</code></td>
+<td class="org-left">Eigen (optionally OpenBLAS)</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>stdpar</code></td>
+<td class="org-left"><code>StdParBackend.h</code></td>
+<td class="org-left">CBLAS + LAPACKE + TBB</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>kokkos</code></td>
+<td class="org-left"><code>KokkosBackend.h</code></td>
+<td class="org-left">Kokkos + KokkosKernels</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>cusolver</code></td>
+<td class="org-left"><code>CusolverBackend.h</code></td>
+<td class="org-left">CUDA runtime + cuSOLVER</td>
+</tr>
+</tbody>
+</table>
 
 All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
 backends copy data to device, compute, and copy back.
 
-# Documentation
 
-The documentation uses the [doxyYoda](https://github.com/HaoZeke/doxyYoda)
-theme (v0.1.0).  The release tarball is downloaded automatically on first build:
+<a id="orgd0efab9"></a>
 
-```bash
-# Build the docs (downloads theme + tag files on first run)
-pixi r -e docs mkdoxydoc
+## Documentation
 
-# Or build and serve
-pixi r -e docs srv_docs
-```
+The API documentation uses the [doxyYoda](https://github.com/HaoZeke/doxyYoda)
+theme.  The release tarball is downloaded automatically on first build:
+
+    pixi r -e docs mkdoxydoc
+    # Or build and serve
+    pixi r -e docs srv_docs
 
 Javadoc-style comments are used throughout.
+
+
+<a id="org0fe3d67"></a>
+
+# Citation
+
+If you use this software please cite the following:
+
+    @software{goswami2025gprdimer,
+      author    = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish},
+      title     = {{GPR Dimer}: {G}aussian Process Regression for Saddle Point Searches},
+      year      = {2025},
+      url       = {https://github.com/TheochemUI/gpr_optim},
+      license   = {MIT}
+    }
+
+
+<a id="org20b4547"></a>
+
+# Contributing
+
+**Do** run `pre-commit` before actually submitting pull requests!
+
+    pipx run pre-commit run --all-files
+
+For best results, consider installing the `git` hook as well.
+
+    pipx run pre-commit install
+
+See [CONTRIBUTING](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
+
+
+<a id="org4962df1"></a>
+
+# License
+
+[MIT](https://opensource.org/licenses/MIT).
+
