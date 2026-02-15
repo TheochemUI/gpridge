@@ -42,6 +42,9 @@ Issues = "https://github.com/TheochemUI/gpr_optim/issues"
 testpaths = ["python/tests"]
 
 [tool.meson-python.args]
-setup = ['-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
+setup = ['-Dwrap_mode=forcefallback',
+         '-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
          '-Duse_hdf5=false', '-Duse_capnp=false', '-Duse_chemfiles=false',
          '-Duse_rgpot=false', '-Duse_highs=false', '-Duse_ceres=false']
+install = ['--skip-subprojects']
+dist = ['--include-subprojects']

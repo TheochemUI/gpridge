@@ -123,7 +123,7 @@ if get_option('use_hdf5')
     gprd_deps += dependency(
         'HighFive',
         method: 'cmake',
-        modules: ['HighFive_HighFive'],
+        modules: ['HighFive::HighFive'],
         required: true,
     )
 endif

@@ -23,9 +23,10 @@ repos:
 - repo: local
   hooks:
     - id: meson-format
-      name: pixi r meson format
+      name: meson format
       entry: meson
-      language: system
+      language: python
+      additional_dependencies: ['meson>=1.5']
       types: [meson]
       files: meson\.build$
       exclude: ^subprojects/
