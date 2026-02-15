@@ -14,6 +14,7 @@
 
 #include <functional>
 #include <stdexcept>
+#include <utility>
 
 #ifdef USE_CAPNP
 struct PotClient;
