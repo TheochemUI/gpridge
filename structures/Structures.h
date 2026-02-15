@@ -63,8 +63,8 @@ struct Derivatives {
  * @brief Structure of pair of indices.
  */
 struct Indices2D {
-    uint32_t i;
-    uint32_t j;
+    Eigen::Index i;
+    Eigen::Index j;
 };
 
 /**

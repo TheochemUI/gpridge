@@ -37,7 +37,7 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
 }
 
 void Gradient::evaluateValueInDerivativeField(
-    const gpr::Pair<gpr::Index_t>& at, const uint8_t calc_options,
+    const gpr::Pair<Eigen::Index>& at, const uint8_t calc_options,
     const uint8_t field_type, const double lengtScale2_rec,
     const gpr::Index_t pt, const double val1, const double val2,
     gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd>& D_pt)
