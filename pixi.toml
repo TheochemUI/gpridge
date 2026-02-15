@@ -1,4 +1,4 @@
-[project]
+[workspace]
 name = "gpr_optim"
 version = "0.1.0"
 description = "Library for working with an atomic GP Dimer"
@@ -53,9 +53,6 @@ ase = ">=3.22"
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
-
-[feature.eon.dependencies]
-pycapnp = "*"
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d html", depends-on = "mkdoxydoc"}

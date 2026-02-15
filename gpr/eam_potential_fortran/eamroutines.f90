@@ -1,3 +1,7 @@
+! SPDX-License-Identifier: MIT
+! Copyright (c) 2022 Theochem @ Háskóli Íslands
+! See LICENSE for details.
+
       SUBROUTINE force_eam(natms,ndim,box,R,F,U)
 
         IMPLICIT NONE

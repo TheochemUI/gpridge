@@ -5,12 +5,21 @@ build-backend = "mesonpy"
 [project]
 name = "gpr_optim"
 version = "0.1.0"
-authors = [ { name = "Rohit Goswami", email = "rgoswami@ieee.org" } ]
+authors = [
+  { name = "Rohit Goswami", email = "rgoswami@ieee.org" },
+  { name = "Maxim Masterov" },
+  { name = "Satish Kamath" },
+]
 description = "Python bindings for GPR atomic dimer saddle point searches"
+readme = "README.md"
 requires-python = ">=3.9"
 dependencies = ["numpy"]
+license = {text = "MIT"}
 classifiers = [
   "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: C++",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.10",
@@ -18,7 +27,16 @@ classifiers = [
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: Implementation :: CPython",
+  "Topic :: Scientific/Engineering",
+  "Topic :: Scientific/Engineering :: Chemistry",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
 ]
+
+[project.urls]
+Homepage = "https://github.com/TheochemUI/gpr_optim"
+Repository = "https://github.com/TheochemUI/gpr_optim.git"
+Issues = "https://github.com/TheochemUI/gpr_optim/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
