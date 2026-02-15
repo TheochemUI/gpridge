@@ -13,6 +13,8 @@
 #include <iostream>
 #include <set>
 
+#include "../potentials/PotentialWrapper.h"
+
 namespace aux {
 
 ProblemSetUp::ProblemSetUp() { }
@@ -246,6 +248,73 @@ void ProblemSetUp::eraseClones(const std::vector<gpr::Index_t>& clones,
             gpr::field::deleteColumn(atoms.type, clones[n]);
         }
     }
+}
+
+void ProblemSetUp::calculateGeneralPotential(
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::vector3_reg (&cell_dimensions)[3],
+    gpr::Observation& middle_point, pot::PotentialWrapper& general_potential,
+    gpr::Index_t& num_of_calls)
+{
+    Eigen::Index num_im = middle_point.R.rows();
+    Eigen::Index dim = middle_point.R.cols();
+    gpr::Coord coord_atom_new;
+    gpr::Coord G_local;
+    double E_local = 0.;
+    Eigen::Index num_atoms = atoms_config.is_frozen.size();
+    double box[9];
+
+    box[0] = cell_dimensions[0](0);
+    box[1] = cell_dimensions[0](1);
+    box[2] = cell_dimensions[0](2);
+
+    box[3] = cell_dimensions[1](0);
+    box[4] = cell_dimensions[1](1);
+    box[5] = cell_dimensions[1](2);
+
+    box[6] = cell_dimensions[2](0);
+    box[7] = cell_dimensions[2](1);
+    box[8] = cell_dimensions[2](2);
+
+    middle_point.E.resize(num_im, 1);
+    middle_point.G.resize(num_im, dim);
+
+    updateConf(middle_point.R, atoms_config, coord_atom_new);
+
+    G_local.resize(coord_atom_new.rows(), coord_atom_new.cols());
+
+    for (Eigen::Index n = 0; n < num_im; ++n) {
+        general_potential.force(num_atoms,
+                                coord_atom_new.data(),
+                                atoms_config.atomicNrs.data(),
+                                G_local.data(), &E_local,
+                                nullptr /*variance*/, box);
+
+        middle_point.E(n, 0) = E_local;
+
+        gpr::Index_t counter = 0;
+        for (Eigen::Index m = 0; m < num_atoms; ++m) {
+            if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
+                gpr::coord::set(middle_point.G, n, counter, gpr::coord::at(G_local, n, m));
+                counter++;
+                if (!((counter) % (dim / 3))) counter = 0;
+            }
+        }
+        middle_point.G *= -1.;
+
+        ++num_of_calls;
+    }
+}
+
+void ProblemSetUp::initializeEnergyAndGradient(
+    const gpr::FieldMatrixd& E_reference,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::vector3_reg (&system_size)[3], gpr::Observation& middle_point,
+    pot::PotentialWrapper& general_potential, gpr::Index_t& num_of_calls)
+{
+    middle_point.E.resize(E_reference.rows(), E_reference.cols());
+    calculateGeneralPotential(atoms_config, system_size, middle_point,
+                              general_potential, num_of_calls);
 }
 
 } /* namespace aux */

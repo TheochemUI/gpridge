@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "../../../gpr/potentials/EAMPotential.h"
+#include "../../../gpr/potentials/PotentialWrapper.h"
 #include "data_types/EigenHelpers.h"
 
 namespace gpr {
@@ -118,6 +119,12 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     Eigen::Vector3d box[3];
     gpr::AtomsConfiguration atom_config;
     pot::EAMPotential eam_potential;
+    pot::PotentialWrapper wrapped_potential(
+        [&eam_potential](long N, const double* R, const int* atomicNrs,
+                         double* F, double* U, double* variance,
+                         const double* box) {
+            eam_potential.force(N, R, atomicNrs, F, U, variance, box);
+        });
     gpr::Index_t num_of_potential_calls;
 
     middle_point.R.resize(1, 2 * 3);
@@ -158,7 +165,7 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
     setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point,
-                                      eam_potential, num_of_potential_calls);
+                                      wrapped_potential, num_of_potential_calls);
     setup.cutOffEnergy(E_level, middle_point.E);
 
     EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
@@ -309,6 +316,12 @@ TEST_F(ProblemSetUpTest, generalPotential)
     Eigen::Vector3d G_ref[2];
     gpr::AtomsConfiguration atom_config;
     pot::EAMPotential eam_potential;
+    pot::PotentialWrapper wrapped_potential(
+        [&eam_potential](long N, const double* R, const int* atomicNrs,
+                         double* F, double* U, double* variance,
+                         const double* box) {
+            eam_potential.force(N, R, atomicNrs, F, U, variance, box);
+        });
     gpr::Index_t num_atoms = 218;
     gpr::Index_t num_of_gen_potential_calls = 0;
 
@@ -348,7 +361,7 @@ TEST_F(ProblemSetUpTest, generalPotential)
                  -25.8161071576406e-003);
 
     setup.calculateGeneralPotential(atom_config, box, middle_point,
-                                    eam_potential, num_of_gen_potential_calls);
+                                    wrapped_potential, num_of_gen_potential_calls);
 
     EXPECT_LE(std::fabs(*(middle_point.E.data()) - E_ref), threshold)
         << "Energy value is greater than the expected one.";

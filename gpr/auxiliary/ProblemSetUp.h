@@ -15,6 +15,8 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
+namespace pot { class PotentialWrapper; }
+
 namespace aux {
 
 // TODO: rename or move to AtomicDimer class
@@ -65,12 +67,11 @@ public:
     /**
      * @brief Initialize energy and gradient.
      */
-    template <typename Pot>
     void initializeEnergyAndGradient(
         const gpr::FieldMatrixd& E_reference,
         const gpr::AtomsConfiguration& atoms_config,
         const gpr::vector3_reg (&system_size)[3],
-        gpr::Observation& middle_point, Pot& general_potential,
+        gpr::Observation& middle_point, pot::PotentialWrapper& general_potential,
         gpr::Index_t& num_of_calls);
 
     /**
@@ -84,14 +85,13 @@ public:
      * @param cell_dimensions Cell dimension
      * @param mid_point Coordinates, energy and gradients of the middle point of
      * the dimer (1 x D)
-     * @param general_potential Reference to a class with general potential
+     * @param general_potential Reference to a type-erased potential wrapper
      * @param num_of_gen_potential_calls Number of calls for general potential
      */
-    template <typename Pot>
     void calculateGeneralPotential(const gpr::AtomsConfiguration& atoms_config,
                                    const gpr::vector3_reg (&cell_dimensions)[3],
                                    gpr::Observation& mid_point,
-                                   Pot& general_potential,
+                                   pot::PotentialWrapper& general_potential,
                                    gpr::Index_t& num_of_calls);
 
     /**
@@ -137,7 +137,5 @@ private:
 };
 
 } /* namespace aux */
-
-#include "ProblemSetUp.inl"
 
 #endif /* GPR_GPDIMER_H_ */
