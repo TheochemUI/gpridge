@@ -12,7 +12,6 @@
 #include <Eigen/Core>
 
 #include "../../backend/Macros.h"
-#include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
 
 namespace gpr {
@@ -33,7 +32,7 @@ public:
      *             iterations.
      * @param z Final result on search direction.
      */
-    void execute(const Coord& F, const LBFGSInfo& info, Eigen::VectorXd& z);
+    void execute(const FieldMatrixd& F, const LBFGSInfo& info, Eigen::VectorXd& z);
 
 private:
     double default_scaling;

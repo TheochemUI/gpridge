@@ -68,8 +68,8 @@ TEST_F(FileManagerTest, ReadInputFile)
 
 TEST_F(FileManagerTest, ReadDataFile)
 {
-    gpr::Field<double> orient_init, orient_start;
-    std::map<std::string, gpr::Field<double>*> dict;
+    gpr::FieldMatrixd orient_init, orient_start;
+    std::map<std::string, gpr::FieldMatrixd*> dict;
     std::vector<double> orient_init_ref(60);
     std::vector<double> orient_start_ref(60);
 
@@ -91,10 +91,10 @@ TEST_F(FileManagerTest, ReadDataFile)
         return;
     }
 
-    for (std::pair<std::string, gpr::Field<double>*> elt: dict) {
+    for (std::pair<std::string, gpr::FieldMatrixd*> elt: dict) {
         gpr::Index_t counter = 0;
-        for (gpr::Index_t n = 0; n < elt.second->getNumRows(); ++n) {
-            for (gpr::Index_t m = 0; m < elt.second->getNumCols(); ++m) {
+        for (gpr::Index_t n = 0; n < elt.second->rows(); ++n) {
+            for (gpr::Index_t m = 0; m < elt.second->cols(); ++m) {
                 double value = elt.second->operator()(n, m);
                 double ref_value = 0.;
 

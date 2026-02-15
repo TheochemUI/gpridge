@@ -13,7 +13,7 @@
 #include <cmath>
 #include <deque>
 
-#include "../../data_types/Field.h"
+#include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
 #include "../../structures/Structures.h"
 #include "../covariance_functions/ConstantCF.h"
@@ -278,8 +278,8 @@ private:
                                       const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& b,
                                       const EigenMatrix& invC,
-                                      CovFunc& cov_func, Field<double>& gdata,
-                                      Field<double>& gprior);
+                                      CovFunc& cov_func, FieldMatrixd& gdata,
+                                      FieldMatrixd& gprior);
 
     /**
      *
@@ -308,7 +308,7 @@ public:
      */
     void extractCoordinatesByIndex(const EigenMatrix& x,
                                    const Eigen::VectorXd& ind_Ddim,
-                                   const Index_t ind, Coord& x_loc);
+                                   const Index_t ind, FieldMatrixd& x_loc);
 
     /**
      * @brief Assign \e field to \e matrix according to indices form \e
@@ -330,7 +330,7 @@ public:
     void assignBlockToMatrix(const Eigen::VectorXd& ind_Ddim1,
                              const Eigen::VectorXd& ind_Ddim2,
                              const Index_t row_val, const Index_t col_val,
-                             const Field<double>& field, EigenMatrix& matrix,
+                             const FieldMatrixd& field, EigenMatrix& matrix,
                              bool transpose_field = false);
 
     /**

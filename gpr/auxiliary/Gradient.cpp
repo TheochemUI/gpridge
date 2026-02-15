@@ -21,10 +21,11 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
                                       const gpr::AtomsConfiguration& conf_info,
                                       const uint8_t calc_options,
                                       const uint8_t field_type,
-                                      gpr::Field<double>& D,
-                                      std::vector<gpr::Field<double> >& D_pt)
+                                      gpr::FieldMatrixd& D,
+                                      std::vector<gpr::FieldMatrixd >& D_pt)
 {
-    D.resize(x1.getNumRows(), x2.getNumRows());
+    D.resize(x1.rows(), x2.rows());
+    D.setZero();
     if (calc_options & field_type) {
         for (gpr::Index_t pt = 0; pt < conf_info.n_pt; ++pt)
             D_pt.push_back(D);
@@ -35,7 +36,7 @@ void Gradient::evaluateValueInDerivativeField(
     const gpr::Pair<gpr::Index_t>& at, const uint8_t calc_options,
     const uint8_t field_type, const double lengtScale2_rec,
     const gpr::Index_t pt, const double val1, const double val2,
-    gpr::Field<double>& D, std::vector<gpr::Field<double> >& D_pt)
+    gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd >& D_pt)
 {
     if (calc_options & field_type) {
         double deriv_ij = calculateDerivative(lengtScale2_rec, val1, val2);
@@ -50,8 +51,8 @@ void Gradient::evaluateValueInDerivativeField(
 
 void Gradient::pushBackDerivativeField(const uint8_t calc_options,
                                        const uint8_t field_type,
-                                       gpr::Field<double>& D,
-                                       std::vector<gpr::Field<double> >& D_vec)
+                                       gpr::FieldMatrixd& D,
+                                       std::vector<gpr::FieldMatrixd >& D_vec)
 {
     if (calc_options & field_type) D_vec.push_back(D);
 }
@@ -59,29 +60,29 @@ void Gradient::pushBackDerivativeField(const uint8_t calc_options,
 void Gradient::calculateGradientBetweenMovingAtoms(
     const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::AtomsConfiguration& conf_info,
-    const gpr::Field<double>& lengthScale, const gpr::Index_t direction_x1,
+    const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
     const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
-    uint8_t calc_options, gpr::Derivatives<gpr::Field<double>*> derivatives,
-    gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
+    uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt)
 {
-    gpr::Index_t n1 = x1.getNumRows();
-    gpr::Index_t n2 = x2.getNumRows();
+    Eigen::Index n1 = x1.rows();
+    Eigen::Index n2 = x2.rows();
 
     gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                          conf_info.atoms_mov.type(0, ind.j));
 
-    double lengtScale2_rec = 1. / (lengthScale[pt] * lengthScale[pt]);
+    double lengtScale2_rec = 1. / (*(lengthScale.data() + pt) * *(lengthScale.data() + pt));
 
-    for (gpr::Index_t n = 0; n < n1; ++n) {
-        double r_ij_1 = (x1.at(n, ind.j) - x1.at(n, ind.i)).length();
-        double deriv_x1 = (x1.at(n, ind.i).data[direction_x1] -
-                           x1.at(n, ind.j).data[direction_x1]) /
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        double r_ij_1 = (gpr::coord::at(x1, n, ind.j) - gpr::coord::at(x1, n, ind.i)).norm();
+        double deriv_x1 = (gpr::coord::at(x1, n, ind.i)(direction_x1) -
+                           gpr::coord::at(x1, n, ind.j)(direction_x1)) /
                           (r_ij_1 * r_ij_1 * r_ij_1);
-        for (gpr::Index_t m = 0; m < n2; ++m) {
-            double r_ij_2 = (x2.at(m, ind.j) - x2.at(m, ind.i)).length();
+        for (Eigen::Index m = 0; m < n2; ++m) {
+            double r_ij_2 = (gpr::coord::at(x2, m, ind.j) - gpr::coord::at(x2, m, ind.i)).norm();
             double r_diff_rec = (1. / r_ij_1 - 1. / r_ij_2);
-            double deriv_x2 = (x2.at(m, ind.i).data[direction_x2] -
-                               x2.at(m, ind.j).data[direction_x2]) /
+            double deriv_x2 = (gpr::coord::at(x2, m, ind.i)(direction_x2) -
+                               gpr::coord::at(x2, m, ind.j)(direction_x2)) /
                               (r_ij_2 * r_ij_2 * r_ij_2);
 
             evaluateValueInDerivativeField(
@@ -105,37 +106,37 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::AtomsConfiguration& conf_info,
-    const gpr::Field<double>& lengthScale, const gpr::Index_t direction_x1,
+    const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
     const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
-    uint8_t calc_options, gpr::Derivatives<gpr::Field<double>*> derivatives,
-    gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
+    uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt)
 {
-    gpr::Index_t n1 = x1.getNumRows();
-    gpr::Index_t n2 = x2.getNumRows();
+    Eigen::Index n1 = x1.rows();
+    Eigen::Index n2 = x2.rows();
 
     gpr::Index_t pt =
         conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                            conf_info.atoms_froz_active.type(0, ind.j));
 
-    double lengtScale2_rec = 1. / (lengthScale[pt] * lengthScale[pt]);
+    double lengtScale2_rec = 1. / (*(lengthScale.data() + pt) * *(lengthScale.data() + pt));
 
-    gpr::vector3_reg froz_active_pos =
-        conf_info.atoms_froz_active.positions.at(0, ind.j);
-    double coord_x1 = froz_active_pos.data[direction_x1];
-    double coord_x2 = froz_active_pos.data[direction_x2];
-    for (gpr::Index_t n = 0; n < n1; ++n) {
-        gpr::vector3_reg x1_vec = x1.at(n, ind.i);
-        double r_ij_1 = (x1_vec - froz_active_pos).length();
+    Eigen::Vector3d froz_active_pos =
+        gpr::coord::at(conf_info.atoms_froz_active.positions, 0, ind.j);
+    double coord_x1 = froz_active_pos(direction_x1);
+    double coord_x2 = froz_active_pos(direction_x2);
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        Eigen::Vector3d x1_vec = gpr::coord::at(x1, n, ind.i);
+        double r_ij_1 = (x1_vec - froz_active_pos).norm();
         double r_ij_1_rec = 1. / r_ij_1;
-        double deriv_x1 = (x1_vec.data[direction_x1] - coord_x1) * r_ij_1_rec *
+        double deriv_x1 = (x1_vec(direction_x1) - coord_x1) * r_ij_1_rec *
                           r_ij_1_rec * r_ij_1_rec;
 
-        for (gpr::Index_t m = 0; m < n2; ++m) {
-            gpr::vector3_reg x2_vec = x2.at(m, ind.i);
-            double r_ij_2 = (x2_vec - froz_active_pos).length();
+        for (Eigen::Index m = 0; m < n2; ++m) {
+            Eigen::Vector3d x2_vec = gpr::coord::at(x2, m, ind.i);
+            double r_ij_2 = (x2_vec - froz_active_pos).norm();
             double r_ij_2_rec = 1. / r_ij_2;
             double r_diff_rec = (r_ij_1_rec - r_ij_2_rec);
-            double deriv_x2 = (x2_vec.data[direction_x2] - coord_x2) *
+            double deriv_x2 = (x2_vec(direction_x2) - coord_x2) *
                               r_ij_2_rec * r_ij_2_rec * r_ij_2_rec;
 
             evaluateValueInDerivativeField(
@@ -159,16 +160,16 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
 void Gradient::calculateDerivativesSameDim(
     const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::AtomsConfiguration& conf_info,
-    const gpr::Field<double>& lengthScale, const gpr::Field<gpr::Index_t>& dims,
+    const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims,
     uint8_t calc_options,
-    gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives,
-    gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt)
 {
-    gpr::Field<double> D1;
-    gpr::Field<double> D2;
-    gpr::Field<double> D12;
-    gpr::Index_t N_mov = conf_info.atoms_mov.type.getNumCols();
-    gpr::Index_t N_fro = conf_info.atoms_froz_active.type.getNumCols();
+    gpr::FieldMatrixd D1;
+    gpr::FieldMatrixd D2;
+    gpr::FieldMatrixd D12;
+    Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
+    Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -182,15 +183,15 @@ void Gradient::calculateDerivativesSameDim(
                            OptionsForGradCalculation::D12_pt, D12,
                            derivatives_pt.D12);
 
-    for (gpr::Index_t dim_counter = 0; dim_counter < dims.getSize();
+    for (Eigen::Index dim_counter = 0; dim_counter < dims.size();
          ++dim_counter) {
-        gpr::Index_t i_dim = dims[dim_counter];
+        gpr::Index_t i_dim = *(dims.data() + dim_counter);
         gpr::Index_t i = ceil(i_dim / 3.) - 1;
         gpr::Index_t xyz = i_dim - i * 3 - 1;
 
         // Gradient between moving atoms
         if (N_mov > 1) {
-            for (gpr::Index_t j = 0; j < N_mov; ++j) {
+            for (Eigen::Index j = 0; j < N_mov; ++j) {
                 if (i != j) {
                     calculateGradientBetweenMovingAtoms(
                         x1, x2, conf_info, lengthScale, xyz, xyz, {i, j},
@@ -201,7 +202,7 @@ void Gradient::calculateDerivativesSameDim(
 
         // Gradient from moving atoms to active frozen atoms
         if (N_fro > 0) {
-            for (gpr::Index_t j = 0; j < N_fro; ++j) {
+            for (Eigen::Index j = 0; j < N_fro; ++j) {
                 calculateGradientBetweenMovingAndFrozenAtoms(
                     x1, x2, conf_info, lengthScale, xyz, xyz, {i, j},
                     calc_options, {&D1, &D2, &D12}, derivatives_pt);
@@ -222,26 +223,29 @@ void Gradient::calculateDerivativesSameDim(
 void Gradient::calculateDerivativesDiffDim(
     const gpr::Coord& x1, const gpr::Coord& x2,
     const gpr::AtomsConfiguration& conf_info,
-    const gpr::Field<double>& lengthScale,
-    const gpr::Field<gpr::Index_t>& dims1,
-    const gpr::Field<gpr::Index_t>& dims2, const uint8_t calc_options,
+    const gpr::FieldMatrixd& lengthScale,
+    const gpr::FieldMatrixIdx& dims1,
+    const gpr::FieldMatrixIdx& dims2, const uint8_t calc_options,
     const uint8_t direction_x2,
-    gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives,
-    gpr::Derivatives<std::vector<gpr::Field<double> > >& derivatives_pt)
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives,
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt)
 {
-    gpr::Field<double> D1;
-    gpr::Field<double> D2;
-    gpr::Field<double> D12;
-    gpr::Field<double> s2;
-    gpr::Index_t n1 = x1.getNumRows();
-    gpr::Index_t n2 = x2.getNumRows();
-    gpr::Index_t N_mov = conf_info.atoms_mov.type.getNumCols();
-    gpr::Index_t N_fro = conf_info.atoms_froz_active.type.getNumCols();
+    gpr::FieldMatrixd D1;
+    gpr::FieldMatrixd D2;
+    gpr::FieldMatrixd D12;
+    gpr::FieldMatrixd s2;
+    Eigen::Index n1 = x1.rows();
+    Eigen::Index n2 = x2.rows();
+    Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
+    Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
     D1.resize(n1, n2);
+    D1.setZero();
     D2.resize(n1, n2);
+    D2.setZero();
     D12.resize(n1, n2);
-    s2.resize(1, lengthScale.getSize());
+    D12.setZero();
+    s2.resize(1, lengthScale.size());
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -255,16 +259,16 @@ void Gradient::calculateDerivativesDiffDim(
                            OptionsForGradCalculation::D12_pt, D12,
                            derivatives_pt.D12);
 
-    for (gpr::Index_t n = 0; n < s2.getSize(); ++n)
-        s2[n] = 1. / (lengthScale[n] * lengthScale[n]);
+    for (Eigen::Index n = 0; n < s2.size(); ++n)
+        *(s2.data() + n) = 1. / (*(lengthScale.data() + n) * *(lengthScale.data() + n));
 
-    for (gpr::Index_t dim_counter_1 = 0; dim_counter_1 < dims1.getSize();
+    for (Eigen::Index dim_counter_1 = 0; dim_counter_1 < dims1.size();
          ++dim_counter_1) {
-        for (gpr::Index_t dim_counter_2 = 0; dim_counter_2 < dims2.getSize();
+        for (Eigen::Index dim_counter_2 = 0; dim_counter_2 < dims2.size();
              ++dim_counter_2) {
-            gpr::Index_t i_dim_1 = dims1[dim_counter_1];
+            gpr::Index_t i_dim_1 = *(dims1.data() + dim_counter_1);
             gpr::Index_t i_1 = ceil(i_dim_1 / 3.) - 1;
-            gpr::Index_t i_dim_2 = dims2[dim_counter_2];
+            gpr::Index_t i_dim_2 = *(dims2.data() + dim_counter_2);
             gpr::Index_t i_2 = ceil(i_dim_2 / 3.) - 1;
             gpr::Index_t xyz_1 = i_dim_1 - i_1 * 3 - 1;
             gpr::Index_t xyz_2 = i_dim_2 - i_2 * 3 - 1;
@@ -273,7 +277,7 @@ void Gradient::calculateDerivativesDiffDim(
             if (i_1 != i_2) {
                 i = i_1;
                 if (N_mov > 1) {
-                    for (gpr::Index_t j = 0; j < N_mov; ++j) {
+                    for (Eigen::Index j = 0; j < N_mov; ++j) {
                         if (i != j) {
                             calculateGradientBetweenMovingAtoms(
                                 x1, x2, conf_info, lengthScale, xyz_1, xyz_1,
@@ -287,7 +291,7 @@ void Gradient::calculateDerivativesDiffDim(
                 }
 
                 if (N_fro > 0) {
-                    for (gpr::Index_t j = 0; j < N_fro; ++j) {
+                    for (Eigen::Index j = 0; j < N_fro; ++j) {
                         calculateGradientBetweenMovingAndFrozenAtoms(
                             x1, x2, conf_info, lengthScale, xyz_1, xyz_1,
                             {i, j},
@@ -299,7 +303,7 @@ void Gradient::calculateDerivativesDiffDim(
 
                 i = i_2;
                 if (N_mov > 1) {
-                    for (gpr::Index_t j = 0; j < N_mov; ++j) {
+                    for (Eigen::Index j = 0; j < N_mov; ++j) {
                         if (i != j) {
                             calculateGradientBetweenMovingAtoms(
                                 x1, x2, conf_info, lengthScale, xyz_2, xyz_2,
@@ -313,7 +317,7 @@ void Gradient::calculateDerivativesDiffDim(
                 }
 
                 if (N_fro > 0) {
-                    for (gpr::Index_t j = 0; j < N_fro; ++j) {
+                    for (Eigen::Index j = 0; j < N_fro; ++j) {
                         calculateGradientBetweenMovingAndFrozenAtoms(
                             x1, x2, conf_info, lengthScale, xyz_2, xyz_2,
                             {i, j},
@@ -333,16 +337,16 @@ void Gradient::calculateDerivativesDiffDim(
                 // calculateGradientBetweenMovingAndFrozenAtoms function
                 // evaluates gradient of x2 with opposite sign (according to the
                 // Matlab code)
-                for (gpr::Index_t n = 0; n < D12.getSize(); ++n) {
-                    D12[n] *= -1;
+                for (Eigen::Index n = 0; n < D12.size(); ++n) {
+                    *(D12.data() + n) *= -1;
                 }
 
                 if (calc_options & OptionsForGradCalculation::D12_pt) {
-                    for (gpr::Index_t n = 0; n < derivatives_pt.D12.size();
+                    for (size_t n = 0; n < derivatives_pt.D12.size();
                          ++n) {
-                        for (gpr::Index_t m = 0;
-                             m < derivatives_pt.D12[n].getSize(); ++m) {
-                            derivatives_pt.D12[n][m] *= -1.;
+                        for (Eigen::Index m = 0;
+                             m < derivatives_pt.D12[n].size(); ++m) {
+                            *(derivatives_pt.D12[n].data() + m) *= -1.;
                         }
                     }
                 }
@@ -350,7 +354,7 @@ void Gradient::calculateDerivativesDiffDim(
                 i = i_1;
 
                 if (N_mov > 1) {
-                    for (gpr::Index_t j = 0; j < N_mov; ++j) {
+                    for (Eigen::Index j = 0; j < N_mov; ++j) {
                         if (i != j) {
                             calculateGradientBetweenMovingAtoms(
                                 x1, x2, conf_info, lengthScale, xyz_1, xyz_2,
@@ -361,7 +365,7 @@ void Gradient::calculateDerivativesDiffDim(
                 }
 
                 if (N_fro > 0) {
-                    for (gpr::Index_t j = 0; j < N_fro; ++j) {
+                    for (Eigen::Index j = 0; j < N_fro; ++j) {
                         calculateGradientBetweenMovingAndFrozenAtoms(
                             x1, x2, conf_info, lengthScale, xyz_1, xyz_2,
                             {i, j}, calc_options, {&D1, &D2, &D12},

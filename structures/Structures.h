@@ -10,11 +10,13 @@
 #define STRUCTURES_STRUCTURES_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <string>
 
 #include "../data_types/Coord.h"
 #include "../data_types/Field.h"
 #include "../gpr/Enums.h"
+#include "../managers/io/ErrorManager.h"
 #include "../managers/io/LogManager.h"
 
 namespace gpr {
@@ -340,7 +342,8 @@ struct InputParameters {
     KeyValuePair<std::string> load_file = {"load_file", "none"};
 
     /**
-     * Path to the data file where data is saved (empty if not saved).
+     * Path to the data file required to continue from a cancelled run (empty if
+     * started normally from the beginning).
      */
     KeyValuePair<std::string> save_file = {"save_file", "none"};
 
@@ -357,8 +360,6 @@ struct InputParameters {
 
     /**
      * Number of values drop
-     * Note that no values will be dropped if they are smaller than the
-     * threshold
      */
     KeyValuePair<int> nprune_vals = {"nprune_vals", 3};
 
@@ -368,152 +369,53 @@ struct InputParameters {
     KeyValuePair<double> prune_threshold = {"prune_threshold", 0.5};
 
     /* * --- FOR DEBUGGING * */
-    /**
-     * Name of the output folder
-     */
     KeyValuePair<std::string> debug_output_dir = {"debug_output_dir", "output"};
-
-    /**
-     * Name of the file with positions
-     */
     KeyValuePair<std::string> debug_output_file_R = {"debug_output_file_R",
                                                      "position"};
-
-    /**
-     * Name of the file with energies
-     */
     KeyValuePair<std::string> debug_output_file_E = {"debug_output_file_E",
                                                      "energy"};
-
-    /**
-     * Name of the file with gradients
-     */
     KeyValuePair<std::string> debug_output_file_G = {"debug_output_file_G",
                                                      "gradient"};
-
-    /**
-     * Extension of the output files
-     */
     KeyValuePair<std::string> debug_output_file_extension = {
         "debug_output_file_extension", "dat"};
-
-    /**
-     * Offset for a sub-box (used to constract a smaller 2D cell around the
-     * middle pioint)
-     */
     KeyValuePair<double> debug_offset_from_mid_point = {
         "debug_offset_from_mid_point", 3.};
-
-    /**
-     * Grid step in Y direction
-     */
     KeyValuePair<double> debug_dy = {"debug_dy", 0.1};
-
-    /**
-     * Grid step in Z direction
-     */
     KeyValuePair<double> debug_dz = {"debug_dz", 0.1};
-
-    /**
-     * Debug level
-     */
     KeyValuePair<int> debug_level = {"debug_level", 0};
-    /* * --- FOR DEBUGGING * */
 
-    /**
-     * Accurate potential and gradient function.
-     */
     KeyValuePair<std::string> pot_general = {"pot_general", "none"};
-
-    /**
-     * Structure array including information about the configurations necessary
-     * for the GP model
-     *  - conf_info.conf_fro: coordinates of active frozen atoms (N_fro x 3)
-     *  - conf_info.atomtype_mov: atomtype indices for moving atoms (1 x N_mov)
-     *  - conf_info.atomtype_fro: pairtype indices for active frozen atoms (1 x
-     * N_fro)
-     *  - conf_info.pairtype: pairtype indices for pairs of atomtypes (n_at x
-     * n_at)
-     *  - conf_info.n_pt: number of active pairtypes
-     */
     KeyValuePair<std::string*> conf_info = {"conf_info", nullptr};
-
-    /**
-     * Structure array including information about inactive frozen atoms
-     *  - conf_info_inactive.conf_ifro: coordinates of inactive frozen atoms
-     *                                  (N_ifro x 3)
-     *  - conf_info_inactive.atomtype_ifro: atomtype indices for inactive frozen
-     *                                      atoms (1 x N_ifro)
-     */
     KeyValuePair<std::string*> conf_info_inactive = {"conf_info_inactive",
                                                      nullptr};
-
-    /**
-     * Dimensions of the computational domain.
-     */
     KeyValuePair<double[9]> cell_dimensions = {
         "cell_dimensions", {0., 0., 0., 0., 0., 0., 0., 0., 0.}};
 
-    /*
-     * GPR parameters.
-     */
-    /**
-     * Magnitude of a covariance function?
-     */
     KeyValuePair<double> gp_sigma2 = {"gp_sigma2", 0.};
     KeyValuePair<double> jitter_sigma2 = {"jitter_sigma2", 0.};
     KeyValuePair<std::string> optimization_alg = {"optimization_alg",
                                                   "SCG_opt"};
-
-    /**
-     * Noise variance?
-     */
     KeyValuePair<double> sigma2 = {"sigma2", 0.};
-
-    // (calculated on a fly):
-    /**
-     * SexpAt covariance.
-     */
     KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
-
-    /**
-     * Constant covariance.
-     */
     KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
 
-    /**
-     * Prior parameters
-     */
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
     KeyValuePair<double> prior_s2 = {"prior_s2", 0.};
 
-    /**
-     * Early stopping parameters
-     */
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};
     KeyValuePair<double> es_threshold = {"es_threshold", 1.2};
 
-    /**
-     * Farthest point sampling parameters
-     */
     KeyValuePair<DistanceMetricType> fps_metric = {"fps_metric",
                                                    DistanceMetricType::EMD};
     KeyValuePair<int> fps_history = {"fps_history", 5};
 
-    /**
-     * Dimer details
-     */
-    // TODO(rg):: Need to actually log these below
     KeyValuePair<double> rotation_removal_projection_threshold = {
         "rotation_removal_projection_threshold",
         std::numeric_limits<double>::infinity()};
     KeyValuePair<std::string> rot_opt = {"rot_opt", "lbfgs"};
 
-    /**
-     * Optimization algorithm
-     */
     KeyValuePair<std::string> check_derivative = {"check_derivative", "false"};
     KeyValuePair<int> report_level = {"report_level", 1};
     KeyValuePair<int> max_iter = {"max_iter", 400};
@@ -521,7 +423,6 @@ struct InputParameters {
     KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
     KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
     KeyValuePair<double> lambda = {"lambda", 10.};
-    // TODO(rg):: Need to actually log these below
     KeyValuePair<double> learning_rate = {"learning_rate", 0.8};
     KeyValuePair<double> learning_rate_decay = {"learning_rate_decay", 0.999};
     KeyValuePair<double> beta1 = {"beta1", 0.9};
@@ -530,9 +431,6 @@ struct InputParameters {
     KeyValuePair<double> weight_decay = {"weight_decay", 0.0};
     KeyValuePair<bool> amsgrad = {"amsgrad", true};
 
-    /**
-     * @brief Print the content of the structure.
-     */
     void print()
     {
         io::LogManager log_man;
@@ -627,18 +525,20 @@ struct InputParameters {
  */
 struct AtomsPositionAndType {
     Coord positions;
-    Field<Index_t> type;
+    FieldMatrixIdx type;
 
     void resize(const Index_t num_atoms)
     {
         positions.resize(1, num_atoms * 3);
+        positions.setZero();
         type.resize(1, num_atoms);
+        type.setZero();
     }
 
     void clear()
     {
-        positions.clear();
-        type.clear();
+        positions.resize(0, 0);
+        type.resize(0, 0);
     }
 };
 
@@ -647,17 +547,17 @@ struct AtomsPositionAndType {
  */
 struct AtomsConfiguration {
     Coord positions;           //!< Positions of all atoms in the system
-    Field<uint8_t> is_frozen;  //!< Indicates wheather atom is frozen or not
-    Field<Index_t> id;         //!< ID of each atom (we do not use it)
-    Field<int> atomicNrs;      //!< Atomic Number of each atom
-    Field<Index_t> type;       //!< Type of each atom
+    FieldMatrixU8 is_frozen;   //!< Indicates whether atom is frozen or not
+    FieldMatrixIdx id;         //!< ID of each atom (we do not use it)
+    FieldMatrixi atomicNrs;    //!< Atomic Number of each atom
+    FieldMatrixIdx type;       //!< Type of each atom
 
     AtomsPositionAndType atoms_froz_active;  //!< Info on active frozen atoms
     AtomsPositionAndType
         atoms_froz_inactive;         //!< Info on inactive frozen atoms
     AtomsPositionAndType atoms_mov;  //!< Info on moving atoms
 
-    Field<int>
+    FieldMatrixi
         pairtype;  //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
                    //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
                    //!< Inactive pairtypes are given index -1.
@@ -665,65 +565,57 @@ struct AtomsConfiguration {
 
     /**
      * @brief Extract data from a 5-column \e field.
-     * The field should have 5 column: 3 coordinates, indicator if atom is
-     * frozen, atom ID.
      */
-    void assignFromField(const Field<double>& field)
+    void assignFromField(const FieldMatrixd& field)
     {
 #ifndef NDEBUG
-        assertMsg(field.getSize() != 0, "The reference field cannot be empty!");
-        assertMsg(field.getNumCols() >= 5,
+        assertMsg(field.size() != 0, "The reference field cannot be empty!");
+        assertMsg(field.cols() >= 5,
                   "The reference field should have 5 or more columns!");
 #endif
 
         Index_t counter = 0;
 
-        positions.resize(1, 3 * field.getNumRows());
-        is_frozen.resize(1, field.getNumRows());
-        id.resize(1, field.getNumRows());
+        positions.resize(1, 3 * field.rows());
+        positions.setZero();
+        is_frozen.resize(1, field.rows());
+        is_frozen.setZero();
+        id.resize(1, field.rows());
+        id.setZero();
 
-        for (Index_t i = 0; i < field.getNumRows(); ++i) {
-            for (Index_t j = 0; j < 3; ++j) {
-                positions[counter++] = field(i, j);
+        for (Eigen::Index i = 0; i < field.rows(); ++i) {
+            for (Eigen::Index j = 0; j < 3; ++j) {
+                *(positions.data() + counter++) = field(i, j);
             }
             if (field(i, 3) == 0)
-                is_frozen[i] = MOVING_ATOM;
+                *(is_frozen.data() + i) = MOVING_ATOM;
             else
-                is_frozen[i] = FROZEN_ATOM;
-            id[i] = field(i, 4);
+                *(is_frozen.data() + i) = FROZEN_ATOM;
+            *(id.data() + i) = static_cast<Index_t>(field(i, 4));
         }
     }
 
-    /**
-     * @brief Clear the structure.
-     */
     void clear()
     {
-        positions.clear();
-        is_frozen.clear();
-        id.clear();
+        positions.resize(0, 0);
+        is_frozen.resize(0, 0);
+        id.resize(0, 0);
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
         atoms_mov.clear();
-        pairtype.clear();
+        pairtype.resize(0, 0);
         n_pt = 0;
     }
 
-    /**
-     * @brief Clear distribution of active and inactive atoms.
-     */
     void clearDistribution()
     {
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
         atoms_mov.clear();
-        pairtype.clear();
+        pairtype.resize(0, 0);
         n_pt = 0;
     }
 
-    /**
-     * @brief Assign members of \e this structure to the \e other one.
-     */
     void copy(const AtomsConfiguration& other)
     {
         positions = other.positions;
@@ -736,14 +628,13 @@ struct AtomsConfiguration {
         n_pt = other.n_pt;
     }
 
-    /**
-     * @brief Return number of moving atoms.
-     */
     Index_t countMovingAtoms()
     {
-        return (Index_t)std::count(is_frozen.getInternalVector().begin(),
-                                   is_frozen.getInternalVector().end(),
-                                   MOVING_ATOM);
+        Index_t count = 0;
+        for (Eigen::Index i = 0; i < is_frozen.size(); ++i) {
+            if (*(is_frozen.data() + i) == MOVING_ATOM) ++count;
+        }
+        return count;
     }
 };
 
@@ -751,11 +642,11 @@ struct AtomsConfiguration {
  * @brief Structure with information for the LBFGS method.
  */
 struct LBFGSInfo {
-    Field<double> deltaOrient;  //!< Change of orientation in m previous
-                                //!< iterations
-    Field<double> deltaF;       //!< Change of rotational force in m
-                                //!< previous iterations excluding
-                                //!< the last one
+    FieldMatrixd deltaOrient;  //!< Change of orientation in m previous
+                               //!< iterations
+    FieldMatrixd deltaF;       //!< Change of rotational force in m
+                               //!< previous iterations excluding
+                               //!< the last one
 
     Coord F_old;  //!< Force from the previous iteration
 
@@ -767,9 +658,9 @@ struct LBFGSInfo {
 
     void clear()
     {
-        deltaOrient.clear();
-        deltaF.clear();
-        F_old.clear();
+        deltaOrient.resize(0, 0);
+        deltaF.resize(0, 0);
+        F_old.resize(0, 0);
         num_cg_iter = 0;
         num_lbfgs_iter = 0;
     }
@@ -779,17 +670,10 @@ struct LBFGSInfo {
     {
         io::LogManager log_man;
 
-        log_man << "deltaOrient: \n";
-        deltaOrient.print();
-
-        log_man << "deltaF: \n";
-        deltaF.print();
-
-        log_man << "F_old: \n";
-        F_old.print();
-
+        log_man << "deltaOrient: \n" << deltaOrient << "\n";
+        log_man << "deltaF: \n" << deltaF << "\n";
+        log_man << "F_old: \n" << F_old << "\n";
         log_man << "num_cg_iter: " << num_cg_iter << "\n";
-
         log_man << "num_lbfgs_iter: " << num_lbfgs_iter << "\n";
     }
 };
@@ -798,19 +682,8 @@ struct LBFGSInfo {
  * @brief Structure of translation parameters
  */
 struct TransitionParameters {
-    /**
-     * Basic step length.
-     */
     double step_length;
-
-    /**
-     * Maximum permissible step length.
-     */
     double max_step_length;
-
-    /**
-     * Threshold at which to apply the rotation removal
-     */
     double rotrem_thresh;
 };
 
@@ -818,15 +691,7 @@ struct TransitionParameters {
  * @brief Stores stop criteria for dimer method (e.g. LBFGS).
  */
 struct StopCriteriaForDimer {
-    /**
-     * @brief Final convergence threshold.
-     */
     double force = 0.;
-
-    /**
-     * @brief Convergence threshold for rotation angle.
-     */
-    // used to be 2, also: T_anglerot_gp
     double angle_rotation = 0.;
 
     void clear()
@@ -840,54 +705,39 @@ struct StopCriteriaForDimer {
  */
 struct Observation {
     Coord R;
-    Field<double> E;
+    FieldMatrixd E;
     Coord G;
 
     void clear()
     {
-        R.clear();
-        E.clear();
-        G.clear();
+        R.resize(0, 0);
+        E.resize(0, 0);
+        G.resize(0, 0);
     }
 
-    /**
-     * @brief Appends elements from \e other to correspoinding elemnets of \e
-     * this.
-     */
     void append(const Observation& other)
     {
-        R.append(other.R);
-        E.append(other.E);
-        G.append(other.G);
+        gpr::field::appendRows(R, other.R);
+        gpr::field::appendRows(E, other.E);
+        gpr::field::appendRows(G, other.G);
     }
 
-    /**
-     * @brief Resize this observation to have 'num_rows' and match the column
-     * dimensions of 'other'.
-     * @param other The observation to mimic column sizes from.
-     * @param num_rows The number of rows to resize to.
-     */
     void resizeToMatch(const Observation& other, const Index_t num_rows)
     {
-        R.resize(num_rows, other.R.getNumCols());
-        E.resize(num_rows, other.E.getNumCols());
-        G.resize(num_rows, other.G.getNumCols());
+        R.resize(num_rows, other.R.cols());
+        R.setZero();
+        E.resize(num_rows, other.E.cols());
+        E.setZero();
+        G.resize(num_rows, other.G.cols());
+        G.setZero();
     }
 
-    /**
-     * @brief Copy a complete observation (R, E, G) from 'other' at
-     * 'src_row_idx' to 'this' at 'dest_row_idx'.
-     * @param dest_row_idx Index of the row in this observation to write to.
-     * @param other Source observation.
-     * @param src_row_idx Index of the row in the source observation to read
-     * from.
-     */
     void copyRow(const Index_t dest_row_idx, const Observation& other,
                  const Index_t src_row_idx)
     {
-        R.copyRow(dest_row_idx, other.R, src_row_idx);
-        E.copyRow(dest_row_idx, other.E, src_row_idx);
-        G.copyRow(dest_row_idx, other.G, src_row_idx);
+        R.row(dest_row_idx) = other.R.row(src_row_idx);
+        E.row(dest_row_idx) = other.E.row(src_row_idx);
+        G.row(dest_row_idx) = other.G.row(src_row_idx);
     }
 
     // for debugging
@@ -895,16 +745,16 @@ struct Observation {
     {
         io::LogManager log_man;
 
-        log_man << "R size: " << R.getSize() << "\n";
-        log_man << "R (_ni, _nj): " << R.getNumRows() << " " << R.getNumCols()
+        log_man << "R size: " << R.size() << "\n";
+        log_man << "R (rows, cols): " << R.rows() << " " << R.cols()
                 << "\n\n";
 
-        log_man << "E size: " << E.getSize() << "\n";
-        log_man << "E (_ni, _nj): " << E.getNumRows() << " " << E.getNumCols()
+        log_man << "E size: " << E.size() << "\n";
+        log_man << "E (rows, cols): " << E.rows() << " " << E.cols()
                 << "\n\n";
 
-        log_man << "G size: " << G.getSize() << "\n";
-        log_man << "G (_ni, _nj): " << G.getNumRows() << " " << G.getNumCols()
+        log_man << "G size: " << G.size() << "\n";
+        log_man << "G (rows, cols): " << G.rows() << " " << G.cols()
                 << "\n\n";
     }
 };

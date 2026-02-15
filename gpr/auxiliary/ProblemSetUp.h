@@ -59,15 +59,15 @@ public:
      * @param E_reference A field with the reference enerfy
      * @param E_R In/out energy field
      */
-    void cutOffEnergy(const gpr::Field<double>& E_reference,
-                      gpr::Field<double>& E_R);
+    void cutOffEnergy(const gpr::FieldMatrixd& E_reference,
+                      gpr::FieldMatrixd& E_R);
 
     /**
      * @brief Initialize energy and gradient.
      */
     template <typename Pot>
     void initializeEnergyAndGradient(
-        const gpr::Field<double>& E_reference,
+        const gpr::FieldMatrixd& E_reference,
         const gpr::AtomsConfiguration& atoms_config,
         const gpr::vector3_reg (&system_size)[3],
         gpr::Observation& middle_point, Pot& general_potential,
@@ -119,9 +119,9 @@ public:
      * @param n_pt         Number of active pairtypes before and after the
      * update
      */
-    void setPairtypeForMovingAtoms(const gpr::Field<gpr::Index_t>& atomtype_mov,
+    void setPairtypeForMovingAtoms(const gpr::FieldMatrixIdx& atomtype_mov,
                                    gpr::Index_t& n_pt,
-                                   gpr::Field<int>& pairtype);
+                                   gpr::FieldMatrixi& pairtype);
 
     /**
      * @brief Remove clones of the moving atoms from the set of inactive frozen
