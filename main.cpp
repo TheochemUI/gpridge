@@ -13,6 +13,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/EAMPotential.h"
+#include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
 
 #ifdef USE_CAPNP
@@ -183,18 +184,18 @@ int main(int argc, char** argv)
 
     // Declare main objects
     atmd::AtomicDimer atomic_dimer;
-    pot::EAMPotential* eam_potential = new pot::EAMPotential;
+    pot::EAMPotential eam;
+    pot::PotentialWrapper potential(
+        [&eam](long N, const double* R, const int* atomicNrs, double* F,
+               double* U, double* variance, const double* box) {
+            eam.force(N, R, atomicNrs, F, U, variance, box);
+        });
 
     // Set up the problem
-    // Define (default) properties of the internal algorithms
-    // TODO: just make a separate class to initialize everything
-    //    atomic_dimer.setUpDefault();
     setUpProblem(atomic_dimer);
 
     // Execute the dimer method with GPR
-    atomic_dimer.execute(*eam_potential);
-
-    delete eam_potential;
+    atomic_dimer.execute(potential);
 
     return error;
 }

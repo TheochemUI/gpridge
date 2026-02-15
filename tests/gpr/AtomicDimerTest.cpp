@@ -9,6 +9,7 @@
 #include "AtomicDimerTest.h"
 
 #include "../../managers/io/FileManager.h"
+#include "../../gpr/potentials/PotentialWrapper.h"
 #include "data_types/EigenHelpers.h"
 #include "EONPotential/Morse.h"
 
@@ -34,6 +35,11 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     io::FileManager io_manager;
     gpr::Index_t num_atoms = 2;
     Morse morse;
+    pot::PotentialWrapper wrapped_morse(
+        [&morse](long N, const double* R, const int* atomicNrs, double* F,
+                 double* U, double* variance, const double* box) {
+            morse.force(N, R, atomicNrs, F, U, variance, box);
+        });
     double E_ref;
     gpr::Coord G_ref;
 
@@ -66,7 +72,7 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
         atom_config.positions);
 
     dimer.setAtomsConfiguration(atom_config);
-    dimer.callGeneralPotentialFromEON(box, middle_point, morse);
+    dimer.callGeneralPotentialFromEON(box, middle_point, wrapped_morse);
 
     E_ref = -0.71016446199686;
     G_ref(0, 0) = 0.;
