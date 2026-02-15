@@ -21,7 +21,7 @@ eigen = dependency(
 if eigen.found()
     eigen_dep = eigen
 else
-    eigen_proj = subproject(eigen)
+    eigen_proj = subproject('eigen')
     eigen_dep = eigen_proj.get_variable('eigen_dep')
 endif
 
