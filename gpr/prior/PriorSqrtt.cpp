@@ -41,9 +41,10 @@ FieldMatrixd PriorSqrtt::calculateLogPriorGradient(const FieldMatrixd& x)
     for (Eigen::Index n = 0; n < x.size(); ++n) {
         double sqrt_x = sqrt(*(x.data() + n));
         double sqrt_x_2_rec = 0.5 / sqrt_x;
-        *(lpg.data() + n) = sqrt_x_2_rec * (-(nu + 1) * (sqrt_x - mu) /
-                                 (nu * s2 + (sqrt_x - mu) * (sqrt_x - mu))) -
-                 0.5 / *(x.data() + n);
+        *(lpg.data() + n) =
+            sqrt_x_2_rec * (-(nu + 1) * (sqrt_x - mu) /
+                            (nu * s2 + (sqrt_x - mu) * (sqrt_x - mu))) -
+            0.5 / *(x.data() + n);
     }
 
     return lpg;

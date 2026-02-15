@@ -148,7 +148,8 @@ TEST_F(FieldTest, AppendField)
     gpr::field::appendRows(field2, field1);
 
     for (gpr::Index_t n = 0; n < field2.size(); ++n) {
-        EXPECT_EQ(*(field2.data() + n), ref[n]) << "The field has wrong values.";
+        EXPECT_EQ(*(field2.data() + n), ref[n])
+            << "The field has wrong values.";
     }
 }
 
@@ -174,7 +175,8 @@ TEST_F(FieldTest, AppendFieldSlice)
     gpr::field::appendRow(field2, field1, 2);
 
     for (gpr::Index_t n = 0; n < field2.size(); ++n) {
-        EXPECT_EQ(*(field2.data() + n), ref[n]) << "The field has wrong values.";
+        EXPECT_EQ(*(field2.data() + n), ref[n])
+            << "The field has wrong values.";
     }
 }
 
@@ -194,12 +196,9 @@ TEST_F(FieldTest, Clear)
 
     field1.resize(0, 0);
 
-    EXPECT_EQ(field1.size(), 0)
-        << "The field was not cleared (size is wrong).";
-    EXPECT_EQ(field1.rows(), 0)
-        << "The field was not cleared (_ni is wrong).";
-    EXPECT_EQ(field1.cols(), 0)
-        << "The field was not cleared (_nj is wrong).";
+    EXPECT_EQ(field1.size(), 0) << "The field was not cleared (size is wrong).";
+    EXPECT_EQ(field1.rows(), 0) << "The field was not cleared (_ni is wrong).";
+    EXPECT_EQ(field1.cols(), 0) << "The field was not cleared (_nj is wrong).";
 }
 
 TEST_F(FieldTest, DeleteSlice)
@@ -222,7 +221,8 @@ TEST_F(FieldTest, DeleteSlice)
     gpr::field::deleteRow(field1, 1);
 
     for (gpr::Index_t n = 0; n < field1.size(); ++n) {
-        EXPECT_EQ(*(field1.data() + n), ref[n]) << "The field has wrong values.";
+        EXPECT_EQ(*(field1.data() + n), ref[n])
+            << "The field has wrong values.";
     }
 }
 
@@ -246,7 +246,8 @@ TEST_F(FieldTest, DeleteSliceV)
     gpr::field::deleteColumn(field1, 2);
 
     for (gpr::Index_t n = 0; n < field1.size(); ++n) {
-        EXPECT_EQ(*(field1.data() + n), ref[n]) << "The field has wrong values.";
+        EXPECT_EQ(*(field1.data() + n), ref[n])
+            << "The field has wrong values.";
     }
 }
 

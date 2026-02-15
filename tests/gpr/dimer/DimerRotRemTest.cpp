@@ -1,5 +1,5 @@
-#include "../../gpr/dimer/Dimer.h"
 #include "../../data_types/EigenHelpers.h"
+#include "../../gpr/dimer/Dimer.h"
 #include "gtest/gtest.h"
 
 namespace gpr {
@@ -12,9 +12,9 @@ TEST_F(DimerProjectionTest, PureTranslation)
 {
     gpr::Coord R;
     R.resize(1, 3 * 3);  // A 3-atom system (e.g., water)
-    gpr::coord::set(R,0, 0, {0.0, 0.0, 0.0});
-    gpr::coord::set(R,0, 1, {0.95, 0.0, 0.0});
-    gpr::coord::set(R,0, 2, {0.0, 0.95, 0.0});
+    gpr::coord::set(R, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(R, 0, 1, {0.95, 0.0, 0.0});
+    gpr::coord::set(R, 0, 2, {0.0, 0.95, 0.0});
 
     // A step where every atom moves 0.5 Angstrom in the x-direction.
     Eigen::VectorXd step(9);
@@ -33,9 +33,9 @@ TEST_F(DimerProjectionTest, PureRotation)
 {
     gpr::Coord R;
     R.resize(1, 3 * 3);  // A 3-atom system
-    gpr::coord::set(R,0, 0, {0.0, 0.0, 0.0});
-    gpr::coord::set(R,0, 1, {1.0, 0.0, 0.0});
-    gpr::coord::set(R,0, 2, {0.0, 1.0, 0.0});
+    gpr::coord::set(R, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(R, 0, 1, {1.0, 0.0, 0.0});
+    gpr::coord::set(R, 0, 2, {0.0, 1.0, 0.0});
 
     // A step representing a small rotation around the z-axis
     Eigen::VectorXd step(9);
@@ -53,9 +53,9 @@ TEST_F(DimerProjectionTest, PureRotation)
 TEST_F(DimerProjectionTest, PureInternalMotion)
 {
     gpr::Coord R;
-    R.resize(1, 3 * 2);             // A 2-atom system (diatomic)
-    gpr::coord::set(R,0, 0, {0.0, 0.0, -0.5});  // Atom 1
-    gpr::coord::set(R,0, 1, {0.0, 0.0, 0.5});   // Atom 2
+    R.resize(1, 3 * 2);                          // A 2-atom system (diatomic)
+    gpr::coord::set(R, 0, 0, {0.0, 0.0, -0.5});  // Atom 1
+    gpr::coord::set(R, 0, 1, {0.0, 0.0, 0.5});   // Atom 2
 
     // A step representing a pure bond stretch.
     // This motion conserves center of mass and has zero angular momentum.
@@ -84,8 +84,8 @@ TEST_F(DimerProjectionTest, MixedMotion)
 {
     gpr::Coord R;
     R.resize(1, 3 * 2);  // A 2-atom system
-    gpr::coord::set(R,0, 0, {0.0, 0.0, -0.5});
-    gpr::coord::set(R,0, 1, {0.0, 0.0, 0.5});
+    gpr::coord::set(R, 0, 0, {0.0, 0.0, -0.5});
+    gpr::coord::set(R, 0, 1, {0.0, 0.0, 0.5});
 
     // A mixed step: translation in x + bond stretch
     Eigen::VectorXd translational_part(6);
@@ -114,9 +114,9 @@ TEST_F(DimerProjectionTest, LinearMolecule)
 {
     gpr::Coord R;
     R.resize(1, 3 * 3);
-    gpr::coord::set(R,0, 0, {0.0, 0.0, 0.0});
-    gpr::coord::set(R,0, 1, {0.0, 0.0, 1.2});
-    gpr::coord::set(R,0, 2, {0.0, 0.0, -1.2});
+    gpr::coord::set(R, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(R, 0, 1, {0.0, 0.0, 1.2});
+    gpr::coord::set(R, 0, 2, {0.0, 0.0, -1.2});
 
     // A mixed step: translation in x + asymmetric stretch in z
     Eigen::VectorXd translational_part(9);

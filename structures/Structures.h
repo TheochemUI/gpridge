@@ -546,11 +546,11 @@ struct AtomsPositionAndType {
  * @brief Stores configurations of all atoms in the system.
  */
 struct AtomsConfiguration {
-    Coord positions;           //!< Positions of all atoms in the system
-    FieldMatrixU8 is_frozen;   //!< Indicates whether atom is frozen or not
-    FieldMatrixIdx id;         //!< ID of each atom (we do not use it)
-    FieldMatrixi atomicNrs;    //!< Atomic Number of each atom
-    FieldMatrixIdx type;       //!< Type of each atom
+    Coord positions;          //!< Positions of all atoms in the system
+    FieldMatrixU8 is_frozen;  //!< Indicates whether atom is frozen or not
+    FieldMatrixIdx id;        //!< ID of each atom (we do not use it)
+    FieldMatrixi atomicNrs;   //!< Atomic Number of each atom
+    FieldMatrixIdx type;      //!< Type of each atom
 
     AtomsPositionAndType atoms_froz_active;  //!< Info on active frozen atoms
     AtomsPositionAndType
@@ -746,16 +746,13 @@ struct Observation {
         io::LogManager log_man;
 
         log_man << "R size: " << R.size() << "\n";
-        log_man << "R (rows, cols): " << R.rows() << " " << R.cols()
-                << "\n\n";
+        log_man << "R (rows, cols): " << R.rows() << " " << R.cols() << "\n\n";
 
         log_man << "E size: " << E.size() << "\n";
-        log_man << "E (rows, cols): " << E.rows() << " " << E.cols()
-                << "\n\n";
+        log_man << "E (rows, cols): " << E.rows() << " " << E.cols() << "\n\n";
 
         log_man << "G size: " << G.size() << "\n";
-        log_man << "G (rows, cols): " << G.rows() << " " << G.cols()
-                << "\n\n";
+        log_man << "G (rows, cols): " << G.rows() << " " << G.cols() << "\n\n";
     }
 };
 

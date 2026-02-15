@@ -73,8 +73,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         //      size(Kdf,1) == size(D{1},1)
         //      size(Kff Kdf{1}',2) == size(Kdf{1} D{1},2)
         //      size(Kdf,1) == size(Kdf,2)
-        Ktemp.resize(Kff.rows() + Kdf[0].rows(),
-                     Kff.cols() + Kdf[0].cols());
+        Ktemp.resize(Kff.rows() + Kdf[0].rows(), Kff.cols() + Kdf[0].cols());
         Ktemp.setZero();
 
         for (Index_t i = 0; i < Ktemp.rows(); ++i) {

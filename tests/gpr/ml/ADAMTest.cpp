@@ -64,8 +64,7 @@ TEST_F(ADAMTest, optimization)
 
     tmp.resize((gpr::Index_t)tmp_matrix.rows(),
                (gpr::Index_t)tmp_matrix.cols());
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
-                                 tmp);
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat", tmp);
     tmp_matrix = tmp;
     x = tmp_matrix.block(0, 0, 14, 6);
     x_ind = tmp_matrix.col(6);
@@ -122,7 +121,7 @@ TEST_F(ADAMTest, optimization)
 
     adam.optimize(x, x_ind, y, w,
                   &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
-                  gpr_model, /*current barrier strength*/0);
+                  gpr_model, /*current barrier strength*/ 0);
 
     const double absolute_tolerance = 1e-3;
 

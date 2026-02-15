@@ -6,6 +6,7 @@
 //
 
 #include <gtest/gtest.h>
+
 #include <cmath>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
@@ -35,11 +36,12 @@ TEST(RgpotWrapperTest, WrapLJPot)
     // Forces should be finite and non-zero
     bool any_nonzero = false;
     for (int i = 0; i < 6; ++i) {
-        EXPECT_TRUE(std::isfinite(F[i])) << "Force component " << i
-                                          << " should be finite";
+        EXPECT_TRUE(std::isfinite(F[i]))
+            << "Force component " << i << " should be finite";
         if (std::abs(F[i]) > 1e-15) any_nonzero = true;
     }
-    EXPECT_TRUE(any_nonzero) << "At least one force component should be non-zero";
+    EXPECT_TRUE(any_nonzero)
+        << "At least one force component should be non-zero";
 
     // Newton's third law: F[atom0] = -F[atom1]
     EXPECT_NEAR(F[0], -F[3], 1e-12);
@@ -53,12 +55,15 @@ TEST(RgpotWrapperTest, LJPotConsistencyWithDirect)
 
     // Call rgpot directly
     rgpot::types::AtomMatrix positions(2, 3);
-    positions(0, 0) = 0.; positions(0, 1) = 0.; positions(0, 2) = 0.;
-    positions(1, 0) = 0.; positions(1, 1) = 0.; positions(1, 2) = 2.0;
+    positions(0, 0) = 0.;
+    positions(0, 1) = 0.;
+    positions(0, 2) = 0.;
+    positions(1, 0) = 0.;
+    positions(1, 1) = 0.;
+    positions(1, 2) = 2.0;
     std::vector<int> atmtypes = {1, 1};
-    std::array<std::array<double, 3>, 3> cell = {{{20., 0., 0.},
-                                                    {0., 20., 0.},
-                                                    {0., 0., 20.}}};
+    std::array<std::array<double, 3>, 3> cell = {
+        {{20., 0., 0.}, {0., 20., 0.}, {0., 0., 20.}}};
 
     auto [energy_direct, forces_direct] = lj(positions, atmtypes, cell);
 
@@ -76,9 +81,9 @@ TEST(RgpotWrapperTest, LJPotConsistencyWithDirect)
     EXPECT_DOUBLE_EQ(U, energy_direct);
     for (int i = 0; i < 2; ++i) {
         for (int j = 0; j < 3; ++j) {
-            EXPECT_DOUBLE_EQ(F[3 * i + j],
-                             forces_direct(static_cast<size_t>(i),
-                                           static_cast<size_t>(j)))
+            EXPECT_DOUBLE_EQ(
+                F[3 * i + j],
+                forces_direct(static_cast<size_t>(i), static_cast<size_t>(j)))
                 << "Force mismatch at atom " << i << " component " << j;
         }
     }

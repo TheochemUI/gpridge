@@ -37,15 +37,13 @@ GaussianProcessRegressionTest::GaussianProcessRegressionTest()
     conf_info.pairtype.resize(2, 2);
 
     tmp_vec.resize((gpr::Index_t)x1.rows(), (gpr::Index_t)x1.cols() + 1);
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
-                                 tmp_vec);
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat", tmp_vec);
     tmp_matrix = tmp_vec;
     x1 = tmp_matrix.block(0, 0, 14, 6);
     x1_ind = tmp_matrix.col(6);
 
     tmp_vec.resize((gpr::Index_t)x2.rows(), (gpr::Index_t)x2.cols() + 1);
-    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX2.dat",
-                                 tmp_vec);
+    io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX2.dat", tmp_vec);
     tmp_matrix = tmp_vec;
     x2 = tmp_matrix.block(0, 0, 7, 6);
     x2_ind = tmp_matrix.col(6);
@@ -87,8 +85,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
     this->getConstantCovarianceFunction()->setConstSigma2(1.);
 
     io_manager.readFromPlainFile(
-        "tests/reference/gpr/ml/ReferenceKevalTrCovMatrix.dat",
-        K_ref);
+        "tests/reference/gpr/ml/ReferenceKevalTrCovMatrix.dat", K_ref);
 
     this->evaluateTrainingCovarianceMatrix(x1, x1_ind, K);
 
@@ -152,8 +149,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     // Reference C data stored in K_ref:
     io_manager.readFromPlainFile(
-        "tests/reference/gpr/ml/ReferenceKevalCovMatrix.dat",
-        K_ref);
+        "tests/reference/gpr/ml/ReferenceKevalCovMatrix.dat", K_ref);
 
     this->evaluateCovarianceMatrix(x1, x2, x1_ind, x2_ind, C);
 
@@ -197,8 +193,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
 
-    gradient_ref = Eigen::Vector3d(3.02932909658129e+000, -2.72358921850395e+000,
-                     -7.57715196734936e+000);
+    gradient_ref = Eigen::Vector3d(
+        3.02932909658129e+000, -2.72358921850395e+000, -7.57715196734936e+000);
 
     w(0) = -18.7861445569979e+000;
     w(1) = -7.02546595438817e+000;
@@ -244,19 +240,19 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
         << "Number of elements in gradient field is not equal to the "
            "expected one.";
 
-    EXPECT_LE(
-        std::fabs(energy_and_gradient.gradient->operator()(0) - gradient_ref(0)),
-        threshold * 1e3)
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(0) -
+                        gradient_ref(0)),
+              threshold * 1e3)
         << "X-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(
-        std::fabs(energy_and_gradient.gradient->operator()(1) - gradient_ref(1)),
-        threshold * 1e3)
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(1) -
+                        gradient_ref(1)),
+              threshold * 1e3)
         << "Y-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(
-        std::fabs(energy_and_gradient.gradient->operator()(2) - gradient_ref(2)),
-        threshold * 1e3)
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(2) -
+                        gradient_ref(2)),
+              threshold * 1e3)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
 }
@@ -424,8 +420,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     conf_info.pairtype.resize(2, 2);
 
     io_manager.readFromPlainFile(
-        "tests/reference/gpr/ml/InputMatrixRprepAuxVector.dat",
-        tmp);
+        "tests/reference/gpr/ml/InputMatrixRprepAuxVector.dat", tmp);
     R_matrix = tmp;
 
     obs_all.E(0, 0) = 0.00000000000000e+000;

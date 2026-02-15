@@ -1,10 +1,10 @@
 #ifndef DATA_TYPES_EIGENHELPERS_H_
 #define DATA_TYPES_EIGENHELPERS_H_
 
-#include "../backend/Macros.h"
-
 #include <Eigen/Core>
 #include <cmath>
+
+#include "../backend/Macros.h"
 
 namespace gpr {
 
@@ -93,7 +93,8 @@ inline void appendVector(Eigen::PlainObjectBase<Derived>& mat,
         mat(oldRows, n) = vec(n);
 }
 
-/// Flat dot product: treat a FieldMatrixd as a 1-D vector and compute dot(a, b).
+/// Flat dot product: treat a FieldMatrixd as a 1-D vector and compute dot(a,
+/// b).
 template <typename DerivedA, typename DerivedB>
 inline double flatDot(const Eigen::MatrixBase<DerivedA>& a,
                       const Eigen::MatrixBase<DerivedB>& b)
@@ -164,8 +165,8 @@ inline void appendVector3D(FieldMatrixd& mat, const Eigen::Vector3d& vec)
 
     // Write new vector for each row
     for (Eigen::Index i = 0; i < ni; ++i) {
-        set(mat, static_cast<Index_t>(i),
-            static_cast<Index_t>(oldCols / 3), vec);
+        set(mat, static_cast<Index_t>(i), static_cast<Index_t>(oldCols / 3),
+            vec);
     }
 }
 

@@ -8,10 +8,10 @@
 
 #include "AtomicDimerTest.h"
 
-#include "../../managers/io/FileManager.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
-#include "data_types/EigenHelpers.h"
+#include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
+#include "data_types/EigenHelpers.h"
 
 namespace gpr {
 namespace tests {
@@ -85,7 +85,8 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     EXPECT_LE(fabs(*(middle_point.E.data()) - E_ref), threshold)
         << "Energy is not equal to the expected one.";
     for (gpr::Index_t n = 0; n < G_ref.size(); ++n)
-        EXPECT_LE(fabs(*(middle_point.G.data() + n) - *(G_ref.data() + n)), threshold)
+        EXPECT_LE(fabs(*(middle_point.G.data() + n) - *(G_ref.data() + n)),
+                  threshold)
             << "A component of the gradient is not equal to the expected one.";
 }
 
@@ -99,8 +100,10 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
 
     // 2 Atoms: Index 0 (Moving), Index 1 (Frozen)
     config.positions.resize(1, 6);
-    gpr::coord::set(config.positions, 0, 0, {0.0, 0.0, 0.0});   // Moving at origin
-    gpr::coord::set(config.positions, 0, 1, {10.0, 0.0, 0.0});  // Frozen far away
+    gpr::coord::set(config.positions, 0, 0,
+                    {0.0, 0.0, 0.0});  // Moving at origin
+    gpr::coord::set(config.positions, 0, 1,
+                    {10.0, 0.0, 0.0});  // Frozen far away
 
     config.is_frozen.resize(1, 2);
     *(config.is_frozen.data() + 0) = MOVING_ATOM;
@@ -120,7 +123,8 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
     gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
 
     config.atoms_froz_inactive.resize(1);
-    gpr::coord::set(config.atoms_froz_inactive.positions, 0, 0, {10.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_froz_inactive.positions, 0, 0,
+                    {10.0, 0.0, 0.0});
 
     // Initialize Dimer
     dimer.initialize(params, init_obs, init_mid, orient, config);

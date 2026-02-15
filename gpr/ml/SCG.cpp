@@ -13,7 +13,7 @@ namespace funcmin {
 SCG::SCG()
 {
     settings.setDefault();
-    failedOptim=false;
+    failedOptim = false;
 }
 
 SCG::~SCG()

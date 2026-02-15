@@ -58,8 +58,7 @@ void ConstantCF::ginput2(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
 }
 
 void ConstantCF::ginput3(const Coord &x, Coord &x2, FieldMatrixIdx &dims1,
-                         FieldMatrixIdx &dims2,
-                         std::vector<FieldMatrixd> &DKff)
+                         FieldMatrixIdx &dims2, std::vector<FieldMatrixd> &DKff)
 {
     FieldMatrixd temp;
 

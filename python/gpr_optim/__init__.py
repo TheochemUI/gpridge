@@ -26,6 +26,7 @@ __all__ = [
     "PotentialWrapper",
     "ase_potential",
     "default_parameters",
+    "_validate_parameters",
     "initialize_atoms_config",
     "run_dimer",
 ]

@@ -32,7 +32,8 @@ public:
      *             iterations.
      * @param z Final result on search direction.
      */
-    void execute(const FieldMatrixd& F, const LBFGSInfo& info, Eigen::VectorXd& z);
+    void execute(const FieldMatrixd& F, const LBFGSInfo& info,
+                 Eigen::VectorXd& z);
 
 private:
     double default_scaling;

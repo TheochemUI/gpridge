@@ -4,6 +4,7 @@
 //
 
 #include <gtest/gtest.h>
+
 #include <cmath>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
@@ -17,17 +18,15 @@ TEST(PotentialWrapperTest, WrapMorsePotential)
     Morse morse;
 
     // Wrap Morse via lambda
-    pot::PotentialWrapper wrapped([&morse](long N, const double* R,
-                                           const int* atomicNrs, double* F,
-                                           double* U, double* variance,
-                                           const double* box) {
-        morse.force(N, R, atomicNrs, F, U, variance, box);
-    });
+    pot::PotentialWrapper wrapped(
+        [&morse](long N, const double* R, const int* atomicNrs, double* F,
+                 double* U, double* variance, const double* box) {
+            morse.force(N, R, atomicNrs, F, U, variance, box);
+        });
 
     // Set up a 2-atom system
     const long N = 2;
-    double R[6] = {0., 0., 0.40150089545845091,
-                   0., 0., 3.29849910454155237};
+    double R[6] = {0., 0., 0.40150089545845091, 0., 0., 3.29849910454155237};
     int atomicNrs[2] = {0, 0};
     double F_direct[6] = {};
     double F_wrapped[6] = {};
