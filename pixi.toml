@@ -47,9 +47,12 @@ numpy = ">=1.24"
 pip = "*"
 cmake = ">=4.2.3,<5"
 pkgconf = ">=2.5.1,<3"
+pytest = ">=7.0"
+ase = ">=3.22"
 
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
+test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
 
 [feature.eon.dependencies]
 pycapnp = "*"
