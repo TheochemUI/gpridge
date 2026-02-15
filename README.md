@@ -102,25 +102,15 @@ backends copy data to device, compute, and copy back.
 
 # Documentation
 
-To build and view the documentation, we have to obtain the theme and tag files:
+The documentation uses the [doxyYoda](https://github.com/HaoZeke/doxyYoda)
+theme (v0.1.0).  The release tarball is downloaded automatically on first build:
 
 ```bash
-# To build
-pixi r mkdoxydoc
-# To serve directly
-pixi r srv_docs
+# Build the docs (downloads theme + tag files on first run)
+pixi r -e docs mkdoxydoc
+
+# Or build and serve
+pixi r -e docs srv_docs
 ```
 
-Note that:
-
-- We expect `doxygen` to be at **1.9.1**
-- Use Javadoc
-
-Once built, they can be perused with any HTTP/S server:
-
-``` bash
-# Either
-darkhttpd html
-# OR
-python -m http.server 8888 --directory html
-```
+Javadoc-style comments are used throughout.

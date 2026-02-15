@@ -32,7 +32,7 @@ pycapnp = ">=1.1.0,<2"
 ipython = ">=8.37.0,<9"
 
 [feature.docs.dependencies]
-doxygen = "==1.9.1"
+doxygen = ">=1.12"
 
 [feature.docs.tasks.mkdoxydoc]
 cmd = """
