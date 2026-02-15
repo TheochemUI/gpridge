@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
 #ifndef GPR_GPCF_CONSTANT_H
 #define GPR_GPCF_CONSTANT_H
 

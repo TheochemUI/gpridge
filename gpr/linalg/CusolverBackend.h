@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
 /**
  * @file CusolverBackend.h
  * @brief cuSOLVER + cuBLAS backend for NVIDIA GPUs.

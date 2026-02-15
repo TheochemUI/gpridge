@@ -1,3 +1,6 @@
+! SPDX-License-Identifier: MIT
+! Copyright (c) 2022 Theochem @ Háskóli Íslands
+! See LICENSE for details.
 
       program readcon
 ! This program has been edited for matlab

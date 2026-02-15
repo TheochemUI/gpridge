@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
 /**
  * @file KokkosBackend.h
  * @brief Kokkos + KokkosKernels backend for portable CPU/GPU execution.

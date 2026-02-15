@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
 /**
  * @file Backend.h
  * @brief Linear algebra abstraction layer for GPR hot-path operations.

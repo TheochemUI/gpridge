@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2022 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
 """Python bindings for GPR atomic dimer saddle point searches."""
 
 from gpr_optim._core import (
