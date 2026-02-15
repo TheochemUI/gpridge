@@ -30,8 +30,6 @@ jobs:
                                --buildtype="release"
           meson compile -C builddir
 
-          export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
-
           echo "--- Running main executable ---"
           ln -sf builddir/mEAMCUH2 .
           ./builddir/gprd
@@ -48,7 +46,6 @@ jobs:
                                --reconfigure
           meson compile -C builddir
 
-          export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
           ./builddir/gprd
           meson test -C builddir --verbose
 
