@@ -5,6 +5,8 @@ project(
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
 
+cmake = import('cmake')
+
 gprd_deps = []
 gprd_args = []
 gprd_incdirs = [include_directories('.')]
@@ -106,6 +108,55 @@ if get_option('use_mkl')
     )
 endif
 
+if get_option('use_chemfiles')
+    gprd_args += ['-DUSE_CHEMFILES=TRUE']
+
+    # Try finding system-installed chemfiles first
+    chemfiles_dep = dependency('chemfiles', method: 'cmake', required: false)
+
+    if not chemfiles_dep.found()
+        # Fallback: build chemfiles from subproject source using cmake directly
+        # (meson's cmake module can't handle per-file compile flags in molfile plugins)
+        chemfiles_src = meson.project_source_root() / 'subprojects' / 'chemfiles'
+        chemfiles_build = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_build'
+        chemfiles_prefix = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_install'
+
+        run_command('cmake', '-S', chemfiles_src, '-B', chemfiles_build,
+            '-DCMAKE_BUILD_TYPE=Release',
+            '-DBUILD_SHARED_LIBS=OFF',
+            '-DCHFL_BUILD_TESTS=OFF',
+            '-DCHFL_BUILD_DOCUMENTATION=OFF',
+            '-DCMAKE_INSTALL_PREFIX=' + chemfiles_prefix,
+            '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
+            check: true)
+
+        run_command('cmake', '--build', chemfiles_build, '--parallel',
+            check: true)
+
+        run_command('cmake', '--install', chemfiles_build,
+            check: true)
+
+        # Find the installed library and headers
+        chemfiles_lib = meson.get_compiler('cpp').find_library('chemfiles',
+            dirs: [chemfiles_prefix / 'lib'])
+        chemfiles_dep = declare_dependency(
+            dependencies: chemfiles_lib,
+            compile_args: ['-isystem', chemfiles_prefix / 'include'])
+    endif
+endif
+
+if get_option('use_rgpot')
+    rgpot_proj = subproject('rgpot', default_options: [
+        'pure_lib=true',
+        'with_eigen=true',
+        'with_tests=false',
+        'with_examples=false',
+    ])
+    rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+    gprd_deps += rgpot_dep
+    gprd_args += ['-DUSE_RGPOT=TRUE']
+endif
+
 libgprd = library(
     'gprdimer',
     gprd_sources,
@@ -119,6 +170,22 @@ libgprd_dep = declare_dependency(
     include_directories: gprd_incdirs,
 )
 
+if get_option('use_chemfiles')
+    # Use partial_dependency to get only compile args/includes from chemfiles,
+    # avoiding cmake OBJECT library objects leaking into this static library.
+    # The actual chemfiles link objects are provided by executables via chemfiles_dep.
+    chemfiles_compile_dep = chemfiles_dep.partial_dependency(
+        compile_args: true,
+        includes: true,
+    )
+    chemfiles_io = library(
+        'chemfiles_io',
+        'managers/io/ChemfilesManager.cpp',
+        dependencies: [gprd_deps, chemfiles_compile_dep, libgprd_dep],
+        cpp_args: gprd_args,
+        install: get_option('do_install'),
+    )
+endif
 
 if get_option('use_capnp')
     gprd_args += ['-DUSE_CAPNP=TRUE']
