@@ -353,13 +353,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // Evaluate the gradient with respect to covariance function parameters
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             double Bdl = b.dot(DKffc[elt] * b);
-            double Cdl = 0.;
-
-            for (Index_t i = 0; i < invC.rows(); ++i) {
-                for (Index_t j = 0; j < invC.cols(); ++j) {
-                    Cdl += invC(i, j) * DKffc[elt](i, j);
-                }
-            }
+            double Cdl = invC.cwiseProduct(DKffc[elt]).sum();
             *(gdata.data() + elt) = 0.5 * (Cdl - Bdl);
         }
         gpr::field::appendRows(gprior, gprior_cf);
