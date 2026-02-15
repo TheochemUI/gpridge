@@ -10,6 +10,7 @@ from gpr_optim._core import (
     OptimizationAlgorithms,
     PotentialWrapper,
     _validate_parameters,
+    initialize_atoms_config,
 )
 from gpr_optim._api import default_parameters, run_dimer
 from gpr_optim._adapters import ase_potential
@@ -25,5 +26,6 @@ __all__ = [
     "PotentialWrapper",
     "ase_potential",
     "default_parameters",
+    "initialize_atoms_config",
     "run_dimer",
 ]

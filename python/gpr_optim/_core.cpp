@@ -6,6 +6,7 @@
 
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
+#include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 #include "backend/Macros.h"
@@ -127,6 +128,73 @@ static void validate_parameters(nb::dict d) {
     make_input_parameters(d);
 }
 
+// Fully initialize an AtomsConfiguration's internal structures.
+// This mirrors initializeAtomsConfiguration() in main.cpp.
+static void initialize_atoms_config(
+    gpr::AtomsConfiguration& atoms_config,
+    nb::ndarray<const gpr::Index_t, nb::numpy> atom_types,
+    const gpr::Coord& R_init,
+    double actdist_fro,
+    int n_atom_types)
+{
+    aux::ProblemSetUp problem_setup;
+    Eigen::Index N = atoms_config.is_frozen.size();
+
+    if (static_cast<Eigen::Index>(atom_types.size()) != N)
+        throw nb::value_error(
+            ("atom_types length (" + std::to_string(atom_types.size())
+             + ") != number of atoms (" + std::to_string(N) + ")").c_str());
+
+    // Set per-atom type field
+    atoms_config.type.resize(1, N);
+    for (Eigen::Index i = 0; i < N; ++i)
+        atoms_config.type(0, i) = atom_types.data()[i];
+
+    gpr::Index_t n_mov = atoms_config.countMovingAtoms();
+    gpr::Index_t n_fro = static_cast<gpr::Index_t>(N) - n_mov;
+
+    // Resize sub-structures
+    atoms_config.atoms_mov.resize(n_mov);
+    if (n_fro > 0)
+        atoms_config.atoms_froz_inactive.resize(n_fro);
+
+    // Distribute atoms into moving / frozen-inactive sets
+    gpr::Index_t counter_m = 0, counter_f = 0;
+    for (Eigen::Index n = 0; n < N; ++n) {
+        if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
+            gpr::coord::set(atoms_config.atoms_mov.positions, 0, counter_m,
+                gpr::coord::at(atoms_config.positions,
+                                static_cast<gpr::Index_t>(n)));
+            atoms_config.atoms_mov.type(0, counter_m) =
+                atoms_config.type(0, n);
+            ++counter_m;
+        } else {
+            gpr::coord::set(atoms_config.atoms_froz_inactive.positions,
+                0, counter_f,
+                gpr::coord::at(atoms_config.positions,
+                                static_cast<gpr::Index_t>(n)));
+            atoms_config.atoms_froz_inactive.type(0, counter_f) =
+                atoms_config.type(0, n);
+            ++counter_f;
+        }
+    }
+
+    // Pairtype matrix (n_types x n_types), initialised to EMPTY (-1)
+    atoms_config.pairtype.resize(n_atom_types, n_atom_types);
+    atoms_config.pairtype.setConstant(EMPTY);
+    atoms_config.n_pt = 0;
+
+    // Set pairtypes for moving+moving pairs
+    problem_setup.setPairtypeForMovingAtoms(
+        atoms_config.atoms_mov.type, atoms_config.n_pt,
+        atoms_config.pairtype);
+
+    // Activate frozen atoms within activation distance
+    if (n_fro > 0) {
+        problem_setup.activateFrozenAtoms(R_init, actdist_fro, atoms_config);
+    }
+}
+
 NB_MODULE(_core, m) {
     m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
 
@@ -194,6 +262,27 @@ NB_MODULE(_core, m) {
     m.def("_validate_parameters", &validate_parameters,
           "d"_a,
           "Validate a parameter dict. Raises ValueError on unknown keys.");
+
+    // --- Atoms configuration initialization ---
+    m.def("initialize_atoms_config", &initialize_atoms_config,
+          "atoms_config"_a, "atom_types"_a, "R_init"_a,
+          "actdist_fro"_a, "n_atom_types"_a,
+          "Fully initialize an AtomsConfiguration's internal structures.\n\n"
+          "This populates atoms_mov, atoms_froz_inactive, pairtype, etc.\n"
+          "Must be called after setting positions, is_frozen, id, and\n"
+          "atomic_nrs on the AtomsConfiguration object.\n\n"
+          "Parameters\n"
+          "----------\n"
+          "atoms_config : AtomsConfiguration\n"
+          "    Configuration with positions, is_frozen, id, atomic_nrs set.\n"
+          "atom_types : ndarray[N], dtype uint32\n"
+          "    Per-atom type index (0, 1, ..., n_atom_types-1).\n"
+          "R_init : ndarray (1, 3*N_moving)\n"
+          "    Initial coordinates of moving atoms (for frozen activation).\n"
+          "actdist_fro : float\n"
+          "    Activation distance for frozen atoms. Negative activates all.\n"
+          "n_atom_types : int\n"
+          "    Number of unique atom types.\n");
 
     // --- PotentialWrapper ---
     nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
