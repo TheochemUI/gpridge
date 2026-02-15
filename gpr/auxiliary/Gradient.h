@@ -49,10 +49,10 @@ public:
     void calculateDerivativesSameDim(
         const gpr::Coord& x1, const gpr::Coord& x2,
         const gpr::AtomsConfiguration& conf_info,
-        const gpr::FieldMatrixd& lengthScale,
-        const gpr::FieldMatrixIdx& dims, uint8_t calc_options,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt);
+        const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims,
+        uint8_t calc_options,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -74,12 +74,11 @@ public:
     void calculateDerivativesDiffDim(
         const gpr::Coord& x1, const gpr::Coord& x2,
         const gpr::AtomsConfiguration& conf_info,
-        const gpr::FieldMatrixd& lengthScale,
-        const gpr::FieldMatrixIdx& dims1,
+        const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims1,
         const gpr::FieldMatrixIdx& dims2, const uint8_t calc_options,
         const uint8_t direction_x2,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
 
 private:
     /**
@@ -119,7 +118,7 @@ private:
         const gpr::Pair<gpr::Index_t>& at, const uint8_t calc_options,
         const uint8_t field_type, const double lengtScale2_rec,
         const gpr::Index_t pt, const double val1, const double val2,
-        gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd >& D_pt);
+        gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd>& D_pt);
 
     /**
      * @brief Calculate gradient between moving atoms
@@ -141,7 +140,7 @@ private:
         const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
         const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
         uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
 
     /**
      * @brief Calculate gradient between moving and frozen atoms
@@ -163,7 +162,7 @@ private:
         const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
         const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
         uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd > >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
 
     /**
      * @brief Resize derivative field and filed of pairtype derivatives.
@@ -180,7 +179,7 @@ private:
                                 const gpr::AtomsConfiguration& conf_info,
                                 const uint8_t calc_options,
                                 const uint8_t field_type, gpr::FieldMatrixd& D,
-                                std::vector<gpr::FieldMatrixd >& D_pt);
+                                std::vector<gpr::FieldMatrixd>& D_pt);
 
     /**
      * @brief Append field \e D to vector of fields \e D_vec.
@@ -191,9 +190,8 @@ private:
      * @param D_vec Vector of fields of derivatives
      */
     void pushBackDerivativeField(const uint8_t calc_options,
-                                 const uint8_t field_type,
-                                 gpr::FieldMatrixd& D,
-                                 std::vector<gpr::FieldMatrixd >& D_vec);
+                                 const uint8_t field_type, gpr::FieldMatrixd& D,
+                                 std::vector<gpr::FieldMatrixd>& D_vec);
 };
 
 } /* namespace aux */

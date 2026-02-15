@@ -7,7 +7,6 @@ class CapnpParamsTest : public ::testing::Test {
 protected:
     CapnpParamsTest();
     virtual ~CapnpParamsTest();
-
 };
 
 } /* namespace tests */

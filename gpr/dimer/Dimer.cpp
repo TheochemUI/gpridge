@@ -123,7 +123,8 @@ void Dimer::translateDimerForNegCurv(
     translateForce(F, orient, F_trans);
 
     if (m > 0) {
-        gpr::field::appendRows(transinfo.deltaF, gpr::FieldMatrixd(F_trans - transinfo.F_old));
+        gpr::field::appendRows(transinfo.deltaF,
+                               gpr::FieldMatrixd(F_trans - transinfo.F_old));
     }
 
     lbfgs.execute(F_trans, transinfo, r_raw);
@@ -195,7 +196,8 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     rotateForce(G01, orient, F_rot);
 
     if (m > 0) {
-        gpr::field::appendRows(rotinfo.deltaF, gpr::FieldMatrixd(F_rot - rotinfo.F_old));
+        gpr::field::appendRows(rotinfo.deltaF,
+                               gpr::FieldMatrixd(F_rot - rotinfo.F_old));
     }
 
     // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
@@ -220,7 +222,8 @@ void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
         rotinfo.deltaOrient.resize(0, 0);
         rotinfo.deltaF.resize(0, 0);
     } else {
-        gpr::field::appendRows(rotinfo.deltaOrient, gpr::FieldMatrixd(orient_new - orient));
+        gpr::field::appendRows(rotinfo.deltaOrient,
+                               gpr::FieldMatrixd(orient_new - orient));
         if (m >= num_lbfgsiter_rot) {
             gpr::field::deleteRow(rotinfo.deltaOrient, 0);
             gpr::field::deleteRow(rotinfo.deltaF, 0);

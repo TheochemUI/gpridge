@@ -1,0 +1,163 @@
+"""Core convenience functions for running GPR dimer searches."""
+
+import numpy as np
+
+from gpr_optim._core import (
+    AtomicDimer,
+    DistanceMetricType,
+    PotentialWrapper,
+)
+
+
+def default_parameters():
+    """Return a dict of all InputParameters with their C++ defaults.
+
+    Modify the returned dict and pass it to :func:`run_dimer`.
+
+    The keys correspond directly to the ``InputParameters`` struct fields
+    in the C++ code.  Array-valued parameters (``R_init``, ``G_init``,
+    ``orient_init``, ``param_trans``, ``dist_sp``, ``cell_dimensions``)
+    must be numpy arrays of the correct size.
+
+    Returns
+    -------
+    params : dict
+        A dictionary with all default parameter values.
+    """
+    return {
+        "i_dist": 0,
+        "i_run": 0,
+        "dist_sp": np.zeros(4),
+        "actdist_fro": 5,
+        "R_init": np.zeros(3),
+        "E_init": 0.0,
+        "G_init": np.zeros(3),
+        "orient_init": np.zeros(3),
+        "dimer_sep": 0.0,
+        "method_rot": "none",
+        "method_trans": "none",
+        "param_trans": np.zeros(2),
+        "eval_image1": 0,
+        "T_dimer": 0.0,
+        "initrot_nogp": 0,
+        "T_anglerot_init": 0.0,
+        "num_iter_initrot": 0,
+        "T_anglerot_gp": 0.0,
+        "num_iter_rot_gp": 0,
+        "divisor_T_dimer_gp": 0,
+        "disp_max": 0.0,
+        "ratio_at_limit": 0.0,
+        "num_bigiter_initloc": 0,
+        "num_bigiter_initparam": 0,
+        "num_bigiter": 0,
+        "num_iter": 0,
+        "islarge_num_iter": 0,
+        "load_file": "none",
+        "save_file": "none",
+        "use_prune": False,
+        "start_prune_at": 10,
+        "nprune_vals": 3,
+        "prune_threshold": 0.5,
+        "debug_output_dir": "output",
+        "debug_output_file_R": "position",
+        "debug_output_file_E": "energy",
+        "debug_output_file_G": "gradient",
+        "debug_output_file_extension": "dat",
+        "debug_offset_from_mid_point": 3.0,
+        "debug_dy": 0.1,
+        "debug_dz": 0.1,
+        "debug_level": 0,
+        "pot_general": "none",
+        "cell_dimensions": np.zeros(9),
+        "gp_sigma2": 0.0,
+        "jitter_sigma2": 0.0,
+        "optimization_alg": "SCG_opt",
+        "sigma2": 0.0,
+        "magnSigma2": 0.0,
+        "constSigma2": 0.0,
+        "prior_mu": 0.0,
+        "prior_nu": 0.0,
+        "prior_s2": 0.0,
+        "es_dist_metric": DistanceMetricType.EMD,
+        "es_threshold": 1.2,
+        "fps_metric": DistanceMetricType.EMD,
+        "fps_history": 5,
+        "rotation_removal_projection_threshold": float("inf"),
+        "rot_opt": "lbfgs",
+        "check_derivative": "false",
+        "report_level": 1,
+        "max_iter": 400,
+        "tolerance_func": 1e-4,
+        "tolerance_sol": 1e-4,
+        "lambda_limit": 1e20,
+        "lambda": 10.0,
+        "learning_rate": 0.8,
+        "learning_rate_decay": 0.999,
+        "beta1": 0.9,
+        "beta2": 0.99,
+        "epsilon": 1e-8,
+        "weight_decay": 0.0,
+        "amsgrad": True,
+    }
+
+
+def run_dimer(
+    params, initial_obs, mid_point_obs, orientation, atoms_config, potential_fn
+):
+    """Run an atomic dimer saddle point search.
+
+    This is a convenience wrapper that creates the C++ objects and
+    executes the GPR dimer algorithm in a single call.
+
+    Parameters
+    ----------
+    params : dict
+        Parameter dictionary.  Start from :func:`default_parameters` and
+        override the keys you need.  At a minimum you should set:
+
+        - ``dimer_sep`` -- dimer separation distance
+        - ``T_dimer`` -- force convergence threshold
+        - ``num_bigiter`` -- max outer iterations
+        - ``num_iter`` -- max inner iterations
+        - ``method_rot`` -- rotation method (``"LBFGS_alg"``)
+        - ``method_trans`` -- translation method (``"LBFGS_alg"``)
+        - ``param_trans`` -- ``[step_length, max_step_length]``
+        - ``cell_dimensions`` -- 3x3 cell as flat 9-element array
+
+    initial_obs : Observation
+        Initial observation data.  Set ``R`` to the initial coordinates
+        (shape ``(N_obs, 3*N_atoms)``), ``E`` to energies (shape
+        ``(N_obs, 1)``), and ``G`` to gradients (shape
+        ``(N_obs, 3*N_atoms)``).
+    mid_point_obs : Observation
+        Observation at the dimer mid-point (same field layout as
+        *initial_obs* but with a single row).
+    orientation : numpy.ndarray
+        Initial dimer orientation, shape ``(1, 3*N_moving)``.
+    atoms_config : AtomsConfiguration
+        Atomic configuration.  Set ``positions`` (shape
+        ``(1, 3*N_atoms)``), ``is_frozen`` (shape ``(1, N_atoms)``,
+        dtype uint8), ``id`` (shape ``(1, N_atoms)``, dtype uint32),
+        and ``atomic_nrs`` (shape ``(1, N_atoms)``, dtype int32).
+    potential_fn : callable
+        A potential energy callback.  Use :func:`ase_potential` to
+        create one from an ASE calculator, or provide a function with
+        signature ``fn(positions, atomic_numbers, forces, box) -> energy``.
+
+    Returns
+    -------
+    dimer : AtomicDimer
+        The converged dimer object.  Retrieve results with:
+
+        - ``dimer.get_final_energy()``
+        - ``dimer.get_final_coord_of_mid_point()``
+        - ``dimer.get_final_force_at_mid_point()``
+        - ``dimer.get_final_curvature()``
+        - ``dimer.get_total_force_calls()``
+        - ``dimer.get_iterations()``
+    """
+    pot = PotentialWrapper(potential_fn)
+    dimer = AtomicDimer()
+    dimer.initialize(params, initial_obs, mid_point_obs, orientation, atoms_config)
+    dimer.execute(pot)
+    return dimer

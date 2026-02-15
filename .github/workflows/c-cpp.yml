@@ -30,11 +30,13 @@ jobs:
                                --buildtype="release"
           meson compile -C builddir
 
+          export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
+
           echo "--- Running main executable ---"
           ln -sf builddir/mEAMCUH2 .
           ./builddir/gprd
           echo "--- Running tests ---"
-          LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose
+          meson test -C builddir --verbose
 
 
       - name: Check with Capn'Proto
@@ -46,5 +48,26 @@ jobs:
                                --reconfigure
           meson compile -C builddir
 
+          export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
           ./builddir/gprd
-          LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose
+          meson test -C builddir --verbose
+
+  python-bindings:
+    name: Python bindings
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          environments: python
+          activate-environment: python
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Build and test Python bindings
+        run: |
+          pixi run -e python build
+          pixi run -e python test
