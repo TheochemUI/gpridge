@@ -176,4 +176,10 @@ struct InputParameters {
   # --- Run-Specific Setup ---
   runSelector @16 :RunSelector;
   cellDimensions @17 :List(Float64);
+
+  # --- Dimer-specific vectors (moved from .dat files) ---
+  orientInit @18 :List(Float64);
+  orientStart @19 :List(Float64);
+  displacedPositions @20 :List(Float64);
+  configFile @21 :Text;  # Path to atomic config file (for chemfiles)
 }

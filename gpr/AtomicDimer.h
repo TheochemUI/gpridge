@@ -21,6 +21,7 @@
 #include "covariance_functions/SexpatCF.h"
 #include "gpr/Enums.h"
 #include "ml/GaussianProcessRegression.h"
+#include "potentials/PotentialWrapper.h"
 
 namespace atmd {
 
@@ -79,8 +80,7 @@ public:
      * @param general_potential Reference to a class of general potential or to
      * the object of \e Matter class (in a case of coupling with EON)
      */
-    template <typename Pot>
-    void execute(Pot& general_potential);
+    void execute(pot::PotentialWrapper& general_potential);
 
     /* *********************************** */
     /* ************* Getters ************* */
@@ -154,10 +154,9 @@ public:
      * @param mid_point The point on which to obtain the potential
      * @param T The potential object pointer
      */
-    template <typename T>
     void callGeneralPotentialFromEON(
         const gpr::vector3_reg (&cell_dimensions)[3],
-        gpr::Observation& mid_point, T& potential);
+        gpr::Observation& mid_point, pot::PotentialWrapper& potential);
 
     /**
      * @brief Final convergence test for force.
@@ -224,16 +223,14 @@ private:
     /**
      * @brief Evaluate accurate energy and force at middle point of the dimer.
      */
-    template <typename Pot>
     void evaluateAccurateEnergyAndForceAtMidPoint(
-        gpr::Observation& middle_point, Pot& general_potential);
+        gpr::Observation& middle_point, pot::PotentialWrapper& general_potential);
 
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    template <typename Pot>
     void evaluateAccurateEnergyAndForce(gpr::Observation& obs,
-                                        Pot& general_potential);
+                                        pot::PotentialWrapper& general_potential);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
@@ -301,9 +298,8 @@ private:
      * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
-    template <typename Pot>
     void performInitialRotations(gpr::Observation& middle_point,
-                                 gpr::Coord& orient, Pot& potential);
+                                 gpr::Coord& orient, pot::PotentialWrapper& potential);
 
     /**
      * @brief Perfom GPR iterations.
@@ -313,9 +309,8 @@ private:
      * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
-    template <typename Pot>
     std::pair<double, gpr::Coord> performGPRIterations(
-        gpr::Observation& middle_point, gpr::Coord& orient, Pot& potential);
+        gpr::Observation& middle_point, gpr::Coord& orient, pot::PotentialWrapper& potential);
 
     // Returns curvature
     double performRotationAndTranslationWithGPR(
@@ -532,6 +527,6 @@ private:
 
 } /* namespace atmd */
 
-#include "AtomicDimer.inl"
+#include "AtomicDimer.inl"  // inline getters/setters only
 
 #endif /* GPR_GPR_H_ */

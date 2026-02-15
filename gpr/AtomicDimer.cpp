@@ -17,6 +17,7 @@
 #include "auxiliary/Distance.h"
 #include "dimer/Dimer.h"
 #include "ml/GaussianProcessRegression.h"
+#include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
 #ifdef WITH_HDF5
@@ -794,6 +795,336 @@ void AtomicDimer::pruneObservedData()
             }
         }
     }
+}
+
+void AtomicDimer::callGeneralPotentialFromEON(
+    const gpr::vector3_reg (&cell_dimensions)[3], gpr::Observation& mid_point,
+    pot::PotentialWrapper& potential)
+{
+    long N;
+    const double* R;
+    const int* atomicNrs;
+    double* F;
+    double* U;
+    const double box[9] = {
+        cell_dimensions[0](0), cell_dimensions[0](1), cell_dimensions[0](2),
+        cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
+        cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
+
+    // FIXME: check if the size is correct!!!
+    mid_point.E.resize(mid_point.R.rows(), 1);
+    mid_point.G.resize(mid_point.R.rows(), mid_point.R.cols());
+
+    // Total number of moving atoms
+    N = gpr::coord::numPoints(mid_point.R);
+
+    // Position at middle point
+    R = mid_point.R.data();
+
+    // Force at middle point
+    F = mid_point.G.data();
+
+    // Energy at middle point
+    U = mid_point.E.data();
+
+    // FIXME: Maybe ditch atomicNrs altogether?
+    // Atom types
+    atomicNrs = reinterpret_cast<const int*>(
+        atoms_config.is_frozen.data());
+
+    // Call for the potential calculations
+    potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
+}
+
+void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
+    gpr::Observation& middle_point, pot::PotentialWrapper& general_potential)
+{
+    aux::ProblemSetUp problem_setup;
+
+    if (middle_point_init.E.size() == 0) {
+        // Calculate energy and gradient at the middle point of the dimer
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                middle_point, general_potential,
+                                                num_of_gen_potential_calls);
+
+        // Set zero level of biased potential to the energy of the middle point
+        // of the initial dimer
+        E_zero_level = middle_point.E;
+        middle_point.E.setZero();
+        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+
+        // Assemble coordinates, energy and gradients of all Observation& points
+        all_obs.append(middle_point);
+    } else {
+        E_zero_level = middle_point_init.E;
+
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                middle_point, general_potential,
+                                                num_of_gen_potential_calls);
+
+        middle_point.E = middle_point_init.E;
+        middle_point.G = middle_point_init.G;
+        problem_setup.cutOffEnergy(E_zero_level, middle_point.E);
+
+        all_obs.R = middle_point_init.R;
+        all_obs.E = middle_point_init.E;
+        all_obs.G = middle_point_init.G;
+        problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
+    }
+}
+
+void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
+                                                 pot::PotentialWrapper& general_potential)
+{
+    aux::ProblemSetUp problem_setup;
+
+    problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, obs,
+                                            general_potential,
+                                            num_of_gen_potential_calls);
+
+    problem_setup.cutOffEnergy(E_zero_level, obs.E);
+
+    all_obs.append(obs);
+}
+
+void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
+                                          gpr::Coord& orient, pot::PotentialWrapper& potential)
+{
+    gpr::Coord temp;
+    gpr::Index_t outer_iter;
+    gpr::Coord orient_old;
+    gpr::LBFGSInfo rot_info;  // Information on rotation
+    gpr::Observation approx_obs;
+    double stop_citeria_gpr_init;
+
+    stop_citeria_gpr_init =
+        std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
+
+#ifdef WITH_HDF5
+    H5Easy::File file("gpr_optim_out.h5", H5Easy::File::Overwrite);
+#endif
+    for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
+        log_man << "Outer rotational iteration: " << outer_iter << "\n";
+
+        if (isRotationalConvergenceReached(orient, middle_point)) {
+            log_man << "Rotated the initial dimer in " << outer_iter + 1
+                    << " outer"
+                       " iterations (total number of image evaluations: "
+                    << getNumEvaluations() << ").\n";
+            break;
+        }
+
+        gpr_model->setHyperparameters(all_obs, atoms_config);
+        gpr_model->optimize(all_obs);
+
+        orient_old = orient;
+        orient = orient_init;
+
+        approx_obs.R = middle_point.R;
+        updateLocation(orient, middle_point.R, temp);
+        gpr::field::appendRows(approx_obs.R, temp);
+        gpr_model->calculatePotential(approx_obs);
+#ifdef WITH_HDF5
+        H5Easy::dump(
+            file,
+            "/initial_rotations/" + std::to_string(outer_iter) + "/positions",
+            Eigen::Map<Eigen::VectorXd>(approx_obs.R.data(), approx_obs.R.size()));
+        H5Easy::dump(
+            file,
+            "/initial_rotations/" + std::to_string(outer_iter) + "/gradients",
+            Eigen::Map<Eigen::VectorXd>(approx_obs.G.data(), approx_obs.G.size()));
+        H5Easy::dump(
+            file,
+            "/initial_rotations/" + std::to_string(outer_iter) + "/energy",
+            Eigen::Map<Eigen::VectorXd>(approx_obs.E.data(), approx_obs.E.size()));
+#endif
+
+        rot_info.clear();
+        rot_info.num_cg_iter = middle_point.R.cols();
+        rot_info.num_lbfgs_iter = middle_point.R.cols();
+
+        gpr::Index_t inner_iter;
+        for (inner_iter = 0; inner_iter < max_iter_init_rot.inner;
+             ++inner_iter) {
+            log_man << " Inner rotational iteration: " << inner_iter << "\n";
+            bool terminate_loop =
+                rotateDimer(stop_citeria_gpr_init, orient, rot_info,
+                            middle_point, approx_obs);
+            if (terminate_loop) break;
+        }
+        checkIfMaxIterReachedAndPrintWarning(
+            inner_iter, max_iter_init_rot.inner, "dimer rotation");
+
+        if (inner_iter == 0) {
+            log_man << "Rotated the initial dimer in " << outer_iter + 1
+                    << " outer iterations (total number of image evaluations: "
+                    << getNumEvaluations() << ").\n";
+            log_man << "WARNING: Dimer orientation converged on the GP surface "
+                       "(stop criteria = "
+                    << stop_citeria_gpr_init
+                    << "), but not on the true PES (stop criteria = "
+                    << stop_citeria_dimer.angle_rotation << ").\n";
+            break;
+        } else {
+            if (outer_iter > 0) {
+                if (checkRotationalConvergence(
+                        orient, orient_old,
+                        stop_citeria_dimer.angle_rotation)) {
+                    log_man << "Rotated the initial dimer in " << outer_iter + 1
+                            << " outer iterations (total number of image "
+                               "evaluations: "
+                            << getNumEvaluations() << ".\n";
+                    break;
+                }
+            }
+            updateLocation(orient, middle_point.R, image1.R);
+            evaluateAccurateEnergyAndForce(image1, potential);
+        }
+    }
+    checkIfMaxIterReachedAndPrintWarning(outer_iter, max_iter_init_rot.outer,
+                                         "initial rotations");
+}
+
+std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
+    gpr::Observation& middle_point, gpr::Coord& orient, pot::PotentialWrapper& potential)
+{
+    gpr::Coord orient_init_gpr;
+    gpr::Coord R_previous;
+    gpr::Coord R_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord R_new;
+    gpr::Observation approx_obs;
+    double stop_dimer_gp = 0.;
+    gpr::Index_t outer_iter;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    double curvature = 0.;
+
+    orient_init_gpr = orient;
+
+    for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
+        log_man << "Outer relaxation iteration: " << outer_iter << "\n";
+
+        pruneObservedData();
+
+        bool update_sexpat_param = false;
+        if (outer_iter < 1 ||
+            atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
+                                    ->getLengthScaleRef()
+                                    .cols()) {
+            update_sexpat_param = true;
+        }
+        gpr_model->setHyperparameters(all_obs, atoms_config,
+                                      update_sexpat_param);
+        gpr_model->optimize(all_obs);
+
+        if (divisor_stop_criteria_gpr > 0) {
+            stop_dimer_gp = std::max(
+                middle_point.G.cwiseAbs().maxCoeff() / divisor_stop_criteria_gpr,
+                stop_citeria_dimer.force * 0.1);
+        } else {
+            stop_dimer_gp = stop_citeria_dimer.force * 0.1;
+        }
+
+        middle_point.R = middle_point_init.R;
+        orient = orient_init_gpr;
+
+        defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
+                        R_previous, orient_previous, middle_point, orient);
+
+        curvature = performRotationAndTranslationWithGPR(
+            stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
+            orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+            outer_iter);
+
+        evaluateAccurateEnergyAndForce(middle_point, potential);
+
+        if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
+            log_man << "Final convergence obtained after " << outer_iter + 1
+                    << " relaxation phases (total number of image evaluations: "
+                    << getNumEvaluations() << ").\n";
+            break;
+        }
+    }
+
+    if (outer_iter == max_iter_new_pairs.outer) {
+        log_man << "Maximum number of outer iterations ("
+                << max_iter_new_pairs.outer << ") reached.\n";
+    }
+    totalIterations = outer_iter + 1;
+
+    return {curvature, orient};
+}
+
+void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
+{
+    gpr::Observation middle_point;
+
+    gpr::FieldMatrixd E_gp;
+    gpr::Coord orient;
+    gpr::Coord orient_old;
+    std::chrono::duration<double> elp_time;
+    auto start = std::chrono::steady_clock::now();
+    std::pair<double, gpr::Coord> eigen_data;
+
+    if (!isAtomsConfigurationCorrect()) {
+        log_man
+            << "Error! The structure of atoms configuration is incorrect!\n";
+        return;
+    }
+
+    gpr::coord::normalizeRow(orient_init, 0);
+    middle_point.R = middle_point_init.R;
+    orient = orient_init;
+
+    // 1) Evaluate accurate energy E0 and force F0 at the middle point R0
+    evaluateAccurateEnergyAndForceAtMidPoint(middle_point, general_potential);
+
+    // 2) Check final convergence using accurate force F0
+    if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
+        log_man << "Final convergence obtained in the beginning ("
+                << getNumEvaluations() << " image evaluations).\n";
+        eigen_data.first = 0;
+        eigen_data.second = orient_init;
+        assignFinalResults(middle_point, eigen_data);
+        return;
+    }
+
+    if (max_iter_init_rot.outer > 0) {
+        // 3) Evaluate energy E1 and force F1 at R1
+        updateLocation(orient, middle_point.R, image1.R);
+        evaluateAccurateEnergyAndForce(image1, general_potential);
+
+        // 5) Repeat initial rotations until rotational convergence
+        performInitialRotations(middle_point, orient, general_potential);
+    }
+
+    if (all_obs.R.rows() < 2) {
+        updateLocation(orient, middle_point.R, image1.R);
+        evaluateAccurateEnergyAndForce(image1, general_potential);
+        log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
+    }
+
+    // 6) Repeat GPR iterations until final convergence
+    eigen_data = performGPRIterations(middle_point, orient, general_potential);
+
+    assignFinalResults(middle_point, eigen_data);
+
+    if (debug_level == DEBUG_L1) {
+        log_man << "\n";
+        log_man << "Call statistics:\n";
+        log_man << " General potential: " << getTotalForceCalls() << "\n";
+        log_man << " GPR     potential: " << getTotalGPRForceCalls() << "\n";
+        log_man << "\n";
+    }
+
+    elp_time = std::chrono::steady_clock::now() - start;
+    log_man << "Elapsed time: " << elp_time.count() << "s\n";
+
+    std::cout << middle_point.R << std::endl;
+    std::cout << middle_point.E << std::endl;
+    std::cout << middle_point.G << std::endl;
 }
 
 } /* namespace atmd */
