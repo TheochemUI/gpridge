@@ -160,6 +160,49 @@ class TestDefaultParameters:
         _validate_parameters(params)  # should not raise
 
 
+class TestInitializeAtomsConfig:
+    def test_all_moving(self):
+        cfg = gpr_optim.AtomsConfiguration()
+        cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+        cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
+        cfg.id = np.array([[0, 1]], dtype=np.uint32)
+        cfg.atomic_nrs = np.array([[29, 29]], dtype=np.int32)
+
+        atom_types = np.array([0, 0], dtype=np.uint32)
+        R_init = cfg.positions.copy()
+
+        gpr_optim.initialize_atoms_config(cfg, atom_types, R_init, 5.0, 1)
+        assert cfg.count_moving_atoms() == 2
+
+    def test_with_frozen(self):
+        cfg = gpr_optim.AtomsConfiguration()
+        cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                                   5.0, 0.0, 0.0]])
+        cfg.is_frozen = np.array([[0, 0, 1]], dtype=np.uint8)
+        cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+        cfg.atomic_nrs = np.array([[1, 1, 29]], dtype=np.int32)
+
+        atom_types = np.array([0, 0, 1], dtype=np.uint32)
+        # R_init: only moving atoms' coords
+        R_init = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+
+        gpr_optim.initialize_atoms_config(cfg, atom_types, R_init, 10.0, 2)
+        assert cfg.count_moving_atoms() == 2
+
+    def test_wrong_types_length_raises(self):
+        cfg = gpr_optim.AtomsConfiguration()
+        cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+        cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
+        cfg.id = np.array([[0, 1]], dtype=np.uint32)
+        cfg.atomic_nrs = np.array([[29, 29]], dtype=np.int32)
+
+        with pytest.raises(Exception):
+            gpr_optim.initialize_atoms_config(
+                cfg, np.array([0, 0, 0], dtype=np.uint32),
+                cfg.positions.copy(), 5.0, 1,
+            )
+
+
 class TestAtomicDimer:
     def test_create(self):
         dimer = gpr_optim.AtomicDimer()
