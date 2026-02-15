@@ -47,7 +47,11 @@ if linalg_backend == 'cusolver'
 elif linalg_backend == 'kokkos'
     gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
     gpr_optim_deps += dependency('Kokkos', method: 'cmake', required: true)
-    gpr_optim_deps += dependency('KokkosKernels', method: 'cmake', required: true)
+    gpr_optim_deps += dependency(
+        'KokkosKernels',
+        method: 'cmake',
+        required: true,
+    )
 elif linalg_backend == 'stdpar'
     gpr_optim_args += ['-DGPR_LINALG_STDPAR']
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
@@ -263,7 +267,12 @@ if get_option('with_tests')
         executable(
             'gprd',
             'main.cpp',
-            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep, capnp_rpc_dep],
+            dependencies: [
+                test_deps,
+                gpr_optim_deps,
+                gpr_optim_dep,
+                capnp_rpc_dep,
+            ],
             link_with: capnp_fileloader,
             cpp_args: gpr_optim_args,
             install: true,

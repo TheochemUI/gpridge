@@ -193,7 +193,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month   = nov,
       doi     = {10.1002/cphc.202500730}
     }
-    
+
     @article{goswami2025efficient,
       author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
                  and Pena-Torres, Alejandro and J{\'o}nsson, Hannes},
@@ -205,7 +205,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month   = jul,
       doi     = {10.1021/acs.jctc.5c00866}
     }
-    
+
     @phdthesis{goswami2025kinetics,
       author = {Goswami, Rohit},
       title  = {Efficient exploration of chemical kinetics},
@@ -236,4 +236,3 @@ See [CONTRIBUTING](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 # License
 
 [MIT](https://opensource.org/licenses/MIT).
-
