@@ -1,5 +1,15 @@
 test_args = gprd_args
 test_deps = gprd_deps
+
+# Set up test environment so transitive shared library deps (e.g. HDF5 from
+# conda/pixi) are found at runtime. RUNPATH on the test executable does not
+# propagate to libraries it loads, so we need LD_LIBRARY_PATH.
+test_env = environment()
+conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
+if conda_prefix != ''
+    test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
+endif
+
 # Handle GTest dependencies gracefully
 gtest = dependency('gtest_main', required: false)
 if gtest.found()
@@ -46,6 +56,7 @@ foreach test : test_array
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
+        env: test_env,
     )
 endforeach
 
@@ -61,6 +72,7 @@ if get_option('use_rgpot')
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
+        env: test_env,
     )
 endif
 
@@ -76,6 +88,7 @@ if get_option('use_chemfiles')
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
+        env: test_env,
     )
 endif
 
@@ -91,5 +104,6 @@ if get_option('use_capnp')
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
+        env: test_env,
     )
 endif
