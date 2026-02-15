@@ -1,3 +1,5 @@
+#include <cstring>
+
 #include <nanobind/nanobind.h>
 #include <nanobind/eigen/dense.h>
 #include <nanobind/ndarray.h>
@@ -302,13 +304,29 @@ NB_MODULE(_core, m) {
                     R, 2, shape_n3);
                 auto atnrs = nb::ndarray<nb::numpy, const int>(
                     atomicNrs, 1, shape_n);
-                auto forces = nb::ndarray<nb::numpy, double>(
-                    F, 2, shape_n3);
                 auto box_arr = nb::ndarray<nb::numpy, const double>(
                     box, 2, shape_33);
 
-                nb::object result = fn(pos, atnrs, forces, box_arr);
+                // Create a writable forces ndarray wrapping F, then
+                // convert to a Python object once so the same numpy
+                // array is both passed to the callback and available
+                // for the post-call copy-back.
+                nb::ndarray<nb::numpy, double> forces_nd(
+                    F, 2, shape_n3);
+                nb::object forces_py = nb::cast(forces_nd);
+
+                nb::object result = fn(pos, atnrs, forces_py, box_arr);
                 double energy = nb::cast<double>(result);
+
+                // Ensure forces reach the C++ buffer.  If the numpy
+                // array exported by nanobind is already a view of F
+                // the memcpy is a harmless no-op; if DLPack produced
+                // a copy, this writes the actual forces back.
+                auto f_out = nb::cast<
+                    nb::ndarray<const double, nb::numpy>>(forces_py);
+                if (f_out.data() != F)
+                    std::memcpy(F, f_out.data(),
+                                sizeof(double) * 3 * n);
 
                 if (U) *U = energy;
             };
@@ -321,6 +339,29 @@ NB_MODULE(_core, m) {
         "     forces: ndarray[N,3], box: ndarray[3,3]) -> float\n\n"
         "The forces array is writable; write forces directly into it.\n"
         "Return the total energy as a float.");
+
+    // --- _test_force_call (regression test helper) ---
+    m.def("_test_force_call", [](pot::PotentialWrapper& pot,
+                                  nb::ndarray<const double, nb::numpy> positions,
+                                  nb::ndarray<const int, nb::numpy> atomic_numbers,
+                                  nb::ndarray<const double, nb::numpy> box) {
+        size_t n = positions.shape(0);
+        std::vector<double> forces(3 * n, 0.0);
+        double energy = 0.0;
+
+        pot.force(static_cast<long>(n),
+                  positions.data(), atomic_numbers.data(),
+                  forces.data(), &energy, nullptr,
+                  box.data());
+
+        size_t shape[] = {n, 3};
+        auto forces_out = nb::ndarray<nb::numpy, double>(
+            forces.data(), 2, shape);
+        return nb::make_tuple(energy, nb::cast(forces_out));
+    }, "potential"_a, "positions"_a, "atomic_numbers"_a, "box"_a,
+    "Test helper: call a PotentialWrapper once and return (energy, forces).\n\n"
+    "Used by the test suite to verify forces writeback without a full\n"
+    "dimer run.");
 
     // --- AtomicDimer ---
     nb::class_<atmd::AtomicDimer>(m, "AtomicDimer",
