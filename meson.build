@@ -170,6 +170,10 @@ libgprd_dep = declare_dependency(
     include_directories: gprd_incdirs,
 )
 
+if get_option('with_python')
+    subdir('python')
+endif
+
 if get_option('use_chemfiles')
     # Use partial_dependency to get only compile args/includes from chemfiles,
     # avoiding cmake OBJECT library objects leaking into this static library.

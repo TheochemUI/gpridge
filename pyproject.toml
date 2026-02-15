@@ -1,0 +1,15 @@
+[build-system]
+requires = ["meson-python>=0.17", "nanobind>=2.0"]
+build-backend = "mesonpy"
+
+[project]
+name = "gpr_optim"
+version = "0.1.0"
+description = "Python bindings for GPR atomic dimer saddle point searches"
+requires-python = ">=3.9"
+dependencies = ["numpy"]
+
+[tool.meson-python.args]
+setup = ['-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
+         '-Duse_hdf5=false', '-Duse_capnp=false', '-Duse_chemfiles=false',
+         '-Duse_rgpot=false', '-Duse_highs=false', '-Duse_ceres=false']
