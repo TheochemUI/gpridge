@@ -53,7 +53,7 @@ public:
      *
      * @param lpg
      */
-    Field<double> calculateLogPriorGradient();
+    FieldMatrixd calculateLogPriorGradient();
 
     /**
      * @brief Evaluate covariance matrix between two input vectors.
@@ -68,7 +68,7 @@ public:
      * @param C Covariance matrix
      */
     void calculateCovarianceMatrix(const Coord& x1, Coord& x2,
-                                   Field<double>& C);
+                                   FieldMatrixd& C);
 
     /**
      * @brief Evaluate training variance vector.
@@ -80,7 +80,7 @@ public:
      * @param x ???
      * @param C ???
      */
-    void calculateTrainingCovarianceMatrix(const Coord& x, Field<double>& C);
+    void calculateTrainingCovarianceMatrix(const Coord& x, FieldMatrixd& C);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to the
@@ -96,7 +96,7 @@ public:
      * @param DKff
      */
     void calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
-                                  std::vector<Field<double> >& DKff);
+                                  std::vector<FieldMatrixd>& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -127,8 +127,8 @@ public:
      * @param DKff
      */
     void calculateGradOfCovMatrixWithDerivatives(
-        const Coord& x1, Coord& x2, Field<Index_t>& dims,
-        std::vector<Field<double> >& DKff);
+        const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
+        std::vector<FieldMatrixd>& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -153,8 +153,8 @@ public:
      * @param DKff
      */
     void calculateGradOfCovMatrixWithDerivatives2(
-        const Coord& x1, Coord& x2, Field<Index_t>& dims1,
-        Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
+        const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
+        FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff);
 
     // TODO: ginput2, ginput3, ginput4 can be merged
     /**
@@ -165,8 +165,8 @@ public:
      * @param dims
      * @param DKff Covariances between the derivatives
      */
-    void ginput2(const Coord& x1, Coord& x2, Field<Index_t>& dims,
-                 std::vector<Field<double> >& DKff);
+    void ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
+                 std::vector<FieldMatrixd>& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to both
@@ -185,8 +185,8 @@ public:
      * @param dims2
      * @param DKff
      */
-    void ginput3(const Coord& x1, Coord& x2, Field<Index_t>& dims1,
-                 Field<Index_t>& dims2, std::vector<Field<double> >& DKff);
+    void ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
+                 FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to x.
@@ -202,8 +202,8 @@ public:
      * @param DKff
      */
     // TODO: check if x1 is always equal to x2!
-    void ginput4(const Coord& x1, Coord& x2, Field<Index_t>& dims,
-                 std::vector<Field<double> >& DKff);
+    void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
+                 std::vector<FieldMatrixd>& DKff);
 
     inline void setMagnSigma2(double value);
 
@@ -221,7 +221,7 @@ public:
 
     inline double getMagnSigma2();
 
-    inline Field<double>& getLengthScaleRef();
+    inline FieldMatrixd& getLengthScaleRef();
 
     inline void clear();
 
@@ -245,7 +245,7 @@ private:
 private:
     bool initialized;
     double magnSigma2;
-    Field<double> lengthScale;
+    FieldMatrixd lengthScale;
     AtomsConfiguration conf_info;
 
     PriorBase prior_parameters_gaussian;

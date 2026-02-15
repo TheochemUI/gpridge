@@ -148,8 +148,8 @@ bool FileManager::readFromPlainFile(const std::string file_name, T &field)
     in_stream.open(file_name, std::ios::in);
 
     if (in_stream.is_open()) {
-        for (gpr::Index_t n = 0; n < field.size(); ++n) {
-            in_stream >> field[n];
+        for (Eigen::Index n = 0; n < field.size(); ++n) {
+            in_stream >> *(field.data() + n);
         }
         in_stream.close();
         return EXIT_SUCCESS;
@@ -162,7 +162,7 @@ bool FileManager::readFromPlainFile(const std::string file_name, T &field)
 
 template <typename T>
 bool FileManager::writePlainFile(const std::string file_name,
-                                 const gpr::Field<T> &field,
+                                 const T &field,
                                  std::ios::openmode mode)
 {
     std::ofstream out_stream;
@@ -170,8 +170,8 @@ bool FileManager::writePlainFile(const std::string file_name,
     out_stream.open(file_name, mode);
 
     if (out_stream.is_open()) {
-        for (gpr::Index_t n = 0; n < field.getSize(); ++n) {
-            out_stream << field[n] << "\n";
+        for (Eigen::Index n = 0; n < field.size(); ++n) {
+            out_stream << *(field.data() + n) << "\n";
         }
         out_stream.close();
         return EXIT_SUCCESS;

@@ -26,7 +26,7 @@ TEST_F(LikGaussianTest, trcov)
 {
     gpr::LikGaussian lik_gaussian;
     gpr::Coord x;
-    gpr::Field<double> C;
+    gpr::FieldMatrixd C;
     double sigma2 = 10.0000000000000e-009;
 
     x.resize(14, 2 * 3);
@@ -35,8 +35,8 @@ TEST_F(LikGaussianTest, trcov)
 
     lik_gaussian.evaluateTrainingCovarianceMatrix(x, C);
 
-    for (gpr::Index_t i = 0; i < C.getNumRows(); ++i) {
-        for (gpr::Index_t j = 0; j < C.getNumCols(); ++j) {
+    for (gpr::Index_t i = 0; i < C.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < C.cols(); ++j) {
             if (i == j) {
                 EXPECT_LE(fabs(C(i, j) - sigma2), threshold)
                     << "Value of `C` is not equal to the expected one.";

@@ -12,25 +12,25 @@
 
 namespace gpr {
 
-double PriorGaussian::calculateLogPrior(const Field<double>& x)
+double PriorGaussian::calculateLogPrior(const FieldMatrixd& x)
 {
     double lp = 0.;
     double log_2_pi = log(2 * M_PI);
     double s2_rec = 1. / s2;
-    Field<double> sum_x_min_mu;
+    FieldMatrixd sum_x_min_mu;
     double sum_all = 0.;
 
-    sum_x_min_mu.resize(1, x.getNumCols());
+    sum_x_min_mu.resize(1, x.cols());
     sum_x_min_mu.setZero();
 
-    for (Index_t i = 0; i < x.getNumRows(); ++i) {
-        for (Index_t j = 0; j < x.getNumCols(); ++j) {
+    for (Eigen::Index i = 0; i < x.rows(); ++i) {
+        for (Eigen::Index j = 0; j < x.cols(); ++j) {
             sum_x_min_mu(0, j) += (x(i, j) - mu) * (x(i, j) - mu);
         }
     }
 
-    for (Index_t n = 0; n < sum_x_min_mu.getSize(); ++n) {
-        sum_all += -log_2_pi - log(s2) - s2_rec * sum_x_min_mu[n];
+    for (Eigen::Index n = 0; n < sum_x_min_mu.size(); ++n) {
+        sum_all += -log_2_pi - log(s2) - s2_rec * *(sum_x_min_mu.data() + n);
     }
 
     lp = 0.5 * sum_all;
@@ -38,15 +38,15 @@ double PriorGaussian::calculateLogPrior(const Field<double>& x)
     return lp;
 }
 
-Field<double> PriorGaussian::calculateLogPriorGradient(const Field<double>& x)
+FieldMatrixd PriorGaussian::calculateLogPriorGradient(const FieldMatrixd& x)
 {
-    Field<double> lpg;
+    FieldMatrixd lpg;
 
-    lpg.resize(x.getNumRows(), x.getNumCols());
+    lpg.resize(x.rows(), x.cols());
 
     double s2_rec = 1. / s2;
-    for (Index_t n = 0; n < lpg.getSize(); ++n) {
-        lpg[n] = s2_rec * (mu - x[n]);
+    for (Eigen::Index n = 0; n < lpg.size(); ++n) {
+        *(lpg.data() + n) = s2_rec * (mu - *(x.data() + n));
     }
 
     return lpg;

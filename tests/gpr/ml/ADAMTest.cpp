@@ -25,7 +25,7 @@ TEST_F(ADAMTest, optimization)
     gpr::EigenMatrix tmp_matrix(14, 7);
     Eigen::VectorXd x_ind(14, 1);
     Eigen::VectorXd w_ref(3);
-    gpr::Field<double> tmp;
+    gpr::FieldMatrixd tmp;
     gpr::AtomsConfiguration conf_info;
     gpr::PriorBase parameters;
     gpr::GPRSetup gpr_parameters;
@@ -65,17 +65,17 @@ TEST_F(ADAMTest, optimization)
     tmp.resize((gpr::Index_t)tmp_matrix.rows(),
                (gpr::Index_t)tmp_matrix.cols());
     io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
-                                 tmp.getInternalVector());
-    tmp_matrix = tmp.extractEigenMatrix();
+                                 tmp);
+    tmp_matrix = tmp;
     x = tmp_matrix.block(0, 0, 14, 6);
     x_ind = tmp_matrix.col(6);
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ConfigurationFrozen.dat",
-        conf_info.atoms_froz_active.positions.getInternalVector());
+        conf_info.atoms_froz_active.positions);
 
-    conf_info.atoms_mov.type.set(0);
-    conf_info.atoms_froz_active.type.set(1);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;

@@ -35,8 +35,8 @@ struct AtomSignature {
     }
 };
 
-std::pair<gpr::Coord, gpr::Field<gpr::Index_t>> get_canonical_configuration(
-    const gpr::Coord& x_in, const gpr::Field<gpr::Index_t>& types_in);
+std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
+    const gpr::Coord& x_in, const gpr::FieldMatrixIdx& types_in);
 
 /**
  * @brief Solves the assignment problem using the Hungarian algorithm.
@@ -104,11 +104,11 @@ public:
      */
     void dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
                        const gpr::AtomsConfiguration& conf_info,
-                       gpr::Field<double>& dist);
+                       gpr::FieldMatrixd& dist);
 
     void dist_rmsd(const gpr::Coord& x1, const gpr::Coord& x2,
                    const gpr::AtomsConfiguration& conf_info,
-                   gpr::Field<double>& dist);
+                   gpr::FieldMatrixd& dist);
 
     /**
      * @brief Give the distance between two atomic configurations as defined
@@ -150,8 +150,8 @@ public:
      */
     void dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                  const gpr::AtomsConfiguration& conf_info,
-                 const gpr::Field<double>& lengthscale,
-                 gpr::Field<double>& dist);
+                 const gpr::FieldMatrixd& lengthscale,
+                 gpr::FieldMatrixd& dist);
 
     /**
      * @brief Similar to \e dist_at but calculates vector of distances for every
@@ -165,8 +165,8 @@ public:
      */
     void dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                      const gpr::AtomsConfiguration& conf_info,
-                     const gpr::Field<double>& lengthscale,
-                     std::vector<gpr::Field<double>>& dist);
+                     const gpr::FieldMatrixd& lengthscale,
+                     std::vector<gpr::FieldMatrixd>& dist);
 
     /**
      * @brief Give the distance from each moving atom to its nearest neighbour
@@ -194,7 +194,7 @@ public:
      */
     void mindist_interatomic(const gpr::Coord& x,
                              const gpr::AtomsConfiguration& conf_info,
-                             gpr::Field<double>& dist);
+                             gpr::FieldMatrixd& dist);
 
     /**
      * @brief Calculates the Earth Mover's Distance between sets of
@@ -207,7 +207,7 @@ public:
      */
     void dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
                   const gpr::AtomsConfiguration& conf_info,
-                  gpr::Field<double>& dist);
+                  gpr::FieldMatrixd& dist);
 };
 
 } /* namespace aux */

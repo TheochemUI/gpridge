@@ -31,7 +31,7 @@ public:
      *
      * @return Result
      */
-    Field<double> calculateLogPriorGradient();
+    FieldMatrixd calculateLogPriorGradient();
 
     /**
      * @brief The function takes a matrix x of input vectors and returns DKff,
@@ -45,7 +45,7 @@ public:
      * @param DKff
      */
     void calculateGradOfCovMatrix(const Coord &x, Coord &x2,
-                                  std::vector<Field<double>> &DKff);
+                                  std::vector<FieldMatrixd> &DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -57,8 +57,8 @@ public:
      * @param DKff
      */
     void calculateGradOfCovMatrixWithDerivatives(
-        const Coord &x, Coord &x2, Field<Index_t> &dims,
-        std::vector<Field<double>> &DKff);
+        const Coord &x, Coord &x2, FieldMatrixIdx &dims,
+        std::vector<FieldMatrixd> &DKff);
 
     /**
      * @brief Evaluate gradient of covariance function, of which has been taken
@@ -76,8 +76,8 @@ public:
      * @param DKff
      */
     void calculateGradOfCovMatrixWithDerivatives2(
-        const Coord &x, Coord &x2, Field<Index_t> &dims1, Field<Index_t> &dims2,
-        std::vector<Field<double>> &DKff);
+        const Coord &x, Coord &x2, FieldMatrixIdx &dims1, FieldMatrixIdx &dims2,
+        std::vector<FieldMatrixd> &DKff);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to both
@@ -92,8 +92,8 @@ public:
      * @param dims
      * @param DKff
      */
-    void ginput2(const Coord &x, Coord &x2, Field<Index_t> &dims,
-                 std::vector<Field<double>> &DKff);
+    void ginput2(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
+                 std::vector<FieldMatrixd> &DKff);
 
     /**
      * @brief  Evaluate gradient of covariance function with
@@ -116,8 +116,8 @@ public:
      * @param dims2
      * @param DKff
      */
-    void ginput3(const Coord &x, Coord &x2, Field<Index_t> &dims1,
-                 Field<Index_t> &dims2, std::vector<Field<double>> &DKff);
+    void ginput3(const Coord &x, Coord &x2, FieldMatrixIdx &dims1,
+                 FieldMatrixIdx &dims2, std::vector<FieldMatrixd> &DKff);
 
     /**
      * @brief Evaluate gradient of covariance function with respect to x.
@@ -132,8 +132,8 @@ public:
      * @param dims
      * @param DKff
      */
-    void ginput4(const Coord &x, Coord &x2, Field<Index_t> &dims,
-                 std::vector<Field<double>> &DKff);
+    void ginput4(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
+                 std::vector<FieldMatrixd> &DKff);
 
     /**
      * @brief Evaluate covariance matrix between two input vectors
@@ -149,7 +149,7 @@ public:
      * @param x2
      * @param C
      */
-    void calculateCovarianceMatrix(const Coord &x, Coord &x2, Field<double> &C);
+    void calculateCovarianceMatrix(const Coord &x, Coord &x2, FieldMatrixd &C);
 
     /**
      * @brief Set the constSigma2 value.

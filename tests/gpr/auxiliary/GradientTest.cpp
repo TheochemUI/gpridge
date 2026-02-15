@@ -28,10 +28,10 @@ GradientTest::GradientTest()
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/auxiliary/ConfigurationFrozen.dat",
-        conf_info.atoms_froz_active.positions.getInternalVector());
+        conf_info.atoms_froz_active.positions);
 
-    conf_info.atoms_mov.type.set(0);
-    conf_info.atoms_froz_active.type.set(1);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
 
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;
@@ -46,12 +46,12 @@ GradientTest::~GradientTest() { }
 TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
 {
     gpr::Coord x1, x2;
-    gpr::Field<gpr::Index_t> dims1, dims2;
-    gpr::Derivatives<std::vector<gpr::Field<double> > > derivatives;
-    gpr::Derivatives<std::vector<gpr::Field<double> > > derivatives_pt;
-    gpr::Derivatives<std::vector<gpr::Field<double> > > derivatives_ref;
-    gpr::Derivatives<std::vector<gpr::Field<double> > > derivatives_pt_ref;
-    gpr::Field<double> lengthScale;
+    gpr::FieldMatrixIdx dims1, dims2;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > > derivatives;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > > derivatives_pt;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > > derivatives_ref;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd > > derivatives_pt_ref;
+    gpr::FieldMatrixd lengthScale;
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
         OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
@@ -115,7 +115,7 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     dims1(0, 0) = 1;
     dims2(0, 0) = 4;
 
-    lengthScale.set(888.953211438594e-006);
+    lengthScale.setConstant(888.953211438594e-006);
 
     derivatives_ref.D1[0](0, 0) = 0.00000000000000e+000;
     derivatives_ref.D1[0](0, 1) = 968.015732691209e+000;
@@ -167,8 +167,8 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
                                          derivatives, derivatives_pt);
 
     for (gpr::Index_t n = 0; n < derivatives_ref.D1.size(); ++n) {
-        for (gpr::Index_t m = 0; m < derivatives_ref.D1[n].getSize(); ++m) {
-            EXPECT_LE(fabs(derivatives.D1[n][m] - derivatives_ref.D1[n][m]),
+        for (gpr::Index_t m = 0; m < derivatives_ref.D1[n].size(); ++m) {
+            EXPECT_LE(fabs(*(derivatives.D1[n].data() + m) - *(derivatives_ref.D1[n].data() + m)),
                       threshold * 1e3)
                 << "Value of `D1['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -176,8 +176,8 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     }
 
     for (gpr::Index_t n = 0; n < derivatives_ref.D2.size(); ++n) {
-        for (gpr::Index_t m = 0; m < derivatives_ref.D2[n].getSize(); ++m) {
-            EXPECT_LE(fabs(derivatives.D2[n][m] - derivatives_ref.D2[n][m]),
+        for (gpr::Index_t m = 0; m < derivatives_ref.D2[n].size(); ++m) {
+            EXPECT_LE(fabs(*(derivatives.D2[n].data() + m) - *(derivatives_ref.D2[n].data() + m)),
                       threshold * 1e3)
                 << "Value of `D2['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -185,8 +185,8 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     }
 
     for (gpr::Index_t n = 0; n < derivatives_ref.D12.size(); ++n) {
-        for (gpr::Index_t m = 0; m < derivatives_ref.D12[n].getSize(); ++m) {
-            EXPECT_LE(fabs(derivatives.D12[n][m] - derivatives_ref.D12[n][m]),
+        for (gpr::Index_t m = 0; m < derivatives_ref.D12[n].size(); ++m) {
+            EXPECT_LE(fabs(*(derivatives.D12[n].data() + m) - *(derivatives_ref.D12[n].data() + m)),
                       threshold * 1e5)
                 << "Value of `D12['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -194,9 +194,9 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     }
 
     for (gpr::Index_t n = 0; n < derivatives_pt_ref.D1.size(); ++n) {
-        for (gpr::Index_t m = 0; m < derivatives_pt_ref.D1[n].getSize(); ++m) {
+        for (gpr::Index_t m = 0; m < derivatives_pt_ref.D1[n].size(); ++m) {
             EXPECT_LE(
-                fabs(derivatives_pt.D1[n][m] - derivatives_pt_ref.D1[n][m]),
+                fabs(*(derivatives_pt.D1[n].data() + m) - *(derivatives_pt_ref.D1[n].data() + m)),
                 threshold * 1e3)
                 << "Value of `D1_pt['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -204,9 +204,9 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     }
 
     for (gpr::Index_t n = 0; n < derivatives_pt_ref.D2.size(); ++n) {
-        for (gpr::Index_t m = 0; m < derivatives_pt_ref.D2[n].getSize(); ++m) {
+        for (gpr::Index_t m = 0; m < derivatives_pt_ref.D2[n].size(); ++m) {
             EXPECT_LE(
-                fabs(derivatives_pt.D2[n][m] - derivatives_pt_ref.D2[n][m]),
+                fabs(*(derivatives_pt.D2[n].data() + m) - *(derivatives_pt_ref.D2[n].data() + m)),
                 threshold * 1e3)
                 << "Value of `D2_pt['" << n << "][" << m
                 << "]` is not equal to the expected one.";
@@ -214,9 +214,9 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
     }
 
     for (gpr::Index_t n = 0; n < derivatives_pt_ref.D12.size(); ++n) {
-        for (gpr::Index_t m = 0; m < derivatives_pt_ref.D12[n].getSize(); ++m) {
+        for (gpr::Index_t m = 0; m < derivatives_pt_ref.D12[n].size(); ++m) {
             EXPECT_LE(
-                fabs(derivatives_pt.D12[n][m] - derivatives_pt_ref.D12[n][m]),
+                fabs(*(derivatives_pt.D12[n].data() + m) - *(derivatives_pt_ref.D12[n].data() + m)),
                 threshold * 1e5)
                 << "Value of `D12_pt['" << n << "][" << m
                 << "]` is not equal to the expected one.";

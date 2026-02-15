@@ -26,7 +26,7 @@ PriorSqrttTest::~PriorSqrttTest() { }
 
 TEST_F(PriorSqrttTest, lp)
 {
-    gpr::Field<double> x;
+    gpr::FieldMatrixd x;
     double lp = 0.;
     double lp_ref = 7.76849175391677e+000;
 
@@ -46,8 +46,8 @@ TEST_F(PriorSqrttTest, lp)
 
 TEST_F(PriorSqrttTest, lpg)
 {
-    gpr::Field<double> x;
-    gpr::Field<double> lpg;
+    gpr::FieldMatrixd x;
+    gpr::FieldMatrixd lpg;
     double lpg_ref = -72.0591151402986e+006;
 
     x.resize(1, 1);
@@ -60,7 +60,7 @@ TEST_F(PriorSqrttTest, lpg)
 
     lpg = prior.calculateLogPriorGradient(x);
 
-    EXPECT_LE(fabs(lpg[0] - lpg_ref), threshold * 1e5)
+    EXPECT_LE(fabs(*(lpg.data() + 0) - lpg_ref), threshold * 1e5)
         << "Value of `lpg[0]` is not equal to the expected one.";
 }
 

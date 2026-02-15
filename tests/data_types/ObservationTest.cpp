@@ -22,12 +22,12 @@ TEST_F(ObservationTest, ResizeToMatch)
     // Resize obs2 to have 2 rows, matching obs1's columns
     obs2.resizeToMatch(obs1, 2);
 
-    EXPECT_EQ(obs2.R.getNumRows(), 2);
-    EXPECT_EQ(obs2.R.getNumCols(), 3);
-    EXPECT_EQ(obs2.E.getNumRows(), 2);
-    EXPECT_EQ(obs2.E.getNumCols(), 1);
-    EXPECT_EQ(obs2.G.getNumRows(), 2);
-    EXPECT_EQ(obs2.G.getNumCols(), 3);
+    EXPECT_EQ(obs2.R.rows(), 2);
+    EXPECT_EQ(obs2.R.cols(), 3);
+    EXPECT_EQ(obs2.E.rows(), 2);
+    EXPECT_EQ(obs2.E.cols(), 1);
+    EXPECT_EQ(obs2.G.rows(), 2);
+    EXPECT_EQ(obs2.G.cols(), 3);
 }
 
 TEST_F(ObservationTest, CopyRow)

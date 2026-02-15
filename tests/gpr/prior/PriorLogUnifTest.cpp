@@ -26,7 +26,7 @@ PriorLogUnifTest::~PriorLogUnifTest() { }
 
 TEST_F(PriorLogUnifTest, lp)
 {
-    gpr::Field<double> x;
+    gpr::FieldMatrixd x;
     double lp = 0.;
     double lp_ref = 14.0509319087763e+000;
 
@@ -47,8 +47,8 @@ TEST_F(PriorLogUnifTest, lp)
 
 TEST_F(PriorLogUnifTest, lpg)
 {
-    gpr::Field<double> x;
-    gpr::Field<double> lpg;
+    gpr::FieldMatrixd x;
+    gpr::FieldMatrixd lpg;
     double lpg_ref[2] = {-1.12491859766354e+003, -1.12491859766354e+003};
 
     x.resize(1, 2);
@@ -62,9 +62,9 @@ TEST_F(PriorLogUnifTest, lpg)
 
     lpg = prior.calculateLogPriorGradient(x);
 
-    EXPECT_LE(fabs(lpg[0] - lpg_ref[0]), threshold * 1e3)
+    EXPECT_LE(fabs(*(lpg.data() + 0) - lpg_ref[0]), threshold * 1e3)
         << "Value of `lpg[0]` is not equal to the expected one.";
-    EXPECT_LE(fabs(lpg[1] - lpg_ref[1]), threshold * 1e3)
+    EXPECT_LE(fabs(*(lpg.data() + 1) - lpg_ref[1]), threshold * 1e3)
         << "Value of `lpg[1]` is not equal to the expected one.";
 }
 

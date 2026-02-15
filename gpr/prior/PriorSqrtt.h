@@ -29,9 +29,9 @@ public:
     PriorSqrtt() { }
     virtual ~PriorSqrtt() { }
 
-    double calculateLogPrior(const Field<double>& x) override;
+    double calculateLogPrior(const FieldMatrixd& x) override;
 
-    Field<double> calculateLogPriorGradient(const Field<double>& x) override;
+    FieldMatrixd calculateLogPriorGradient(const FieldMatrixd& x) override;
 };
 
 } /* namespace gpr */
