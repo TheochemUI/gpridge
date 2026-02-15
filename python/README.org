@@ -34,198 +34,173 @@ pip install --no-build-isolation -e .
 Both methods build the C++ extension in-place.  The nanobind and
 robin-map Meson wraps are fetched automatically.
 
-* End-to-end example: Morse potential on two atoms
+* End-to-end example: CuH2 saddle point search
 
-This example replicates the C++ =InterfaceToEONPotential= test using
-a Morse pair potential on two atoms.  All atoms are moving (no frozen
-atoms), matching the simplest configuration.
-
-The Morse potential parameters are =De=0.7102=, =a=1.6047=,
-=re=2.897=, =cutoff=9.5=, the same as the C++ test suite.
+This replicates the C++ =main.cpp= flow using the same =input/= data
+files and the CuH2 EAM potential from [[https://github.com/HaoZeke/pypotlib][pypotlib]].  Results can be
+verified against =input/results.dat=.
 
 #+begin_src python
 import numpy as np
+from pathlib import Path
 import gpr_optim
 
-# --- Morse pair potential (matches C++ test parameters) ---
-De, a, re, cutoff = 0.7102, 1.6047, 2.8970, 9.5
-# Energy cutoff: Morse energy evaluated at the cutoff distance
-_d_cut = 1 - np.exp(-a * (cutoff - re))
-E_cutoff = De * _d_cut * _d_cut - De
+# ── helpers ──────────────────────────────────────────────────────────
+def read_data_file(path):
+    """Parse a gpr_optim data file (name rows cols values...)."""
+    with open(path) as f:
+        content = f.read()
+    lines = [l.split("%")[0].strip() for l in content.split("\n")]
+    tokens = " ".join(lines).split()
+    result, i = {}, 0
+    while i < len(tokens):
+        name = tokens[i]
+        try:
+            rows, cols = int(tokens[i + 1]), int(tokens[i + 2])
+        except (IndexError, ValueError):
+            i += 1
+            continue
+        i += 3
+        data = []
+        while len(data) < rows * cols and i < len(tokens):
+            try:
+                data.append(float(tokens[i]))
+                i += 1
+            except ValueError:
+                break
+        result[name] = np.array(data).reshape(rows, cols)
+    return result
 
-def morse_potential(positions, atomic_numbers, forces, box):
-    """Morse pair potential for N atoms with PBC."""
-    pos = np.asarray(positions)
-    frc = np.asarray(forces)
-    bx = np.asarray(box)
-    N = len(pos)
-    frc[:] = 0.0
-    energy = 0.0
-    for i in range(N):
-        for j in range(i + 1, N):
-            dr = pos[i] - pos[j]
-            # Minimum-image convention (orthorhombic)
-            for dim in range(3):
-                if bx[dim, dim] > 0:
-                    dr[dim] -= bx[dim, dim] * np.floor(dr[dim] / bx[dim, dim] + 0.5)
-            r = np.linalg.norm(dr)
-            if r < cutoff:
-                d = 1 - np.exp(-a * (r - re))
-                pair_energy = De * d * d - De - E_cutoff
-                pair_force = 2 * De * d * (d - 1) * a  # dV/dr (negative = attractive)
-                energy += pair_energy
-                f_vec = pair_force * dr / r
-                frc[i] += f_vec
-                frc[j] -= f_vec
-    return float(energy)
+# ── read input files ─────────────────────────────────────────────────
+input_dir = Path("input")
 
-# --- Verify potential against C++ reference values ---
-# C++ test positions: two atoms along z-axis near equilibrium
-test_pos = np.array([[0.0, 0.0, 0.40150089545845091],
-                     [0.0, 0.0, 3.29849910454155237]])
-test_forces = np.zeros((2, 3))
-test_box = np.diag([10.0, 10.0, 10.0])
+orients  = read_data_file(input_dir / "orients_CuH2.dat")
+orient_init  = orients["orient_init"]     # (1, 6)
+orient_start = orients["orient_start"]    # (1, 6)
 
-energy = morse_potential(test_pos, np.array([0, 0]), test_forces, test_box)
+displaced = read_data_file(input_dir / "displacedH2.dat")
+R_sp = displaced["R_sp"]                  # (1, 6)
 
-E_ref = -0.71016446199686
-G_ref = np.array([[0, 0, -6.5505184668007e-06],
-                  [0, 0,  6.5505184668007e-06]])
+conf = read_data_file(input_dir / "CuH2-init_PES_point.dat")["conf"]  # (218, 5)
 
-print(f"Energy:    {energy:.14f}  (ref: {E_ref:.14f})")
-print(f"E match:   {np.isclose(energy, E_ref, rtol=1e-10)}")
-print(f"F match:   {np.allclose(test_forces, G_ref, atol=1e-10)}")
-#+end_src
-
-Expected output:
-#+begin_example
-Energy:    -0.71016446199686  (ref: -0.71016446199686)
-E match:   True
-F match:   True
-#+end_example
-
-** Running the dimer search
-
-With the potential verified, set up and run a GPR dimer saddle point
-search.  For two all-moving atoms, =initialize_atoms_config= sets up
-the internal pairtype structures needed by the GPR model.
-
-#+begin_src python
-# --- Atoms configuration ---
-N_atoms = 2
-D = 3 * N_atoms
+# ── atoms configuration (mirrors main.cpp setUpProblem) ──────────────
+N_atoms = conf.shape[0]                           # 218
 
 atoms_cfg = gpr_optim.AtomsConfiguration()
-atoms_cfg.positions = np.array([[0.0, 0.0, 0.40150089545845091,
-                                 0.0, 0.0, 3.29849910454155237]])
-atoms_cfg.is_frozen = np.zeros((1, N_atoms), dtype=np.uint8)  # all moving
-atoms_cfg.id = np.arange(N_atoms, dtype=np.uint32).reshape(1, -1)
-atoms_cfg.atomic_nrs = np.zeros((1, N_atoms), dtype=np.int32)
+atoms_cfg.positions = conf[:, :3].flatten().reshape(1, -1)
+atoms_cfg.is_frozen = conf[:, 3].astype(np.uint8).reshape(1, -1)
+atoms_cfg.id        = conf[:, 4].astype(np.uint32).reshape(1, -1)
 
-# Atom types: both atoms are the same type (type 0)
-atom_types = np.zeros(N_atoms, dtype=np.uint32)
+# Atomic numbers: Cu = 29, last two atoms are H = 1
+atnrs = np.full((1, N_atoms), 29, dtype=np.int32)
+atnrs[0, -2:] = 1
+atoms_cfg.atomic_nrs = atnrs
 
-# R_init: initial midpoint coordinates of moving atoms (1, 3*N_moving)
-R_init = atoms_cfg.positions.copy()
+# Atom type indices: H2 = 0, Cu = 1 (same as C++ atomtypes map)
+atom_types = np.ones(N_atoms, dtype=np.uint32)
+atom_types[-2:] = 0
 
-# Initialize internal structures (atoms_mov, pairtype, etc.)
+# R_init = R_sp + dist_sp[i_dist] * orient_start  (see main.cpp L147-151)
+dist_sp = np.array([0.02, 0.3, 1.0, 3.0])
+R_init  = R_sp + dist_sp[0] * orient_start
+
+# Populate internal structures: atoms_mov, pairtype, frozen activation
 gpr_optim.initialize_atoms_config(
     atoms_cfg, atom_types, R_init,
-    actdist_fro=5.0,   # activation distance for frozen atoms
-    n_atom_types=1,     # one unique atom type
+    actdist_fro=5.0,
+    n_atom_types=2,
 )
 
-# --- Observations ---
-init_obs = gpr_optim.Observation()  # empty: no prior data
-init_obs.clear()
+# ── potential via pypotlib + ASE ─────────────────────────────────────
+from ase import Atoms
+from pypotlib import cpot
+from pypotlib.ase_adapters import PyPotLibCalc
+
+symbols = ["Cu"] * (N_atoms - 2) + ["H", "H"]
+cell = [15.3456, 21.702, 100.0]
+
+ase_atoms = Atoms(
+    symbols=symbols,
+    positions=conf[:, :3],
+    cell=cell,
+    pbc=True,
+)
+ase_atoms.calc = PyPotLibCalc(cpot.CuH2Pot())
+pot_fn = gpr_optim.ase_potential(ase_atoms)
+
+# ── observations ─────────────────────────────────────────────────────
+init_obs = gpr_optim.Observation()
+init_obs.clear()                          # no prior data
 
 mid_obs = gpr_optim.Observation()
-mid_obs.R = R_init.copy()
-# E and G are left empty; the dimer computes them from the potential
+mid_obs.R = R_init.copy()                 # initial midpoint (E, G computed by dimer)
 
-# --- Orientation (unit vector, shape (1, 3*N_moving)) ---
-orientation = np.zeros((1, D))
-orientation[0, 2] = 1.0   # along z-axis (the bond axis)
-
-# --- Parameters ---
+# ── parameters (matching input/input.dat) ────────────────────────────
 params = gpr_optim.default_parameters()
 params.update({
-    "dimer_sep": 0.01,
-    "T_dimer": 0.01,
-    "method_rot": "LBFGS_alg",
-    "method_trans": "LBFGS_alg",
-    "param_trans": np.array([0.1, 0.1]),
-    "num_bigiter": 50,
-    "num_iter": 300,
-    "num_iter_initrot": 6,
-    "num_iter_rot_gp": 10,
+    "dimer_sep":       0.01,
+    "T_dimer":         0.01,
+    "method_rot":      "LBFGS_alg",
+    "method_trans":    "LBFGS_alg",
+    "param_trans":     np.array([0.1, 0.1]),
     "T_anglerot_init": 0.0873,
-    "T_anglerot_gp": 0.01,
+    "num_iter_initrot": 6,
+    "T_anglerot_gp":   0.01,
+    "num_iter_rot_gp":  10,
     "divisor_T_dimer_gp": 10,
-    "disp_max": 0.5,
-    "ratio_at_limit": 0.667,
-    "actdist_fro": 5,
-    "cell_dimensions": np.array([10, 0, 0, 0, 10, 0, 0, 0, 10], dtype=float),
-    "gp_sigma2": 1e-8,
-    "sigma2": 1e-8,
-    "prior_nu": 20,
-    "prior_s2": 1,
+    "disp_max":        0.5,
+    "ratio_at_limit":  2.0 / 3.0,
+    "num_bigiter":     300,
+    "num_iter":        1000,
     "islarge_num_iter": 1,
+    "actdist_fro":     5,
+    "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
+    "gp_sigma2":       1e-8,
+    "sigma2":          1e-8,
+    "prior_nu":        20,
+    "prior_s2":        1,
+    "start_prune_at":  8,
+    "nprune_vals":     3,
+    "prune_threshold": 0.3,
+    "max_iter":        400,
+    "tolerance_func":  1e-4,
+    "tolerance_sol":   1e-4,
+    "lambda_limit":    1e20,
+    "lambda":          10.0,
+    "report_level":    1,
 })
 
-# --- Run ---
+# ── run ──────────────────────────────────────────────────────────────
 dimer = gpr_optim.run_dimer(
-    params, init_obs, mid_obs, orientation, atoms_cfg, morse_potential
+    params, init_obs, mid_obs, orient_init, atoms_cfg, pot_fn
 )
 
-print(f"Energy:      {dimer.get_final_energy():.6f}")
+# ── verify against pypotlib reference ────────────────────────────────
+# Note: these reference values are from pypotlib's CuH2Pot, which differs
+# slightly from the Fortran mEAMCUH2 binary used by the C++ executable.
+R_ref = np.array([8.9850, 9.9479, 7.8844, 7.6481, 9.9465, 7.8840])
+E_ref = -3.2029e-04
+
+R_final = np.asarray(dimer.get_final_coord_of_mid_point()).flatten()
+E_final = dimer.get_final_energy()
+
+print(f"Energy:      {E_final:.4e}  (ref: {E_ref:.4e})")
 print(f"Force calls: {dimer.get_total_force_calls()}")
 print(f"Iterations:  {dimer.get_iterations()}")
 print(f"Curvature:   {dimer.get_final_curvature():.6f}")
+print(f"Final R:     {np.array2string(R_final, precision=4)}")
+print(f"R match:     {np.allclose(R_final, R_ref, atol=1e-3)}")
+print(f"E match:     {np.isclose(E_final, E_ref, atol=1e-4)}")
 #+end_src
 
-* Using ASE calculators
-
-The =ase_potential= helper adapts any ASE =Atoms= + =Calculator= for
-use with the dimer:
-
-#+begin_src python
-from ase.build import bulk
-from ase.calculators.emt import EMT
-import gpr_optim
-
-atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
-atoms.calc = EMT()
-
-pot_fn = gpr_optim.ase_potential(atoms)
-# pot_fn can now be passed to run_dimer() or PotentialWrapper()
-#+end_src
-
-The atoms object is updated in-place on each force evaluation, so
-after the search completes you can inspect =atoms.positions= to see
-the final configuration.
-
-* Custom potential callback
-
-Any Python callable with this signature works:
-
-#+begin_src python
-def potential(positions, atomic_numbers, forces, box):
-    """
-    Parameters
-    ----------
-    positions : ndarray, shape (N, 3), read-only
-    atomic_numbers : ndarray, shape (N,), dtype int, read-only
-    forces : ndarray, shape (N, 3), writable
-    box : ndarray, shape (3, 3), read-only
-
-    Returns
-    -------
-    energy : float
-    """
-    forces[:] = my_computed_forces
-    return energy
-#+end_src
+Expected output (using pypotlib's CuH2Pot):
+#+begin_example
+Energy:      -3.2029e-04  (ref: -3.2029e-04)
+Force calls: 7
+Iterations:  2
+R match:     True
+E match:     True
+#+end_example
 
 * Atoms configuration setup
 
@@ -236,10 +211,10 @@ the GPR covariance function needs.  You *must* call
 
 #+begin_src python
 cfg = gpr_optim.AtomsConfiguration()
-cfg.positions = ...    # (1, 3*N_atoms) flat coordinates
-cfg.is_frozen = ...    # (1, N_atoms) uint8, 0=moving, 1=frozen
-cfg.id = ...           # (1, N_atoms) uint32
-cfg.atomic_nrs = ...   # (1, N_atoms) int32
+cfg.positions  = ...    # (1, 3*N_atoms) flat coordinates
+cfg.is_frozen  = ...    # (1, N_atoms) uint8, 0=moving, 1=frozen
+cfg.id         = ...    # (1, N_atoms) uint32
+cfg.atomic_nrs = ...    # (1, N_atoms) int32
 
 # Per-atom type indices: e.g. 0 for H, 1 for Cu
 atom_types = np.array([1, 1, ..., 0, 0], dtype=np.uint32)
@@ -255,58 +230,111 @@ gpr_optim.initialize_atoms_config(
 #+end_src
 
 Without this call, =execute()= will fail with "The structure of atoms
-configuration is incorrect!" and likely segfault.
+configuration is incorrect!" and segfault.
+
+* Using ASE calculators
+
+The =ase_potential= helper adapts any ASE =Atoms= + =Calculator= for
+use with the dimer:
+
+#+begin_src python
+from ase import Atoms
+from ase.calculators.emt import EMT
+import gpr_optim
+
+atoms = Atoms("Cu4", positions=[[0,0,0],[2,0,0],[0,2,0],[2,2,0]], pbc=False)
+atoms.calc = EMT()
+
+pot_fn = gpr_optim.ase_potential(atoms)
+# pot_fn can now be passed to run_dimer() or PotentialWrapper()
+#+end_src
+
+The =Atoms= object is updated in-place on each force evaluation, so
+after the search completes you can inspect =atoms.positions= to see
+the final configuration.
+
+For [[https://github.com/HaoZeke/pypotlib][pypotlib]] potentials, use the ASE adapter:
+
+#+begin_src python
+from pypotlib import cpot
+from pypotlib.ase_adapters import PyPotLibCalc
+
+atoms.calc = PyPotLibCalc(cpot.CuH2Pot())
+pot_fn = gpr_optim.ase_potential(atoms)
+#+end_src
+
+* Custom potential callback
+
+Any Python callable with this signature works:
+
+#+begin_src python
+def potential(positions, atomic_numbers, forces, box):
+    """
+    Parameters
+    ----------
+    positions : ndarray, shape (N, 3), read-only
+    atomic_numbers : ndarray, shape (N,), dtype int, read-only
+    forces : ndarray, shape (N, 3), writable -- write -dV/dR into this
+    box : ndarray, shape (3, 3), read-only
+
+    Returns
+    -------
+    energy : float
+    """
+    forces[:] = computed_forces
+    return energy
+#+end_src
 
 * API reference
 
 ** Classes
 
-| Class               | Description                                                    |
-|---------------------+----------------------------------------------------------------|
-| =AtomicDimer=       | Main GPR dimer optimizer                                       |
-| =Observation=       | Holds R (coordinates), E (energies), G (gradients) as matrices |
-| =AtomsConfiguration= | Atomic positions, frozen flags, IDs, and atomic numbers      |
-| =PotentialWrapper=  | Wraps a Python callable for the C++ engine                     |
+| Class                | Description                                                    |
+|----------------------+----------------------------------------------------------------|
+| =AtomicDimer=        | Main GPR dimer optimizer                                       |
+| =Observation=        | Holds R (coordinates), E (energies), G (gradients) as matrices |
+| =AtomsConfiguration= | Atomic positions, frozen flags, IDs, and atomic numbers       |
+| =PotentialWrapper=   | Wraps a Python callable for the C++ engine                     |
 
 ** AtomicDimer methods
 
-| Method                          | Returns             | Description                          |
-|---------------------------------+---------------------+--------------------------------------|
-| =initialize(...)=              | None                | Set up with parameters & initial data |
-| =execute(potential)=           | None                | Run the optimization (GIL released)  |
-| =get_final_energy()=          | float               | Energy at converged saddle point     |
-| =get_final_coord_of_mid_point()= | ndarray          | Final coordinates                    |
-| =get_final_force_at_mid_point()= | ndarray          | Final forces                         |
-| =get_final_curvature()=       | float               | Curvature along dimer axis           |
-| =get_total_force_calls()=     | int                 | True potential evaluations           |
-| =get_total_gpr_force_calls()= | int                 | GPR model evaluations                |
-| =get_iterations()=            | int                 | Outer iterations completed           |
-| =atoms_config=                 | AtomsConfiguration  | Read/write atomic configuration      |
+| Method                             | Returns            | Description                          |
+|------------------------------------+--------------------+--------------------------------------|
+| =initialize(...)=                  | None               | Set up with parameters & initial data |
+| =execute(potential)=               | None               | Run the optimization (GIL released)  |
+| =get_final_energy()=              | float              | Energy at converged saddle point     |
+| =get_final_coord_of_mid_point()=  | ndarray            | Final coordinates                    |
+| =get_final_force_at_mid_point()=  | ndarray            | Final forces                         |
+| =get_final_curvature()=           | float              | Curvature along dimer axis           |
+| =get_total_force_calls()=         | int                | True potential evaluations           |
+| =get_total_gpr_force_calls()=     | int                | GPR model evaluations                |
+| =get_iterations()=                | int                | Outer iterations completed           |
+| =atoms_config=                     | AtomsConfiguration | Read/write atomic configuration      |
 
 ** Enums
 
-| Enum                     | Values                                     |
-|--------------------------+--------------------------------------------|
-| =DistanceMetricType=     | =MAX_1D_LOG=, =RMSD=, =EMD=               |
-| =DebugLevels=            | =DEBUG_L0=, =DEBUG_L1=, =DEBUG_L2=, =DEBUG_L3= |
-| =OptimizationAlgorithms= | =SCG_opt=, =ADAM_opt=                     |
-| =FrozenAndMovingAtoms=   | =MOVING_ATOM=, =FROZEN_ATOM=               |
+| Enum                     | Values                                           |
+|--------------------------+--------------------------------------------------|
+| =DistanceMetricType=     | =MAX_1D_LOG=, =RMSD=, =EMD=                     |
+| =DebugLevels=            | =DEBUG_L0=, =DEBUG_L1=, =DEBUG_L2=, =DEBUG_L3=  |
+| =OptimizationAlgorithms= | =SCG_opt=, =ADAM_opt=                           |
+| =FrozenAndMovingAtoms=   | =MOVING_ATOM=, =FROZEN_ATOM=                    |
 
 ** Convenience functions
 
-| Function                           | Description                                |
-|------------------------------------+--------------------------------------------|
-| =run_dimer(...)=                   | One-call dimer search                      |
-| =ase_potential(atoms)=             | Wrap an ASE Atoms+Calculator as a callback |
-| =default_parameters()=             | Dict of all C++ parameter defaults         |
-| =initialize_atoms_config(...)=     | Set up internal structures for GPR model   |
+| Function                       | Description                                |
+|--------------------------------+--------------------------------------------|
+| =run_dimer(...)=               | One-call dimer search                      |
+| =ase_potential(atoms)=         | Wrap an ASE Atoms+Calculator as a callback |
+| =default_parameters()=         | Dict of all C++ parameter defaults         |
+| =initialize_atoms_config(...)= | Set up internal structures for GPR model   |
 
 * Data layout conventions
 
 - *Coordinates* are stored as row-major =(N_obs, 3*N_atoms)= matrices
   (each row is a flattened =[x1,y1,z1, x2,y2,z2, ...]=).
 - *Energies* are =(N_obs, 1)= matrices.
-- *Cell dimensions* are a flat 9-element array representing a 3x3
+- *Cell dimensions* are a flat 9-element array representing a 3×3
   matrix in row-major order:
   =[a_x, a_y, a_z, b_x, b_y, b_z, c_x, c_y, c_z]=.
 - The =is_frozen= field uses =0= for moving atoms and =1= for frozen.
