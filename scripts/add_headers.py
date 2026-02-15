@@ -70,9 +70,9 @@ def add_headers(directories, file_types, cchar):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Add SPDX headers to source files.")
     parser.add_argument("--dirs", type=str, required=True, nargs="+")
-    parser.add_argument("--ftypes", type=str, required=True,
-                        help="Comma-separated file extensions")
-    parser.add_argument("--cchar", type=str, default="//",
-                        choices=["//", "#", "!"])
+    parser.add_argument(
+        "--ftypes", type=str, required=True, help="Comma-separated file extensions"
+    )
+    parser.add_argument("--cchar", type=str, default="//", choices=["//", "#", "!"])
     args = parser.parse_args()
     add_headers(args.dirs, args.ftypes.split(","), args.cchar)

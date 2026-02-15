@@ -35,12 +35,11 @@
 #ifndef GPR_LINALG_KOKKOSBACKEND_H_
 #define GPR_LINALG_KOKKOSBACKEND_H_
 
-#include <Kokkos_Core.hpp>
 #include <KokkosBatched_Potrf.hpp>
 #include <KokkosBlas2_trsv.hpp>
 #include <KokkosBlas3_gemm.hpp>
 #include <KokkosBlas3_trsm.hpp>
-
+#include <Kokkos_Core.hpp>
 #include <cmath>
 
 namespace gpr {
@@ -49,25 +48,23 @@ namespace linalg {
 namespace detail {
 
 using exec_space = Kokkos::DefaultExecutionSpace;
-using mem_space  = typename exec_space::memory_space;
+using mem_space = typename exec_space::memory_space;
 
-using device_matrix_t =
-    Kokkos::View<double**, Kokkos::LayoutLeft, mem_space>;
-using device_vector_t =
-    Kokkos::View<double*, mem_space>;
+using device_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft, mem_space>;
+using device_vector_t = Kokkos::View<double*, mem_space>;
 
-using host_matrix_t =
-    Kokkos::View<double**, Kokkos::LayoutLeft,
-                 Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
+using host_matrix_t = Kokkos::View<double**, Kokkos::LayoutLeft,
+                                   Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
 using host_const_matrix_t =
-    Kokkos::View<const double**, Kokkos::LayoutLeft,
-                 Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
+    Kokkos::View<const double**, Kokkos::LayoutLeft, Kokkos::HostSpace,
+                 Kokkos::MemoryUnmanaged>;
 using host_vector_t =
     Kokkos::View<double*, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
 using host_const_vector_t =
     Kokkos::View<const double*, Kokkos::HostSpace, Kokkos::MemoryUnmanaged>;
 
-inline void ensure_kokkos() {
+inline void ensure_kokkos()
+{
     if (!Kokkos::is_initialized()) {
         Kokkos::initialize();
         std::atexit([]() {
@@ -77,38 +74,46 @@ inline void ensure_kokkos() {
 }
 
 // Wrap Eigen data in unmanaged host views
-inline host_const_matrix_t wrap(const EigenMatrix& M) {
+inline host_const_matrix_t wrap(const EigenMatrix& M)
+{
     return host_const_matrix_t(M.data(), M.rows(), M.cols());
 }
-inline host_matrix_t wrap(EigenMatrix& M) {
+inline host_matrix_t wrap(EigenMatrix& M)
+{
     return host_matrix_t(M.data(), M.rows(), M.cols());
 }
-inline host_const_vector_t wrap(const Eigen::VectorXd& v) {
+inline host_const_vector_t wrap(const Eigen::VectorXd& v)
+{
     return host_const_vector_t(v.data(), v.size());
 }
-inline host_vector_t wrap(Eigen::VectorXd& v) {
+inline host_vector_t wrap(Eigen::VectorXd& v)
+{
     return host_vector_t(v.data(), v.size());
 }
 
 // Copy host view to device (no-op when execution space is host)
-inline device_matrix_t to_device(host_const_matrix_t h, const char* label) {
+inline device_matrix_t to_device(host_const_matrix_t h, const char* label)
+{
     device_matrix_t d(label, h.extent(0), h.extent(1));
     Kokkos::deep_copy(d, h);
     return d;
 }
-inline device_vector_t to_device(host_const_vector_t h, const char* label) {
+inline device_vector_t to_device(host_const_vector_t h, const char* label)
+{
     device_vector_t d(label, h.extent(0));
     Kokkos::deep_copy(d, h);
     return d;
 }
 
 // Copy device view back to Eigen
-inline void to_eigen(const device_matrix_t& d, EigenMatrix& M) {
+inline void to_eigen(const device_matrix_t& d, EigenMatrix& M)
+{
     M.resize(d.extent(0), d.extent(1));
     auto h = wrap(M);
     Kokkos::deep_copy(h, d);
 }
-inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v) {
+inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v)
+{
     v.resize(d.extent(0));
     auto h = wrap(v);
     Kokkos::deep_copy(h, d);
@@ -116,14 +121,16 @@ inline void to_eigen(const device_vector_t& d, Eigen::VectorXd& v) {
 
 }  // namespace detail
 
-inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
+inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+{
     detail::ensure_kokkos();
     const int n = static_cast<int>(C.rows());
 
     auto d_L = detail::to_device(detail::wrap(C), "chol_L");
 
     // SerialPotrf modifies in-place, storing L in the lower triangle.
-    // Wrapped in parallel_for(1) so it compiles for both host and device spaces.
+    // Wrapped in parallel_for(1) so it compiles for both host and device
+    // spaces.
     Kokkos::View<int, detail::mem_space> d_info("info");
     Kokkos::parallel_for(
         "potrf", Kokkos::RangePolicy<detail::exec_space>(0, 1),
@@ -134,8 +141,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
         });
     Kokkos::fence();
 
-    auto h_info = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(),
-                                                       d_info);
+    auto h_info =
+        Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), d_info);
     if (h_info() != 0) return false;
 
     detail::to_eigen(d_L, L);
@@ -148,7 +155,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
 }
 
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b) {
+                                     const Eigen::VectorXd& b)
+{
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsv_L");
     auto d_x = detail::to_device(detail::wrap(b), "trsv_x");
@@ -163,7 +171,8 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b) {
+                                  const Eigen::VectorXd& b)
+{
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsv_L");
     auto d_x = detail::to_device(detail::wrap(b), "trsv_x");
@@ -177,8 +186,8 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     return x;
 }
 
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
-                                     const EigenMatrix& B) {
+inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
     detail::ensure_kokkos();
     auto d_L = detail::to_device(detail::wrap(L), "trsm_L");
     auto d_X = detail::to_device(detail::wrap(B), "trsm_X");
@@ -192,7 +201,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     return X;
 }
 
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
+inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
+{
     detail::ensure_kokkos();
     const int n = static_cast<int>(L.rows());
 
@@ -221,7 +231,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
     return invC;
 }
 
-inline double trace_product(const EigenMatrix& A, const EigenMatrix& B) {
+inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
+{
     detail::ensure_kokkos();
     const int rows = static_cast<int>(A.rows());
     const int cols = static_cast<int>(A.cols());
@@ -242,7 +253,8 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B) {
     return result;
 }
 
-inline double log_det_cholesky(const EigenMatrix& L) {
+inline double log_det_cholesky(const EigenMatrix& L)
+{
     detail::ensure_kokkos();
     const int n = static_cast<int>(L.rows());
 
@@ -250,11 +262,8 @@ inline double log_det_cholesky(const EigenMatrix& L) {
 
     double result = 0.0;
     Kokkos::parallel_reduce(
-        "log_det_cholesky",
-        Kokkos::RangePolicy<detail::exec_space>(0, n),
-        KOKKOS_LAMBDA(int i, double& lsum) {
-            lsum += Kokkos::log(d_L(i, i));
-        },
+        "log_det_cholesky", Kokkos::RangePolicy<detail::exec_space>(0, n),
+        KOKKOS_LAMBDA(int i, double& lsum) { lsum += Kokkos::log(d_L(i, i)); },
         result);
     return result;
 }

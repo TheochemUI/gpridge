@@ -40,7 +40,8 @@
 namespace gpr {
 namespace linalg {
 
-inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
+inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+{
     const int n = static_cast<int>(C.rows());
     L = C;  // dpotrf works in-place
     int info = LAPACKE_dpotrf(LAPACK_COL_MAJOR, 'L', n, L.data(), n);
@@ -53,27 +54,29 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
 }
 
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b) {
+                                     const Eigen::VectorXd& b)
+{
     Eigen::VectorXd x = b;
     const int n = static_cast<int>(L.rows());
     // Solve L x = b  (Lower, NoTrans, NonUnit)
-    cblas_dtrsv(CblasColMajor, CblasLower, CblasNoTrans, CblasNonUnit,
-                n, L.data(), n, x.data(), 1);
+    cblas_dtrsv(CblasColMajor, CblasLower, CblasNoTrans, CblasNonUnit, n,
+                L.data(), n, x.data(), 1);
     return x;
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b) {
+                                  const Eigen::VectorXd& b)
+{
     Eigen::VectorXd x = b;
     const int n = static_cast<int>(L.rows());
     // Solve L^T x = b  (Lower, Trans, NonUnit)
-    cblas_dtrsv(CblasColMajor, CblasLower, CblasTrans, CblasNonUnit,
-                n, L.data(), n, x.data(), 1);
+    cblas_dtrsv(CblasColMajor, CblasLower, CblasTrans, CblasNonUnit, n,
+                L.data(), n, x.data(), 1);
     return x;
 }
 
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
-                                     const EigenMatrix& B) {
+inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
     EigenMatrix X = B;
     const int m = static_cast<int>(L.rows());
     const int n = static_cast<int>(B.cols());
@@ -83,7 +86,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     return X;
 }
 
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
+inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
+{
     const int n = static_cast<int>(L.rows());
     EigenMatrix invC = L;
     // dpotri computes the inverse from the Cholesky factor in-place.
@@ -97,18 +101,17 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
     return invC;
 }
 
-inline double trace_product(const EigenMatrix& A, const EigenMatrix& B) {
+inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
+{
     // Frobenius inner product: sum_{ij} A_ij * B_ij
     // Both matrices are ColMajor, so we can treat them as flat vectors.
     const auto n = A.size();
-    return std::transform_reduce(
-        std::execution::par_unseq,
-        A.data(), A.data() + n,
-        B.data(),
-        0.0);
+    return std::transform_reduce(std::execution::par_unseq, A.data(),
+                                 A.data() + n, B.data(), 0.0);
 }
 
-inline double log_det_cholesky(const EigenMatrix& L) {
+inline double log_det_cholesky(const EigenMatrix& L)
+{
     const int n = static_cast<int>(L.rows());
     const int stride = n + 1;  // diagonal stride in ColMajor
     double sum = 0.0;

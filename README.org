@@ -99,14 +99,14 @@ If you use this software please cite the following:
 #+end_src
 
 * Contributing
-*Do* run ~pre-commit~ before actually submitting pull requests!
+*Do* run ~prek~ before actually submitting pull requests!
 #+begin_src bash
-pipx run pre-commit run --all-files
+uvx prek -a
 #+end_src
 
 For best results, consider installing the ~git~ hook as well.
 #+begin_src bash
-pipx run pre-commit install
+uvx prek install
 #+end_src
 
 See [[file:CONTRIBUTING.md][CONTRIBUTING]] and [[file:CODE_OF_CONDUCT.md][Code of Conduct]].

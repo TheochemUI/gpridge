@@ -1,22 +1,22 @@
 
 # Table of Contents
 
-1.  [About](#org41ad504)
-    1.  [Features](#orgfb2d373)
-    2.  [Build](#org7ec0e27)
-        1.  [Pixi](#orgcc46ad9)
-        2.  [Python](#orgcb798b6)
-    3.  [Running Tests](#org9799af3)
-        1.  [C++](#org320dc2e)
-        2.  [Python](#org29b96ef)
-    4.  [Linear Algebra Backends](#orgb943a38)
-    5.  [Documentation](#orgd0efab9)
-2.  [Citation](#org0fe3d67)
-3.  [Contributing](#org20b4547)
-4.  [License](#org4962df1)
+1.  [About](#orgc8c1521)
+    1.  [Features](#org5dae002)
+    2.  [Build](#org0f5425a)
+        1.  [Pixi](#org26c9448)
+        2.  [Python](#org4c945fa)
+    3.  [Running Tests](#orgca6da24)
+        1.  [C++](#org69e338b)
+        2.  [Python](#org353f631)
+    4.  [Linear Algebra Backends](#org506a6dd)
+    5.  [Documentation](#orgc0bb827)
+2.  [Citation](#org0c2aed9)
+3.  [Contributing](#org7276d3f)
+4.  [License](#orgb56bbec)
 
 
-<a id="org41ad504"></a>
+<a id="orgc8c1521"></a>
 
 # About
 
@@ -28,7 +28,7 @@
     [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml)
 
 
-<a id="orgfb2d373"></a>
+<a id="org5dae002"></a>
 
 ## Features
 
@@ -41,12 +41,12 @@
 -   Serialization via [Cap'n Proto](https://capnproto.org/)
 
 
-<a id="org7ec0e27"></a>
+<a id="org0f5425a"></a>
 
 ## Build
 
 
-<a id="orgcc46ad9"></a>
+<a id="org26c9448"></a>
 
 ### Pixi
 
@@ -59,7 +59,7 @@ A release build:
     meson setup builddir --buildtype=release --optimization=3
 
 
-<a id="orgcb798b6"></a>
+<a id="org4c945fa"></a>
 
 ### Python
 
@@ -70,12 +70,12 @@ Or from source:
     pixi run -e python build
 
 
-<a id="org9799af3"></a>
+<a id="orgca6da24"></a>
 
 ## Running Tests
 
 
-<a id="org320dc2e"></a>
+<a id="org69e338b"></a>
 
 ### C++
 
@@ -83,14 +83,14 @@ Or from source:
     meson test -C bbdir
 
 
-<a id="org29b96ef"></a>
+<a id="org353f631"></a>
 
 ### Python
 
     pixi run -e python test
 
 
-<a id="orgb943a38"></a>
+<a id="org506a6dd"></a>
 
 ## Linear Algebra Backends
 
@@ -152,7 +152,7 @@ All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
 backends copy data to device, compute, and copy back.
 
 
-<a id="orgd0efab9"></a>
+<a id="orgc0bb827"></a>
 
 ## Documentation
 
@@ -166,7 +166,7 @@ theme.  The release tarball is downloaded automatically on first build:
 Javadoc-style comments are used throughout.
 
 
-<a id="org0fe3d67"></a>
+<a id="org0c2aed9"></a>
 
 # Citation
 
@@ -181,24 +181,23 @@ If you use this software please cite the following:
     }
 
 
-<a id="org20b4547"></a>
+<a id="org7276d3f"></a>
 
 # Contributing
 
-**Do** run `pre-commit` before actually submitting pull requests!
+**Do** run `prek` before actually submitting pull requests!
 
-    pipx run pre-commit run --all-files
+    uvx prek -a
 
 For best results, consider installing the `git` hook as well.
 
-    pipx run pre-commit install
+    uvx prek install
 
 See [CONTRIBUTING](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 
 
-<a id="org4962df1"></a>
+<a id="orgb56bbec"></a>
 
 # License
 
 [MIT](https://opensource.org/licenses/MIT).
-

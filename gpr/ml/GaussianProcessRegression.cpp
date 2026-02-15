@@ -550,8 +550,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior);
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
-                                 *sexpat_cov_func, gdata, gprior);
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
+                                 gdata, gprior);
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood

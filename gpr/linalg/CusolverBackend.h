@@ -43,24 +43,28 @@ namespace linalg {
 namespace detail {
 
 // ---------- error checking helpers ----------
-inline void check_cuda(cudaError_t err, const char* msg) {
+inline void check_cuda(cudaError_t err, const char* msg)
+{
     if (err != cudaSuccess)
         throw std::runtime_error(std::string(msg) + ": " +
                                  cudaGetErrorString(err));
 }
-inline void check_cusolver(cusolverStatus_t s, const char* msg) {
+inline void check_cusolver(cusolverStatus_t s, const char* msg)
+{
     if (s != CUSOLVER_STATUS_SUCCESS)
-        throw std::runtime_error(std::string(msg) +
-                                 ": cuSOLVER error " + std::to_string(s));
+        throw std::runtime_error(std::string(msg) + ": cuSOLVER error " +
+                                 std::to_string(s));
 }
-inline void check_cublas(cublasStatus_t s, const char* msg) {
+inline void check_cublas(cublasStatus_t s, const char* msg)
+{
     if (s != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error(std::string(msg) +
-                                 ": cuBLAS error " + std::to_string(s));
+        throw std::runtime_error(std::string(msg) + ": cuBLAS error " +
+                                 std::to_string(s));
 }
 
 // ---------- singleton handles ----------
-inline cusolverDnHandle_t& cusolver_handle() {
+inline cusolverDnHandle_t& cusolver_handle()
+{
     static cusolverDnHandle_t h = [] {
         cusolverDnHandle_t tmp;
         check_cusolver(cusolverDnCreate(&tmp), "cusolverDnCreate");
@@ -68,7 +72,8 @@ inline cusolverDnHandle_t& cusolver_handle() {
     }();
     return h;
 }
-inline cublasHandle_t& cublas_handle() {
+inline cublasHandle_t& cublas_handle()
+{
     static cublasHandle_t h = [] {
         cublasHandle_t tmp;
         check_cublas(cublasCreate(&tmp), "cublasCreate");
@@ -81,44 +86,70 @@ inline cublasHandle_t& cublas_handle() {
 struct DevBuf {
     double* ptr = nullptr;
     DevBuf() = default;
-    explicit DevBuf(size_t count) {
+    explicit DevBuf(size_t count)
+    {
         check_cuda(cudaMalloc(&ptr, count * sizeof(double)), "cudaMalloc");
     }
-    ~DevBuf() { if (ptr) cudaFree(ptr); }
+    ~DevBuf()
+    {
+        if (ptr) cudaFree(ptr);
+    }
     DevBuf(const DevBuf&) = delete;
     DevBuf& operator=(const DevBuf&) = delete;
-    DevBuf(DevBuf&& o) noexcept : ptr(o.ptr) { o.ptr = nullptr; }
-    operator double*() { return ptr; }
-    operator const double*() const { return ptr; }
+    DevBuf(DevBuf&& o) noexcept : ptr(o.ptr)
+    {
+        o.ptr = nullptr;
+    }
+    operator double*()
+    {
+        return ptr;
+    }
+    operator const double*() const
+    {
+        return ptr;
+    }
 };
 
 struct DevInt {
     int* ptr = nullptr;
-    DevInt() { check_cuda(cudaMalloc(&ptr, sizeof(int)), "cudaMalloc(int)"); }
-    ~DevInt() { if (ptr) cudaFree(ptr); }
+    DevInt()
+    {
+        check_cuda(cudaMalloc(&ptr, sizeof(int)), "cudaMalloc(int)");
+    }
+    ~DevInt()
+    {
+        if (ptr) cudaFree(ptr);
+    }
     DevInt(const DevInt&) = delete;
     DevInt& operator=(const DevInt&) = delete;
-    int get() const {
+    int get() const
+    {
         int val;
-        check_cuda(cudaMemcpy(&val, ptr, sizeof(int),
-                               cudaMemcpyDeviceToHost), "cudaMemcpy(info)");
+        check_cuda(cudaMemcpy(&val, ptr, sizeof(int), cudaMemcpyDeviceToHost),
+                   "cudaMemcpy(info)");
         return val;
     }
-    operator int*() { return ptr; }
+    operator int*()
+    {
+        return ptr;
+    }
 };
 
-inline void h2d(double* dst, const double* src, size_t n) {
-    check_cuda(cudaMemcpy(dst, src, n * sizeof(double),
-                           cudaMemcpyHostToDevice), "h2d");
+inline void h2d(double* dst, const double* src, size_t n)
+{
+    check_cuda(cudaMemcpy(dst, src, n * sizeof(double), cudaMemcpyHostToDevice),
+               "h2d");
 }
-inline void d2h(double* dst, const double* src, size_t n) {
-    check_cuda(cudaMemcpy(dst, src, n * sizeof(double),
-                           cudaMemcpyDeviceToHost), "d2h");
+inline void d2h(double* dst, const double* src, size_t n)
+{
+    check_cuda(cudaMemcpy(dst, src, n * sizeof(double), cudaMemcpyDeviceToHost),
+               "d2h");
 }
 
 }  // namespace detail
 
-inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
+inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
+{
     const int n = static_cast<int>(C.rows());
     detail::DevBuf d_A(n * n);
     detail::h2d(d_A, C.data(), n * n);
@@ -127,15 +158,14 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
     int lwork = 0;
     detail::check_cusolver(
         cusolverDnDpotrf_bufferSize(detail::cusolver_handle(),
-                                     CUBLAS_FILL_MODE_LOWER, n, d_A, n,
-                                     &lwork),
+                                    CUBLAS_FILL_MODE_LOWER, n, d_A, n, &lwork),
         "potrf_bufferSize");
     detail::DevBuf d_work(lwork);
-    detail::DevInt  d_info;
+    detail::DevInt d_info;
 
     detail::check_cusolver(
-        cusolverDnDpotrf(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
-                          n, d_A, n, d_work, lwork, d_info),
+        cusolverDnDpotrf(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n,
+                         d_A, n, d_work, lwork, d_info),
         "potrf");
 
     int info = d_info.get();
@@ -151,7 +181,8 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L) {
 }
 
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
-                                     const Eigen::VectorXd& b) {
+                                     const Eigen::VectorXd& b)
+{
     const int n = static_cast<int>(L.rows());
     detail::DevBuf d_L(n * n);
     detail::DevBuf d_x(n);
@@ -161,7 +192,7 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     // Solve L x = b  (Lower, NoTrans, NonUnit)
     detail::check_cublas(
         cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                     CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L, n, d_x, 1),
+                    CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L, n, d_x, 1),
         "dtrsv fwd");
 
     Eigen::VectorXd x(n);
@@ -170,7 +201,8 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b) {
+                                  const Eigen::VectorXd& b)
+{
     const int n = static_cast<int>(L.rows());
     detail::DevBuf d_L(n * n);
     detail::DevBuf d_x(n);
@@ -180,7 +212,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     // Solve L^T x = b  (Lower, Trans, NonUnit)
     detail::check_cublas(
         cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                     CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L, n, d_x, 1),
+                    CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L, n, d_x, 1),
         "dtrsv back");
 
     Eigen::VectorXd x(n);
@@ -188,8 +220,8 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     return x;
 }
 
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
-                                     const EigenMatrix& B) {
+inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
     const int m = static_cast<int>(L.rows());
     const int n = static_cast<int>(B.cols());
     detail::DevBuf d_L(m * m);
@@ -201,8 +233,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     // Solve L X = B  (Left, Lower, NoTrans, NonUnit)
     detail::check_cublas(
         cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
-                     CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N,
-                     CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L, m, d_X, m),
+                    CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT,
+                    m, n, &alpha, d_L, m, d_X, m),
         "dtrsm");
 
     EigenMatrix X(m, n);
@@ -210,7 +242,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     return X;
 }
 
-inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
+inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
+{
     const int n = static_cast<int>(L.rows());
     detail::DevBuf d_A(n * n);
     detail::h2d(d_A, L.data(), n * n);
@@ -219,15 +252,14 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
     int lwork = 0;
     detail::check_cusolver(
         cusolverDnDpotri_bufferSize(detail::cusolver_handle(),
-                                     CUBLAS_FILL_MODE_LOWER, n, d_A, n,
-                                     &lwork),
+                                    CUBLAS_FILL_MODE_LOWER, n, d_A, n, &lwork),
         "potri_bufferSize");
     detail::DevBuf d_work(lwork);
-    detail::DevInt  d_info;
+    detail::DevInt d_info;
 
     detail::check_cusolver(
-        cusolverDnDpotri(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
-                          n, d_A, n, d_work, lwork, d_info),
+        cusolverDnDpotri(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n,
+                         d_A, n, d_work, lwork, d_info),
         "potri");
 
     EigenMatrix invC(n, n);
@@ -239,7 +271,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L) {
     return invC;
 }
 
-inline double trace_product(const EigenMatrix& A, const EigenMatrix& B) {
+inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
+{
     const int total = static_cast<int>(A.size());
     detail::DevBuf d_A(total);
     detail::DevBuf d_B(total);
@@ -254,7 +287,8 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B) {
     return result;
 }
 
-inline double log_det_cholesky(const EigenMatrix& L) {
+inline double log_det_cholesky(const EigenMatrix& L)
+{
     // Diagonal access pattern makes GPU kernel overkill for typical GPR sizes.
     // Copy L back and compute on host.
     const int n = static_cast<int>(L.rows());
