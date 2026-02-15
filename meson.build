@@ -1,5 +1,5 @@
 project(
-    'gprd',
+    'gpr_optim',
     'cpp',
     version: '0.1.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
@@ -7,9 +7,9 @@ project(
 
 cmake = import('cmake')
 
-gprd_deps = []
-gprd_args = []
-gprd_incdirs = [include_directories('.')]
+gpr_optim_deps = []
+gpr_optim_args = []
+gpr_optim_incdirs = [include_directories('.')]
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -25,11 +25,11 @@ else
     eigen_dep = eigen_proj.get_variable('eigen_dep')
 endif
 
-gprd_deps += eigen_dep
+gpr_optim_deps += eigen_dep
 
 if get_option('use_openblas')
     openblas_dep = dependency('openblas', required: true)
-    gprd_deps += openblas_dep
+    gpr_optim_deps += openblas_dep
     add_project_arguments(
         '-DEIGEN_USE_BLAS',
         '-DEIGEN_USE_LAPACKE',
@@ -39,28 +39,28 @@ endif
 
 linalg_backend = get_option('linalg_backend')
 if linalg_backend == 'cusolver'
-    gprd_args += ['-DGPR_LINALG_CUSOLVER']
+    gpr_optim_args += ['-DGPR_LINALG_CUSOLVER']
     cc = meson.get_compiler('cpp')
-    gprd_deps += cc.find_library('cusolver', required: true)
-    gprd_deps += cc.find_library('cublas', required: true)
-    gprd_deps += cc.find_library('cudart', required: true)
+    gpr_optim_deps += cc.find_library('cusolver', required: true)
+    gpr_optim_deps += cc.find_library('cublas', required: true)
+    gpr_optim_deps += cc.find_library('cudart', required: true)
 elif linalg_backend == 'kokkos'
-    gprd_args += ['-DGPR_LINALG_KOKKOS']
-    gprd_deps += dependency('Kokkos', method: 'cmake', required: true)
-    gprd_deps += dependency('KokkosKernels', method: 'cmake', required: true)
+    gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
+    gpr_optim_deps += dependency('Kokkos', method: 'cmake', required: true)
+    gpr_optim_deps += dependency('KokkosKernels', method: 'cmake', required: true)
 elif linalg_backend == 'stdpar'
-    gprd_args += ['-DGPR_LINALG_STDPAR']
+    gpr_optim_args += ['-DGPR_LINALG_STDPAR']
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
     # for std::execution::par_unseq (GCC libstdc++ parallel STL).
     if not get_option('use_openblas')
         cc = meson.get_compiler('cpp')
-        gprd_deps += cc.find_library('lapacke', required: true)
-        gprd_deps += cc.find_library('cblas', required: true)
+        gpr_optim_deps += cc.find_library('lapacke', required: true)
+        gpr_optim_deps += cc.find_library('cblas', required: true)
     endif
-    gprd_deps += dependency('tbb', required: true)
+    gpr_optim_deps += dependency('tbb', required: true)
 endif
 
-gprd_sources = files(
+gpr_optim_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
     'gpr/AtomicDimerInit.cpp',
@@ -85,14 +85,14 @@ gprd_sources = files(
 )
 
 if get_option('use_highs')
-    gprd_args += ['-DUSE_HIGHS=TRUE']
+    gpr_optim_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
-    gprd_deps += highs_proj.get_variable('highs_dep')
-    gprd_incdirs += highs_proj.get_variable('_incdirs')
+    gpr_optim_deps += highs_proj.get_variable('highs_dep')
+    gpr_optim_incdirs += highs_proj.get_variable('_incdirs')
 endif
 
 if get_option('use_ceres')
-    gprd_args += ['-DUSE_CERES=TRUE']
+    gpr_optim_args += ['-DUSE_CERES=TRUE']
     ceres_dep = dependency(
         'Ceres',
         required: false,
@@ -114,13 +114,13 @@ if get_option('use_ceres')
         ceres = cmake.subproject('ceres-solver', options: ceres_opts)
         ceres_dep = ceres.dependency('ceres')
     endif
-    gprd_deps += ceres_dep
-    gprd_sources += files('gpr/ml/Ceres.cpp')
+    gpr_optim_deps += ceres_dep
+    gpr_optim_sources += files('gpr/ml/Ceres.cpp')
 endif
 
 if get_option('use_hdf5')
-    gprd_args += ['-DWITH_HDF5']
-    gprd_deps += dependency(
+    gpr_optim_args += ['-DWITH_HDF5']
+    gpr_optim_deps += dependency(
         'HighFive',
         method: 'cmake',
         modules: ['HighFive::HighFive'],
@@ -142,7 +142,7 @@ if get_option('use_mkl')
 endif
 
 if get_option('use_chemfiles')
-    gprd_args += ['-DUSE_CHEMFILES=TRUE']
+    gpr_optim_args += ['-DUSE_CHEMFILES=TRUE']
 
     # Try finding system-installed chemfiles first
     chemfiles_dep = dependency('chemfiles', method: 'cmake', required: false)
@@ -202,21 +202,21 @@ if get_option('use_rgpot')
         ],
     )
     rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
-    gprd_deps += rgpot_dep
-    gprd_args += ['-DUSE_RGPOT=TRUE']
+    gpr_optim_deps += rgpot_dep
+    gpr_optim_args += ['-DUSE_RGPOT=TRUE']
 endif
 
-libgprd = library(
-    'gprdimer',
-    gprd_sources,
-    dependencies: gprd_deps,
-    cpp_args: gprd_args,
+libgpr_optim = library(
+    'gpr_optim',
+    gpr_optim_sources,
+    dependencies: gpr_optim_deps,
+    cpp_args: gpr_optim_args,
     install: get_option('do_install'),
 )
 
-libgprd_dep = declare_dependency(
-    link_with: libgprd,
-    include_directories: gprd_incdirs,
+gpr_optim_dep = declare_dependency(
+    link_with: libgpr_optim,
+    include_directories: gpr_optim_incdirs,
 )
 
 if get_option('with_python')
@@ -234,20 +234,20 @@ if get_option('use_chemfiles')
     chemfiles_io = library(
         'chemfiles_io',
         'managers/io/ChemfilesManager.cpp',
-        dependencies: [gprd_deps, chemfiles_compile_dep, libgprd_dep],
-        cpp_args: gprd_args,
+        dependencies: [gpr_optim_deps, chemfiles_compile_dep, gpr_optim_dep],
+        cpp_args: gpr_optim_args,
         install: get_option('do_install'),
     )
 endif
 
 if get_option('use_capnp')
-    gprd_args += ['-DUSE_CAPNP=TRUE']
+    gpr_optim_args += ['-DUSE_CAPNP=TRUE']
     subdir('schema')
     capnp_fileloader = library(
         'capnp_fileloader',
         'managers/io/CapnProtoManager.cpp',
-        dependencies: [gprd_deps, capnp_rpc_dep, libgprd_dep],
-        cpp_args: gprd_args,
+        dependencies: [gpr_optim_deps, capnp_rpc_dep, gpr_optim_dep],
+        cpp_args: gpr_optim_args,
         link_with: param_capnp,
         install: get_option('do_install'),
     )
@@ -263,17 +263,17 @@ if get_option('with_tests')
         executable(
             'gprd',
             'main.cpp',
-            dependencies: [test_deps, gprd_deps, libgprd_dep, capnp_rpc_dep],
+            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep, capnp_rpc_dep],
             link_with: capnp_fileloader,
-            cpp_args: gprd_args,
+            cpp_args: gpr_optim_args,
             install: true,
         )
     else
         executable(
             'gprd',
             'main.cpp',
-            dependencies: [test_deps, gprd_deps, libgprd_dep],
-            cpp_args: gprd_args,
+            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep],
+            cpp_args: gpr_optim_args,
             install: true,
         )
     endif
@@ -294,3 +294,103 @@ if get_option('with_tests')
     )
 
 endif  # if subproject
+
+# Backward-compat aliases for eOn subproject consumption
+libgprd_dep = gpr_optim_dep
+gprd_deps = gpr_optim_deps
+
+if get_option('do_install')
+    install_headers(
+        'backend/Macros.h',
+        'backend/MatrixProperties.h',
+        'backend/DistibutionFunctions.h',
+        subdir: 'gproptim/backend',
+    )
+    install_headers(
+        'data_types/Coord.h',
+        'data_types/Field.h',
+        'data_types/Vector3_reg.h',
+        'data_types/EigenHelpers.h',
+        subdir: 'gproptim/data_types',
+    )
+    install_headers(
+        'structures/Structures.h',
+        subdir: 'gproptim/structures',
+    )
+    install_headers(
+        'gpr/AtomicDimer.h',
+        'gpr/AtomicDimer.inl',
+        'gpr/Enums.h',
+        subdir: 'gproptim/gpr',
+    )
+    install_headers(
+        'gpr/auxiliary/AdditionalFunctionality.h',
+        'gpr/auxiliary/AdditionalFunctionality.inl',
+        'gpr/auxiliary/Distance.h',
+        'gpr/auxiliary/Gradient.h',
+        'gpr/auxiliary/ProblemSetUp.h',
+        'gpr/auxiliary/ProblemSetUp.inl',
+        subdir: 'gproptim/gpr/auxiliary',
+    )
+    install_headers(
+        'gpr/covariance_functions/ConstantCF.h',
+        'gpr/covariance_functions/ConstantCF.inl',
+        'gpr/covariance_functions/SexpatCF.h',
+        'gpr/covariance_functions/SexpatCF.inl',
+        subdir: 'gproptim/gpr/covariance_functions',
+    )
+    install_headers(
+        'gpr/dimer/Dimer.h',
+        subdir: 'gproptim/gpr/dimer',
+    )
+    install_headers(
+        'gpr/linalg/Backend.h',
+        'gpr/linalg/EigenBackend.h',
+        'gpr/linalg/StdParBackend.h',
+        'gpr/linalg/KokkosBackend.h',
+        'gpr/linalg/CusolverBackend.h',
+        subdir: 'gproptim/gpr/linalg',
+    )
+    install_headers(
+        'gpr/ml/ADAM.h',
+        'gpr/ml/ADAM.inl',
+        'gpr/ml/Ceres.h',
+        'gpr/ml/Ceres.inl',
+        'gpr/ml/GaussianProcessRegression.h',
+        'gpr/ml/GaussianProcessRegression.inl',
+        'gpr/ml/ParamOpt.h',
+        'gpr/ml/SCG.h',
+        'gpr/ml/SCG.inl',
+        subdir: 'gproptim/gpr/ml',
+    )
+    install_headers(
+        'gpr/observation_models/LikGaussian.h',
+        'gpr/observation_models/LikGaussian.inl',
+        subdir: 'gproptim/gpr/observation_models',
+    )
+    install_headers(
+        'gpr/optimization/LBFGS.h',
+        subdir: 'gproptim/gpr/optimization',
+    )
+    install_headers(
+        'gpr/potentials/EAMPotential.h',
+        'gpr/potentials/PotentialWrapper.h',
+        subdir: 'gproptim/gpr/potentials',
+    )
+    install_headers(
+        'gpr/prior/PriorBase.h',
+        'gpr/prior/PriorGaussian.h',
+        'gpr/prior/PriorLogUnif.h',
+        'gpr/prior/PriorSqrtt.h',
+        'gpr/prior/PriorT.h',
+        'gpr/prior/PriorUnif.h',
+        subdir: 'gproptim/gpr/prior',
+    )
+    install_headers(
+        'managers/io/ErrorManager.h',
+        'managers/io/FileManager.h',
+        'managers/io/FileManager.inl',
+        'managers/io/LogManager.h',
+        subdir: 'gproptim/managers/io',
+    )
+endif

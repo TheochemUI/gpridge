@@ -1,4 +1,4 @@
-name: "Build GPRD API Docs"
+name: "Build gproptim API Docs"
 on:
   push:
   pull_request:
@@ -29,7 +29,16 @@ jobs:
       - name: Build documentation
         run: pixi r -e docs doxygen apidocs/Doxygen-prj.cfg
 
+      - name: Add CNAME
+        run: echo 'gproptim.rgoswami.me' > html/CNAME
+
+      - name: Inject analytics
+        run: |
+          find html -name '*.html' -exec sed -i \
+            's|</head>|<script defer data-domain="gproptim.rgoswami.me" src="https://analytics.turtletech.us/js/script.outbound-links.js"></script>\n</head>|' {} +
+
       - name: Deploy
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: peaceiris/actions-gh-pages@v3
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
