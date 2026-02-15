@@ -1,3 +1,16 @@
+/**
+ * @file EigenBackend.h
+ * @brief Default linalg backend — header-only Eigen implementations.
+ *
+ * Each function wraps the Eigen expression-template code that was previously
+ * inline in GaussianProcessRegression.cpp.  When @c use_openblas is enabled,
+ * Eigen internally delegates the heavy operations to BLAS/LAPACK, so this
+ * backend composes transparently with OpenBLAS/MKL.
+ *
+ * All functions are @c inline — the compiler produces identical code to what
+ * existed before the abstraction layer was introduced.
+ */
+
 #ifndef GPR_LINALG_EIGENBACKEND_H_
 #define GPR_LINALG_EIGENBACKEND_H_
 

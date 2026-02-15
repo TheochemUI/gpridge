@@ -1,10 +1,29 @@
+/**
+ * @file StdParBackend.h
+ * @brief Direct CBLAS/LAPACKE backend with C++17 parallel algorithms.
+ *
+ * Bypasses Eigen expression templates entirely for the 7 hot-path
+ * operations, calling CBLAS and LAPACKE routines directly on the raw
+ * column-major data pointers inside @c EigenMatrix.
+ *
+ * The @c trace_product function uses @c std::transform_reduce with
+ * @c std::execution::par_unseq to demonstrate C++17 parallel STL usage.
+ * The remaining operations (Cholesky, triangular solves, inverse) are
+ * inherently dense linear algebra and delegate to LAPACKE/CBLAS, which
+ * are already internally threaded when backed by OpenBLAS or MKL.
+ *
+ * @par Dependencies
+ * - CBLAS + LAPACKE (e.g. OpenBLAS, or system BLAS/LAPACK)
+ * - TBB (required by GCC's libstdc++ for @c std::execution::par_unseq)
+ *
+ * @par Meson usage
+ * @code
+ * meson setup builddir -Dlinalg_backend=stdpar
+ * @endcode
+ */
+
 #ifndef GPR_LINALG_STDPARBACKEND_H_
 #define GPR_LINALG_STDPARBACKEND_H_
-
-// Direct CBLAS/LAPACKE backend with C++17 parallel algorithms for reductions.
-// Bypasses Eigen expression templates entirely for the 7 hot-path operations.
-// Requires: CBLAS + LAPACKE (e.g. from OpenBLAS) and optionally TBB for
-//           std::execution::par_unseq (GCC's libstdc++ parallel STL).
 
 #include <cblas.h>
 #include <lapacke.h>

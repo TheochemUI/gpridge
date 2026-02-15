@@ -1,11 +1,29 @@
+/**
+ * @file CusolverBackend.h
+ * @brief cuSOLVER + cuBLAS backend for NVIDIA GPUs.
+ *
+ * Every operation copies data to device memory, runs the corresponding
+ * cuSOLVER or cuBLAS routine, and copies the result back.  Because only
+ * host-side CUDA runtime API calls are used (no @c __device__ code),
+ * this header can be compiled by a regular C++ compiler — @c nvcc is
+ * @b not required.
+ *
+ * cuSOLVER / cuBLAS handles are created lazily as function-local statics
+ * (thread-safe in C++11+).  Device memory uses RAII wrappers.
+ *
+ * @par Dependencies
+ * - CUDA runtime (@c cudart)
+ * - cuSOLVER (@c cusolver)
+ * - cuBLAS  (@c cublas)
+ *
+ * @par Meson usage
+ * @code
+ * meson setup builddir -Dlinalg_backend=cusolver
+ * @endcode
+ */
+
 #ifndef GPR_LINALG_CUSOLVERBACKEND_H_
 #define GPR_LINALG_CUSOLVERBACKEND_H_
-
-// cuSOLVER + cuBLAS backend for NVIDIA GPUs.
-// All operations copy data to device, compute, and copy back.
-// Compiled as regular C++ (no nvcc required — only host-side API calls).
-//
-// Requires: CUDA runtime, cuSOLVER, cuBLAS libraries.
 
 #include <cublas_v2.h>
 #include <cuda_runtime.h>
