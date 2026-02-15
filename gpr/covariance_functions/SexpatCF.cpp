@@ -14,7 +14,7 @@
 #include "../auxiliary/Gradient.h"
 #include "../prior/PriorGaussian.h"
 #include "../prior/PriorSqrtt.h"
-#include "../managers/io/ErrorManager.h"
+#include "../../managers/io/ErrorManager.h"
 
 namespace gpr {
 

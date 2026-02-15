@@ -22,7 +22,7 @@
 
 #include "../../backend/DistibutionFunctions.h"
 #include "../auxiliary/Distance.h"
-#include "../managers/io/ErrorManager.h"
+#include "../../managers/io/ErrorManager.h"
 
 namespace gpr {
 
