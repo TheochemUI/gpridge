@@ -37,6 +37,29 @@ if get_option('use_openblas')
     )
 endif
 
+linalg_backend = get_option('linalg_backend')
+if linalg_backend == 'cusolver'
+    gprd_args += ['-DGPR_LINALG_CUSOLVER']
+    cc = meson.get_compiler('cpp')
+    gprd_deps += cc.find_library('cusolver', required: true)
+    gprd_deps += cc.find_library('cublas', required: true)
+    gprd_deps += cc.find_library('cudart', required: true)
+elif linalg_backend == 'kokkos'
+    gprd_args += ['-DGPR_LINALG_KOKKOS']
+    gprd_deps += dependency('Kokkos', method: 'cmake', required: true)
+    gprd_deps += dependency('KokkosKernels', method: 'cmake', required: true)
+elif linalg_backend == 'stdpar'
+    gprd_args += ['-DGPR_LINALG_STDPAR']
+    # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
+    # for std::execution::par_unseq (GCC libstdc++ parallel STL).
+    if not get_option('use_openblas')
+        cc = meson.get_compiler('cpp')
+        gprd_deps += cc.find_library('lapacke', required: true)
+        gprd_deps += cc.find_library('cblas', required: true)
+    endif
+    gprd_deps += dependency('tbb', required: true)
+endif
+
 gprd_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',

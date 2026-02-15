@@ -9,6 +9,8 @@
 #ifndef GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
+#include "gpr/linalg/Backend.h"
+
 namespace gpr {
 
 inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
@@ -353,7 +355,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // Evaluate the gradient with respect to covariance function parameters
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             double Bdl = b.dot(DKffc[elt] * b);
-            double Cdl = invC.cwiseProduct(DKffc[elt]).sum();
+            double Cdl = linalg::trace_product(invC, DKffc[elt]);
             *(gdata.data() + elt) = 0.5 * (Cdl - Bdl);
         }
         gpr::field::appendRows(gprior, gprior_cf);
