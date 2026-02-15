@@ -27,6 +27,16 @@ endif
 
 gprd_deps += eigen_dep
 
+if get_option('use_openblas')
+    openblas_dep = dependency('openblas', required: true)
+    gprd_deps += openblas_dep
+    add_project_arguments(
+        '-DEIGEN_USE_BLAS',
+        '-DEIGEN_USE_LAPACKE',
+        language: 'cpp',
+    )
+endif
+
 gprd_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',

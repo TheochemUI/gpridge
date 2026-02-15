@@ -8,3 +8,4 @@ option('use_chemfiles', type: 'boolean', value: false, description: 'Use chemfil
 option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
 option('with_tests', type: 'boolean', value: false, description: 'Builds testsuite')
 option('with_python', type: 'boolean', value: false, description: 'Build Python bindings')
+option('use_openblas', type: 'boolean', value: false, description: 'Link Eigen against OpenBLAS for accelerated dense LA')
