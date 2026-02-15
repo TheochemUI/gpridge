@@ -203,6 +203,60 @@ class TestInitializeAtomsConfig:
             )
 
 
+class TestForcesWriteback:
+    """Regression tests for PotentialWrapper forces writeback.
+
+    Prior to the fix, nanobind's DLPack export could produce a copy of the
+    forces buffer, so forces written in Python never reached the C++ side.
+    """
+
+    def test_harmonic_forces_roundtrip(self, harmonic_potential):
+        from gpr_optim._core import _test_force_call
+
+        pot = gpr_optim.PotentialWrapper(harmonic_potential)
+        positions = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+        atnrs = np.array([29, 29], dtype=np.int32)
+        box = np.diag([10.0, 10.0, 10.0])
+
+        energy, forces = _test_force_call(pot, positions, atnrs, box)
+
+        expected_forces = -0.1 * positions
+        expected_energy = 0.05 * np.sum(positions**2)
+
+        np.testing.assert_allclose(forces, expected_forces)
+        np.testing.assert_allclose(energy, expected_energy)
+
+    def test_constant_forces_writeback(self):
+        from gpr_optim._core import _test_force_call
+
+        def const_potential(pos, atnrs, forces, box):
+            forces[:] = 42.0
+            return -1.5
+
+        pot = gpr_optim.PotentialWrapper(const_potential)
+        positions = np.zeros((3, 3))
+        atnrs = np.array([1, 1, 1], dtype=np.int32)
+        box = np.eye(3) * 10.0
+
+        energy, forces = _test_force_call(pot, positions, atnrs, box)
+
+        assert energy == -1.5
+        np.testing.assert_allclose(forces, 42.0)
+
+    def test_forces_not_all_zero(self, harmonic_potential):
+        """The original bug: forces were silently dropped, leaving all zeros."""
+        from gpr_optim._core import _test_force_call
+
+        pot = gpr_optim.PotentialWrapper(harmonic_potential)
+        positions = np.ones((2, 3))
+        atnrs = np.array([1, 1], dtype=np.int32)
+        box = np.eye(3) * 10.0
+
+        _, forces = _test_force_call(pot, positions, atnrs, box)
+
+        assert np.any(forces != 0.0), "Forces are all zero — writeback failed"
+
+
 class TestAtomicDimer:
     def test_create(self):
         dimer = gpr_optim.AtomicDimer()
