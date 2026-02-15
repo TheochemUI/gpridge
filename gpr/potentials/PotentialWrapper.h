@@ -32,8 +32,8 @@ namespace pot {
 class PotentialWrapper {
 public:
     using ForceFn = std::function<void(
-        long N, const double* R, const int* atomicNrs,
-        double* F, double* U, double* variance, const double* box)>;
+        long N, const double* R, const int* atomicNrs, double* F, double* U,
+        double* variance, const double* box)>;
 
     explicit PotentialWrapper(ForceFn fn) : m_force(std::move(fn))
     {
@@ -46,8 +46,8 @@ public:
     /**
      * @brief Invoke the wrapped potential.
      */
-    void force(long N, const double* R, const int* atomicNrs,
-               double* F, double* U, double* variance, const double* box)
+    void force(long N, const double* R, const int* atomicNrs, double* F,
+               double* U, double* variance, const double* box)
     {
         m_force(N, R, atomicNrs, F, U, variance, box);
     }
@@ -63,12 +63,10 @@ public:
     static PotentialWrapper from_rgpot(RgPot& pot)
     {
         return PotentialWrapper(
-            [&pot](long N, const double* R, const int* atomicNrs,
-                   double* F, double* U, double* /*variance*/,
-                   const double* box) {
+            [&pot](long N, const double* R, const int* atomicNrs, double* F,
+                   double* U, double* /*variance*/, const double* box) {
                 // Build AtomMatrix from flat array (row-major, N x 3)
-                rgpot::types::AtomMatrix positions(
-                    static_cast<size_t>(N), 3);
+                rgpot::types::AtomMatrix positions(static_cast<size_t>(N), 3);
                 for (long i = 0; i < N; ++i) {
                     positions(static_cast<size_t>(i), 0) = R[3 * i];
                     positions(static_cast<size_t>(i), 1) = R[3 * i + 1];
@@ -82,8 +80,8 @@ public:
                 std::array<std::array<double, 3>, 3> cell;
                 for (int r = 0; r < 3; ++r) {
                     for (int c = 0; c < 3; ++c) {
-                        cell[static_cast<size_t>(r)]
-                            [static_cast<size_t>(c)] = box[r * 3 + c];
+                        cell[static_cast<size_t>(r)][static_cast<size_t>(c)] =
+                            box[r * 3 + c];
                     }
                 }
 

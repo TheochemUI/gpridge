@@ -6,6 +6,7 @@
 //
 
 #include "EAMPotentialTest.h"
+
 #include "data_types/EigenHelpers.h"
 
 namespace gpr {
@@ -55,11 +56,10 @@ TEST_F(EAMPotentialTest, CuH2)
     E_ref = -696.58719149384660;
 
     io_manager.readFromPlainFile(
-        "tests/reference/gpr/potentials/ReferenceFCuH2.dat",
-        F_ref);
+        "tests/reference/gpr/potentials/ReferenceFCuH2.dat", F_ref);
 
-    eam_potential.force(num_atoms, R.data(), nullptr,
-                        F.data(), &E, nullptr, celldim);
+    eam_potential.force(num_atoms, R.data(), nullptr, F.data(), &E, nullptr,
+                        celldim);
 
     EXPECT_LE(std::fabs(E - E_ref), threshold)
         << "Energy value is greater than the expected one.";

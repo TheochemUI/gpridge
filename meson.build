@@ -21,7 +21,7 @@ eigen = dependency(
 if eigen.found()
     eigen_dep = eigen
 else
-    eigen_proj = subproject(eigen)
+    eigen_proj = subproject('eigen')
     eigen_dep = eigen_proj.get_variable('eigen_dep')
 endif
 
@@ -121,37 +121,53 @@ if get_option('use_chemfiles')
         chemfiles_build = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_build'
         chemfiles_prefix = meson.project_build_root() / 'subprojects' / '_chemfiles_cmake_install'
 
-        run_command('cmake', '-S', chemfiles_src, '-B', chemfiles_build,
+        run_command(
+            'cmake',
+            '-S',
+            chemfiles_src,
+            '-B',
+            chemfiles_build,
             '-DCMAKE_BUILD_TYPE=Release',
             '-DBUILD_SHARED_LIBS=OFF',
             '-DCHFL_BUILD_TESTS=OFF',
             '-DCHFL_BUILD_DOCUMENTATION=OFF',
             '-DCMAKE_INSTALL_PREFIX=' + chemfiles_prefix,
             '-DCMAKE_POSITION_INDEPENDENT_CODE=ON',
-            check: true)
+            check: true,
+        )
 
-        run_command('cmake', '--build', chemfiles_build, '--parallel',
-            check: true)
+        run_command(
+            'cmake',
+            '--build',
+            chemfiles_build,
+            '--parallel',
+            check: true,
+        )
 
-        run_command('cmake', '--install', chemfiles_build,
-            check: true)
+        run_command('cmake', '--install', chemfiles_build, check: true)
 
         # Find the installed library and headers
-        chemfiles_lib = meson.get_compiler('cpp').find_library('chemfiles',
-            dirs: [chemfiles_prefix / 'lib'])
+        chemfiles_lib = meson.get_compiler('cpp').find_library(
+            'chemfiles',
+            dirs: [chemfiles_prefix / 'lib'],
+        )
         chemfiles_dep = declare_dependency(
             dependencies: chemfiles_lib,
-            compile_args: ['-isystem', chemfiles_prefix / 'include'])
+            compile_args: ['-isystem', chemfiles_prefix / 'include'],
+        )
     endif
 endif
 
 if get_option('use_rgpot')
-    rgpot_proj = subproject('rgpot', default_options: [
-        'pure_lib=true',
-        'with_eigen=true',
-        'with_tests=false',
-        'with_examples=false',
-    ])
+    rgpot_proj = subproject(
+        'rgpot',
+        default_options: [
+            'pure_lib=true',
+            'with_eigen=true',
+            'with_tests=false',
+            'with_examples=false',
+        ],
+    )
     rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
     gprd_deps += rgpot_dep
     gprd_args += ['-DUSE_RGPOT=TRUE']
@@ -169,6 +185,10 @@ libgprd_dep = declare_dependency(
     link_with: libgprd,
     include_directories: gprd_incdirs,
 )
+
+if get_option('with_python')
+    subdir('python')
+endif
 
 if get_option('use_chemfiles')
     # Use partial_dependency to get only compile args/includes from chemfiles,

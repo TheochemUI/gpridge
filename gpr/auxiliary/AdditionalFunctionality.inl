@@ -16,8 +16,7 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     Eigen::Index N_im = coord.rows();
 
-    matrix.resize(coord.rows() * (coord.cols() + 1),
-                  coord.cols() + 1);
+    matrix.resize(coord.rows() * (coord.cols() + 1), coord.cols() + 1);
     ind.resize(coord.rows() * (coord.cols() + 1));
 
     for (Eigen::Index i = 0; i < matrix.rows(); ++i) {

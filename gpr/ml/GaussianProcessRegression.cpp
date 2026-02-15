@@ -21,8 +21,8 @@
 #include <unordered_set>
 
 #include "../../backend/DistibutionFunctions.h"
+#include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Distance.h"
-#include "../managers/io/ErrorManager.h"
 
 namespace gpr {
 
@@ -146,9 +146,9 @@ void GaussianProcessRegression::setHyperparameters(
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
-              "Object of constant covariance function is not allocated!");
+                   "Object of constant covariance function is not allocated!");
     gpr::assertMsg(sexpat_cov_func != nullptr,
-              "Object of sexpAt covariance function is not allocated!");
+                   "Object of sexpAt covariance function is not allocated!");
 #endif
 
     if (update_const_cf_param)
@@ -271,7 +271,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
 #ifndef NDEBUG
     gpr::assertMsg(lik_gaussian != nullptr,
-              "Object of Gausian likelihood is not allocated!");
+                   "Object of Gausian likelihood is not allocated!");
 #endif
     lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C_lik);
 
@@ -510,9 +510,9 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         // functions
 #ifndef NDEBUG
         gpr::assertMsg(const_cov_fun != nullptr,
-                  "Object of Gausian likelihood is not allocated!");
+                       "Object of Gausian likelihood is not allocated!");
         gpr::assertMsg(sexpat_cov_func != nullptr,
-                  "Object of Gausian likelihood is not allocated!");
+                       "Object of Gausian likelihood is not allocated!");
 #endif
 
         eprior -= const_cov_fun->calculateLogPrior();
@@ -569,7 +569,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
 #ifndef NDEBUG
     gpr::assertMsg(lik_gaussian != nullptr,
-              "Object of Gausian likelihood is not allocated!");
+                   "Object of Gausian likelihood is not allocated!");
 #endif
     lik_gaussian->evaluateLogPriorGradient(gprior_lik);
 
@@ -579,8 +579,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     }
 
     if (gprior.size() != 0) {
-        if (gradient.rows() != gprior.size())
-            gradient.resize(gprior.size());
+        if (gradient.rows() != gprior.size()) gradient.resize(gprior.size());
         for (Index_t n = 0; n < gradient.rows(); ++n)
             gradient[n] = *(gdata.data() + n) + *(gprior.data() + n);
     }
@@ -592,11 +591,11 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 
 #ifndef NDEBUG
     gpr::assertMsg(sexpat_cov_func != nullptr,
-              "Object of Gausian likelihood is not allocated!");
+                   "Object of Gausian likelihood is not allocated!");
     gpr::assertMsg(const_cov_fun != nullptr,
-              "Object of Gausian likelihood is not allocated!");
+                   "Object of Gausian likelihood is not allocated!");
     gpr::assertMsg(lik_gaussian != nullptr,
-              "Object of Gausian likelihood is not allocated!");
+                   "Object of Gausian likelihood is not allocated!");
 #endif
 
     sexpat_cov_func->setParameters(w);
@@ -885,7 +884,8 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
                 FieldMatrixd farthest_coord;
                 farthest_coord.resize(1, full_observation.R.cols());
-                farthest_coord.row(0) = full_observation.R.row(farthest_point_idx);
+                farthest_coord.row(0) =
+                    full_observation.R.row(farthest_point_idx);
 
                 // Update min_dists for all other unselected points
                 for (auto& entry: min_dists_map) {
@@ -894,7 +894,8 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
                     FieldMatrixd candidate_coord;
                     candidate_coord.resize(1, full_observation.R.cols());
-                    candidate_coord.row(0) = full_observation.R.row(candidate_idx);
+                    candidate_coord.row(0) =
+                        full_observation.R.row(candidate_idx);
 
                     FieldMatrixd dist_matrix;
                     switch (fps_options.metric) {
@@ -976,7 +977,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     double initial_strength = 1e-4;
     double growth_factor = 1e-3;
     double current_barrier_strength =
-        initial_strength + growth_factor * gpr::coord::numPoints(opt_observation.R);
+        initial_strength +
+        growth_factor * gpr::coord::numPoints(opt_observation.R);
     auto start = std::chrono::steady_clock::now();
 
     std::visit(
@@ -1114,11 +1116,13 @@ void GaussianProcessRegression::updateModelWithFullData(
     }
 
     if (this->report_level >= 2) {
-        log_man << "Final model updated with "
-                << full_observation.R.rows() << " data points.\n";
+        log_man << "Final model updated with " << full_observation.R.rows()
+                << " data points.\n";
         log_man << "magnSigma2: " << sexpat_cov_func->getMagnSigma2() << "\n";
         log_man << "lengthScales:\n"
-                << Eigen::Map<Eigen::VectorXd>(sexpat_cov_func->getLengthScaleRef().data(), sexpat_cov_func->getLengthScaleRef().size())
+                << Eigen::Map<Eigen::VectorXd>(
+                       sexpat_cov_func->getLengthScaleRef().data(),
+                       sexpat_cov_func->getLengthScaleRef().size())
                 << "\n";
     }
 }

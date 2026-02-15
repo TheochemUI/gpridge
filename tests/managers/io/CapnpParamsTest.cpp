@@ -8,8 +8,8 @@
 #include <unistd.h>
 
 #include "../../structures/Structures.h"
-#include "managers/io/FileManager.h"
 #include "managers/io/CapnProtoManager.h"
+#include "managers/io/FileManager.h"
 
 namespace gpr {
 namespace tests {
@@ -35,7 +35,8 @@ TEST(ParameterLoading, LegacyVsCapnp)
     // --- Phase 2: Load parameters using the new Cap'n Proto loader ---
     gpr::InputParameters params_capnp;
     ASSERT_NO_THROW({
-        gpr::io::loadParametersFromCapnp("input/capnp_params.bin", params_capnp);
+        gpr::io::loadParametersFromCapnp("input/capnp_params.bin",
+                                         params_capnp);
     }) << "The new Cap'n Proto loader threw an exception.";
 
     // --- Phase 3: Assert that the two structures are identical ---

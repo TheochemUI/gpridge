@@ -15,9 +15,9 @@
 namespace gpr {
 namespace io {
 
-void ChemfilesManager::readConfiguration(
-    const std::string& filename, AtomsConfiguration& atoms_config,
-    Eigen::Vector3d (&cell_dimensions)[3])
+void ChemfilesManager::readConfiguration(const std::string& filename,
+                                         AtomsConfiguration& atoms_config,
+                                         Eigen::Vector3d (&cell_dimensions)[3])
 {
     chemfiles::Trajectory trajectory(filename, 'r');
     auto frame = trajectory.read();
@@ -71,8 +71,7 @@ void ChemfilesManager::writeConfiguration(
 
     // Set cell
     auto cell_matrix = chemfiles::UnitCell(
-        {cell_dimensions[0](0), cell_dimensions[1](1),
-         cell_dimensions[2](2)});
+        {cell_dimensions[0](0), cell_dimensions[1](1), cell_dimensions[2](2)});
     frame.set_cell(cell_matrix);
 
     chemfiles::Trajectory trajectory(filename, 'w');

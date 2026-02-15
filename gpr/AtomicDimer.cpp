@@ -222,8 +222,9 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
                                              const gpr::Coord& orient_old,
                                              const double stop_criteria)
 {
-    if (acos(Eigen::Map<const Eigen::VectorXd>(orient.data(), orient.size()).dot(
-             Eigen::Map<const Eigen::VectorXd>(orient_old.data(), orient_old.size()))) < stop_criteria) {
+    if (acos(Eigen::Map<const Eigen::VectorXd>(orient.data(), orient.size())
+                 .dot(Eigen::Map<const Eigen::VectorXd>(
+                     orient_old.data(), orient_old.size()))) < stop_criteria) {
         return true;
     }
     return false;
@@ -336,7 +337,8 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
             double x = R_new(i, j) - R(i, j);
             double y = R_new(i, j + 1) - R(i, j + 1);
             double z = R_new(i, j + 2) - R(i, j + 2);
-            *(step_length_atomwise.data() + j / 3) += sqrt(x * x + y * y + z * z);
+            *(step_length_atomwise.data() + j / 3) +=
+                sqrt(x * x + y * y + z * z);
         }
     }
 
@@ -348,7 +350,8 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
     }
 
     for (gpr::Index_t n = 0; n < steplength_atomwise_limit.size(); ++n) {
-        if (*(step_length_atomwise.data() + n) > 0.99 * *(steplength_atomwise_limit.data() + n)) {
+        if (*(step_length_atomwise.data() + n) >
+            0.99 * *(steplength_atomwise_limit.data() + n)) {
             step_length_is_larger_than_limit = true;
             break;
         }
@@ -357,7 +360,8 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
     if (step_length_is_larger_than_limit) {
         step_coeff = std::numeric_limits<double>::max();
         for (gpr::Index_t n = 0; n < steplength_atomwise_limit.size(); ++n) {
-            tmp = *(steplength_atomwise_limit.data() + n) / *(step_length_atomwise.data() + n);
+            tmp = *(steplength_atomwise_limit.data() + n) /
+                  *(step_length_atomwise.data() + n);
             if (tmp < step_coeff) {
                 step_coeff = tmp;
             }
@@ -624,14 +628,18 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
     H5Easy::File file("gpr_optim_out.h5", H5Easy::File::OpenOrCreate);
-    H5Easy::dump(file,
-                 "/" + addl_group + "/" + std::to_string(idx) + "/positions",
-                 Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.R.data()), middle_point.R.size()));
-    H5Easy::dump(file,
-                 "/" + addl_group + "/" + std::to_string(idx) + "/gradients",
-                 Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.G.data()), middle_point.G.size()));
-    H5Easy::dump(file, "/" + addl_group + "/" + std::to_string(idx) + "/energy",
-                 Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.E.data()), middle_point.E.size()));
+    H5Easy::dump(
+        file, "/" + addl_group + "/" + std::to_string(idx) + "/positions",
+        Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.R.data()),
+                                    middle_point.R.size()));
+    H5Easy::dump(
+        file, "/" + addl_group + "/" + std::to_string(idx) + "/gradients",
+        Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.G.data()),
+                                    middle_point.G.size()));
+    H5Easy::dump(
+        file, "/" + addl_group + "/" + std::to_string(idx) + "/energy",
+        Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.E.data()),
+                                    middle_point.E.size()));
 }
 #endif
 
@@ -691,8 +699,10 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
 
             gpr_model->calculatePotential(tmp_obs);
 
-            loc_R.row(counter) = Eigen::Map<Eigen::RowVectorXd>(tmp_obs.R.data(), tmp_obs.R.size());
-            loc_G.row(counter) = Eigen::Map<Eigen::RowVectorXd>(tmp_obs.G.data(), tmp_obs.G.size());
+            loc_R.row(counter) = Eigen::Map<Eigen::RowVectorXd>(
+                tmp_obs.R.data(), tmp_obs.R.size());
+            loc_G.row(counter) = Eigen::Map<Eigen::RowVectorXd>(
+                tmp_obs.G.data(), tmp_obs.G.size());
             *(loc_E.data() + counter) = *(tmp_obs.E.data());
             gpr::coord::set(loc_grid, j, k, current_coord);
             ++counter;
@@ -772,24 +782,31 @@ void AtomicDimer::pruneObservedData()
             }
             for (gpr::Index_t i = 0; i < nprune_vals; ++i) {
                 auto k = std::max_element(allMax.begin(), allMax.end() - 1);
-                if (all_obs.G.row((gpr::Index_t)std::distance(
-                        allMax.begin(), k)).cwiseAbs().maxCoeff() > prune_threshold) {
+                if (all_obs.G
+                        .row((gpr::Index_t)std::distance(allMax.begin(), k))
+                        .cwiseAbs()
+                        .maxCoeff() > prune_threshold) {
                     log_man << "Size is " << all_obs.E.size() << "\n";
-                    log_man
-                        << all_obs.G.row(
-                               (gpr::Index_t)std::distance(allMax.begin(), k)).cwiseAbs().maxCoeff()
-                        << " at " << std::distance(allMax.begin(), k)
-                        << " is bad; dropping\n";
+                    log_man << all_obs.G
+                                   .row((gpr::Index_t)std::distance(
+                                       allMax.begin(), k))
+                                   .cwiseAbs()
+                                   .maxCoeff()
+                            << " at " << std::distance(allMax.begin(), k)
+                            << " is bad; dropping\n";
                     gpr::field::deleteRow(
-                        all_obs.E, (gpr::Index_t)std::distance(allMax.begin(), k));
+                        all_obs.E,
+                        (gpr::Index_t)std::distance(allMax.begin(), k));
                     gpr::field::deleteRow(
-                        all_obs.R, (gpr::Index_t)std::distance(allMax.begin(), k));
+                        all_obs.R,
+                        (gpr::Index_t)std::distance(allMax.begin(), k));
                     gpr::field::deleteRow(
-                        all_obs.G, (gpr::Index_t)std::distance(allMax.begin(), k));
+                        all_obs.G,
+                        (gpr::Index_t)std::distance(allMax.begin(), k));
                     allMax.erase(k);
                 } else {
-                    log_man << all_obs.G.row(i).cwiseAbs().maxCoeff() << " for " << i
-                            << " is good; keeping\n";
+                    log_man << all_obs.G.row(i).cwiseAbs().maxCoeff() << " for "
+                            << i << " is good; keeping\n";
                     log_man << "Size is now " << all_obs.E.size() << "\n";
                 }
             }
@@ -829,8 +846,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
 
     // FIXME: Maybe ditch atomicNrs altogether?
     // Atom types
-    atomicNrs = reinterpret_cast<const int*>(
-        atoms_config.is_frozen.data());
+    atomicNrs = reinterpret_cast<const int*>(atoms_config.is_frozen.data());
 
     // Call for the potential calculations
     potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);
@@ -873,8 +889,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
 }
 
-void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
-                                                 pot::PotentialWrapper& general_potential)
+void AtomicDimer::evaluateAccurateEnergyAndForce(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
     aux::ProblemSetUp problem_setup;
 
@@ -888,7 +904,8 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(gpr::Observation& obs,
 }
 
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
-                                          gpr::Coord& orient, pot::PotentialWrapper& potential)
+                                          gpr::Coord& orient,
+                                          pot::PotentialWrapper& potential)
 {
     gpr::Coord temp;
     gpr::Index_t outer_iter;
@@ -928,15 +945,18 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/positions",
-            Eigen::Map<Eigen::VectorXd>(approx_obs.R.data(), approx_obs.R.size()));
+            Eigen::Map<Eigen::VectorXd>(approx_obs.R.data(),
+                                        approx_obs.R.size()));
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/gradients",
-            Eigen::Map<Eigen::VectorXd>(approx_obs.G.data(), approx_obs.G.size()));
+            Eigen::Map<Eigen::VectorXd>(approx_obs.G.data(),
+                                        approx_obs.G.size()));
         H5Easy::dump(
             file,
             "/initial_rotations/" + std::to_string(outer_iter) + "/energy",
-            Eigen::Map<Eigen::VectorXd>(approx_obs.E.data(), approx_obs.E.size()));
+            Eigen::Map<Eigen::VectorXd>(approx_obs.E.data(),
+                                        approx_obs.E.size()));
 #endif
 
         rot_info.clear();
@@ -986,7 +1006,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
 }
 
 std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
-    gpr::Observation& middle_point, gpr::Coord& orient, pot::PotentialWrapper& potential)
+    gpr::Observation& middle_point, gpr::Coord& orient,
+    pot::PotentialWrapper& potential)
 {
     gpr::Coord orient_init_gpr;
     gpr::Coord R_previous;
@@ -1020,9 +1041,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         gpr_model->optimize(all_obs);
 
         if (divisor_stop_criteria_gpr > 0) {
-            stop_dimer_gp = std::max(
-                middle_point.G.cwiseAbs().maxCoeff() / divisor_stop_criteria_gpr,
-                stop_citeria_dimer.force * 0.1);
+            stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
+                                         divisor_stop_criteria_gpr,
+                                     stop_citeria_dimer.force * 0.1);
         } else {
             stop_dimer_gp = stop_citeria_dimer.force * 0.1;
         }

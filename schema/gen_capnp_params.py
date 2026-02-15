@@ -30,7 +30,7 @@ from rich.console import Console
 
 
 try:
-    import capnp
+    import capnp  # noqa: F401
     import gprd_params_capnp as schema
 except ImportError:
     print(

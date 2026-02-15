@@ -1,8 +1,8 @@
 #ifndef ADAM_inl
 #define ADAM_inl
 
-#include <cmath>
 #include <cfloat>
+#include <cmath>
 
 namespace funcmin {
 

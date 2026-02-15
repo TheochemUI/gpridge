@@ -67,8 +67,7 @@ public:
      * @param x2 ???
      * @param C Covariance matrix
      */
-    void calculateCovarianceMatrix(const Coord& x1, Coord& x2,
-                                   FieldMatrixd& C);
+    void calculateCovarianceMatrix(const Coord& x1, Coord& x2, FieldMatrixd& C);
 
     /**
      * @brief Evaluate training variance vector.

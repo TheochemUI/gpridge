@@ -212,6 +212,7 @@ public:
      * Configuration of atoms
      */
     gpr::AtomsConfiguration atoms_config;
+
 private:
     /**
      * @brief Clears all internal data.
@@ -224,13 +225,14 @@ private:
      * @brief Evaluate accurate energy and force at middle point of the dimer.
      */
     void evaluateAccurateEnergyAndForceAtMidPoint(
-        gpr::Observation& middle_point, pot::PotentialWrapper& general_potential);
+        gpr::Observation& middle_point,
+        pot::PotentialWrapper& general_potential);
 
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
      */
-    void evaluateAccurateEnergyAndForce(gpr::Observation& obs,
-                                        pot::PotentialWrapper& general_potential);
+    void evaluateAccurateEnergyAndForce(
+        gpr::Observation& obs, pot::PotentialWrapper& general_potential);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
@@ -299,7 +301,8 @@ private:
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
     void performInitialRotations(gpr::Observation& middle_point,
-                                 gpr::Coord& orient, pot::PotentialWrapper& potential);
+                                 gpr::Coord& orient,
+                                 pot::PotentialWrapper& potential);
 
     /**
      * @brief Perfom GPR iterations.
@@ -310,7 +313,8 @@ private:
      * Asgeirsson, Aki Vehtari, Hannes J ́onsson
      */
     std::pair<double, gpr::Coord> performGPRIterations(
-        gpr::Observation& middle_point, gpr::Coord& orient, pot::PotentialWrapper& potential);
+        gpr::Observation& middle_point, gpr::Coord& orient,
+        pot::PotentialWrapper& potential);
 
     // Returns curvature
     double performRotationAndTranslationWithGPR(
@@ -345,7 +349,6 @@ private:
     void pruneObservedData();
 
 private:
-
     /**
      * Dimensions of the computational box.
      */

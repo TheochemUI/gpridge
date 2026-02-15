@@ -161,8 +161,7 @@ bool FileManager::readFromPlainFile(const std::string file_name, T &field)
 }
 
 template <typename T>
-bool FileManager::writePlainFile(const std::string file_name,
-                                 const T &field,
+bool FileManager::writePlainFile(const std::string file_name, const T &field,
                                  std::ios::openmode mode)
 {
     std::ofstream out_stream;

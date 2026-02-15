@@ -10,11 +10,11 @@
 
 #include <cfloat>
 
+#include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Distance.h"
 #include "../auxiliary/Gradient.h"
 #include "../prior/PriorGaussian.h"
 #include "../prior/PriorSqrtt.h"
-#include "../managers/io/ErrorManager.h"
 
 namespace gpr {
 
@@ -103,7 +103,8 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
 
     for (Eigen::Index n = 0; n < C.size(); ++n) {
         // dist_field^2 because dist_at returns sqrt(dist)
-        *(C.data() + n) = magnSigma2 * exp(-*(dist_field.data() + n) * *(dist_field.data() + n) * 0.5);
+        *(C.data() + n) = magnSigma2 * exp(-*(dist_field.data() + n) *
+                                           *(dist_field.data() + n) * 0.5);
         truncateValue(*(C.data() + n));
     }
 }
@@ -170,7 +171,8 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
         // In the case of an isotropic sexp
         DK_l.resize(dist.rows(), dist.cols());
         for (Eigen::Index n = 0; n < DK_l.size(); ++n)
-            *(DK_l.data() + n) = -magnSigma2 * exp(-0.5 * *(dist.data() + n)) * *(dist.data() + n);
+            *(DK_l.data() + n) = -magnSigma2 * exp(-0.5 * *(dist.data() + n)) *
+                                 *(dist.data() + n);
         DKff.push_back(DK_l);
     } else {
         dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
@@ -178,7 +180,9 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
         DK_l.resize(dist.rows(), dist.cols());
         for (Index_t m = 0; m < conf_info.n_pt; ++m) {
             for (Eigen::Index n = 0; n < DK_l.size(); ++n) {
-                *(DK_l.data() + n) = -magnSigma2 * exp(-0.5 * *(dist.data() + n)) * *(dist_pt[m].data() + n);
+                *(DK_l.data() + n) = -magnSigma2 *
+                                     exp(-0.5 * *(dist.data() + n)) *
+                                     *(dist_pt[m].data() + n);
             }
             DKff.push_back(DK_l);
         }
@@ -223,10 +227,13 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
             for (Eigen::Index m = 0; m < DK.size(); ++m) {
-                double expdist = exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-                *(DK.data() + m) = -magnSigma2 * expdist * *(derivatives_pt.D1[pt].data() + m) +
-                        0.5 * magnSigma2 * expdist * *(derivatives.D1[n].data() + m) *
-                            *(dist_pt[pt].data() + m);
+                double expdist =
+                    exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
+                *(DK.data() + m) = -magnSigma2 * expdist *
+                                       *(derivatives_pt.D1[pt].data() + m) +
+                                   0.5 * magnSigma2 * expdist *
+                                       *(derivatives.D1[n].data() + m) *
+                                       *(dist_pt[pt].data() + m);
             }
             DK_pt.push_back(DK);
         }
@@ -278,14 +285,21 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
             for (Eigen::Index m = 0; m < dist.size(); ++m) {
-                double expdist = exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-                *(DK.data() + m) = -magnSigma2 * expdist * *(derivatives_pt.D12[pt].data() + m) -
-                        0.25 * magnSigma2 * expdist * *(derivatives.D1[n].data() + m) *
-                            *(derivatives.D2[n].data() + m) * *(dist_pt[pt].data() + m);
+                double expdist =
+                    exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
+                *(DK.data() + m) = -magnSigma2 * expdist *
+                                       *(derivatives_pt.D12[pt].data() + m) -
+                                   0.25 * magnSigma2 * expdist *
+                                       *(derivatives.D1[n].data() + m) *
+                                       *(derivatives.D2[n].data() + m) *
+                                       *(dist_pt[pt].data() + m);
                 *(DK.data() + m) += 0.5 * magnSigma2 * expdist *
-                         (*(derivatives.D1[n].data() + m) * *(derivatives_pt.D2[pt].data() + m) +
-                          *(derivatives.D2[n].data() + m) * *(derivatives_pt.D1[pt].data() + m) +
-                          *(dist_pt[pt].data() + m) * *(derivatives.D12[n].data() + m));
+                                    (*(derivatives.D1[n].data() + m) *
+                                         *(derivatives_pt.D2[pt].data() + m) +
+                                     *(derivatives.D2[n].data() + m) *
+                                         *(derivatives_pt.D1[pt].data() + m) +
+                                     *(dist_pt[pt].data() + m) *
+                                         *(derivatives.D12[n].data() + m));
             }
         }
         DKff.push_back(DK);
@@ -320,10 +334,13 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Eigen::Index m = 0; m < dist.size(); ++m) {
-            double expdist = exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-            *(DK.data() + m) = -0.5 * magnSigma2 * expdist * *(derivatives.D12[n].data() + m);
-            *(DK2.data() + m) = 0.25 * magnSigma2 * expdist * *(derivatives.D1[n].data() + m) *
-                     *(derivatives.D2[n].data() + m);
+            double expdist =
+                exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
+            *(DK.data() + m) =
+                -0.5 * magnSigma2 * expdist * *(derivatives.D12[n].data() + m);
+            *(DK2.data() + m) = 0.25 * magnSigma2 * expdist *
+                                *(derivatives.D1[n].data() + m) *
+                                *(derivatives.D2[n].data() + m);
             *(DK.data() + m) += *(DK2.data() + m);
         }
 
@@ -361,10 +378,13 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
         for (Eigen::Index j = 0; j < dims2.size(); ++j) {
             for (Eigen::Index m = 0; m < dist.size(); ++m) {
-                double expdist = exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-                *(DK.data() + m) = -0.5 * magnSigma2 * expdist * *(derivatives.D12[n].data() + m);
-                *(DK2.data() + m) = 0.25 * magnSigma2 * expdist * *(derivatives.D1[n].data() + m) *
-                         *(derivatives.D2[n].data() + m);
+                double expdist =
+                    exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
+                *(DK.data() + m) = -0.5 * magnSigma2 * expdist *
+                                   *(derivatives.D12[n].data() + m);
+                *(DK2.data() + m) = 0.25 * magnSigma2 * expdist *
+                                    *(derivatives.D1[n].data() + m) *
+                                    *(derivatives.D2[n].data() + m);
                 *(DK.data() + m) += *(DK2.data() + m);
             }
 
@@ -404,8 +424,9 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Eigen::Index m = 0; m < dist.size(); ++m) {
-            *(DK.data() + m) =
-                -0.5 * magnSigma2 * exp(-0.5 * *(dist.data() + m)) * *(derivatives.D1[n].data() + m);
+            *(DK.data() + m) = -0.5 * magnSigma2 *
+                               exp(-0.5 * *(dist.data() + m)) *
+                               *(derivatives.D1[n].data() + m);
         }
 
         DKff.push_back(DK);
