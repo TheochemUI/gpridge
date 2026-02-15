@@ -1,16 +1,35 @@
+/**
+ * @file KokkosBackend.h
+ * @brief Kokkos + KokkosKernels backend for portable CPU/GPU execution.
+ *
+ * Uses @c Kokkos::DefaultExecutionSpace, so the same code runs on:
+ * - **CPU** (Serial / OpenMP) — @c KokkosBlas dispatches to BLAS/LAPACK TPLs
+ *   when configured; data stays in host memory (deep_copy is a no-op).
+ * - **GPU** (CUDA / HIP / SYCL) — data is deep-copied to device memory,
+ *   computed there, and copied back.
+ *
+ * Cholesky uses @c KokkosBatched::SerialPotrf (single-threaded on device).
+ * For large-matrix GPU workloads, prefer the cuSOLVER backend instead.
+ * Triangular solves and GEMM use the high-level @c KokkosBlas API, which
+ * dispatches to cuBLAS / rocBLAS when the corresponding TPL is enabled.
+ *
+ * @par Dependencies
+ * - Kokkos (core)
+ * - KokkosKernels (batched + blas components)
+ *
+ * @par Meson usage
+ * @code
+ * meson setup builddir -Dlinalg_backend=kokkos
+ * @endcode
+ *
+ * @note The application must call @c Kokkos::initialize() before the first
+ *       linalg call, or build Kokkos with @c Kokkos_ENABLE_INIT_ON_DEMAND=ON.
+ *       As a convenience, these functions auto-initialise Kokkos with default
+ *       settings if it has not been initialised yet.
+ */
+
 #ifndef GPR_LINALG_KOKKOSBACKEND_H_
 #define GPR_LINALG_KOKKOSBACKEND_H_
-
-// Kokkos + KokkosKernels backend.
-// - CPU (Serial/OpenMP): uses BLAS/LAPACK TPLs through KokkosBlas when
-//   configured, otherwise falls back to KokkosBatched serial implementations.
-// - GPU (CUDA/HIP): data is deep-copied to device, computed there, copied back.
-//   For GPU Cholesky, consider the cuSOLVER backend instead (KokkosBatched
-//   SerialPotrf runs single-threaded on device).
-//
-// Requires: Kokkos, KokkosKernels (with batched + blas components).
-// Note: The application must call Kokkos::initialize() before using these
-//       functions, or link with Kokkos_ENABLE_INIT_ON_DEMAND=ON.
 
 #include <Kokkos_Core.hpp>
 #include <KokkosBatched_Potrf.hpp>

@@ -76,6 +76,30 @@ meson test -C bbdir
 ```
 
 
+# Linear Algebra Backends
+
+The 7 hot-path linear algebra operations (Cholesky, triangular solves, inverse,
+trace-product, log-determinant) are abstracted behind `gpr::linalg` free
+functions so that different backends can be compared without modifying the GPR
+core.  Select one at configure time:
+
+```bash
+meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
+meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
+meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
+meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
+```
+
+| Backend    | Header                | Runtime needs              |
+|------------|-----------------------|----------------------------|
+| `eigen`    | `EigenBackend.h`      | Eigen (optionally OpenBLAS)|
+| `stdpar`   | `StdParBackend.h`     | CBLAS + LAPACKE + TBB      |
+| `kokkos`   | `KokkosBackend.h`     | Kokkos + KokkosKernels     |
+| `cusolver` | `CusolverBackend.h`   | CUDA runtime + cuSOLVER    |
+
+All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
+backends copy data to device, compute, and copy back.
+
 # Documentation
 
 To build and view the documentation, we have to obtain the theme and tag files:
