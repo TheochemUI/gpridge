@@ -1,0 +1,212 @@
+#+title: gpr_optim Python Bindings
+#+author: Rohit Goswami
+#+options: toc:2 num:t
+
+* Overview
+
+Python interface for the =gprdimer= C++ library, providing Gaussian
+Process Regression (GPR) based atomic dimer saddle point searches.
+
+** Module structure
+
+#+begin_example
+gpr_optim/
+  __init__.py       # Re-exports (lightweight)
+  _core.cpython-*.so  # nanobind C++ extension
+  _api.py           # run_dimer(), default_parameters()
+  _adapters.py      # ase_potential()
+#+end_example
+
+* Installation
+
+** With pixi (recommended)
+
+#+begin_src bash
+pixi run -e python build
+#+end_src
+
+** With pip
+
+#+begin_src bash
+pip install --no-build-isolation -e .
+#+end_src
+
+Both methods build the C++ extension in-place.  The nanobind and
+robin-map Meson wraps are fetched automatically.
+
+* Quick start
+
+#+begin_src python
+import numpy as np
+import gpr_optim
+
+# 1. Set up parameters
+params = gpr_optim.default_parameters()
+params.update({
+    "dimer_sep": 0.01,
+    "T_dimer": 0.01,
+    "method_rot": "LBFGS_alg",
+    "method_trans": "LBFGS_alg",
+    "param_trans": np.array([0.1, 0.2]),
+    "num_bigiter": 50,
+    "num_iter": 300,
+    "num_iter_initrot": 10,
+    "num_iter_rot_gp": 5,
+    "T_anglerot_init": 5.0,
+    "T_anglerot_gp": 5.0,
+    "disp_max": 0.5,
+    "ratio_at_limit": 0.5,
+    "cell_dimensions": np.array([10, 0, 0, 0, 10, 0, 0, 0, 10], dtype=float),
+})
+
+# 2. Build initial data
+N_atoms = 3
+D = 3 * N_atoms
+
+init_obs = gpr_optim.Observation()
+init_obs.R = np.zeros((1, D))
+init_obs.E = np.zeros((1, 1))
+init_obs.G = np.zeros((1, D))
+
+mid_obs = gpr_optim.Observation()
+mid_obs.R = np.zeros((1, D))
+mid_obs.E = np.zeros((1, 1))
+mid_obs.G = np.zeros((1, D))
+
+# 3. Set up atoms configuration
+N_moving = 2
+atoms_cfg = gpr_optim.AtomsConfiguration()
+atoms_cfg.positions = np.zeros((1, D))
+atoms_cfg.is_frozen = np.array([[0, 0, 1]], dtype=np.uint8)
+atoms_cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
+atoms_cfg.atomic_nrs = np.array([[29, 29, 29]], dtype=np.int32)
+
+# 4. Define orientation (unit vector, shape (1, 3*N_moving))
+orientation = np.zeros((1, 3 * N_moving))
+orientation[0, 0] = 1.0
+
+# 5. Define or wrap a potential
+def my_potential(positions, atomic_numbers, forces, box):
+    forces[:] = -0.1 * positions
+    return float(0.05 * np.sum(positions**2))
+
+# 6. Run
+dimer = gpr_optim.run_dimer(
+    params, init_obs, mid_obs, orientation, atoms_cfg, my_potential
+)
+
+print(f"Energy:      {dimer.get_final_energy()}")
+print(f"Force calls: {dimer.get_total_force_calls()}")
+print(f"Iterations:  {dimer.get_iterations()}")
+print(f"Curvature:   {dimer.get_final_curvature()}")
+#+end_src
+
+* Using ASE calculators
+
+The =ase_potential= helper adapts any ASE =Atoms= + =Calculator= for
+use with the dimer:
+
+#+begin_src python
+from ase.build import bulk
+from ase.calculators.emt import EMT
+import gpr_optim
+
+atoms = bulk("Cu", "fcc", a=3.6, cubic=True)
+atoms.calc = EMT()
+
+pot_fn = gpr_optim.ase_potential(atoms)
+# pot_fn can now be passed to run_dimer() or PotentialWrapper()
+#+end_src
+
+The atoms object is updated in-place on each force evaluation, so
+after the search completes you can inspect =atoms.positions= to see
+the final configuration.
+
+* Custom potential callback
+
+Any Python callable with this signature works:
+
+#+begin_src python
+def potential(positions, atomic_numbers, forces, box):
+    """
+    Parameters
+    ----------
+    positions : ndarray, shape (N, 3), read-only
+    atomic_numbers : ndarray, shape (N,), dtype int, read-only
+    forces : ndarray, shape (N, 3), writable
+    box : ndarray, shape (3, 3), read-only
+
+    Returns
+    -------
+    energy : float
+    """
+    forces[:] = my_computed_forces
+    return energy
+#+end_src
+
+* API reference
+
+** Classes
+
+| Class               | Description                                                    |
+|---------------------+----------------------------------------------------------------|
+| =AtomicDimer=       | Main GPR dimer optimizer                                       |
+| =Observation=       | Holds R (coordinates), E (energies), G (gradients) as matrices |
+| =AtomsConfiguration= | Atomic positions, frozen flags, IDs, and atomic numbers      |
+| =PotentialWrapper=  | Wraps a Python callable for the C++ engine                     |
+
+** AtomicDimer methods
+
+| Method                          | Returns             | Description                          |
+|---------------------------------+---------------------+--------------------------------------|
+| =initialize(...)=              | None                | Set up with parameters & initial data |
+| =execute(potential)=           | None                | Run the optimization (GIL released)  |
+| =get_final_energy()=          | float               | Energy at converged saddle point     |
+| =get_final_coord_of_mid_point()= | ndarray          | Final coordinates                    |
+| =get_final_force_at_mid_point()= | ndarray          | Final forces                         |
+| =get_final_curvature()=       | float               | Curvature along dimer axis           |
+| =get_total_force_calls()=     | int                 | True potential evaluations           |
+| =get_total_gpr_force_calls()= | int                 | GPR model evaluations                |
+| =get_iterations()=            | int                 | Outer iterations completed           |
+| =atoms_config=                 | AtomsConfiguration  | Read/write atomic configuration      |
+
+** Enums
+
+| Enum                     | Values                                     |
+|--------------------------+--------------------------------------------|
+| =DistanceMetricType=     | =MAX_1D_LOG=, =RMSD=, =EMD=               |
+| =DebugLevels=            | =DEBUG_L0=, =DEBUG_L1=, =DEBUG_L2=, =DEBUG_L3= |
+| =OptimizationAlgorithms= | =SCG_opt=, =ADAM_opt=                     |
+| =FrozenAndMovingAtoms=   | =MOVING_ATOM=, =FROZEN_ATOM=               |
+
+** Convenience functions
+
+| Function                | Description                                    |
+|-------------------------+------------------------------------------------|
+| =run_dimer(...)=        | One-call dimer search                          |
+| =ase_potential(atoms)=  | Wrap an ASE Atoms+Calculator as a callback     |
+| =default_parameters()=  | Dict of all C++ parameter defaults             |
+
+* Data layout conventions
+
+- *Coordinates* are stored as row-major =(N_obs, 3*N_atoms)= matrices
+  (each row is a flattened =[x1,y1,z1, x2,y2,z2, ...]=).
+- *Energies* are =(N_obs, 1)= matrices.
+- *Cell dimensions* are a flat 9-element array representing a 3x3
+  matrix in row-major order:
+  =[a_x, a_y, a_z, b_x, b_y, b_z, c_x, c_y, c_z]=.
+- The =is_frozen= field uses =0= for moving atoms and =1= for frozen.
+
+* Testing
+
+Run the test suite with:
+
+#+begin_src bash
+pixi run -e python test
+#+end_src
+
+Or directly:
+
+#+begin_src bash
+pytest python/tests/ -v
+#+end_src

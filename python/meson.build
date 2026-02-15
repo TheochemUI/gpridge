@@ -13,5 +13,7 @@ py.extension_module(
 
 py.install_sources(
     'gpr_optim/__init__.py',
+    'gpr_optim/_api.py',
+    'gpr_optim/_adapters.py',
     subdir: 'gpr_optim',
 )

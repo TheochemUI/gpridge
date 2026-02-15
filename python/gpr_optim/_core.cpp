@@ -24,7 +24,7 @@ static void copy_array_from_py(T (&dst)[N], nb::handle src) {
         dst[i] = ptr[i];
 }
 
-// Build InputParameters from a Python dict
+// Build InputParameters from a Python dict (internal helper, not exposed)
 static gpr::InputParameters make_input_parameters(nb::dict d) {
     gpr::InputParameters p;
 
@@ -121,86 +121,100 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     return p;
 }
 
+// Validate a parameter dict without returning InputParameters to Python.
+// Throws on unknown keys or type mismatches.
+static void validate_parameters(nb::dict d) {
+    make_input_parameters(d);
+}
+
 NB_MODULE(_core, m) {
     m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
 
     // --- Enums ---
-    nb::enum_<DistanceMetricType>(m, "DistanceMetricType")
+    nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
+        "Distance metric for early stopping checks.")
         .value("MAX_1D_LOG", DistanceMetricType::MAX_1D_LOG)
         .value("RMSD", DistanceMetricType::RMSD)
         .value("EMD", DistanceMetricType::EMD);
 
-    nb::enum_<DebugLevels>(m, "DebugLevels")
+    nb::enum_<DebugLevels>(m, "DebugLevels",
+        nb::is_arithmetic(),
+        "Verbosity levels for debug output.\n\n"
+        "DEBUG_L0: silent, DEBUG_L2: per outer loop, DEBUG_L3: per inner loop.")
         .value("DEBUG_L0", DEBUG_L0)
         .value("DEBUG_L1", DEBUG_L1)
         .value("DEBUG_L2", DEBUG_L2)
         .value("DEBUG_L3", DEBUG_L3);
 
-    nb::enum_<OptimizationAlgorithms>(m, "OptimizationAlgorithms")
+    nb::enum_<OptimizationAlgorithms>(m, "OptimizationAlgorithms",
+        nb::is_arithmetic(),
+        "Hyperparameter optimization algorithms.")
         .value("SCG_opt", SCG_opt)
         .value("ADAM_opt", ADAM_opt);
 
-    nb::enum_<FrozenAndMovingAtoms>(m, "FrozenAndMovingAtoms")
+    nb::enum_<FrozenAndMovingAtoms>(m, "FrozenAndMovingAtoms",
+        nb::is_arithmetic(),
+        "Atom mobility flags for is_frozen arrays.")
         .value("MOVING_ATOM", MOVING_ATOM)
         .value("FROZEN_ATOM", FROZEN_ATOM);
 
     // --- Observation ---
-    nb::class_<gpr::Observation>(m, "Observation")
+    nb::class_<gpr::Observation>(m, "Observation",
+        "Container for observation data: coordinates (R), energies (E), "
+        "and gradients (G).\n\n"
+        "Each field is a row-major Eigen matrix mapped to/from numpy:\n"
+        "  R: (N_obs, 3*N_atoms) -- atomic coordinates\n"
+        "  E: (N_obs, 1)         -- potential energies\n"
+        "  G: (N_obs, 3*N_atoms) -- energy gradients")
         .def(nb::init<>())
-        .def_rw("R", &gpr::Observation::R)
-        .def_rw("E", &gpr::Observation::E)
-        .def_rw("G", &gpr::Observation::G)
-        .def("clear", &gpr::Observation::clear);
+        .def_rw("R", &gpr::Observation::R, "Coordinates, shape (N_obs, 3*N_atoms)")
+        .def_rw("E", &gpr::Observation::E, "Energies, shape (N_obs, 1)")
+        .def_rw("G", &gpr::Observation::G, "Gradients, shape (N_obs, 3*N_atoms)")
+        .def("clear", &gpr::Observation::clear, "Reset all fields to empty.");
 
     // --- AtomsConfiguration ---
-    nb::class_<gpr::AtomsConfiguration>(m, "AtomsConfiguration")
+    nb::class_<gpr::AtomsConfiguration>(m, "AtomsConfiguration",
+        "Atomic configuration: positions, frozen flags, IDs, and atomic numbers.\n\n"
+        "All fields are row-major matrices with shape (1, N_atoms) or "
+        "(1, 3*N_atoms) for positions.")
         .def(nb::init<>())
-        .def_rw("positions", &gpr::AtomsConfiguration::positions)
-        .def_rw("is_frozen", &gpr::AtomsConfiguration::is_frozen)
-        .def_rw("id", &gpr::AtomsConfiguration::id)
-        .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs)
-        .def("clear", &gpr::AtomsConfiguration::clear)
-        .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms);
+        .def_rw("positions", &gpr::AtomsConfiguration::positions,
+            "Atom positions, shape (1, 3*N_atoms), row-major flat [x1,y1,z1,x2,...]")
+        .def_rw("is_frozen", &gpr::AtomsConfiguration::is_frozen,
+            "Frozen flags, shape (1, N_atoms), dtype uint8 (0=moving, 1=frozen)")
+        .def_rw("id", &gpr::AtomsConfiguration::id,
+            "Atom IDs, shape (1, N_atoms), dtype uint32")
+        .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
+            "Atomic numbers, shape (1, N_atoms), dtype int32")
+        .def("clear", &gpr::AtomsConfiguration::clear, "Reset all fields.")
+        .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms,
+            "Return the number of non-frozen atoms.");
 
-    // --- InputParameters converter ---
-    m.def("_make_input_parameters", &make_input_parameters,
+    // --- Parameter validation ---
+    m.def("_validate_parameters", &validate_parameters,
           "d"_a,
-          "Create InputParameters from a dict of key-value pairs.\n"
-          "Unknown keys raise ValueError.");
+          "Validate a parameter dict. Raises ValueError on unknown keys.");
 
     // --- PotentialWrapper ---
     nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
         .def("__init__", [](pot::PotentialWrapper* self, nb::callable fn) {
-            // Wrap the Python callable into the C++ ForceFn signature.
-            // Python signature: fn(positions: (N,3), atomic_numbers: (N,),
-            //                      forces: (N,3), box: (3,3)) -> energy: float
-            // The forces array is writable; Python writes directly into the
-            // C++ buffer.
             auto force_fn = [fn = nb::object(fn)](
                 long N, const double* R, const int* atomicNrs,
                 double* F, double* U, double* /*variance*/,
                 const double* box) {
                 nb::gil_scoped_acquire gil;
 
-                // Wrap raw pointers as numpy arrays (zero-copy)
                 size_t n = static_cast<size_t>(N);
                 size_t shape_n3[] = {n, 3};
                 size_t shape_n[]  = {n};
                 size_t shape_33[] = {3, 3};
 
-                // positions: (N, 3) read-only
                 auto pos = nb::ndarray<nb::numpy, const double>(
                     R, 2, shape_n3);
-
-                // atomic_numbers: (N,) read-only
                 auto atnrs = nb::ndarray<nb::numpy, const int>(
                     atomicNrs, 1, shape_n);
-
-                // forces: (N, 3) writable
                 auto forces = nb::ndarray<nb::numpy, double>(
                     F, 2, shape_n3);
-
-                // box: (3, 3) read-only
                 auto box_arr = nb::ndarray<nb::numpy, const double>(
                     box, 2, shape_33);
 
@@ -220,22 +234,42 @@ NB_MODULE(_core, m) {
         "Return the total energy as a float.");
 
     // --- AtomicDimer ---
-    nb::class_<atmd::AtomicDimer>(m, "AtomicDimer")
+    nb::class_<atmd::AtomicDimer>(m, "AtomicDimer",
+        "GPR-based atomic dimer optimizer for saddle point searches.\n\n"
+        "Workflow: construct, call initialize() with a params dict, then\n"
+        "execute() with a PotentialWrapper.  Query results via get_* methods.")
         .def(nb::init<>())
-        .def("initialize", &atmd::AtomicDimer::initialize,
-             "parameters"_a, "initial_data"_a, "middle_point"_a,
-             "initial_orientation"_a, "atoms_config"_a)
+        .def("initialize", [](atmd::AtomicDimer& self,
+                               nb::dict params,
+                               const gpr::Observation& initial_data,
+                               const gpr::Observation& middle_point,
+                               const gpr::Coord& initial_orientation,
+                               const gpr::AtomsConfiguration& atoms_config) {
+            auto p = make_input_parameters(params);
+            self.initialize(p, initial_data, middle_point,
+                            initial_orientation, atoms_config);
+        }, "parameters"_a, "initial_data"_a, "middle_point"_a,
+           "initial_orientation"_a, "atoms_config"_a,
+           "Set up the dimer with a parameter dict and initial data.")
         .def("execute", [](atmd::AtomicDimer& self, pot::PotentialWrapper& pot) {
             nb::gil_scoped_release release;
             self.execute(pot);
         }, "potential"_a,
-        "Run the atomic dimer optimization. Releases the GIL during computation.")
-        .def("get_final_force_at_mid_point", &atmd::AtomicDimer::getFinalForceAtMidPoint)
-        .def("get_final_coord_of_mid_point", &atmd::AtomicDimer::getFinalCoordOfMidPoint)
-        .def("get_total_force_calls", &atmd::AtomicDimer::getTotalForceCalls)
-        .def("get_total_gpr_force_calls", &atmd::AtomicDimer::getTotalGPRForceCalls)
-        .def("get_iterations", &atmd::AtomicDimer::getIterations)
-        .def("get_final_energy", &atmd::AtomicDimer::getFinalEnergy)
-        .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature)
-        .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config);
+        "Run the dimer optimization. Releases the GIL during computation.")
+        .def("get_final_force_at_mid_point", &atmd::AtomicDimer::getFinalForceAtMidPoint,
+             "Final force vector at the converged mid-point.")
+        .def("get_final_coord_of_mid_point", &atmd::AtomicDimer::getFinalCoordOfMidPoint,
+             "Final coordinate vector of the converged mid-point.")
+        .def("get_total_force_calls", &atmd::AtomicDimer::getTotalForceCalls,
+             "Total number of true potential evaluations.")
+        .def("get_total_gpr_force_calls", &atmd::AtomicDimer::getTotalGPRForceCalls,
+             "Total number of GPR surrogate evaluations.")
+        .def("get_iterations", &atmd::AtomicDimer::getIterations,
+             "Number of outer iterations (relaxation phases) completed.")
+        .def("get_final_energy", &atmd::AtomicDimer::getFinalEnergy,
+             "Potential energy at the converged saddle point.")
+        .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
+             "Curvature along the dimer axis at convergence.")
+        .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
+             "Read/write access to the atomic configuration.");
 }
