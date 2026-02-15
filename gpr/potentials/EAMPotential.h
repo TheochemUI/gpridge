@@ -35,7 +35,7 @@ public:
      * @param nImages Number of images (always 1 for EAM potential)
      */
     void force(long N, const double* R, const int* atomicNrs, double* F,
-               double* U, double *variance, const double* box);
+               double* U, double* variance, const double* box);
 };
 
 } /* End namespace pot */

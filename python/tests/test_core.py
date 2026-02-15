@@ -87,15 +87,20 @@ class TestValidateParameters:
         _validate_parameters({"use_prune": True})
 
     def test_array_field(self):
-        _validate_parameters({
-            "cell_dimensions": np.array([10, 0, 0, 0, 10, 0, 0, 0, 10],
-                                        dtype=float),
-        })
+        _validate_parameters(
+            {
+                "cell_dimensions": np.array(
+                    [10, 0, 0, 0, 10, 0, 0, 0, 10], dtype=float
+                ),
+            }
+        )
 
     def test_enum_field(self):
-        _validate_parameters({
-            "es_dist_metric": gpr_optim.DistanceMetricType.RMSD,
-        })
+        _validate_parameters(
+            {
+                "es_dist_metric": gpr_optim.DistanceMetricType.RMSD,
+            }
+        )
 
     def test_unknown_key_raises(self):
         with pytest.raises(ValueError, match="Unknown parameter key"):
@@ -103,19 +108,23 @@ class TestValidateParameters:
 
     def test_wrong_array_size_raises(self):
         with pytest.raises(Exception):
-            _validate_parameters({
-                "R_init": np.zeros(5),  # expects 3
-            })
+            _validate_parameters(
+                {
+                    "R_init": np.zeros(5),  # expects 3
+                }
+            )
 
     def test_multiple_fields(self):
-        _validate_parameters({
-            "dimer_sep": 0.01,
-            "T_dimer": 0.005,
-            "num_bigiter": 100,
-            "method_rot": "LBFGS_alg",
-            "use_prune": False,
-            "cell_dimensions": np.zeros(9),
-        })
+        _validate_parameters(
+            {
+                "dimer_sep": 0.01,
+                "T_dimer": 0.005,
+                "num_bigiter": 100,
+                "method_rot": "LBFGS_alg",
+                "use_prune": False,
+                "cell_dimensions": np.zeros(9),
+            }
+        )
 
 
 class TestPotentialWrapper:
@@ -128,9 +137,7 @@ class TestPotentialWrapper:
             gpr_optim.PotentialWrapper(None)
 
     def test_lambda(self):
-        pot = gpr_optim.PotentialWrapper(
-            lambda pos, atnrs, forces, box: 0.0
-        )
+        pot = gpr_optim.PotentialWrapper(lambda pos, atnrs, forces, box: 0.0)
         assert pot is not None
 
 
@@ -142,8 +149,13 @@ class TestDefaultParameters:
     def test_has_required_keys(self):
         params = gpr_optim.default_parameters()
         required = [
-            "dimer_sep", "T_dimer", "num_bigiter", "num_iter",
-            "method_rot", "method_trans", "cell_dimensions",
+            "dimer_sep",
+            "T_dimer",
+            "num_bigiter",
+            "num_iter",
+            "method_rot",
+            "method_trans",
+            "cell_dimensions",
         ]
         for key in required:
             assert key in params, f"Missing key: {key}"
@@ -176,8 +188,7 @@ class TestInitializeAtomsConfig:
 
     def test_with_frozen(self):
         cfg = gpr_optim.AtomsConfiguration()
-        cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-                                   5.0, 0.0, 0.0]])
+        cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 0.0]])
         cfg.is_frozen = np.array([[0, 0, 1]], dtype=np.uint8)
         cfg.id = np.array([[0, 1, 2]], dtype=np.uint32)
         cfg.atomic_nrs = np.array([[1, 1, 29]], dtype=np.int32)
@@ -198,8 +209,11 @@ class TestInitializeAtomsConfig:
 
         with pytest.raises(Exception):
             gpr_optim.initialize_atoms_config(
-                cfg, np.array([0, 0, 0], dtype=np.uint32),
-                cfg.positions.copy(), 5.0, 1,
+                cfg,
+                np.array([0, 0, 0], dtype=np.uint32),
+                cfg.positions.copy(),
+                5.0,
+                1,
             )
 
 

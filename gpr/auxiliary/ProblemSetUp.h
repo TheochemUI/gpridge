@@ -15,7 +15,9 @@
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
 
-namespace pot { class PotentialWrapper; }
+namespace pot {
+class PotentialWrapper;
+}
 
 namespace aux {
 
@@ -71,8 +73,8 @@ public:
         const gpr::FieldMatrixd& E_reference,
         const gpr::AtomsConfiguration& atoms_config,
         const gpr::vector3_reg (&system_size)[3],
-        gpr::Observation& middle_point, pot::PotentialWrapper& general_potential,
-        gpr::Index_t& num_of_calls);
+        gpr::Observation& middle_point,
+        pot::PotentialWrapper& general_potential, gpr::Index_t& num_of_calls);
 
     /**
      * @brief Invoke potential calculation.

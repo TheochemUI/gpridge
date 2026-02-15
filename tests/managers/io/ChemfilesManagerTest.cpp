@@ -4,12 +4,13 @@
 //
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 #include <cstdio>
 #include <fstream>
-#include <cmath>
 
-#include "../../../managers/io/ChemfilesManager.h"
 #include "../../../gpr/Enums.h"
+#include "../../../managers/io/ChemfilesManager.h"
 
 namespace gpr {
 namespace tests {
@@ -22,7 +23,9 @@ protected:
         xyz_path = "test_chemfiles_tmp.xyz";
         std::ofstream out(xyz_path);
         out << "3\n";
-        out << "Lattice=\"10.0 0.0 0.0 0.0 10.0 0.0 0.0 0.0 10.0\" Properties=species:S:1:pos:R:3" << std::endl;
+        out << "Lattice=\"10.0 0.0 0.0 0.0 10.0 0.0 0.0 0.0 10.0\" "
+               "Properties=species:S:1:pos:R:3"
+            << std::endl;
         out << "Cu 1.0 2.0 3.0\n";
         out << "Cu 4.0 5.0 6.0\n";
         out << "H 7.0 8.0 9.0\n";

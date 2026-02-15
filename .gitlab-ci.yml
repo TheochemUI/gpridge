@@ -75,7 +75,7 @@ config-gcc-9_3:
 #   dependencies:
 #     - pre_config
 #   stage: config
-#   variables: 
+#   variables:
 #     DOCKER_HOST: tcp://docker:2376
 #     DOCKER_TLS_CERTDIR: "/certs"
 #     DOCKER_BUILD: 1

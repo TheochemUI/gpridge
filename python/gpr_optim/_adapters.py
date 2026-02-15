@@ -45,8 +45,7 @@ def ase_potential(atoms):
         import ase  # noqa: F401
     except ImportError:
         raise ImportError(
-            "ASE is required for ase_potential(). "
-            "Install it with: pip install ase"
+            "ASE is required for ase_potential(). Install it with: pip install ase"
         )
 
     if atoms.calc is None:

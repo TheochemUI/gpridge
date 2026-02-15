@@ -1,17 +1,17 @@
 #include <cstring>
 
-#include <nanobind/nanobind.h>
 #include <nanobind/eigen/dense.h>
+#include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
-#include <nanobind/stl/string.h>
 #include <nanobind/stl/function.h>
+#include <nanobind/stl/string.h>
 
+#include "backend/Macros.h"
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
-#include "backend/Macros.h"
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -19,387 +19,472 @@ using namespace nb::literals;
 // Helper: copy from a numpy-compatible object into a C array
 template <typename T, std::size_t N>
 static void copy_array_from_py(T (&dst)[N], nb::handle src) {
-    auto arr = nb::cast<nb::ndarray<const T, nb::numpy>>(src);
-    if (arr.size() != N)
-        throw nb::value_error(("Expected array of size " + std::to_string(N)).c_str());
-    const T* ptr = arr.data();
-    for (std::size_t i = 0; i < N; ++i)
-        dst[i] = ptr[i];
+  auto arr = nb::cast<nb::ndarray<const T, nb::numpy>>(src);
+  if (arr.size() != N)
+    throw nb::value_error(
+        ("Expected array of size " + std::to_string(N)).c_str());
+  const T *ptr = arr.data();
+  for (std::size_t i = 0; i < N; ++i)
+    dst[i] = ptr[i];
 }
 
 // Build InputParameters from a Python dict (internal helper, not exposed)
 static gpr::InputParameters make_input_parameters(nb::dict d) {
-    gpr::InputParameters p;
+  gpr::InputParameters p;
 
-    for (auto [key_obj, val_obj] : d) {
-        std::string key = nb::cast<std::string>(key_obj);
+  for (auto [key_obj, val_obj] : d) {
+    std::string key = nb::cast<std::string>(key_obj);
 
-        // int fields
-        if (key == "i_dist") { p.i_dist.value = nb::cast<int>(val_obj); }
-        else if (key == "i_run") { p.i_run.value = nb::cast<int>(val_obj); }
-        else if (key == "actdist_fro") { p.actdist_fro.value = nb::cast<int>(val_obj); }
-        else if (key == "eval_image1") { p.eval_image1.value = nb::cast<int>(val_obj); }
-        else if (key == "initrot_nogp") { p.initrot_nogp.value = nb::cast<int>(val_obj); }
-        else if (key == "num_iter_initrot") { p.num_iter_initrot.value = nb::cast<int>(val_obj); }
-        else if (key == "num_iter_rot_gp") { p.num_iter_rot_gp.value = nb::cast<int>(val_obj); }
-        else if (key == "divisor_T_dimer_gp") { p.divisor_T_dimer_gp.value = nb::cast<int>(val_obj); }
-        else if (key == "num_bigiter_initloc") { p.num_bigiter_initloc.value = nb::cast<int>(val_obj); }
-        else if (key == "num_bigiter_initparam") { p.num_bigiter_initparam.value = nb::cast<int>(val_obj); }
-        else if (key == "num_bigiter") { p.num_bigiter.value = nb::cast<int>(val_obj); }
-        else if (key == "num_iter") { p.num_iter.value = nb::cast<int>(val_obj); }
-        else if (key == "islarge_num_iter") { p.islarge_num_iter.value = nb::cast<int>(val_obj); }
-        else if (key == "debug_level") { p.debug_level.value = nb::cast<int>(val_obj); }
-        else if (key == "report_level") { p.report_level.value = nb::cast<int>(val_obj); }
-        else if (key == "max_iter") { p.max_iter.value = nb::cast<int>(val_obj); }
-        else if (key == "start_prune_at") { p.start_prune_at.value = nb::cast<int>(val_obj); }
-        else if (key == "nprune_vals") { p.nprune_vals.value = nb::cast<int>(val_obj); }
-        else if (key == "fps_history") { p.fps_history.value = nb::cast<int>(val_obj); }
-        // double fields
-        else if (key == "dimer_sep") { p.dimer_sep.value = nb::cast<double>(val_obj); }
-        else if (key == "T_dimer") { p.T_dimer.value = nb::cast<double>(val_obj); }
-        else if (key == "T_anglerot_init") { p.T_anglerot_init.value = nb::cast<double>(val_obj); }
-        else if (key == "T_anglerot_gp") { p.T_anglerot_gp.value = nb::cast<double>(val_obj); }
-        else if (key == "disp_max") { p.disp_max.value = nb::cast<double>(val_obj); }
-        else if (key == "ratio_at_limit") { p.ratio_at_limit.value = nb::cast<double>(val_obj); }
-        else if (key == "gp_sigma2") { p.gp_sigma2.value = nb::cast<double>(val_obj); }
-        else if (key == "jitter_sigma2") { p.jitter_sigma2.value = nb::cast<double>(val_obj); }
-        else if (key == "sigma2") { p.sigma2.value = nb::cast<double>(val_obj); }
-        else if (key == "magnSigma2") { p.magnSigma2.value = nb::cast<double>(val_obj); }
-        else if (key == "constSigma2") { p.constSigma2.value = nb::cast<double>(val_obj); }
-        else if (key == "prior_mu") { p.prior_mu.value = nb::cast<double>(val_obj); }
-        else if (key == "prior_nu") { p.prior_nu.value = nb::cast<double>(val_obj); }
-        else if (key == "prior_s2") { p.prior_s2.value = nb::cast<double>(val_obj); }
-        else if (key == "es_threshold") { p.es_threshold.value = nb::cast<double>(val_obj); }
-        else if (key == "tolerance_func") { p.tolerance_func.value = nb::cast<double>(val_obj); }
-        else if (key == "tolerance_sol") { p.tolerance_sol.value = nb::cast<double>(val_obj); }
-        else if (key == "lambda_limit") { p.lambda_limit.value = nb::cast<double>(val_obj); }
-        else if (key == "lambda") { p.lambda.value = nb::cast<double>(val_obj); }
-        else if (key == "learning_rate") { p.learning_rate.value = nb::cast<double>(val_obj); }
-        else if (key == "learning_rate_decay") { p.learning_rate_decay.value = nb::cast<double>(val_obj); }
-        else if (key == "beta1") { p.beta1.value = nb::cast<double>(val_obj); }
-        else if (key == "beta2") { p.beta2.value = nb::cast<double>(val_obj); }
-        else if (key == "epsilon") { p.epsilon.value = nb::cast<double>(val_obj); }
-        else if (key == "weight_decay") { p.weight_decay.value = nb::cast<double>(val_obj); }
-        else if (key == "prune_threshold") { p.prune_threshold.value = nb::cast<double>(val_obj); }
-        else if (key == "debug_offset_from_mid_point") { p.debug_offset_from_mid_point.value = nb::cast<double>(val_obj); }
-        else if (key == "debug_dy") { p.debug_dy.value = nb::cast<double>(val_obj); }
-        else if (key == "debug_dz") { p.debug_dz.value = nb::cast<double>(val_obj); }
-        else if (key == "rotation_removal_projection_threshold") { p.rotation_removal_projection_threshold.value = nb::cast<double>(val_obj); }
-        else if (key == "E_init") { p.E_init.value = nb::cast<double>(val_obj); }
-        // bool fields
-        else if (key == "use_prune") { p.use_prune.value = nb::cast<bool>(val_obj); }
-        else if (key == "amsgrad") { p.amsgrad.value = nb::cast<bool>(val_obj); }
-        // string fields
-        else if (key == "method_rot") { p.method_rot.value = nb::cast<std::string>(val_obj); }
-        else if (key == "method_trans") { p.method_trans.value = nb::cast<std::string>(val_obj); }
-        else if (key == "load_file") { p.load_file.value = nb::cast<std::string>(val_obj); }
-        else if (key == "save_file") { p.save_file.value = nb::cast<std::string>(val_obj); }
-        else if (key == "optimization_alg") { p.optimization_alg.value = nb::cast<std::string>(val_obj); }
-        else if (key == "debug_output_dir") { p.debug_output_dir.value = nb::cast<std::string>(val_obj); }
-        else if (key == "debug_output_file_R") { p.debug_output_file_R.value = nb::cast<std::string>(val_obj); }
-        else if (key == "debug_output_file_E") { p.debug_output_file_E.value = nb::cast<std::string>(val_obj); }
-        else if (key == "debug_output_file_G") { p.debug_output_file_G.value = nb::cast<std::string>(val_obj); }
-        else if (key == "debug_output_file_extension") { p.debug_output_file_extension.value = nb::cast<std::string>(val_obj); }
-        else if (key == "pot_general") { p.pot_general.value = nb::cast<std::string>(val_obj); }
-        else if (key == "check_derivative") { p.check_derivative.value = nb::cast<std::string>(val_obj); }
-        else if (key == "rot_opt") { p.rot_opt.value = nb::cast<std::string>(val_obj); }
-        // array fields
-        else if (key == "R_init") { copy_array_from_py(p.R_init.value, val_obj); }
-        else if (key == "G_init") { copy_array_from_py(p.G_init.value, val_obj); }
-        else if (key == "orient_init") { copy_array_from_py(p.orient_init.value, val_obj); }
-        else if (key == "param_trans") { copy_array_from_py(p.param_trans.value, val_obj); }
-        else if (key == "dist_sp") { copy_array_from_py(p.dist_sp.value, val_obj); }
-        else if (key == "cell_dimensions") { copy_array_from_py(p.cell_dimensions.value, val_obj); }
-        // enum fields
-        else if (key == "es_dist_metric") {
-            p.es_dist_metric.value = nb::cast<DistanceMetricType>(val_obj);
-        }
-        else if (key == "fps_metric") {
-            p.fps_metric.value = nb::cast<DistanceMetricType>(val_obj);
-        }
-        else {
-            throw nb::value_error(("Unknown parameter key: " + key).c_str());
-        }
+    // int fields
+    if (key == "i_dist") {
+      p.i_dist.value = nb::cast<int>(val_obj);
+    } else if (key == "i_run") {
+      p.i_run.value = nb::cast<int>(val_obj);
+    } else if (key == "actdist_fro") {
+      p.actdist_fro.value = nb::cast<int>(val_obj);
+    } else if (key == "eval_image1") {
+      p.eval_image1.value = nb::cast<int>(val_obj);
+    } else if (key == "initrot_nogp") {
+      p.initrot_nogp.value = nb::cast<int>(val_obj);
+    } else if (key == "num_iter_initrot") {
+      p.num_iter_initrot.value = nb::cast<int>(val_obj);
+    } else if (key == "num_iter_rot_gp") {
+      p.num_iter_rot_gp.value = nb::cast<int>(val_obj);
+    } else if (key == "divisor_T_dimer_gp") {
+      p.divisor_T_dimer_gp.value = nb::cast<int>(val_obj);
+    } else if (key == "num_bigiter_initloc") {
+      p.num_bigiter_initloc.value = nb::cast<int>(val_obj);
+    } else if (key == "num_bigiter_initparam") {
+      p.num_bigiter_initparam.value = nb::cast<int>(val_obj);
+    } else if (key == "num_bigiter") {
+      p.num_bigiter.value = nb::cast<int>(val_obj);
+    } else if (key == "num_iter") {
+      p.num_iter.value = nb::cast<int>(val_obj);
+    } else if (key == "islarge_num_iter") {
+      p.islarge_num_iter.value = nb::cast<int>(val_obj);
+    } else if (key == "debug_level") {
+      p.debug_level.value = nb::cast<int>(val_obj);
+    } else if (key == "report_level") {
+      p.report_level.value = nb::cast<int>(val_obj);
+    } else if (key == "max_iter") {
+      p.max_iter.value = nb::cast<int>(val_obj);
+    } else if (key == "start_prune_at") {
+      p.start_prune_at.value = nb::cast<int>(val_obj);
+    } else if (key == "nprune_vals") {
+      p.nprune_vals.value = nb::cast<int>(val_obj);
+    } else if (key == "fps_history") {
+      p.fps_history.value = nb::cast<int>(val_obj);
     }
-    return p;
+    // double fields
+    else if (key == "dimer_sep") {
+      p.dimer_sep.value = nb::cast<double>(val_obj);
+    } else if (key == "T_dimer") {
+      p.T_dimer.value = nb::cast<double>(val_obj);
+    } else if (key == "T_anglerot_init") {
+      p.T_anglerot_init.value = nb::cast<double>(val_obj);
+    } else if (key == "T_anglerot_gp") {
+      p.T_anglerot_gp.value = nb::cast<double>(val_obj);
+    } else if (key == "disp_max") {
+      p.disp_max.value = nb::cast<double>(val_obj);
+    } else if (key == "ratio_at_limit") {
+      p.ratio_at_limit.value = nb::cast<double>(val_obj);
+    } else if (key == "gp_sigma2") {
+      p.gp_sigma2.value = nb::cast<double>(val_obj);
+    } else if (key == "jitter_sigma2") {
+      p.jitter_sigma2.value = nb::cast<double>(val_obj);
+    } else if (key == "sigma2") {
+      p.sigma2.value = nb::cast<double>(val_obj);
+    } else if (key == "magnSigma2") {
+      p.magnSigma2.value = nb::cast<double>(val_obj);
+    } else if (key == "constSigma2") {
+      p.constSigma2.value = nb::cast<double>(val_obj);
+    } else if (key == "prior_mu") {
+      p.prior_mu.value = nb::cast<double>(val_obj);
+    } else if (key == "prior_nu") {
+      p.prior_nu.value = nb::cast<double>(val_obj);
+    } else if (key == "prior_s2") {
+      p.prior_s2.value = nb::cast<double>(val_obj);
+    } else if (key == "es_threshold") {
+      p.es_threshold.value = nb::cast<double>(val_obj);
+    } else if (key == "tolerance_func") {
+      p.tolerance_func.value = nb::cast<double>(val_obj);
+    } else if (key == "tolerance_sol") {
+      p.tolerance_sol.value = nb::cast<double>(val_obj);
+    } else if (key == "lambda_limit") {
+      p.lambda_limit.value = nb::cast<double>(val_obj);
+    } else if (key == "lambda") {
+      p.lambda.value = nb::cast<double>(val_obj);
+    } else if (key == "learning_rate") {
+      p.learning_rate.value = nb::cast<double>(val_obj);
+    } else if (key == "learning_rate_decay") {
+      p.learning_rate_decay.value = nb::cast<double>(val_obj);
+    } else if (key == "beta1") {
+      p.beta1.value = nb::cast<double>(val_obj);
+    } else if (key == "beta2") {
+      p.beta2.value = nb::cast<double>(val_obj);
+    } else if (key == "epsilon") {
+      p.epsilon.value = nb::cast<double>(val_obj);
+    } else if (key == "weight_decay") {
+      p.weight_decay.value = nb::cast<double>(val_obj);
+    } else if (key == "prune_threshold") {
+      p.prune_threshold.value = nb::cast<double>(val_obj);
+    } else if (key == "debug_offset_from_mid_point") {
+      p.debug_offset_from_mid_point.value = nb::cast<double>(val_obj);
+    } else if (key == "debug_dy") {
+      p.debug_dy.value = nb::cast<double>(val_obj);
+    } else if (key == "debug_dz") {
+      p.debug_dz.value = nb::cast<double>(val_obj);
+    } else if (key == "rotation_removal_projection_threshold") {
+      p.rotation_removal_projection_threshold.value = nb::cast<double>(val_obj);
+    } else if (key == "E_init") {
+      p.E_init.value = nb::cast<double>(val_obj);
+    }
+    // bool fields
+    else if (key == "use_prune") {
+      p.use_prune.value = nb::cast<bool>(val_obj);
+    } else if (key == "amsgrad") {
+      p.amsgrad.value = nb::cast<bool>(val_obj);
+    }
+    // string fields
+    else if (key == "method_rot") {
+      p.method_rot.value = nb::cast<std::string>(val_obj);
+    } else if (key == "method_trans") {
+      p.method_trans.value = nb::cast<std::string>(val_obj);
+    } else if (key == "load_file") {
+      p.load_file.value = nb::cast<std::string>(val_obj);
+    } else if (key == "save_file") {
+      p.save_file.value = nb::cast<std::string>(val_obj);
+    } else if (key == "optimization_alg") {
+      p.optimization_alg.value = nb::cast<std::string>(val_obj);
+    } else if (key == "debug_output_dir") {
+      p.debug_output_dir.value = nb::cast<std::string>(val_obj);
+    } else if (key == "debug_output_file_R") {
+      p.debug_output_file_R.value = nb::cast<std::string>(val_obj);
+    } else if (key == "debug_output_file_E") {
+      p.debug_output_file_E.value = nb::cast<std::string>(val_obj);
+    } else if (key == "debug_output_file_G") {
+      p.debug_output_file_G.value = nb::cast<std::string>(val_obj);
+    } else if (key == "debug_output_file_extension") {
+      p.debug_output_file_extension.value = nb::cast<std::string>(val_obj);
+    } else if (key == "pot_general") {
+      p.pot_general.value = nb::cast<std::string>(val_obj);
+    } else if (key == "check_derivative") {
+      p.check_derivative.value = nb::cast<std::string>(val_obj);
+    } else if (key == "rot_opt") {
+      p.rot_opt.value = nb::cast<std::string>(val_obj);
+    }
+    // array fields
+    else if (key == "R_init") {
+      copy_array_from_py(p.R_init.value, val_obj);
+    } else if (key == "G_init") {
+      copy_array_from_py(p.G_init.value, val_obj);
+    } else if (key == "orient_init") {
+      copy_array_from_py(p.orient_init.value, val_obj);
+    } else if (key == "param_trans") {
+      copy_array_from_py(p.param_trans.value, val_obj);
+    } else if (key == "dist_sp") {
+      copy_array_from_py(p.dist_sp.value, val_obj);
+    } else if (key == "cell_dimensions") {
+      copy_array_from_py(p.cell_dimensions.value, val_obj);
+    }
+    // enum fields
+    else if (key == "es_dist_metric") {
+      p.es_dist_metric.value = nb::cast<DistanceMetricType>(val_obj);
+    } else if (key == "fps_metric") {
+      p.fps_metric.value = nb::cast<DistanceMetricType>(val_obj);
+    } else {
+      throw nb::value_error(("Unknown parameter key: " + key).c_str());
+    }
+  }
+  return p;
 }
 
 // Validate a parameter dict without returning InputParameters to Python.
 // Throws on unknown keys or type mismatches.
-static void validate_parameters(nb::dict d) {
-    make_input_parameters(d);
-}
+static void validate_parameters(nb::dict d) { make_input_parameters(d); }
 
 // Fully initialize an AtomsConfiguration's internal structures.
 // This mirrors initializeAtomsConfiguration() in main.cpp.
-static void initialize_atoms_config(
-    gpr::AtomsConfiguration& atoms_config,
-    nb::ndarray<const gpr::Index_t, nb::numpy> atom_types,
-    const gpr::Coord& R_init,
-    double actdist_fro,
-    int n_atom_types)
-{
-    aux::ProblemSetUp problem_setup;
-    Eigen::Index N = atoms_config.is_frozen.size();
+static void
+initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
+                        nb::ndarray<const gpr::Index_t, nb::numpy> atom_types,
+                        const gpr::Coord &R_init, double actdist_fro,
+                        int n_atom_types) {
+  aux::ProblemSetUp problem_setup;
+  Eigen::Index N = atoms_config.is_frozen.size();
 
-    if (static_cast<Eigen::Index>(atom_types.size()) != N)
-        throw nb::value_error(
-            ("atom_types length (" + std::to_string(atom_types.size())
-             + ") != number of atoms (" + std::to_string(N) + ")").c_str());
+  if (static_cast<Eigen::Index>(atom_types.size()) != N)
+    throw nb::value_error(("atom_types length (" +
+                           std::to_string(atom_types.size()) +
+                           ") != number of atoms (" + std::to_string(N) + ")")
+                              .c_str());
 
-    // Set per-atom type field
-    atoms_config.type.resize(1, N);
-    for (Eigen::Index i = 0; i < N; ++i)
-        atoms_config.type(0, i) = atom_types.data()[i];
+  // Set per-atom type field
+  atoms_config.type.resize(1, N);
+  for (Eigen::Index i = 0; i < N; ++i)
+    atoms_config.type(0, i) = atom_types.data()[i];
 
-    gpr::Index_t n_mov = atoms_config.countMovingAtoms();
-    gpr::Index_t n_fro = static_cast<gpr::Index_t>(N) - n_mov;
+  gpr::Index_t n_mov = atoms_config.countMovingAtoms();
+  gpr::Index_t n_fro = static_cast<gpr::Index_t>(N) - n_mov;
 
-    // Resize sub-structures
-    atoms_config.atoms_mov.resize(n_mov);
-    if (n_fro > 0)
-        atoms_config.atoms_froz_inactive.resize(n_fro);
+  // Resize sub-structures
+  atoms_config.atoms_mov.resize(n_mov);
+  if (n_fro > 0)
+    atoms_config.atoms_froz_inactive.resize(n_fro);
 
-    // Distribute atoms into moving / frozen-inactive sets
-    gpr::Index_t counter_m = 0, counter_f = 0;
-    for (Eigen::Index n = 0; n < N; ++n) {
-        if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
-            gpr::coord::set(atoms_config.atoms_mov.positions, 0, counter_m,
-                gpr::coord::at(atoms_config.positions,
-                                static_cast<gpr::Index_t>(n)));
-            atoms_config.atoms_mov.type(0, counter_m) =
-                atoms_config.type(0, n);
-            ++counter_m;
-        } else {
-            gpr::coord::set(atoms_config.atoms_froz_inactive.positions,
-                0, counter_f,
-                gpr::coord::at(atoms_config.positions,
-                                static_cast<gpr::Index_t>(n)));
-            atoms_config.atoms_froz_inactive.type(0, counter_f) =
-                atoms_config.type(0, n);
-            ++counter_f;
-        }
+  // Distribute atoms into moving / frozen-inactive sets
+  gpr::Index_t counter_m = 0, counter_f = 0;
+  for (Eigen::Index n = 0; n < N; ++n) {
+    if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
+      gpr::coord::set(
+          atoms_config.atoms_mov.positions, 0, counter_m,
+          gpr::coord::at(atoms_config.positions, static_cast<gpr::Index_t>(n)));
+      atoms_config.atoms_mov.type(0, counter_m) = atoms_config.type(0, n);
+      ++counter_m;
+    } else {
+      gpr::coord::set(
+          atoms_config.atoms_froz_inactive.positions, 0, counter_f,
+          gpr::coord::at(atoms_config.positions, static_cast<gpr::Index_t>(n)));
+      atoms_config.atoms_froz_inactive.type(0, counter_f) =
+          atoms_config.type(0, n);
+      ++counter_f;
     }
+  }
 
-    // Pairtype matrix (n_types x n_types), initialised to EMPTY (-1)
-    atoms_config.pairtype.resize(n_atom_types, n_atom_types);
-    atoms_config.pairtype.setConstant(EMPTY);
-    atoms_config.n_pt = 0;
+  // Pairtype matrix (n_types x n_types), initialised to EMPTY (-1)
+  atoms_config.pairtype.resize(n_atom_types, n_atom_types);
+  atoms_config.pairtype.setConstant(EMPTY);
+  atoms_config.n_pt = 0;
 
-    // Set pairtypes for moving+moving pairs
-    problem_setup.setPairtypeForMovingAtoms(
-        atoms_config.atoms_mov.type, atoms_config.n_pt,
-        atoms_config.pairtype);
+  // Set pairtypes for moving+moving pairs
+  problem_setup.setPairtypeForMovingAtoms(
+      atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
 
-    // Activate frozen atoms within activation distance
-    if (n_fro > 0) {
-        problem_setup.activateFrozenAtoms(R_init, actdist_fro, atoms_config);
-    }
+  // Activate frozen atoms within activation distance
+  if (n_fro > 0) {
+    problem_setup.activateFrozenAtoms(R_init, actdist_fro, atoms_config);
+  }
 }
 
 NB_MODULE(_core, m) {
-    m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
+  m.doc() = "Python bindings for gpr_optim atomic dimer saddle point searches";
 
-    // --- Enums ---
-    nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
-        "Distance metric for early stopping checks.")
-        .value("MAX_1D_LOG", DistanceMetricType::MAX_1D_LOG)
-        .value("RMSD", DistanceMetricType::RMSD)
-        .value("EMD", DistanceMetricType::EMD);
+  // --- Enums ---
+  nb::enum_<DistanceMetricType>(m, "DistanceMetricType",
+                                "Distance metric for early stopping checks.")
+      .value("MAX_1D_LOG", DistanceMetricType::MAX_1D_LOG)
+      .value("RMSD", DistanceMetricType::RMSD)
+      .value("EMD", DistanceMetricType::EMD);
 
-    nb::enum_<DebugLevels>(m, "DebugLevels",
-        nb::is_arithmetic(),
-        "Verbosity levels for debug output.\n\n"
-        "DEBUG_L0: silent, DEBUG_L2: per outer loop, DEBUG_L3: per inner loop.")
-        .value("DEBUG_L0", DEBUG_L0)
-        .value("DEBUG_L1", DEBUG_L1)
-        .value("DEBUG_L2", DEBUG_L2)
-        .value("DEBUG_L3", DEBUG_L3);
+  nb::enum_<DebugLevels>(
+      m, "DebugLevels", nb::is_arithmetic(),
+      "Verbosity levels for debug output.\n\n"
+      "DEBUG_L0: silent, DEBUG_L2: per outer loop, DEBUG_L3: per inner loop.")
+      .value("DEBUG_L0", DEBUG_L0)
+      .value("DEBUG_L1", DEBUG_L1)
+      .value("DEBUG_L2", DEBUG_L2)
+      .value("DEBUG_L3", DEBUG_L3);
 
-    nb::enum_<OptimizationAlgorithms>(m, "OptimizationAlgorithms",
-        nb::is_arithmetic(),
-        "Hyperparameter optimization algorithms.")
-        .value("SCG_opt", SCG_opt)
-        .value("ADAM_opt", ADAM_opt);
+  nb::enum_<OptimizationAlgorithms>(m, "OptimizationAlgorithms",
+                                    nb::is_arithmetic(),
+                                    "Hyperparameter optimization algorithms.")
+      .value("SCG_opt", SCG_opt)
+      .value("ADAM_opt", ADAM_opt);
 
-    nb::enum_<FrozenAndMovingAtoms>(m, "FrozenAndMovingAtoms",
-        nb::is_arithmetic(),
-        "Atom mobility flags for is_frozen arrays.")
-        .value("MOVING_ATOM", MOVING_ATOM)
-        .value("FROZEN_ATOM", FROZEN_ATOM);
+  nb::enum_<FrozenAndMovingAtoms>(m, "FrozenAndMovingAtoms",
+                                  nb::is_arithmetic(),
+                                  "Atom mobility flags for is_frozen arrays.")
+      .value("MOVING_ATOM", MOVING_ATOM)
+      .value("FROZEN_ATOM", FROZEN_ATOM);
 
-    // --- Observation ---
-    nb::class_<gpr::Observation>(m, "Observation",
-        "Container for observation data: coordinates (R), energies (E), "
-        "and gradients (G).\n\n"
-        "Each field is a row-major Eigen matrix mapped to/from numpy:\n"
-        "  R: (N_obs, 3*N_atoms) -- atomic coordinates\n"
-        "  E: (N_obs, 1)         -- potential energies\n"
-        "  G: (N_obs, 3*N_atoms) -- energy gradients")
-        .def(nb::init<>())
-        .def_rw("R", &gpr::Observation::R, "Coordinates, shape (N_obs, 3*N_atoms)")
-        .def_rw("E", &gpr::Observation::E, "Energies, shape (N_obs, 1)")
-        .def_rw("G", &gpr::Observation::G, "Gradients, shape (N_obs, 3*N_atoms)")
-        .def("clear", &gpr::Observation::clear, "Reset all fields to empty.");
+  // --- Observation ---
+  nb::class_<gpr::Observation>(
+      m, "Observation",
+      "Container for observation data: coordinates (R), energies (E), "
+      "and gradients (G).\n\n"
+      "Each field is a row-major Eigen matrix mapped to/from numpy:\n"
+      "  R: (N_obs, 3*N_atoms) -- atomic coordinates\n"
+      "  E: (N_obs, 1)         -- potential energies\n"
+      "  G: (N_obs, 3*N_atoms) -- energy gradients")
+      .def(nb::init<>())
+      .def_rw("R", &gpr::Observation::R,
+              "Coordinates, shape (N_obs, 3*N_atoms)")
+      .def_rw("E", &gpr::Observation::E, "Energies, shape (N_obs, 1)")
+      .def_rw("G", &gpr::Observation::G, "Gradients, shape (N_obs, 3*N_atoms)")
+      .def("clear", &gpr::Observation::clear, "Reset all fields to empty.");
 
-    // --- AtomsConfiguration ---
-    nb::class_<gpr::AtomsConfiguration>(m, "AtomsConfiguration",
-        "Atomic configuration: positions, frozen flags, IDs, and atomic numbers.\n\n"
-        "All fields are row-major matrices with shape (1, N_atoms) or "
-        "(1, 3*N_atoms) for positions.")
-        .def(nb::init<>())
-        .def_rw("positions", &gpr::AtomsConfiguration::positions,
-            "Atom positions, shape (1, 3*N_atoms), row-major flat [x1,y1,z1,x2,...]")
-        .def_rw("is_frozen", &gpr::AtomsConfiguration::is_frozen,
-            "Frozen flags, shape (1, N_atoms), dtype uint8 (0=moving, 1=frozen)")
-        .def_rw("id", &gpr::AtomsConfiguration::id,
-            "Atom IDs, shape (1, N_atoms), dtype uint32")
-        .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
-            "Atomic numbers, shape (1, N_atoms), dtype int32")
-        .def("clear", &gpr::AtomsConfiguration::clear, "Reset all fields.")
-        .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms,
-            "Return the number of non-frozen atoms.");
+  // --- AtomsConfiguration ---
+  nb::class_<gpr::AtomsConfiguration>(
+      m, "AtomsConfiguration",
+      "Atomic configuration: positions, frozen flags, IDs, and atomic "
+      "numbers.\n\n"
+      "All fields are row-major matrices with shape (1, N_atoms) or "
+      "(1, 3*N_atoms) for positions.")
+      .def(nb::init<>())
+      .def_rw("positions", &gpr::AtomsConfiguration::positions,
+              "Atom positions, shape (1, 3*N_atoms), row-major flat "
+              "[x1,y1,z1,x2,...]")
+      .def_rw(
+          "is_frozen", &gpr::AtomsConfiguration::is_frozen,
+          "Frozen flags, shape (1, N_atoms), dtype uint8 (0=moving, 1=frozen)")
+      .def_rw("id", &gpr::AtomsConfiguration::id,
+              "Atom IDs, shape (1, N_atoms), dtype uint32")
+      .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
+              "Atomic numbers, shape (1, N_atoms), dtype int32")
+      .def("clear", &gpr::AtomsConfiguration::clear, "Reset all fields.")
+      .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms,
+           "Return the number of non-frozen atoms.");
 
-    // --- Parameter validation ---
-    m.def("_validate_parameters", &validate_parameters,
-          "d"_a,
-          "Validate a parameter dict. Raises ValueError on unknown keys.");
+  // --- Parameter validation ---
+  m.def("_validate_parameters", &validate_parameters, "d"_a,
+        "Validate a parameter dict. Raises ValueError on unknown keys.");
 
-    // --- Atoms configuration initialization ---
-    m.def("initialize_atoms_config", &initialize_atoms_config,
-          "atoms_config"_a, "atom_types"_a, "R_init"_a,
-          "actdist_fro"_a, "n_atom_types"_a,
-          "Fully initialize an AtomsConfiguration's internal structures.\n\n"
-          "This populates atoms_mov, atoms_froz_inactive, pairtype, etc.\n"
-          "Must be called after setting positions, is_frozen, id, and\n"
-          "atomic_nrs on the AtomsConfiguration object.\n\n"
-          "Parameters\n"
-          "----------\n"
-          "atoms_config : AtomsConfiguration\n"
-          "    Configuration with positions, is_frozen, id, atomic_nrs set.\n"
-          "atom_types : ndarray[N], dtype uint32\n"
-          "    Per-atom type index (0, 1, ..., n_atom_types-1).\n"
-          "R_init : ndarray (1, 3*N_moving)\n"
-          "    Initial coordinates of moving atoms (for frozen activation).\n"
-          "actdist_fro : float\n"
-          "    Activation distance for frozen atoms. Negative activates all.\n"
-          "n_atom_types : int\n"
-          "    Number of unique atom types.\n");
+  // --- Atoms configuration initialization ---
+  m.def("initialize_atoms_config", &initialize_atoms_config, "atoms_config"_a,
+        "atom_types"_a, "R_init"_a, "actdist_fro"_a, "n_atom_types"_a,
+        "Fully initialize an AtomsConfiguration's internal structures.\n\n"
+        "This populates atoms_mov, atoms_froz_inactive, pairtype, etc.\n"
+        "Must be called after setting positions, is_frozen, id, and\n"
+        "atomic_nrs on the AtomsConfiguration object.\n\n"
+        "Parameters\n"
+        "----------\n"
+        "atoms_config : AtomsConfiguration\n"
+        "    Configuration with positions, is_frozen, id, atomic_nrs set.\n"
+        "atom_types : ndarray[N], dtype uint32\n"
+        "    Per-atom type index (0, 1, ..., n_atom_types-1).\n"
+        "R_init : ndarray (1, 3*N_moving)\n"
+        "    Initial coordinates of moving atoms (for frozen activation).\n"
+        "actdist_fro : float\n"
+        "    Activation distance for frozen atoms. Negative activates all.\n"
+        "n_atom_types : int\n"
+        "    Number of unique atom types.\n");
 
-    // --- PotentialWrapper ---
-    nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
-        .def("__init__", [](pot::PotentialWrapper* self, nb::callable fn) {
+  // --- PotentialWrapper ---
+  nb::class_<pot::PotentialWrapper>(m, "PotentialWrapper")
+      .def(
+          "__init__",
+          [](pot::PotentialWrapper *self, nb::callable fn) {
             auto force_fn = [fn = nb::object(fn)](
-                long N, const double* R, const int* atomicNrs,
-                double* F, double* U, double* /*variance*/,
-                const double* box) {
-                nb::gil_scoped_acquire gil;
+                                long N, const double *R, const int *atomicNrs,
+                                double *F, double *U, double * /*variance*/,
+                                const double *box) {
+              nb::gil_scoped_acquire gil;
 
-                size_t n = static_cast<size_t>(N);
-                size_t shape_n3[] = {n, 3};
-                size_t shape_n[]  = {n};
-                size_t shape_33[] = {3, 3};
+              size_t n = static_cast<size_t>(N);
+              size_t shape_n3[] = {n, 3};
+              size_t shape_n[] = {n};
+              size_t shape_33[] = {3, 3};
 
-                auto pos = nb::ndarray<nb::numpy, const double>(
-                    R, 2, shape_n3);
-                auto atnrs = nb::ndarray<nb::numpy, const int>(
-                    atomicNrs, 1, shape_n);
-                auto box_arr = nb::ndarray<nb::numpy, const double>(
-                    box, 2, shape_33);
+              auto pos = nb::ndarray<nb::numpy, const double>(R, 2, shape_n3);
+              auto atnrs =
+                  nb::ndarray<nb::numpy, const int>(atomicNrs, 1, shape_n);
+              auto box_arr =
+                  nb::ndarray<nb::numpy, const double>(box, 2, shape_33);
 
-                // Create a writable forces ndarray wrapping F, then
-                // convert to a Python object once so the same numpy
-                // array is both passed to the callback and available
-                // for the post-call copy-back.
-                nb::ndarray<nb::numpy, double> forces_nd(
-                    F, 2, shape_n3);
-                nb::object forces_py = nb::cast(forces_nd);
+              // Create a writable forces ndarray wrapping F, then
+              // convert to a Python object once so the same numpy
+              // array is both passed to the callback and available
+              // for the post-call copy-back.
+              nb::ndarray<nb::numpy, double> forces_nd(F, 2, shape_n3);
+              nb::object forces_py = nb::cast(forces_nd);
 
-                nb::object result = fn(pos, atnrs, forces_py, box_arr);
-                double energy = nb::cast<double>(result);
+              nb::object result = fn(pos, atnrs, forces_py, box_arr);
+              double energy = nb::cast<double>(result);
 
-                // Ensure forces reach the C++ buffer.  If the numpy
-                // array exported by nanobind is already a view of F
-                // the memcpy is a harmless no-op; if DLPack produced
-                // a copy, this writes the actual forces back.
-                auto f_out = nb::cast<
-                    nb::ndarray<const double, nb::numpy>>(forces_py);
-                if (f_out.data() != F)
-                    std::memcpy(F, f_out.data(),
-                                sizeof(double) * 3 * n);
+              // Ensure forces reach the C++ buffer.  If the numpy
+              // array exported by nanobind is already a view of F
+              // the memcpy is a harmless no-op; if DLPack produced
+              // a copy, this writes the actual forces back.
+              auto f_out =
+                  nb::cast<nb::ndarray<const double, nb::numpy>>(forces_py);
+              if (f_out.data() != F)
+                std::memcpy(F, f_out.data(), sizeof(double) * 3 * n);
 
-                if (U) *U = energy;
+              if (U)
+                *U = energy;
             };
 
             new (self) pot::PotentialWrapper(std::move(force_fn));
-        }, "fn"_a,
-        "Create a PotentialWrapper from a Python callable.\n\n"
-        "The callable signature is:\n"
-        "  fn(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
-        "     forces: ndarray[N,3], box: ndarray[3,3]) -> float\n\n"
-        "The forces array is writable; write forces directly into it.\n"
-        "Return the total energy as a float.");
+          },
+          "fn"_a,
+          "Create a PotentialWrapper from a Python callable.\n\n"
+          "The callable signature is:\n"
+          "  fn(positions: ndarray[N,3], atomic_numbers: ndarray[N],\n"
+          "     forces: ndarray[N,3], box: ndarray[3,3]) -> float\n\n"
+          "The forces array is writable; write forces directly into it.\n"
+          "Return the total energy as a float.");
 
-    // --- _test_force_call (regression test helper) ---
-    m.def("_test_force_call", [](pot::PotentialWrapper& pot,
-                                  nb::ndarray<const double, nb::numpy> positions,
-                                  nb::ndarray<const int, nb::numpy> atomic_numbers,
-                                  nb::ndarray<const double, nb::numpy> box) {
+  // --- _test_force_call (regression test helper) ---
+  m.def(
+      "_test_force_call",
+      [](pot::PotentialWrapper &pot,
+         nb::ndarray<const double, nb::numpy> positions,
+         nb::ndarray<const int, nb::numpy> atomic_numbers,
+         nb::ndarray<const double, nb::numpy> box) {
         size_t n = positions.shape(0);
         std::vector<double> forces(3 * n, 0.0);
         double energy = 0.0;
 
-        pot.force(static_cast<long>(n),
-                  positions.data(), atomic_numbers.data(),
-                  forces.data(), &energy, nullptr,
-                  box.data());
+        pot.force(static_cast<long>(n), positions.data(), atomic_numbers.data(),
+                  forces.data(), &energy, nullptr, box.data());
 
         size_t shape[] = {n, 3};
-        auto forces_out = nb::ndarray<nb::numpy, double>(
-            forces.data(), 2, shape);
+        auto forces_out =
+            nb::ndarray<nb::numpy, double>(forces.data(), 2, shape);
         return nb::make_tuple(energy, nb::cast(forces_out));
-    }, "potential"_a, "positions"_a, "atomic_numbers"_a, "box"_a,
-    "Test helper: call a PotentialWrapper once and return (energy, forces).\n\n"
-    "Used by the test suite to verify forces writeback without a full\n"
-    "dimer run.");
+      },
+      "potential"_a, "positions"_a, "atomic_numbers"_a, "box"_a,
+      "Test helper: call a PotentialWrapper once and return (energy, "
+      "forces).\n\n"
+      "Used by the test suite to verify forces writeback without a full\n"
+      "dimer run.");
 
-    // --- AtomicDimer ---
-    nb::class_<atmd::AtomicDimer>(m, "AtomicDimer",
-        "GPR-based atomic dimer optimizer for saddle point searches.\n\n"
-        "Workflow: construct, call initialize() with a params dict, then\n"
-        "execute() with a PotentialWrapper.  Query results via get_* methods.")
-        .def(nb::init<>())
-        .def("initialize", [](atmd::AtomicDimer& self,
-                               nb::dict params,
-                               const gpr::Observation& initial_data,
-                               const gpr::Observation& middle_point,
-                               const gpr::Coord& initial_orientation,
-                               const gpr::AtomsConfiguration& atoms_config) {
+  // --- AtomicDimer ---
+  nb::class_<atmd::AtomicDimer>(
+      m, "AtomicDimer",
+      "GPR-based atomic dimer optimizer for saddle point searches.\n\n"
+      "Workflow: construct, call initialize() with a params dict, then\n"
+      "execute() with a PotentialWrapper.  Query results via get_* methods.")
+      .def(nb::init<>())
+      .def(
+          "initialize",
+          [](atmd::AtomicDimer &self, nb::dict params,
+             const gpr::Observation &initial_data,
+             const gpr::Observation &middle_point,
+             const gpr::Coord &initial_orientation,
+             const gpr::AtomsConfiguration &atoms_config) {
             auto p = make_input_parameters(params);
-            self.initialize(p, initial_data, middle_point,
-                            initial_orientation, atoms_config);
-        }, "parameters"_a, "initial_data"_a, "middle_point"_a,
-           "initial_orientation"_a, "atoms_config"_a,
-           "Set up the dimer with a parameter dict and initial data.")
-        .def("execute", [](atmd::AtomicDimer& self, pot::PotentialWrapper& pot) {
+            self.initialize(p, initial_data, middle_point, initial_orientation,
+                            atoms_config);
+          },
+          "parameters"_a, "initial_data"_a, "middle_point"_a,
+          "initial_orientation"_a, "atoms_config"_a,
+          "Set up the dimer with a parameter dict and initial data.")
+      .def(
+          "execute",
+          [](atmd::AtomicDimer &self, pot::PotentialWrapper &pot) {
             nb::gil_scoped_release release;
             self.execute(pot);
-        }, "potential"_a,
-        "Run the dimer optimization. Releases the GIL during computation.")
-        .def("get_final_force_at_mid_point", &atmd::AtomicDimer::getFinalForceAtMidPoint,
-             "Final force vector at the converged mid-point.")
-        .def("get_final_coord_of_mid_point", &atmd::AtomicDimer::getFinalCoordOfMidPoint,
-             "Final coordinate vector of the converged mid-point.")
-        .def("get_total_force_calls", &atmd::AtomicDimer::getTotalForceCalls,
-             "Total number of true potential evaluations.")
-        .def("get_total_gpr_force_calls", &atmd::AtomicDimer::getTotalGPRForceCalls,
-             "Total number of GPR surrogate evaluations.")
-        .def("get_iterations", &atmd::AtomicDimer::getIterations,
-             "Number of outer iterations (relaxation phases) completed.")
-        .def("get_final_energy", &atmd::AtomicDimer::getFinalEnergy,
-             "Potential energy at the converged saddle point.")
-        .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
-             "Curvature along the dimer axis at convergence.")
-        .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
-             "Read/write access to the atomic configuration.");
+          },
+          "potential"_a,
+          "Run the dimer optimization. Releases the GIL during computation.")
+      .def("get_final_force_at_mid_point",
+           &atmd::AtomicDimer::getFinalForceAtMidPoint,
+           "Final force vector at the converged mid-point.")
+      .def("get_final_coord_of_mid_point",
+           &atmd::AtomicDimer::getFinalCoordOfMidPoint,
+           "Final coordinate vector of the converged mid-point.")
+      .def("get_total_force_calls", &atmd::AtomicDimer::getTotalForceCalls,
+           "Total number of true potential evaluations.")
+      .def("get_total_gpr_force_calls",
+           &atmd::AtomicDimer::getTotalGPRForceCalls,
+           "Total number of GPR surrogate evaluations.")
+      .def("get_iterations", &atmd::AtomicDimer::getIterations,
+           "Number of outer iterations (relaxation phases) completed.")
+      .def("get_final_energy", &atmd::AtomicDimer::getFinalEnergy,
+           "Potential energy at the converged saddle point.")
+      .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
+           "Curvature along the dimer axis at convergence.")
+      .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
+              "Read/write access to the atomic configuration.");
 }

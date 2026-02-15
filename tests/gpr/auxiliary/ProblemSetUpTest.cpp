@@ -43,13 +43,17 @@ TEST_F(ProblemSetUpTest, activateFrozenAtoms)
     atoms_conf.atoms_mov.resize(2);
     conf_fro_ref.resize(1, 3 * 190);
 
-    gpr::coord::set(R_new, 0, 0, {8.982373164830571, 9.937230835772036, 7.894416323850492});
-    gpr::coord::set(R_new, 0, 1, {7.652483227274959, 9.955905494573976, 7.877879589983660});
+    gpr::coord::set(R_new, 0, 0,
+                    {8.982373164830571, 9.937230835772036, 7.894416323850492});
+    gpr::coord::set(R_new, 0, 1,
+                    {7.652483227274959, 9.955905494573976, 7.877879589983660});
 
     actdist_fro = 5;
 
-    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0, gpr::coord::at(R_new, 0));
-    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 1, gpr::coord::at(R_new, 1));
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 0,
+                    gpr::coord::at(R_new, 0));
+    gpr::coord::set(atoms_conf.atoms_mov.positions, 0, 1,
+                    gpr::coord::at(R_new, 1));
     atoms_conf.atoms_mov.type.setConstant(0);
     atoms_conf.atoms_froz_inactive.type.setConstant(1);
     atoms_conf.pairtype.setConstant(EMPTY);
@@ -165,7 +169,8 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
     setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point,
-                                      wrapped_potential, num_of_potential_calls);
+                                      wrapped_potential,
+                                      num_of_potential_calls);
     setup.cutOffEnergy(E_level, middle_point.E);
 
     EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
@@ -174,16 +179,13 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     for (gpr::Index_t n = 0; n < gpr::coord::numPoints(middle_point.G); ++n) {
         Eigen::Vector3d g_n = gpr::coord::at(middle_point.G, n);
         Eigen::Vector3d g_ref_n = gpr::coord::at(G_R_ref, n);
-        EXPECT_LE(std::fabs(g_n(0) - g_ref_n(0)),
-                  threshold)
+        EXPECT_LE(std::fabs(g_n(0) - g_ref_n(0)), threshold)
             << "X-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(g_n(1) - g_ref_n(1)),
-                  threshold)
+        EXPECT_LE(std::fabs(g_n(1) - g_ref_n(1)), threshold)
             << "Y-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(g_n(2) - g_ref_n(2)),
-                  threshold)
+        EXPECT_LE(std::fabs(g_n(2) - g_ref_n(2)), threshold)
             << "Z-component of the gradient is greater than the expected one."
             << n;
     }
@@ -203,31 +205,31 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     atoms_config.id.resize(1, size);
     coord_atom_ref.resize(1, 3 * size);
 
-    gpr::coord::set(unfreezed_atoms,
-        0, 0, {8.978562773030582, 9.932116280672286, 7.898827614144257});
-    gpr::coord::set(unfreezed_atoms,
-        0, 1, {7.648887496635559, 9.955170515128863, 7.872742150466696});
+    gpr::coord::set(unfreezed_atoms, 0, 0,
+                    {8.978562773030582, 9.932116280672286, 7.898827614144257});
+    gpr::coord::set(unfreezed_atoms, 0, 1,
+                    {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
-    gpr::coord::set(atoms_config.positions,
-        0, 0, {5.7546000000000, 8.1385070000000, 6.9753600000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 1, {8.3122000000000, 8.1385070000000, 6.9753600000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 2, {10.869800000000, 8.1385070000000, 6.9753600000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 3, {5.7546000000000, 11.755500000000, 6.9753590000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 4, {8.3122000000000, 11.755500000000, 6.9753590000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 5, {10.869800000000, 11.755500000000, 6.9753590000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 6, {7.0334000000000, 9.9470030000000, 5.7487170000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 7, {9.5910000000000, 9.9470030000000, 5.7487170000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 8, {8.6822270000000, 9.9470040000000, 11.732978000000});
-    gpr::coord::set(atoms_config.positions,
-        0, 9, {7.9421730000000, 9.9470040000000, 11.732978000000});
+    gpr::coord::set(atoms_config.positions, 0, 0,
+                    {5.7546000000000, 8.1385070000000, 6.9753600000000});
+    gpr::coord::set(atoms_config.positions, 0, 1,
+                    {8.3122000000000, 8.1385070000000, 6.9753600000000});
+    gpr::coord::set(atoms_config.positions, 0, 2,
+                    {10.869800000000, 8.1385070000000, 6.9753600000000});
+    gpr::coord::set(atoms_config.positions, 0, 3,
+                    {5.7546000000000, 11.755500000000, 6.9753590000000});
+    gpr::coord::set(atoms_config.positions, 0, 4,
+                    {8.3122000000000, 11.755500000000, 6.9753590000000});
+    gpr::coord::set(atoms_config.positions, 0, 5,
+                    {10.869800000000, 11.755500000000, 6.9753590000000});
+    gpr::coord::set(atoms_config.positions, 0, 6,
+                    {7.0334000000000, 9.9470030000000, 5.7487170000000});
+    gpr::coord::set(atoms_config.positions, 0, 7,
+                    {9.5910000000000, 9.9470030000000, 5.7487170000000});
+    gpr::coord::set(atoms_config.positions, 0, 8,
+                    {8.6822270000000, 9.9470040000000, 11.732978000000});
+    gpr::coord::set(atoms_config.positions, 0, 9,
+                    {7.9421730000000, 9.9470040000000, 11.732978000000});
 
     atoms_config.is_frozen(0, 0) = FROZEN_ATOM;
     atoms_config.is_frozen(0, 1) = FROZEN_ATOM;
@@ -252,30 +254,32 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     atoms_config.id(0, 9) = 217;
 
     gpr::coord::set(coord_atom_ref, 0, 0,
-                       {5.7546000000000, 8.1385070000000, 6.9753600000000});
+                    {5.7546000000000, 8.1385070000000, 6.9753600000000});
     gpr::coord::set(coord_atom_ref, 0, 1,
-                       {8.3122000000000, 8.1385070000000, 6.9753600000000});
+                    {8.3122000000000, 8.1385070000000, 6.9753600000000});
     gpr::coord::set(coord_atom_ref, 0, 2,
-                       {10.869800000000, 8.1385070000000, 6.9753600000000});
+                    {10.869800000000, 8.1385070000000, 6.9753600000000});
     gpr::coord::set(coord_atom_ref, 0, 3,
-                       {5.7546000000000, 11.755500000000, 6.9753590000000});
+                    {5.7546000000000, 11.755500000000, 6.9753590000000});
     gpr::coord::set(coord_atom_ref, 0, 4,
-                       {8.3122000000000, 11.755500000000, 6.9753590000000});
+                    {8.3122000000000, 11.755500000000, 6.9753590000000});
     gpr::coord::set(coord_atom_ref, 0, 5,
-                       {10.869800000000, 11.755500000000, 6.9753590000000});
+                    {10.869800000000, 11.755500000000, 6.9753590000000});
     gpr::coord::set(coord_atom_ref, 0, 6,
-                       {7.0334000000000, 9.9470030000000, 5.7487170000000});
+                    {7.0334000000000, 9.9470030000000, 5.7487170000000});
     gpr::coord::set(coord_atom_ref, 0, 7,
-                       {9.5910000000000, 9.9470030000000, 5.7487170000000});
-    gpr::coord::set(coord_atom_ref,
-        0, 8, {8.978562773030582, 9.932116280672286, 7.898827614144257});
-    gpr::coord::set(coord_atom_ref,
-        0, 9, {7.648887496635559, 9.955170515128863, 7.872742150466696});
+                    {9.5910000000000, 9.9470030000000, 5.7487170000000});
+    gpr::coord::set(coord_atom_ref, 0, 8,
+                    {8.978562773030582, 9.932116280672286, 7.898827614144257});
+    gpr::coord::set(coord_atom_ref, 0, 9,
+                    {7.648887496635559, 9.955170515128863, 7.872742150466696});
 
     setup.updateConf(unfreezed_atoms, atoms_config, coord_atom_new);
 
     for (gpr::Index_t n = 0; n < coord_atom_new.cols() / 3; ++n) {
-        EXPECT_LE((gpr::coord::at(coord_atom_new, 0, n) - gpr::coord::at(coord_atom_ref, 0, n)).norm(),
+        EXPECT_LE((gpr::coord::at(coord_atom_new, 0, n) -
+                   gpr::coord::at(coord_atom_ref, 0, n))
+                      .norm(),
                   DBL_EPSILON)
             << "Elements of the field are not equal to the expected ones.";
     }
@@ -356,12 +360,13 @@ TEST_F(ProblemSetUpTest, generalPotential)
 
     E_ref = -696.58719149384660;
     G_ref[0] = Eigen::Vector3d(22.2174753484639e-003, -22.2402530044595e-003,
-                 18.5353722102027e-003);
+                               18.5353722102027e-003);
     G_ref[1] = Eigen::Vector3d(-17.3837548235882e-003, 21.9137885404279e-003,
-                 -25.8161071576406e-003);
+                               -25.8161071576406e-003);
 
     setup.calculateGeneralPotential(atom_config, box, middle_point,
-                                    wrapped_potential, num_of_gen_potential_calls);
+                                    wrapped_potential,
+                                    num_of_gen_potential_calls);
 
     EXPECT_LE(std::fabs(*(middle_point.E.data()) - E_ref), threshold)
         << "Energy value is greater than the expected one.";
@@ -388,29 +393,33 @@ TEST_F(ProblemSetUpTest, RemoveDuplicatesUnsortedOrder)
 
     // Setup: 3 frozen atoms at (0,0,0), (2,0,0), (4,0,0)
     active_atoms.positions.resize(1, 9);
-    gpr::coord::set(active_atoms.positions, 0, 0, {0.0, 0.0, 0.0}); // Index 0
-    gpr::coord::set(active_atoms.positions, 0, 1, {2.0, 0.0, 0.0}); // Index 1
-    gpr::coord::set(active_atoms.positions, 0, 2, {4.0, 0.0, 0.0}); // Index 2
+    gpr::coord::set(active_atoms.positions, 0, 0, {0.0, 0.0, 0.0});  // Index 0
+    gpr::coord::set(active_atoms.positions, 0, 1, {2.0, 0.0, 0.0});  // Index 1
+    gpr::coord::set(active_atoms.positions, 0, 2, {4.0, 0.0, 0.0});  // Index 2
     active_atoms.type.resize(1, 3);
     active_atoms.type.setConstant(1);
 
     // Setup: 2 moving atoms overlapping index 2 and index 0 (Order matters!)
     moving_atoms.positions.resize(1, 6);
-    gpr::coord::set(moving_atoms.positions, 0, 0, {4.0, 0.0, 0.0}); // Overlaps Index 2
-    gpr::coord::set(moving_atoms.positions, 0, 1, {0.0, 0.0, 0.0}); // Overlaps Index 0
+    gpr::coord::set(moving_atoms.positions, 0, 0,
+                    {4.0, 0.0, 0.0});  // Overlaps Index 2
+    gpr::coord::set(moving_atoms.positions, 0, 1,
+                    {0.0, 0.0, 0.0});  // Overlaps Index 0
     moving_atoms.type.resize(1, 2);
     moving_atoms.type.setConstant(0);
 
     // Execution
     // This will generate clones = {2, 0} (unsorted).
     // Without the fix:
-    // 1. Loop deletes index 0 (First atom removed). Index 1 becomes 0. Index 2 becomes 1.
+    // 1. Loop deletes index 0 (First atom removed). Index 1 becomes 0. Index 2
+    // becomes 1.
     // 2. Loop tries to delete index 2. CRASH (Size is now 2).
     setup.removeDuplicatedAtoms(moving_atoms, active_atoms, inactive_atoms);
 
     // Assertion
-    EXPECT_EQ(active_atoms.positions.cols(), 3); // 1 atom left * 3 coords
-    EXPECT_NEAR(active_atoms.positions(0, 0), 2.0, 1e-6); // Only middle atom remains
+    EXPECT_EQ(active_atoms.positions.cols(), 3);  // 1 atom left * 3 coords
+    EXPECT_NEAR(active_atoms.positions(0, 0), 2.0,
+                1e-6);  // Only middle atom remains
 }
 
 } /* namespace tests */

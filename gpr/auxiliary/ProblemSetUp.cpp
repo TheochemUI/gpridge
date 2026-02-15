@@ -70,10 +70,9 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
                 for (gpr::Index_t n = 0; n < num_inactive_atoms; ++n) {
                     Eigen::Vector3d atom_fro_inactive =
                         gpr::coord::at(inactive_atoms->positions, n);
-                    for (Eigen::Index m = 0, end = R.cols() / 3; m < end;
-                         ++m) {
-                        if ((atom_fro_inactive - gpr::coord::at(R, i, m)).norm() <
-                            activation_distance)
+                    for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m) {
+                        if ((atom_fro_inactive - gpr::coord::at(R, i, m))
+                                .norm() < activation_distance)
                             activated_atoms[n] = n;
                     }
                 }
@@ -98,9 +97,11 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
                 // First reassign inactive atoms to active ones
                 for (gpr::Index_t n = 0; n < activated_atoms.size(); ++n) {
                     if (activated_atoms[n] != EMPTY) {
-                        gpr::coord::set(active_atoms->positions,
-                            0, counter, gpr::coord::at(inactive_atoms->positions, n));
-                        *(active_atoms->type.data() + counter) = *(inactive_atoms->type.data() + n);
+                        gpr::coord::set(
+                            active_atoms->positions, 0, counter,
+                            gpr::coord::at(inactive_atoms->positions, n));
+                        *(active_atoms->type.data() + counter) =
+                            *(inactive_atoms->type.data() + n);
                         activated_atomtypes[counter] =
                             *(active_atoms->type.data() + counter);
                         ++counter;
@@ -111,8 +112,9 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
                 for (int n = (int)activated_atoms.size() - 1; n >= 0; --n) {
                     if (activated_atoms[n] != EMPTY) {
                         gpr::coord::deleteColumnAt(inactive_atoms->positions,
-                            activated_atoms[n]);
-                        gpr::field::deleteColumn(inactive_atoms->type, activated_atoms[n]);
+                                                   activated_atoms[n]);
+                        gpr::field::deleteColumn(inactive_atoms->type,
+                                                 activated_atoms[n]);
                     }
                 }
 
@@ -166,9 +168,12 @@ void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
     // in a single matrix with 4 columns
     for (Eigen::Index n = 0; n < num_atoms; ++n) {
         if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
-            *(coord_atom_new.data() + 3 * n) = *(unfreezed_atoms.data() + 3 * counter);
-            *(coord_atom_new.data() + 3 * n + 1) = *(unfreezed_atoms.data() + 3 * counter + 1);
-            *(coord_atom_new.data() + 3 * n + 2) = *(unfreezed_atoms.data() + 3 * counter + 2);
+            *(coord_atom_new.data() + 3 * n) =
+                *(unfreezed_atoms.data() + 3 * counter);
+            *(coord_atom_new.data() + 3 * n + 1) =
+                *(unfreezed_atoms.data() + 3 * counter + 1);
+            *(coord_atom_new.data() + 3 * n + 2) =
+                *(unfreezed_atoms.data() + 3 * counter + 2);
             ++counter;
         }
     }
@@ -203,19 +208,20 @@ void ProblemSetUp::removeDuplicatedAtoms(
     Eigen::Index num_inactive_atoms = inactive_atoms.type.size();
     Eigen::Index num_moving_atoms = moving_atoms.type.size();
 
-    if (num_moving_atoms == 0)
-        return;
+    if (num_moving_atoms == 0) return;
 
     for (Eigen::Index m = 0; m < num_moving_atoms; ++m) {
         Eigen::Vector3d mov_at_pos = gpr::coord::at(moving_atoms.positions, m);
         for (Eigen::Index n = 0; n < num_active_atoms; ++n) {
-            Eigen::Vector3d act_at_pos = gpr::coord::at(active_atoms.positions, n);
+            Eigen::Vector3d act_at_pos =
+                gpr::coord::at(active_atoms.positions, n);
             if ((mov_at_pos - act_at_pos).norm() <= DBL_EPSILON) {
                 clones_act.push_back(n);
             }
         }
         for (Eigen::Index n = 0; n < num_inactive_atoms; ++n) {
-            Eigen::Vector3d inact_at_pos = gpr::coord::at(inactive_atoms.positions, n);
+            Eigen::Vector3d inact_at_pos =
+                gpr::coord::at(inactive_atoms.positions, n);
             if ((mov_at_pos - inact_at_pos).norm() <= DBL_EPSILON) {
                 clones_inact.push_back(n);
             }
@@ -284,18 +290,17 @@ void ProblemSetUp::calculateGeneralPotential(
     G_local.resize(coord_atom_new.rows(), coord_atom_new.cols());
 
     for (Eigen::Index n = 0; n < num_im; ++n) {
-        general_potential.force(num_atoms,
-                                coord_atom_new.data(),
-                                atoms_config.atomicNrs.data(),
-                                G_local.data(), &E_local,
-                                nullptr /*variance*/, box);
+        general_potential.force(num_atoms, coord_atom_new.data(),
+                                atoms_config.atomicNrs.data(), G_local.data(),
+                                &E_local, nullptr /*variance*/, box);
 
         middle_point.E(n, 0) = E_local;
 
         gpr::Index_t counter = 0;
         for (Eigen::Index m = 0; m < num_atoms; ++m) {
             if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
-                gpr::coord::set(middle_point.G, n, counter, gpr::coord::at(G_local, n, m));
+                gpr::coord::set(middle_point.G, n, counter,
+                                gpr::coord::at(G_local, n, m));
                 counter++;
                 if (!((counter) % (dim / 3))) counter = 0;
             }

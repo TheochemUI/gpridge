@@ -1,6 +1,6 @@
 % An example of the input file
 
-i_dist = 1 
+i_dist = 1
 i_run = 1
 
 dist_sp = [0.02, 0.3, 1.0, 3.0]

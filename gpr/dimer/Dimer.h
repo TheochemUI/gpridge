@@ -50,7 +50,7 @@ public:
      * larger system
      */
     Dimer(double separation, bool is_subsystem = false)
-        : dimer_sep(separation), is_subsystem(is_subsystem) { };
+        : dimer_sep(separation), is_subsystem(is_subsystem){};
 
     virtual ~Dimer() { }
 

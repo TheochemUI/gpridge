@@ -128,8 +128,8 @@ TEST_F(SexpAtTest, sexpat_lpg)
 TEST_F(SexpAtTest, sexpat_cfg)
 {
     gpr::PriorBase parameters;
-    std::vector<gpr::FieldMatrixd > DKff;
-    std::vector<gpr::FieldMatrixd > DKff_ref;
+    std::vector<gpr::FieldMatrixd> DKff;
+    std::vector<gpr::FieldMatrixd> DKff_ref;
 
     DKff_ref.resize(3);
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
@@ -169,7 +169,8 @@ TEST_F(SexpAtTest, sexpat_cfg)
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].size(); ++m) {
-            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)), threshold)
+            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)),
+                      threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
         }
@@ -179,8 +180,8 @@ TEST_F(SexpAtTest, sexpat_cfg)
 TEST_F(SexpAtTest, sexpat_cfdg)
 {
     gpr::FieldMatrixIdx dims;
-    std::vector<gpr::FieldMatrixd > DKff;
-    std::vector<gpr::FieldMatrixd > DKff_ref;
+    std::vector<gpr::FieldMatrixd> DKff;
+    std::vector<gpr::FieldMatrixd> DKff_ref;
 
     dims.resize(1, 1);
 
@@ -216,7 +217,8 @@ TEST_F(SexpAtTest, sexpat_cfdg)
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].size(); ++m) {
-            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)), threshold)
+            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)),
+                      threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
         }
@@ -226,8 +228,8 @@ TEST_F(SexpAtTest, sexpat_cfdg)
 TEST_F(SexpAtTest, sexpat_ginput4)
 {
     gpr::FieldMatrixIdx dims;
-    std::vector<gpr::FieldMatrixd > DKff;
-    std::vector<gpr::FieldMatrixd > DKff_ref;
+    std::vector<gpr::FieldMatrixd> DKff;
+    std::vector<gpr::FieldMatrixd> DKff_ref;
 
     dims.resize(1, 1);
 
@@ -253,7 +255,8 @@ TEST_F(SexpAtTest, sexpat_ginput4)
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].size(); ++m) {
-            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)), threshold)
+            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)),
+                      threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
         }
@@ -263,8 +266,8 @@ TEST_F(SexpAtTest, sexpat_ginput4)
 TEST_F(SexpAtTest, sexpat_ginput2)
 {
     gpr::FieldMatrixIdx dims;
-    std::vector<gpr::FieldMatrixd > DKff;
-    std::vector<gpr::FieldMatrixd > DKff_ref;
+    std::vector<gpr::FieldMatrixd> DKff;
+    std::vector<gpr::FieldMatrixd> DKff_ref;
 
     dims.resize(1, 1);
 
@@ -290,7 +293,8 @@ TEST_F(SexpAtTest, sexpat_ginput2)
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].size(); ++m) {
-            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)), threshold)
+            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)),
+                      threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
         }
@@ -300,8 +304,8 @@ TEST_F(SexpAtTest, sexpat_ginput2)
 TEST_F(SexpAtTest, sexpat_ginput3)
 {
     gpr::FieldMatrixIdx dims1, dims2;
-    std::vector<gpr::FieldMatrixd > DKff;
-    std::vector<gpr::FieldMatrixd > DKff_ref;
+    std::vector<gpr::FieldMatrixd> DKff;
+    std::vector<gpr::FieldMatrixd> DKff_ref;
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
@@ -329,7 +333,8 @@ TEST_F(SexpAtTest, sexpat_ginput3)
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].size(); ++m) {
-            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)), threshold)
+            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)),
+                      threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
         }
@@ -339,8 +344,8 @@ TEST_F(SexpAtTest, sexpat_ginput3)
 TEST_F(SexpAtTest, sexpat_cfdg2)
 {
     gpr::FieldMatrixIdx dims1, dims2;
-    std::vector<gpr::FieldMatrixd > DKff;
-    std::vector<gpr::FieldMatrixd > DKff_ref;
+    std::vector<gpr::FieldMatrixd> DKff;
+    std::vector<gpr::FieldMatrixd> DKff_ref;
 
     dims1.resize(1, 1);
     dims2.resize(1, 1);
@@ -378,7 +383,8 @@ TEST_F(SexpAtTest, sexpat_cfdg2)
 
     for (gpr::Index_t n = 0; n < DKff_ref.size(); ++n) {
         for (gpr::Index_t m = 0; m < DKff_ref[n].size(); ++m) {
-            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)), threshold)
+            EXPECT_LE(fabs(*(DKff[n].data() + m) - *(DKff_ref[n].data() + m)),
+                      threshold)
                 << "Value of `DKff['" << n << "][" << m
                 << "]` is not equal to the expected one.";
         }

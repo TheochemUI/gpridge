@@ -49,14 +49,14 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     gpr::Coord atoms_coords;
     gpr::FieldMatrixIdx freezed_atoms;
     cell_dimensions[0] = gpr::vector3_reg(parameters.cell_dimensions.value[0],
-                           parameters.cell_dimensions.value[1],
-                           parameters.cell_dimensions.value[2]);
+                                          parameters.cell_dimensions.value[1],
+                                          parameters.cell_dimensions.value[2]);
     cell_dimensions[1] = gpr::vector3_reg(parameters.cell_dimensions.value[3],
-                           parameters.cell_dimensions.value[4],
-                           parameters.cell_dimensions.value[5]);
+                                          parameters.cell_dimensions.value[4],
+                                          parameters.cell_dimensions.value[5]);
     cell_dimensions[2] = gpr::vector3_reg(parameters.cell_dimensions.value[6],
-                           parameters.cell_dimensions.value[7],
-                           parameters.cell_dimensions.value[8]);
+                                          parameters.cell_dimensions.value[7],
+                                          parameters.cell_dimensions.value[8]);
 
     orient_init = init_orientation;
 
