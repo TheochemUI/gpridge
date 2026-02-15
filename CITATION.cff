@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+authors:
+  - family-names: Goswami
+    given-names: Rohit
+    orcid: https://orcid.org/0000-0002-2393-8056
+    affiliation: "University of Iceland"
+    email: "rgoswami@ieee.org"
+  - family-names: Masterov
+    given-names: Maxim
+    affiliation: "SURFSara"
+  - family-names: Kamath
+    given-names: Satish
+title: "GPR Dimer: Gaussian Process Regression for Saddle Point Searches"
+version: 0.1.0
+license: MIT
+date-released: 2025-01-01
+abstract: |
+  A C++ library (with Python bindings) implementing Gaussian Process Regression
+  (GPR) algorithms for saddle point searches on potential energy surfaces. The
+  library provides a GPR-accelerated dimer method with pluggable linear algebra
+  backends (Eigen, KokkosKernels, cuSOLVER, C++17 parallel STL) for portable
+  CPU and GPU execution.
+repository-code: https://github.com/TheochemUI/gpr_optim
+keywords:
+  - gaussian-process-regression
+  - saddle-point-search
+  - dimer-method
+  - potential-energy-surface
+  - computational-chemistry
+  - atomistic-simulation
