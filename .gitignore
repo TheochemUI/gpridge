@@ -244,8 +244,9 @@ Network Trash Folder
 Temporary Items
 .apdisk
 
-# Meson wrap subprojects
-subprojects/
+# Meson wrap subprojects (track .wrap files, ignore downloaded sources)
+subprojects/*/
+subprojects/packagecache/
 # Environments
 .tmp/
 *.h5
