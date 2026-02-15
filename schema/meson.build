@@ -17,8 +17,8 @@ gen_capnp = custom_target(
 param_capnp = library(
     'param_capnp',
     gen_capnp,
-    dependencies: gprd_deps + capnp_rpc_dep,
-    cpp_args: gprd_args,
-    include_directories: gprd_incdirs,
+    dependencies: gpr_optim_deps + capnp_rpc_dep,
+    cpp_args: gpr_optim_args,
+    include_directories: gpr_optim_incdirs,
     install: true,
 )

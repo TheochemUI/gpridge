@@ -1,22 +1,22 @@
 
 # Table of Contents
 
-1.  [About](#orgc8c1521)
-    1.  [Features](#org5dae002)
-    2.  [Build](#org0f5425a)
-        1.  [Pixi](#org26c9448)
-        2.  [Python](#org4c945fa)
-    3.  [Running Tests](#orgca6da24)
-        1.  [C++](#org69e338b)
-        2.  [Python](#org353f631)
-    4.  [Linear Algebra Backends](#org506a6dd)
-    5.  [Documentation](#orgc0bb827)
-2.  [Citation](#org0c2aed9)
-3.  [Contributing](#org7276d3f)
-4.  [License](#orgb56bbec)
+1.  [About](#org9c21181)
+    1.  [Features](#orgd11a00f)
+    2.  [Build](#org4e8b8b4)
+        1.  [Pixi](#org1176af8)
+        2.  [Python](#org52322ac)
+    3.  [Running Tests](#orgbdaf713)
+        1.  [C++](#orgf76d954)
+        2.  [Python](#org1fa8423)
+    4.  [Linear Algebra Backends](#orgd42ad6b)
+    5.  [Documentation](#orge300899)
+2.  [Citation](#org8e88167)
+3.  [Contributing](#org656c325)
+4.  [License](#orgcba2f64)
 
 
-<a id="orgc8c1521"></a>
+<a id="org9c21181"></a>
 
 # About
 
@@ -28,7 +28,7 @@
     [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml)
 
 
-<a id="org5dae002"></a>
+<a id="orgd11a00f"></a>
 
 ## Features
 
@@ -41,12 +41,12 @@
 -   Serialization via [Cap'n Proto](https://capnproto.org/)
 
 
-<a id="org0f5425a"></a>
+<a id="org4e8b8b4"></a>
 
 ## Build
 
 
-<a id="org26c9448"></a>
+<a id="org1176af8"></a>
 
 ### Pixi
 
@@ -59,7 +59,7 @@ A release build:
     meson setup builddir --buildtype=release --optimization=3
 
 
-<a id="org4c945fa"></a>
+<a id="org52322ac"></a>
 
 ### Python
 
@@ -70,12 +70,12 @@ Or from source:
     pixi run -e python build
 
 
-<a id="orgca6da24"></a>
+<a id="orgbdaf713"></a>
 
 ## Running Tests
 
 
-<a id="org69e338b"></a>
+<a id="orgf76d954"></a>
 
 ### C++
 
@@ -83,14 +83,14 @@ Or from source:
     meson test -C bbdir
 
 
-<a id="org353f631"></a>
+<a id="org1fa8423"></a>
 
 ### Python
 
     pixi run -e python test
 
 
-<a id="org506a6dd"></a>
+<a id="orgd42ad6b"></a>
 
 ## Linear Algebra Backends
 
@@ -152,7 +152,7 @@ All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
 backends copy data to device, compute, and copy back.
 
 
-<a id="orgc0bb827"></a>
+<a id="orge300899"></a>
 
 ## Documentation
 
@@ -166,22 +166,57 @@ theme.  The release tarball is downloaded automatically on first build:
 Javadoc-style comments are used throughout.
 
 
-<a id="org0c2aed9"></a>
+<a id="org8e88167"></a>
 
 # Citation
 
-If you use this software please cite the following:
+If you use this software please cite the following references [1,2,3]:
 
-    @software{goswami2025gprdimer,
-      author    = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish},
-      title     = {{GPR Dimer}: {G}aussian Process Regression for Saddle Point Searches},
-      year      = {2025},
-      url       = {https://github.com/TheochemUI/gpr_optim},
-      license   = {MIT}
+**[1]** R. Goswami and H. Jónsson, "Adaptive Pruning for Increased Robustness
+and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point
+Searches," *ChemPhysChem*, Nov. 2025, doi: [10.1002/cphc.202500730](https://doi.org/10.1002/cphc.202500730).
+
+**[2]** R. Goswami, M. Masterov, S. Kamath, A. Pena-Torres, and H. Jónsson,
+"Efficient Implementation of Gaussian Process Regression Accelerated Saddle
+Point Searches with Application to Molecular Reactions," *J. Chem. Theory
+Comput.*, Jul. 2025, doi: [10.1021/acs.jctc.5c00866](https://doi.org/10.1021/acs.jctc.5c00866).
+
+**[3]** R. Goswami, "Efficient exploration of chemical kinetics," Oct. 2025,
+arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
+
+    @article{goswami2025adaptive,
+      author  = {Goswami, Rohit and J{\'o}nsson, Hannes},
+      title   = {Adaptive Pruning for Increased Robustness and Reduced Computational
+                 Overhead in {G}aussian Process Accelerated Saddle Point Searches},
+      journal = {ChemPhysChem},
+      year    = {2025},
+      month   = nov,
+      doi     = {10.1002/cphc.202500730}
+    }
+    
+    @article{goswami2025efficient,
+      author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
+                 and Pena-Torres, Alejandro and J{\'o}nsson, Hannes},
+      title   = {Efficient Implementation of {G}aussian Process Regression
+                 Accelerated Saddle Point Searches with Application to
+                 Molecular Reactions},
+      journal = {Journal of Chemical Theory and Computation},
+      year    = {2025},
+      month   = jul,
+      doi     = {10.1021/acs.jctc.5c00866}
+    }
+    
+    @phdthesis{goswami2025kinetics,
+      author = {Goswami, Rohit},
+      title  = {Efficient exploration of chemical kinetics},
+      year   = {2025},
+      month  = oct,
+      doi    = {10.48550/arXiv.2510.21368},
+      note   = {arXiv:2510.21368}
     }
 
 
-<a id="org7276d3f"></a>
+<a id="org656c325"></a>
 
 # Contributing
 
@@ -196,8 +231,9 @@ For best results, consider installing the `git` hook as well.
 See [CONTRIBUTING](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 
 
-<a id="orgb56bbec"></a>
+<a id="orgcba2f64"></a>
 
 # License
 
 [MIT](https://opensource.org/licenses/MIT).
+

@@ -86,15 +86,50 @@ pixi r -e docs srv_docs
 Javadoc-style comments are used throughout.
 
 * Citation
-If you use this software please cite the following:
+If you use this software please cite the following references [1,2,3]:
+
+*[1]* R. Goswami and H. Jónsson, "Adaptive Pruning for Increased Robustness
+and Reduced Computational Overhead in Gaussian Process Accelerated Saddle Point
+Searches," /ChemPhysChem/, Nov. 2025, doi: [[https://doi.org/10.1002/cphc.202500730][10.1002/cphc.202500730]].
+
+*[2]* R. Goswami, M. Masterov, S. Kamath, A. Pena-Torres, and H. Jónsson,
+"Efficient Implementation of Gaussian Process Regression Accelerated Saddle
+Point Searches with Application to Molecular Reactions," /J. Chem. Theory
+Comput./, Jul. 2025, doi: [[https://doi.org/10.1021/acs.jctc.5c00866][10.1021/acs.jctc.5c00866]].
+
+*[3]* R. Goswami, "Efficient exploration of chemical kinetics," Oct. 2025,
+arXiv: [[https://doi.org/10.48550/arXiv.2510.21368][arXiv:2510.21368]].
 
 #+begin_src bibtex
-@software{goswami2025gprdimer,
-  author    = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish},
-  title     = {{GPR Dimer}: {G}aussian Process Regression for Saddle Point Searches},
-  year      = {2025},
-  url       = {https://github.com/TheochemUI/gpr_optim},
-  license   = {MIT}
+@article{goswami2025adaptive,
+  author  = {Goswami, Rohit and J{\'o}nsson, Hannes},
+  title   = {Adaptive Pruning for Increased Robustness and Reduced Computational
+             Overhead in {G}aussian Process Accelerated Saddle Point Searches},
+  journal = {ChemPhysChem},
+  year    = {2025},
+  month   = nov,
+  doi     = {10.1002/cphc.202500730}
+}
+
+@article{goswami2025efficient,
+  author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
+             and Pena-Torres, Alejandro and J{\'o}nsson, Hannes},
+  title   = {Efficient Implementation of {G}aussian Process Regression
+             Accelerated Saddle Point Searches with Application to
+             Molecular Reactions},
+  journal = {Journal of Chemical Theory and Computation},
+  year    = {2025},
+  month   = jul,
+  doi     = {10.1021/acs.jctc.5c00866}
+}
+
+@phdthesis{goswami2025kinetics,
+  author = {Goswami, Rohit},
+  title  = {Efficient exploration of chemical kinetics},
+  year   = {2025},
+  month  = oct,
+  doi    = {10.48550/arXiv.2510.21368},
+  note   = {arXiv:2510.21368}
 }
 #+end_src
 

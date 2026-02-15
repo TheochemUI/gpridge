@@ -5,8 +5,8 @@ nanobind_dep = dependency('nanobind')
 py.extension_module(
     '_core',
     'gpr_optim/_core.cpp',
-    dependencies: [nanobind_dep, libgprd_dep, gprd_deps],
-    cpp_args: gprd_args,
+    dependencies: [nanobind_dep, gpr_optim_dep, gpr_optim_deps],
+    cpp_args: gpr_optim_args,
     install: true,
     subdir: 'gpr_optim',
 )

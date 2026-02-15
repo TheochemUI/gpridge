@@ -1,5 +1,5 @@
-test_args = gprd_args
-test_deps = gprd_deps
+test_args = gpr_optim_args
+test_deps = gpr_optim_deps
 
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
@@ -51,8 +51,8 @@ foreach test : test_array
             test.get(0),
             sources: [test.get(1)],
             dependencies: test_deps,
-            include_directories: gprd_incdirs,
-            link_with: libgprd,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -67,8 +67,8 @@ if get_option('use_rgpot')
             'test_rgpot_wrapper',
             sources: [files('gpr/potentials/RgpotWrapperTest.cpp')],
             dependencies: test_deps,
-            include_directories: gprd_incdirs,
-            link_with: libgprd,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -83,8 +83,8 @@ if get_option('use_chemfiles')
             'test_chemfiles',
             sources: [files('managers/io/ChemfilesManagerTest.cpp')],
             dependencies: [test_deps, chemfiles_dep],
-            include_directories: gprd_incdirs,
-            link_with: [libgprd, chemfiles_io],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, chemfiles_io],
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -99,8 +99,8 @@ if get_option('use_capnp')
             'test_capnp_params',
             sources: [files('managers/io/CapnpParamsTest.cpp')],
             dependencies: [test_deps, capnp_rpc_dep],
-            include_directories: gprd_incdirs,
-            link_with: [libgprd, capnp_fileloader],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader],
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),

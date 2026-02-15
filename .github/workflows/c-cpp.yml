@@ -1,4 +1,4 @@
-name: GPR-dimer CI
+name: gproptim CI
 
 on:
   push:
