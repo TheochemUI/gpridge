@@ -30,11 +30,13 @@ jobs:
                                --buildtype="release"
           meson compile -C builddir
 
+          export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
+
           echo "--- Running main executable ---"
           ln -sf builddir/mEAMCUH2 .
           ./builddir/gprd
           echo "--- Running tests ---"
-          LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose
+          meson test -C builddir --verbose
 
 
       - name: Check with Capn'Proto
@@ -46,8 +48,9 @@ jobs:
                                --reconfigure
           meson compile -C builddir
 
+          export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
           ./builddir/gprd
-          LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH meson test -C builddir --verbose
+          meson test -C builddir --verbose
 
   python-bindings:
     name: Python bindings
