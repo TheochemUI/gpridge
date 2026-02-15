@@ -48,6 +48,20 @@ foreach test : test_array
     )
 endforeach
 
+if get_option('use_chemfiles')
+    test(
+        'test_chemfiles',
+        executable(
+            'test_chemfiles',
+            sources: [files('managers/io/ChemfilesManagerTest.cpp')],
+            dependencies: [test_deps, chemfiles_dep],
+            include_directories: gprd_incdirs,
+            link_with: [libgprd, chemfiles_io],
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+    )
+endif
 
 if get_option('use_capnp')
     test(
