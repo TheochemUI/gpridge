@@ -299,7 +299,7 @@ class TestGaussianProcessRegression:
         # Synthetic harmonic observations (moving atoms only)
         rng = np.random.default_rng(42)
         R = rng.normal(0.0, 0.3, size=(n_obs, D))
-        E = (k / 2.0 * np.sum(R**2, axis=1, keepdims=True))
+        E = k / 2.0 * np.sum(R**2, axis=1, keepdims=True)
         G = k * R  # gradient of E = k/2 * r^2
 
         obs = gpr_optim.Observation()

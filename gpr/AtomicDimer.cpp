@@ -132,22 +132,22 @@ bool AtomicDimer::isFinalConvergenceReached(
     double max_value = 0.0;
 
     switch (convergence_force_norm) {
-    case ConvergenceNormType::LINF_NORM:
-        max_value = middle_point.G.cwiseAbs().maxCoeff();
-        break;
-    case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
-        // Reshape G (1 x D) into (num_atoms x 3) and take max row-wise norm
-        Eigen::Index num_atoms = middle_point.G.size() / 3;
-        Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, 3,
-                                       Eigen::RowMajor>>
-            forces(middle_point.G.data(), num_atoms, 3);
-        max_value = forces.rowwise().norm().maxCoeff();
-        break;
-    }
-    case ConvergenceNormType::L2_NORM:
-    default:
-        max_value = middle_point.G.norm();
-        break;
+        case ConvergenceNormType::LINF_NORM:
+            max_value = middle_point.G.cwiseAbs().maxCoeff();
+            break;
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
+            // Reshape G (1 x D) into (num_atoms x 3) and take max row-wise norm
+            Eigen::Index num_atoms = middle_point.G.size() / 3;
+            Eigen::Map<
+                const Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>>
+                forces(middle_point.G.data(), num_atoms, 3);
+            max_value = forces.rowwise().norm().maxCoeff();
+            break;
+        }
+        case ConvergenceNormType::L2_NORM:
+        default:
+            max_value = middle_point.G.norm();
+            break;
     }
 
     if (max_value < stop_criteria) return true;

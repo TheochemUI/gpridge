@@ -521,12 +521,10 @@ NB_MODULE(_core, m) {
           "observations"_a,
           "Optimize hyperparameters. Releases the GIL during computation.")
       .def("calculate_potential",
-           &gpr::GaussianProcessRegression::calculatePotential,
-           "observation"_a,
+           &gpr::GaussianProcessRegression::calculatePotential, "observation"_a,
            "Predict energy and gradient for the given observation (in-place).")
       .def("calculate_variance",
-           &gpr::GaussianProcessRegression::calculateVariance,
-           "observation"_a,
+           &gpr::GaussianProcessRegression::calculateVariance, "observation"_a,
            "Predict variance for the given observation (in-place).")
       .def_ro("failed_optimizer",
               &gpr::GaussianProcessRegression::failedOptimizer,

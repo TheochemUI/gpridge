@@ -76,11 +76,13 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
     magnSigma2_loc(0, 0) = magnSigma2;
 
     // NOTE: lpgs has exactly 1 element here because magnSigma2_loc is scalar.
-    // PriorBase::calculateLogPriorGradient returns a matrix matching input size.
+    // PriorBase::calculateLogPriorGradient returns a matrix matching input
+    // size.
     lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
     lpg(0, 0) = *(lpgs.data()) * magnSigma2 + 1.;
 
-    // NOTE: lpgs has exactly num_length_scales elements here (one per pairtype).
+    // NOTE: lpgs has exactly num_length_scales elements here (one per
+    // pairtype).
     lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
     for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
         lpg(0, 1 + n) = *(lpgs.data() + n) * *(lengthScale.data() + n) + 1.;

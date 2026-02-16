@@ -26,8 +26,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     stop_citeria_dimer.force = parameters.T_dimer.value;
     stop_citeria_dimer.angle_rotation = parameters.T_anglerot_init.value;
 
-    convergence_force_norm =
-        static_cast<ConvergenceNormType>(parameters.convergence_force_norm.value);
+    convergence_force_norm = static_cast<ConvergenceNormType>(
+        parameters.convergence_force_norm.value);
 
     stop_citeria_gpr.angle_rotation = parameters.T_anglerot_gp.value;
     stop_citeria_gpr.force = parameters.T_dimer.value;

@@ -10,7 +10,6 @@ from gpr_optim._core import (
     AtomicDimer,
     DistanceMetricType,
     PotentialWrapper,
-    GaussianProcessRegression,
 )
 
 

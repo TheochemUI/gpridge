@@ -305,7 +305,8 @@ if get_option('with_tests')
     # Symlink mEAMCUH2 into the source root so tests (workdir=source root) find
     # it via the hardcoded ./mEAMCUH2 path in EAMPotential.cpp.
     run_command(
-        'ln', '-sf',
+        'ln',
+        '-sf',
         meson.project_build_root() / 'mEAMCUH2',
         meson.project_source_root() / 'mEAMCUH2',
     )
