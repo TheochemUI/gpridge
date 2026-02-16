@@ -21,8 +21,8 @@ jobs:
           cache: true
           cache-write: false
 
-      - name: Install ASV and spyglass
-        run: pip install asv asv-spyglass
+      - name: Install ASV, spyglass, and benchmark dependencies
+        run: pip install asv asv-spyglass pypotlib
 
       - name: Initialise ASV machine
         run: asv machine --yes
