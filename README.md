@@ -1,22 +1,23 @@
 
 # Table of Contents
 
-1.  [About](#org9c21181)
-    1.  [Features](#orgd11a00f)
-    2.  [Build](#org4e8b8b4)
-        1.  [Pixi](#org1176af8)
-        2.  [Python](#org52322ac)
-    3.  [Running Tests](#orgbdaf713)
-        1.  [C++](#orgf76d954)
-        2.  [Python](#org1fa8423)
-    4.  [Linear Algebra Backends](#orgd42ad6b)
-    5.  [Documentation](#orge300899)
-2.  [Citation](#org8e88167)
-3.  [Contributing](#org656c325)
-4.  [License](#orgcba2f64)
+1.  [About](#sec:about)
+    1.  [Features](#sec:features)
+    2.  [Build](#sec:build)
+        1.  [Pixi](#sec:build:pixi)
+        2.  [Python](#sec:build:python)
+    3.  [Running Tests](#sec:tests)
+        1.  [C++](#sec:tests:cpp)
+        2.  [Python](#sec:tests:python)
+    4.  [Standalone GP Usage](#sec:standalone-gp)
+    5.  [Linear Algebra Backends](#sec:linalg)
+    6.  [Documentation](#sec:docs)
+2.  [Citation](#sec:citation)
+3.  [Contributing](#sec:contributing)
+4.  [License](#sec:license)
 
 
-<a id="org9c21181"></a>
+<a id="sec:about"></a>
 
 # About
 
@@ -28,11 +29,12 @@
     [![img](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg)](https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml)
 
 
-<a id="orgd11a00f"></a>
+<a id="sec:features"></a>
 
 ## Features
 
 -   GPR-accelerated dimer method for saddle point searches
+-   Standalone `GaussianProcessRegression` for joint energy/force prediction
 -   Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
     C++17 parallel STL)
 -   Python bindings via [nanobind](https://github.com/wjakob/nanobind) with
@@ -41,12 +43,12 @@
 -   Serialization via [Cap'n Proto](https://capnproto.org/)
 
 
-<a id="org4e8b8b4"></a>
+<a id="sec:build"></a>
 
 ## Build
 
 
-<a id="org1176af8"></a>
+<a id="sec:build:pixi"></a>
 
 ### Pixi
 
@@ -59,7 +61,7 @@ A release build:
     meson setup builddir --buildtype=release --optimization=3
 
 
-<a id="org52322ac"></a>
+<a id="sec:build:python"></a>
 
 ### Python
 
@@ -70,12 +72,12 @@ Or from source:
     pixi run -e python build
 
 
-<a id="orgbdaf713"></a>
+<a id="sec:tests"></a>
 
 ## Running Tests
 
 
-<a id="orgf76d954"></a>
+<a id="sec:tests:cpp"></a>
 
 ### C++
 
@@ -83,14 +85,55 @@ Or from source:
     meson test -C bbdir
 
 
-<a id="org1fa8423"></a>
+<a id="sec:tests:python"></a>
 
 ### Python
 
     pixi run -e python test
 
 
-<a id="orgd42ad6b"></a>
+<a id="sec:standalone-gp"></a>
+
+## Standalone GP Usage
+
+The `GaussianProcessRegression` class can be used independently of the dimer
+search for training a GP on energy/force observations and making predictions:
+
+    import numpy as np
+    import gpr_optim
+    
+    # 1. Set up atomic configuration (2 moving atoms)
+    cfg = gpr_optim.AtomsConfiguration()
+    cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+    cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
+    
+    atom_types = np.array([0, 0], dtype=np.uint32)
+    gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), 5.0, 1)
+    
+    # 2. Prepare training observations (n_obs x D)
+    D = 6  # 3 * n_moving_atoms
+    obs = gpr_optim.Observation()
+    obs.R = np.random.randn(5, D) * 0.3       # coordinates
+    obs.E = 0.5 * np.sum(obs.R**2, axis=1, keepdims=True)  # energies
+    obs.G = obs.R.copy()                       # gradients
+    
+    # 3. Train the GP
+    params = gpr_optim.default_gpr_parameters()
+    gp = gpr_optim.GaussianProcessRegression()
+    gp.initialize(params, cfg)
+    gp.set_hyperparameters(obs, cfg)
+    gp.optimize(obs)
+    
+    # 4. Predict at new points
+    query = gpr_optim.Observation()
+    query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
+    gp.calculate_potential(query)   # fills query.E and query.G
+    gp.calculate_variance(query)    # fills query.E with variance
+
+
+<a id="sec:linalg"></a>
 
 ## Linear Algebra Backends
 
@@ -152,7 +195,7 @@ All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
 backends copy data to device, compute, and copy back.
 
 
-<a id="orge300899"></a>
+<a id="sec:docs"></a>
 
 ## Documentation
 
@@ -166,7 +209,7 @@ theme.  The release tarball is downloaded automatically on first build:
 Javadoc-style comments are used throughout.
 
 
-<a id="org8e88167"></a>
+<a id="sec:citation"></a>
 
 # Citation
 
@@ -193,7 +236,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month   = nov,
       doi     = {10.1002/cphc.202500730}
     }
-
+    
     @article{goswami2025efficient,
       author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
                  and Pena-Torres, Alejandro and J{\'o}nsson, Hannes},
@@ -205,7 +248,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month   = jul,
       doi     = {10.1021/acs.jctc.5c00866}
     }
-
+    
     @phdthesis{goswami2025kinetics,
       author = {Goswami, Rohit},
       title  = {Efficient exploration of chemical kinetics},
@@ -216,7 +259,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
     }
 
 
-<a id="org656c325"></a>
+<a id="sec:contributing"></a>
 
 # Contributing
 
@@ -231,8 +274,9 @@ For best results, consider installing the `git` hook as well.
 See [CONTRIBUTING](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 
 
-<a id="orgcba2f64"></a>
+<a id="sec:license"></a>
 
 # License
 
 [MIT](https://opensource.org/licenses/MIT).
+
