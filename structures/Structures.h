@@ -109,7 +109,7 @@ struct GPRSetup {
  * @brief Settings for the optimization algorithm.
  */
 struct OptimizationAlgorithmSettings {
-    bool check_derivative;  // TODO(rg): Unused?
+    bool check_derivative;
     uint8_t report_level;
     Index_t max_iter;
     double tolerance_func;
@@ -251,6 +251,14 @@ struct InputParameters {
      * 'T_dimer').
      */
     KeyValuePair<double> T_dimer = {"T_dimer", 0.};
+
+    /**
+     * Norm used for force convergence testing.
+     * 0 = L2 norm (default, used in published results),
+     * 1 = L-infinity norm (max absolute component, matches MATLAB reference),
+     * 2 = max force on atom (max per-atom force magnitude).
+     */
+    KeyValuePair<int> convergence_force_norm = {"convergence_force_norm", 0};
 
     /**
      * Indicator if the initial rotations are performed without GP (1) or with

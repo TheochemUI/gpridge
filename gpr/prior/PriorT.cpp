@@ -21,14 +21,15 @@ double PriorT::calculateLogPrior(const FieldMatrixd& x)
     double lp = 0.;
     double nu_rec = 1. / nu;
     double s2_rec = 1. / s2;
+    double lg_half_nu_p1 = lgamma(0.5 * (nu + 1));
+    double lg_half_nu = lgamma(0.5 * nu);
+    double log_nu_pi_s2 = 0.5 * log(nu * M_PI * s2);
+    double half_nu_p1 = 0.5 * (nu + 1);
 
-    // TODO: optimize it
     for (Eigen::Index n = 0; n < x.size(); ++n) {
         double xn = *(x.data() + n);
-        lp +=
-            lgamma(0.5 * (nu + 1)) - lgamma(0.5 * nu) -
-            0.5 * log(nu * M_PI * s2) -
-            0.5 * (nu + 1) * log(1. + (xn - mu) * (xn - mu) * nu_rec * s2_rec);
+        lp += lg_half_nu_p1 - lg_half_nu - log_nu_pi_s2 -
+              half_nu_p1 * log(1. + (xn - mu) * (xn - mu) * nu_rec * s2_rec);
     }
 
     return lp;

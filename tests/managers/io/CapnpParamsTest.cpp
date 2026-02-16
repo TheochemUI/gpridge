@@ -14,15 +14,9 @@
 namespace gpr {
 namespace tests {
 
-CapnpParamsTest::CapnpParamsTest()
-{
-    // TODO Auto-generated constructor stub
-}
+CapnpParamsTest::CapnpParamsTest() { }
 
-CapnpParamsTest::~CapnpParamsTest()
-{
-    // TODO Auto-generated destructor stub
-}
+CapnpParamsTest::~CapnpParamsTest() { }
 
 TEST(ParameterLoading, LegacyVsCapnp)
 {

@@ -45,4 +45,6 @@ enum DebugLevels {
 
 enum class DistanceMetricType { MAX_1D_LOG, RMSD, EMD };
 
+enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
+
 #endif /* GPR_ENUMS_H_ */

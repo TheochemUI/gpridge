@@ -34,7 +34,7 @@ public:
     template <typename T>
     inline LogManager& operator<<(const T& data)
     {
-        // TODO: Implement logging into the file and/or stdout here
+        // NOTE: file logging not yet implemented; currently writes to clog
         std::clog << data;
         return *this;
     }

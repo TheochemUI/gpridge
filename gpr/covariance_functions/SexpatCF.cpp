@@ -43,8 +43,7 @@ double SexpatCF::calculateLogPrior()
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-    // FIXME: check if magnSigma2 should be a Field, avoid unnecessary
-    //        memory allocations
+    // NOTE: magnSigma2 is scalar; wrapped in 1x1 Field for the prior API
     magnSigma2_loc.resize(1, 1);
     magnSigma2_loc(0, 0) = magnSigma2;
 
@@ -71,18 +70,19 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);
 
-    // FIXME: check if magnSigma2 should be a Field, avoid unnecessary
-    //        memory allocations
+    // NOTE: magnSigma2 is scalar; wrapped in 1x1 Field for the prior API
     lpg.resize(1, 1 + num_length_scales);
     magnSigma2_loc.resize(1, 1);
     magnSigma2_loc(0, 0) = magnSigma2;
 
-    // FIXME: check if lpgs may have two elements
+    // NOTE: lpgs has exactly 1 element here because magnSigma2_loc is scalar.
+    // PriorBase::calculateLogPriorGradient returns a matrix matching input
+    // size.
     lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
     lpg(0, 0) = *(lpgs.data()) * magnSigma2 + 1.;
-    //    lpg(0, 1) = lpgs[1];
 
-    // FIXME: check if lpgs may have more then num_length_scales elements
+    // NOTE: lpgs has exactly num_length_scales elements here (one per
+    // pairtype).
     lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
     for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
         lpg(0, 1 + n) = *(lpgs.data() + n) * *(lengthScale.data() + n) + 1.;
@@ -120,7 +120,8 @@ void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
     //    C = ones(n, 1).*gpcf.magnSigma2;
     //    C(C<eps)=0;
 
-    // FIXME: bad allocation!
+    // PERF: Allocates on each call. If called in a tight loop, the caller
+    // should pre-allocate C and pass it in sized, or reuse a buffer.
     C.resize(x.rows(), 1);
     for (Eigen::Index n = 0; n < C.size(); ++n) {
         *(C.data() + n) = magnSigma2;

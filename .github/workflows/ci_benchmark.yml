@@ -1,0 +1,103 @@
+name: Benchmark PR
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          environments: python
+          activate-environment: python
+          cache: true
+          cache-write: false
+
+      - name: Install ASV, spyglass, and benchmark dependencies
+        run: pip install asv asv-spyglass pypotlib
+
+      - name: Initialise ASV machine
+        run: asv machine --yes
+
+      - name: Record commit SHAs
+        id: shas
+        run: |
+          echo "pr=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          echo "main=$(git rev-parse origin/main)" >> "$GITHUB_OUTPUT"
+
+      # Save benchmark files from the PR before switching branches.
+      - name: Stash benchmark suite
+        run: |
+          cp -r benchmarks /tmp/benchmarks
+          cp asv.conf.json /tmp/asv.conf.json
+
+      # ── Benchmark main ──────────────────────────────────────────
+      - name: Build Python bindings (main)
+        run: |
+          git checkout -f ${{ steps.shas.outputs.main }}
+          git clean -fd
+          pixi run -e python build
+
+      - name: Benchmark main
+        id: bench_main
+        continue-on-error: true
+        run: |
+          rm -rf benchmarks asv.conf.json
+          cp -r /tmp/benchmarks benchmarks
+          cp /tmp/asv.conf.json asv.conf.json
+          asv run -E "existing:$(which python)" \
+            --set-commit-hash ${{ steps.shas.outputs.main }} \
+            --record-samples --quick
+
+      # ── Benchmark PR HEAD ───────────────────────────────────────
+      - name: Build Python bindings (PR)
+        run: |
+          git checkout -f ${{ steps.shas.outputs.pr }}
+          git clean -fd
+          pixi run -e python build
+
+      - name: Benchmark PR
+        id: bench_pr
+        continue-on-error: true
+        run: |
+          rm -rf benchmarks asv.conf.json
+          cp -r /tmp/benchmarks benchmarks
+          cp /tmp/asv.conf.json asv.conf.json
+          asv run -E "existing:$(which python)" \
+            --set-commit-hash ${{ steps.shas.outputs.pr }} \
+            --record-samples --quick
+
+      # ── Compare ────────────────────────────────────────────────
+      - name: Compare results
+        id: compare
+        run: |
+          MACHINE=$(ls .asv/results/ | grep -v benchmarks.json | head -1)
+          MAIN_SHORT="${{ steps.shas.outputs.main }}"
+          PR_SHORT="${{ steps.shas.outputs.pr }}"
+          BEFORE=$(ls .asv/results/$MACHINE/${MAIN_SHORT:0:8}* 2>/dev/null | head -1)
+          AFTER=$(ls .asv/results/$MACHINE/${PR_SHORT:0:8}* 2>/dev/null | head -1)
+          if [[ -z "$BEFORE" || -z "$AFTER" ]]; then
+            echo "Benchmark comparison skipped: missing result files (before=${BEFORE:-<empty>}, after=${AFTER:-<empty>})"
+            mkdir -p .asv/results
+            echo "Benchmark comparison skipped: missing result files" > .asv/results/comparison.txt
+          else
+            asv-spyglass compare "$BEFORE" "$AFTER" \
+              .asv/results/benchmarks.json > .asv/results/comparison.txt 2>&1 || true
+          fi
+          echo "main_sha=${{ steps.shas.outputs.main }}" >> .asv/results/metadata.txt
+          echo "pr_sha=${{ steps.shas.outputs.pr }}" >> .asv/results/metadata.txt
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: .asv/results/
+          retention-days: 7

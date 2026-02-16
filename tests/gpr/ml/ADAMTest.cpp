@@ -38,7 +38,7 @@ TEST_F(ADAMTest, optimization)
     conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    // TODO(rg): These are just different convergence regimes
+    // NOTE: ADAM converges to a different local optimum than SCG
     w_ref(0) = -11.971961999501948;
     w_ref(1) = 0.0038825279841619817;
     w_ref(2) = -3.5177815029865771;

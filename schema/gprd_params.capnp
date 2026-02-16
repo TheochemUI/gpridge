@@ -17,6 +17,12 @@ enum DistanceMetric{
   emd @2;
 }
 
+enum ConvergenceForceNorm {
+  l2Norm @0;
+  linfNorm @1;
+  maxForceOnAtom @2;
+}
+
 # --- Reusable Building Block Structs ---
 
 # A generic block for defining convergence criteria.
@@ -161,6 +167,7 @@ struct InputParameters {
     divisorTdimerGP @8 :Int32;
     midpointMaxDisp @9 :Float64; # Maps to disp_max
     ratioAtLimit @10 :Float64;
+    convergenceForceNorm @22 :ConvergenceForceNorm = l2Norm;
   }
 
   # --- GPR Model & Optimization ---

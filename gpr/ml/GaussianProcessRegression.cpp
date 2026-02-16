@@ -249,11 +249,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
     cov_matrix = cov_matrix + Ktemp;
 
-    // TODO: check
-    // The following lines from the MATLAB code make no sense!
-    //    n = size(K,1);
-    //    n1 = n+1;
-    //    K(1:n1:end)=K(1:n1:end) + gp.jitterSigma2;
+    // NOTE: MATLAB's trcov adds jitterSigma2 to the diagonal here.
+    // In this C++ implementation, jitter is added separately in
+    // decomposeCovarianceMatrix() instead — both approaches are equivalent.
 
     //    C = C + gp.lik.fh.trcov(gp.lik, x1);
     FieldMatrixd C_lik;
@@ -291,47 +289,15 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     extractUniqueIndices(x2_ind, uDdim2);
 
     /* Evaluate all covariance matrices */
-    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                               *sexpat_cov_func, Ktemp);
+    applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
+                                 *sexpat_cov_func, Ktemp);
     C += Ktemp;
 
-    evaluateCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                               *const_cov_fun, Ktemp);
+    applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
+                                 *const_cov_fun, Ktemp);
     C += Ktemp;
 }
 
-// void GaussianProcessRegression::extractCoordinatesByIndex(
-//    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
-//    const Index_t ind, Coord& x_loc)
-//{
-//    // We know that ind_Ddim is a vector of repetitive indices, starting from
-//    0,
-//    // so we can use this information to determine the start/end rows of x_loc
-//    Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
-//    Index_t num_rep_Ddim = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
-//
-//    Index_t i_start = ind * num_rep_Ddim;
-//    Index_t i_end = (ind + 1) * num_rep_Ddim;
-//
-//    Index_t counter_x_loc = 0;
-////    Index_t counter_x = i_start * (Index_t)x.cols();
-//
-//    for (Index_t i = i_start; i < i_end; ++i) {
-//        // Here we assume that the Eigen::Matrix is stored in a row-major
-//        // order
-//        std::copy(x.data() + i * x.cols(), x.data() + (i + 1) * x.cols(),
-//                  x_loc.getInternalVector().data() + counter_x_loc *
-//                  x_loc.getNj());
-//        x_loc(counter_x_loc, x_loc.getNj() - 1) = ind;
-//        ++counter_x_loc;
-////        for (Index_t j = 0; j < x.cols(); ++j) {
-////            // Here we assume that the Eigen::Matrix is stored in a
-/// row-major /            // order /            x_loc[counter_x_loc++] =
-/// x.data()[counter_x++]; // instead of x(i, j); /        } /
-/// x_loc[counter_x_loc++] = ind;
-//    }
-//}
-//
 void GaussianProcessRegression::assignBlockToMatrix(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
@@ -388,31 +354,6 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     }
 }
 
-// void GaussianProcessRegression::assignBlockToMatrix(
-//    const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
-//    const Index_t row_val, const Index_t col_val, const Field<double>& field,
-//    EigenMatrix& matrix, bool transpose_field)
-//{
-//    // FIXME: this is a forehead approach to find and replace a block in
-//    // a matrix. Should be changed!
-//    Index_t i_conter = 0;
-//    for (Index_t i = 0; i < matrix.rows(); ++i) {
-//        if (ind_Ddim1(i) == row_val) {
-//            Index_t j_conter = 0;
-//            for (Index_t j = 0; j < matrix.cols(); ++j) {
-//                if (ind_Ddim2(j) == col_val) {
-//                    if (!transpose_field)
-//                        matrix(i, j) = field(i_conter, j_conter);
-//                    else
-//                        matrix(i, j) = field(j_conter, i_conter);
-//                    ++j_conter;
-//                }
-//            }
-//            ++i_conter;
-//        }
-//    }
-//}
-
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
                                              EigenMatrix& matrix)
 {
@@ -429,14 +370,13 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
 void GaussianProcessRegression::extractUniqueIndices(
     const Eigen::VectorXd& input_ind, Eigen::VectorXd& output_ind)
 {
-    // TODO: check if this algorithm can be optimized
+    // NOTE: O(n log n) scan; fine for typical sizes (n < 1000)
     std::vector<double> unique_ind_loc;
 
     unique_ind_loc.insert(unique_ind_loc.begin(), input_ind.data(),
                           input_ind.data() + input_ind.size());
 
-    // erase all non positive values
-    // FIXME: optimize
+    // Erase all non-positive values
     auto it = std::remove_if(unique_ind_loc.begin(), unique_ind_loc.end(),
                              [](const double value) { return value <= 0; });
     unique_ind_loc.erase(it, unique_ind_loc.end());

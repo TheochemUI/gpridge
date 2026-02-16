@@ -105,6 +105,41 @@ def default_parameters():
     }
 
 
+def default_gpr_parameters():
+    """Return a dict of GP-relevant parameters with sensible defaults.
+
+    This is the minimal parameter set needed to construct and train a
+    :class:`GaussianProcessRegression` model without running a dimer
+    search.  Modify the returned dict and pass it to
+    ``GaussianProcessRegression.initialize()``.
+
+    Returns
+    -------
+    params : dict
+        Dictionary with GP-specific default parameter values.
+    """
+    return {
+        "gp_sigma2": 1e-8,
+        "jitter_sigma2": 1e-5,
+        "sigma2": 1e-8,
+        "magnSigma2": 1.0,
+        "constSigma2": 0.0,
+        "prior_mu": 0.0,
+        "prior_nu": 20.0,
+        "prior_s2": 1.0,
+        "optimization_alg": "SCG_opt",
+        "max_iter": 400,
+        "tolerance_func": 1e-4,
+        "tolerance_sol": 1e-4,
+        "lambda_limit": 1e20,
+        "lambda": 10.0,
+        "report_level": 0,
+        "check_derivative": "false",
+        "cell_dimensions": np.zeros(9),
+        "actdist_fro": -1,
+    }
+
+
 def run_dimer(
     params, initial_obs, mid_point_obs, orientation, atoms_config, potential_fn
 ):

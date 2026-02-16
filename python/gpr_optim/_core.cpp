@@ -10,6 +10,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
+#include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -487,4 +488,48 @@ NB_MODULE(_core, m) {
            "Curvature along the dimer axis at convergence.")
       .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
               "Read/write access to the atomic configuration.");
+
+  // --- GaussianProcessRegression ---
+  nb::class_<gpr::GaussianProcessRegression>(
+      m, "GaussianProcessRegression",
+      "Gaussian Process Regression model for joint energy/force prediction.\n\n"
+      "Workflow: construct, initialize() with params + atoms config,\n"
+      "set_hyperparameters() with observations, optimize(), then\n"
+      "calculate_potential() / calculate_variance() on new points.")
+      .def(nb::init<>())
+      .def(
+          "initialize",
+          [](gpr::GaussianProcessRegression &self, nb::dict params,
+             const gpr::AtomsConfiguration &conf) {
+            auto p = make_input_parameters(params);
+            self.initialize(p, conf);
+          },
+          "parameters"_a, "atoms_config"_a,
+          "Initialize the GP model with parameters and atomic configuration.")
+      .def("set_hyperparameters",
+           &gpr::GaussianProcessRegression::setHyperparameters,
+           "observations"_a, "atoms_config"_a, "update_sexpat"_a = true,
+           "update_const"_a = true, "update_prior"_a = true,
+           "Set hyperparameters from observations and atomic configuration.")
+      .def(
+          "optimize",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::Observation &obs) {
+            nb::gil_scoped_release release;
+            self.optimize(obs);
+          },
+          "observations"_a,
+          "Optimize hyperparameters. Releases the GIL during computation.")
+      .def("calculate_potential",
+           &gpr::GaussianProcessRegression::calculatePotential, "observation"_a,
+           "Predict energy and gradient for the given observation (in-place).")
+      .def("calculate_variance",
+           &gpr::GaussianProcessRegression::calculateVariance, "observation"_a,
+           "Predict variance for the given observation (in-place).")
+      .def_ro("failed_optimizer",
+              &gpr::GaussianProcessRegression::failedOptimizer,
+              "True if the hyperparameter optimizer failed to converge.")
+      .def("get_num_potential_calls",
+           &gpr::GaussianProcessRegression::getNumberOfPotentialCalls,
+           "Return the number of potential evaluations during optimization.");
 }
