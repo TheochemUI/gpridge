@@ -13,15 +13,9 @@
 namespace gpr {
 namespace tests {
 
-FileManagerTest::FileManagerTest()
-{
-    // TODO Auto-generated constructor stub
-}
+FileManagerTest::FileManagerTest() { }
 
-FileManagerTest::~FileManagerTest()
-{
-    // TODO Auto-generated destructor stub
-}
+FileManagerTest::~FileManagerTest() { }
 
 TEST_F(FileManagerTest, ReadInputFile)
 {

@@ -5,7 +5,6 @@ gen_capnp = custom_target(
     'gen_capnp',
     input: ['gprd_params.capnp'],
     output: ['gprd_params.capnp.c++', 'gprd_params.capnp.h'],
-    # TODO(rg): Can this be cleaner?
     command: [
         capnpc_,
         f'-oc++:@_mbproot@/schema',

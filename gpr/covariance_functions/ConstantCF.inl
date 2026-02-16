@@ -21,9 +21,10 @@ inline void ConstantCF::setConstSigma2(const double _constSigma2)
 
 inline void ConstantCF::setParameters(const Eigen::VectorXd &w)
 {
-    // FIXME: this function does nothing in MATLAB code (see
-    // gpcf_constant_unpak)
-    //        constSigma2 = std::exp(w(0));
+    // No-op: constSigma2 is not optimized by SCG (combineParameters returns
+    // empty), so it must not be unpacked from the shared parameter vector w.
+    // The MATLAB gpcf_constant_unpak only unpacks when the parameter is in the
+    // optimization set; since combineParameters() is empty, it never is.
 }
 
 inline double ConstantCF::getConstSigma2()
