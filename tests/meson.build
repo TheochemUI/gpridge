@@ -37,6 +37,7 @@ test_array = [  #
     ['test_eampot', files('gpr/potentials/EAMPotentialTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
+    ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],

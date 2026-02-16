@@ -202,7 +202,7 @@ public:
                         const double curvature, gpr::LBFGSInfo& trans_info,
                         gpr::Coord& R_new);
 
-    // TODO(rg): Should be private
+    // NOTE: public for eOn subproject access; make private when API stabilizes
     /**
      * @brief Update active frozen atoms.
      * @return True if new atoms are activated
@@ -211,7 +211,7 @@ public:
                                  gpr::LBFGSInfo& rot_info,
                                  gpr::LBFGSInfo& trans_info);
 
-    // TODO(rg): Should be private
+    // NOTE: public for eOn subproject access; make private when API stabilizes
     /**
      * Configuration of atoms
      */
@@ -386,10 +386,10 @@ private:
     gpr::Coord orient_final;
 
     /**
-     * @brief Reference energy level
+     * @brief Number of initial observations (used to compute how many
+     * new evaluations were added during the optimization).
      */
-    // FIXME: the reference energy level should be a scalar, not field!
-    gpr::FieldMatrixd E_all_init;
+    gpr::Index_t N_obs_init = 0;
 
     /**
      * Zero level of biased potential
@@ -403,6 +403,7 @@ private:
 
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
+    ConvergenceNormType convergence_force_norm = ConvergenceNormType::L2_NORM;
     double divisor_stop_criteria_gpr;
 
     /**

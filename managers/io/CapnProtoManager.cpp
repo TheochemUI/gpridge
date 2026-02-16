@@ -105,6 +105,19 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.disp_max.value = problemReader.getMidpointMaxDisp();
     parameters.ratio_at_limit.value = problemReader.getRatioAtLimit();
 
+    // Convergence force norm
+    switch (problemReader.getConvergenceForceNorm()) {
+        case (::ConvergenceForceNorm::L2_NORM):
+            parameters.convergence_force_norm.value = 0;
+            break;
+        case (::ConvergenceForceNorm::LINF_NORM):
+            parameters.convergence_force_norm.value = 1;
+            break;
+        case (::ConvergenceForceNorm::MAX_FORCE_ON_ATOM):
+            parameters.convergence_force_norm.value = 2;
+            break;
+    }
+
     // --- GPR Model ---
     auto gprReader = paramsReader.getGpr();
     parameters.gp_sigma2.value = gprReader.getGpSigma2();

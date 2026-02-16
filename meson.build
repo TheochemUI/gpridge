@@ -81,6 +81,7 @@ gpr_optim_sources = files(
     'gpr/optimization/LBFGS.cpp',
     'gpr/potentials/EAMPotential.cpp',
     'gpr/prior/PriorGaussian.cpp',
+    'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',
     'gpr/prior/PriorSqrtt.cpp',
     'gpr/prior/PriorT.cpp',
@@ -288,7 +289,7 @@ if get_option('with_tests')
     endif
 
     # For the tests
-    executable(
+    eam_exe = executable(
         'mEAMCUH2',
         'gpr/eam_potential_fortran/main.f90',
         'gpr/eam_potential_fortran/eamroutines.f90',
@@ -300,6 +301,13 @@ if get_option('with_tests')
         'bash',
         '-c',
         'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input',
+    )
+    # Symlink mEAMCUH2 into the source root so tests (workdir=source root) find
+    # it via the hardcoded ./mEAMCUH2 path in EAMPotential.cpp.
+    run_command(
+        'ln', '-sf',
+        meson.project_build_root() / 'mEAMCUH2',
+        meson.project_source_root() / 'mEAMCUH2',
     )
 
 endif  # if subproject
@@ -389,6 +397,7 @@ if get_option('do_install')
     install_headers(
         'gpr/prior/PriorBase.h',
         'gpr/prior/PriorGaussian.h',
+        'gpr/prior/PriorLogNormal.h',
         'gpr/prior/PriorLogUnif.h',
         'gpr/prior/PriorSqrtt.h',
         'gpr/prior/PriorT.h',
