@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "project": "gpr_optim",
+    "project_url": "https://github.com/TheochemUI/gpr_optim",
+    "repo": ".",
+    "branches": ["main"],
+    "benchmark_dir": "benchmarks",
+    "env_dir": ".asv/env",
+    "results_dir": ".asv/results",
+    "html_dir": ".asv/html"
+}
