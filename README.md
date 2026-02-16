@@ -101,31 +101,31 @@ search for training a GP on energy/force observations and making predictions:
 
     import numpy as np
     import gpr_optim
-    
+
     # 1. Set up atomic configuration (2 moving atoms)
     cfg = gpr_optim.AtomsConfiguration()
     cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
     cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
-    
+
     atom_types = np.array([0, 0], dtype=np.uint32)
     gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), 5.0, 1)
-    
+
     # 2. Prepare training observations (n_obs x D)
     D = 6  # 3 * n_moving_atoms
     obs = gpr_optim.Observation()
     obs.R = np.random.randn(5, D) * 0.3       # coordinates
     obs.E = 0.5 * np.sum(obs.R**2, axis=1, keepdims=True)  # energies
     obs.G = obs.R.copy()                       # gradients
-    
+
     # 3. Train the GP
     params = gpr_optim.default_gpr_parameters()
     gp = gpr_optim.GaussianProcessRegression()
     gp.initialize(params, cfg)
     gp.set_hyperparameters(obs, cfg)
     gp.optimize(obs)
-    
+
     # 4. Predict at new points
     query = gpr_optim.Observation()
     query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
@@ -236,7 +236,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month   = nov,
       doi     = {10.1002/cphc.202500730}
     }
-    
+
     @article{goswami2025efficient,
       author  = {Goswami, Rohit and Masterov, Maxim and Kamath, Satish
                  and Pena-Torres, Alejandro and J{\'o}nsson, Hannes},
@@ -248,7 +248,7 @@ arXiv: [arXiv:2510.21368](https://doi.org/10.48550/arXiv.2510.21368).
       month   = jul,
       doi     = {10.1021/acs.jctc.5c00866}
     }
-    
+
     @phdthesis{goswami2025kinetics,
       author = {Goswami, Rohit},
       title  = {Efficient exploration of chemical kinetics},
@@ -279,4 +279,3 @@ See [CONTRIBUTING](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md).
 # License
 
 [MIT](https://opensource.org/licenses/MIT).
-

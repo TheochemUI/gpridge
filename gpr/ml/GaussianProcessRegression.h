@@ -296,12 +296,12 @@ private:
 
     template <typename CovFunc>
     void applyCrossCovarianceFunction(const EigenMatrix& x1,
-                                    const EigenMatrix& x2,
-                                    const Eigen::VectorXd& ind_Ddim,
-                                    const Eigen::VectorXd& uDdim,
-                                    const Eigen::VectorXd& ind_Ddim2,
-                                    const Eigen::VectorXd& uDdim2,
-                                    CovFunc& cov_func, EigenMatrix& Ktemp);
+                                      const EigenMatrix& x2,
+                                      const Eigen::VectorXd& ind_Ddim,
+                                      const Eigen::VectorXd& uDdim,
+                                      const Eigen::VectorXd& ind_Ddim2,
+                                      const Eigen::VectorXd& uDdim2,
+                                      CovFunc& cov_func, EigenMatrix& Ktemp);
 
 public:
     bool failedOptimizer;

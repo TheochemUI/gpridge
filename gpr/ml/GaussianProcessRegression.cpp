@@ -290,11 +290,11 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
 
     /* Evaluate all covariance matrices */
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                               *sexpat_cov_func, Ktemp);
+                                 *sexpat_cov_func, Ktemp);
     C += Ktemp;
 
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                               *const_cov_fun, Ktemp);
+                                 *const_cov_fun, Ktemp);
     C += Ktemp;
 }
 

@@ -27,7 +27,7 @@ def _read_data_file(path):
     """Parse a gpr_optim data file (name rows cols values...)."""
     with open(path) as f:
         content = f.read()
-    lines = [l.split("%")[0].strip() for l in content.split("\n")]
+    lines = [line.split("%")[0].strip() for line in content.split("\n")]
     tokens = " ".join(lines).split()
     result, i = {}, 0
     while i < len(tokens):
@@ -108,9 +108,7 @@ def _base_params():
             "num_iter": 1000,
             "islarge_num_iter": 1,
             "actdist_fro": 5,
-            "cell_dimensions": np.array(
-                [15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]
-            ),
+            "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
             "gp_sigma2": 1e-8,
             "sigma2": 1e-8,
             "prior_nu": 20,
@@ -172,8 +170,12 @@ class TimeDimerSearch:
         mid_obs.R = self.R_init.copy()
 
         gpr_optim.run_dimer(
-            self.params, init_obs, mid_obs,
-            self.orient_init, cfg, self.pot_fn,
+            self.params,
+            init_obs,
+            mid_obs,
+            self.orient_init,
+            cfg,
+            self.pot_fn,
         )
 
 
@@ -214,8 +216,12 @@ class TimeDimerSearchADAM:
         mid_obs.R = self.R_init.copy()
 
         gpr_optim.run_dimer(
-            self.params, init_obs, mid_obs,
-            self.orient_init, cfg, self.pot_fn,
+            self.params,
+            init_obs,
+            mid_obs,
+            self.orient_init,
+            cfg,
+            self.pot_fn,
         )
 
 
@@ -251,8 +257,12 @@ class PeakRSSMemory:
         mid_obs.R = self.R_init.copy()
 
         gpr_optim.run_dimer(
-            self.params, init_obs, mid_obs,
-            self.orient_init, cfg, self.pot_fn,
+            self.params,
+            init_obs,
+            mid_obs,
+            self.orient_init,
+            cfg,
+            self.pot_fn,
         )
 
 
@@ -369,23 +379,24 @@ class TimeGPTraining:
         # Build atoms config for GP
         self.cfg = cfg_data
         gpr_optim.initialize_atoms_config(
-            self.cfg, atom_types,
+            self.cfg,
+            atom_types,
             R[:1],  # R_init from first frame
             actdist_fro=5.0,
             n_atom_types=2,
         )
 
         self.gpr_params = gpr_optim.default_gpr_parameters()
-        self.gpr_params.update({
-            "cell_dimensions": np.array(
-                [15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]
-            ),
-            "gp_sigma2": 1e-8,
-            "sigma2": 1e-8,
-            "prior_nu": 20,
-            "prior_s2": 1,
-            "actdist_fro": 5,
-        })
+        self.gpr_params.update(
+            {
+                "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
+                "gp_sigma2": 1e-8,
+                "sigma2": 1e-8,
+                "prior_nu": 20,
+                "prior_s2": 1,
+                "actdist_fro": 5,
+            }
+        )
 
     def time_gp_train(self, n_obs):
         gp = gpr_optim.GaussianProcessRegression()
