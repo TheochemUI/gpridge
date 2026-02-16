@@ -10,13 +10,14 @@ from gpr_optim._core import (
     DebugLevels,
     DistanceMetricType,
     FrozenAndMovingAtoms,
+    GaussianProcessRegression,
     Observation,
     OptimizationAlgorithms,
     PotentialWrapper,
     _validate_parameters,
     initialize_atoms_config,
 )
-from gpr_optim._api import default_parameters, run_dimer
+from gpr_optim._api import default_parameters, default_gpr_parameters, run_dimer
 from gpr_optim._adapters import ase_potential
 
 __all__ = [
@@ -25,10 +26,12 @@ __all__ = [
     "DebugLevels",
     "DistanceMetricType",
     "FrozenAndMovingAtoms",
+    "GaussianProcessRegression",
     "Observation",
     "OptimizationAlgorithms",
     "PotentialWrapper",
     "ase_potential",
+    "default_gpr_parameters",
     "default_parameters",
     "_validate_parameters",
     "initialize_atoms_config",
