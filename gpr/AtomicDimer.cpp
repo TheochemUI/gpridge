@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <limits>
 
 #include "../managers/io/FileManager.h"
@@ -128,11 +129,26 @@ void AtomicDimer::updateLocation(const gpr::Coord orient,
 bool AtomicDimer::isFinalConvergenceReached(
     const gpr::Observation& middle_point, const double stop_criteria)
 {
-    // TODO: check if the implementation is fine. In matlab it is done as
-    // `max(abs(G_R))`
-    // TODO(rg): Take an input parameter and pick either norm, max_force_on_atom
-    // etc.
-    double max_value = middle_point.G.norm();
+    double max_value = 0.0;
+
+    switch (convergence_force_norm) {
+    case ConvergenceNormType::LINF_NORM:
+        max_value = middle_point.G.cwiseAbs().maxCoeff();
+        break;
+    case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
+        // Reshape G (1 x D) into (num_atoms x 3) and take max row-wise norm
+        Eigen::Index num_atoms = middle_point.G.size() / 3;
+        Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, 3,
+                                       Eigen::RowMajor>>
+            forces(middle_point.G.data(), num_atoms, 3);
+        max_value = forces.rowwise().norm().maxCoeff();
+        break;
+    }
+    case ConvergenceNormType::L2_NORM:
+    default:
+        max_value = middle_point.G.norm();
+        break;
+    }
 
     if (max_value < stop_criteria) return true;
     log_man << "Current Max is " << max_value << "\n";
@@ -187,19 +203,18 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                  curv_dummy, observed);
 
     if (observed.R.size() != 0) {
-        // TODO: refactor, this looks like updateLocation() method
+        // NOTE: inline updateLocation for image 1
         for (gpr::Index_t n = 0; n < approx_obs.R.cols(); ++n) {
             approx_obs.R(1, n) =
                 middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
 
-        // TODO: optimize!
-        // Strictly speaking, this copy is unnecessary. We can modify
-        // calculatePotential() method to consider only slice from the
-        // input data sets
+        // PERF: This copy is unnecessary — we extract a single row into
+        // reduced_obs only because calculatePotential() requires a full
+        // Observation. Could be avoided by adding a row-index overload.
         gpr::field::appendRow(reduced_obs.R, approx_obs.R, 1);
 
-        // TODO: check, do we really need G and E?
+        // G and E are also copied for the Observation interface
         gpr::field::appendRow(reduced_obs.G, approx_obs.G, 1);
         reduced_obs.E.resize(1, 1);
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
@@ -464,8 +479,8 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
 
 gpr::Index_t AtomicDimer::getNumEvaluations()
 {
-    // size(E_all,1)-N_obs_init
-    return (gpr::Index_t)(all_obs.E.rows() - E_all_init.rows());
+    // size(E_all,1) - N_obs_init
+    return (gpr::Index_t)(all_obs.E.rows() - N_obs_init);
 }
 
 void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
@@ -541,8 +556,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         gpr_model->calculatePotential(approx_obs);
 
         // Stop the relaxation phase if converged
-        // TODO: move evaluation to something similar to
-        // isFinal0ConvergenceReached
+        // IMPROVE: move this convergence check to a method like
+        // isFinalConvergenceReached to avoid duplicated logic
         if (approx_obs.G.row(0).cwiseAbs().maxCoeff() < stop_dimer_gp) {
             R_latest_conv = middle_point.R;
             orient_latest_conv = orient;
@@ -619,7 +634,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     }
     if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
 #ifdef WITH_HDF5
-    // TODO(rg): Use the debug_levels
+    // NOTE: debug_levels not yet wired to HDF5 output
     writeHDF5(middle_point, "outer_loop", outer_iter_idx);
 #endif
 
@@ -627,7 +642,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 }
 
 #ifdef WITH_HDF5
-// TODO(rg): Take the openFlags as a parameter
+// NOTE: openFlags currently hardcoded to OpenOrCreate
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
@@ -666,19 +681,12 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
     orig_coord(2) -= debug_output_info.offset;
     current_coord = orig_coord;
 
-    // We consider only a small square around the middle point
-    // FIXME: make it generic (for arbitrary number of moving atoms)
+    // NOTE: Debug output assumes a 2D grid around a single moving atom
     Jmax = debug_output_info.offset * 2. / debug_output_info.dy + 1;
     Kmax = debug_output_info.offset * 2. / debug_output_info.dz + 1;
 
-    // make sure that the folder exists
-    // FIXME: won't work on Windows system
-    int error =
-        system((std::string("mkdir -p ") + debug_output_info.out_dir).c_str());
-    gpr::assertMsg(error == 0, "Error! Can't create folder '" +
-                                   debug_output_info.out_dir +
-                                   "'. Command exited with the code " +
-                                   std::to_string(error));
+    // Make sure the output folder exists (portable, no shell dependency)
+    std::filesystem::create_directories(debug_output_info.out_dir);
 
     log_man << "...Writing output files: " << file_counter << "\n";
 
@@ -768,7 +776,7 @@ double AtomicDimer::performRotationAndTranslationPure(
 void AtomicDimer::pruneObservedData()
 {
     if (use_prune == true) {
-        // TODO: Make this generic, use parameters
+        // NOTE: hardcoded threshold doubling for 2-atom dimer
         if (all_obs.E.size() > start_prune_at * 2) {
             log_man << "Reached twice pruning size at " << start_prune_at * 2
                     << "\n";
@@ -832,7 +840,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
         cell_dimensions[1](0), cell_dimensions[1](1), cell_dimensions[1](2),
         cell_dimensions[2](0), cell_dimensions[2](1), cell_dimensions[2](2)};
 
-    // FIXME: check if the size is correct!!!
+    // One energy per configuration, gradient same shape as coordinates
     mid_point.E.resize(mid_point.R.rows(), 1);
     mid_point.G.resize(mid_point.R.rows(), mid_point.R.cols());
 
@@ -848,7 +856,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
     // Energy at middle point
     U = mid_point.E.data();
 
-    // FIXME: Maybe ditch atomicNrs altogether?
+    // NOTE: atomicNrs reused from is_frozen for the eOn potential interface
     // Atom types
     atomicNrs = reinterpret_cast<const int*>(atoms_config.is_frozen.data());
 
