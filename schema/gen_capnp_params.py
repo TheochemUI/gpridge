@@ -74,6 +74,7 @@ def _populate_problem_group(cfg: Dict[str, Any], problem):
     problem.midpointMaxDisp = cfg.get("midpointMaxDisp", 0.0)
     problem.ratioAtLimit = cfg.get("ratioAtLimit", 0.0)
     problem.finalConvergenceForce = cfg.get("finalConvergenceForce", 0.01)
+    problem.convergenceForceNorm = cfg.get("convergenceForceNorm", "l2Norm")
 
     if "paramTrans" in cfg:
         problem.paramTrans.stepLength = cfg["paramTrans"].get("stepLength", 0.0)

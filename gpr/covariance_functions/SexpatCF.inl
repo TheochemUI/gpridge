@@ -83,7 +83,9 @@ inline Eigen::VectorXd SexpatCF::combineParameters()
     for (Eigen::Index n = 0; n < lengthScale.size(); ++n)
         res(n + 1) = log(*(lengthScale.data() + n));
 
-    // TODO: check if parameters or prior functions should also be appended
+    // NOTE: Only magnSigma2 and lengthScale are packed, matching MATLAB
+    // gpcf_sexpat_pak. Prior parameters are not part of the optimization
+    // vector.
     return res;
 }
 

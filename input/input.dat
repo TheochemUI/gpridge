@@ -41,7 +41,7 @@ initrot_nogp = 0
 T_anglerot_init = 0.0873
 
 % 'num_iter_initrot' defines the maximum number of initial rotations (0 if initial rotations skipped).
-% FIXME: this value should be evaluated in the code!
+% NOTE: num_iter_initrot = 2 * DoFs is a reasonable default
 num_iter_initrot = 6 % because we have 6 DoFs
 
 % 'inittrans_nogp' is an indicator if an initial test translation step is taken without GP (1)

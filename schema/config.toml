@@ -16,6 +16,7 @@ dimerSep = 0.01
 methodRot = "lbfgs"
 methodTrans = "lbfgs"
 finalConvergenceForce = 0.01 # Maps to T_dimer
+# convergenceForceNorm = "l2Norm" # Options: "l2Norm" (default), "linfNorm", "maxForceOnAtom"
 divisorTdimerGP = 10
 midpointMaxDisp = 0.5 # Maps to disp_max
 ratioAtLimit = 0.666666666666667

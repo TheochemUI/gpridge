@@ -1,4 +1,7 @@
 * About
+:PROPERTIES:
+:CUSTOM_ID: sec:about
+:END:
 - A C++ library (with Python bindings) implementing Gaussian Process Regression
   (GPR) algorithms for saddle point searches on potential energy surfaces
 - Port of the original MATLAB GPR-dimer, with pluggable linear algebra backends
@@ -7,7 +10,11 @@
   [[https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml][https://github.com/TheochemUI/gpr_optim/actions/workflows/docbuilder.yml/badge.svg]]
 
 ** Features
+:PROPERTIES:
+:CUSTOM_ID: sec:features
+:END:
 - GPR-accelerated dimer method for saddle point searches
+- Standalone ~GaussianProcessRegression~ for joint energy/force prediction
 - Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
   C++17 parallel STL)
 - Python bindings via [[https://github.com/wjakob/nanobind][nanobind]] with
@@ -16,7 +23,13 @@
 - Serialization via [[https://capnproto.org/][Cap'n Proto]]
 
 ** Build
+:PROPERTIES:
+:CUSTOM_ID: sec:build
+:END:
 *** Pixi
+:PROPERTIES:
+:CUSTOM_ID: sec:build:pixi
+:END:
 #+begin_src bash
 pixi shell
 meson setup builddir
@@ -29,6 +42,9 @@ meson setup builddir --buildtype=release --optimization=3
 #+end_src
 
 *** Python
+:PROPERTIES:
+:CUSTOM_ID: sec:build:python
+:END:
 #+begin_src bash
 pip install gpr_optim
 #+end_src
@@ -39,18 +55,72 @@ pixi run -e python build
 #+end_src
 
 ** Running Tests
+:PROPERTIES:
+:CUSTOM_ID: sec:tests
+:END:
 *** C++
+:PROPERTIES:
+:CUSTOM_ID: sec:tests:cpp
+:END:
 #+begin_src bash
 meson setup bbdir -Dwith_tests=true --buildtype=debug
 meson test -C bbdir
 #+end_src
 
 *** Python
+:PROPERTIES:
+:CUSTOM_ID: sec:tests:python
+:END:
 #+begin_src bash
 pixi run -e python test
 #+end_src
 
+** Standalone GP Usage
+:PROPERTIES:
+:CUSTOM_ID: sec:standalone-gp
+:END:
+The ~GaussianProcessRegression~ class can be used independently of the dimer
+search for training a GP on energy/force observations and making predictions:
+
+#+begin_src python
+import numpy as np
+import gpr_optim
+
+# 1. Set up atomic configuration (2 moving atoms)
+cfg = gpr_optim.AtomsConfiguration()
+cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
+cfg.id = np.array([[0, 1]], dtype=np.uint32)
+cfg.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
+
+atom_types = np.array([0, 0], dtype=np.uint32)
+gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), 5.0, 1)
+
+# 2. Prepare training observations (n_obs x D)
+D = 6  # 3 * n_moving_atoms
+obs = gpr_optim.Observation()
+obs.R = np.random.randn(5, D) * 0.3       # coordinates
+obs.E = 0.5 * np.sum(obs.R**2, axis=1, keepdims=True)  # energies
+obs.G = obs.R.copy()                       # gradients
+
+# 3. Train the GP
+params = gpr_optim.default_gpr_parameters()
+gp = gpr_optim.GaussianProcessRegression()
+gp.initialize(params, cfg)
+gp.set_hyperparameters(obs, cfg)
+gp.optimize(obs)
+
+# 4. Predict at new points
+query = gpr_optim.Observation()
+query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
+gp.calculate_potential(query)   # fills query.E and query.G
+gp.calculate_variance(query)    # fills query.E with variance
+#+end_src
+
 ** Linear Algebra Backends
+:PROPERTIES:
+:CUSTOM_ID: sec:linalg
+:END:
 The 7 hot-path linear algebra operations (Cholesky, triangular solves, inverse,
 trace-product, log-determinant) are abstracted behind ~gpr::linalg~ free
 functions so that different backends can be compared without modifying the GPR
@@ -74,6 +144,9 @@ All backends operate on the existing ~EigenMatrix~ (ColMajor) data type.  GPU
 backends copy data to device, compute, and copy back.
 
 ** Documentation
+:PROPERTIES:
+:CUSTOM_ID: sec:docs
+:END:
 The API documentation uses the [[https://github.com/HaoZeke/doxyYoda][doxyYoda]]
 theme.  The release tarball is downloaded automatically on first build:
 
@@ -86,6 +159,9 @@ pixi r -e docs srv_docs
 Javadoc-style comments are used throughout.
 
 * Citation
+:PROPERTIES:
+:CUSTOM_ID: sec:citation
+:END:
 If you use this software please cite the following references [1,2,3]:
 
 *[1]* R. Goswami and H. Jónsson, "Adaptive Pruning for Increased Robustness
@@ -134,6 +210,9 @@ arXiv: [[https://doi.org/10.48550/arXiv.2510.21368][arXiv:2510.21368]].
 #+end_src
 
 * Contributing
+:PROPERTIES:
+:CUSTOM_ID: sec:contributing
+:END:
 *Do* run ~prek~ before actually submitting pull requests!
 #+begin_src bash
 uvx prek -a
@@ -147,4 +226,7 @@ uvx prek install
 See [[file:CONTRIBUTING.md][CONTRIBUTING]] and [[file:CODE_OF_CONDUCT.md][Code of Conduct]].
 
 * License
+:PROPERTIES:
+:CUSTOM_ID: sec:license
+:END:
 [[https://opensource.org/licenses/MIT][MIT]].

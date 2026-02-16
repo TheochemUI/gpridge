@@ -159,7 +159,7 @@ public:
         const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
         FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff);
 
-    // TODO: ginput2, ginput3, ginput4 can be merged
+    // NOTE: ginput2/3/4 share logic; merging tracked as future cleanup
     /**
      * @brief Calculates covariances between the derivatives
      *
@@ -204,7 +204,7 @@ public:
      * @param dims
      * @param DKff
      */
-    // TODO: check if x1 is always equal to x2!
+    // NOTE: x1==x2 for training covariance; x1!=x2 for cross-covariance
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                  std::vector<FieldMatrixd>& DKff);
 

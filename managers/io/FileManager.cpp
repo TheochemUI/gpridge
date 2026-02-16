@@ -17,15 +17,9 @@
 namespace gpr {
 namespace io {
 
-FileManager::FileManager()
-{
-    // TODO Auto-generated constructor stub
-}
+FileManager::FileManager() { }
 
-FileManager::~FileManager()
-{
-    // TODO Auto-generated destructor stub
-}
+FileManager::~FileManager() { }
 
 void FileManager::readInputFile(const std::string file_name,
                                 gpr::InputParameters& parameters)
