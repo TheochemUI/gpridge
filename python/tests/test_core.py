@@ -271,6 +271,122 @@ class TestForcesWriteback:
         assert np.any(forces != 0.0), "Forces are all zero — writeback failed"
 
 
+class TestGaussianProcessRegression:
+    """Standalone GP model: construct → initialize → train → predict."""
+
+    @staticmethod
+    def _make_config_and_obs(n_obs=5, k=0.5):
+        """Build a 2-atom all-moving config and synthetic harmonic data.
+
+        Returns (atoms_config, obs, gpr_params) where obs contains n_obs
+        observations drawn from a harmonic potential E = k/2 * sum(r^2).
+        """
+        N_atoms = 2
+        n_moving = 2
+        D = 3 * n_moving  # 6
+
+        # Atoms configuration (all moving, single atom type)
+        cfg = gpr_optim.AtomsConfiguration()
+        cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+        cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
+        cfg.id = np.arange(N_atoms, dtype=np.uint32).reshape(1, -1)
+        cfg.atomic_nrs = np.array([[1, 1]], dtype=np.int32)
+
+        atom_types = np.array([0, 0], dtype=np.uint32)
+        R_init = cfg.positions.copy()
+        gpr_optim.initialize_atoms_config(cfg, atom_types, R_init, 5.0, 1)
+
+        # Synthetic harmonic observations (moving atoms only)
+        rng = np.random.default_rng(42)
+        R = rng.normal(0.0, 0.3, size=(n_obs, D))
+        E = (k / 2.0 * np.sum(R**2, axis=1, keepdims=True))
+        G = k * R  # gradient of E = k/2 * r^2
+
+        obs = gpr_optim.Observation()
+        obs.R = R
+        obs.E = E
+        obs.G = G
+
+        params = gpr_optim.default_gpr_parameters()
+        return cfg, obs, params
+
+    def test_create(self):
+        gp = gpr_optim.GaussianProcessRegression()
+        assert gp is not None
+
+    def test_failed_optimizer_default(self):
+        gp = gpr_optim.GaussianProcessRegression()
+        assert gp.failed_optimizer is False
+
+    def test_train_and_predict(self):
+        cfg, obs, params = self._make_config_and_obs(n_obs=5)
+
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+        gp.set_hyperparameters(obs, cfg)
+        gp.optimize(obs)
+
+        # Predict at a new point
+        query = gpr_optim.Observation()
+        query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
+        gp.calculate_potential(query)
+
+        E_pred = np.asarray(query.E)
+        G_pred = np.asarray(query.G)
+        assert np.all(np.isfinite(E_pred)), f"E not finite: {E_pred}"
+        assert np.all(np.isfinite(G_pred)), f"G not finite: {G_pred}"
+
+    def test_predict_variance(self):
+        cfg, obs, params = self._make_config_and_obs(n_obs=5)
+
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+        gp.set_hyperparameters(obs, cfg)
+        gp.optimize(obs)
+
+        query = gpr_optim.Observation()
+        query.R = np.array([[0.1, 0.0, 0.0, 0.0, 0.1, 0.0]])
+        gp.calculate_variance(query)
+
+        E_var = np.asarray(query.E)
+        assert np.all(np.isfinite(E_var)), f"Variance not finite: {E_var}"
+
+    def test_num_potential_calls(self):
+        cfg, obs, params = self._make_config_and_obs(n_obs=5)
+
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+        gp.set_hyperparameters(obs, cfg)
+        gp.optimize(obs)
+
+        # getNumberOfPotentialCalls should return an integer >= 0
+        n_calls = gp.get_num_potential_calls()
+        assert isinstance(n_calls, int)
+        assert n_calls >= 0
+
+
+class TestDefaultGPRParameters:
+    def test_returns_dict(self):
+        params = gpr_optim.default_gpr_parameters()
+        assert isinstance(params, dict)
+
+    def test_has_gp_keys(self):
+        params = gpr_optim.default_gpr_parameters()
+        required = ["sigma2", "magnSigma2", "optimization_alg", "max_iter"]
+        for key in required:
+            assert key in params, f"Missing key: {key}"
+
+    def test_no_dimer_keys(self):
+        params = gpr_optim.default_gpr_parameters()
+        dimer_keys = ["dimer_sep", "T_dimer", "method_rot", "method_trans"]
+        for key in dimer_keys:
+            assert key not in params, f"Unexpected dimer key: {key}"
+
+    def test_roundtrip_validates(self):
+        params = gpr_optim.default_gpr_parameters()
+        gpr_optim._validate_parameters(params)
+
+
 class TestAtomicDimer:
     def test_create(self):
         dimer = gpr_optim.AtomicDimer()
