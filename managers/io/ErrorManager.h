@@ -35,7 +35,7 @@ public:
     template <typename T>
     inline ErrorManager& operator<<(const T& data)
     {
-        // TODO: Implement logging into the file and/or stdout here
+        // NOTE: logs to stderr; file logging uses LogManager
         std::cerr << data;
         return *this;
     }

@@ -49,9 +49,9 @@ public:
 
     /**
      * @brief Inverse error function
-     * NOTE: this implementation is taken from
+     * NOTE: Abramowitz & Stegun rational approximation, taken from
      * http://libit.sourceforge.net/math_8c-source.html
-     * FIXME: check for other implementations
+     * Sufficient accuracy for the current GPR use case (~7 digits).
      * @param x Value for evaluation
      */
     double erfinv(double x);

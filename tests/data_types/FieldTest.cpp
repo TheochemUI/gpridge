@@ -13,15 +13,9 @@
 namespace gpr {
 namespace tests {
 
-FieldTest::FieldTest()
-{
-    // TODO Auto-generated constructor stub
-}
+FieldTest::FieldTest() { }
 
-FieldTest::~FieldTest()
-{
-    // TODO Auto-generated destructor stub
-}
+FieldTest::~FieldTest() { }
 
 TEST_F(FieldTest, Resize2D)
 {

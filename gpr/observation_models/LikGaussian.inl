@@ -31,8 +31,10 @@ inline void LikGaussian::setPriorParametersSqrtt(const PriorBase& prior)
 
 inline void LikGaussian::setParameters(const Eigen::VectorXd& w)
 {
-    // FIXME: this function does nothing in the MATLAB code
-    // see `lik_gaussian_unpak`
+    // No-op: sigma2 is not optimized by SCG (combineParameters returns empty),
+    // so it must not be unpacked from the shared parameter vector w.
+    // The MATLAB lik_gaussian_unpak only unpacks when sigma2 is in the
+    // optimization set; since combineParameters() is empty, it never is.
 }
 
 /**

@@ -25,7 +25,6 @@ ProblemSetUp::ProblemSetUp() { }
 
 ProblemSetUp::~ProblemSetUp() { }
 
-// FIXME: change arguments' names (see header)
 void ProblemSetUp::cutOffEnergy(const gpr::FieldMatrixd& E_reference,
                                 gpr::FieldMatrixd& E_R)
 {
@@ -140,7 +139,8 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
             std::set<gpr::Index_t> unique_atomtype_activated(
                 activated_atomtypes.begin(), activated_atomtypes.end());
 
-            // TODO: check, this looks like setPairtypeForMovingAtoms()
+            // NOTE: Same logic as setPairtypeForMovingAtoms() but for
+            // activated-frozen × moving pairs rather than moving × moving.
             for (auto& at_i: unique_atomtype_mov) {
                 for (auto& at_j: unique_atomtype_activated) {
                     if (atoms_config.pairtype(at_i, at_j) == EMPTY) {
@@ -164,8 +164,10 @@ void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
     gpr::Index_t counter = 0;
     Eigen::Index num_atoms = atoms_config.is_frozen.size();
 
-    // FIXME: no need to make deep copy, keeping the allocation pattern should
-    // be enough.
+    // PERF: Full copy of positions is needed to get frozen-atom coordinates
+    // into coord_atom_new; moving-atom entries are overwritten below.
+    // Could be optimized to only copy frozen-atom entries if coord_atom_new
+    // is already sized (the moving entries are about to be overwritten anyway).
     coord_atom_new = atoms_config.positions;
 
     // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored

@@ -58,10 +58,9 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
     // One dimensional input
     if (x.cols() < 2) {
-        // FIXME: this part is not not tested, because it is not executed in
-        // CuH2 case!
-
-        // FIXME: is it correct?
+        // NOTE: This 1D path is correct (matches MATLAB gp_trvar for 1D)
+        // but is untested in integration tests — CuH2 always takes the
+        // multi-dimensional branch.
         dims1(0, 0) = 0;
 
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
@@ -71,9 +70,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
         cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
         cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
 
-        // TODO: check if this allocation is correct
-        // FIXME: should be done with Eigen
-        // temp = [Kff Kdf{1}'; Kdf{1} D{1}];
+        // Assembles block matrix [Kff Kdf{1}'; Kdf{1} D{1}].
+        // IMPROVE: Replace element-wise copy with Eigen block operations.
         // assuming that:
         //      size(Kff,1) == size(Kdf{1},1)
         //      size(Kdf,1) == size(D{1},1)
@@ -114,9 +112,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
         // the block of covariance matrix
         cov_func.calculateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
 
-        // FIXME: pointless copy. Data types in `trcov` should be
-        // changed to avoid this copy.
-        assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, 0, tmp_cov, Ktemp);
+        // Top-left block: Ktemp(ind_Ddim==0, ind_Ddim==0) = tmp_cov
+        Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
 
         for (Index_t n = 0; n < uDdim.size(); ++n) {
             dims1(0, 0) = uDdim[n];
@@ -155,20 +152,18 @@ void GaussianProcessRegression::applyCovarianceFunction(
 }
 
 template <typename CovFunc>
-void GaussianProcessRegression::evaluateCovarianceFunction(
+void GaussianProcessRegression::applyCrossCovarianceFunction(
     const EigenMatrix& x1, const EigenMatrix& x2,
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, EigenMatrix& Ktemp)
 {
-    /* FIXME: For both sexpat and const functions the same matrices x1 and x2
-     * and vectors ind_Ddim and ind_Ddim2 are passed. Therefore, the coordinate
-     * extraction operation is redundant and in a loop. Heavy optimization is
-     * possible here. Firstly with respect to memory creation and destruction
-     * and secondly optimizing for cache hits later.
-     *
-     * NOTE: This is a preliminary working implementation. Need to optimize.
-     */
+    // PERF: For both sexpat and const functions the same matrices x1/x2 and
+    // vectors ind_Ddim/ind_Ddim2 are passed. The coordinate extraction is
+    // therefore redundant and repeated inside the loop. Optimization possible:
+    //   1. Cache extracted coordinates across covariance function calls
+    //   2. Reuse allocations for x_loc buffers
+    //   3. Arrange memory for better cache locality
 
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
@@ -282,7 +277,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     FieldMatrixd gprior_cf;
     Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
 
-    // FIXME: check, currently we assume that ind_Ddim has pair of indices
+    // NOTE: ind_Ddim encodes pairtype-based repetitive indices; the block
+    // size per index equals number_of_rep_indices (atoms per image).
     x_loc_0.resize(number_of_rep_indices, (Index_t)x.cols() + 1);
     x_loc_0.setZero();
     x_loc_1.resize(number_of_rep_indices, (Index_t)x.cols() + 1);

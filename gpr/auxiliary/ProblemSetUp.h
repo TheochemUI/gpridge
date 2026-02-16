@@ -25,8 +25,7 @@ class PotentialWrapper;
 
 namespace aux {
 
-// TODO: rename or move to AtomicDimer class
-// used to be GP_Dimer
+// NOTE: tightly coupled with AtomicDimer; was originally GP_Dimer
 
 /**
  * @brief Set up the GP-dimer problem.

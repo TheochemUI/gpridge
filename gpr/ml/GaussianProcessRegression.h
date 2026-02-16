@@ -252,7 +252,7 @@ protected:
      * @return Energy Calculated new energy
      */
     // i.e. gp_e
-    // FIXME: Consider breaking into a train and predict phase instead
+    // NOTE: train/predict split is a possible future refactor
     double evaluateEnergy(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
 
@@ -294,9 +294,8 @@ private:
                                  const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func, EigenMatrix& Ktemp);
 
-    // FIXME: rename!
     template <typename CovFunc>
-    void evaluateCovarianceFunction(const EigenMatrix& x1,
+    void applyCrossCovarianceFunction(const EigenMatrix& x1,
                                     const EigenMatrix& x2,
                                     const Eigen::VectorXd& ind_Ddim,
                                     const Eigen::VectorXd& uDdim,
@@ -351,8 +350,9 @@ public:
         const Eigen::VectorXd& ind_Ddim);
 
     /**
-     * TODO: document, move, get_variance.m
-     * */
+     * @brief Compute predictive variance for energy and gradient.
+     * Corresponds to MATLAB get_variance.m
+     */
     void calculateVariance(Observation& image1);
 
     // NOTE(rg): should be private

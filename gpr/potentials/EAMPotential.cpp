@@ -61,7 +61,8 @@ void EAMPotential::force(long N, const double *R, const int * /*atomicNrs*/,
 
     os << celldim(0) << " " << celldim(1) << " " << celldim(2) << "\n";
 
-    // FIXME: should not be hard-coded, or there should be a comment
+    // NOTE: Orthorhombic cell angles (alpha=beta=gamma=90°), required
+    // by the .con file format used in EON.
     os << "90.0000000000000000 90.0000000000000000 90.0000000000000000"
        << "\n";
     os << "0 0"
