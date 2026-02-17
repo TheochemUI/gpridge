@@ -243,6 +243,10 @@ Network Trash Folder
 Temporary Items
 .apdisk
 
+# Nim build artifacts
+nimcache/
+scripts/bench_compare
+
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
 subprojects/*/
 subprojects/packagecache/
