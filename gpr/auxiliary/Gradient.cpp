@@ -78,21 +78,29 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     double lengtScale2_rec =
         1. / (*(lengthScale.data() + pt) * *(lengthScale.data() + pt));
 
+    // Pre-compute x2-dependent quantities outside the n-loop
+    std::vector<double> invr2(n2), deriv2(n2);
+    for (Eigen::Index m = 0; m < n2; ++m) {
+        double r_ij_2 =
+            (gpr::coord::at(x2, m, ind.j) - gpr::coord::at(x2, m, ind.i))
+                .norm();
+        double r_ij_2_inv = 1.0 / r_ij_2;
+        invr2[m] = r_ij_2_inv;
+        deriv2[m] = (gpr::coord::at(x2, m, ind.i)(direction_x2) -
+                     gpr::coord::at(x2, m, ind.j)(direction_x2)) *
+                    r_ij_2_inv * r_ij_2_inv * r_ij_2_inv;
+    }
+
     for (Eigen::Index n = 0; n < n1; ++n) {
         double r_ij_1 =
             (gpr::coord::at(x1, n, ind.j) - gpr::coord::at(x1, n, ind.i))
                 .norm();
+        double invr1 = 1.0 / r_ij_1;
         double deriv_x1 = (gpr::coord::at(x1, n, ind.i)(direction_x1) -
-                           gpr::coord::at(x1, n, ind.j)(direction_x1)) /
-                          (r_ij_1 * r_ij_1 * r_ij_1);
+                           gpr::coord::at(x1, n, ind.j)(direction_x1)) *
+                          invr1 * invr1 * invr1;
         for (Eigen::Index m = 0; m < n2; ++m) {
-            double r_ij_2 =
-                (gpr::coord::at(x2, m, ind.j) - gpr::coord::at(x2, m, ind.i))
-                    .norm();
-            double r_diff_rec = (1. / r_ij_1 - 1. / r_ij_2);
-            double deriv_x2 = (gpr::coord::at(x2, m, ind.i)(direction_x2) -
-                               gpr::coord::at(x2, m, ind.j)(direction_x2)) /
-                              (r_ij_2 * r_ij_2 * r_ij_2);
+            double r_diff_rec = invr1 - invr2[m];
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D1,
@@ -101,12 +109,12 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D2,
-                lengtScale2_rec, pt, -r_diff_rec, deriv_x2, *derivatives.D2,
+                lengtScale2_rec, pt, -r_diff_rec, deriv2[m], *derivatives.D2,
                 derivatives_pt.D2);
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D12,
-                lengtScale2_rec, pt, deriv_x1, deriv_x2, *derivatives.D12,
+                lengtScale2_rec, pt, deriv_x1, deriv2[m], *derivatives.D12,
                 derivatives_pt.D12);
         }
     }
@@ -134,6 +142,18 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         gpr::coord::at(conf_info.atoms_froz_active.positions, 0, ind.j);
     double coord_x1 = froz_active_pos(direction_x1);
     double coord_x2 = froz_active_pos(direction_x2);
+
+    // Pre-compute x2-dependent quantities outside the n-loop
+    std::vector<double> invr2(n2), deriv2(n2);
+    for (Eigen::Index m = 0; m < n2; ++m) {
+        Eigen::Vector3d x2_vec = gpr::coord::at(x2, m, ind.i);
+        double r_ij_2 = (x2_vec - froz_active_pos).norm();
+        double r_ij_2_rec = 1. / r_ij_2;
+        invr2[m] = r_ij_2_rec;
+        deriv2[m] = (x2_vec(direction_x2) - coord_x2) * r_ij_2_rec *
+                    r_ij_2_rec * r_ij_2_rec;
+    }
+
     for (Eigen::Index n = 0; n < n1; ++n) {
         Eigen::Vector3d x1_vec = gpr::coord::at(x1, n, ind.i);
         double r_ij_1 = (x1_vec - froz_active_pos).norm();
@@ -142,12 +162,7 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
                           r_ij_1_rec * r_ij_1_rec;
 
         for (Eigen::Index m = 0; m < n2; ++m) {
-            Eigen::Vector3d x2_vec = gpr::coord::at(x2, m, ind.i);
-            double r_ij_2 = (x2_vec - froz_active_pos).norm();
-            double r_ij_2_rec = 1. / r_ij_2;
-            double r_diff_rec = (r_ij_1_rec - r_ij_2_rec);
-            double deriv_x2 = (x2_vec(direction_x2) - coord_x2) * r_ij_2_rec *
-                              r_ij_2_rec * r_ij_2_rec;
+            double r_diff_rec = r_ij_1_rec - invr2[m];
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D1,
@@ -156,12 +171,12 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D2,
-                lengtScale2_rec, pt, -r_diff_rec, deriv_x2, *derivatives.D2,
+                lengtScale2_rec, pt, -r_diff_rec, deriv2[m], *derivatives.D2,
                 derivatives_pt.D2);
 
             evaluateValueInDerivativeField(
                 {n, m}, calc_options, OptionsForGradCalculation::D12,
-                lengtScale2_rec, pt, deriv_x1, deriv_x2, *derivatives.D12,
+                lengtScale2_rec, pt, deriv_x1, deriv2[m], *derivatives.D12,
                 derivatives_pt.D12);
         }
     }

@@ -25,6 +25,12 @@ public:
 
     /**
      * @brief Optimization function using the ADAM algorithm.
+     *
+     * @note Moment vectors (m, v) are updated in-place to avoid temporaries.
+     *       Bias-corrected vectors (m_hat, v_hat) and the weight update are
+     *       pre-allocated before the iteration loop to eliminate per-iteration
+     *       heap allocations.
+     *
      * @param x Training inputs (passed to func_to_min)
      * @param x_ind Training input indices (passed to func_to_min)
      * @param y Training targets (passed to func_to_min)

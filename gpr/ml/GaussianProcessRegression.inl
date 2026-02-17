@@ -70,38 +70,16 @@ void GaussianProcessRegression::applyCovarianceFunction(
         cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
         cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
 
-        // Assembles block matrix [Kff Kdf{1}'; Kdf{1} D{1}].
-        // IMPROVE: Replace element-wise copy with Eigen block operations.
-        // assuming that:
-        //      size(Kff,1) == size(Kdf{1},1)
-        //      size(Kdf,1) == size(D{1},1)
-        //      size(Kff Kdf{1}',2) == size(Kdf{1} D{1},2)
-        //      size(Kdf,1) == size(Kdf,2)
-        Ktemp.resize(Kff.rows() + Kdf[0].rows(), Kff.cols() + Kdf[0].cols());
+        // Assembles block matrix [Kff Kdf{1}'; Kdf{1} D{1}]
+        Index_t r_kff = Kff.rows(), c_kff = Kff.cols();
+        Index_t r_kdf = Kdf[0].rows(), c_kdf = Kdf[0].cols();
+        Ktemp.resize(r_kff + r_kdf, c_kff + c_kdf);
         Ktemp.setZero();
 
-        for (Index_t i = 0; i < Ktemp.rows(); ++i) {
-            for (Index_t j = 0; j < Ktemp.cols(); ++j) {
-                // block by block
-                if (i > 0 && i < Kff.rows()) {
-                    if (j > 0 && j < Kff.cols()) {
-                        Ktemp(i, j) = Kff(i, j);
-                    }
-                    if (j >= Kff.cols() && j < Ktemp.cols()) {
-                        Ktemp(i, j) = Kdf[0](j - Kff.cols(), i);
-                    }
-                }
-
-                if (i >= Kff.rows() && i < Ktemp.rows()) {
-                    if (j > 0 && j < Kdf[0].cols()) {
-                        Ktemp(i, j) = Kdf[0](i, j);
-                    }
-                    if (j >= Kdf[0].cols() && j < Ktemp.cols()) {
-                        Ktemp(i, j) = D[0](i, j - Kdf[0].cols());
-                    }
-                }
-            }
-        }
+        Ktemp.block(0, 0, r_kff, c_kff) = Kff;
+        Ktemp.block(r_kff, 0, r_kdf, c_kdf) = Kdf[0];
+        Ktemp.block(0, c_kff, r_kff, r_kdf) = Kdf[0].transpose();
+        Ktemp.block(r_kff, c_kff, r_kdf, r_kdf) = D[0];
     } else {
         FieldMatrixd tmp_cov;
 
@@ -170,16 +148,14 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     FieldMatrixIdx dims1, dims2;
     std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
 
-    Eigen::VectorXd vec1 = ind_Ddim, vec2 = ind_Ddim2;
-
     Ktemp.resize(x1.rows(), x2.rows());
     Ktemp.setZero();
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 
-    /* Map uses the same memory allocation as the vectors. */
-    Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(vec1.data(), vec1.size()),
-        ind_Ddim2_copy(vec2.data(), vec2.size());
+    /* Read-only maps avoid copying the index vectors. */
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(), ind_Ddim.size()),
+        ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)x1.cols() + 1);
@@ -304,10 +280,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 DKffc[elt]);
         }
 
+        std::vector<FieldMatrixd> Kdf;
+        std::vector<FieldMatrixd> Kdf2;
+        std::vector<FieldMatrixd> D;
+
         for (Index_t n = 0; n < uDdim.size(); ++n) {
-            std::vector<FieldMatrixd> Kdf;
-            std::vector<FieldMatrixd> Kdf2;
-            std::vector<FieldMatrixd> D;
+            Kdf.clear();
+            Kdf2.clear();
+            D.clear();
 
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
@@ -353,8 +333,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         }
 
         // Evaluate the gradient with respect to covariance function parameters
+        Eigen::VectorXd DKb;
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-            double Bdl = b.dot(DKffc[elt] * b);
+            DKb.noalias() = DKffc[elt] * b;
+            double Bdl = b.dot(DKb);
             double Cdl = linalg::trace_product(invC, DKffc[elt]);
             *(gdata.data() + elt) = 0.5 * (Cdl - Bdl);
         }

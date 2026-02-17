@@ -16,8 +16,8 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
-#include "gpr/potentials/EAMPotential.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "rgpot/CuH2/CuH2Pot.hpp"
 #include "managers/io/FileManager.h"
 
 #ifdef USE_CAPNP
@@ -194,12 +194,8 @@ int main(int argc, char** argv)
 
     // Declare main objects
     atmd::AtomicDimer atomic_dimer;
-    pot::EAMPotential eam;
-    pot::PotentialWrapper potential(
-        [&eam](long N, const double* R, const int* atomicNrs, double* F,
-               double* U, double* variance, const double* box) {
-            eam.force(N, R, atomicNrs, F, U, variance, box);
-        });
+    rgpot::CuH2Pot cuh2;
+    auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
 
     // Set up the problem
     setUpProblem(atomic_dimer);

@@ -79,7 +79,6 @@ gpr_optim_sources = files(
     'gpr/ml/SCG.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/LBFGS.cpp',
-    'gpr/potentials/EAMPotential.cpp',
     'gpr/prior/PriorGaussian.cpp',
     'gpr/prior/PriorLogNormal.cpp',
     'gpr/prior/PriorLogUnif.cpp',
@@ -196,20 +195,17 @@ if get_option('use_chemfiles')
     endif
 endif
 
-if get_option('use_rgpot')
-    rgpot_proj = subproject(
-        'rgpot',
-        default_options: [
-            'pure_lib=true',
-            'with_eigen=true',
-            'with_tests=false',
-            'with_examples=false',
-        ],
-    )
-    rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
-    gpr_optim_deps += rgpot_dep
-    gpr_optim_args += ['-DUSE_RGPOT=TRUE']
-endif
+rgpot_proj = subproject(
+    'rgpot',
+    default_options: [
+        'pure_lib=true',
+        'with_eigen=true',
+        'with_tests=false',
+        'with_examples=false',
+    ],
+)
+rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
+gpr_optim_deps += rgpot_dep
 
 libgpr_optim = library(
     'gpr_optim',
@@ -261,9 +257,6 @@ endif
 if get_option('with_tests')
     subdir('tests')
 
-    add_languages('fortran', required: true)
-    fc = meson.get_compiler('fortran')
-
     if get_option('use_capnp')
         executable(
             'gprd',
@@ -288,27 +281,10 @@ if get_option('with_tests')
         )
     endif
 
-    # For the tests
-    eam_exe = executable(
-        'mEAMCUH2',
-        'gpr/eam_potential_fortran/main.f90',
-        'gpr/eam_potential_fortran/eamroutines.f90',
-    )
-    # Needed to run the executable
-    configure_file(input: 'pot.par', output: 'pot.par', copy: true)
-    configure_file(input: 'tmp.con', output: 'tmp.con', copy: true)
     run_command(
         'bash',
         '-c',
         'cp -r $MESON_SOURCE_ROOT/input $MESON_BUILD_ROOT/input',
-    )
-    # Symlink mEAMCUH2 into the source root so tests (workdir=source root) find
-    # it via the hardcoded ./mEAMCUH2 path in EAMPotential.cpp.
-    run_command(
-        'ln',
-        '-sf',
-        meson.project_build_root() / 'mEAMCUH2',
-        meson.project_source_root() / 'mEAMCUH2',
     )
 
 endif  # if subproject
@@ -391,7 +367,6 @@ if get_option('do_install')
         subdir: 'gproptim/gpr/optimization',
     )
     install_headers(
-        'gpr/potentials/EAMPotential.h',
         'gpr/potentials/PotentialWrapper.h',
         subdir: 'gproptim/gpr/potentials',
     )

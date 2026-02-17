@@ -275,6 +275,9 @@ private:
 
     /**
      * @brief Calculate gradient with respect to covariance function.
+     *
+     * @note Kdf, Kdf2, and D vectors are hoisted before the dimension loop
+     *       and cleared per iteration, avoiding repeated vector construction.
      */
     template <typename CovFunc>
     void calculateGradientWithCovFunc(const EigenMatrix& x,
@@ -286,7 +289,7 @@ private:
                                       FieldMatrixd& gprior);
 
     /**
-     *
+     * @brief Apply covariance function to build the kernel matrix.
      */
     template <typename CovFunc>
     void applyCovarianceFunction(const EigenMatrix& x,
@@ -294,6 +297,12 @@ private:
                                  const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func, EigenMatrix& Ktemp);
 
+    /**
+     * @brief Apply cross-covariance function between two sets of inputs.
+     *
+     * @note Uses const Eigen::Map on ind_Ddim/ind_Ddim2 instead of copying
+     *       the index vectors, avoiding two heap allocations per call.
+     */
     template <typename CovFunc>
     void applyCrossCovarianceFunction(const EigenMatrix& x1,
                                       const EigenMatrix& x2,
@@ -308,6 +317,11 @@ public:
     /**
      * @brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
+     *
+     * @note Exploits the contiguous block structure of ind_Ddim (blocks of
+     *       N_im identical indices) to perform a single block copy from
+     *       row ind*N_im instead of scanning all rows.  x_loc must be
+     *       pre-sized to the correct number of rows.
      */
     void extractCoordinatesByIndex(const EigenMatrix& x,
                                    const Eigen::VectorXd& ind_Ddim,

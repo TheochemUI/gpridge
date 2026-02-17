@@ -34,7 +34,7 @@ test_array = [  #
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_adam', files('gpr/ml/ADAMTest.cpp')],
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
-    ['test_eampot', files('gpr/potentials/EAMPotentialTest.cpp')],
+    ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
@@ -61,21 +61,19 @@ foreach test : test_array
     )
 endforeach
 
-if get_option('use_rgpot')
-    test(
+test(
+    'test_rgpot_wrapper',
+    executable(
         'test_rgpot_wrapper',
-        executable(
-            'test_rgpot_wrapper',
-            sources: [files('gpr/potentials/RgpotWrapperTest.cpp')],
-            dependencies: test_deps,
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-        ),
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
-endif
+        sources: [files('gpr/potentials/RgpotWrapperTest.cpp')],
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    ),
+    workdir: meson.project_source_root(),
+    env: test_env,
+)
 
 if get_option('use_chemfiles')
     test(

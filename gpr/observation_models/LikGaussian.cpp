@@ -31,9 +31,7 @@ void LikGaussian::evaluateTrainingCovarianceMatrix(const Coord& x,
 
     C.resize(n, n);
     C.setZero();
-    for (Eigen::Index i = 0; i < C.rows(); ++i) {
-        C(i, i) = sigma2;
-    }
+    C.diagonal().setConstant(sigma2);
 }
 
 } /* namespace gpr */
