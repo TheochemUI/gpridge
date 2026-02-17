@@ -165,8 +165,9 @@ proc main() =
 
   # Install bench deps into both venvs (ASV, spyglass, pypotlib)
   banner("Installing benchmark dependencies ...")
-  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv asv-spyglass")
-  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv asv-spyglass")
+  const spyglass = "git+https://github.com/airspeed-velocity/asv_spyglass.git@cleanerDesign"
+  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv \"{spyglass}\"")
+  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv \"{spyglass}\"")
   discard run("asv machine --yes")
 
   # Wipe stale ASV results to avoid picking up old files during comparison.
@@ -307,7 +308,9 @@ proc main() =
 
     let benchJson = repo / AsvResultsDir / "benchmarks.json"
     let (cmpOut, cmpCode) = run(
-      &"""asv-spyglass compare --sort ratio "{beforeFile}" "{afterFile}" "{benchJson}" """)
+      &"""asv-spyglass compare --sort ratio --no-env-label """ &
+      &"""--label-before "{baseBranch}" --label-after "{prRef}" """ &
+      &""""{beforeFile}" "{afterFile}" "{benchJson}" """)
     if cmpCode != 0:
       stderr.writeLine &"asv-spyglass compare failed:\n{cmpOut}"
     echo ""

@@ -40,6 +40,10 @@ public:
      * \note The resulting \e matrix will have size [(size(R, 2) + 1) * size(R,
      * 1); size(R, 2) + 1].
      *
+     * @note Uses Eigen block replication (D+1 block copies) instead of
+     *       element-wise assignment.  The index column and ind vector
+     *       are filled with setConstant() per block.
+     *
      * @param coord Original set of coordinates
      * @param matrix Matrix assembled using \e coord
      * @param ind Vector of indices
@@ -50,6 +54,10 @@ public:
 
     /**
      * @brief Combine Energy and gradient into a single Eigen vector.
+     *
+     * @note Gradient is copied in column-major order via Eigen::Map to match
+     *       the ind_Ddim block structure expected by the covariance matrix
+     *       layout (all dE/dx first, then dE/dy, then dE/dz).
      */
     inline void assembleVectorFromEnergyAndGradient(
         const gpr::Observation& observation, Eigen::VectorXd& vector);
