@@ -75,6 +75,23 @@ meson test -C bbdir
 pixi run -e python test
 #+end_src
 
+** Benchmarking
+:PROPERTIES:
+:CUSTOM_ID: sec:bench
+:END:
+An A/B benchmark comparison script compares the current branch against a base
+branch (default: ~main~) using [[https://asv.readthedocs.io/][ASV]] and
+[[https://github.com/airspeed-velocity/asv-spyglass][asv-spyglass]]:
+
+#+begin_src bash
+pixi run -e python bench              # compare HEAD vs main
+pixi run -e python -- nim r scripts/bench_compare.nim develop  # explicit base
+#+end_src
+
+The script (~scripts/bench_compare.nim~) creates isolated ~uv~ venvs and a
+detached git worktree, then builds and benchmarks both branches in parallel.
+Results are saved in ~.asv/results/~.
+
 ** Standalone GP Usage
 :PROPERTIES:
 :CUSTOM_ID: sec:standalone-gp
