@@ -320,15 +320,10 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim, const Index_t ind,
     FieldMatrixd& x_loc)
 {
-    Index_t row_counter = 0;
-    const auto n_cols = x.cols();
-
-    for (Index_t i = 0; i < x.rows(); ++i) {
-        if (ind_Ddim[i] == ind) {
-            x_loc.block(row_counter, 0, 1, n_cols) = x.block(i, 0, 1, n_cols);
-            ++row_counter;
-        }
-    }
+    const Eigen::Index block_size = x_loc.rows();
+    const Eigen::Index n_cols = x.cols();
+    const Eigen::Index start = ind * block_size;
+    x_loc.block(0, 0, block_size, n_cols) = x.block(start, 0, block_size, n_cols);
 }
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,

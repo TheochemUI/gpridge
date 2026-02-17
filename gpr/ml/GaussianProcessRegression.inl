@@ -148,16 +148,14 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     FieldMatrixIdx dims1, dims2;
     std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
 
-    Eigen::VectorXd vec1 = ind_Ddim, vec2 = ind_Ddim2;
-
     Ktemp.resize(x1.rows(), x2.rows());
     Ktemp.setZero();
     dims1.resize(1, 1);
     dims2.resize(1, 1);
 
-    /* Map uses the same memory allocation as the vectors. */
-    Eigen::Map<Eigen::ArrayXd> ind_Ddim_copy(vec1.data(), vec1.size()),
-        ind_Ddim2_copy(vec2.data(), vec2.size());
+    /* Read-only maps avoid copying the index vectors. */
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(), ind_Ddim.size()),
+        ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)x1.cols() + 1);
