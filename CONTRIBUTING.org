@@ -99,8 +99,9 @@ pixi run -e python bench
 #+end_src
 
 This compiles and runs ~scripts/bench_compare.nim~, which creates isolated
-~uv~ venvs and a git worktree, builds and benchmarks both branches in parallel,
-then compares with [[https://github.com/airspeed-velocity/asv-spyglass][asv-spyglass]].  Results are saved in ~.asv/results/~.
+~uv~ venvs and a git worktree, builds both branches in parallel, benchmarks
+them sequentially (to avoid CPU contention), then compares with
+[[https://github.com/airspeed-velocity/asv-spyglass][asv-spyglass]].  Results are saved in ~.asv/results/~.
 
 #+begin_src bash
 # Compare against a different base branch

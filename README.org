@@ -89,8 +89,8 @@ pixi run -e python -- nim r scripts/bench_compare.nim develop  # explicit base
 #+end_src
 
 The script (~scripts/bench_compare.nim~) creates isolated ~uv~ venvs and a
-detached git worktree, then builds and benchmarks both branches in parallel.
-Results are saved in ~.asv/results/~.
+detached git worktree, builds both branches in parallel, then benchmarks
+them sequentially.  Results are saved in ~.asv/results/~.
 
 ** Standalone GP Usage
 :PROPERTIES:
