@@ -31,7 +31,7 @@ jobs:
           meson compile -C builddir
 
           echo "--- Running main executable ---"
-          ./builddir/gprd
+          HDF5_DISABLE_VERSION_CHECK=1 ./builddir/gprd
           echo "--- Running tests ---"
           meson test -C builddir --verbose
 
@@ -45,7 +45,7 @@ jobs:
                                --reconfigure
           meson compile -C builddir
 
-          ./builddir/gprd
+          HDF5_DISABLE_VERSION_CHECK=1 ./builddir/gprd
           meson test -C builddir --verbose
 
   python-bindings:
