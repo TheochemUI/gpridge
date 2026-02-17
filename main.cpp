@@ -172,6 +172,12 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
         atomtypes["H2"];
     *(atoms_config.type.data() + atoms_config.type.size() - 1) =
         atomtypes["H2"];
+
+    // Populate atomic numbers: 216x Cu (Z=29), 2x H (Z=1)
+    atoms_config.atomicNrs.resize(1, atoms_config.id.size());
+    atoms_config.atomicNrs.setConstant(29);
+    atoms_config.atomicNrs(0, atoms_config.atomicNrs.size() - 2) = 1;
+    atoms_config.atomicNrs(0, atoms_config.atomicNrs.size() - 1) = 1;
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
     /* ********************************************************* */
     /* ********************************************************* */
