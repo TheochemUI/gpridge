@@ -169,6 +169,11 @@ proc main() =
   discard runOrDie(&"uv pip install --python {prPython} pypotlib asv asv-spyglass")
   discard run("asv machine --yes")
 
+  # Wipe stale ASV results to avoid picking up old files during comparison.
+  let resultsDir = repo / AsvResultsDir
+  if dirExists(resultsDir):
+    removeDir(resultsDir)
+
   # Create a worktree for the base branch
   let worktreeDir = repo / ".bench-worktree"
   removeWorktree(worktreeDir)
@@ -272,9 +277,10 @@ proc main() =
     for kind, path in walkDir(machineDir):
       if kind == pcFile:
         let name = path.lastPathPart
-        if name.startsWith(baseSha[0..7]):
+        # Match on both commit prefix AND venv pattern to avoid stale results
+        if name.startsWith(baseSha[0..7]) and "bench-venv-base" in name:
           beforeFile = path
-        elif name.startsWith(prSha[0..7]):
+        elif name.startsWith(prSha[0..7]) and "bench-venv-pr" in name:
           afterFile = path
 
     if beforeFile.len == 0 or afterFile.len == 0:
