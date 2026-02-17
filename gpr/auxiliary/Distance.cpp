@@ -345,8 +345,8 @@ void Distance::dist_max1Dlog(const gpr::Coord& x1, const gpr::Coord& x2,
     if (N_fro > 0) {
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                Eigen::Vector3d froz_pos = gpr::coord::at(
-                    conf_info.atoms_froz_active.positions, 0, i);
+                Eigen::Vector3d froz_pos =
+                    gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double r_ij_1 =
                         (gpr::coord::at(x1, n, j) - froz_pos).norm();
@@ -424,8 +424,8 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
         std::vector<double> invr2(n2);
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                Eigen::Vector3d froz_pos = gpr::coord::at(
-                    conf_info.atoms_froz_active.positions, 0, i);
+                Eigen::Vector3d froz_pos =
+                    gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
                 double s2_val = s2(
                     0,
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
@@ -433,8 +433,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 double two_s2 = 2. * s2_val;
                 for (Eigen::Index m = 0; m < n2; ++m) {
                     invr2[m] =
-                        1.0 /
-                        (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                        1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
                 }
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =
@@ -517,8 +516,8 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
         std::vector<double> invr2(n2);
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                Eigen::Vector3d froz_pos = gpr::coord::at(
-                    conf_info.atoms_froz_active.positions, 0, i);
+                Eigen::Vector3d froz_pos =
+                    gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
                 gpr::Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
@@ -526,8 +525,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 double two_s2 = 2. * s2_val;
                 for (Eigen::Index m = 0; m < n2; ++m) {
                     invr2[m] =
-                        1.0 /
-                        (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                        1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
                 }
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =

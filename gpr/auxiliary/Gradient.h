@@ -154,8 +154,9 @@ private:
     /**
      * @brief Calculate gradient between moving and frozen atoms
      *
-     * @note Same pre-computation pattern as calculateGradientBetweenMovingAtoms:
-     *       x2-dependent quantities are computed once before the x1 loop.
+     * @note Same pre-computation pattern as
+     * calculateGradientBetweenMovingAtoms: x2-dependent quantities are computed
+     * once before the x1 loop.
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates

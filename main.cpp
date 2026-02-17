@@ -17,8 +17,8 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/PotentialWrapper.h"
-#include "rgpot/CuH2/CuH2Pot.hpp"
 #include "managers/io/FileManager.h"
+#include "rgpot/CuH2/CuH2Pot.hpp"
 
 #ifdef USE_CAPNP
 #include <capnp/message.h>

@@ -11,8 +11,8 @@
 #include <cmath>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
-#include "rgpot/CuH2/CuH2Pot.hpp"
 #include "data_types/EigenHelpers.h"
+#include "rgpot/CuH2/CuH2Pot.hpp"
 
 namespace gpr {
 namespace tests {

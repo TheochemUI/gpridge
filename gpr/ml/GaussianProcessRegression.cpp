@@ -323,7 +323,8 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     const Eigen::Index block_size = x_loc.rows();
     const Eigen::Index n_cols = x.cols();
     const Eigen::Index start = ind * block_size;
-    x_loc.block(0, 0, block_size, n_cols) = x.block(start, 0, block_size, n_cols);
+    x_loc.block(0, 0, block_size, n_cols) =
+        x.block(start, 0, block_size, n_cols);
 }
 
 void GaussianProcessRegression::removeColumn(const Index_t column_ind,
@@ -482,8 +483,9 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     if (gprior.size() != 0) {
         if (gradient.rows() != gprior.size()) gradient.resize(gprior.size());
-        gradient = Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
-                   Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
+        gradient =
+            Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
+            Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
 }
 
@@ -750,14 +752,13 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
         for (int candidate_idx: valid_indices) {
             if (selected_indices_set.count(candidate_idx) == 0) {
                 double current_min_dist = std::numeric_limits<double>::max();
-                candidate_coord.row(0) =
-                    full_observation.R.row(candidate_idx);
+                candidate_coord.row(0) = full_observation.R.row(candidate_idx);
 
                 for (int latest_idx: selected_indices) {
                     ref_coord.row(0) = full_observation.R.row(latest_idx);
-                    current_min_dist = std::min(
-                        current_min_dist,
-                        compute_dist(candidate_coord, ref_coord));
+                    current_min_dist =
+                        std::min(current_min_dist,
+                                 compute_dist(candidate_coord, ref_coord));
                 }
                 min_dists_map[candidate_idx] = current_min_dist;
             }
@@ -780,15 +781,14 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
                 selected_indices_set.insert(farthest_point_idx);
                 min_dists_map.erase(farthest_point_idx);
 
-                ref_coord.row(0) =
-                    full_observation.R.row(farthest_point_idx);
+                ref_coord.row(0) = full_observation.R.row(farthest_point_idx);
 
                 for (auto& [candidate_idx, current_min_dist]: min_dists_map) {
                     candidate_coord.row(0) =
                         full_observation.R.row(candidate_idx);
-                    current_min_dist = std::min(
-                        current_min_dist,
-                        compute_dist(candidate_coord, ref_coord));
+                    current_min_dist =
+                        std::min(current_min_dist,
+                                 compute_dist(candidate_coord, ref_coord));
                 }
             } else {
                 break;

@@ -154,7 +154,8 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     dims2.resize(1, 1);
 
     /* Read-only maps avoid copying the index vectors. */
-    Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(), ind_Ddim.size()),
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(),
+                                                   ind_Ddim.size()),
         ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
