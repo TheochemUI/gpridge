@@ -13,7 +13,7 @@
 ##   nim r scripts/bench_compare.nim      # directly
 ##   nim r scripts/bench_compare.nim main # explicit base branch
 
-import std/[os, osproc, sequtils, strutils, strformat, streams, terminal, times]
+import std/[os, osproc, strutils, strformat, streams, terminal, times]
 
 const AsvResultsDir = ".asv/results"
 
@@ -36,54 +36,6 @@ proc banner(msg: string) =
     styledWriteLine(stdout, fgCyan, styleBright, &">>> {msg}", resetStyle)
   else:
     echo &">>> {msg}"
-
-proc isSepRow(s: string): bool =
-  ## True when the line is a markdown table separator (only |, -, space).
-  if not s.startsWith("|"): return false
-  for ch in s:
-    if ch notin {'-', '|', ' '}: return false
-  true
-
-proc cleanSpyglassOutput(output: string): string =
-  ## Strip the long [machine/env -> machine/env] suffixes, collapse
-  ## trailing whitespace, and re-fit separator rows to match.
-  var lines: seq[string]
-  var maxLastCol = 0
-
-  for line in output.splitLines:
-    var row = line
-    # Remove [machine/env -> machine/env] suffixes
-    let bracketStart = row.find(" [")
-    if bracketStart > 0:
-      let bracketEnd = row.rfind(']')
-      if bracketEnd > bracketStart:
-        let inner = row[bracketStart + 2 ..< bracketEnd]
-        if " -> " in inner:
-          row = row[0 ..< bracketStart] & row[bracketEnd + 1 .. ^1]
-    # Collapse trailing whitespace in the last table column
-    if row.endsWith("|"):
-      row = row[0 .. ^2].strip(leading = false) & " |"
-    # Skip stray boolean debug lines from asv-spyglass (e.g. "True True", "True False")
-    let stripped = row.strip()
-    if stripped.len > 0 and stripped.split(' ').allIt(it in ["True", "False"]):
-      continue
-    # Track last-column width of non-separator table rows
-    if row.startsWith("|") and not isSepRow(row):
-      let p = row.rfind('|', last = row.len - 2)
-      if p > 0:
-        maxLastCol = max(maxLastCol, row.len - p - 1)  # includes closing |
-    lines.add(row)
-
-  # Second pass: rebuild separator rows' last column to match data
-  var fixed: seq[string]
-  for line in lines:
-    if isSepRow(line) and maxLastCol > 0:
-      let p = line.rfind('|', last = line.len - 2)
-      if p > 0:
-        fixed.add(line[0 .. p] & repeat('-', maxLastCol - 1) & "|")
-        continue
-    fixed.add(line)
-  fixed.join("\n")
 
 # ---------------------------------------------------------------------------
 # Git helpers
@@ -307,14 +259,12 @@ proc main() =
     echo &"  after  ({prRef}): {afterFile.lastPathPart}"
 
     let benchJson = repo / AsvResultsDir / "benchmarks.json"
-    let (cmpOut, cmpCode) = run(
-      &"""asv-spyglass compare --sort ratio --no-env-label """ &
+    let spyglassBin = prVenv / "bin" / "asv-spyglass"
+    echo ""
+    discard execCmd(
+      &"""{spyglassBin} compare --sort ratio """ &
       &"""--label-before "{baseBranch}" --label-after "{prRef}" """ &
       &""""{beforeFile}" "{afterFile}" "{benchJson}" """)
-    if cmpCode != 0:
-      stderr.writeLine &"asv-spyglass compare failed:\n{cmpOut}"
-    echo ""
-    echo cleanSpyglassOutput(cmpOut)
 
     echo &"\nCompleted in {elapsed:.1f}s. Results in {AsvResultsDir}/"
 
