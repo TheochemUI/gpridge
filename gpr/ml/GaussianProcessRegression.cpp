@@ -191,7 +191,6 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     Eigen::VectorXd V;
     EigenMatrix v;
     Eigen::VectorXd VarEG_R;
-    Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
 
     // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
@@ -212,22 +211,17 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 
     // VarEG_R = V - sum(v'.*v',2);
     VarEG_R = V - v.colwise().squaredNorm().transpose();
-    // std::cout << VarEG_R;
+
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
-    for (Index_t idx = 0; idx < n; ++idx) {
-        *(image1.E.data() + idx) = VarEG_R(idx);
-    }
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
 
-    // G_R = reshape(EG_R((n+1):end,1), n, D);
-    // G_R = reshape(EG_R((n+1):end,:), n, size(EG_R,1)/n-1);
-    counter = n;
-    image1.G.resize(n, image1.R.cols());
-    for (Index_t j = 0; j < image1.G.cols(); ++j) {
-        for (Index_t i = 0; i < image1.G.rows(); ++i) {
-            image1.G(i, j) = VarEG_R(counter++);
-        }
-    }
+    // G_R = reshape(VarEG_R((n+1):end), n, D);
+    Index_t D = image1.R.cols();
+    image1.G.resize(n, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        VarEG_R.data() + n, n, D);
 }
 
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
@@ -244,10 +238,10 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
     // Apply all covariance functions
     applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp);
-    cov_matrix = cov_matrix + Ktemp;
+    cov_matrix.noalias() += Ktemp;
 
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
-    cov_matrix = cov_matrix + Ktemp;
+    cov_matrix.noalias() += Ktemp;
 
     // NOTE: MATLAB's trcov adds jitterSigma2 to the diagonal here.
     // In this C++ implementation, jitter is added separately in
@@ -291,11 +285,11 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     /* Evaluate all covariance matrices */
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
                                  *sexpat_cov_func, Ktemp);
-    C += Ktemp;
+    C.noalias() += Ktemp;
 
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
                                  *const_cov_fun, Ktemp);
-    C += Ktemp;
+    C.noalias() += Ktemp;
 }
 
 void GaussianProcessRegression::assignBlockToMatrix(
@@ -303,38 +297,22 @@ void GaussianProcessRegression::assignBlockToMatrix(
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     EigenMatrix& matrix, bool transpose_field)
 {
-    // We know that ind_Ddim1 and ind_Ddim2 are vectors of repetitive indices,
-    // starting from 0, so we can use this information to determine the
-    // start/end rows and columns of the matrix
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
     Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
     Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
 
     Index_t i_start = row_val * num_rep_Ddim1;
-    Index_t i_end = (row_val + 1) * num_rep_Ddim1;
     Index_t j_start = col_val * num_rep_Ddim2;
-    Index_t j_end = (col_val + 1) * num_rep_Ddim2;
-    Index_t i_conter = 0;
+    Index_t block_rows = num_rep_Ddim1;
+    Index_t block_cols = num_rep_Ddim2;
 
     if (!transpose_field) {
-        for (Index_t i = i_start; i < i_end; ++i) {
-            Index_t j_conter = 0;
-            for (Index_t j = j_start; j < j_end; ++j) {
-                matrix(i, j) = field(i_conter, j_conter);
-                ++j_conter;
-            }
-            ++i_conter;
-        }
+        matrix.block(i_start, j_start, block_rows, block_cols) =
+            field.block(0, 0, block_rows, block_cols);
     } else {
-        for (Index_t i = i_start; i < i_end; ++i) {
-            Index_t j_conter = 0;
-            for (Index_t j = j_start; j < j_end; ++j) {
-                matrix(i, j) = field(j_conter, i_conter);
-                ++j_conter;
-            }
-            ++i_conter;
-        }
+        matrix.block(i_start, j_start, block_rows, block_cols) =
+            field.block(0, 0, block_cols, block_rows).transpose();
     }
 }
 
@@ -343,12 +321,11 @@ void GaussianProcessRegression::extractCoordinatesByIndex(
     FieldMatrixd& x_loc)
 {
     Index_t row_counter = 0;
+    const auto n_cols = x.cols();
 
     for (Index_t i = 0; i < x.rows(); ++i) {
         if (ind_Ddim[i] == ind) {
-            for (Index_t j = 0; j < x.cols(); ++j) {
-                x_loc(row_counter, j) = x(i, j);
-            }
+            x_loc.block(row_counter, 0, 1, n_cols) = x.block(i, 0, 1, n_cols);
             ++row_counter;
         }
     }
@@ -510,8 +487,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     if (gprior.size() != 0) {
         if (gradient.rows() != gprior.size()) gradient.resize(gprior.size());
-        for (Index_t n = 0; n < gradient.rows(); ++n)
-            gradient[n] = *(gdata.data() + n) + *(gprior.data() + n);
+        gradient = Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
+                   Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
 }
 
@@ -568,7 +545,6 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     Eigen::VectorXd R_mod_ind;
     EigenMatrix KK;
     Eigen::VectorXd EG_R;
-    Index_t counter = 0;
     aux::AuxiliaryFunctionality aux_func;
 
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
@@ -581,21 +557,20 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // KK.cols() << " )" << "\n";
 
     // EG_R = KK'*a;
-    EG_R = KK.transpose() * a;
+    EG_R.noalias() = KK.transpose() * a;
 
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);
-    for (Index_t n = 0; n < N_im; ++n)
-        *(image1.E.data() + n) = EG_R(n);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
 
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
-    counter = N_im;
-    image1.G.resize(N_im, image1.R.cols());
-    for (Index_t j = 0; j < image1.G.cols(); ++j) {
-        for (Index_t i = 0; i < image1.G.rows(); ++i) {
-            image1.G(i, j) = EG_R(counter++);
-        }
-    }
+    // EG_R stores gradient columns contiguously (col-major order in the
+    // original loop), so we use a ColMajor map and assign to RowMajor G.
+    Index_t D = image1.R.cols();
+    image1.G.resize(N_im, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        EG_R.data() + N_im, N_im, D);
 
     ++num_of_potential_calls;
 }
@@ -746,44 +721,48 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
     if (num_fps_points_to_select > 0) {
         // --- FPS Implementation for the remaining points ---
-        // Map keeps track of min distances for unselected valid points
         std::unordered_map<int, double> min_dists_map;
+        const Eigen::Index n_cols = full_observation.R.cols();
+
+        // Pre-allocate reusable buffers outside loops
+        FieldMatrixd candidate_coord(1, n_cols);
+        FieldMatrixd ref_coord(1, n_cols);
+        FieldMatrixd dist_matrix;
+
+        // Helper lambda to compute distance between two single-row coords
+        auto compute_dist = [&](const FieldMatrixd& c1,
+                                const FieldMatrixd& c2) -> double {
+            switch (fps_options.metric) {
+                case DistanceMetricType::MAX_1D_LOG:
+                    distance_calculator.dist_max1Dlog(
+                        c1, c2, this->atoms_config, dist_matrix);
+                    break;
+                case DistanceMetricType::EMD:
+                    distance_calculator.dist_emd(c1, c2, this->atoms_config,
+                                                 dist_matrix);
+                    break;
+                case DistanceMetricType::RMSD:
+                    distance_calculator.dist_rmsd(c1, c2, this->atoms_config,
+                                                  dist_matrix);
+                    break;
+                default:
+                    throw("Invalid distance metric for FPS.");
+            }
+            return dist_matrix(0, 0);
+        };
 
         // Initialize min_dists for all valid, unselected points
         for (int candidate_idx: valid_indices) {
             if (selected_indices_set.count(candidate_idx) == 0) {
                 double current_min_dist = std::numeric_limits<double>::max();
-                FieldMatrixd candidate_coord;
-                candidate_coord.resize(1, full_observation.R.cols());
-                candidate_coord.row(0) = full_observation.R.row(candidate_idx);
+                candidate_coord.row(0) =
+                    full_observation.R.row(candidate_idx);
 
                 for (int latest_idx: selected_indices) {
-                    FieldMatrixd latest_coord;
-                    latest_coord.resize(1, full_observation.R.cols());
-                    latest_coord.row(0) = full_observation.R.row(latest_idx);
-
-                    FieldMatrixd dist_matrix;
-                    switch (fps_options.metric) {
-                        case DistanceMetricType::MAX_1D_LOG:
-                            distance_calculator.dist_max1Dlog(
-                                candidate_coord, latest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        case DistanceMetricType::EMD:
-                            distance_calculator.dist_emd(
-                                candidate_coord, latest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        case DistanceMetricType::RMSD:
-                            distance_calculator.dist_rmsd(
-                                candidate_coord, latest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        default:
-                            throw("Invalid distance metric for FPS.");
-                    }
-                    current_min_dist =
-                        std::min(current_min_dist, dist_matrix(0, 0));
+                    ref_coord.row(0) = full_observation.R.row(latest_idx);
+                    current_min_dist = std::min(
+                        current_min_dist,
+                        compute_dist(candidate_coord, ref_coord));
                 }
                 min_dists_map[candidate_idx] = current_min_dist;
             }
@@ -794,7 +773,6 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
             double max_min_dist = -1.0;
             int farthest_point_idx = -1;
 
-            // Find the unselected point with the maximum minimum distance
             for (auto const& [idx, dist]: min_dists_map) {
                 if (dist > max_min_dist) {
                     max_min_dist = dist;
@@ -803,52 +781,22 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
             }
 
             if (farthest_point_idx != -1) {
-                // Add the new point to our selection
                 selected_indices.push_back(farthest_point_idx);
                 selected_indices_set.insert(farthest_point_idx);
-                min_dists_map.erase(
-                    farthest_point_idx);  // Remove from candidates
+                min_dists_map.erase(farthest_point_idx);
 
-                FieldMatrixd farthest_coord;
-                farthest_coord.resize(1, full_observation.R.cols());
-                farthest_coord.row(0) =
+                ref_coord.row(0) =
                     full_observation.R.row(farthest_point_idx);
 
-                // Update min_dists for all other unselected points
-                for (auto& entry: min_dists_map) {
-                    int candidate_idx = entry.first;
-                    double& current_min_dist = entry.second;
-
-                    FieldMatrixd candidate_coord;
-                    candidate_coord.resize(1, full_observation.R.cols());
+                for (auto& [candidate_idx, current_min_dist]: min_dists_map) {
                     candidate_coord.row(0) =
                         full_observation.R.row(candidate_idx);
-
-                    FieldMatrixd dist_matrix;
-                    switch (fps_options.metric) {
-                        case DistanceMetricType::MAX_1D_LOG:
-                            distance_calculator.dist_max1Dlog(
-                                candidate_coord, farthest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        case DistanceMetricType::EMD:
-                            distance_calculator.dist_emd(
-                                candidate_coord, farthest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        case DistanceMetricType::RMSD:
-                            distance_calculator.dist_rmsd(
-                                candidate_coord, farthest_coord,
-                                this->atoms_config, dist_matrix);
-                            break;
-                        default:
-                            throw("Invalid distance metric for FPS.");
-                    }
-                    current_min_dist =
-                        std::min(current_min_dist, dist_matrix(0, 0));
+                    current_min_dist = std::min(
+                        current_min_dist,
+                        compute_dist(candidate_coord, ref_coord));
                 }
             } else {
-                break;  // No more points to select
+                break;
             }
         }
     }

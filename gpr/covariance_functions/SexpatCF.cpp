@@ -103,30 +103,19 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist_field);
 
-    C.resize(dist_field.rows(), dist_field.cols());
-
-    for (Eigen::Index n = 0; n < C.size(); ++n) {
-        // dist_field^2 because dist_at returns sqrt(dist)
-        *(C.data() + n) = magnSigma2 * exp(-*(dist_field.data() + n) *
-                                           *(dist_field.data() + n) * 0.5);
-        truncateValue(*(C.data() + n));
-    }
+    // dist_field^2 because dist_at returns sqrt(dist)
+    C = (magnSigma2 * (-0.5 * dist_field.array().square()).exp()).matrix();
+    C = (C.array().abs() > DBL_EPSILON).select(C, 0.0);
 }
 
 void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
                                                  FieldMatrixd& C)
 {
-    //    [n, m] =size(x);
-    //    C = ones(n, 1).*gpcf.magnSigma2;
-    //    C(C<eps)=0;
-
-    // PERF: Allocates on each call. If called in a tight loop, the caller
-    // should pre-allocate C and pass it in sized, or reuse a buffer.
     C.resize(x.rows(), 1);
-    for (Eigen::Index n = 0; n < C.size(); ++n) {
-        *(C.data() + n) = magnSigma2;
-        truncateValue(*(C.data() + n));
-    }
+    if (fabs(magnSigma2) <= DBL_EPSILON)
+        C.setZero();
+    else
+        C.setConstant(magnSigma2);
 }
 
 void SexpatCF::truncateValue(double& value)
@@ -160,35 +149,27 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
 
-    // We need squared distance here
-    for (Eigen::Index n = 0; n < dist.size(); ++n)
-        *(dist.data() + n) *= *(dist.data() + n);
+    // Square the distances (dist_at returns sqrt)
+    dist.array() *= dist.array();
 
-    K.resize(dist.rows(), dist.cols());
-
-    for (Eigen::Index n = 0; n < K.size(); ++n) {
-        *(K.data() + n) = magnSigma2 * exp(-0.5 * *(dist.data() + n));
-        truncateValue(*(K.data() + n));
-    }
+    // K = magnSigma2 * exp(-0.5 * dist²), truncated
+    K = (magnSigma2 * (-0.5 * dist.array()).exp()).matrix();
+    K = (K.array().abs() > DBL_EPSILON).select(K, 0.0);
     DKff.push_back(K);
 
     if (lengthScale.size() == 1) {
-        // In the case of an isotropic sexp
-        DK_l.resize(dist.rows(), dist.cols());
-        for (Eigen::Index n = 0; n < DK_l.size(); ++n)
-            *(DK_l.data() + n) = -magnSigma2 * exp(-0.5 * *(dist.data() + n)) *
-                                 *(dist.data() + n);
+        // Isotropic case: DK_l = -K .* dist²
+        DK_l = (-K.array() * dist.array()).matrix();
         DKff.push_back(DK_l);
     } else {
         dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-        DK_l.resize(dist.rows(), dist.cols());
+        // K already contains magnSigma2 * exp(-0.5 * dist²)
+        // DK_l[m] = -magnSigma2 * exp(-0.5 * dist²) .* dist_pt[m]
+        //         = -K .* dist_pt[m] (but K was truncated, use exp directly)
+        auto exp_array = (-0.5 * dist.array()).exp();
         for (Index_t m = 0; m < conf_info.n_pt; ++m) {
-            for (Eigen::Index n = 0; n < DK_l.size(); ++n) {
-                *(DK_l.data() + n) = -magnSigma2 *
-                                     exp(-0.5 * *(dist.data() + n)) *
-                                     *(dist_pt[m].data() + n);
-            }
+            DK_l = (-magnSigma2 * exp_array * dist_pt[m].array()).matrix();
             DKff.push_back(DK_l);
         }
     }
@@ -226,20 +207,15 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Note, `dist` and `D1` have the same size
-    DK.resize(dist.rows(), dist.cols());
+    // Pre-compute exp(-0.5 * dist²)
+    auto expdist = (-0.5 * dist.array().square()).exp().eval();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
-            for (Eigen::Index m = 0; m < DK.size(); ++m) {
-                double expdist =
-                    exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-                *(DK.data() + m) = -magnSigma2 * expdist *
-                                       *(derivatives_pt.D1[pt].data() + m) +
-                                   0.5 * magnSigma2 * expdist *
-                                       *(derivatives.D1[n].data() + m) *
-                                       *(dist_pt[pt].data() + m);
-            }
+            DK = (magnSigma2 * expdist *
+                  (-derivatives_pt.D1[pt].array() +
+                   0.5 * derivatives.D1[n].array() * dist_pt[pt].array()))
+                     .matrix();
             DK_pt.push_back(DK);
         }
     }
@@ -286,26 +262,21 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::x, derivatives, derivatives_pt);
 
-    DK.resize(dist.rows(), dist.cols());
+    // Pre-compute exp(-0.5 * dist²)
+    auto expdist = (-0.5 * dist.array().square()).exp().eval();
+
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
-            for (Eigen::Index m = 0; m < dist.size(); ++m) {
-                double expdist =
-                    exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-                *(DK.data() + m) = -magnSigma2 * expdist *
-                                       *(derivatives_pt.D12[pt].data() + m) -
-                                   0.25 * magnSigma2 * expdist *
-                                       *(derivatives.D1[n].data() + m) *
-                                       *(derivatives.D2[n].data() + m) *
-                                       *(dist_pt[pt].data() + m);
-                *(DK.data() + m) += 0.5 * magnSigma2 * expdist *
-                                    (*(derivatives.D1[n].data() + m) *
-                                         *(derivatives_pt.D2[pt].data() + m) +
-                                     *(derivatives.D2[n].data() + m) *
-                                         *(derivatives_pt.D1[pt].data() + m) +
-                                     *(dist_pt[pt].data() + m) *
-                                         *(derivatives.D12[n].data() + m));
-            }
+            DK = (magnSigma2 * expdist *
+                  (-derivatives_pt.D12[pt].array() -
+                   0.25 * derivatives.D1[n].array() *
+                       derivatives.D2[n].array() * dist_pt[pt].array() +
+                   0.5 * (derivatives.D1[n].array() *
+                              derivatives_pt.D2[pt].array() +
+                          derivatives.D2[n].array() *
+                              derivatives_pt.D1[pt].array() +
+                          dist_pt[pt].array() * derivatives.D12[n].array())))
+                     .matrix();
         }
         DKff.push_back(DK);
     }
@@ -320,7 +291,6 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     Derivatives<std::vector<FieldMatrixd>> derivatives;
     Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
     FieldMatrixd DK;
-    FieldMatrixd DK2;
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
                            OptionsForGradCalculation::D12;
@@ -333,22 +303,14 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Note, `dist` and `D1` have the same size
-    DK.resize(dist.rows(), dist.cols());
-    DK2.resize(dist.rows(), dist.cols());
+    // Pre-compute exp(-0.5 * dist²)
+    auto expdist = (-0.5 * dist.array().square()).exp().eval();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
-        for (Eigen::Index m = 0; m < dist.size(); ++m) {
-            double expdist =
-                exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-            *(DK.data() + m) =
-                -0.5 * magnSigma2 * expdist * *(derivatives.D12[n].data() + m);
-            *(DK2.data() + m) = 0.25 * magnSigma2 * expdist *
-                                *(derivatives.D1[n].data() + m) *
-                                *(derivatives.D2[n].data() + m);
-            *(DK.data() + m) += *(DK2.data() + m);
-        }
-
+        DK = (magnSigma2 * expdist *
+              (-0.5 * derivatives.D12[n].array() +
+               0.25 * derivatives.D1[n].array() * derivatives.D2[n].array()))
+                 .matrix();
         DKff.push_back(DK);
     }
 }
@@ -362,7 +324,6 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     Derivatives<std::vector<FieldMatrixd>> derivatives;
     Derivatives<std::vector<FieldMatrixd>> derivatives_pt;  // dummy object
     FieldMatrixd DK;
-    FieldMatrixd DK2;
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
                            OptionsForGradCalculation::D12;
@@ -375,24 +336,17 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::y, derivatives, derivatives_pt);
 
-    // Note, `dist` and `D1` have the same size
-    DK.resize(dist.rows(), dist.cols());
-    DK2.resize(dist.rows(), dist.cols());
+    // Pre-compute exp(-0.5 * dist²)
+    auto expdist = (-0.5 * dist.array().square()).exp().eval();
 
     Index_t n = 0;
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
         for (Eigen::Index j = 0; j < dims2.size(); ++j) {
-            for (Eigen::Index m = 0; m < dist.size(); ++m) {
-                double expdist =
-                    exp(-0.5 * *(dist.data() + m) * *(dist.data() + m));
-                *(DK.data() + m) = -0.5 * magnSigma2 * expdist *
-                                   *(derivatives.D12[n].data() + m);
-                *(DK2.data() + m) = 0.25 * magnSigma2 * expdist *
-                                    *(derivatives.D1[n].data() + m) *
-                                    *(derivatives.D2[n].data() + m);
-                *(DK.data() + m) += *(DK2.data() + m);
-            }
-
+            DK = (magnSigma2 * expdist *
+                  (-0.5 * derivatives.D12[n].array() +
+                   0.25 * derivatives.D1[n].array() *
+                       derivatives.D2[n].array()))
+                     .matrix();
             DKff.push_back(DK);
             ++n;
         }
@@ -416,24 +370,18 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
 
-    // We need squared distance here
-    for (Eigen::Index n = 0; n < dist.size(); ++n)
-        *(dist.data() + n) *= *(dist.data() + n);
+    // Square the distances
+    dist.array() *= dist.array();
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Note, `dist` and `D1` have the same size
-    DK.resize(dist.rows(), dist.cols());
+    // Pre-compute the common exponential factor
+    auto exp_factor = (-0.5 * magnSigma2 * (-0.5 * dist.array()).exp()).eval();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
-        for (Eigen::Index m = 0; m < dist.size(); ++m) {
-            *(DK.data() + m) = -0.5 * magnSigma2 *
-                               exp(-0.5 * *(dist.data() + m)) *
-                               *(derivatives.D1[n].data() + m);
-        }
-
+        DK = (exp_factor * derivatives.D1[n].array()).matrix();
         DKff.push_back(DK);
     }
 }
