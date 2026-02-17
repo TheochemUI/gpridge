@@ -32,7 +32,6 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
           tests/gpr/prior/PriorLogUnifTest.cpp
           tests/gpr/prior/PriorSqrttTest.cpp
           tests/gpr/prior/PriorTTest.cpp
-          tests/gpr/potentials/EAMPotentialTest.cpp
           tests/gpr/AtomicDimerTest.cpp
           tests/managers/io/FileManagerTest.cpp
           backend/DistributionFunctions.cpp
@@ -51,7 +50,6 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
           gpr/prior/PriorSqrtt.cpp
           gpr/prior/PriorT.cpp
           gpr/prior/PriorUnif.cpp
-          gpr/potentials/EAMPotential.cpp
           gpr/AtomicDimer.cpp
           gpr/AtomicDimerInit.cpp
           managers/io/FileManager.cpp
@@ -62,8 +60,6 @@ if(PROJECT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
   if(NOT ${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_BINARY_DIR})
     message(STATUS "Configuring directory 'tests'")
     file(COPY ${CMAKE_SOURCE_DIR}/tests/reference DESTINATION ${CMAKE_BINARY_DIR}/tests)
-    file(COPY ${CMAKE_SOURCE_DIR}/mEAMCUH2 DESTINATION ${CMAKE_BINARY_DIR})
-    file(COPY ${CMAKE_SOURCE_DIR}/pot.par DESTINATION ${CMAKE_BINARY_DIR})
     file(COPY ${CMAKE_SOURCE_DIR}/input DESTINATION ${CMAKE_BINARY_DIR})
   endif()
 else()
@@ -86,7 +82,6 @@ else()
           gpr/prior/PriorSqrtt.cpp
           gpr/prior/PriorT.cpp
           gpr/prior/PriorUnif.cpp
-          gpr/potentials/EAMPotential.cpp
           gpr/AtomicDimer.cpp
           gpr/AtomicDimerInit.cpp
           managers/io/FileManager.cpp

@@ -31,7 +31,6 @@ SRCS := \
 	tests/gpr/prior/PriorLogUnifTest.cpp \
 	tests/gpr/prior/PriorSqrttTest.cpp \
 	tests/gpr/prior/PriorTTest.cpp \
-	tests/gpr/potentials/EAMPotentialTest.cpp \
 	tests/gpr/AtomicDimerTest.cpp \
 	tests/managers/io/FileManagerTest.cpp \
 	backend/DistributionFunctions.cpp \
@@ -50,7 +49,6 @@ SRCS := \
 	gpr/prior/PriorSqrtt.cpp \
 	gpr/prior/PriorT.cpp \
 	gpr/prior/PriorUnif.cpp \
-	gpr/potentials/EAMPotential.cpp \
 	gpr/AtomicDimer.cpp \
 	gpr/AtomicDimerInit.cpp \
 	managers/io/FileManager.cpp \
