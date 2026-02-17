@@ -247,6 +247,10 @@ Temporary Items
 nimcache/
 scripts/bench_compare
 
+# Benchmark temporaries
+.bench-worktree/
+.bench-venv-*/
+
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
 subprojects/*/
 subprojects/packagecache/

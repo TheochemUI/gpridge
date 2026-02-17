@@ -1,7 +1,12 @@
 ## bench_compare.nim — A/B benchmark comparison using git worktrees.
 ##
-## Builds and benchmarks both the base branch and the current HEAD in
-## parallel via separate worktrees, then compares with asv-spyglass.
+## Builds and benchmarks both the base branch and the current HEAD
+## in parallel using separate worktrees and isolated uv venvs, then
+## compares with asv-spyglass.
+##
+## Each branch gets its own uv venv with full build isolation, so
+## no pre-installed build deps are needed.  Venvs and worktrees are
+## cleaned up automatically unless --keep-venvs is passed.
 ##
 ## Usage:
 ##   pixi run -e python bench            # via pixi task
@@ -17,11 +22,9 @@ const AsvResultsDir = ".asv/results"
 # ---------------------------------------------------------------------------
 
 proc run(cmd: string, workDir = ""): tuple[output: string, exitCode: int] =
-  ## Run a shell command and return (output, exitCode).
   execCmdEx(cmd, workingDir = if workDir.len > 0: workDir else: getCurrentDir())
 
 proc runOrDie(cmd: string, workDir = ""): string =
-  ## Run a command; abort on failure.
   let (output, code) = run(cmd, workDir)
   if code != 0:
     stderr.writeLine &"FATAL: command failed (exit {code}):\n  {cmd}\n{output}"
@@ -47,138 +50,120 @@ proc currentBranch(): string =
 proc resolveRev(rev: string): string =
   runOrDie(&"git rev-parse {rev}")
 
-proc isDirty(): bool =
-  let (_, c1) = run("git diff --quiet")
-  let (_, c2) = run("git diff --cached --quiet")
-  c1 != 0 or c2 != 0
-
 # ---------------------------------------------------------------------------
 # Worktree lifecycle
 # ---------------------------------------------------------------------------
 
 proc createWorktree(path, rev: string) =
-  ## Create a detached worktree at `path` for `rev`.
   discard runOrDie(&"git worktree add --detach {path} {rev}")
 
 proc removeWorktree(path: string) =
   discard run(&"git worktree remove --force {path}")
-  removeDir(path)  # belt-and-suspenders
+  removeDir(path)
 
 # ---------------------------------------------------------------------------
-# Build + benchmark in a worktree (or the main repo)
+# Venv helpers
 # ---------------------------------------------------------------------------
 
-proc buildAndBench(workDir, commitHash, python, label: string): int =
-  ## Build Python bindings and run ASV in `workDir`. Returns exit code.
-  banner(&"Building {label} ...")
+proc createVenv(path, python: string) =
+  ## Create an isolated venv using uv, matching the given Python.
+  discard runOrDie(&"uv venv --python {python} {path}")
 
-  # Clear stale meson-python build cache
-  for kind, path in walkDir(workDir / "build"):
-    if kind == pcDir and path.lastPathPart.startsWith("cp"):
-      removeDir(path)
-
-  # Build
-  let buildCmd = &"pixi run -e python -- pip install --no-build-isolation -e {workDir}"
-  let (buildOut, buildCode) = run(buildCmd)
-  if buildCode != 0:
-    stderr.writeLine &"Build failed for {label}:\n{buildOut}"
-    return buildCode
-
-  # Copy the PR's benchmark suite into the worktree so both runs
-  # use the same benchmark code.
-  let repo = repoRoot()
-  let destBench = workDir / "benchmarks"
-  let destConf = workDir / "asv.conf.json"
-  if workDir != repo:
-    removeDir(destBench)
-    copyDir(repo / "benchmarks", destBench)
-    copyFile(repo / "asv.conf.json", destConf)
-
-  banner(&"Benchmarking {label} ...")
-  let asvCmd = &"asv run -E \"existing:{python}\" --set-commit-hash {commitHash} --record-samples --quick"
-  let (asvOut, asvCode) = run(asvCmd, workDir = workDir)
-  if asvCode != 0:
-    stderr.writeLine &"ASV failed for {label}:\n{asvOut}"
-    return asvCode
-
-  # Print benchmark lines
-  for line in asvOut.splitLines:
-    if line.contains("···") or line.startsWith("["):
-      echo line
-  return 0
+proc venvPython(venvPath: string): string =
+  venvPath / "bin" / "python"
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
 proc main() =
-  let baseBranch = if paramCount() >= 1: paramStr(1) else: "main"
+  var baseBranch = "main"
+  var keepVenvs = false
+  for i in 1..paramCount():
+    let arg = paramStr(i)
+    if arg == "--keep-venvs":
+      keepVenvs = true
+    else:
+      baseBranch = arg
+
   let repo = repoRoot()
   setCurrentDir(repo)
 
-  if isDirty():
-    stderr.writeLine "ERROR: working tree is dirty — commit or stash first."
-    quit 1
-
-  let python = findExe("python")
   let prSha = resolveRev("HEAD")
   let prRef = currentBranch()
   let baseSha = resolveRev(baseBranch)
+
+  # Use the pixi Python so venvs match the project's Python version.
+  let pixiPython = findExe("python")
 
   echo &"""
 === Benchmark comparison ===
   base : {baseBranch} ({baseSha[0..11]})
   head : {prRef} ({prSha[0..11]})
-  python: {python}
+  python: {pixiPython}
 """
 
-  # Ensure deps are installed
-  discard run("pip install -q pypotlib asv asv-spyglass")
+  # Create isolated venvs for each branch, matching pixi's Python version.
+  let baseVenv = repo / ".bench-venv-base"
+  let prVenv = repo / ".bench-venv-pr"
+  removeDir(baseVenv)
+  removeDir(prVenv)
+  banner("Creating isolated venvs ...")
+  createVenv(baseVenv, pixiPython)
+  createVenv(prVenv, pixiPython)
+
+  let basePython = venvPython(baseVenv)
+  let prPython = venvPython(prVenv)
+
+  # Install bench deps into both venvs (ASV, spyglass, pypotlib)
+  banner("Installing benchmark dependencies ...")
+  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv asv-spyglass")
+  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv asv-spyglass")
   discard run("asv machine --yes")
 
   # Create a worktree for the base branch
   let worktreeDir = repo / ".bench-worktree"
-  removeWorktree(worktreeDir)  # clean up from any prior run
+  removeWorktree(worktreeDir)
   createWorktree(worktreeDir, baseSha)
 
-  # The main repo stays on the PR branch — no checkout needed.
-  # We need the pixi env visible from the worktree, so symlink .pixi.
-  createSymlink(repo / ".pixi", worktreeDir / ".pixi")
-  # Also need pixi.toml for `pixi run` to work in the worktree.
-  copyFile(repo / "pixi.toml", worktreeDir / "pixi.toml")
-  copyFile(repo / "pixi.lock", worktreeDir / "pixi.lock")
+  # Copy the PR's benchmark suite + config into the worktree so both
+  # runs use the same benchmark code.
+  let destBench = worktreeDir / "benchmarks"
+  removeDir(destBench)
+  copyDir(repo / "benchmarks", destBench)
+  copyFile(repo / "asv.conf.json", worktreeDir / "asv.conf.json")
 
   try:
-    # Build and benchmark in parallel
     let t0 = cpuTime()
+    banner("Building & benchmarking both branches in parallel ...")
 
-    # Base branch in worktree (background)
+    # Base branch: build + bench in worktree with baseVenv
+    # Uses build isolation (no --no-build-isolation) so meson-python/nanobind
+    # are fetched automatically from pyproject.toml build-system.requires.
     var baseProcess = startProcess(
       "/bin/bash", args = ["-c",
-        &"""cd {worktreeDir} && rm -rf build/cp* && \
-           pixi run -e python -- pip install --no-build-isolation -e . 2>&1 && \
-           cp -r {repo}/benchmarks benchmarks 2>/dev/null; \
-           cp {repo}/asv.conf.json asv.conf.json 2>/dev/null; \
-           asv run -E "existing:{python}" \
+        &"""cd {worktreeDir} && \
+           rm -rf build/cp* && \
+           uv pip install --python {basePython} -e . 2>&1 && \
+           {basePython} -m asv run -E "existing:{basePython}" \
              --set-commit-hash {baseSha} \
              --record-samples --quick 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
-    # PR branch in main repo (background)
+    # PR branch: build + bench in main repo with prVenv
     var prProcess = startProcess(
       "/bin/bash", args = ["-c",
-        &"""cd {repo} && rm -rf build/cp* && \
-           pixi run -e python -- pip install --no-build-isolation -e . 2>&1 && \
-           asv run -E "existing:{python}" \
+        &"""cd {repo} && \
+           rm -rf build/cp* && \
+           uv pip install --python {prPython} -e . 2>&1 && \
+           {prPython} -m asv run -E "existing:{prPython}" \
              --set-commit-hash {prSha} \
              --record-samples --quick 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
     # Wait for both
-    banner(&"Building & benchmarking both branches in parallel ...")
-
     let baseOutput = baseProcess.outputStream.readAll()
     let baseCode = baseProcess.waitForExit()
     baseProcess.close()
@@ -202,10 +187,10 @@ proc main() =
         echo "  ", line
 
     if baseCode != 0:
-      stderr.writeLine &"\nBase branch benchmark failed:\n{baseOutput}"
+      stderr.writeLine &"\nBase branch build/bench failed:\n{baseOutput}"
       quit 1
     if prCode != 0:
-      stderr.writeLine &"\nPR branch benchmark failed:\n{prOutput}"
+      stderr.writeLine &"\nPR branch build/bench failed:\n{prOutput}"
       quit 1
 
     # Copy base branch ASV results into the main repo's .asv/results
@@ -214,7 +199,6 @@ proc main() =
       for kind, path in walkDir(worktreeResults):
         let dest = repo / AsvResultsDir / path.lastPathPart
         if kind == pcDir:
-          # Merge machine dirs
           createDir(dest)
           for _, f in walkDir(path):
             copyFile(f, dest / f.lastPathPart)
@@ -251,7 +235,9 @@ proc main() =
 
     let benchJson = repo / AsvResultsDir / "benchmarks.json"
     let (cmpOut, cmpCode) = run(
-      &"asv-spyglass compare \"{beforeFile}\" \"{afterFile}\" \"{benchJson}\"")
+      &"""asv-spyglass compare "{beforeFile}" "{afterFile}" "{benchJson}" """)
+    if cmpCode != 0:
+      stderr.writeLine &"asv-spyglass compare failed:\n{cmpOut}"
     echo ""
     echo cmpOut
 
@@ -259,6 +245,12 @@ proc main() =
 
   finally:
     removeWorktree(worktreeDir)
+    if not keepVenvs:
+      banner("Cleaning up venvs ...")
+      removeDir(baseVenv)
+      removeDir(prVenv)
+    else:
+      echo &"Kept venvs at {baseVenv} and {prVenv}"
 
 when isMainModule:
   main()
