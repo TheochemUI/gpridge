@@ -135,9 +135,47 @@ The commit should clearly have:
 
 ** Code Style
 :PROPERTIES:
-:CUSTOM_ID: sec:code-style
+:CUSTOM_ID: sec-code-style
 :END:
 - C++ code is formatted with ~clang-format~ (configuration at ~.clang-format~).
 - Python code follows standard formatting conventions.
 - Nim scripts use standard Nim style (camelCase procs, 2-space indent).
 - Doxygen docstrings use Javadoc style (~/** @brief ... */~).
+
+** Performance Guidelines
+:PROPERTIES:
+:CUSTOM_ID: sec-performance
+:END:
+When working on performance-critical code (distance computation, gradient
+evaluation, optimizer iteration loops):
+
+- *Prefer Eigen block operations* over scalar pointer loops
+  (~setZero()~, ~setConstant()~, ~.block()~, ~.diagonal()~)
+- *Pre-compute loop-invariant quantities* outside inner loops (e.g.,
+  x2-dependent inverse distances, frozen atom positions)
+- *Avoid heap allocations* inside iteration loops: pre-allocate vectors
+  before the loop and reuse with ~.noalias()~
+- *Use* ~.noalias()~ for matrix products where destination doesn't alias
+  source
+- *Always benchmark* before and after with ~pixi run -e python bench~
+- Add a [[https://towncrier.readthedocs.io/][towncrier]] news fragment under ~docs/newsfragments/~ (category: ~changed~)
+
+** Sphinx Documentation
+:PROPERTIES:
+:CUSTOM_ID: sec-sphinx-docs
+:END:
+User-facing documentation lives in ~docs/orgmode/~ as Org-mode files.
+To build:
+
+#+begin_src bash
+# Convert org → rst, then build Sphinx HTML
+cd docs && emacs --batch --load export.el
+pixi run -e docs sphinxbld
+#+end_src
+
+The C++ API documentation is generated separately by Doxygen with the
+doxyYoda theme:
+
+#+begin_src bash
+pixi run -e docs mkdoxydoc
+#+end_src

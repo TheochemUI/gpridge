@@ -1,0 +1,10 @@
+#+TITLE: Changelog
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Changelog
+=========
+
+.. include:: ../../CHANGELOG.md
+   :parser: myst_parser.sphinx_
+#+end_export

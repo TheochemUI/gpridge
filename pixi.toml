@@ -33,12 +33,18 @@ ipython = ">=8.37.0,<9"
 
 [feature.docs.dependencies]
 doxygen = ">=1.13.2,<2"
+sphinx = ">=8.0,<9"
+shibuya = ">=2025.1,<2026"
+sphinx-sitemap = ">=2.6,<3"
 
 [feature.docs.tasks.mkdoxydoc]
 cmd = """
 ./scripts/get_doc_requirements.sh &&
 doxygen apidocs/Doxygen-prj.cfg
 """
+
+[feature.docs.tasks.sphinxbld]
+cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
 
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"

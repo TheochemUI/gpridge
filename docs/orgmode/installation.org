@@ -1,0 +1,53 @@
+#+TITLE: Installation
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Installation
+============
+#+end_export
+
+* Prerequisites
+~gproptim~ uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
+
+** C++ Library
+Requires:
+- C++17 compiler
+- Eigen >= 3.4
+- meson >= 1.10
+- cmake >= 4.2
+
+** Python Bindings
+Requires:
+- Python >= 3.9
+- numpy >= 2.0
+- nanobind >= 2.10
+
+* Building
+
+** With pixi (recommended)
+#+begin_src bash
+git clone https://github.com/TheochemUI/gpr_optim.git
+cd gpr_optim
+
+# Build and test C++
+pixi shell
+meson setup builddir -Dwith_tests=true
+meson compile -C builddir
+meson test -C builddir
+
+# Build and test Python bindings
+pixi run -e python build
+pixi run -e python test
+#+end_src
+
+** Manual C++ build
+#+begin_src bash
+meson setup builddir -Dwith_tests=true
+meson compile -C builddir
+meson test -C builddir
+#+end_src
+
+* Editable install (development)
+#+begin_src bash
+pixi run -e python build   # pip install --no-build-isolation -e .
+#+end_src

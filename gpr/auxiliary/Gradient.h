@@ -127,6 +127,11 @@ private:
     /**
      * @brief Calculate gradient between moving atoms
      *
+     * @note x2-dependent inverse distances and derivative terms are
+     *       pre-computed into vectors before the x1 loop, reducing the
+     *       inner loop from O(n1 * n2) to O(n1 + n2) coordinate extractions
+     *       per atom pair.
+     *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates
      * @param conf_info Configuration data for the GP model
@@ -148,6 +153,9 @@ private:
 
     /**
      * @brief Calculate gradient between moving and frozen atoms
+     *
+     * @note Same pre-computation pattern as calculateGradientBetweenMovingAtoms:
+     *       x2-dependent quantities are computed once before the x1 loop.
      *
      * @param x1 Matrix of gpr::Coordinates
      * @param x2 Matrix of gpr::Coordinates

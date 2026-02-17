@@ -1,0 +1,80 @@
+#+TITLE: Contributing
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+#+begin_export rst
+Contributing
+============
+#+end_export
+
+We welcome contributions to ~gproptim~!  Please read the [[https://github.com/TheochemUI/gpr_optim/blob/main/CODE_OF_CONDUCT.md][Code of Conduct]]
+before participating.
+
+* Getting Started
+
+#+begin_src bash
+git clone https://github.com/TheochemUI/gpr_optim.git
+cd gpr_optim
+
+# C++ development
+pixi shell
+meson setup builddir -Dwith_tests=true
+meson compile -C builddir
+meson test -C builddir
+
+# Python development
+pixi run -e python build
+pixi run -e python test
+#+end_src
+
+* Types of Contributions
+- *Bug Reports*: Open an issue with reproduction steps
+- *Documentation*: Typos, missing guides, API doc improvements
+- *Performance*: Always include benchmark results (see [[performance][Performance Guide]])
+- *Features*: Discuss in an issue first for larger changes
+
+* Commit Style
+#+begin_example
+GaussianProcessRegression: refactor Cholesky solve path
+
+Replaced inline Eigen LLT calls with gpr::linalg::cholesky() so the
+backend abstraction is used consistently.
+#+end_example
+
+* Code Style
+- C++ code: ~clang-format~ (see ~.clang-format~)
+- Python: standard formatting
+- Nim: standard Nim style (camelCase, 2-space indent)
+- Doxygen: Javadoc style (~/** @brief ... */~)
+
+* Pre-commit
+#+begin_src bash
+uvx prek -a           # run all checks
+uvx prek install      # install git hook
+#+end_src
+
+* Changelog
+Add a [[https://towncrier.readthedocs.io/][towncrier]] news fragment to ~docs/newsfragments/~:
+
+#+begin_src bash
+# Format: +<short_hash>.<topic>.<category>.md
+# Categories: added, changed, fixed, removed, deprecated, security, dev
+echo "Description of the change" > docs/newsfragments/+abc1234.topic.changed.md
+#+end_src
+
+* Benchmarking
+Before submitting performance-related PRs, run the A/B benchmark:
+
+#+begin_src bash
+pixi run -e python bench
+#+end_src
+
+See the [[performance][Performance Optimisation Guide]] for profiling methodology and
+hot-path guidelines.
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :hidden:
+
+   developer/performance
+#+end_export
