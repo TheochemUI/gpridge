@@ -54,7 +54,7 @@ nim = ">=2.2.6,<3"
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
-bench = { cmd = "nim r scripts/bench_compare.nim" }
+bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d html", depends-on = "mkdoxydoc"}
