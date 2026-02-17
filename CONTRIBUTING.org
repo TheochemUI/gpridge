@@ -106,7 +106,7 @@ then compares with [[https://github.com/airspeed-velocity/asv-spyglass][asv-spyg
 # Compare against a different base branch
 pixi run -e python -- nim r scripts/bench_compare.nim develop
 
-# Keep venvs for debugging
+# Keep venvs and results for debugging
 pixi run -e python -- nim r scripts/bench_compare.nim main --keep-venvs
 #+end_src
 
