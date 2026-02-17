@@ -283,7 +283,7 @@ proc main() =
 
     let benchJson = repo / AsvResultsDir / "benchmarks.json"
     let (cmpOut, cmpCode) = run(
-      &"""asv-spyglass compare --sort ratio --split "{beforeFile}" "{afterFile}" "{benchJson}" """)
+      &"""asv-spyglass compare --sort ratio "{beforeFile}" "{afterFile}" "{benchJson}" """)
     if cmpCode != 0:
       stderr.writeLine &"asv-spyglass compare failed:\n{cmpOut}"
     echo ""
