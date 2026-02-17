@@ -202,7 +202,6 @@ dmypy.json
 .pyre/
 
 # More specific
-mEAMCUH2
 .ccls-cache
 /Debug/
 \#*
