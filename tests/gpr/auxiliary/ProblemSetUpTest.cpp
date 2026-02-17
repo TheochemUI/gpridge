@@ -10,8 +10,8 @@
 
 #include <cmath>
 
-#include "../../../gpr/potentials/EAMPotential.h"
 #include "../../../gpr/potentials/PotentialWrapper.h"
+#include "rgpot/CuH2/CuH2Pot.hpp"
 #include "data_types/EigenHelpers.h"
 
 namespace gpr {
@@ -122,18 +122,17 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     gpr::FieldMatrixd E_R_ref;
     Eigen::Vector3d box[3];
     gpr::AtomsConfiguration atom_config;
-    pot::EAMPotential eam_potential;
-    pot::PotentialWrapper wrapped_potential(
-        [&eam_potential](long N, const double* R, const int* atomicNrs,
-                         double* F, double* U, double* variance,
-                         const double* box) {
-            eam_potential.force(N, R, atomicNrs, F, U, variance, box);
-        });
+    rgpot::CuH2Pot cuh2;
+    auto wrapped_potential = pot::PotentialWrapper::from_rgpot(cuh2);
     gpr::Index_t num_of_potential_calls;
 
     middle_point.R.resize(1, 2 * 3);
     atom_config.positions.resize(1, 218 * 3);
     atom_config.is_frozen.resize(1, 218);
+    atom_config.atomicNrs.resize(1, 218);
+    atom_config.atomicNrs.setConstant(29);
+    atom_config.atomicNrs(0, 216) = 1;
+    atom_config.atomicNrs(0, 217) = 1;
     E_level.resize(1, 1);
     E_R_ref.resize(1, 1);
     G_R_ref.resize(1, 2 * 3);
@@ -168,24 +167,27 @@ TEST_F(ProblemSetUpTest, cutOffEnergy)
     G_R_ref(0, 4) = 20.8628464314946e-003;
     G_R_ref(0, 5) = -38.3251019392285e-003;
 
+    // Tolerance for comparing rgpot CuH2Pot against Fortran EAM reference.
+    const double rgpot_tol = 1e-4;
+
     setup.initializeEnergyAndGradient(E_level, atom_config, box, middle_point,
                                       wrapped_potential,
                                       num_of_potential_calls);
     setup.cutOffEnergy(E_level, middle_point.E);
 
-    EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), 10 * threshold)
+    EXPECT_LE(std::fabs(middle_point.E(0, 0) - E_R_ref(0, 0)), rgpot_tol)
         << "Energy value is greater than the expected one.";
 
     for (gpr::Index_t n = 0; n < gpr::coord::numPoints(middle_point.G); ++n) {
         Eigen::Vector3d g_n = gpr::coord::at(middle_point.G, n);
         Eigen::Vector3d g_ref_n = gpr::coord::at(G_R_ref, n);
-        EXPECT_LE(std::fabs(g_n(0) - g_ref_n(0)), threshold)
+        EXPECT_LE(std::fabs(g_n(0) - g_ref_n(0)), rgpot_tol)
             << "X-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(g_n(1) - g_ref_n(1)), threshold)
+        EXPECT_LE(std::fabs(g_n(1) - g_ref_n(1)), rgpot_tol)
             << "Y-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(g_n(2) - g_ref_n(2)), threshold)
+        EXPECT_LE(std::fabs(g_n(2) - g_ref_n(2)), rgpot_tol)
             << "Z-component of the gradient is greater than the expected one."
             << n;
     }
@@ -319,13 +321,8 @@ TEST_F(ProblemSetUpTest, generalPotential)
     double E_ref;
     Eigen::Vector3d G_ref[2];
     gpr::AtomsConfiguration atom_config;
-    pot::EAMPotential eam_potential;
-    pot::PotentialWrapper wrapped_potential(
-        [&eam_potential](long N, const double* R, const int* atomicNrs,
-                         double* F, double* U, double* variance,
-                         const double* box) {
-            eam_potential.force(N, R, atomicNrs, F, U, variance, box);
-        });
+    rgpot::CuH2Pot cuh2;
+    auto wrapped_potential = pot::PotentialWrapper::from_rgpot(cuh2);
     gpr::Index_t num_atoms = 218;
     gpr::Index_t num_of_gen_potential_calls = 0;
 
@@ -335,6 +332,10 @@ TEST_F(ProblemSetUpTest, generalPotential)
     atom_config.positions.resize(1, num_atoms * 3);
     atom_config.is_frozen.resize(1, num_atoms);
     atom_config.id.resize(1, num_atoms);
+    atom_config.atomicNrs.resize(1, num_atoms);
+    atom_config.atomicNrs.setConstant(29);
+    atom_config.atomicNrs(0, num_atoms - 2) = 1;
+    atom_config.atomicNrs(0, num_atoms - 1) = 1;
 
     box[0] = Eigen::Vector3d(15.3455999999999992, 0., 0.);
     box[1] = Eigen::Vector3d(0., 21.7020000000000017, 0.);
@@ -364,22 +365,25 @@ TEST_F(ProblemSetUpTest, generalPotential)
     G_ref[1] = Eigen::Vector3d(-17.3837548235882e-003, 21.9137885404279e-003,
                                -25.8161071576406e-003);
 
+    // Tolerance for comparing rgpot CuH2Pot against Fortran EAM reference.
+    const double rgpot_tol = 1e-4;
+
     setup.calculateGeneralPotential(atom_config, box, middle_point,
                                     wrapped_potential,
                                     num_of_gen_potential_calls);
 
-    EXPECT_LE(std::fabs(*(middle_point.E.data()) - E_ref), threshold)
+    EXPECT_LE(std::fabs(*(middle_point.E.data()) - E_ref), rgpot_tol)
         << "Energy value is greater than the expected one.";
 
     for (gpr::Index_t n = 0; n < gpr::coord::numPoints(middle_point.G); ++n) {
         Eigen::Vector3d g_n = gpr::coord::at(middle_point.G, n);
-        EXPECT_LE(std::fabs(g_n(0) - G_ref[n](0)), threshold)
+        EXPECT_LE(std::fabs(g_n(0) - G_ref[n](0)), rgpot_tol)
             << "X-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(g_n(1) - G_ref[n](1)), threshold)
+        EXPECT_LE(std::fabs(g_n(1) - G_ref[n](1)), rgpot_tol)
             << "Y-component of the gradient is greater than the expected one."
             << n;
-        EXPECT_LE(std::fabs(g_n(2) - G_ref[n](2)), threshold)
+        EXPECT_LE(std::fabs(g_n(2) - G_ref[n](2)), rgpot_tol)
             << "Z-component of the gradient is greater than the expected one."
             << n;
     }

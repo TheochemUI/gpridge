@@ -3,7 +3,6 @@ option('use_hdf5', type: 'boolean', value: true, description: 'Use HDF5 for logs
 option('use_capnp', type: 'boolean', value: false, description: 'Use CapnProto for parameters')
 option('use_highs', type: 'boolean', value: false, description: 'Use HiGHs for EMD cost matrices')
 option('use_ceres', type: 'boolean', value: false, description: 'Enable Ceres-Opt for hyperparameters')
-option('use_rgpot', type: 'boolean', value: false, description: 'Build rgpot potentials from subproject')
 option('use_chemfiles', type: 'boolean', value: false, description: 'Use chemfiles for molecular file I/O')
 option('do_install', type: 'boolean', value: true, description: 'Installs the built library')
 option('with_tests', type: 'boolean', value: false, description: 'Builds testsuite')

@@ -31,7 +31,6 @@ jobs:
           meson compile -C builddir
 
           echo "--- Running main executable ---"
-          ln -sf builddir/mEAMCUH2 .
           ./builddir/gprd
           echo "--- Running tests ---"
           meson test -C builddir --verbose

@@ -18,40 +18,38 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(
     const gpr::Coord& coord, gpr::EigenMatrix& matrix, Eigen::VectorXd& ind)
 {
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
-    Eigen::Index N_im = coord.rows();
+    const Eigen::Index N_im = coord.rows();
+    const Eigen::Index D = coord.cols();
+    const Eigen::Index total_rows = N_im * (D + 1);
 
-    matrix.resize(coord.rows() * (coord.cols() + 1), coord.cols() + 1);
-    ind.resize(coord.rows() * (coord.cols() + 1));
+    matrix.resize(total_rows, D + 1);
+    ind.resize(total_rows);
 
-    for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
-        for (Eigen::Index j = 0; j < matrix.cols() - 1; ++j) {
-            matrix(i, j) = coord(i % N_im, j);
-        }
-    }
-
-    Eigen::Index counter = 0;
-    for (Eigen::Index i = 0; i < matrix.rows(); ++i) {
-        matrix(i, matrix.cols() - 1) = counter;
-        ind(i) = counter;
-        if (((i + 1) % N_im) == 0 || N_im == 1) ++counter;
+    // Replicate coordinate block D+1 times and fill index column
+    for (Eigen::Index blk = 0; blk <= D; ++blk) {
+        matrix.block(blk * N_im, 0, N_im, D) = coord;
+        matrix.block(blk * N_im, D, N_im, 1).setConstant(
+            static_cast<double>(blk));
+        ind.segment(blk * N_im, N_im).setConstant(static_cast<double>(blk));
     }
 }
 
 inline void AuxiliaryFunctionality::assembleVectorFromEnergyAndGradient(
     const gpr::Observation& observation, Eigen::VectorXd& vector)
 {
-    Eigen::Index counter = 0;
+    const auto E_size = observation.E.size();
+    const auto G_rows = observation.G.rows();
+    const auto G_cols = observation.G.cols();
 
-    vector.resize(observation.E.size() + observation.G.size());
+    vector.resize(E_size + G_rows * G_cols);
 
-    for (Eigen::Index n = 0; n < observation.E.size(); ++n)
-        vector(counter++) = *(observation.E.data() + n);
+    // Copy energy block (contiguous in memory)
+    vector.head(E_size) =
+        Eigen::Map<const Eigen::VectorXd>(observation.E.data(), E_size);
 
-    for (Eigen::Index j = 0; j < observation.G.cols(); ++j) {
-        for (Eigen::Index i = 0; i < observation.G.rows(); ++i) {
-            vector(counter++) = observation.G(i, j);
-        }
-    }
+    // Copy gradient block in column-major order via Eigen Map
+    Eigen::Map<Eigen::MatrixXd> G_dest(vector.data() + E_size, G_rows, G_cols);
+    G_dest = observation.G;
 }
 
 template <typename D, template <typename> class T>

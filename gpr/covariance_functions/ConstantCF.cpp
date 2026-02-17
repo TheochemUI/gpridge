@@ -47,65 +47,38 @@ void ConstantCF::calculateGradOfCovMatrixWithDerivatives2(
 void ConstantCF::ginput2(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
                          std::vector<FieldMatrixd> &DKff)
 {
-    FieldMatrixd temp;
-
     DKff.resize(dims.size());
-    temp.resize(x.rows(), x2.rows());
-
-    for (Eigen::Index i = 0; i < temp.size(); ++i)
-        *(temp.data() + i) = 0.;
-
     for (Eigen::Index i = 0; i < dims.size(); ++i) {
-        DKff[i].resize(temp.rows(), temp.cols());
-        DKff[i] = temp;
+        DKff[i].resize(x.rows(), x2.rows());
+        DKff[i].setZero();
     }
 }
 
 void ConstantCF::ginput3(const Coord &x, Coord &x2, FieldMatrixIdx &dims1,
                          FieldMatrixIdx &dims2, std::vector<FieldMatrixd> &DKff)
 {
-    FieldMatrixd temp;
-
     DKff.resize(dims1.size() * dims2.size());
-    temp.resize(x.rows(), x2.rows());
-
-    for (Eigen::Index i = 0; i < temp.size(); ++i)
-        *(temp.data() + i) = 0.;
-
     for (Eigen::Index i = 0; i < (dims1.size() * dims2.size()); ++i) {
-        DKff[i].resize(temp.rows(), temp.cols());
-        DKff[i] = temp;
+        DKff[i].resize(x.rows(), x2.rows());
+        DKff[i].setZero();
     }
 }
 
 void ConstantCF::ginput4(const Coord &x, Coord &x2, FieldMatrixIdx &dims,
                          std::vector<FieldMatrixd> &DKff)
 {
-    FieldMatrixd temp;
-
     DKff.resize(dims.size());
-    temp.resize(x.rows(), x2.rows());
-
-    for (Eigen::Index i = 0; i < temp.size(); ++i)
-        *(temp.data() + i) = 0.;
-
     for (Eigen::Index i = 0; i < dims.size(); ++i) {
-        DKff[i].resize(temp.rows(), temp.cols());
-        DKff[i] = temp;
+        DKff[i].resize(x.rows(), x2.rows());
+        DKff[i].setZero();
     }
 }
 
 void ConstantCF::calculateCovarianceMatrix(const Coord &x, Coord &x2,
                                            FieldMatrixd &C)
 {
-    FieldMatrixd temp;
-    temp.resize(x.rows(), x2.rows());
     C.resize(x.rows(), x2.rows());
-
-    for (Eigen::Index i = 0; i < temp.size(); ++i)
-        *(temp.data() + i) = this->constSigma2;
-
-    C = temp;
+    C.setConstant(this->constSigma2);
 }
 
 } /* namespace gpr */

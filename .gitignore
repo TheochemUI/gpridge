@@ -202,7 +202,6 @@ dmypy.json
 .pyre/
 
 # More specific
-mEAMCUH2
 .ccls-cache
 /Debug/
 \#*
@@ -243,6 +242,14 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# Nim build artifacts
+nimcache/
+scripts/bench_compare
+
+# Benchmark temporaries
+.bench-worktree/
+.bench-venv-*/
 
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
 subprojects/*/

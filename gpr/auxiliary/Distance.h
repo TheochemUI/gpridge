@@ -151,6 +151,11 @@ public:
      * n_pt)
      * @param dist         matrix including the distances between
      * configurations C and C' (n1 x n2)
+     *
+     * @note x2-dependent inverse distances are pre-computed before the x1
+     *       loop to avoid redundant coordinate extractions.  Frozen atom
+     *       positions are cached outside the (n, m) inner loops.  The final
+     *       element-wise sqrt uses a vectorised Eigen ArrayXd map.
      */
     void dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                  const gpr::AtomsConfiguration& conf_info,
@@ -159,6 +164,10 @@ public:
     /**
      * @brief Similar to \e dist_at but calculates vector of distances for every
      *        pair of moving and frozen atoms.
+     *
+     * @note Same pre-computation optimisations as dist_at: x2 inverse
+     *       distances are computed once per atom pair, frozen positions
+     *       are cached outside inner loops.
      *
      * @param x1
      * @param x2

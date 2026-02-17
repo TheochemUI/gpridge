@@ -20,9 +20,7 @@
 struct PotClient;
 #endif
 
-#ifdef USE_RGPOT
 #include "rgpot/types/AtomMatrix.hpp"
-#endif
 
 namespace pot {
 
@@ -57,7 +55,6 @@ public:
         m_force(N, R, atomicNrs, F, U, variance, box);
     }
 
-#ifdef USE_RGPOT
     /**
      * @brief Factory: adapt an rgpot PotentialBase subclass.
      *
@@ -106,7 +103,6 @@ public:
                 }
             });
     }
-#endif
 
 #ifdef USE_CAPNP
     /**

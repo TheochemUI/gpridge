@@ -31,13 +31,13 @@ pixi run -e python test
 **Do** run `pre-commit` before actually submitting pull requests!
 
 ```bash
-pipx run pre-commit run --all-files
+uvx prek -a
 ```
 
 For best results, consider installing the `git` hook as well.
 
 ```bash
-pipx run pre-commit install
+uvx prek install
 ```
 
 Push to your fork and [submit a pull request][pr].
@@ -55,6 +55,17 @@ Some things that will increase the chance that your pull request is accepted:
 - Add a [towncrier] news fragment to `docs/newsfragments/`.
 
 [towncrier]: https://towncrier.readthedocs.io/
+
+## Pixi Tasks
+
+| Task       | Command                       | Environment | Description                      |
+|------------|-------------------------------|-------------|----------------------------------|
+| Build      | `pixi run -e python build`    | `python`    | Build Python bindings            |
+| Test       | `pixi run -e python test`     | `python`    | Run pytest suite                 |
+| Bench      | `pixi run -e python bench`    | `python`    | A/B benchmark comparison vs main |
+| Docs       | `pixi run -e docs mkdoxydoc`  | `docs`      | Generate Doxygen API docs        |
+| Sphinx     | `pixi run -e docs sphinxbld`  | `docs`      | Build Sphinx user docs           |
+| Serve docs | `pixi run -e docs srv_docs`   | `docs`      | Build and serve docs locally     |
 
 ## Commit Style
 
@@ -76,8 +87,60 @@ The commit should clearly have:
 - An _(optional)_ paragraph explaining why the change was done.
 - **Co-authorship** is mandatory if applicable.
 
+## Benchmarking
+
+Before submitting performance-related PRs, run the A/B benchmark comparison
+to verify there's no regression:
+
+```bash
+pixi run -e python bench
+```
+
+This compiles and runs `scripts/bench_compare.nim`, which creates isolated
+`uv` venvs and a git worktree, builds both branches in parallel, benchmarks
+them sequentially (to avoid CPU contention), then compares with
+[asv-spyglass](https://github.com/airspeed-velocity/asv-spyglass).
+
+```bash
+# Compare against a different base branch
+pixi run -e python -- nim r scripts/bench_compare.nim develop
+
+# Keep venvs and results for debugging
+pixi run -e python -- nim r scripts/bench_compare.nim main --keep-venvs
+```
+
 ## Code Style
 
 - C++ code is formatted with `clang-format` (configuration at `.clang-format`).
 - Python code follows standard formatting conventions.
+- Nim scripts use standard Nim style (camelCase procs, 2-space indent).
 - Doxygen docstrings use Javadoc style (`/** @brief ... */`).
+
+## Performance Guidelines
+
+When working on performance-critical code (distance computation, gradient
+evaluation, optimizer iteration loops):
+
+- **Prefer Eigen block operations** over scalar pointer loops
+  (`setZero()`, `setConstant()`, `.block()`, `.diagonal()`)
+- **Pre-compute loop-invariant quantities** outside inner loops (e.g.,
+  x2-dependent inverse distances, frozen atom positions)
+- **Avoid heap allocations** inside iteration loops: pre-allocate vectors
+  before the loop and reuse with `.noalias()`
+- **Use `.noalias()`** for matrix products where destination doesn't alias source
+- **Always benchmark** before and after with `pixi run -e python bench`
+- Add a [towncrier] news fragment under `docs/newsfragments/` (category: `changed`)
+
+## Sphinx Documentation
+
+User-facing documentation lives in `docs/orgmode/` as Org-mode files. The
+C++ API documentation is generated separately by Doxygen with the doxyYoda theme.
+
+```bash
+# Build user docs (org -> rst -> html)
+cd docs && emacs --batch --load export.el
+pixi run -e docs sphinxbld
+
+# Build C++ API docs
+pixi run -e docs mkdoxydoc
+```
