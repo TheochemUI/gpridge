@@ -170,9 +170,11 @@ proc main() =
   discard run("asv machine --yes")
 
   # Wipe stale ASV results to avoid picking up old files during comparison.
-  let resultsDir = repo / AsvResultsDir
-  if dirExists(resultsDir):
-    removeDir(resultsDir)
+  # Skip when --keep-venvs is set so the user can inspect previous results.
+  if not keepVenvs:
+    let resultsDir = repo / AsvResultsDir
+    if dirExists(resultsDir):
+      removeDir(resultsDir)
 
   # Create a worktree for the base branch
   let worktreeDir = repo / ".bench-worktree"
