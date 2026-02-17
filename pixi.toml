@@ -53,6 +53,7 @@ ase = ">=3.27.0,<4"
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
+bench = { cmd = "./scripts/bench_compare.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d html", depends-on = "mkdoxydoc"}
