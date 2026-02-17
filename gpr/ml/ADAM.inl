@@ -29,6 +29,7 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     Eigen::VectorXd g(nparams);
 
     Eigen::VectorXd v_max = Eigen::VectorXd::Zero(nparams);
+    Eigen::VectorXd m_hat(nparams), v_hat(nparams), w_update(nparams);
 
     double current_energy = 0.0;
     double last_energy = std::numeric_limits<double>::max();
@@ -74,26 +75,27 @@ void ADAM::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             g += settings.weight_decay * w;
         }
 
-        // Standard ADAM moment updates with the normalized gradient
-        m = settings.beta1 * m + one_minus_beta1 * g;
-        v = settings.beta2 * v + one_minus_beta2 * g.array().square().matrix();
+        // Standard ADAM moment updates with the normalized gradient (in-place)
+        m *= settings.beta1;
+        m.noalias() += one_minus_beta1 * g;
+        v *= settings.beta2;
+        v.noalias() += one_minus_beta2 * g.array().square().matrix();
 
         beta1_t *= settings.beta1;
         beta2_t *= settings.beta2;
 
-        Eigen::VectorXd m_hat = m / (1.0 - beta1_t);
-        Eigen::VectorXd v_hat;
+        m_hat.noalias() = m / (1.0 - beta1_t);
 
         if (settings.amsgrad) {
             v_max = v_max.array().max(v.array()).matrix();
-            v_hat = v_max / (1.0 - beta2_t);
+            v_hat.noalias() = v_max / (1.0 - beta2_t);
         } else {
-            v_hat = v / (1.0 - beta2_t);
+            v_hat.noalias() = v / (1.0 - beta2_t);
         }
 
-        Eigen::VectorXd w_update = (current_lr * m_hat.array() /
-                                    (v_hat.array().sqrt() + settings.epsilon))
-                                       .matrix();
+        w_update = (current_lr * m_hat.array() /
+                    (v_hat.array().sqrt() + settings.epsilon))
+                       .matrix();
         w -= w_update;
 
         current_lr *= settings.learning_rate_decay;

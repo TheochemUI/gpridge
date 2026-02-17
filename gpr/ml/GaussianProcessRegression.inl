@@ -282,10 +282,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 DKffc[elt]);
         }
 
+        std::vector<FieldMatrixd> Kdf;
+        std::vector<FieldMatrixd> Kdf2;
+        std::vector<FieldMatrixd> D;
+
         for (Index_t n = 0; n < uDdim.size(); ++n) {
-            std::vector<FieldMatrixd> Kdf;
-            std::vector<FieldMatrixd> Kdf2;
-            std::vector<FieldMatrixd> D;
+            Kdf.clear();
+            Kdf2.clear();
+            D.clear();
 
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
