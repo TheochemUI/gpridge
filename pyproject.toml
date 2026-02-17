@@ -45,6 +45,6 @@ testpaths = ["python/tests"]
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          '-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
          '-Duse_hdf5=false', '-Duse_capnp=false', '-Duse_chemfiles=false',
-         '-Duse_rgpot=false', '-Duse_highs=false', '-Duse_ceres=false']
+         '-Duse_highs=false', '-Duse_ceres=false']
 install = ['--skip-subprojects']
 dist = ['--include-subprojects']
