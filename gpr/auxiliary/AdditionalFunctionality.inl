@@ -28,8 +28,8 @@ inline void AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(
     // Replicate coordinate block D+1 times and fill index column
     for (Eigen::Index blk = 0; blk <= D; ++blk) {
         matrix.block(blk * N_im, 0, N_im, D) = coord;
-        matrix.block(blk * N_im, D, N_im, 1).setConstant(
-            static_cast<double>(blk));
+        matrix.block(blk * N_im, D, N_im, 1)
+            .setConstant(static_cast<double>(blk));
         ind.segment(blk * N_im, N_im).setConstant(static_cast<double>(blk));
     }
 }

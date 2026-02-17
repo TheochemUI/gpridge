@@ -342,11 +342,11 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     Index_t n = 0;
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
         for (Eigen::Index j = 0; j < dims2.size(); ++j) {
-            DK = (magnSigma2 * expdist *
-                  (-0.5 * derivatives.D12[n].array() +
-                   0.25 * derivatives.D1[n].array() *
-                       derivatives.D2[n].array()))
-                     .matrix();
+            DK =
+                (magnSigma2 * expdist *
+                 (-0.5 * derivatives.D12[n].array() +
+                  0.25 * derivatives.D1[n].array() * derivatives.D2[n].array()))
+                    .matrix();
             DKff.push_back(DK);
             ++n;
         }
