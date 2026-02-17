@@ -190,42 +190,55 @@ proc main() =
 
   try:
     let t0 = cpuTime()
-    banner("Building & benchmarking both branches in parallel ...")
 
-    # Base branch: build + bench in worktree with baseVenv
-    # Uses build isolation (no --no-build-isolation) so meson-python/nanobind
-    # are fetched automatically from pyproject.toml build-system.requires.
-    var baseProcess = startProcess(
+    # -- Phase 1: build both branches in parallel --------------------------
+    banner("Building both branches in parallel ...")
+
+    var baseBuildProc = startProcess(
       "/bin/bash", args = ["-c",
         &"""cd {worktreeDir} && \
            rm -rf build/cp* && \
-           uv pip install --python {basePython} -e . 2>&1 && \
-           {basePython} -m asv run -E "existing:{basePython}" \
-             --set-commit-hash {baseSha} \
-             --record-samples --quick 2>&1"""],
+           uv pip install --python {basePython} -e . 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
-    # PR branch: build + bench in main repo with prVenv
-    var prProcess = startProcess(
+    var prBuildProc = startProcess(
       "/bin/bash", args = ["-c",
         &"""cd {repo} && \
            rm -rf build/cp* && \
-           uv pip install --python {prPython} -e . 2>&1 && \
-           {prPython} -m asv run -E "existing:{prPython}" \
-             --set-commit-hash {prSha} \
-             --record-samples --quick 2>&1"""],
+           uv pip install --python {prPython} -e . 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
-    # Wait for both
-    let baseOutput = baseProcess.outputStream.readAll()
-    let baseCode = baseProcess.waitForExit()
-    baseProcess.close()
+    let baseBuildOut = baseBuildProc.outputStream.readAll()
+    let baseBuildCode = baseBuildProc.waitForExit()
+    baseBuildProc.close()
 
-    let prOutput = prProcess.outputStream.readAll()
-    let prCode = prProcess.waitForExit()
-    prProcess.close()
+    let prBuildOut = prBuildProc.outputStream.readAll()
+    let prBuildCode = prBuildProc.waitForExit()
+    prBuildProc.close()
+
+    if baseBuildCode != 0:
+      stderr.writeLine &"\nBase branch build failed:\n{baseBuildOut}"
+      quit 1
+    if prBuildCode != 0:
+      stderr.writeLine &"\nPR branch build failed:\n{prBuildOut}"
+      quit 1
+
+    # -- Phase 2: benchmark sequentially (no CPU contention) ---------------
+    banner(&"Benchmarking {baseBranch} ...")
+    let (baseOutput, baseCode) = run(
+      &"""cd {worktreeDir} && \
+         {basePython} -m asv run -E "existing:{basePython}" \
+           --set-commit-hash {baseSha} \
+           --record-samples --quick 2>&1""")
+
+    banner(&"Benchmarking {prRef} ...")
+    let (prOutput, prCode) = run(
+      &"""cd {repo} && \
+         {prPython} -m asv run -E "existing:{prPython}" \
+           --set-commit-hash {prSha} \
+           --record-samples --quick 2>&1""")
 
     let elapsed = cpuTime() - t0
 
@@ -242,10 +255,10 @@ proc main() =
         echo "  ", line
 
     if baseCode != 0:
-      stderr.writeLine &"\nBase branch build/bench failed:\n{baseOutput}"
+      stderr.writeLine &"\nBase branch bench failed:\n{baseOutput}"
       quit 1
     if prCode != 0:
-      stderr.writeLine &"\nPR branch build/bench failed:\n{prOutput}"
+      stderr.writeLine &"\nPR branch bench failed:\n{prOutput}"
       quit 1
 
     # Copy base branch ASV results into the main repo's .asv/results
@@ -288,6 +301,9 @@ proc main() =
     if beforeFile.len == 0 or afterFile.len == 0:
       stderr.writeLine &"Missing result files (before={beforeFile}, after={afterFile})"
       quit 1
+
+    echo &"  before ({baseBranch}): {beforeFile.lastPathPart}"
+    echo &"  after  ({prRef}): {afterFile.lastPathPart}"
 
     let benchJson = repo / AsvResultsDir / "benchmarks.json"
     let (cmpOut, cmpCode) = run(
