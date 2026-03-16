@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifdef USE_HIGHWAY
+
+#undef HWY_TARGET_INCLUDE
+#define HWY_TARGET_INCLUDE "gpr/auxiliary/DistanceHwy.cpp"
+#include <hwy/foreach_target.h>
+#include <hwy/highway.h>
+
+#include "DistanceHwy.h"
+
+HWY_BEFORE_NAMESPACE();
+namespace gpr {
+namespace hwy_kernels {
+namespace HWY_NAMESPACE {
+
+namespace hn = hwy::HWY_NAMESPACE;
+
+void AccumulateInvrDiffSq(double* HWY_RESTRICT dist,
+                           const double* HWY_RESTRICT src,
+                           double broadcast_val, double scale, int64_t count)
+{
+    const hn::ScalableTag<double> d;
+    const size_t N = hn::Lanes(d);
+
+    const auto v_bcast = hn::Set(d, broadcast_val);
+    const auto v_scale = hn::Set(d, scale);
+
+    size_t i = 0;
+    for (; i + N <= static_cast<size_t>(count); i += N) {
+        auto v_src = hn::LoadU(d, src + i);
+        auto v_dist = hn::LoadU(d, dist + i);
+        auto v_diff = hn::Sub(v_bcast, v_src);
+        auto v_sq = hn::Mul(v_diff, v_diff);
+        v_dist = hn::MulAdd(v_scale, v_sq, v_dist);
+        hn::StoreU(v_dist, d, dist + i);
+    }
+
+    // Scalar tail
+    for (; i < static_cast<size_t>(count); ++i) {
+        double diff = broadcast_val - src[i];
+        dist[i] += scale * diff * diff;
+    }
+}
+
+}  // namespace HWY_NAMESPACE
+}  // namespace hwy_kernels
+}  // namespace gpr
+HWY_AFTER_NAMESPACE();
+
+#if HWY_ONCE
+namespace gpr {
+namespace hwy_kernels {
+
+HWY_EXPORT(AccumulateInvrDiffSq);
+
+void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
+                              const double* HWY_RESTRICT src,
+                              double broadcast_val, double scale, int64_t count)
+{
+    HWY_DYNAMIC_DISPATCH(AccumulateInvrDiffSq)
+    (dist, src, broadcast_val, scale, count);
+}
+
+}  // namespace hwy_kernels
+}  // namespace gpr
+#endif  // HWY_ONCE
+
+#endif  // USE_HIGHWAY
