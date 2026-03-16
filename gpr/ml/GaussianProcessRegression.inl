@@ -359,17 +359,17 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
 
 inline LikGaussian* GaussianProcessRegression::getLikGaussian()
 {
-    return lik_gaussian;
+    return lik_gaussian.get();
 }
 
 inline SexpatCF* GaussianProcessRegression::getSexpAtCovarianceFunction()
 {
-    return sexpat_cov_func;
+    return sexpat_cov_func.get();
 }
 
 inline ConstantCF* GaussianProcessRegression::getConstantCovarianceFunction()
 {
-    return const_cov_fun;
+    return const_cov_fun.get();
 }
 
 inline Index_t GaussianProcessRegression::getNumberOfPotentialCalls()

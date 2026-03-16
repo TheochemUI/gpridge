@@ -36,15 +36,36 @@ doxygen = ">=1.13.2,<2"
 sphinx = ">=8.0,<9"
 shibuya = ">=2025.1,<2026"
 sphinx-sitemap = ">=2.6,<3"
+doxyrest = ">=2.1.2,<3"
 
-[feature.docs.tasks.mkdoxydoc]
+[feature.docs.tasks.setup-doxyrest]
+description = "Clone doxyrest into subprojects"
+cmd = "test -d subprojects/doxyrest || (mkdir -p subprojects && git clone --depth 1 --single-branch https://github.com/vovkos/doxyrest subprojects/doxyrest)"
+
+[feature.docs.tasks.patch-doxyrest]
+description = "Apply doxyrest patches for Sphinx 8+"
+depends-on = ["setup-doxyrest"]
 cmd = """
-./scripts/get_doc_requirements.sh &&
-doxygen apidocs/Doxygen-prj.cfg
+cp scripts/patches/doxyrest/doxyrest.py subprojects/doxyrest/sphinx/doxyrest.py &&
+patch -p1 -N -s < scripts/patches/doxyrest/enum_class_fix.patch || true
 """
 
+[feature.docs.tasks.mkrst]
+cwd = "docs"
+cmd = "emacs --batch --load export.el"
+
+[feature.docs.tasks.doxybuild]
+description = "Doxygen XML -> doxyrest RST"
+cwd = "docs/source"
+depends-on = ["patch-doxyrest"]
+cmd = "doxygen Doxyfile_gproptim.cfg && doxyrest -c doxyrest-config.lua"
+
 [feature.docs.tasks.sphinxbld]
+depends-on = ["mkrst", "doxybuild"]
 cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
+
+[feature.docs.tasks.docbld]
+depends-on = ["mkrst", "doxybuild", "sphinxbld"]
 
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
@@ -63,4 +84,5 @@ test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 
 [feature.docs.tasks]
-srv_docs = {cmd = "python -m http.server -d html", depends-on = "mkdoxydoc"}
+srv_docs = {cmd = "python -m http.server -d docs/build"}
+docdel = {cwd = "docs", cmd = "rm -rf build doctrees source/xml source/api source/contributing source/*.rst"}

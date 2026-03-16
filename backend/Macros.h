@@ -14,14 +14,14 @@
 #include <cinttypes>
 
 namespace gpr {
-typedef uint32_t Index_t;
-#define EigenDynamic Eigen::Dynamic
-#define EigenMatrixStorage Eigen::StorageOptions::ColMajor
-typedef Eigen::Matrix<double, EigenDynamic, EigenDynamic, EigenMatrixStorage>
-    EigenMatrix;
+using Index_t = uint32_t;
+constexpr auto EigenDynamic = Eigen::Dynamic;
+constexpr auto EigenMatrixStorage = Eigen::StorageOptions::ColMajor;
+using EigenMatrix =
+    Eigen::Matrix<double, EigenDynamic, EigenDynamic, EigenMatrixStorage>;
 
 // RowMajor field-replacement types (preserve flat-access semantics of Field<T>)
-#define FieldMatrixStorage Eigen::StorageOptions::RowMajor
+constexpr auto FieldMatrixStorage = Eigen::StorageOptions::RowMajor;
 using FieldMatrixd =
     Eigen::Matrix<double, EigenDynamic, EigenDynamic, FieldMatrixStorage>;
 using FieldMatrixi =

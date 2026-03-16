@@ -12,7 +12,7 @@ authors = [
 ]
 description = "Python bindings for GPR atomic dimer saddle point searches"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.12"
 dependencies = ["numpy"]
 license = {text = "MIT"}
 classifiers = [
@@ -22,8 +22,6 @@ classifiers = [
   "Programming Language :: C++",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Programming Language :: Python :: Implementation :: CPython",

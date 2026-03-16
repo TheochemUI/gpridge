@@ -164,16 +164,15 @@ backends copy data to device, compute, and copy back.
 :PROPERTIES:
 :CUSTOM_ID: sec:docs
 :END:
-The API documentation uses the [[https://github.com/HaoZeke/doxyYoda][doxyYoda]]
-theme.  The release tarball is downloaded automatically on first build:
+Documentation is built with Sphinx (Shibuya theme) and includes C++ API
+reference generated via Doxygen + doxyrest:
 
 #+begin_src bash
-pixi r -e docs mkdoxydoc
-# Or build and serve
-pixi r -e docs srv_docs
+pixi run -e docs setup-doxyrest
+pixi run -e docs docbld
+# Serve locally
+pixi run -e docs srv_docs
 #+end_src
-
-Javadoc-style comments are used throughout.
 
 * Citation
 :PROPERTIES:
