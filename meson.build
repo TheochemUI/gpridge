@@ -296,6 +296,11 @@ if get_option('with_tests')
 
 endif  # if subproject
 
+# Benchmarks (always built when tests are enabled)
+if get_option('with_tests')
+    subdir('benchmarks')
+endif
+
 # Backward-compat aliases for eOn subproject consumption
 libgprd_dep = gpr_optim_dep
 gprd_deps = gpr_optim_deps
