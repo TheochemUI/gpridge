@@ -48,6 +48,47 @@ jobs:
           HDF5_DISABLE_VERSION_CHECK=1 ./builddir/gprd
           meson test -C builddir --verbose
 
+  coverage:
+    name: Coverage report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@v0.9.0
+        with:
+          activate-environment: true
+          cache: true
+          cache-write: ${{ github.event_name == 'push' && github.ref_name == 'main' }}
+
+      - name: Install coverage tools
+        run: pip install gcovr
+
+      - name: Configure with coverage
+        run: |
+          meson setup covdir -Dwith_tests=True \
+                             -Duse_hdf5=True \
+                             -Db_coverage=true \
+                             --buildtype=debug
+
+      - name: Build and test
+        run: |
+          meson compile -C covdir
+          HDF5_DISABLE_VERSION_CHECK=1 meson test -C covdir
+
+      - name: Generate coverage report
+        run: |
+          ninja -C covdir coverage-xml
+          ninja -C covdir coverage-text
+
+      - name: Upload coverage
+        if: github.event_name == 'push' && github.ref_name == 'main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: covdir/meson-logs/coverage.xml
+
   python-bindings:
     name: Python bindings
     runs-on: ubuntu-latest
