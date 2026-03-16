@@ -525,10 +525,20 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                     double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) -
                                               gpr::coord::at(x1, n, i))
                                                  .norm();
+#ifdef USE_HIGHWAY
+                    if (n2 >= 8) {
+                        gpr::hwy_kernels::accumulate_invr_diff_sq(
+                            dist[pt].data() + n * n2, invr2.data(), invr_ij_1,
+                            -two_s2, n2);
+                    } else {
+#endif
                     for (Eigen::Index m = 0; m < n2; ++m) {
                         double invr_diff = invr_ij_1 - invr2[m];
                         dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
                     }
+#ifdef USE_HIGHWAY
+                    }
+#endif
                 }
             }
         }
@@ -553,10 +563,20 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =
                         1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
+#ifdef USE_HIGHWAY
+                    if (n2 >= 8) {
+                        gpr::hwy_kernels::accumulate_invr_diff_sq(
+                            dist[pt].data() + n * n2, invr2.data(), invr_ij_1,
+                            -two_s2, n2);
+                    } else {
+#endif
                     for (Eigen::Index m = 0; m < n2; ++m) {
                         double invr_diff = invr_ij_1 - invr2[m];
                         dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
                     }
+#ifdef USE_HIGHWAY
+                    }
+#endif
                 }
             }
         }
