@@ -37,9 +37,9 @@ GaussianProcessRegression::GaussianProcessRegression()
     jitter_sigma2 = 1e-6;
     optimization_alg = SCG_opt;
 
-    lik_gaussian = new LikGaussian;
-    const_cov_fun = new ConstantCF;
-    sexpat_cov_func = new SexpatCF;
+    lik_gaussian = std::make_unique<LikGaussian>();
+    const_cov_fun = std::make_unique<ConstantCF>();
+    sexpat_cov_func = std::make_unique<SexpatCF>();
 
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
@@ -51,21 +51,7 @@ GaussianProcessRegression::GaussianProcessRegression()
     fps_options.metric = DistanceMetricType::EMD;
 }
 
-GaussianProcessRegression::~GaussianProcessRegression()
-{
-    if (lik_gaussian != nullptr) {
-        delete lik_gaussian;
-        lik_gaussian = nullptr;
-    }
-    if (const_cov_fun != nullptr) {
-        delete const_cov_fun;
-        const_cov_fun = nullptr;
-    }
-    if (sexpat_cov_func != nullptr) {
-        delete sexpat_cov_func;
-        sexpat_cov_func = nullptr;
-    }
-}
+GaussianProcessRegression::~GaussianProcessRegression() = default;
 
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)

@@ -104,7 +104,7 @@ inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
  */
 inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
 {
-    return gpr_model;
+    return gpr_model.get();
 }
 
 inline void AtomicDimer::setAtomsConfiguration(

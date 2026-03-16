@@ -206,10 +206,17 @@ dmypy.json
 /Debug/
 \#*
 *~
-doxyYoda/
-doxyYoda_0.0.2.tar.gz
 html/
-cppreference-doxygen-web.tag.xml
+
+# Doxyrest generated outputs
+docs/source/xml/
+docs/source/api/
+docs/doctrees/
+docs/build/
+
+# Claude config
+CLAUDE.md
+.claude/
 
 # VS-code files
 .vscode/

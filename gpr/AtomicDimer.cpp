@@ -53,7 +53,7 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[1] = {0., 21.7020000000000017, 0.};
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
 
-    gpr_model = new gpr::GaussianProcessRegression();
+    gpr_model = std::make_unique<gpr::GaussianProcessRegression>();
 
     num_of_gen_potential_calls = 0;
     early_params._threshold = 0.4;
@@ -65,11 +65,7 @@ AtomicDimer::AtomicDimer()
 
 AtomicDimer::~AtomicDimer()
 {
-    if (gpr_model != nullptr) {
-        delete gpr_model;
-        gpr_model = nullptr;
-    }
-
+    gpr_model.reset();
     clear();
 }
 
@@ -101,7 +97,7 @@ void AtomicDimer::clear()
 
     curvature_final = 0.;
 
-    gpr_model = nullptr;
+    gpr_model.reset();
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -199,8 +195,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     orient_old = orient;
 
     dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                 stop_criteria, false, all_obs, gpr_model, rot_info, orient,
-                 curv_dummy, observed);
+                 stop_criteria, false, all_obs, gpr_model.get(), rot_info,
+                 orient, curv_dummy, observed);
 
     if (observed.R.size() != 0) {
         // NOTE: inline updateLocation for image 1

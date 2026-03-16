@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <deque>
+#include <memory>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
@@ -370,7 +371,7 @@ public:
     void calculateVariance(Observation& image1);
 
     // NOTE(rg): should be private
-    SexpatCF* sexpat_cov_func;
+    std::unique_ptr<SexpatCF> sexpat_cov_func;
     // NOTE(rg): should be protected
     void updateModelWithFullData(const Observation& full_observation);
 
@@ -392,8 +393,8 @@ private:
     uint8_t optimization_alg;
     uint8_t report_level;
 
-    LikGaussian* lik_gaussian;
-    ConstantCF* const_cov_fun;
+    std::unique_ptr<LikGaussian> lik_gaussian;
+    std::unique_ptr<ConstantCF> const_cov_fun;
 
     io::LogManager log_man;
 

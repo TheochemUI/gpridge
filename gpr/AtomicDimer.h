@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 
 #include "../data_types/Field.h"
 #include "../managers/io/LogManager.h"
@@ -399,7 +400,7 @@ private:
     /**
      * Object of GPR model
      */
-    gpr::GaussianProcessRegression* gpr_model;
+    std::unique_ptr<gpr::GaussianProcessRegression> gpr_model;
 
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
