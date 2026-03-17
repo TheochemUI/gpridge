@@ -5,6 +5,7 @@ test_deps = gpr_optim_deps
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
 # propagate to libraries it loads, so we need LD_LIBRARY_PATH.
 test_env = environment()
+test_env.set('HDF5_DISABLE_VERSION_CHECK', '1')
 conda_prefix = run_command('printenv', 'CONDA_PREFIX', check: false).stdout().strip()
 if conda_prefix != ''
     test_env.prepend('LD_LIBRARY_PATH', conda_prefix / 'lib')
@@ -44,6 +45,7 @@ test_array = [  #
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
+    ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
 ]
