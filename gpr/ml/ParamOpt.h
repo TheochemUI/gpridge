@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#pragma once
+#ifndef GPR_ML_PARAMOPT_H_
+#define GPR_ML_PARAMOPT_H_
 
 #include <variant>
 
@@ -20,4 +21,6 @@ namespace funcmin {
 using ParamOptimizer = std::variant<SCG>;
 }
 
-#endif
+#endif  // USE_CERES
+
+#endif  // GPR_ML_PARAMOPT_H_
