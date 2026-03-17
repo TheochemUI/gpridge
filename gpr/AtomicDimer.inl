@@ -55,7 +55,10 @@ inline gpr::Index_t AtomicDimer::getTotalForceCalls() const
 
 inline gpr::Index_t AtomicDimer::getTotalGPRForceCalls() const
 {
-    return num_of_gpr_potential_calls;
+    if (gpr_model) {
+        return gpr_model->getNumberOfPotentialCalls();
+    }
+    return 0;
 }
 
 inline gpr::Index_t AtomicDimer::getIterations() const

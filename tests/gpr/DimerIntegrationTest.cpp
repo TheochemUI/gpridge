@@ -266,12 +266,12 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
-    // Verify the dimer completed without NaN/assertion failures.
-    // Note: num_of_gpr_potential_calls is not yet wired to the GP model's
-    // internal counter (tracked for future work).  For now, just verify the
-    // total force call count is positive.
+    // The GPR model should have been used for surrogate force evaluations
+    // during the dimer search (rotation and translation phases).
+    EXPECT_GT(dimer.getTotalGPRForceCalls(), 0)
+        << "GPR should have made surrogate force evaluations.";
     EXPECT_GT(dimer.getTotalForceCalls(), 0)
-        << "Dimer should have made at least one force evaluation.";
+        << "Dimer should have made at least one true force evaluation.";
 }
 
 }  // anonymous namespace
