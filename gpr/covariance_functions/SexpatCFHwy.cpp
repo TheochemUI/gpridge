@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifdef USE_HIGHWAY
+
+#undef HWY_TARGET_INCLUDE
+#define HWY_TARGET_INCLUDE "gpr/covariance_functions/SexpatCFHwy.cpp"
+#include <hwy/foreach_target.h>
+#include <hwy/highway.h>
+#include <hwy/contrib/math/math-inl.h>
+
+#include <cmath>
+
+#include "SexpatCFHwy.h"
+
+HWY_BEFORE_NAMESPACE();
+namespace gpr {
+namespace hwy_kernels {
+namespace HWY_NAMESPACE {
+
+namespace hn = hwy::HWY_NAMESPACE;
+
+void SeKernelExpTruncate(const double* HWY_RESTRICT d,
+                          double* HWY_RESTRICT C,
+                          double magnSigma2, double eps, int64_t count)
+{
+    const hn::ScalableTag<double> tag;
+    const size_t N = hn::Lanes(tag);
+
+    const auto v_sigma2 = hn::Set(tag, magnSigma2);
+    const auto v_neg_half = hn::Set(tag, -0.5);
+    const auto v_eps = hn::Set(tag, eps);
+    const auto v_zero = hn::Zero(tag);
+
+    size_t i = 0;
+    for (; i + N <= static_cast<size_t>(count); i += N) {
+        auto v_d = hn::LoadU(tag, d + i);
+        // -0.5 * d^2
+        auto v_arg = hn::Mul(v_neg_half, hn::Mul(v_d, v_d));
+        // magnSigma2 * exp(arg)
+        auto v_exp = hn::Mul(v_sigma2, hn::Exp(tag, v_arg));
+        // Truncate: if |v_exp| <= eps, set to 0
+        auto v_abs = hn::Abs(v_exp);
+        auto mask = hn::Gt(v_abs, v_eps);
+        auto v_result = hn::IfThenElseZero(mask, v_exp);
+        hn::StoreU(v_result, tag, C + i);
+    }
+
+    // Scalar tail
+    for (; i < static_cast<size_t>(count); ++i) {
+        double val = magnSigma2 * std::exp(-0.5 * d[i] * d[i]);
+        C[i] = (std::abs(val) > eps) ? val : 0.0;
+    }
+}
+
+}  // namespace HWY_NAMESPACE
+}  // namespace hwy_kernels
+}  // namespace gpr
+HWY_AFTER_NAMESPACE();
+
+#if HWY_ONCE
+namespace gpr {
+namespace hwy_kernels {
+
+HWY_EXPORT(SeKernelExpTruncate);
+
+void se_kernel_exp_truncate(const double* HWY_RESTRICT d,
+                             double* HWY_RESTRICT C,
+                             double magnSigma2, double eps, int64_t count)
+{
+    HWY_DYNAMIC_DISPATCH(SeKernelExpTruncate)(d, C, magnSigma2, eps, count);
+}
+
+}  // namespace hwy_kernels
+}  // namespace gpr
+#endif  // HWY_ONCE
+
+#endif  // USE_HIGHWAY
