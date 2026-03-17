@@ -24,8 +24,17 @@ from gpr_optim._core import (
     _validate_parameters,
     initialize_atoms_config,
 )
-from gpr_optim._api import default_parameters, default_gpr_parameters, run_dimer
-from gpr_optim._adapters import ase_potential
+from gpr_optim._api import (
+    default_parameters,
+    default_gpr_parameters,
+    preset_parameters,
+    run_dimer,
+)
+from gpr_optim._adapters import (
+    ase_potential,
+    atoms_config_from_ase,
+    observation_from_ase,
+)
 
 __all__ = [
     "AtomicDimer",
@@ -45,8 +54,11 @@ __all__ = [
     "PriorT",
     "PriorUnif",
     "ase_potential",
+    "atoms_config_from_ase",
     "default_gpr_parameters",
     "default_parameters",
+    "observation_from_ase",
+    "preset_parameters",
     "_validate_parameters",
     "initialize_atoms_config",
     "run_dimer",

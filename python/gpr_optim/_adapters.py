@@ -70,3 +70,73 @@ def ase_potential(atoms):
         return float(energy)
 
     return _potential
+
+
+def atoms_config_from_ase(atoms, frozen_indices=None):
+    """Create an :class:`AtomsConfiguration` from an ASE ``Atoms`` object.
+
+    Parameters
+    ----------
+    atoms : ase.Atoms
+        ASE Atoms object.
+    frozen_indices : array-like of int, optional
+        Indices of atoms to mark as frozen.  If ``None``, all atoms are
+        treated as moving.
+
+    Returns
+    -------
+    atoms_config : AtomsConfiguration
+    """
+    import numpy as np
+    from gpr_optim._core import AtomsConfiguration, FrozenAndMovingAtoms
+
+    n = len(atoms)
+    cfg = AtomsConfiguration()
+    cfg.positions = atoms.get_positions().flatten().reshape(1, -1).astype(np.float64)
+    cfg.atomic_nrs = np.array(atoms.get_atomic_numbers(), dtype=np.int32).reshape(1, -1)
+    cfg.id = np.arange(n, dtype=np.uint32).reshape(1, -1)
+
+    frozen = np.zeros((1, n), dtype=np.uint8)
+    if frozen_indices is not None:
+        for idx in frozen_indices:
+            frozen[0, idx] = FrozenAndMovingAtoms.FROZEN_ATOM
+    cfg.is_frozen = frozen
+
+    return cfg
+
+
+def observation_from_ase(atoms_list):
+    """Create an :class:`Observation` from a list of ASE ``Atoms`` objects.
+
+    Each Atoms object must have energy and forces already computed (e.g.
+    via ``atoms.get_potential_energy()`` / ``atoms.get_forces()``).
+
+    Parameters
+    ----------
+    atoms_list : list of ase.Atoms
+        Atoms objects with calculators that have been evaluated.
+
+    Returns
+    -------
+    obs : Observation
+    """
+    import numpy as np
+    from gpr_optim._core import Observation
+
+    n_obs = len(atoms_list)
+    n_coords = len(atoms_list[0]) * 3
+
+    R = np.zeros((n_obs, n_coords), dtype=np.float64)
+    E = np.zeros((n_obs, 1), dtype=np.float64)
+    G = np.zeros((n_obs, n_coords), dtype=np.float64)
+
+    for i, atoms in enumerate(atoms_list):
+        R[i, :] = atoms.get_positions().flatten()
+        E[i, 0] = atoms.get_potential_energy()
+        G[i, :] = atoms.get_forces().flatten()
+
+    obs = Observation()
+    obs.R = R
+    obs.E = E
+    obs.G = G
+    return obs

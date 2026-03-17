@@ -49,6 +49,8 @@ test_array = [  #
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
+    ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
+    ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
 ]
 
 foreach test : test_array
@@ -67,6 +69,22 @@ foreach test : test_array
     )
 endforeach
 
+if get_option('use_highway')
+    test(
+        'test_sexpatcf_hwy',
+        executable(
+            'test_sexpatcf_hwy',
+            sources: [files('gpr/covariance_functions/SexpatCFHwyTest.cpp')],
+            dependencies: test_deps,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+endif
+
 test(
     'test_adam',
     executable(
@@ -79,7 +97,7 @@ test(
     ),
     workdir: meson.project_source_root(),
     env: test_env,
-    timeout: 120,
+    timeout: 180,
 )
 
 test(

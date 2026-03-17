@@ -105,6 +105,51 @@ def default_parameters():
     }
 
 
+def preset_parameters(name="default"):
+    """Return a parameter dict with preset values for common use cases.
+
+    Presets override specific keys of :func:`default_parameters`:
+
+    - ``"default"`` -- same as :func:`default_parameters`
+    - ``"fast"`` -- fewer iterations, looser convergence
+    - ``"accurate"`` -- more iterations, tighter convergence
+
+    Parameters
+    ----------
+    name : str
+        Preset name.
+
+    Returns
+    -------
+    params : dict
+    """
+    params = default_parameters()
+    if name == "default":
+        pass
+    elif name == "fast":
+        params.update(
+            T_dimer=0.1,
+            num_bigiter=3,
+            num_iter=50,
+            max_iter=100,
+            tolerance_func=1e-3,
+            tolerance_sol=1e-3,
+            report_level=0,
+        )
+    elif name == "accurate":
+        params.update(
+            T_dimer=0.001,
+            num_bigiter=20,
+            num_iter=200,
+            max_iter=800,
+            tolerance_func=1e-6,
+            tolerance_sol=1e-6,
+        )
+    else:
+        raise ValueError(f"Unknown preset: {name!r}. Use 'default', 'fast', or 'accurate'.")
+    return params
+
+
 def default_gpr_parameters():
     """Return a dict of GP-relevant parameters with sensible defaults.
 
