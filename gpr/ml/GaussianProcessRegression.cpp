@@ -25,7 +25,7 @@
 #include <limits>
 #include <unordered_set>
 
-#include "../../backend/DistibutionFunctions.h"
+#include "../../backend/DistributionFunctions.h"
 #include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Distance.h"
 

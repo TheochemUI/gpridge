@@ -277,3 +277,4 @@ subprojects/fortcuh2.wrap
 # Environments
 .tmp/
 *.h5
+compile_commands.json

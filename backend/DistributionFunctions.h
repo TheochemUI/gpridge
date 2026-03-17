@@ -1,12 +1,12 @@
 //
-//  DistibutionFunctions.h
+//  DistributionFunctions.h
 //  gpr_dimer
 //
 //  Created by Maxim Masterov on 03/12/2020.
 //
 
-#ifndef DistibutionFunctions_h
-#define DistibutionFunctions_h
+#ifndef DistributionFunctions_h
+#define DistributionFunctions_h
 
 #include <cmath>
 
@@ -57,4 +57,4 @@ public:
     double erfinv(double x);
 };
 }  // namespace math
-#endif /* DistibutionFunctions_h */
+#endif /* DistributionFunctions_h */

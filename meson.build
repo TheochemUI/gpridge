@@ -317,7 +317,7 @@ if get_option('do_install')
     install_headers(
         'backend/Macros.h',
         'backend/MatrixProperties.h',
-        'backend/DistibutionFunctions.h',
+        'backend/DistributionFunctions.h',
         subdir: 'gproptim/backend',
     )
     install_headers(
