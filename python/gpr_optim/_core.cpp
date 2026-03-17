@@ -296,8 +296,7 @@ NB_MODULE(_core, m) {
   nb::enum_<OptimizationAlgorithms>(m, "OptimizationAlgorithms",
                                     nb::is_arithmetic(),
                                     "Hyperparameter optimization algorithms.")
-      .value("SCG_opt", SCG_opt)
-      .value("ADAM_opt", ADAM_opt);
+      .value("SCG_opt", SCG_opt);
 
   nb::enum_<FrozenAndMovingAtoms>(m, "FrozenAndMovingAtoms",
                                   nb::is_arithmetic(),

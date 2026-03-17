@@ -19,7 +19,6 @@ class TestEnums:
 
     def test_optimization_algorithms(self):
         assert gpr_optim.OptimizationAlgorithms.SCG_opt is not None
-        assert gpr_optim.OptimizationAlgorithms.ADAM_opt is not None
 
     def test_frozen_moving(self):
         assert int(gpr_optim.FrozenAndMovingAtoms.MOVING_ATOM) == 0
