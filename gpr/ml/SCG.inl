@@ -61,9 +61,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
         // 1. Call the original function to get the base energy and gradient
-        gpr::EnergyAndGradient eg_wrapper;
-        eg_wrapper.energy = &energy;
-        eg_wrapper.gradient = &gradient;
+        gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
         func_count++;
         grad_count++;

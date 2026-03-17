@@ -180,7 +180,6 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     gpr::PriorBase parameters;
     double energy;
     Eigen::VectorXd gradient;
-    gpr::EnergyAndGradient energy_and_gradient;
     gpr::GPRSetup gpr_parameters;
     double energy_ref = -2.04481678030626e+000;
     Eigen::Vector3d gradient_ref;
@@ -188,8 +187,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     y.resize(14);
     w.resize(3);
 
-    energy_and_gradient.energy = &energy;
-    energy_and_gradient.gradient = &gradient;
+    gpr::EnergyAndGradient energy_and_gradient(energy, gradient);
 
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
@@ -233,10 +231,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->evaluateEnergyAndGradient(w, x1, x1_ind, y, energy_and_gradient);
 
-    EXPECT_LE(std::fabs(*energy_and_gradient.energy - energy_ref), threshold)
+    EXPECT_LE(std::fabs(energy_and_gradient.energy - energy_ref), threshold)
         << "Calculated energy is not equal to the expected one.";
 
-    EXPECT_EQ(energy_and_gradient.gradient->rows(), 3)
+    EXPECT_EQ(energy_and_gradient.gradient.rows(), 3)
         << "Number of elements in gradient field is not equal to the "
            "expected one.";
 
@@ -244,17 +242,17 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     // gradient computation uses a Cholesky-based inverse (numerically stable
     // but different rounding path than the Matlab reference LU decomposition).
     const double grad_threshold = threshold * 1e5;
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(0) -
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0) -
                         gradient_ref(0)),
               grad_threshold)
         << "X-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(1) -
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(1) -
                         gradient_ref(1)),
               grad_threshold)
         << "Y-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient->operator()(2) -
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(2) -
                         gradient_ref(2)),
               grad_threshold)
         << "Z-component of the gradient is not equal "
