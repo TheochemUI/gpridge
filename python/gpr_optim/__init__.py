@@ -35,6 +35,7 @@ from gpr_optim._adapters import (
     atoms_config_from_ase,
     observation_from_ase,
 )
+from gpr_optim._calculator import GPRCalculator
 
 __all__ = [
     "AtomicDimer",
@@ -57,6 +58,7 @@ __all__ = [
     "atoms_config_from_ase",
     "default_gpr_parameters",
     "default_parameters",
+    "GPRCalculator",
     "observation_from_ase",
     "preset_parameters",
     "_validate_parameters",
