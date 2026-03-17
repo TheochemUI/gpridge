@@ -10,3 +10,4 @@ option('with_python', type: 'boolean', value: false, description: 'Build Python 
 option('use_openblas', type: 'boolean', value: false, description: 'Link Eigen against OpenBLAS for accelerated dense LA')
 option('linalg_backend', type: 'combo', choices: ['eigen', 'cusolver', 'kokkos', 'stdpar'], value: 'eigen', description: 'Linear algebra backend for GPR hot-path operations')
 option('use_highway', type: 'boolean', value: false, description: 'Use Google Highway for SIMD-accelerated distance/covariance kernels')
+option('use_openmp', type: 'boolean', value: false, description: 'Use OpenMP for thread-level parallelism in distance/covariance loops')

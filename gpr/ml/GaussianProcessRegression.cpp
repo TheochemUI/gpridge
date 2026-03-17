@@ -587,8 +587,16 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             selectOptimizationSubset(observation);
 
         // 2. Run the numerical optimization on the subset.
+        // Pre-cache inverse distances: positions are fixed during optimization,
+        // only lengthscales change.  This avoids redundant coordinate
+        // extractions and norm computations on every iteration.
+        {
+            FieldMatrixd obs_R = optimization_observation.R;
+            sexpat_cov_func->cacheDistances(obs_R, obs_R);
+        }
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
+        sexpat_cov_func->clearDistanceCache();
 
         // If the numerical optimization itself fails, retrying with more data
         // is unlikely to help. We break the loop and proceed with the failed

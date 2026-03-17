@@ -19,6 +19,7 @@
 #include "../../data_types/Coord.h"
 #include "../../data_types/Field.h"
 #include "../../structures/Structures.h"
+#include "../auxiliary/Distance.h"
 #include "../prior/PriorBase.h"
 
 namespace gpr {
@@ -242,6 +243,25 @@ public:
      */
     inline Eigen::VectorXd combineParameters();
 
+    /**
+     * @brief Pre-compute and cache inverse distances for the given positions.
+     *
+     * Call once before an optimization loop.  Subsequent covariance matrix
+     * evaluations will use the cached 1/r values, avoiding redundant
+     * coordinate extractions and norm computations.
+     */
+    void cacheDistances(const Coord& x1, const Coord& x2);
+
+    /**
+     * @brief Invalidate the distance cache.
+     *
+     * Call when positions change (e.g. after optimization completes and
+     * new observations are added).
+     */
+    void clearDistanceCache();
+
+    bool hasDistanceCache() const { return dist_calculator_.hasCachedDistances(); }
+
 private:
     void truncateValue(double& value);
 
@@ -250,6 +270,7 @@ private:
     double magnSigma2;
     FieldMatrixd lengthScale;
     AtomsConfiguration conf_info;
+    aux::Distance dist_calculator_;
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;

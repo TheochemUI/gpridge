@@ -18,7 +18,6 @@
 #include <cfloat>
 
 #include "../../managers/io/ErrorManager.h"
-#include "../auxiliary/Distance.h"
 #include "../auxiliary/Gradient.h"
 #include "../prior/PriorGaussian.h"
 #include "../prior/PriorSqrtt.h"
@@ -101,21 +100,21 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
     // Based on equation (2.3)
     if (x2.size() == 0) x2 = x1;
 
-    aux::Distance dist_calculator;
     FieldMatrixd dist_field;
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist_field);
+    // Fused path: get squared distances directly, skip sqrt + square roundtrip
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist_field);
 
-    // dist_field contains sqrt(dist), so we need exp(-0.5 * dist_field^2)
+    // dist_field contains squared distances; apply exp(-0.5 * d_sq)
     C.resize(dist_field.rows(), dist_field.cols());
 #ifdef USE_HIGHWAY
     if (dist_field.size() >= 8) {
-        gpr::hwy_kernels::se_kernel_exp_truncate(
+        gpr::hwy_kernels::se_kernel_exp_truncate_sq(
             dist_field.data(), C.data(), magnSigma2, DBL_EPSILON,
             dist_field.size());
     } else {
 #endif
-    C = (magnSigma2 * (-0.5 * dist_field.array().square()).exp()).matrix();
+    C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
     C = (C.array().abs() > DBL_EPSILON).select(C, 0.0);
 #ifdef USE_HIGHWAY
     }
@@ -140,7 +139,6 @@ void SexpatCF::truncateValue(double& value)
 void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
                                         std::vector<FieldMatrixd>& DKff)
 {
-    aux::Distance dist_calculator;
     io::ErrorManager err;
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
@@ -161,7 +159,7 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
                "be the same.\n";
     }
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
 
     // Square the distances (dist_at returns sqrt)
     dist.array() *= dist.array();
@@ -176,7 +174,7 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
         DK_l = (-K.array() * dist.array()).matrix();
         DKff.push_back(DK_l);
     } else {
-        dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+        dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
         // K already contains magnSigma2 * exp(-0.5 * dist²)
         // DK_l[m] = -magnSigma2 * exp(-0.5 * dist²) .* dist_pt[m]
@@ -194,7 +192,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     std::vector<FieldMatrixd>& DKff)
 {
     std::vector<FieldMatrixd> Cdm;
-    aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
@@ -214,8 +211,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     for (Index_t n = 0; n < Cdm.size(); ++n)
         DKff.push_back(Cdm[n]);
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
-    dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
@@ -244,7 +241,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     std::vector<FieldMatrixd>& DKff)
 {
     std::vector<FieldMatrixd> Cdm;
-    aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
@@ -269,8 +265,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 
     DKff.push_back(DKdd[0]);
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
-    dist_calculator.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
     grad_calculator.calculateDerivativesDiffDim(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
@@ -299,7 +295,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
-    aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
     Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -311,7 +306,7 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     DKff.clear();
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
@@ -332,7 +327,6 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                        FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff)
 {
-    aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
     Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -344,7 +338,7 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 
     DKff.clear();
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
 
     grad_calculator.calculateDerivativesDiffDim(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
@@ -370,7 +364,6 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
-    aux::Distance dist_calculator;
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
     Derivatives<std::vector<FieldMatrixd>> derivatives;
@@ -382,7 +375,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     if (x2.size() == 0) x2 = x1;
 
-    dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
 
     // Square the distances
     dist.array() *= dist.array();
@@ -398,6 +391,16 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
         DK = (exp_factor * derivatives.D1[n].array()).matrix();
         DKff.push_back(DK);
     }
+}
+
+void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)
+{
+    dist_calculator_.cacheInverseDistances(x1, x2, conf_info);
+}
+
+void SexpatCF::clearDistanceCache()
+{
+    dist_calculator_.clearCache();
 }
 
 } /* namespace gpr */

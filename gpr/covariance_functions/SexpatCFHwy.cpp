@@ -54,6 +54,35 @@ void SeKernelExpTruncate(const double* HWY_RESTRICT d,
     }
 }
 
+void SeKernelExpTruncateSq(const double* HWY_RESTRICT d_sq,
+                            double* HWY_RESTRICT C,
+                            double magnSigma2, double eps, int64_t count)
+{
+    const hn::ScalableTag<double> tag;
+    const size_t N = hn::Lanes(tag);
+
+    const auto v_sigma2 = hn::Set(tag, magnSigma2);
+    const auto v_neg_half = hn::Set(tag, -0.5);
+    const auto v_eps = hn::Set(tag, eps);
+
+    size_t i = 0;
+    for (; i + N <= static_cast<size_t>(count); i += N) {
+        auto v_dsq = hn::LoadU(tag, d_sq + i);
+        // -0.5 * d_sq (input is already squared)
+        auto v_arg = hn::Mul(v_neg_half, v_dsq);
+        auto v_exp = hn::Mul(v_sigma2, hn::Exp(tag, v_arg));
+        auto v_abs = hn::Abs(v_exp);
+        auto mask = hn::Gt(v_abs, v_eps);
+        auto v_result = hn::IfThenElseZero(mask, v_exp);
+        hn::StoreU(v_result, tag, C + i);
+    }
+
+    for (; i < static_cast<size_t>(count); ++i) {
+        double val = magnSigma2 * std::exp(-0.5 * d_sq[i]);
+        C[i] = (std::abs(val) > eps) ? val : 0.0;
+    }
+}
+
 }  // namespace HWY_NAMESPACE
 }  // namespace hwy_kernels
 }  // namespace gpr
@@ -64,12 +93,20 @@ namespace gpr {
 namespace hwy_kernels {
 
 HWY_EXPORT(SeKernelExpTruncate);
+HWY_EXPORT(SeKernelExpTruncateSq);
 
 void se_kernel_exp_truncate(const double* HWY_RESTRICT d,
                              double* HWY_RESTRICT C,
                              double magnSigma2, double eps, int64_t count)
 {
     HWY_DYNAMIC_DISPATCH(SeKernelExpTruncate)(d, C, magnSigma2, eps, count);
+}
+
+void se_kernel_exp_truncate_sq(const double* HWY_RESTRICT d_sq,
+                                double* HWY_RESTRICT C,
+                                double magnSigma2, double eps, int64_t count)
+{
+    HWY_DYNAMIC_DISPATCH(SeKernelExpTruncateSq)(d_sq, C, magnSigma2, eps, count);
 }
 
 }  // namespace hwy_kernels

@@ -25,6 +25,14 @@ HWY_ATTR void se_kernel_exp_truncate(const double* HWY_RESTRICT d,
                                       double magnSigma2, double eps,
                                       int64_t count);
 
+// Fused: compute C[i] = magnSigma2 * exp(-0.5 * d[i]), truncate to 0 if |C[i]| <= eps.
+// Note: input d[i] is the SQUARED distance (not sqrt'd), so the exponent is -0.5*d[i].
+// This avoids the intermediate sqrt + square that dist_at -> se_kernel uses.
+HWY_ATTR void se_kernel_exp_truncate_sq(const double* HWY_RESTRICT d_sq,
+                                         double* HWY_RESTRICT C,
+                                         double magnSigma2, double eps,
+                                         int64_t count);
+
 }  // namespace hwy_kernels
 }  // namespace gpr
 

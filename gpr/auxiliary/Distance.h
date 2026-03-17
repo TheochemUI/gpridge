@@ -71,6 +71,42 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix);
 /**
  * @brief Methods to calculate distances between atoms.
  */
+/**
+ * @brief Cache for raw inverse interatomic distances.
+ *
+ * During hyperparameter optimization, atomic positions are fixed while
+ * lengthscales change every iteration.  This cache stores the position-
+ * dependent 1/r_ij values so that dist_at() only needs to recompute the
+ * lengthscale-weighted sum on subsequent calls.
+ *
+ * Cache layout:
+ *   invr_x1[pair_idx][n] = 1/r_ij for configuration n in x1
+ *   invr_x2[pair_idx][m] = 1/r_ij for configuration m in x2
+ *   pair_types[pair_idx] = pairtype index for this atom pair
+ *
+ * Moving-moving pairs come first (triangular: j < i), then moving-frozen.
+ */
+struct InverseDistanceCache {
+    std::vector<std::vector<double>> invr_x1;  // [pair][n]
+    std::vector<std::vector<double>> invr_x2;  // [pair][m]
+    std::vector<gpr::Index_t> pair_types;
+    Eigen::Index n1 = 0, n2 = 0;
+    Eigen::Index n_mov = 0, n_fro = 0;
+    bool valid = false;
+
+    void clear()
+    {
+        invr_x1.clear();
+        invr_x2.clear();
+        pair_types.clear();
+        n1 = n2 = n_mov = n_fro = 0;
+        valid = false;
+    }
+};
+
+/**
+ * @brief Methods to calculate distances between atoms.
+ */
 class Distance {
 public:
     Distance();
@@ -220,6 +256,44 @@ public:
     void dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
                   const gpr::AtomsConfiguration& conf_info,
                   gpr::FieldMatrixd& dist);
+
+    /**
+     * @brief Pre-compute and cache raw inverse distances for given positions.
+     *
+     * Call this once when positions are set (before an optimization loop).
+     * Subsequent calls to dist_at_cached() will reuse the cached 1/r values
+     * and only apply the lengthscale weighting.
+     */
+    void cacheInverseDistances(const gpr::Coord& x1, const gpr::Coord& x2,
+                               const gpr::AtomsConfiguration& conf_info);
+
+    /**
+     * @brief Compute dist_at using cached inverse distances.
+     *
+     * Requires a prior call to cacheInverseDistances() with the same
+     * positions.  Only recomputes the lengthscale-weighted sum.
+     * Falls back to dist_at() if cache is invalid.
+     */
+    void dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
+                        const gpr::AtomsConfiguration& conf_info,
+                        const gpr::FieldMatrixd& lengthscale,
+                        gpr::FieldMatrixd& dist);
+
+    /**
+     * @brief Like dist_at_cached but returns SQUARED distances (skips final sqrt).
+     *
+     * Use with se_kernel_exp_truncate_sq to avoid the sqrt + square roundtrip.
+     */
+    void dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
+                           const gpr::AtomsConfiguration& conf_info,
+                           const gpr::FieldMatrixd& lengthscale,
+                           gpr::FieldMatrixd& dist_sq);
+
+    bool hasCachedDistances() const { return cache_.valid; }
+    void clearCache() { cache_.clear(); }
+
+private:
+    InverseDistanceCache cache_;
 };
 
 } /* namespace aux */
