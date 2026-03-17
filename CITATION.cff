@@ -12,9 +12,9 @@ authors:
   - family-names: Kamath
     given-names: Satish
 title: "gproptim: GPR-accelerated saddle point searches"
-version: 0.1.0
+version: 0.2.0
 license: MIT
-date-released: 2025-01-01
+date-released: 2026-03-17
 abstract: |
   A C++ library (with Python bindings) implementing Gaussian Process Regression
   (GPR) algorithms for saddle point searches on potential energy surfaces. The
