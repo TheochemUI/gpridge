@@ -11,6 +11,9 @@
  */
 
 #include "SexpatCF.h"
+#ifdef USE_HIGHWAY
+#include "SexpatCFHwy.h"
+#endif
 
 #include <cfloat>
 
@@ -103,9 +106,20 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
 
     dist_calculator.dist_at(x1, x2, conf_info, lengthScale, dist_field);
 
-    // dist_field^2 because dist_at returns sqrt(dist)
+    // dist_field contains sqrt(dist), so we need exp(-0.5 * dist_field^2)
+    C.resize(dist_field.rows(), dist_field.cols());
+#ifdef USE_HIGHWAY
+    if (dist_field.size() >= 8) {
+        gpr::hwy_kernels::se_kernel_exp_truncate(
+            dist_field.data(), C.data(), magnSigma2, DBL_EPSILON,
+            dist_field.size());
+    } else {
+#endif
     C = (magnSigma2 * (-0.5 * dist_field.array().square()).exp()).matrix();
     C = (C.array().abs() > DBL_EPSILON).select(C, 0.0);
+#ifdef USE_HIGHWAY
+    }
+#endif
 }
 
 void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,

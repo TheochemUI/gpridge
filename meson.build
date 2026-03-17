@@ -92,7 +92,10 @@ if get_option('use_highway')
     gpr_optim_args += ['-DUSE_HIGHWAY']
     hwy_dep = dependency('libhwy', method: 'pkg-config', required: true)
     gpr_optim_deps += hwy_dep
-    gpr_optim_sources += files('gpr/auxiliary/DistanceHwy.cpp')
+    gpr_optim_sources += files(
+        'gpr/auxiliary/DistanceHwy.cpp',
+        'gpr/covariance_functions/SexpatCFHwy.cpp',
+    )
 endif
 
 if get_option('use_highs')
