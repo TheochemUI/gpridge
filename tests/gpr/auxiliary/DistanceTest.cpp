@@ -711,8 +711,8 @@ TEST_F(DistanceTest, AssignmentSolversGiveSameResult)
     double highs_solver_result =
         aux::solve_assignment_problem_highs(cost_matrix);
 
-    std::cout << "Custom solver result: " << custom_solver_result << std::endl;
-    std::cout << "HiGHS solver result:  " << highs_solver_result << std::endl;
+    std::cout << "Custom solver result: " << custom_solver_result << '\n';
+    std::cout << "HiGHS solver result:  " << highs_solver_result << '\n';
 
     EXPECT_NEAR(custom_solver_result, highs_solver_result, 1e-9)
         << "The custom solver and the HiGHS-based solver produced different "
@@ -722,6 +722,127 @@ TEST_F(DistanceTest, AssignmentSolversGiveSameResult)
     EXPECT_NEAR(custom_solver_result, 49.0, 1e-9);
 }
 #endif  // USE_HIGHS
+
+TEST_F(DistanceTest, CacheInverseDistances)
+{
+    gpr::Coord x1, x2;
+    gpr::FieldMatrixd lengthscale, dist_direct, dist_cached;
+
+    x1.resize(6, 2 * 3);
+    x2.resize(6, 2 * 3);
+    lengthscale.resize(1, 1);
+    lengthscale(0, 0) = 1.0;
+
+    // Reuse the DistAt test data
+    gpr::coord::set(x1, 0, 0, {8.982373164830571, 9.937230835772036, 7.894416323850492});
+    gpr::coord::set(x1, 1, 0, {8.978562773030582, 9.932116280672286, 7.898827614144257});
+    gpr::coord::set(x1, 2, 0, {8.976993347159784, 9.935874361177897, 7.894533919329630});
+    gpr::coord::set(x1, 3, 0, {8.982700234844764, 9.938213927286730, 7.892109355815186});
+    gpr::coord::set(x1, 4, 0, {8.989491283507103, 9.936555712126957, 7.892532513641982});
+    gpr::coord::set(x1, 5, 0, {8.983330780846810, 9.944154132051644, 7.875729042237787});
+    gpr::coord::set(x1, 0, 1, {7.652483227274959, 9.955905494573976, 7.877879589983660});
+    gpr::coord::set(x1, 1, 1, {7.648887496635559, 9.955170515128863, 7.872742150466696});
+    gpr::coord::set(x1, 2, 1, {7.644176926015588, 9.955573130196294, 7.878193601315998});
+    gpr::coord::set(x1, 3, 1, {7.643018372071518, 9.956281713287362, 7.875909963059283});
+    gpr::coord::set(x1, 4, 1, {7.645972793452610, 9.955825824010615, 7.876166184685688});
+    gpr::coord::set(x1, 5, 1, {7.650585914617185, 9.929441987442432, 7.882144032513800});
+    x2 = x1;
+
+    // Compute without cache
+    distance.dist_at(x1, x2, conf_info, lengthscale, dist_direct);
+
+    // Compute with cache
+    distance.cacheInverseDistances(x1, x2, conf_info);
+    ASSERT_TRUE(distance.hasCachedDistances());
+    distance.dist_at_cached(x1, x2, conf_info, lengthscale, dist_cached);
+
+    // Results should match
+    ASSERT_EQ(dist_direct.rows(), dist_cached.rows());
+    ASSERT_EQ(dist_direct.cols(), dist_cached.cols());
+    for (Eigen::Index n = 0; n < dist_direct.rows(); ++n) {
+        for (Eigen::Index m = 0; m < dist_direct.cols(); ++m) {
+            EXPECT_NEAR(dist_direct(n, m), dist_cached(n, m), 1e-12)
+                << "Cached distance mismatch at (" << n << ", " << m << ")";
+        }
+    }
+
+    // Clear and verify
+    distance.clearCache();
+    ASSERT_FALSE(distance.hasCachedDistances());
+}
+
+TEST_F(DistanceTest, CachedSqMatchesSquaredDist)
+{
+    gpr::Coord x1, x2;
+    gpr::FieldMatrixd lengthscale, dist_normal, dist_sq;
+
+    x1.resize(3, 2 * 3);
+    x2.resize(3, 2 * 3);
+    lengthscale.resize(1, 1);
+    lengthscale(0, 0) = 0.5;
+
+    gpr::coord::set(x1, 0, 0, {8.982373, 9.937231, 7.894416});
+    gpr::coord::set(x1, 1, 0, {8.978563, 9.932116, 7.898828});
+    gpr::coord::set(x1, 2, 0, {8.976993, 9.935874, 7.894534});
+    gpr::coord::set(x1, 0, 1, {7.652483, 9.955905, 7.877880});
+    gpr::coord::set(x1, 1, 1, {7.648887, 9.955171, 7.872742});
+    gpr::coord::set(x1, 2, 1, {7.644177, 9.955573, 7.878194});
+    x2 = x1;
+
+    // Cache and compute both variants
+    distance.cacheInverseDistances(x1, x2, conf_info);
+    distance.dist_at_cached(x1, x2, conf_info, lengthscale, dist_normal);
+    distance.dist_at_cached_sq(x1, x2, conf_info, lengthscale, dist_sq);
+
+    // dist_sq should equal dist_normal^2
+    for (Eigen::Index n = 0; n < dist_normal.rows(); ++n) {
+        for (Eigen::Index m = 0; m < dist_normal.cols(); ++m) {
+            double expected_sq = dist_normal(n, m) * dist_normal(n, m);
+            EXPECT_NEAR(dist_sq(n, m), expected_sq, 1e-12)
+                << "Squared distance mismatch at (" << n << ", " << m << ")";
+        }
+    }
+}
+
+TEST_F(DistanceTest, CacheWithDifferentLengthscales)
+{
+    gpr::Coord x1, x2;
+    gpr::FieldMatrixd ls1, ls2, dist1_cached, dist2_cached, dist1_direct, dist2_direct;
+
+    x1.resize(3, 2 * 3);
+    x2.resize(3, 2 * 3);
+
+    gpr::coord::set(x1, 0, 0, {8.982, 9.937, 7.894});
+    gpr::coord::set(x1, 1, 0, {8.979, 9.932, 7.899});
+    gpr::coord::set(x1, 2, 0, {8.977, 9.936, 7.895});
+    gpr::coord::set(x1, 0, 1, {7.652, 9.956, 7.878});
+    gpr::coord::set(x1, 1, 1, {7.649, 9.955, 7.873});
+    gpr::coord::set(x1, 2, 1, {7.644, 9.956, 7.878});
+    x2 = x1;
+
+    ls1.resize(1, 1); ls1(0, 0) = 1.0;
+    ls2.resize(1, 1); ls2(0, 0) = 0.3;
+
+    // Cache once, use with two different lengthscales
+    distance.cacheInverseDistances(x1, x2, conf_info);
+
+    distance.dist_at_cached(x1, x2, conf_info, ls1, dist1_cached);
+    distance.dist_at_cached(x1, x2, conf_info, ls2, dist2_cached);
+
+    // Compare against direct computation
+    aux::Distance direct;
+    direct.dist_at(x1, x2, conf_info, ls1, dist1_direct);
+    direct.dist_at(x1, x2, conf_info, ls2, dist2_direct);
+
+    for (Eigen::Index n = 0; n < dist1_cached.rows(); ++n) {
+        for (Eigen::Index m = 0; m < dist1_cached.cols(); ++m) {
+            EXPECT_NEAR(dist1_cached(n, m), dist1_direct(n, m), 1e-12)
+                << "ls=1.0 mismatch at (" << n << ", " << m << ")";
+            EXPECT_NEAR(dist2_cached(n, m), dist2_direct(n, m), 1e-12)
+                << "ls=0.3 mismatch at (" << n << ", " << m << ")";
+        }
+    }
+}
 
 } /* namespace tests */
 } /* namespace gpr */
