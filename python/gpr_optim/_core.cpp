@@ -12,6 +12,13 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/potentials/PotentialWrapper.h"
+#include "gpr/prior/PriorBase.h"
+#include "gpr/prior/PriorGaussian.h"
+#include "gpr/prior/PriorLogNormal.h"
+#include "gpr/prior/PriorLogUnif.h"
+#include "gpr/prior/PriorSqrtt.h"
+#include "gpr/prior/PriorT.h"
+#include "gpr/prior/PriorUnif.h"
 #include "structures/Structures.h"
 
 namespace nb = nanobind;
@@ -532,4 +539,55 @@ NB_MODULE(_core, m) {
       .def("get_num_potential_calls",
            &gpr::GaussianProcessRegression::getNumberOfPotentialCalls,
            "Return the number of potential evaluations during optimization.");
+
+  // --- Prior classes ---
+  nb::class_<gpr::PriorBase>(
+      m, "PriorBase",
+      "Base class for GP prior distributions.\n\n"
+      "Parameters: mu (location), s2 (scale^2), nu (degrees of freedom).")
+      .def(nb::init<>())
+      .def("calculate_log_prior", &gpr::PriorBase::calculateLogPrior, "x"_a,
+           "Evaluate log p(x) under this prior.")
+      .def("calculate_log_prior_gradient",
+           &gpr::PriorBase::calculateLogPriorGradient, "x"_a,
+           "Evaluate d/dx log p(x) under this prior.")
+      .def_prop_rw("mu",
+                    [](gpr::PriorBase& self) { return self.getMu(); },
+                    [](gpr::PriorBase& self, double v) { self.setMu(v); })
+      .def_prop_rw("s2",
+                    [](gpr::PriorBase& self) { return self.getS2(); },
+                    [](gpr::PriorBase& self, double v) { self.setS2(v); })
+      .def_prop_rw("nu",
+                    [](gpr::PriorBase& self) { return self.getNu(); },
+                    [](gpr::PriorBase& self, double v) { self.setNu(v); });
+
+  nb::class_<gpr::PriorGaussian, gpr::PriorBase>(
+      m, "PriorGaussian",
+      "Gaussian prior: log p(x) = -0.5 * sum_j [log(2*pi*s2) + (x_j-mu)^2/s2]")
+      .def(nb::init<>());
+
+  nb::class_<gpr::PriorLogNormal, gpr::PriorBase>(
+      m, "PriorLogNormal",
+      "Log-normal prior on exp(x).")
+      .def(nb::init<>());
+
+  nb::class_<gpr::PriorT, gpr::PriorBase>(
+      m, "PriorT",
+      "Student's t prior with nu degrees of freedom.")
+      .def(nb::init<>());
+
+  nb::class_<gpr::PriorSqrtt, gpr::PriorBase>(
+      m, "PriorSqrtt",
+      "Prior on sqrt(exp(x)) with Student's t distribution.")
+      .def(nb::init<>());
+
+  nb::class_<gpr::PriorUnif, gpr::PriorBase>(
+      m, "PriorUnif",
+      "Uniform (uninformative) prior: log p(x) = 0.")
+      .def(nb::init<>());
+
+  nb::class_<gpr::PriorLogUnif, gpr::PriorBase>(
+      m, "PriorLogUnif",
+      "Log-uniform prior on exp(x).")
+      .def(nb::init<>());
 }
