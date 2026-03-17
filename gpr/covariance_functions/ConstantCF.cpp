@@ -21,27 +21,22 @@ FieldMatrixd ConstantCF::calculateLogPriorGradient()
     return FieldMatrixd();
 }
 
-void ConstantCF::calculateGradOfCovMatrix(const Coord &x, Coord &x2,
-                                          std::vector<FieldMatrixd> &DKff)
+void ConstantCF::calculateGradOfCovMatrix(const Coord& x, Coord& x2,
+                                          std::vector<FieldMatrixd>& /*DKff*/)
 {
-    FieldMatrixd temp;
-
     if (x2.size() == 0) x2 = x;
 }
 
 void ConstantCF::calculateGradOfCovMatrixWithDerivatives(
-    const Coord &x, Coord &x2, FieldMatrixIdx &dims,
-    std::vector<FieldMatrixd> &DKff)
+    const Coord& /*x*/, Coord& /*x2*/, FieldMatrixIdx& /*dims*/,
+    std::vector<FieldMatrixd>& /*DKff*/)
 {
-    FieldMatrixd temp;
 }
 
 void ConstantCF::calculateGradOfCovMatrixWithDerivatives2(
-    const Coord &x, Coord &x2, FieldMatrixIdx &dims1, FieldMatrixIdx &dims2,
-    std::vector<FieldMatrixd> &DKff)
+    const Coord& /*x*/, Coord& /*x2*/, FieldMatrixIdx& /*dims1*/,
+    FieldMatrixIdx& /*dims2*/, std::vector<FieldMatrixd>& /*DKff*/)
 {
-    // This function does nothing!
-    // See the MATLAB code, which has unsattisfied if-condition
 }
 
 void ConstantCF::ginput2(const Coord &x, Coord &x2, FieldMatrixIdx &dims,

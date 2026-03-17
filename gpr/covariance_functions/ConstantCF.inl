@@ -19,7 +19,7 @@ inline void ConstantCF::setConstSigma2(const double _constSigma2)
     constSigma2 = _constSigma2;
 }
 
-inline void ConstantCF::setParameters(const Eigen::VectorXd &w)
+inline void ConstantCF::setParameters(const Eigen::VectorXd& /*w*/)
 {
     // No-op: constSigma2 is not optimized by SCG (combineParameters returns
     // empty), so it must not be unpacked from the shared parameter vector w.

@@ -29,7 +29,7 @@ inline void LikGaussian::setPriorParametersSqrtt(const PriorBase& prior)
     prior_parameters_sqrtt.setParameters(prior);
 }
 
-inline void LikGaussian::setParameters(const Eigen::VectorXd& w)
+inline void LikGaussian::setParameters(const Eigen::VectorXd& /*w*/)
 {
     // No-op: sigma2 is not optimized by SCG (combineParameters returns empty),
     // so it must not be unpacked from the shared parameter vector w.
