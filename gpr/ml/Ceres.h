@@ -2,7 +2,8 @@
 // Copyright (c) 2022 Theochem @ Háskóli Íslands
 // See LICENSE for details.
 
-#pragma once
+#ifndef GPR_ML_CERES_H_
+#define GPR_ML_CERES_H_
 
 #include <Eigen/Dense>
 
@@ -41,3 +42,5 @@ private:
 #ifdef USE_CERES
 #include "Ceres.inl"
 #endif
+
+#endif  // GPR_ML_CERES_H_

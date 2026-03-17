@@ -678,7 +678,8 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     const int num_optimization_points = fps_options.history;
     const int num_latest_points = fps_options.latest_points;
     const int num_total_points = full_observation.R.rows();
-    // TODO(rg): Make this a configurable parameter
+    // Disabled by default (infinity accepts all points). Could be exposed
+    // via InputParameters if high-force filtering is needed in the future.
     const double force_threshold = std::numeric_limits<double>::infinity();
     std::vector<int> valid_indices;
     valid_indices.reserve(num_total_points);
