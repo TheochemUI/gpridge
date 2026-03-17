@@ -1151,9 +1151,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
 
-    std::cout << middle_point.R << std::endl;
-    std::cout << middle_point.E << std::endl;
-    std::cout << middle_point.G << std::endl;
+    std::cout << middle_point.R << '\n';
+    std::cout << middle_point.E << '\n';
+    std::cout << middle_point.G << '\n';
 }
 
 } /* namespace atmd */
