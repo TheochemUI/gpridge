@@ -74,7 +74,6 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/ConstantCF.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
-    'gpr/ml/ADAM.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/observation_models/LikGaussian.cpp',
@@ -367,8 +366,6 @@ if get_option('do_install')
         subdir: 'gproptim/gpr/linalg',
     )
     install_headers(
-        'gpr/ml/ADAM.h',
-        'gpr/ml/ADAM.inl',
         'gpr/ml/Ceres.h',
         'gpr/ml/Ceres.inl',
         'gpr/ml/GaussianProcessRegression.h',

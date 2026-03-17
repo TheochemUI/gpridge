@@ -6,19 +6,18 @@
 
 #include <variant>
 
-#include "ADAM.h"
 #include "SCG.h"
 #ifdef USE_CERES
 #include "Ceres.h"
 
 namespace funcmin {
-using ParamOptimizer = std::variant<ADAM, SCG, Ceres>;
+using ParamOptimizer = std::variant<SCG, Ceres>;
 }
 
 #else
 
 namespace funcmin {
-using ParamOptimizer = std::variant<ADAM, SCG>;
+using ParamOptimizer = std::variant<SCG>;
 }
 
 #endif

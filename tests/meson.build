@@ -34,7 +34,6 @@ test_array = [  #
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
-    # test_adam handled separately below with extended timeout
 
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
@@ -84,21 +83,6 @@ if get_option('use_highway')
         env: test_env,
     )
 endif
-
-test(
-    'test_adam',
-    executable(
-        'test_adam',
-        sources: [files('gpr/ml/ADAMTest.cpp')],
-        dependencies: test_deps,
-        include_directories: gpr_optim_incdirs,
-        link_with: libgpr_optim,
-        cpp_args: test_args,
-    ),
-    workdir: meson.project_source_root(),
-    env: test_env,
-    timeout: 180,
-)
 
 test(
     'test_rgpot_wrapper',
