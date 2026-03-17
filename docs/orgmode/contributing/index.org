@@ -29,7 +29,7 @@ pixi run -e python test
 * Types of Contributions
 - *Bug Reports*: Open an issue with reproduction steps
 - *Documentation*: Typos, missing guides, API doc improvements
-- *Performance*: Always include benchmark results (see [[performance][Performance Guide]])
+- *Performance*: Always include benchmark results (see [[file:developer/performance.org][Performance Guide]])
 - *Features*: Discuss in an issue first for larger changes
 
 * Commit Style
@@ -68,7 +68,7 @@ Before submitting performance-related PRs, run the A/B benchmark:
 pixi run -e python bench
 #+end_src
 
-See the [[performance][Performance Optimisation Guide]] for profiling methodology and
+See the [[file:developer/performance.org][Performance Optimisation Guide]] for profiling methodology and
 hot-path guidelines.
 
 #+begin_export rst
