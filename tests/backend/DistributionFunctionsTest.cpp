@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-#include "../../backend/DistibutionFunctions.h"
+#include "../../backend/DistributionFunctions.h"
 
 namespace {
 
