@@ -1,0 +1,198 @@
+cmake_minimum_required(VERSION 3.16)
+
+# Guard against multiple inclusion via FetchContent/add_subdirectory
+if(TARGET gpr_optim)
+    return()
+endif()
+
+project(gpr_optim VERSION 0.2.0 LANGUAGES CXX Fortran)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(${CMAKE_SOURCE_DIR} STREQUAL ${CMAKE_CURRENT_SOURCE_DIR})
+    set(GPR_OPTIM_MAIN_PROJECT ON)
+else()
+    set(GPR_OPTIM_MAIN_PROJECT OFF)
+endif()
+
+option(GPR_OPTIM_BUILD_TESTS "Build tests" ${GPR_OPTIM_MAIN_PROJECT})
+option(GPR_OPTIM_USE_HIGHWAY "Use Highway SIMD" OFF)
+option(GPR_OPTIM_USE_OPENMP "Use OpenMP" OFF)
+set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
+
+# --- Dependencies ---
+find_package(Eigen3 3.3 REQUIRED)
+
+if(GPR_OPTIM_USE_OPENMP)
+    find_package(OpenMP REQUIRED)
+endif()
+
+if(GPR_OPTIM_USE_HIGHWAY)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(HWY REQUIRED IMPORTED_TARGET libhwy)
+endif()
+
+# rgpot (header-only core when pure_lib=true)
+find_package(rgpot QUIET)
+if(NOT rgpot_FOUND)
+    include(FetchContent)
+    FetchContent_Declare(rgpot
+        GIT_REPOSITORY https://github.com/OmniPotentRPC/rgpot.git
+        GIT_TAG HEAD
+        GIT_SHALLOW TRUE
+    )
+    set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
+    set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
+    set(RGPOT_WITH_TESTS OFF CACHE BOOL "" FORCE)
+    set(RGPOT_WITH_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(RGPOT_WITH_EIGEN ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(rgpot)
+endif()
+
+# --- Library ---
+add_library(gpr_optim
+    backend/DistributionFunctions.cpp
+    gpr/AtomicDimer.cpp
+    gpr/AtomicDimerInit.cpp
+    gpr/auxiliary/Distance.cpp
+    gpr/auxiliary/Gradient.cpp
+    gpr/auxiliary/ProblemSetUp.cpp
+    gpr/covariance_functions/ConstantCF.cpp
+    gpr/covariance_functions/SexpatCF.cpp
+    gpr/dimer/Dimer.cpp
+    gpr/ml/GaussianProcessRegression.cpp
+    gpr/ml/SCG.cpp
+    gpr/observation_models/LikGaussian.cpp
+    gpr/optimization/LBFGS.cpp
+    gpr/prior/PriorGaussian.cpp
+    gpr/prior/PriorLogNormal.cpp
+    gpr/prior/PriorLogUnif.cpp
+    gpr/prior/PriorSqrtt.cpp
+    gpr/prior/PriorT.cpp
+    gpr/prior/PriorUnif.cpp
+    managers/io/FileManager.cpp
+)
+add_library(gpr_optim::gpr_optim ALIAS gpr_optim)
+
+target_include_directories(gpr_optim PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
+    $<INSTALL_INTERFACE:include>
+)
+
+target_link_libraries(gpr_optim PUBLIC Eigen3::Eigen)
+target_compile_features(gpr_optim PUBLIC cxx_std_17)
+
+if(TARGET rgpot)
+    # rgpot provides CuH2Pot and the ForceInput/ForceOut interface.
+    # Use PRIVATE to avoid exporting rgpot in the install target set.
+    get_target_property(_rgpot_incs rgpot INTERFACE_INCLUDE_DIRECTORIES)
+    if(_rgpot_incs)
+        target_include_directories(gpr_optim PUBLIC ${_rgpot_incs})
+    endif()
+    target_link_libraries(gpr_optim PRIVATE rgpot)
+endif()
+
+# --- Optional features ---
+if(GPR_OPTIM_USE_OPENMP)
+    target_link_libraries(gpr_optim PRIVATE OpenMP::OpenMP_CXX)
+    target_compile_definitions(gpr_optim PRIVATE USE_OPENMP)
+endif()
+
+if(GPR_OPTIM_USE_HIGHWAY)
+    target_sources(gpr_optim PRIVATE
+        gpr/auxiliary/DistanceHwy.cpp
+        gpr/covariance_functions/SexpatCFHwy.cpp
+    )
+    target_link_libraries(gpr_optim PRIVATE PkgConfig::HWY)
+    target_compile_definitions(gpr_optim PRIVATE USE_HIGHWAY)
+endif()
+
+# --- Tests ---
+if(GPR_OPTIM_BUILD_TESTS)
+    enable_testing()
+    find_package(GTest REQUIRED)
+
+    # Create a tests/ directory in the build tree so that relative includes
+    # like ../../data_types/EigenHelpers.h resolve via -I <builddir>/tests/
+    # (matches the meson pattern where -I builddir/tests is on the path).
+    file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tests)
+
+    macro(gpr_add_test name source)
+        add_executable(${name} ${source})
+        target_link_libraries(${name} PRIVATE gpr_optim GTest::gtest_main)
+        target_include_directories(${name} PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests
+            ${CMAKE_CURRENT_BINARY_DIR}/tests
+        )
+        # Keep assertions enabled in tests regardless of build type.
+        target_compile_options(${name} PRIVATE -UNDEBUG)
+        add_test(NAME ${name} COMMAND ${name}
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    endmacro()
+
+    gpr_add_test(test_field tests/data_types/FieldTest.cpp)
+    gpr_add_test(test_observation tests/data_types/ObservationTest.cpp)
+    gpr_add_test(test_distance tests/gpr/auxiliary/DistanceTest.cpp)
+    gpr_add_test(test_gradient tests/gpr/auxiliary/GradientTest.cpp)
+    gpr_add_test(test_problemsetup tests/gpr/auxiliary/ProblemSetUpTest.cpp)
+    gpr_add_test(test_sexpatcf tests/gpr/covariance_functions/SexpatCFTest.cpp)
+    gpr_add_test(test_constantcf tests/gpr/covariance_functions/ConstantCFTest.cpp)
+    gpr_add_test(test_dimer tests/gpr/dimer/DimerTest.cpp)
+    gpr_add_test(test_dimerrotrem tests/gpr/dimer/DimerRotRemTest.cpp)
+    gpr_add_test(test_gpr tests/gpr/ml/GaussianProcessRegressionTest.cpp)
+    gpr_add_test(test_scg tests/gpr/ml/SCGTest.cpp)
+    gpr_add_test(test_likgauss tests/gpr/observation_models/LikGaussianTest.cpp)
+    gpr_add_test(test_cuh2pot tests/gpr/potentials/CuH2PotTest.cpp)
+    gpr_add_test(test_potentialwrapper tests/gpr/potentials/PotentialWrapperTest.cpp)
+    gpr_add_test(test_prior_gauss tests/gpr/prior/PriorGaussianTest.cpp)
+    gpr_add_test(test_prior_lognormal tests/gpr/prior/PriorLogNormalTest.cpp)
+    gpr_add_test(test_prior_logunif tests/gpr/prior/PriorLogUnifTest.cpp)
+    gpr_add_test(test_prior_sqrtt tests/gpr/prior/PriorSqrttTest.cpp)
+    gpr_add_test(test_prior_tt tests/gpr/prior/PriorTTest.cpp)
+    gpr_add_test(test_prior_unif tests/gpr/prior/PriorUnifTest.cpp)
+    gpr_add_test(test_atomic_dimer tests/gpr/AtomicDimerTest.cpp)
+    gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
+    gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)
+    gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
+    gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
+    gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)
+    gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
+
+    if(GPR_OPTIM_USE_HIGHWAY)
+        gpr_add_test(test_sexpatcf_hwy
+            tests/gpr/covariance_functions/SexpatCFHwyTest.cpp)
+    endif()
+endif()
+
+# --- Install ---
+if(GPR_OPTIM_INSTALL)
+    include(GNUInstallDirs)
+
+    install(TARGETS gpr_optim
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    )
+
+    # Public API forwarding headers
+    install(DIRECTORY include/gpr_optim
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+    )
+
+    # Internal headers needed by forwarding headers (relative ../gpr/... paths)
+    foreach(dir gpr backend structures data_types managers)
+        install(DIRECTORY ${dir}/
+            DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/${dir}
+            FILES_MATCHING
+                PATTERN "*.h"
+                PATTERN "*.inl"
+        )
+    endforeach()
+
+    # Note: find_package(gpr_optim) config not generated because rgpot
+    # (fetched via FetchContent) is not installable. Downstream CMake
+    # consumers should use FetchContent + add_subdirectory instead.
+    # The ALIAS target gpr_optim::gpr_optim works for both patterns.
+endif()
