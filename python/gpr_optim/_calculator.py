@@ -202,20 +202,24 @@ class GPRCalculator:
         from gpr_optim._core import Observation
 
         n_coords = positions.size
-        query = Observation()
-        query.R = positions.flatten().reshape(1, n_coords).astype(np.float64)
-        query.E = np.zeros((1, 1), dtype=np.float64)
-        query.G = np.zeros((1, n_coords), dtype=np.float64)
 
-        self._gpr_model.calculate_potential(query)
-        self._gpr_model.calculate_variance(query)
+        # Get predictions
+        pred = Observation()
+        pred.R = positions.flatten().reshape(1, n_coords).astype(np.float64)
+        pred.E = np.zeros((1, 1), dtype=np.float64)
+        pred.G = np.zeros((1, n_coords), dtype=np.float64)
+        self._gpr_model.calculate_potential(pred)
 
-        energy = float(query.E[0, 0])
-        forces = query.G[0, :].reshape(-1, 3).copy()
+        energy = float(pred.E[0, 0])
+        forces = pred.G[0, :].reshape(-1, 3).copy()
 
-        # Variance from the GP prediction
-        var_E = float(query.E[0, 0]) if hasattr(query, "E") else 0.0
-        # Use energy variance as confidence metric
-        max_var = abs(var_E) if var_E != energy else 0.0
+        # Get variance (separate Observation -- calculate_variance overwrites E and G)
+        var_obs = Observation()
+        var_obs.R = positions.flatten().reshape(1, n_coords).astype(np.float64)
+        var_obs.E = np.zeros((1, 1), dtype=np.float64)
+        var_obs.G = np.zeros((1, n_coords), dtype=np.float64)
+        self._gpr_model.calculate_variance(var_obs)
+
+        max_var = float(np.max(np.abs(var_obs.E)))
 
         return energy, forces, max_var
