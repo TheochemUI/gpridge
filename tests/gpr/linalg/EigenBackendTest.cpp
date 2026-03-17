@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "../../../gpr/linalg/Backend.h"
+
+namespace {
+
+// Known 3x3 SPD matrix: C = {{4,2,1},{2,5,3},{1,3,6}}
+gpr::EigenMatrix make_spd_3x3()
+{
+    gpr::EigenMatrix C(3, 3);
+    C << 4, 2, 1,
+         2, 5, 3,
+         1, 3, 6;
+    return C;
+}
+
+}  // namespace
+
+TEST(EigenBackendTest, CholeskyPD)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    // Verify L * L^T = C
+    gpr::EigenMatrix reconstructed = L * L.transpose();
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            EXPECT_NEAR(reconstructed(i, j), C(i, j), 1e-12);
+        }
+    }
+}
+
+TEST(EigenBackendTest, CholeskyNonPD)
+{
+    gpr::EigenMatrix M(2, 2);
+    M << 1, 0,
+         0, -1;
+
+    gpr::EigenMatrix L;
+    EXPECT_FALSE(gpr::linalg::cholesky(M, L));
+}
+
+TEST(EigenBackendTest, ForwardSolve)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    Eigen::VectorXd b(3);
+    b << 1, 2, 3;
+
+    Eigen::VectorXd x = gpr::linalg::forward_solve(L, b);
+
+    // Verify L * x = b
+    Eigen::VectorXd Lx = L * x;
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(Lx(i), b(i), 1e-12);
+    }
+}
+
+TEST(EigenBackendTest, BackSolve)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    Eigen::VectorXd b(3);
+    b << 1, 2, 3;
+
+    Eigen::VectorXd x = gpr::linalg::back_solve(L, b);
+
+    // Verify L^T * x = b
+    Eigen::VectorXd LTx = L.transpose() * x;
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(LTx(i), b(i), 1e-12);
+    }
+}
+
+TEST(EigenBackendTest, ForwardSolveMat)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix B(3, 2);
+    B << 1, 4,
+         2, 5,
+         3, 6;
+
+    gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
+
+    // Verify L * X = B
+    gpr::EigenMatrix LX = L * X;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 2; ++j) {
+            EXPECT_NEAR(LX(i, j), B(i, j), 1e-12);
+        }
+    }
+}
+
+TEST(EigenBackendTest, CholeskyInverse)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix Cinv = gpr::linalg::cholesky_inverse(L);
+
+    // Verify Cinv * C = I
+    gpr::EigenMatrix I = Cinv * C;
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double expected = (i == j) ? 1.0 : 0.0;
+            EXPECT_NEAR(I(i, j), expected, 1e-12);
+        }
+    }
+}
+
+TEST(EigenBackendTest, TraceProduct)
+{
+    gpr::EigenMatrix A(2, 2);
+    A << 1, 2,
+         3, 4;
+
+    gpr::EigenMatrix B(2, 2);
+    B << 5, 6,
+         7, 8;
+
+    // sum(A .* B) = 1*5 + 2*6 + 3*7 + 4*8 = 5 + 12 + 21 + 32 = 70
+    EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
+}
+
+TEST(EigenBackendTest, LogDetCholesky)
+{
+    gpr::EigenMatrix L = gpr::EigenMatrix::Zero(3, 3);
+    L(0, 0) = 2.0;
+    L(1, 1) = 3.0;
+    L(2, 2) = 5.0;
+
+    // sum(ln(diag)) = ln(2) + ln(3) + ln(5)
+    double expected = std::log(2.0) + std::log(3.0) + std::log(5.0);
+    EXPECT_NEAR(gpr::linalg::log_det_cholesky(L), expected, 1e-15);
+}

@@ -420,5 +420,83 @@ TEST_F(SexpAtTest, sexpat_cov)
     }
 }
 
+TEST_F(SexpAtTest, sexpat_cache_roundtrip)
+{
+    gpr::FieldMatrixd C_uncached, C_cached;
+
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.getLengthScaleRef()(0, 0) = 1.00138353271710e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 20.5486885227074e-003;
+    sexpat.setMagnSigma2(2.09859544785255e-006);
+    sexpat.setConfInfo(conf_info);
+
+    // Compute without cache
+    sexpat.clearDistanceCache();
+    ASSERT_FALSE(sexpat.hasDistanceCache());
+    sexpat.calculateCovarianceMatrix(x1, x2, C_uncached);
+
+    // Compute with cache
+    sexpat.cacheDistances(x1, x2);
+    ASSERT_TRUE(sexpat.hasDistanceCache());
+    sexpat.calculateCovarianceMatrix(x1, x2, C_cached);
+
+    // Results must match
+    ASSERT_EQ(C_uncached.rows(), C_cached.rows());
+    ASSERT_EQ(C_uncached.cols(), C_cached.cols());
+    for (Eigen::Index i = 0; i < C_uncached.size(); ++i) {
+        EXPECT_NEAR(*(C_cached.data() + i), *(C_uncached.data() + i), 1e-12)
+            << "Cached covariance mismatch at element " << i;
+    }
+
+    // Clear and verify state
+    sexpat.clearDistanceCache();
+    ASSERT_FALSE(sexpat.hasDistanceCache());
+}
+
+TEST_F(SexpAtTest, sexpat_cache_different_lengthscales)
+{
+    gpr::FieldMatrixd C1_uncached, C1_cached, C2_uncached, C2_cached;
+
+    sexpat.setConfInfo(conf_info);
+
+    // Cache once with positions
+    sexpat.cacheDistances(x1, x2);
+
+    // Compute with lengthscale set 1
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.getLengthScaleRef()(0, 0) = 1.0;
+    sexpat.getLengthScaleRef()(0, 1) = 0.5;
+    sexpat.setMagnSigma2(1.0);
+    sexpat.calculateCovarianceMatrix(x1, x2, C1_cached);
+
+    // Compute with lengthscale set 2
+    sexpat.getLengthScaleRef()(0, 0) = 0.3;
+    sexpat.getLengthScaleRef()(0, 1) = 0.1;
+    sexpat.setMagnSigma2(0.5);
+    sexpat.calculateCovarianceMatrix(x1, x2, C2_cached);
+
+    // Compare against uncached
+    sexpat.clearDistanceCache();
+
+    sexpat.getLengthScaleRef()(0, 0) = 1.0;
+    sexpat.getLengthScaleRef()(0, 1) = 0.5;
+    sexpat.setMagnSigma2(1.0);
+    sexpat.calculateCovarianceMatrix(x1, x2, C1_uncached);
+
+    sexpat.getLengthScaleRef()(0, 0) = 0.3;
+    sexpat.getLengthScaleRef()(0, 1) = 0.1;
+    sexpat.setMagnSigma2(0.5);
+    sexpat.calculateCovarianceMatrix(x1, x2, C2_uncached);
+
+    for (Eigen::Index i = 0; i < C1_uncached.size(); ++i) {
+        EXPECT_NEAR(*(C1_cached.data() + i), *(C1_uncached.data() + i), 1e-12)
+            << "Lengthscale set 1 mismatch at element " << i;
+    }
+    for (Eigen::Index i = 0; i < C2_uncached.size(); ++i) {
+        EXPECT_NEAR(*(C2_cached.data() + i), *(C2_uncached.data() + i), 1e-12)
+            << "Lengthscale set 2 mismatch at element " << i;
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */
