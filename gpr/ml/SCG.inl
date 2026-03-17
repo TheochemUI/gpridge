@@ -46,7 +46,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     double f_new = 0., f_old = 0.;
     double tmp = 0.;
 
-    uint8_t exit_code = 0;
+    [[maybe_unused]] uint8_t exit_code = 0;
 
     // --- Lambda wrapper for adaptive barriers ---
     const double max_log_magnSigma2 = std::log(2.0);

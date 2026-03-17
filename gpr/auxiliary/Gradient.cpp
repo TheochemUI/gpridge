@@ -250,7 +250,7 @@ void Gradient::calculateDerivativesDiffDim(
     const gpr::AtomsConfiguration& conf_info,
     const gpr::FieldMatrixd& lengthScale, const gpr::FieldMatrixIdx& dims1,
     const gpr::FieldMatrixIdx& dims2, const uint8_t calc_options,
-    const uint8_t direction_x2,
+    [[maybe_unused]] const uint8_t direction_x2,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {

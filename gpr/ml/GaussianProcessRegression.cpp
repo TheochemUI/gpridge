@@ -303,8 +303,8 @@ void GaussianProcessRegression::assignBlockToMatrix(
 }
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
-    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim, const Index_t ind,
-    FieldMatrixd& x_loc)
+    const EigenMatrix& x, [[maybe_unused]] const Eigen::VectorXd& ind_Ddim,
+    const Index_t ind, FieldMatrixd& x_loc)
 {
     const Eigen::Index block_size = x_loc.rows();
     const Eigen::Index n_cols = x.cols();
@@ -889,13 +889,13 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     // 1. Store the latest hyperparameter vector and maintain history buffer
     // size.
     hyperparameter_history_.push_back(new_parameters);
-    while (hyperparameter_history_.size() > monitoring_window_ + 1) {
+    while (static_cast<int>(hyperparameter_history_.size()) > monitoring_window_ + 1) {
         hyperparameter_history_.pop_front();
     }
 
     // 2. Check for instability only if we have enough data and history is not
     // maxed out.
-    if (hyperparameter_history_.size() != monitoring_window_ + 1 ||
+    if (static_cast<int>(hyperparameter_history_.size()) != monitoring_window_ + 1 ||
         fps_options.history >= max_history_) {
         return false;  // Not enough data or already maxed out, so no retry.
     }
@@ -908,7 +908,7 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
 
     int sign_flips = 0;
     // Iterate through a 3-point sliding window to check for oscillations.
-    for (size_t i = 0; i < monitoring_window_ - 1; ++i) {
+    for (int i = 0; i < monitoring_window_ - 1; ++i) {
         const Eigen::VectorXd& h_old = hyperparameter_history_[i];
         const Eigen::VectorXd& h_mid = hyperparameter_history_[i + 1];
         const Eigen::VectorXd& h_new = hyperparameter_history_[i + 2];

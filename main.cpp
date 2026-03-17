@@ -191,7 +191,7 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
                             orient_init, atoms_config);
 }
 
-int main(int argc, char** argv)
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 {
     int error = 0;
 

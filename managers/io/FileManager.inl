@@ -152,7 +152,7 @@ bool FileManager::readFromPlainFile(const std::string file_name, T &field)
     in_stream.open(file_name, std::ios::in);
 
     if (in_stream.is_open()) {
-        for (Eigen::Index n = 0; n < field.size(); ++n) {
+        for (decltype(field.size()) n = 0; n < field.size(); ++n) {
             in_stream >> *(field.data() + n);
         }
         in_stream.close();

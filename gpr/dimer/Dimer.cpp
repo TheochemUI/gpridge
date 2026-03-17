@@ -187,7 +187,7 @@ void Dimer::translateDimerForPosCurv(
 void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                    const gpr::Coord& G01, const uint8_t potential,
                    const double T_anglerot, const bool estim_Curv,
-                   const gpr::Observation& all_obs,
+                   [[maybe_unused]] const gpr::Observation& all_obs,
                    gpr::GaussianProcessRegression* gpr_model,
                    gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
                    double& Curv, gpr::Observation& image1)
@@ -452,7 +452,7 @@ void Dimer::calculatePotential(const uint8_t potential,
 void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
                                              const Eigen::VectorXd& r,
                                              const gpr::Coord& F_rot,
-                                             const gpr::Coord& G01,
+                                             [[maybe_unused]] const gpr::Coord& G01,
                                              gpr::Coord& F_rot_oriented)
 {
     Eigen::VectorXd orient_rot(r.rows());

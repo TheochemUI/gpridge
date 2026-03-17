@@ -27,7 +27,7 @@ public:
         clear();
     }
 
-    virtual double calculateLogPrior(const FieldMatrixd& x)
+    virtual double calculateLogPrior(const FieldMatrixd& /*x*/)
     {
         return 0.;
     }

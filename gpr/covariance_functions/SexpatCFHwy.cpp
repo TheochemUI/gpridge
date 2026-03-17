@@ -31,7 +31,6 @@ void SeKernelExpTruncate(const double* HWY_RESTRICT d,
     const auto v_sigma2 = hn::Set(tag, magnSigma2);
     const auto v_neg_half = hn::Set(tag, -0.5);
     const auto v_eps = hn::Set(tag, eps);
-    const auto v_zero = hn::Zero(tag);
 
     size_t i = 0;
     for (; i + N <= static_cast<size_t>(count); i += N) {

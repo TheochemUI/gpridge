@@ -174,8 +174,9 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
 
     // Simple harmonic potential (avoids Morse assert on overlapping atoms)
     pot::PotentialWrapper harmonic_pot(
-        [](long N, const double* R, const int* /*atomicNrs*/, double* F,
-           double* U, double* /*variance*/, const double* /*box*/) {
+        []([[maybe_unused]] long N, const double* R,
+           const int* /*atomicNrs*/, double* F, double* U,
+           double* /*variance*/, const double* /*box*/) {
             // Harmonic spring between atoms: E = 0.5*k*(r-r0)^2
             const double k = 1.0, r0 = 2.9;
             double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
@@ -230,7 +231,7 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
     auto atoms_config = makeConfig();
 
     pot::PotentialWrapper harmonic_pot(
-        [](long N, const double* R, const int*, double* F,
+        []([[maybe_unused]] long N, const double* R, const int*, double* F,
            double* U, double*, const double*) {
             const double k = 1.0, r0 = 2.9;
             double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];

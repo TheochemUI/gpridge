@@ -14,7 +14,7 @@
 
 namespace gpr {
 
-double PriorUnif::calculateLogPrior(const FieldMatrixd& x)
+double PriorUnif::calculateLogPrior(const FieldMatrixd& /*x*/)
 {
     return 0.;
 }
