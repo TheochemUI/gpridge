@@ -173,25 +173,16 @@ public:
      */
     inline void setParameters(const GPRSetup& parameters);
 
-    /**
-     * @brief Get pointer to Gaussian liklehood.
-     */
-    [[nodiscard]] inline LikGaussian* getLikGaussian();
+    [[nodiscard]] inline LikGaussian& getLikGaussian();
+    [[nodiscard]] inline const LikGaussian& getLikGaussian() const;
 
-    /**
-     * @brief Get pointer to SexpAt covariance function.
-     */
-    [[nodiscard]] inline SexpatCF* getSexpAtCovarianceFunction();
+    [[nodiscard]] inline SexpatCF& getSexpAtCovarianceFunction();
+    [[nodiscard]] inline const SexpatCF& getSexpAtCovarianceFunction() const;
 
-    /**
-     * @brief Get pointer to constant covariance function.
-     */
-    [[nodiscard]] inline ConstantCF* getConstantCovarianceFunction();
+    [[nodiscard]] inline ConstantCF& getConstantCovarianceFunction();
+    [[nodiscard]] inline const ConstantCF& getConstantCovarianceFunction() const;
 
-    /**
-     * @brief Returns number of GPR potential calls.
-     */
-    [[nodiscard]] inline Index_t getNumberOfPotentialCalls();
+    [[nodiscard]] inline Index_t getNumberOfPotentialCalls() const;
 
 protected:
     /**

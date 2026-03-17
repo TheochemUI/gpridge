@@ -590,10 +590,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // Pre-cache inverse distances: positions are fixed during optimization,
         // only lengthscales change.  This avoids redundant coordinate
         // extractions and norm computations on every iteration.
-        {
-            FieldMatrixd obs_R = optimization_observation.R;
-            sexpat_cov_func->cacheDistances(obs_R, obs_R);
-        }
+        sexpat_cov_func->cacheDistances(optimization_observation.R,
+                                        optimization_observation.R);
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();

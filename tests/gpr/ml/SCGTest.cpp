@@ -39,7 +39,7 @@ TEST_F(SCGTest, optimization)
     gpr::OptimizationAlgorithmSettings settings;
     io::FileManager io_manager;
 
-    gpr_model.getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
+    gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
     conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
     conf_info.atoms_froz_active.type.resize(1, 26);
     conf_info.atoms_mov.type.resize(1, 2);
@@ -89,23 +89,23 @@ TEST_F(SCGTest, optimization)
 
     conf_info.n_pt = 2;
 
-    gpr_model.getLikGaussian()->setSigma2(10.0000000000000e-009);
+    gpr_model.getLikGaussian().setSigma2(10.0000000000000e-009);
 
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
 
-    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersGaussian(
+    gpr_model.getSexpAtCovarianceFunction().setPriorParametersGaussian(
         parameters);
-    gpr_model.getSexpAtCovarianceFunction()->setPriorParametersSqrtt(
+    gpr_model.getSexpAtCovarianceFunction().setPriorParametersSqrtt(
         parameters);
-    gpr_model.getSexpAtCovarianceFunction()->setMagnSigma2(
+    gpr_model.getSexpAtCovarianceFunction().setMagnSigma2(
         6.93874748072254e-009);
-    gpr_model.getSexpAtCovarianceFunction()->setLengthScale(
+    gpr_model.getSexpAtCovarianceFunction().setLengthScale(
         888.953211438594e-006);
-    gpr_model.getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    gpr_model.getSexpAtCovarianceFunction().setConfInfo(conf_info);
 
-    gpr_model.getConstantCovarianceFunction()->setConstSigma2(1.);
+    gpr_model.getConstantCovarianceFunction().setConstSigma2(1.);
 
     gpr_parameters.jitter_sigma2 = 0.;
     gpr_model.setParameters(gpr_parameters);
