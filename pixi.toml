@@ -40,6 +40,7 @@ sphinx = ">=8.0,<9"
 shibuya = ">=2025.1,<2026"
 sphinx-sitemap = ">=2.6,<3"
 doxyrest = ">=2.1.2,<3"
+emacs = ">=30.2,<31"
 
 [feature.docs.tasks.setup-doxyrest]
 description = "Clone doxyrest into subprojects"
