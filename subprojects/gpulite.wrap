@@ -1,0 +1,9 @@
+[wrap-git]
+url = https://github.com/rubber-duck-debug/gpu-lite.git
+revision = 090c241a1db576bed8ad6bcd612c3f3a95c4bffe
+depth = 1
+
+patch_directory = gpulite
+
+[provide]
+gpulite = gpulite_dep
