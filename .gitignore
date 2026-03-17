@@ -266,6 +266,7 @@ scripts/bench_compare
 # Benchmark temporaries
 .bench-worktree/
 .bench-venv-*/
+.asv/
 
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
 subprojects/*/
