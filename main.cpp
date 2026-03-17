@@ -122,7 +122,7 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
     try {
         gpr::io::loadParametersFromCapnp("input/capnp_params.bin", parameters);
     } catch (const std::exception& e) {
-        std::cerr << "Fatal Error: " << e.what() << std::endl;
+        std::cerr << "Fatal Error: " << e.what() << '\n';
         exit(EXIT_FAILURE);
     }
 #else

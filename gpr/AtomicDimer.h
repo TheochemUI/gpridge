@@ -93,39 +93,39 @@ public:
     /**
      * @brief Return final force at the middle point.
      */
-    inline Eigen::VectorXd getFinalForceAtMidPoint();
+    [[nodiscard]] inline Eigen::VectorXd getFinalForceAtMidPoint();
 
     /**
      * @brief Return final coordinates of the middle point.
      */
-    inline Eigen::VectorXd getFinalCoordOfMidPoint();
+    [[nodiscard]] inline Eigen::VectorXd getFinalCoordOfMidPoint();
 
     /**
      * @brief Return the total number of force calls
      */
-    inline gpr::Index_t getTotalForceCalls();
+    [[nodiscard]] inline gpr::Index_t getTotalForceCalls();
 
     /**
      * @brief Return the total number of force calls
      */
-    inline gpr::Index_t getTotalGPRForceCalls();
+    [[nodiscard]] inline gpr::Index_t getTotalGPRForceCalls();
 
     /**
      * @brief Return the total number of cycles
      *
      * This is essentially the number of relaxation phases
      */
-    inline gpr::Index_t getIterations();
+    [[nodiscard]] inline gpr::Index_t getIterations();
 
     /**
      * @brief Return final energy.
      */
-    inline double getFinalEnergy();
+    [[nodiscard]] inline double getFinalEnergy();
 
     /**
      * @brief Return final curvature.
      */
-    inline double getFinalCurvature();
+    [[nodiscard]] inline double getFinalCurvature();
 
     /**
      * @brief Return final orientation of the dimer.

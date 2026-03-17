@@ -176,22 +176,22 @@ public:
     /**
      * @brief Get pointer to Gaussian liklehood.
      */
-    inline LikGaussian* getLikGaussian();
+    [[nodiscard]] inline LikGaussian* getLikGaussian();
 
     /**
      * @brief Get pointer to SexpAt covariance function.
      */
-    inline SexpatCF* getSexpAtCovarianceFunction();
+    [[nodiscard]] inline SexpatCF* getSexpAtCovarianceFunction();
 
     /**
      * @brief Get pointer to constant covariance function.
      */
-    inline ConstantCF* getConstantCovarianceFunction();
+    [[nodiscard]] inline ConstantCF* getConstantCovarianceFunction();
 
     /**
      * @brief Returns number of GPR potential calls.
      */
-    inline Index_t getNumberOfPotentialCalls();
+    [[nodiscard]] inline Index_t getNumberOfPotentialCalls();
 
 protected:
     /**

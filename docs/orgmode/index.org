@@ -31,6 +31,7 @@ point searches on potential energy surfaces.  It provides:
    installation
    usage
    performance
+   rpc
 #+end_export
 
 * Developer Reference
