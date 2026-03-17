@@ -204,9 +204,8 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                                gpr::FieldMatrixd(F_rot - rotinfo.F_old));
     }
 
-    // L-BFGS for rotational search direction. The Heyden et al. (2005)
-    // formulation uses CG, but L-BFGS gives equivalent convergence with
-    // better superlinear scaling when history is available.
+    // TODO(rg): As per the brms_dimer_rot paper this ought to be the CG
+    // esp. without rotation removal..
     lbfgs.execute(F_rot, rotinfo, r);
 
     optimizeRotationAngle(R, orient, G01, potential, T_anglerot, estim_Curv,
