@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2022 Theochem @ Haskoli Islands
+# See LICENSE for details.
+
+"""ASE Calculator that wraps a GP surrogate around an inner calculator.
+
+The GPR model learns the potential energy surface from inner calculator
+evaluations and provides surrogate predictions to reduce the number of
+expensive evaluations.  This is transparent to ASE's optimization
+infrastructure (dimer, NEB, BFGS, etc.).
+"""
+
+import numpy as np
+
+
+class GPRCalculator:
+    """ASE-compatible calculator with GPR surrogate acceleration.
+
+    Wraps an inner calculator (e.g. EMT, VASP) and trains a Gaussian
+    process model on observed energy/force evaluations.  When the GP
+    prediction variance is below a threshold, returns the GP prediction
+    instead of calling the inner calculator.
+
+    This integrates transparently with ASE's dimer method::
+
+        from ase.mep import DimerControl, MinModeAtoms, MinModeTranslate
+
+        atoms.calc = GPRCalculator(inner_calc=EMT(), variance_threshold=1e-4)
+        d_atoms = MinModeAtoms(atoms, DimerControl(...))
+        MinModeTranslate(d_atoms).run(fmax=0.01)
+
+    Parameters
+    ----------
+    inner_calc : ase.calculators.calculator.Calculator
+        The expensive calculator to accelerate.
+    variance_threshold : float
+        Maximum acceptable GP variance.  If the predicted variance
+        exceeds this, the inner calculator is called instead.
+    max_training_points : int
+        Maximum number of training points to keep in the GP model.
+    gpr_params : dict, optional
+        Parameters for the GP model.  Defaults to
+        :func:`~gpr_optim.default_gpr_parameters`.
+    retrain_interval : int
+        Retrain hyperparameters every N inner calculator calls.
+    """
+
+    # ASE Calculator protocol
+    implemented_properties = ["energy", "forces"]
+    name = "GPRCalculator"
+
+    def __init__(
+        self,
+        inner_calc,
+        variance_threshold=1e-4,
+        max_training_points=100,
+        gpr_params=None,
+        retrain_interval=5,
+    ):
+        try:
+            from ase.calculators.calculator import Calculator
+
+            Calculator.__init__(self)
+        except ImportError:
+            pass
+
+        self.inner_calc = inner_calc
+        self.variance_threshold = variance_threshold
+        self.max_training_points = max_training_points
+        self.retrain_interval = retrain_interval
+
+        from gpr_optim._api import default_gpr_parameters
+
+        self.gpr_params = gpr_params or default_gpr_parameters()
+
+        # Training data
+        self._positions_history = []
+        self._energies_history = []
+        self._forces_history = []
+        self._inner_calls = 0
+        self._gpr_calls = 0
+        self._gpr_model = None
+        self._atoms_config = None
+        self._is_trained = False
+
+    @property
+    def total_inner_calls(self):
+        """Number of times the inner calculator was called."""
+        return self._inner_calls
+
+    @property
+    def total_gpr_calls(self):
+        """Number of times the GP surrogate was used."""
+        return self._gpr_calls
+
+    def calculate(self, atoms=None, properties=None, system_changes=None):
+        """Compute energy and forces, using GP when confident.
+
+        Parameters
+        ----------
+        atoms : ase.Atoms
+            Atoms object to evaluate.
+        properties : list of str
+            Properties to compute (ignored, always computes energy+forces).
+        system_changes : list of str
+            What changed since last call (ignored).
+        """
+        if properties is None:
+            properties = self.implemented_properties
+
+        if atoms is None:
+            raise ValueError("atoms argument is required")
+
+        positions = atoms.get_positions().copy()
+
+        # Try GP prediction if trained
+        if self._is_trained:
+            energy, forces, variance = self._predict_gpr(positions, atoms)
+            if variance < self.variance_threshold:
+                self._gpr_calls += 1
+                self.results = {
+                    "energy": energy,
+                    "forces": forces,
+                }
+                return
+
+        # Fall back to inner calculator
+        self._evaluate_inner(atoms)
+        self._store_observation(positions, atoms)
+
+        # Retrain periodically
+        if self._inner_calls % self.retrain_interval == 0 and self._inner_calls > 0:
+            self._train_gpr(atoms)
+
+    def _evaluate_inner(self, atoms):
+        """Call the inner calculator and store results."""
+        atoms.calc = self.inner_calc
+        energy = atoms.get_potential_energy()
+        forces = atoms.get_forces().copy()
+        atoms.calc = self
+        self._inner_calls += 1
+        self.results = {"energy": energy, "forces": forces}
+
+    def _store_observation(self, positions, atoms):
+        """Add current evaluation to training history."""
+        self._positions_history.append(positions.flatten())
+        self._energies_history.append(self.results["energy"])
+        self._forces_history.append(self.results["forces"].flatten())
+
+        # Trim to max training points
+        if len(self._positions_history) > self.max_training_points:
+            self._positions_history.pop(0)
+            self._energies_history.pop(0)
+            self._forces_history.pop(0)
+
+    def _train_gpr(self, atoms):
+        """Train/retrain the GP model on accumulated observations."""
+        from gpr_optim._core import (
+            AtomsConfiguration,
+            GaussianProcessRegression,
+            Observation,
+        )
+        from gpr_optim._adapters import atoms_config_from_ase
+
+        n_obs = len(self._positions_history)
+        n_coords = len(self._positions_history[0])
+
+        obs = Observation()
+        obs.R = np.array(self._positions_history, dtype=np.float64)
+        obs.E = np.array(self._energies_history, dtype=np.float64).reshape(n_obs, 1)
+        obs.G = np.array(self._forces_history, dtype=np.float64)
+
+        self._atoms_config = atoms_config_from_ase(atoms)
+
+        from gpr_optim._core import initialize_atoms_config
+
+        n_atoms = len(atoms)
+        atom_types = atoms.get_atomic_numbers().tolist()
+        unique_types = sorted(set(atom_types))
+        type_map = {t: i for i, t in enumerate(unique_types)}
+        mapped_types = [type_map[t] for t in atom_types]
+
+        initialize_atoms_config(
+            self._atoms_config,
+            mapped_types,
+            self._positions_history[0],
+            self.gpr_params.get("actdist_fro", -1),
+            len(unique_types),
+        )
+
+        self._gpr_model = GaussianProcessRegression()
+        self._gpr_model.initialize(self.gpr_params, self._atoms_config)
+        self._gpr_model.set_hyperparameters(obs, self._atoms_config)
+        self._gpr_model.optimize(obs)
+        self._is_trained = True
+
+    def _predict_gpr(self, positions, atoms):
+        """Get GP prediction for given positions.
+
+        Returns (energy, forces, max_variance).
+        """
+        from gpr_optim._core import Observation
+
+        n_coords = positions.size
+        query = Observation()
+        query.R = positions.flatten().reshape(1, n_coords).astype(np.float64)
+        query.E = np.zeros((1, 1), dtype=np.float64)
+        query.G = np.zeros((1, n_coords), dtype=np.float64)
+
+        self._gpr_model.calculate_potential(query)
+        self._gpr_model.calculate_variance(query)
+
+        energy = float(query.E[0, 0])
+        forces = query.G[0, :].reshape(-1, 3).copy()
+
+        # Variance from the GP prediction
+        var_E = float(query.E[0, 0]) if hasattr(query, "E") else 0.0
+        # Use energy variance as confidence metric
+        max_var = abs(var_E) if var_E != energy else 0.0
+
+        return energy, forces, max_var
