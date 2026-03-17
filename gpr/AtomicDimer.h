@@ -526,7 +526,7 @@ private:
     gpr::Index_t totalIterations;
 
     gpr::Index_t num_of_gen_potential_calls;
-    gpr::Index_t num_of_gpr_potential_calls;
+    gpr::Index_t num_of_gpr_potential_calls = 0;
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;

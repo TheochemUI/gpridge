@@ -499,7 +499,24 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         C.diagonal().array() += jitter_sigma2;
     }
 
-    return linalg::cholesky(C, L);
+    if (linalg::cholesky(C, L)) {
+        return true;
+    }
+
+    // Cholesky failed: the covariance matrix is not positive definite.
+    // This can happen at higher optimization levels (-O2/-O3) due to
+    // floating-point rounding in the kernel evaluation. Retry with
+    // progressively larger jitter as a numerical safeguard.
+    double rescue_jitter = std::max(jitter_sigma2, 1e-10);
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        C.diagonal().array() += rescue_jitter;
+        if (linalg::cholesky(C, L)) {
+            return true;
+        }
+        rescue_jitter *= 10.0;
+    }
+    return false;
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()

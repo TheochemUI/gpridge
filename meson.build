@@ -9,7 +9,7 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
-gpr_optim_incdirs = [include_directories('.')]
+gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -314,95 +314,49 @@ libgprd_dep = gpr_optim_dep
 gprd_deps = gpr_optim_deps
 
 if get_option('do_install')
-    install_headers(
-        'backend/Macros.h',
-        'backend/MatrixProperties.h',
-        'backend/DistributionFunctions.h',
-        subdir: 'gproptim/backend',
-    )
-    install_headers(
-        'data_types/Coord.h',
-        'data_types/Field.h',
-        'data_types/Vector3_reg.h',
-        'data_types/EigenHelpers.h',
-        subdir: 'gproptim/data_types',
-    )
-    install_headers(
-        'structures/Structures.h',
-        subdir: 'gproptim/structures',
-    )
-    install_headers(
-        'gpr/AtomicDimer.h',
-        'gpr/AtomicDimer.inl',
-        'gpr/Enums.h',
-        subdir: 'gproptim/gpr',
-    )
-    install_headers(
-        'gpr/auxiliary/AdditionalFunctionality.h',
-        'gpr/auxiliary/AdditionalFunctionality.inl',
-        'gpr/auxiliary/Distance.h',
-        'gpr/auxiliary/Gradient.h',
-        'gpr/auxiliary/ProblemSetUp.h',
-        'gpr/auxiliary/ProblemSetUp.inl',
-        subdir: 'gproptim/gpr/auxiliary',
-    )
-    install_headers(
-        'gpr/covariance_functions/ConstantCF.h',
-        'gpr/covariance_functions/ConstantCF.inl',
-        'gpr/covariance_functions/SexpatCF.h',
-        'gpr/covariance_functions/SexpatCF.inl',
-        subdir: 'gproptim/gpr/covariance_functions',
-    )
-    install_headers(
-        'gpr/dimer/Dimer.h',
-        subdir: 'gproptim/gpr/dimer',
-    )
-    install_headers(
-        'gpr/linalg/Backend.h',
-        'gpr/linalg/EigenBackend.h',
-        'gpr/linalg/StdParBackend.h',
-        'gpr/linalg/KokkosBackend.h',
-        'gpr/linalg/CusolverBackend.h',
-        subdir: 'gproptim/gpr/linalg',
-    )
-    install_headers(
-        'gpr/ml/Ceres.h',
-        'gpr/ml/Ceres.inl',
-        'gpr/ml/GaussianProcessRegression.h',
-        'gpr/ml/GaussianProcessRegression.inl',
-        'gpr/ml/ParamOpt.h',
-        'gpr/ml/SCG.h',
-        'gpr/ml/SCG.inl',
-        subdir: 'gproptim/gpr/ml',
-    )
-    install_headers(
-        'gpr/observation_models/LikGaussian.h',
-        'gpr/observation_models/LikGaussian.inl',
-        subdir: 'gproptim/gpr/observation_models',
-    )
-    install_headers(
-        'gpr/optimization/LBFGS.h',
-        subdir: 'gproptim/gpr/optimization',
-    )
-    install_headers(
-        'gpr/potentials/PotentialWrapper.h',
-        subdir: 'gproptim/gpr/potentials',
-    )
-    install_headers(
-        'gpr/prior/PriorBase.h',
-        'gpr/prior/PriorGaussian.h',
-        'gpr/prior/PriorLogNormal.h',
-        'gpr/prior/PriorLogUnif.h',
-        'gpr/prior/PriorSqrtt.h',
-        'gpr/prior/PriorT.h',
-        'gpr/prior/PriorUnif.h',
-        subdir: 'gproptim/gpr/prior',
-    )
-    install_headers(
-        'managers/io/ErrorManager.h',
-        'managers/io/FileManager.h',
-        'managers/io/FileManager.inl',
-        'managers/io/LogManager.h',
-        subdir: 'gproptim/managers/io',
-    )
+    # Public API: flat namespace via #include <gpr_optim/AtomicDimer.h>
+    install_subdir('include/gpr_optim', install_dir: get_option('includedir'))
+
+    # Internal implementation headers needed by forwarding headers.
+    # Installed under <prefix>/include/ mirroring the source layout so that
+    # relative includes (../gpr/AtomicDimer.h) from forwarding headers resolve.
+    _impl_headers = {
+        'backend': ['Macros.h', 'MatrixProperties.h', 'DistributionFunctions.h'],
+        'data_types': ['Coord.h', 'Field.h', 'Vector3_reg.h', 'EigenHelpers.h'],
+        'structures': ['Structures.h'],
+        'gpr': ['AtomicDimer.h', 'AtomicDimer.inl', 'Enums.h'],
+        'gpr/auxiliary': [
+            'AdditionalFunctionality.h', 'AdditionalFunctionality.inl',
+            'Distance.h', 'Gradient.h', 'ProblemSetUp.h', 'ProblemSetUp.inl',
+        ],
+        'gpr/covariance_functions': [
+            'ConstantCF.h', 'ConstantCF.inl', 'SexpatCF.h', 'SexpatCF.inl',
+        ],
+        'gpr/dimer': ['Dimer.h'],
+        'gpr/linalg': [
+            'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
+            'KokkosBackend.h', 'CusolverBackend.h',
+        ],
+        'gpr/ml': [
+            'Ceres.h', 'Ceres.inl', 'GaussianProcessRegression.h',
+            'GaussianProcessRegression.inl', 'ParamOpt.h', 'SCG.h', 'SCG.inl',
+        ],
+        'gpr/observation_models': ['LikGaussian.h', 'LikGaussian.inl'],
+        'gpr/optimization': ['LBFGS.h'],
+        'gpr/potentials': ['PotentialWrapper.h'],
+        'gpr/prior': [
+            'PriorBase.h', 'PriorGaussian.h', 'PriorLogNormal.h',
+            'PriorLogUnif.h', 'PriorSqrtt.h', 'PriorT.h', 'PriorUnif.h',
+        ],
+        'managers/io': [
+            'ErrorManager.h', 'FileManager.h', 'FileManager.inl', 'LogManager.h',
+        ],
+    }
+    foreach subdir, hdrs : _impl_headers
+        _paths = []
+        foreach h : hdrs
+            _paths += subdir / h
+        endforeach
+        install_headers(_paths, subdir: subdir)
+    endforeach
 endif
