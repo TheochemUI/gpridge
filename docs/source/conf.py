@@ -15,12 +15,25 @@ author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 extensions = [
     "doxyrest",
     "cpplexer",
+    "autoapi.extension",
     "sphinx.ext.intersphinx",
     "sphinx_sitemap",
 ]
 
 templates_path = ["_templates"]
 exclude_patterns = []
+
+# -- AutoAPI configuration (Python bindings) ---------------------------------
+autoapi_dirs = ["../../python/gpr_optim"]
+autoapi_type = "python"
+autoapi_ignore = ["*/_core*", "*/tests/*"]
+autoapi_options = [
+    "members",
+    "show-inheritance",
+    "show-module-summary",
+    "imported-members",
+]
+autodoc_mock_imports = ["gpr_optim._core"]
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),

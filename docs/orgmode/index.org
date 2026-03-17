@@ -44,6 +44,16 @@ point searches on potential energy surfaces.  It provides:
    changelog
 #+end_export
 
+* Python API Reference
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :caption: Python API
+
+   autoapi/index
+#+end_export
+
 * C++ API Reference
 
 #+begin_export rst
