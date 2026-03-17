@@ -40,10 +40,10 @@ endif
 linalg_backend = get_option('linalg_backend')
 if linalg_backend == 'cusolver'
     gpr_optim_args += ['-DGPR_LINALG_CUSOLVER']
-    cc = meson.get_compiler('cpp')
-    gpr_optim_deps += cc.find_library('cusolver', required: true)
-    gpr_optim_deps += cc.find_library('cublas', required: true)
-    gpr_optim_deps += cc.find_library('cudart', required: true)
+    # Runtime CUDA loading via gpulite: no link-time CUDA dependency.
+    # libcudart, libcusolver, and libcublas are loaded via dlopen at runtime.
+    gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
+    gpr_optim_deps += gpulite_dep
 elif linalg_backend == 'kokkos'
     gpr_optim_args += ['-DGPR_LINALG_KOKKOS']
     gpr_optim_deps += dependency('Kokkos', method: 'cmake', required: true)
