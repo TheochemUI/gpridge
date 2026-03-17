@@ -98,6 +98,12 @@ if get_option('use_highway')
     )
 endif
 
+if get_option('use_openmp')
+    gpr_optim_args += ['-DUSE_OPENMP']
+    omp_dep = dependency('openmp', language: 'cpp', required: true)
+    gpr_optim_deps += omp_dep
+endif
+
 if get_option('use_highs')
     gpr_optim_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')

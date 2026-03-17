@@ -19,6 +19,10 @@
 #include <cmath>
 #include <map>
 
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
+
 #ifdef USE_HIGHS
 #include "Highs.h"
 #endif
@@ -409,6 +413,9 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                                       gpr::coord::at(x2, m, i))
                                          .norm();
                 }
+#ifdef USE_OPENMP
+                #pragma omp parallel for schedule(static)
+#endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) -
                                               gpr::coord::at(x1, n, i))
@@ -448,6 +455,9 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                     invr2[m] =
                         1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
                 }
+#ifdef USE_OPENMP
+                #pragma omp parallel for schedule(static)
+#endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =
                         1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
@@ -521,6 +531,9 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                       gpr::coord::at(x2, m, i))
                                          .norm();
                 }
+#ifdef USE_OPENMP
+                #pragma omp parallel for schedule(static)
+#endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 = 1.0 / (gpr::coord::at(x1, n, j) -
                                               gpr::coord::at(x1, n, i))
@@ -560,6 +573,9 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                     invr2[m] =
                         1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
                 }
+#ifdef USE_OPENMP
+                #pragma omp parallel for schedule(static)
+#endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
                     double invr_ij_1 =
                         1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
@@ -711,6 +727,203 @@ void Distance::dist_emd(const gpr::Coord& x1, const gpr::Coord& x2,
             dist(n, m) = max_of_avg_type_emds;
         }
     }
+}
+
+void Distance::cacheInverseDistances(const gpr::Coord& x1,
+                                     const gpr::Coord& x2,
+                                     const gpr::AtomsConfiguration& conf_info)
+{
+    cache_.clear();
+    cache_.n1 = x1.rows();
+    cache_.n2 = x2.rows();
+    cache_.n_mov = conf_info.atoms_mov.type.size();
+    cache_.n_fro = conf_info.atoms_froz_active.type.size();
+
+    Eigen::Index N_mov = cache_.n_mov;
+    Eigen::Index N_fro = cache_.n_fro;
+    Eigen::Index n1 = cache_.n1;
+    Eigen::Index n2 = cache_.n2;
+
+    // Moving-moving pairs
+    if (N_mov > 1) {
+        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
+                gpr::Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                cache_.pair_types.push_back(pt);
+
+                std::vector<double> ir1(n1), ir2(n2);
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    ir1[n] = 1.0 / (gpr::coord::at(x1, n, j) -
+                                    gpr::coord::at(x1, n, i))
+                                       .norm();
+                }
+                for (Eigen::Index m = 0; m < n2; ++m) {
+                    ir2[m] = 1.0 / (gpr::coord::at(x2, m, j) -
+                                    gpr::coord::at(x2, m, i))
+                                       .norm();
+                }
+                cache_.invr_x1.push_back(std::move(ir1));
+                cache_.invr_x2.push_back(std::move(ir2));
+            }
+        }
+    }
+
+    // Moving-frozen pairs
+    if (N_fro > 0) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
+                Eigen::Vector3d froz_pos =
+                    gpr::coord::at(conf_info.atoms_froz_active.positions, 0, i);
+                gpr::Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                cache_.pair_types.push_back(pt);
+
+                std::vector<double> ir1(n1), ir2(n2);
+                for (Eigen::Index n = 0; n < n1; ++n) {
+                    ir1[n] =
+                        1.0 / (gpr::coord::at(x1, n, j) - froz_pos).norm();
+                }
+                for (Eigen::Index m = 0; m < n2; ++m) {
+                    ir2[m] =
+                        1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
+                }
+                cache_.invr_x1.push_back(std::move(ir1));
+                cache_.invr_x2.push_back(std::move(ir2));
+            }
+        }
+    }
+
+    cache_.valid = true;
+}
+
+void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
+                               const gpr::AtomsConfiguration& conf_info,
+                               const gpr::FieldMatrixd& lengthscale,
+                               gpr::FieldMatrixd& dist)
+{
+    if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
+        dist_at(x1, x2, conf_info, lengthscale, dist);
+        return;
+    }
+
+    Eigen::Index n1 = cache_.n1;
+    Eigen::Index n2 = cache_.n2;
+    Eigen::Index size_s2 = lengthscale.size();
+
+    dist.resize(n1, n2);
+    dist.setZero();
+
+    gpr::FieldMatrixd s2;
+    s2.resize(1, size_s2);
+    for (Eigen::Index n = 0; n < s2.size(); ++n)
+        *(s2.data() + n) =
+            1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
+
+    if (size_s2 == 1) {
+        double ref_s2 = s2(0, 0);
+        size_s2 = conf_info.n_pt;
+        s2.resize(1, size_s2);
+        for (Eigen::Index n = 0; n < size_s2; ++n) {
+            s2(0, n) = ref_s2;
+        }
+    }
+
+    // Accumulate from cached inverse distances
+    for (size_t p = 0; p < cache_.pair_types.size(); ++p) {
+        gpr::Index_t pt = cache_.pair_types[p];
+        double two_s2 = 2.0 * s2(0, pt);
+        const double* ir1 = cache_.invr_x1[p].data();
+        const double* ir2 = cache_.invr_x2[p].data();
+
+#ifdef USE_OPENMP
+        #pragma omp parallel for schedule(static)
+#endif
+        for (Eigen::Index n = 0; n < n1; ++n) {
+            double invr_ij_1 = ir1[n];
+#ifdef USE_HIGHWAY
+            if (n2 >= 8) {
+                gpr::hwy_kernels::accumulate_invr_diff_sq(
+                    dist.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
+            } else {
+#endif
+            for (Eigen::Index m = 0; m < n2; ++m) {
+                double invr_diff = invr_ij_1 - ir2[m];
+                dist(n, m) += two_s2 * invr_diff * invr_diff;
+            }
+#ifdef USE_HIGHWAY
+            }
+#endif
+        }
+    }
+
+    Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()) =
+        Eigen::Map<Eigen::ArrayXd>(dist.data(), dist.size()).sqrt();
+}
+
+void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
+                                  const gpr::AtomsConfiguration& conf_info,
+                                  const gpr::FieldMatrixd& lengthscale,
+                                  gpr::FieldMatrixd& dist_sq)
+{
+    if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
+        // Fallback: compute via dist_at then square
+        dist_at(x1, x2, conf_info, lengthscale, dist_sq);
+        dist_sq.array() *= dist_sq.array();
+        return;
+    }
+
+    Eigen::Index n1 = cache_.n1;
+    Eigen::Index n2 = cache_.n2;
+    Eigen::Index size_s2 = lengthscale.size();
+
+    dist_sq.resize(n1, n2);
+    dist_sq.setZero();
+
+    gpr::FieldMatrixd s2;
+    s2.resize(1, size_s2);
+    for (Eigen::Index n = 0; n < s2.size(); ++n)
+        *(s2.data() + n) =
+            1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
+
+    if (size_s2 == 1) {
+        double ref_s2 = s2(0, 0);
+        size_s2 = conf_info.n_pt;
+        s2.resize(1, size_s2);
+        for (Eigen::Index n = 0; n < size_s2; ++n) {
+            s2(0, n) = ref_s2;
+        }
+    }
+
+    for (size_t p = 0; p < cache_.pair_types.size(); ++p) {
+        gpr::Index_t pt = cache_.pair_types[p];
+        double two_s2 = 2.0 * s2(0, pt);
+        const double* ir1 = cache_.invr_x1[p].data();
+        const double* ir2 = cache_.invr_x2[p].data();
+
+#ifdef USE_OPENMP
+        #pragma omp parallel for schedule(static)
+#endif
+        for (Eigen::Index n = 0; n < n1; ++n) {
+            double invr_ij_1 = ir1[n];
+#ifdef USE_HIGHWAY
+            if (n2 >= 8) {
+                gpr::hwy_kernels::accumulate_invr_diff_sq(
+                    dist_sq.data() + n * n2, ir2, invr_ij_1, two_s2, n2);
+            } else {
+#endif
+            for (Eigen::Index m = 0; m < n2; ++m) {
+                double invr_diff = invr_ij_1 - ir2[m];
+                dist_sq(n, m) += two_s2 * invr_diff * invr_diff;
+            }
+#ifdef USE_HIGHWAY
+            }
+#endif
+        }
+    }
+    // No sqrt -- returns squared distances
 }
 
 } /* namespace aux */

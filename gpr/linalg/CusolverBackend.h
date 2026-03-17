@@ -146,33 +146,73 @@ inline void d2h(double* dst, const double* src, size_t n)
                "d2h");
 }
 
+// ---------- persistent device state ----------
+// Keeps the Cholesky factor L on device between cholesky(), forward_solve(),
+// back_solve(), and cholesky_inverse() calls.  This eliminates redundant h2d
+// copies of the n*n matrix during the optimization inner loop, where the
+// pattern is always: cholesky -> forward_solve -> back_solve -> cholesky_inverse.
+struct DeviceState {
+    DevBuf d_L;
+    int cached_n = 0;
+    bool l_on_device = false;
+
+    static DeviceState& instance()
+    {
+        static DeviceState s;
+        return s;
+    }
+
+    void ensureCapacity(int n)
+    {
+        if (n != cached_n) {
+            d_L = DevBuf(static_cast<size_t>(n) * n);
+            cached_n = n;
+            l_on_device = false;
+        }
+    }
+
+    void invalidate() { l_on_device = false; }
+
+private:
+    DeviceState() = default;
+};
+
 }  // namespace detail
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     const int n = static_cast<int>(C.rows());
-    detail::DevBuf d_A(n * n);
-    detail::h2d(d_A, C.data(), n * n);
+    auto& state = detail::DeviceState::instance();
+    state.ensureCapacity(n);
+
+    detail::h2d(state.d_L, C.data(), n * n);
 
     // Query workspace
     int lwork = 0;
     detail::check_cusolver(
         cusolverDnDpotrf_bufferSize(detail::cusolver_handle(),
-                                    CUBLAS_FILL_MODE_LOWER, n, d_A, n, &lwork),
+                                    CUBLAS_FILL_MODE_LOWER, n, state.d_L, n,
+                                    &lwork),
         "potrf_bufferSize");
     detail::DevBuf d_work(lwork);
     detail::DevInt d_info;
 
     detail::check_cusolver(
         cusolverDnDpotrf(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER, n,
-                         d_A, n, d_work, lwork, d_info),
+                         state.d_L, n, d_work, lwork, d_info),
         "potrf");
 
     int info = d_info.get();
-    if (info != 0) return false;
+    if (info != 0) {
+        state.invalidate();
+        return false;
+    }
+
+    // L stays on device for subsequent forward_solve/back_solve/cholesky_inverse
+    state.l_on_device = true;
 
     L.resize(n, n);
-    detail::d2h(L.data(), d_A, n * n);
+    detail::d2h(L.data(), state.d_L, n * n);
     // Zero upper triangle
     for (int j = 1; j < n; ++j)
         for (int i = 0; i < j; ++i)
@@ -184,15 +224,25 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
     const int n = static_cast<int>(L.rows());
-    detail::DevBuf d_L(n * n);
+    auto& state = detail::DeviceState::instance();
+
+    // Reuse cached L if available; otherwise upload
+    double* d_L_ptr;
+    detail::DevBuf d_L_tmp;
+    if (state.l_on_device && state.cached_n == n) {
+        d_L_ptr = state.d_L;
+    } else {
+        d_L_tmp = detail::DevBuf(n * n);
+        detail::h2d(d_L_tmp, L.data(), n * n);
+        d_L_ptr = d_L_tmp;
+    }
+
     detail::DevBuf d_x(n);
-    detail::h2d(d_L, L.data(), n * n);
     detail::h2d(d_x, b.data(), n);
 
-    // Solve L x = b  (Lower, NoTrans, NonUnit)
     detail::check_cublas(
         cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                    CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L, n, d_x, 1),
+                    CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n, d_x, 1),
         "dtrsv fwd");
 
     Eigen::VectorXd x(n);
@@ -204,15 +254,24 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
                                   const Eigen::VectorXd& b)
 {
     const int n = static_cast<int>(L.rows());
-    detail::DevBuf d_L(n * n);
+    auto& state = detail::DeviceState::instance();
+
+    double* d_L_ptr;
+    detail::DevBuf d_L_tmp;
+    if (state.l_on_device && state.cached_n == n) {
+        d_L_ptr = state.d_L;
+    } else {
+        d_L_tmp = detail::DevBuf(n * n);
+        detail::h2d(d_L_tmp, L.data(), n * n);
+        d_L_ptr = d_L_tmp;
+    }
+
     detail::DevBuf d_x(n);
-    detail::h2d(d_L, L.data(), n * n);
     detail::h2d(d_x, b.data(), n);
 
-    // Solve L^T x = b  (Lower, Trans, NonUnit)
     detail::check_cublas(
         cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                    CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L, n, d_x, 1),
+                    CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n, d_x, 1),
         "dtrsv back");
 
     Eigen::VectorXd x(n);
@@ -245,10 +304,20 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());
-    detail::DevBuf d_A(n * n);
-    detail::h2d(d_A, L.data(), n * n);
 
-    // dpotri computes the inverse from the Cholesky factor in-place
+    // dpotri overwrites input, so always use a fresh copy.
+    // If L is cached on device, copy from device to avoid h2d of host L.
+    detail::DevBuf d_A(n * n);
+    auto& state = detail::DeviceState::instance();
+    if (state.l_on_device && state.cached_n == n) {
+        detail::check_cuda(
+            cudaMemcpy(d_A, state.d_L, static_cast<size_t>(n) * n * sizeof(double),
+                       cudaMemcpyDeviceToDevice),
+            "d2d potri");
+    } else {
+        detail::h2d(d_A, L.data(), n * n);
+    }
+
     int lwork = 0;
     detail::check_cusolver(
         cusolverDnDpotri_bufferSize(detail::cusolver_handle(),
