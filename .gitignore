@@ -213,6 +213,15 @@ docs/source/xml/
 docs/source/api/
 docs/doctrees/
 docs/build/
+# Generated RST from org-mode (tracked in orgmode/)
+docs/source/*.rst
+docs/source/contributing/
+
+# Coq build artifacts
+proofs/*.vo
+proofs/*.vok
+proofs/*.vos
+proofs/*.glob
 
 # Claude config
 CLAUDE.md
