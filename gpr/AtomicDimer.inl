@@ -28,7 +28,7 @@ inline double AtomicDimer::calculateCurvature(
     return curvature;
 }
 
-inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint()
+inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint() const
 {
     Eigen::VectorXd force(middle_point_final.G.cols());
 
@@ -38,7 +38,7 @@ inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint()
     return force;
 }
 
-inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint()
+inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint() const
 {
     Eigen::VectorXd coord(middle_point_final.R.cols());
 
@@ -48,34 +48,34 @@ inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint()
     return coord;
 }
 
-inline gpr::Index_t AtomicDimer::getTotalForceCalls()
+inline gpr::Index_t AtomicDimer::getTotalForceCalls() const
 {
     return num_of_gen_potential_calls;
 }
 
-inline gpr::Index_t AtomicDimer::getTotalGPRForceCalls()
+inline gpr::Index_t AtomicDimer::getTotalGPRForceCalls() const
 {
     return num_of_gpr_potential_calls;
 }
 
-inline gpr::Index_t AtomicDimer::getIterations()
+inline gpr::Index_t AtomicDimer::getIterations() const
 {
     return totalIterations;
 }
 
-inline double AtomicDimer::getFinalEnergy()
+inline double AtomicDimer::getFinalEnergy() const
 {
     return middle_point_final.E(0, 0);
 }
 
-inline double AtomicDimer::getFinalCurvature()
+inline double AtomicDimer::getFinalCurvature() const
 {
     return curvature_final;
 }
 
-inline gpr::Coord* AtomicDimer::getFinalOrientation()
+inline const gpr::Coord& AtomicDimer::getFinalOrientation() const
 {
-    return &orient_final;
+    return orient_final;
 }
 
 inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()

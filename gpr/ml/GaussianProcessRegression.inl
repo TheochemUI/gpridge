@@ -357,22 +357,39 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     optimization_alg = parameters.optimization_alg;
 }
 
-inline LikGaussian* GaussianProcessRegression::getLikGaussian()
+inline LikGaussian& GaussianProcessRegression::getLikGaussian()
 {
-    return lik_gaussian.get();
+    return *lik_gaussian;
 }
 
-inline SexpatCF* GaussianProcessRegression::getSexpAtCovarianceFunction()
+inline const LikGaussian& GaussianProcessRegression::getLikGaussian() const
 {
-    return sexpat_cov_func.get();
+    return *lik_gaussian;
 }
 
-inline ConstantCF* GaussianProcessRegression::getConstantCovarianceFunction()
+inline SexpatCF& GaussianProcessRegression::getSexpAtCovarianceFunction()
 {
-    return const_cov_fun.get();
+    return *sexpat_cov_func;
 }
 
-inline Index_t GaussianProcessRegression::getNumberOfPotentialCalls()
+inline const SexpatCF&
+GaussianProcessRegression::getSexpAtCovarianceFunction() const
+{
+    return *sexpat_cov_func;
+}
+
+inline ConstantCF& GaussianProcessRegression::getConstantCovarianceFunction()
+{
+    return *const_cov_fun;
+}
+
+inline const ConstantCF&
+GaussianProcessRegression::getConstantCovarianceFunction() const
+{
+    return *const_cov_fun;
+}
+
+inline Index_t GaussianProcessRegression::getNumberOfPotentialCalls() const
 {
     return num_of_potential_calls;
 }

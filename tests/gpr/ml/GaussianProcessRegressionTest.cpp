@@ -71,18 +71,18 @@ TEST_F(GaussianProcessRegressionTest, evaluateTrainingCovarianceMatrix)
     gpr::FieldMatrixd K_ref;
     gpr::GPRSetup gpr_parameters;
 
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
     K_ref.resize(14, 14);
 
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);
 
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
-    this->getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
-    this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(6.93874748072254e-009);
+    this->getSexpAtCovarianceFunction().setLengthScale(888.953211438594e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
 
-    this->getConstantCovarianceFunction()->setConstSigma2(1.);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
 
     io_manager.readFromPlainFile(
         "tests/reference/gpr/ml/ReferenceKevalTrCovMatrix.dat", K_ref);
@@ -114,7 +114,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
     gpr::FieldMatrixd K_ref;
     gpr::GPRSetup gpr_parameters;
 
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
     conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
     conf_info.atoms_froz_active.type.resize(1, 26);
     conf_info.atoms_mov.type.resize(1, 2);
@@ -138,14 +138,14 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
 
     conf_info.n_pt = 2;
 
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
         1.01550784341955e+000;
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
-    this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
 
-    this->getConstantCovarianceFunction()->setConstSigma2(1.);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
 
     // Reference C data stored in K_ref:
     io_manager.readFromPlainFile(
@@ -191,7 +191,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     energy_and_gradient.energy = &energy;
     energy_and_gradient.gradient = &gradient;
 
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
     gradient_ref = Eigen::Vector3d(
         3.02932909658129e+000, -2.72358921850395e+000, -7.57715196734936e+000);
@@ -215,18 +215,18 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     y(12) = -25.8161071576406e-003;
     y(13) = -38.3251019392285e-003;
 
-    this->getLikGaussian()->setSigma2(10.0000000000000e-009);
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
 
     parameters.setMu(0.);
     parameters.setS2(1.);
     parameters.setNu(20.);
-    this->getSexpAtCovarianceFunction()->setPriorParametersGaussian(parameters);
-    this->getSexpAtCovarianceFunction()->setPriorParametersSqrtt(parameters);
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(6.93874748072254e-009);
-    this->getSexpAtCovarianceFunction()->setLengthScale(888.953211438594e-006);
-    this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setPriorParametersGaussian(parameters);
+    this->getSexpAtCovarianceFunction().setPriorParametersSqrtt(parameters);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(6.93874748072254e-009);
+    this->getSexpAtCovarianceFunction().setLengthScale(888.953211438594e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
 
-    this->getConstantCovarianceFunction()->setConstSigma2(1.);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
 
     gpr_parameters.jitter_sigma2 = 0.;
     this->setParameters(gpr_parameters);
@@ -324,17 +324,17 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     observation_image1.R(1, 4) = 9.95517051512886e+000;
     observation_image1.R(1, 5) = 7.87274215046670e+000;
 
-    this->getLikGaussian()->setSigma2(10.0000000000000e-009);
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
 
-    this->getConstantCovarianceFunction()->setConstSigma2(1.);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
 
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
         1.01550784341955e+000;
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
-    this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
 
     this->setJitterSigma2(0.);
 
@@ -487,17 +487,17 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
     conf_info.n_pt = 2;
 
-    this->getLikGaussian()->setSigma2(10.0000000000000e-009);
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
 
-    this->getConstantCovarianceFunction()->setConstSigma2(1.);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
 
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef().resize(1, 2);
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 0) =
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
         1.01550784341955e+000;
-    this->getSexpAtCovarianceFunction()->getLengthScaleRef()(0, 1) =
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
-    this->getSexpAtCovarianceFunction()->setMagnSigma2(8.17015647431529e-006);
-    this->getSexpAtCovarianceFunction()->setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
 
     //    this->setDeriv(7);
     this->setJitterSigma2(0.);
