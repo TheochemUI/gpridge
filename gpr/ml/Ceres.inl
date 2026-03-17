@@ -36,13 +36,11 @@ public:
         const int n_vars = parameter_block_sizes()[0];
         Eigen::Map<const Eigen::VectorXd> w_current(parameters[0], n_vars);
 
-        gpr::EnergyAndGradient eg;
         double raw_energy;
-        eg.energy = &raw_energy;
 
         if (jacobians != nullptr && jacobians[0] != nullptr) {
             Eigen::VectorXd raw_gradient(n_vars);
-            eg.gradient = &raw_gradient;
+            gpr::EnergyAndGradient eg(raw_energy, raw_gradient);
 
             // 1. Call your function to get the raw, unscaled energy and
             // gradient.
@@ -68,7 +66,7 @@ public:
         } else {
             // Gradient is not requested.
             Eigen::VectorXd grad_dummy;
-            eg.gradient = &grad_dummy;
+            gpr::EnergyAndGradient eg(raw_energy, grad_dummy);
             (holder_.*func_to_min_)(w_current, x_, x_ind_, y_, eg);
 
             // Still scale the residual even if jacobian is not requested.

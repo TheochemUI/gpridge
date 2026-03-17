@@ -618,16 +618,16 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
     H5Easy::File file("gpr_optim_out.h5", H5Easy::File::OpenOrCreate);
     H5Easy::dump(
         file, "/" + addl_group + "/" + std::to_string(idx) + "/positions",
-        Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.R.data()),
-                                    middle_point.R.size()));
+        Eigen::Map<const Eigen::VectorXd>(middle_point.R.data(),
+                                          middle_point.R.size()));
     H5Easy::dump(
         file, "/" + addl_group + "/" + std::to_string(idx) + "/gradients",
-        Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.G.data()),
-                                    middle_point.G.size()));
+        Eigen::Map<const Eigen::VectorXd>(middle_point.G.data(),
+                                          middle_point.G.size()));
     H5Easy::dump(
         file, "/" + addl_group + "/" + std::to_string(idx) + "/energy",
-        Eigen::Map<Eigen::VectorXd>(const_cast<double*>(middle_point.E.data()),
-                                    middle_point.E.size()));
+        Eigen::Map<const Eigen::VectorXd>(middle_point.E.data(),
+                                          middle_point.E.size()));
 }
 #endif
 
@@ -825,9 +825,9 @@ void AtomicDimer::callGeneralPotentialFromEON(
     // Energy at middle point
     U = mid_point.E.data();
 
-    // NOTE: atomicNrs reused from is_frozen for the eOn potential interface
-    // Atom types
-    atomicNrs = reinterpret_cast<const int*>(atoms_config.is_frozen.data());
+    // Atom types: use the proper atomicNrs field (FieldMatrixi) instead of
+    // reinterpret_cast from is_frozen (uint8_t), which was undefined behavior.
+    atomicNrs = atoms_config.atomicNrs.data();
 
     // Call for the potential calculations
     potential.force(N, R, atomicNrs, F, U, nullptr /*variance*/, box);

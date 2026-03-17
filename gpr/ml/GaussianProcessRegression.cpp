@@ -355,15 +355,15 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 {
     setParameters(w);
 
-    *energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
+    energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
 
-    if (fabs(*energy_and_gradient.energy) <= DBL_EPSILON) {
+    if (fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
         err << "Energy field is empty!"
             << "\n";
-        energy_and_gradient.gradient->setZero();
+        energy_and_gradient.gradient.setZero();
     } else {
-        evaluateGradient(x, x_ind, y, *energy_and_gradient.gradient);
+        evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
     }
 }
 

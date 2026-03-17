@@ -25,7 +25,7 @@ protected:
         out << "3\n";
         out << "Lattice=\"10.0 0.0 0.0 0.0 10.0 0.0 0.0 0.0 10.0\" "
                "Properties=species:S:1:pos:R:3"
-            << std::endl;
+            << '\n';
         out << "Cu 1.0 2.0 3.0\n";
         out << "Cu 4.0 5.0 6.0\n";
         out << "H 7.0 8.0 9.0\n";
