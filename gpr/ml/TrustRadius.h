@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file TrustRadius.h
+ * @brief Trust radius for GP surrogate validity.
+ *
+ * Controls how far the GP surrogate can be trusted by measuring
+ * the Euclidean distance from a candidate point to the nearest
+ * training point and clipping displacements that exceed the
+ * trust boundary.
+ *
+ * Ported from ChemGP (Rust) trust.rs.
+ */
+
+#ifndef GPR_ML_TRUSTRADIUS_H_
+#define GPR_ML_TRUSTRADIUS_H_
+
+#include <Eigen/Dense>
+
+#include "../../backend/Macros.h"
+
+namespace gpr {
+
+/**
+ * @brief Trust radius enforcement for GP surrogate models.
+ *
+ * Stores training data positions and provides distance queries
+ * and displacement clipping relative to a trust radius boundary.
+ */
+class TrustRadius {
+public:
+    TrustRadius() = default;
+
+    /**
+     * @brief Store training positions for distance queries.
+     *
+     * @param R_train Matrix of training positions (n_samples x dim).
+     *                Each row is one training point.
+     */
+    void setTrainingData(const EigenMatrix& R_train);
+
+    /**
+     * @brief Minimum Euclidean distance from x_new to any training point.
+     *
+     * @param x_new Query point
+     * @return Minimum distance (infinity if no training data)
+     */
+    double distanceToTraining(const Eigen::VectorXd& x_new) const;
+
+    /**
+     * @brief Check whether x_new is within the trust radius of training data.
+     *
+     * @param x_new Query point
+     * @param radius Trust radius threshold
+     * @return True if distanceToTraining(x_new) <= radius
+     */
+    bool isWithinTrust(const Eigen::VectorXd& x_new, double radius) const;
+
+    /**
+     * @brief Clip a displacement to the trust radius boundary.
+     *
+     * Given a reference point x_ref (typically the nearest training point)
+     * and a new point x_new, if the displacement exceeds the trust radius
+     * the returned point is scaled back to lie on the boundary (with a
+     * 0.95 safety factor matching the Rust implementation).
+     *
+     * @param x_new Candidate point
+     * @param x_ref Reference point (typically nearest training point)
+     * @param radius Trust radius
+     * @return Clipped point preserving direction from x_ref to x_new
+     */
+    Eigen::VectorXd clipToTrust(const Eigen::VectorXd& x_new,
+                                const Eigen::VectorXd& x_ref,
+                                double radius) const;
+
+    int nTraining() const { return static_cast<int>(R_train_.rows()); }
+
+private:
+    EigenMatrix R_train_;  // (n_samples x dim)
+};
+
+}  // namespace gpr
+
+#endif  // GPR_ML_TRUSTRADIUS_H_

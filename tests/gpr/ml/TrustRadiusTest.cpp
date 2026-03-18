@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+
+#include "../../../gpr/ml/TrustRadius.h"
+#include "../../../backend/Macros.h"
+
+namespace gpr {
+namespace tests {
+
+class TrustRadiusTest : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        // Two training points in 3D
+        R_train.resize(2, 3);
+        R_train.row(0) << 0.0, 0.0, 0.0;
+        R_train.row(1) << 1.0, 0.0, 0.0;
+
+        tr.setTrainingData(R_train);
+    }
+
+    EigenMatrix R_train;
+    TrustRadius tr;
+};
+
+TEST_F(TrustRadiusTest, DistanceToTrainingZeroAtTrainingPoint)
+{
+    // Query at a training point should give distance zero
+    Eigen::Vector3d x_at_train(0.0, 0.0, 0.0);
+    EXPECT_DOUBLE_EQ(tr.distanceToTraining(x_at_train), 0.0);
+
+    Eigen::Vector3d x_at_train2(1.0, 0.0, 0.0);
+    EXPECT_DOUBLE_EQ(tr.distanceToTraining(x_at_train2), 0.0);
+}
+
+TEST_F(TrustRadiusTest, DistanceToTrainingPositiveAway)
+{
+    // A point away from training data should have positive distance
+    Eigen::Vector3d x_away(0.0, 1.0, 0.0);
+    double d = tr.distanceToTraining(x_away);
+    EXPECT_GT(d, 0.0);
+    EXPECT_NEAR(d, 1.0, 1e-12);  // distance to origin is 1.0
+}
+
+TEST_F(TrustRadiusTest, DistanceToTrainingPicksNearest)
+{
+    // Point at (0.5, 0, 0) is equidistant from both training points
+    Eigen::Vector3d x_mid(0.5, 0.0, 0.0);
+    double d = tr.distanceToTraining(x_mid);
+    EXPECT_NEAR(d, 0.5, 1e-12);
+
+    // Point at (0.2, 0, 0) is closer to origin
+    Eigen::Vector3d x_near(0.2, 0.0, 0.0);
+    d = tr.distanceToTraining(x_near);
+    EXPECT_NEAR(d, 0.2, 1e-12);
+}
+
+TEST_F(TrustRadiusTest, IsWithinTrustAtTrainingPoint)
+{
+    Eigen::Vector3d x_at_train(0.0, 0.0, 0.0);
+    EXPECT_TRUE(tr.isWithinTrust(x_at_train, 1.0));
+    EXPECT_TRUE(tr.isWithinTrust(x_at_train, 0.0));  // zero radius, zero distance
+}
+
+TEST_F(TrustRadiusTest, IsWithinTrustFarAway)
+{
+    Eigen::Vector3d x_far(10.0, 10.0, 10.0);
+    EXPECT_FALSE(tr.isWithinTrust(x_far, 1.0));
+}
+
+TEST_F(TrustRadiusTest, ClipToTrustPreservesDirection)
+{
+    // Reference at origin, new point along x-axis at distance 2.0
+    Eigen::Vector3d x_ref(0.0, 0.0, 0.0);
+    Eigen::Vector3d x_new(2.0, 0.0, 0.0);
+    double radius = 1.0;
+
+    Eigen::VectorXd clipped = tr.clipToTrust(x_new, x_ref, radius);
+
+    // Should be scaled to 0.95 * radius along x-axis
+    EXPECT_NEAR(clipped(0), 0.95 * radius, 1e-12);
+    EXPECT_NEAR(clipped(1), 0.0, 1e-12);
+    EXPECT_NEAR(clipped(2), 0.0, 1e-12);
+
+    // Direction should be preserved (positive x)
+    Eigen::VectorXd direction = clipped - x_ref;
+    EXPECT_GT(direction(0), 0.0);
+}
+
+TEST_F(TrustRadiusTest, ClipToTrustNoOpWithinRadius)
+{
+    // Point within trust radius should not be clipped
+    Eigen::Vector3d x_ref(0.0, 0.0, 0.0);
+    Eigen::Vector3d x_new(0.3, 0.0, 0.0);
+    double radius = 1.0;
+
+    Eigen::VectorXd clipped = tr.clipToTrust(x_new, x_ref, radius);
+
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_DOUBLE_EQ(clipped(i), x_new(i));
+    }
+}
+
+TEST_F(TrustRadiusTest, EmptyTrainingDataReturnsInfinity)
+{
+    TrustRadius empty_tr;
+    EigenMatrix empty(0, 3);
+    empty_tr.setTrainingData(empty);
+
+    Eigen::Vector3d x(1.0, 2.0, 3.0);
+    EXPECT_TRUE(std::isinf(empty_tr.distanceToTraining(x)));
+    EXPECT_FALSE(empty_tr.isWithinTrust(x, 100.0));
+}
+
+}  // namespace tests
+}  // namespace gpr
