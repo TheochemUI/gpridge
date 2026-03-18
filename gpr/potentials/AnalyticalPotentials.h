@@ -111,6 +111,81 @@ constexpr double MULLER_BROWN_SADDLES[2][2] = {
     {0.212487, 0.292988},
 };
 
+/**
+ * @brief LEPS (London-Eyring-Polanyi-Sato) potential for collinear A+BC.
+ *
+ * 2D potential in (r_AB, r_BC) coordinates for the collinear reaction
+ * A + BC -> AB + C. Classic benchmark for NEB and dimer methods.
+ *
+ * @param r 2-element vector [r_AB, r_BC]
+ * @return (energy, gradient) pair
+ */
+inline std::pair<double, std::vector<double>>
+leps_energy_gradient(const std::vector<double>& r)
+{
+    constexpr double alpha = 1.942, r_e = 0.742;
+    constexpr double D_ab = 4.746, D_bc = 4.746, D_ac = 3.445;
+    constexpr double S_ab = 0.05, S_bc = 0.30, S_ac = 0.05;
+
+    auto qj = [&](double rr, double d) -> std::tuple<double, double, double, double> {
+        double v = alpha * (rr - r_e);
+        double ev = std::exp(-v);
+        double e2v = std::exp(-2.0 * v);
+        double q = 0.5 * d * (1.5 * e2v - ev);
+        double dq = 0.5 * d * alpha * (-3.0 * e2v + ev);
+        double j = 0.25 * d * (e2v - 6.0 * ev);
+        double dj = 0.25 * d * alpha * (-2.0 * e2v + 6.0 * ev);
+        return {q, dq, j, dj};
+    };
+
+    double r_ab = r[0], r_bc = r[1];
+    double r_ac = r_ab + r_bc;
+
+    auto [q_ab, dq_ab, j_ab, dj_ab] = qj(r_ab, D_ab);
+    auto [q_bc, dq_bc, j_bc, dj_bc] = qj(r_bc, D_bc);
+    auto [q_ac, dq_ac, j_ac, dj_ac] = qj(r_ac, D_ac);
+
+    double op_ab = 1.0 / (1.0 + S_ab);
+    double op_bc = 1.0 / (1.0 + S_bc);
+    double op_ac = 1.0 / (1.0 + S_ac);
+
+    double qs = q_ab * op_ab + q_bc * op_bc + q_ac * op_ac;
+
+    double j_ab_s = j_ab * op_ab;
+    double j_bc_s = j_bc * op_bc;
+    double j_ac_s = j_ac * op_ac;
+
+    double js = j_ab_s * j_ab_s + j_bc_s * j_bc_s + j_ac_s * j_ac_s
+                - j_ab_s * j_bc_s - j_bc_s * j_ac_s - j_ab_s * j_ac_s;
+    double sqrt_j = std::sqrt(std::max(js, 1e-30));
+
+    double e = qs - sqrt_j;
+
+    // Gradients
+    double dj_ab_s = dj_ab * op_ab;
+    double dj_bc_s = dj_bc * op_bc;
+    double dj_ac_s = dj_ac * op_ac;
+
+    double djs_d_ab = dj_ab_s * (2.0 * j_ab_s - j_bc_s - j_ac_s);
+    double djs_d_bc = dj_bc_s * (2.0 * j_bc_s - j_ab_s - j_ac_s);
+    double djs_d_ac = dj_ac_s * (2.0 * j_ac_s - j_bc_s - j_ab_s);
+
+    double de_d_ab = dq_ab * op_ab - 0.5 / sqrt_j * djs_d_ab;
+    double de_d_bc = dq_bc * op_bc - 0.5 / sqrt_j * djs_d_bc;
+    double de_d_ac = dq_ac * op_ac - 0.5 / sqrt_j * djs_d_ac;
+
+    // Chain rule: r_AC = r_AB + r_BC
+    double g_r_ab = de_d_ab + de_d_ac;
+    double g_r_bc = de_d_bc + de_d_ac;
+
+    return {e, {g_r_ab, g_r_bc}};
+}
+
+// Known LEPS stationary points
+constexpr double LEPS_REACTANT[2] = {0.742, 4.0};
+constexpr double LEPS_PRODUCT[2] = {4.0, 0.742};
+constexpr double LEPS_SADDLE[2] = {0.929, 0.929};  // approximate
+
 }  // namespace potentials
 }  // namespace gpr
 
