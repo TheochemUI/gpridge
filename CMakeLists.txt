@@ -164,6 +164,10 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
+    gpr_add_test(test_analytical_potentials tests/gpr/potentials/AnalyticalPotentialsTest.cpp)
+    gpr_add_test(test_factorized tests/gpr/ml/FactorizedLikelihoodTest.cpp)
+    gpr_add_test(test_tp tests/gpr/ml/StudentTProcessRegressionTest.cpp)
+    gpr_add_test(test_bma tests/gpr/ml/BayesianModelAveragingTest.cpp)
 
     if(GPR_OPTIM_USE_HIGHWAY)
         gpr_add_test(test_sexpatcf_hwy
