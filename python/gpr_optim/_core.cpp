@@ -11,6 +11,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/StudentTProcessRegression.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
@@ -538,6 +539,27 @@ NB_MODULE(_core, m) {
       .def("get_num_potential_calls",
            &gpr::GaussianProcessRegression::getNumberOfPotentialCalls,
            "Return the number of potential evaluations during optimization.");
+
+  // --- Student-t Process Regression ---
+  nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(
+      m, "StudentTProcessRegression",
+      "Student-t process regression (heavy-tailed GP variant).\n\n"
+      "Inherits all GP functionality. Adds inverse-gamma hyperprior on\n"
+      "signal variance for robustness to outlier observations.")
+      .def(nb::init<>())
+      .def("set_hyperprior_parameters",
+           &gpr::StudentTProcessRegression::setHyperpriorParameters,
+           "a"_a, "b"_a,
+           "Set inverse-gamma hyperprior shape (a) and scale (b).")
+      .def("get_hyperprior_a",
+           &gpr::StudentTProcessRegression::getHyperpriorA,
+           "Get inverse-gamma shape parameter.")
+      .def("get_hyperprior_b",
+           &gpr::StudentTProcessRegression::getHyperpriorB,
+           "Get inverse-gamma scale parameter.")
+      .def("get_tp_prefactor",
+           &gpr::StudentTProcessRegression::getTPPrefactor,
+           "Get the TP prefactor (signal variance estimate from hyperprior).");
 
   // --- Prior classes ---
   nb::class_<gpr::PriorBase>(

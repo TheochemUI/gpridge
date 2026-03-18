@@ -499,6 +499,17 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         C.diagonal().array() += jitter_sigma2;
     }
 
+    // Catlearn-style corrected noise regularization
+    if (use_correction_) {
+        double K_sum = C.diagonal().sum();
+        Eigen::Index n = C.rows();
+        double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
+        if (std::abs(denom) > 1e-30) {
+            double corr = K_sum * K_sum / denom;
+            C.diagonal().array() += corr;
+        }
+    }
+
     if (linalg::cholesky(C, L)) {
         return true;
     }

@@ -15,6 +15,7 @@ from gpr_optim._core import (
     OptimizationAlgorithms,
     PotentialWrapper,
     PriorBase,
+    StudentTProcessRegression,
     PriorGaussian,
     PriorLogNormal,
     PriorLogUnif,
@@ -64,4 +65,5 @@ __all__ = [
     "_validate_parameters",
     "initialize_atoms_config",
     "run_dimer",
+    "StudentTProcessRegression",
 ]
