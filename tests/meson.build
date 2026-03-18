@@ -38,6 +38,9 @@ test_array = [  #
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
+    ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
+    ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
+    ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
 
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     ['test_analytical_potentials', files('gpr/potentials/AnalyticalPotentialsTest.cpp')],

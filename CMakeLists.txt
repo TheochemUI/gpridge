@@ -67,8 +67,11 @@ add_library(gpr_optim
     gpr/ml/NoiseGridSearch.cpp
     gpr/ml/SCG.cpp
     gpr/ml/BayesianModelAveraging.cpp
+    gpr/ml/RandomFourierFeatures.cpp
     gpr/ml/StudentTProcessRegression.cpp
+    gpr/ml/TrustRadius.cpp
     gpr/observation_models/LikGaussian.cpp
+    gpr/optimization/GPMinimizer.cpp
     gpr/optimization/LBFGS.cpp
     gpr/prior/PriorGaussian.cpp
     gpr/prior/PriorLogNormal.cpp
@@ -170,6 +173,9 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_factorized tests/gpr/ml/FactorizedLikelihoodTest.cpp)
     gpr_add_test(test_tp tests/gpr/ml/StudentTProcessRegressionTest.cpp)
     gpr_add_test(test_bma tests/gpr/ml/BayesianModelAveragingTest.cpp)
+    gpr_add_test(test_rff tests/gpr/ml/RandomFourierFeaturesTest.cpp)
+    gpr_add_test(test_trust tests/gpr/ml/TrustRadiusTest.cpp)
+    gpr_add_test(test_gpminimizer tests/gpr/optimization/GPMinimizerTest.cpp)
 
     if(GPR_OPTIM_USE_HIGHWAY)
         gpr_add_test(test_sexpatcf_hwy
