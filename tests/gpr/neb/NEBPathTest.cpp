@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "../../../gpr/neb/NEBPath.h"
+#include "../../../gpr/potentials/AnalyticalPotentials.h"
+
+namespace {
+
+TEST(NEBPathTest, LinearInterpolation)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 1.0, 1.0;
+
+    gpr::neb::NEBPath path(initial, final_state, 3);
+    ASSERT_EQ(path.numImages(), 5);
+    ASSERT_EQ(path.numIntermediate(), 3);
+
+    // Endpoints
+    EXPECT_NEAR(path.image(0).positions(0), 0.0, 1e-15);
+    EXPECT_NEAR(path.image(4).positions(0), 1.0, 1e-15);
+    EXPECT_TRUE(path.image(0).is_endpoint);
+    EXPECT_TRUE(path.image(4).is_endpoint);
+
+    // Intermediate images linearly interpolated
+    EXPECT_NEAR(path.image(2).positions(0), 0.5, 1e-15);
+    EXPECT_NEAR(path.image(2).positions(1), 0.5, 1e-15);
+}
+
+TEST(NEBPathTest, IntermediatePositionsMatrix)
+{
+    Eigen::VectorXd init(4), fin(4);
+    init << 0, 0, 0, 0;
+    fin << 1, 1, 1, 1;
+
+    gpr::neb::NEBPath path(init, fin, 2);
+    auto R = path.intermediatePositions();
+    ASSERT_EQ(R.rows(), 2);
+    ASSERT_EQ(R.cols(), 4);
+}
+
+TEST(NEBPathTest, NEBForcesCompute)
+{
+    // 1D path on a quadratic potential E = x^2
+    // 5 images: x = -1, -0.5, 0, 0.5, 1
+    Eigen::VectorXd init(1), fin(1);
+    init << -1.0;
+    fin << 1.0;
+
+    gpr::neb::NEBPath path(init, fin, 3, 1.0);
+
+    // Set energies and gradients for E = x^2
+    for (int i = 0; i < path.numImages(); ++i) {
+        double x = path.image(i).positions(0);
+        path.image(i).energy = x * x;
+        path.image(i).gradient.resize(1);
+        path.image(i).gradient(0) = 2.0 * x;  // dE/dx
+    }
+
+    path.computeNEBForces();
+
+    // At the middle image (x=0), the true force is zero and spring forces
+    // should be balanced (equal distances).
+    EXPECT_TRUE(std::isfinite(path.nebForce(2)(0)));
+}
+
+TEST(NEBPathTest, HighestEnergyImage)
+{
+    Eigen::VectorXd init(1), fin(1);
+    init << 0.0;
+    fin << 2.0;
+
+    gpr::neb::NEBPath path(init, fin, 3, 1.0);
+
+    // Set energies: quadratic barrier at x=1
+    for (int i = 0; i < path.numImages(); ++i) {
+        double x = path.image(i).positions(0);
+        path.image(i).energy = -(x - 1.0) * (x - 1.0) + 1.0;
+    }
+
+    int hi = path.highestEnergyImageIndex();
+    // Image at x=1 (index 2) should have highest energy
+    EXPECT_EQ(hi, 2);
+}
+
+TEST(NEBPathTest, ClimbingImage)
+{
+    Eigen::VectorXd init(1), fin(1);
+    init << 0.0;
+    fin << 2.0;
+
+    gpr::neb::NEBPath path(init, fin, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        double x = path.image(i).positions(0);
+        path.image(i).energy = -(x - 1.0) * (x - 1.0) + 1.0;
+        path.image(i).gradient.resize(1);
+        path.image(i).gradient(0) = -2.0 * (x - 1.0);
+    }
+
+    path.enableClimbingImage();
+    EXPECT_TRUE(path.image(2).is_climbing);
+
+    path.computeNEBForces();
+    // Climbing image force should be finite
+    EXPECT_TRUE(std::isfinite(path.nebForce(2)(0)));
+}
+
+TEST(NEBPathTest, MullerBrownPath)
+{
+    // Create a path between two Muller-Brown minima
+    Eigen::VectorXd min1(2), min2(2);
+    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
+            gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
+            gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+
+    gpr::neb::NEBPath path(min1, min2, 7, 0.1);
+    ASSERT_EQ(path.numImages(), 9);
+
+    // Evaluate energies on the Muller-Brown surface
+    for (int i = 0; i < path.numImages(); ++i) {
+        std::vector<double> xy = {path.image(i).positions(0),
+                                   path.image(i).positions(1)};
+        auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
+        path.image(i).energy = e;
+        path.image(i).gradient = Eigen::Map<Eigen::VectorXd>(g.data(), 2);
+    }
+
+    path.computeNEBForces();
+
+    // Highest energy image should be between the two minima
+    int hi = path.highestEnergyImageIndex();
+    EXPECT_GT(path.image(hi).energy, path.image(0).energy)
+        << "Barrier should be higher than endpoint";
+}
+
+}  // namespace

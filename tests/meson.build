@@ -31,6 +31,7 @@ test_array = [  #
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
+    ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
