@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file NEBPath.h
+ * @brief NEB path management: image chain, spring forces, climbing image.
+ *
+ * Manages a chain of atomic images between initial and final states.
+ * Implements the nudged elastic band method with optional climbing image.
+ *
+ * From ChemGP neb.rs, neb_path.rs.
+ *
+ * @see GaussianProcessRegression, AtomicDimer
+ */
+
+#ifndef GPR_NEB_NEBPATH_H_
+#define GPR_NEB_NEBPATH_H_
+
+#include <Eigen/Dense>
+#include <vector>
+
+#include "../../backend/Macros.h"
+#include "../../structures/Structures.h"
+
+namespace gpr {
+namespace neb {
+
+/**
+ * @brief A single image on the NEB path.
+ */
+struct Image {
+    Eigen::VectorXd positions;   // flat [x1,y1,z1,...], 3*N_atoms
+    double energy = 0.0;
+    Eigen::VectorXd gradient;    // dE/dR, same size as positions
+    bool is_endpoint = false;    // true for initial/final (fixed)
+    bool is_climbing = false;    // true for climbing image
+    bool evaluated = false;      // true if energy/gradient computed
+};
+
+/**
+ * @brief NEB path: chain of images between two endpoints.
+ */
+class NEBPath {
+public:
+    /**
+     * @brief Initialize path with linear interpolation between endpoints.
+     *
+     * @param initial Initial state positions (flat)
+     * @param final_state Final state positions (flat)
+     * @param n_images Number of intermediate images (excluding endpoints)
+     * @param spring_constant NEB spring constant k
+     */
+    NEBPath(const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+            int n_images, double spring_constant = 0.1);
+
+    /**
+     * @brief Initialize from IDPP (image dependent pair potential) interpolation.
+     *
+     * Better initial path than linear interpolation for molecular systems.
+     */
+    void initializeIDPP();
+
+    /**
+     * @brief Compute NEB forces for all intermediate images.
+     *
+     * For each image i (not endpoint):
+     *   F_NEB = F_perp + F_spring_parallel
+     *
+     * Where:
+     *   F_perp = F - (F . tau) * tau   (perpendicular to path)
+     *   F_spring = k * (|r_{i+1} - r_i| - |r_i - r_{i-1}|) * tau
+     *   tau = normalized tangent along path
+     *
+     * For climbing image:
+     *   F_CI = F - 2*(F . tau)*tau   (inverted parallel component)
+     */
+    void computeNEBForces();
+
+    /**
+     * @brief Enable climbing image on the highest-energy intermediate image.
+     */
+    void enableClimbingImage();
+
+    /**
+     * @brief Get the highest energy image (saddle point estimate).
+     */
+    int highestEnergyImageIndex() const;
+
+    /**
+     * @brief Get the NEB force for image i.
+     */
+    const Eigen::VectorXd& nebForce(int i) const { return neb_forces_[i]; }
+
+    /**
+     * @brief Access image i.
+     */
+    Image& image(int i) { return images_[i]; }
+    const Image& image(int i) const { return images_[i]; }
+
+    int numImages() const { return static_cast<int>(images_.size()); }
+    int numIntermediate() const { return numImages() - 2; }
+
+    /**
+     * @brief Get all intermediate image positions as a matrix.
+     *
+     * @return Matrix of shape (n_intermediate, n_coords)
+     */
+    EigenMatrix intermediatePositions() const;
+
+    /**
+     * @brief Set energies and gradients for images from an Observation.
+     */
+    void setFromObservation(const Observation& obs, int start_image = 1);
+
+private:
+    std::vector<Image> images_;
+    std::vector<Eigen::VectorXd> neb_forces_;
+    double spring_constant_;
+
+    /**
+     * @brief Compute normalized tangent at image i.
+     */
+    Eigen::VectorXd tangent(int i) const;
+};
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_NEBPATH_H_
