@@ -153,6 +153,20 @@ public:
     void optimize(const Observation& observation);
 
     /**
+     * @brief Alternative optimization via eigendecomposition + noise grid search.
+     *
+     * Assembles the noiseless covariance matrix, eigendecomposes it, then
+     * uses FactorizedLikelihood + NoiseGridSearch to find optimal noise.
+     * The analytical prefactor gives the signal variance (magnSigma2).
+     *
+     * Only works for isotropic lengthscale (single lengthscale for all
+     * pairtypes). For ARD, falls back to optimize().
+     *
+     * @param observation The full set of observed data.
+     */
+    void optimizeFactorized(const Observation& observation);
+
+    /**
      * @brief Calculate potential within GPR model.
      *
      * This auxiliary function calculates energy and gradient predictions for

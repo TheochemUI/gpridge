@@ -36,8 +36,10 @@ test_array = [  #
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
+    ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
 
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
+    ['test_analytical_potentials', files('gpr/potentials/AnalyticalPotentialsTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],

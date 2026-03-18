@@ -12,6 +12,8 @@
 
 #include "GaussianProcessRegression.h"
 
+#include "FactorizedLikelihood.h"
+#include "NoiseGridSearch.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
@@ -1027,6 +1029,59 @@ void GaussianProcessRegression::updateConfiguration(
     // Important: Invalidate the training covariance matrix so it gets
     // recomputed with the new neighbors.
     is_training_cov_matrix_evaluated = false;
+}
+
+void GaussianProcessRegression::optimizeFactorized(
+    const Observation& observation)
+{
+    // For ARD (multiple lengthscales per pairtype), the factorized path
+    // does not apply. Fall back to the SCG-based optimizer.
+    if (sexpat_cov_func->getLengthScaleRef().cols() > 1) {
+        optimize(observation);
+        return;
+    }
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+
+    // Assemble training coordinates and targets
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, opt_R_matrix,
+                                                    opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                  opt_energy_and_gradient);
+
+    // Build the noiseless covariance matrix K_XX
+    EigenMatrix K_XX;
+    evaluateTrainingCovarianceMatrix(opt_R_matrix, opt_R_indices, K_XX);
+
+    // Eigendecompose K_XX
+    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
+    Eigen::VectorXd eigenvalues = solver.eigenvalues();
+    EigenMatrix eigenvectors = solver.eigenvectors();
+
+    // Use FactorizedLikelihood + NoiseGridSearch to find optimal noise
+    FactorizedLikelihood fl;
+    fl.setEigendecomposition(eigenvalues, eigenvectors,
+                             opt_energy_and_gradient);
+
+    NoiseGridSearch searcher;
+    NoiseSearchResult result = searcher.searchGP(fl);
+
+    // Set the optimized parameters back
+    sexpat_cov_func->setMagnSigma2(result.best_prefactor);
+    lik_gaussian->setSigma2(result.best_noise);
+
+    if (this->report_level >= 2) {
+        log_man << "Factorized optimization: noise=" << result.best_noise
+                << " prefactor=" << result.best_prefactor
+                << " NLML=" << result.best_likelihood
+                << " evals=" << result.total_evaluations << "\n";
+    }
+
+    // Rebuild the model with optimal parameters using the full dataset
+    updateModelWithFullData(observation);
 }
 
 } /* namespace gpr */
