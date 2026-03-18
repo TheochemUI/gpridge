@@ -65,6 +65,7 @@ add_library(gpr_optim
     gpr/ml/GaussianProcessRegression.cpp
     gpr/ml/NoiseGridSearch.cpp
     gpr/ml/SCG.cpp
+    gpr/ml/BayesianModelAveraging.cpp
     gpr/ml/StudentTProcessRegression.cpp
     gpr/observation_models/LikGaussian.cpp
     gpr/optimization/LBFGS.cpp
