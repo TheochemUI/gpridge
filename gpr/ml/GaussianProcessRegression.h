@@ -212,8 +212,10 @@ protected:
      * @param gradient Calculated new gradient
      */
     // i.e. gp_g
-    void evaluateGradient(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-                          const Eigen::VectorXd& y, Eigen::VectorXd& gradient);
+    virtual void evaluateGradient(const EigenMatrix& x,
+                                  const Eigen::VectorXd& x_ind,
+                                  const Eigen::VectorXd& y,
+                                  Eigen::VectorXd& gradient);
 
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal
@@ -245,8 +247,9 @@ protected:
      */
     // i.e. gp_e
     // NOTE: train/predict split is a possible future refactor
-    double evaluateEnergy(const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-                          const Eigen::VectorXd& y);
+    virtual double evaluateEnergy(const EigenMatrix& x,
+                                  const Eigen::VectorXd& x_ind,
+                                  const Eigen::VectorXd& y);
 
     /**
      * @brief Evaluate and decompose the covariance matrix using Cholesky
@@ -359,7 +362,7 @@ public:
      * @brief Compute predictive variance for energy and gradient.
      * Corresponds to MATLAB get_variance.m
      */
-    void calculateVariance(Observation& image1);
+    virtual void calculateVariance(Observation& image1);
 
     // NOTE(rg): should be private
     std::unique_ptr<SexpatCF> sexpat_cov_func;
