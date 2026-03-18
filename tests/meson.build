@@ -34,6 +34,8 @@ test_array = [  #
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
+    ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
 
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
