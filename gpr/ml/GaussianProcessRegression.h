@@ -408,8 +408,11 @@ private:
 
     funcmin::ParamOptimizer popt;
     OptimizationAlgorithmSettings opt_alg_settings;
+protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
+
+private:
 
     Index_t num_of_potential_calls;
 
