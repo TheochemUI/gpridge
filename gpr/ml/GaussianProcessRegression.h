@@ -398,6 +398,12 @@ private:
     bool is_decomposed_succesfully;
 
     Index_t num_of_potential_calls;
+
+    // Corrected noise: catlearn-style diagonal regularization.
+    // corr = (sum(K_diag))^2 * eps / (n^2 * eps - 1)
+    bool use_correction_ = false;
+    double correction_eps_ = 1e-10;
+
     AtomsConfiguration atoms_config;
     struct farthest_point_sampling_t {
         int history;
