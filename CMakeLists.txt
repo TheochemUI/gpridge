@@ -61,7 +61,9 @@ add_library(gpr_optim
     gpr/covariance_functions/ConstantCF.cpp
     gpr/covariance_functions/SexpatCF.cpp
     gpr/dimer/Dimer.cpp
+    gpr/ml/FactorizedLikelihood.cpp
     gpr/ml/GaussianProcessRegression.cpp
+    gpr/ml/NoiseGridSearch.cpp
     gpr/ml/SCG.cpp
     gpr/observation_models/LikGaussian.cpp
     gpr/optimization/LBFGS.cpp
