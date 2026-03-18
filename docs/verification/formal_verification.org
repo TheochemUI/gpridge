@@ -453,51 +453,19 @@ for all $\gamma > 0$.
 We state this as a Coq axiom (the full proof requires measure theory beyond
 our scope) and verify the metric properties of the inverse-distance function.
 
-#+BEGIN_SRC coq :tangle ../../proofs/kernel_psd.v
-(* Formal statement of kernel properties for gpr_optim *)
+The existing Coq proofs are in =proofs/GprKernel.v= (141 lines). They prove:
 
-Require Import Reals.
-Require Import Lra.
-Open Scope R_scope.
+1. =kernel_symmetric=: $k(x_1, x_2) = k(x_2, x_1)$
+2. =kernel_nonneg=: $k(x_1, x_2) \geq 0$ when $\sigma^2 \geq 0$
+3. =kernel_self=: $k(x, x) = \sigma^2$
+4. =kernel_self_maximal=: $k(x, y) \leq k(x, x)$
+5. =kernel_bounded=: $0 \leq k(x_1, x_2) \leq \sigma^2$
 
-(* Axiom: Schoenberg's theorem *)
-(* If d is a metric on X, then k(x,y) = exp(-gamma * d(x,y)^2) is
-   positive definite for all gamma > 0. *)
-Axiom schoenberg :
-  forall (X : Type) (d : X -> X -> R),
-    (forall x, d x x = 0) ->
-    (forall x y, d x y = d y x) ->
-    (forall x y, d x y >= 0) ->
-    forall (gamma : R), gamma > 0 ->
-    forall (n : nat) (xs : nat -> X) (cs : nat -> R),
-    (* The kernel matrix is positive semi-definite *)
-    True. (* Full PSD proof omitted; the axiom captures the theorem statement *)
+The distance metric properties (symmetry, self-zero, non-negativity) are
+axiomatized. The full PSD proof via Schoenberg's theorem requires measure
+theory beyond standard Coq =Reals=.
 
-(* The inverse-distance function is a valid metric *)
-Lemma invr_diff_symmetric :
-  forall r1 r2 : R, r1 > 0 -> r2 > 0 ->
-    (1/r1 - 1/r2)^2 = (1/r2 - 1/r1)^2.
-Proof.
-  intros r1 r2 Hr1 Hr2.
-  ring.
-Qed.
-
-Lemma invr_diff_self_zero :
-  forall r : R, r > 0 -> (1/r - 1/r)^2 = 0.
-Proof.
-  intros r Hr.
-  ring.
-Qed.
-
-Lemma invr_diff_nonneg :
-  forall r1 r2 : R, r1 > 0 -> r2 > 0 ->
-    (1/r1 - 1/r2)^2 >= 0.
-Proof.
-  intros r1 r2 Hr1 Hr2.
-  apply Rle_ge.
-  apply Rle_0_sqr.
-Qed.
-#+END_SRC
+See =proofs/GprKernel.v= for the complete proofs.
 
 * Summary
 
