@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file IDPP.h
+ * @brief Image-Dependent Pair Potential for NEB path interpolation.
+ *
+ * IDPP generates better initial NEB paths than linear interpolation by
+ * minimizing the deviation of pairwise distances from linearly interpolated
+ * target distances.
+ *
+ * Two modes:
+ * - Per-image IDPP: each image independently minimized (fast)
+ * - Collective IDPP (S-IDPP): all images with NEB spring forces (better spacing)
+ *
+ * Ported from eOn IDPPObjectiveFunction.cpp.
+ *
+ * @see NEBPath
+ */
+
+#ifndef GPR_NEB_IDPP_H_
+#define GPR_NEB_IDPP_H_
+
+#include <Eigen/Dense>
+#include <vector>
+
+namespace gpr {
+namespace neb {
+
+/**
+ * @brief Compute pairwise distance matrix for a flat coordinate vector.
+ *
+ * @param x Flat positions [x1,y1,z1,x2,y2,z2,...], size 3*n_atoms
+ * @param n_atoms Number of atoms
+ * @return n_atoms x n_atoms symmetric distance matrix
+ */
+Eigen::MatrixXd pairwiseDistances(const Eigen::VectorXd& x, int n_atoms);
+
+/**
+ * @brief IDPP energy for a single image.
+ *
+ * E = 0.5 * sum_{i<j} (r_ij - d_target_ij)^2 / r_ij^4
+ *
+ * @param x Flat positions
+ * @param d_target Target distance matrix
+ * @param n_atoms Number of atoms
+ * @return IDPP energy
+ */
+double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
+                  int n_atoms);
+
+/**
+ * @brief IDPP gradient (dE/dR) for a single image.
+ *
+ * @param x Flat positions
+ * @param d_target Target distance matrix
+ * @param n_atoms Number of atoms
+ * @return IDPP gradient, same size as x
+ */
+Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
+                              const Eigen::MatrixXd& d_target, int n_atoms);
+
+/**
+ * @brief Initialize NEB path via per-image IDPP optimization.
+ *
+ * For each intermediate image:
+ * 1. Compute target distances via linear interpolation of endpoint distances
+ * 2. Start from linear interpolation of positions
+ * 3. Steepest descent on IDPP energy
+ *
+ * @param initial Initial state positions (flat)
+ * @param final_state Final state positions (flat)
+ * @param n_images Number of intermediate images
+ * @param n_atoms Number of atoms
+ * @param max_iter Maximum IDPP optimization iterations per image
+ * @param force_tol Convergence tolerance (max gradient norm)
+ * @param step_size Steepest descent step size
+ * @return Vector of intermediate image positions
+ */
+std::vector<Eigen::VectorXd>
+idppInterpolation(const Eigen::VectorXd& initial,
+                  const Eigen::VectorXd& final_state, int n_images,
+                  int n_atoms, int max_iter = 200, double force_tol = 0.01,
+                  double step_size = 0.1);
+
+/**
+ * @brief Initialize NEB path via collective IDPP with spring forces (S-IDPP).
+ *
+ * All intermediate images optimized collectively with:
+ * - Perpendicular IDPP forces (towards target distances)
+ * - Parallel spring forces (even image spacing)
+ *
+ * @param initial Initial state positions (flat)
+ * @param final_state Final state positions (flat)
+ * @param n_images Number of intermediate images
+ * @param n_atoms Number of atoms
+ * @param spring_constant NEB spring constant
+ * @param max_iter Maximum collective optimization iterations
+ * @param force_tol Convergence tolerance
+ * @param step_size Step size
+ * @return Vector of intermediate image positions
+ */
+std::vector<Eigen::VectorXd>
+collectiveIdppInterpolation(const Eigen::VectorXd& initial,
+                            const Eigen::VectorXd& final_state, int n_images,
+                            int n_atoms, double spring_constant = 0.1,
+                            int max_iter = 500, double force_tol = 0.01,
+                            double step_size = 0.05);
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_IDPP_H_

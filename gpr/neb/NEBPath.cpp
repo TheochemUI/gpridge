@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "NEBPath.h"
+#include "IDPP.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,13 +41,26 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
     }
 }
 
-void NEBPath::initializeIDPP()
+void NEBPath::initializeIDPP(int n_atoms, bool collective)
 {
-    // IDPP: image-dependent pair potential interpolation
-    // Minimizes sum of (1/r_ij - 1/r_ij_target)^2 along the path
-    // where r_ij_target interpolates linearly between endpoint values.
-    // For now, use linear interpolation (IDPP is an optimization on top).
-    // TODO: Implement full IDPP from ChemGP idpp.rs
+    int n_int = numIntermediate();
+    if (n_int <= 0 || n_atoms <= 0) return;
+
+    if (collective) {
+        auto new_positions = collectiveIdppInterpolation(
+            images_[0].positions, images_.back().positions,
+            n_int, n_atoms, spring_constant_);
+        for (int i = 0; i < n_int; ++i) {
+            images_[i + 1].positions = new_positions[i];
+        }
+    } else {
+        auto new_positions = idppInterpolation(
+            images_[0].positions, images_.back().positions,
+            n_int, n_atoms);
+        for (int i = 0; i < n_int; ++i) {
+            images_[i + 1].positions = new_positions[i];
+        }
+    }
 }
 
 Eigen::VectorXd NEBPath::tangent(int i) const

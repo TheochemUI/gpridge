@@ -58,8 +58,14 @@ public:
      * @brief Initialize from IDPP (image dependent pair potential) interpolation.
      *
      * Better initial path than linear interpolation for molecular systems.
+     * Minimizes deviation of pairwise distances from linearly interpolated
+     * endpoint distances. Ported from eOn IDPPObjectiveFunction.
+     *
+     * @param n_atoms Number of atoms (positions.size() / 3)
+     * @param collective If true, use collective IDPP with spring forces (S-IDPP).
+     *                   If false, optimize each image independently.
      */
-    void initializeIDPP();
+    void initializeIDPP(int n_atoms, bool collective = false);
 
     /**
      * @brief Compute NEB forces for all intermediate images.
