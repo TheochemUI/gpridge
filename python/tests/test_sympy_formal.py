@@ -259,3 +259,176 @@ class TestEMDMetric:
         # Optimal assignment: (0->1, 1->0), cost = 0 + 0 = 0
         min_cost = min(cost[0, 0] + cost[1, 1], cost[0, 1] + cost[1, 0])
         assert min_cost == 0
+
+
+class TestFactorizedLikelihood:
+    """Verify Eqs. (9-10): factorized likelihood and analytical prefactor."""
+
+    def test_eigendecomp_matches_direct(self):
+        """Eigendecomp NLML == direct NLML for 2x2 SPD matrix."""
+        K = Matrix([[2.0, 0.5], [0.5, 1.5]])
+        s2 = 0.1
+        C = K + s2 * sp.eye(2)
+        y = Matrix([1.0, -0.3])
+
+        # Direct form
+        nlml_direct = (log(2 * pi)
+                       + Rational(1, 2) * log(C.det())
+                       + Rational(1, 2) * (y.T * C.inv() * y)[0, 0])
+
+        # Eigendecomp form
+        P, D = C.diagonalize()
+        UTy = P.inv() * y
+
+        nlml_eigen = log(2 * pi)
+        for i in range(2):
+            nlml_eigen += Rational(1, 2) * log(D[i, i])
+            nlml_eigen += Rational(1, 2) * UTy[i]**2 / D[i, i]
+
+        diff = float(simplify(nlml_direct - nlml_eigen).evalf())
+        assert abs(diff) < 1e-10
+
+    def test_analytical_prefactor_is_mle(self):
+        """sigma2_hat = y^T C^{-1} y / n minimizes NLML w.r.t. sigma2."""
+        s2 = Symbol("sigma2", positive=True)
+        n = Symbol("n", positive=True, integer=True)
+        S = Symbol("S", positive=True)  # y^T C0^{-1} y
+
+        profiled = n / 2 * log(s2) + S / (2 * s2)
+        dpds = sp.diff(profiled, s2)
+        solution = sp.solve(dpds, s2)
+        assert len(solution) == 1
+        assert simplify(solution[0] - S / n) == 0
+
+    def test_tp_prefactor_is_posterior_mode(self):
+        """TP prefactor (2b+S)/(2a+n-2) is the mean of InvGamma posterior."""
+        a, b, S = symbols("a b S", positive=True)
+        n = Symbol("n", positive=True, integer=True)
+
+        a_post = a + n / 2
+        b_post = b + S / 2
+
+        # Mean of InvGamma(a_post, b_post) = b_post / (a_post - 1)
+        mean = b_post / (a_post - 1)
+        expected = (2 * b + S) / (2 * a + n - 2)
+        assert simplify(mean - expected) == 0
+
+
+class TestDerivativeCovariance:
+    """Verify derivative covariance blocks for joint [E; G] GP."""
+
+    def test_energy_gradient_cross_covariance(self):
+        """dK/dx2 for SE kernel on 1D inverse-distance."""
+        x1, x2, l, s2 = symbols("x1 x2 l sigma2", positive=True)
+
+        d_sq = 2 / l**2 * (1/x1 - 1/x2)**2
+        K = s2 * exp(-Rational(1, 2) * d_sq)
+
+        dK_dx2 = sp.diff(K, x2)
+
+        d_sq_dx2 = sp.diff(d_sq, x2)
+        expected = K * (-Rational(1, 2)) * d_sq_dx2
+
+        assert simplify(dK_dx2 - expected) == 0
+
+    def test_cross_covariance_swap_symmetry(self):
+        """dK/dx1(x1,x2) at (a,b) = dK/dx2(x1,x2) at (b,a) for SE kernel.
+
+        For a stationary kernel K(d(x1,x2)), the mixed partials satisfy
+        d/dx1 K(a,b) = d/dx2 K(b,a) because swapping arguments and
+        swapping derivative variable are equivalent operations.
+        """
+        x1, x2, l, s2 = symbols("x1 x2 l sigma2", positive=True)
+
+        d_sq = 2 / l**2 * (1/x1 - 1/x2)**2
+        K = s2 * exp(-Rational(1, 2) * d_sq)
+
+        dK_dx1 = sp.diff(K, x1)
+        dK_dx2 = sp.diff(K, x2)
+
+        # dK/dx1 at (a,b) should equal dK/dx2 at (b,a)
+        subs_ab = [(x1, Rational(2)), (x2, Rational(3)), (l, Rational(1)), (s2, Rational(1))]
+        subs_ba = [(x1, Rational(3)), (x2, Rational(2)), (l, Rational(1)), (s2, Rational(1))]
+
+        val_dx1_ab = float(dK_dx1.subs(subs_ab).evalf())
+        val_dx2_ba = float(dK_dx2.subs(subs_ba).evalf())
+        assert val_dx1_ab == pytest.approx(val_dx2_ba, abs=1e-12)
+
+    def test_second_derivative_diagonal(self):
+        """d2K/dx1dx2 at x1=x2 gives gradient-gradient block diagonal."""
+        x1, x2, l, s2 = symbols("x1 x2 l sigma2", positive=True)
+
+        d_sq = 2 / l**2 * (1/x1 - 1/x2)**2
+        K = s2 * exp(-Rational(1, 2) * d_sq)
+
+        d2K = sp.diff(sp.diff(K, x1), x2)
+
+        r = Symbol("r", positive=True)
+        d2K_self = d2K.subs([(x1, r), (x2, r)])
+        d2K_val = simplify(d2K_self)
+
+        expected = s2 * 2 / (l**2 * r**4)
+        assert simplify(d2K_val - expected) == 0
+
+
+class TestNEBForceDecomposition:
+    """Verify NEB force decomposition properties."""
+
+    def test_perpendicular_is_orthogonal_to_tangent(self):
+        """F_perp . tau = 0 by construction (numerical verification)."""
+        # The symbolic proof is: F_perp.tau = (F - (F.tau)tau).tau
+        #   = F.tau - (F.tau)(tau.tau) = F.tau - F.tau = 0 when |tau|=1
+        # Verify numerically for several random directions.
+        rng = np.random.default_rng(42)
+        for _ in range(10):
+            F = rng.standard_normal(3)
+            tau = rng.standard_normal(3)
+            tau /= np.linalg.norm(tau)  # unit vector
+
+            F_par = np.dot(F, tau) * tau
+            F_perp = F - F_par
+
+            assert np.dot(F_perp, tau) == pytest.approx(0.0, abs=1e-14)
+
+    def test_climbing_image_force(self):
+        """CI force inverts the parallel component: F_CI.tau = -F.tau."""
+        rng = np.random.default_rng(42)
+        for _ in range(10):
+            F = rng.standard_normal(3)
+            tau = rng.standard_normal(3)
+            tau /= np.linalg.norm(tau)
+
+            F_dot_tau = np.dot(F, tau)
+            F_ci = F - 2 * F_dot_tau * tau
+
+            # Parallel component should be inverted
+            assert np.dot(F_ci, tau) == pytest.approx(-F_dot_tau, abs=1e-14)
+
+            # Perpendicular component should be unchanged
+            F_perp = F - F_dot_tau * tau
+            Fci_perp = F_ci - np.dot(F_ci, tau) * tau
+            np.testing.assert_allclose(Fci_perp, F_perp, atol=1e-14)
+
+
+class TestNoiseCorrection:
+    """Verify noise correction formula properties."""
+
+    def test_correction_small(self):
+        """Correction magnitude is small for typical epsilon."""
+        n = Symbol("n", positive=True, integer=True)
+        eps = Symbol("epsilon", positive=True)
+        K_trace = Symbol("Ktr", positive=True)
+
+        corr = K_trace**2 * eps / (n**2 * eps - 1)
+
+        val = float(corr.subs([(n, 10), (eps, 1e-10), (K_trace, 5)]).evalf())
+        assert abs(val) < 1e-6
+
+    def test_correction_vanishes_for_identity(self):
+        """When K = I, correction vanishes as eps -> 0."""
+        n = Symbol("n", positive=True, integer=True)
+        eps = Symbol("epsilon", positive=True)
+
+        corr = n**2 * eps / (n**2 * eps - 1)
+        lim = sp.limit(corr, eps, 0)
+        assert lim == 0

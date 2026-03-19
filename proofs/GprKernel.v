@@ -123,6 +123,59 @@ Proof.
     assumption.
 Qed.
 
+(** ** Theorem 6: Kernel stationarity
+
+    The SE kernel depends on x1, x2 only through d(x1, x2).
+    That is, K(x1, x2) = f(d(x1, x2)) for f(d) = sigma2 * exp(-d^2/2).
+
+    We prove this by showing K is invariant under any transformation
+    that preserves pairwise distances. *)
+
+Definition se_kernel_from_dist (sigma2 d : R) : R :=
+  sigma2 * exp (- (1/2) * d * d).
+
+Theorem kernel_is_stationary :
+  forall sigma2 x1 x2,
+    se_kernel sigma2 x1 x2 = se_kernel_from_dist sigma2 (dist x1 x2).
+Proof.
+  intros sigma2 x1 x2.
+  unfold se_kernel, se_kernel_from_dist.
+  reflexivity.
+Qed.
+
+(** Corollary: if two pairs have the same distance, they have the same
+    covariance. *)
+Theorem equal_distance_equal_covariance :
+  forall sigma2 x1 x2 x3 x4,
+    dist x1 x2 = dist x3 x4 ->
+    se_kernel sigma2 x1 x2 = se_kernel sigma2 x3 x4.
+Proof.
+  intros sigma2 x1 x2 x3 x4 Hdist.
+  unfold se_kernel.
+  rewrite Hdist.
+  reflexivity.
+Qed.
+
+(** ** Theorem 7: Kernel monotonicity in distance
+
+    K is a decreasing function of d: closer configurations have
+    higher covariance. *)
+
+Theorem kernel_decreasing_in_distance :
+  forall sigma2 d1 d2,
+    sigma2 >= 0 -> d1 >= 0 -> d2 >= 0 -> d1 <= d2 ->
+    se_kernel_from_dist sigma2 d2 <= se_kernel_from_dist sigma2 d1.
+Proof.
+  intros sigma2 d1 d2 Hs Hd1 Hd2 Hle.
+  unfold se_kernel_from_dist.
+  apply Rmult_le_compat_l.
+  - lra.
+  - apply Rlt_le. apply exp_increasing.
+    assert (d1 * d1 <= d2 * d2).
+    { apply Rmult_le_compat; lra. }
+    lra.
+Qed.
+
 (** ** Uniform prior: log-probability is zero *)
 
 Definition uniform_log_prior (x : R) : R := 0.
