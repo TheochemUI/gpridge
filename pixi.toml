@@ -90,7 +90,20 @@ test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 
 [feature.proofs.dependencies]
-coq = ">=8.12.2,<9"
+opam = ">=2.5"
+ocaml = ">=5.2"
+
+[feature.proofs.tasks]
+opam-init = { cmd = "opam init --bare --no-setup --disable-sandboxing -y || true" }
+opam-switch = { cmd = "opam switch create gpr_proofs ocaml-base-compiler.5.2.1 -y || true", depends-on = ["opam-init"] }
+opam-deps = { cmd = "opam install coq.8.19.2 coq-coquelicot.3.4.2 coq-mathcomp-analysis.1.5.0 -y", depends-on = ["opam-switch"] }
+coq-kernel = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprKernel.v", depends-on = ["opam-deps"] }
+coq-deriv = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDerivative.v", depends-on = ["coq-kernel"] }
+coq-posterior = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprPosterior.v", depends-on = ["coq-kernel"] }
+coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprApproximation.v", depends-on = ["coq-kernel", "coq-posterior"] }
+coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
+coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
+coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-approx", "coq-dimer", "coq-neb"] }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
