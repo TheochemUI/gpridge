@@ -33,14 +33,13 @@ test_array = [  #
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
-    ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
-    ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    # test_gpr and test_scg registered separately below with extended timeout
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
-    ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
+    # test_gpminimizer registered separately below with extended timeout
 
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
     ['test_analytical_potentials', files('gpr/potentials/AnalyticalPotentialsTest.cpp')],
@@ -53,7 +52,7 @@ test_array = [  #
     ['test_prior_tt', files('gpr/prior/PriorTTest.cpp')],
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
-    ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
@@ -73,6 +72,29 @@ foreach test : test_array
         ),
         workdir: meson.project_source_root(),
         env: test_env,
+    )
+endforeach
+
+# Tests that run full GP/TP optimization (slow in debug, need extended timeout)
+foreach slow_test : [
+    ['test_gpr', files('gpr/ml/GaussianProcessRegressionTest.cpp')],
+    ['test_scg', files('gpr/ml/SCGTest.cpp')],
+    ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
+    ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
+]
+    test(
+        slow_test.get(0),
+        executable(
+            slow_test.get(0),
+            sources: [slow_test.get(1)],
+            dependencies: test_deps,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+        timeout: 600,
     )
 endforeach
 
