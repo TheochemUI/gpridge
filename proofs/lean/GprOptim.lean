@@ -5,3 +5,5 @@ import GprOptim.HouseholderReflection
 import GprOptim.RetrainingConvergence
 import GprOptim.SurrogateConvergence
 import GprOptim.LengthscaleConvergence
+import GprOptim.BMAVariance
+import GprOptim.DerivativeRKHS
