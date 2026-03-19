@@ -61,6 +61,7 @@ add_library(gpr_optim
     gpr/covariance_functions/ConstantCF.cpp
     gpr/covariance_functions/SexpatCF.cpp
     gpr/dimer/Dimer.cpp
+    gpr/capi/gpr_optim_c.cpp
     gpr/neb/AcquisitionStrategy.cpp
     gpr/neb/GPNEB.cpp
     gpr/neb/IDPP.cpp
