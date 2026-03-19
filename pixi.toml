@@ -94,9 +94,9 @@ opam = ">=2.5"
 ocaml = ">=5.2"
 
 [feature.proofs.tasks]
-opam-init = { cmd = "opam init --bare --no-setup --disable-sandboxing -y || true" }
-opam-switch = { cmd = "opam switch create gpr_proofs ocaml-base-compiler.5.2.1 -y || true", depends-on = ["opam-init"] }
-opam-deps = { cmd = "opam install coq.8.19.2 coq-coquelicot.3.4.2 coq-mathcomp-analysis.1.5.0 -y", depends-on = ["opam-switch"] }
+opam-setup = { cmd = "opam repo set-url default https://opam.ocaml.org 2>/dev/null; opam update -y" }
+opam-switch = { cmd = "opam switch create gpr_proofs ocaml-base-compiler.5.2.1 -y 2>/dev/null || true", depends-on = ["opam-setup"] }
+opam-deps = { cmd = "eval $(opam env --switch=gpr_proofs) && opam install coq.8.19.2 coq-coquelicot.3.4.2 -y", depends-on = ["opam-switch"] }
 coq-kernel = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprKernel.v", depends-on = ["opam-deps"] }
 coq-deriv = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDerivative.v", depends-on = ["coq-kernel"] }
 coq-posterior = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprPosterior.v", depends-on = ["coq-kernel"] }
