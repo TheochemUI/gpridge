@@ -32,6 +32,7 @@ test_array = [  #
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
     ['test_dimer', files('gpr/dimer/DimerTest.cpp')],
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
+    ['test_gpneb', files('gpr/neb/GPNEBTest.cpp')],
     ['test_dimerrotrem', files('gpr/dimer/DimerRotRemTest.cpp')],
     # test_gpr and test_scg registered separately below with extended timeout
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],

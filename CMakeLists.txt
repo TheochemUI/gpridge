@@ -62,6 +62,7 @@ add_library(gpr_optim
     gpr/covariance_functions/SexpatCF.cpp
     gpr/dimer/Dimer.cpp
     gpr/neb/AcquisitionStrategy.cpp
+    gpr/neb/GPNEB.cpp
     gpr/neb/IDPP.cpp
     gpr/neb/NEBPath.cpp
     gpr/ml/ARDGridSearch.cpp
@@ -172,6 +173,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
     gpr_add_test(test_neb tests/gpr/neb/NEBPathTest.cpp)
+    gpr_add_test(test_gpneb tests/gpr/neb/GPNEBTest.cpp)
     gpr_add_test(test_analytical_potentials tests/gpr/potentials/AnalyticalPotentialsTest.cpp)
     gpr_add_test(test_factorized tests/gpr/ml/FactorizedLikelihoodTest.cpp)
     gpr_add_test(test_tp tests/gpr/ml/StudentTProcessRegressionTest.cpp)
