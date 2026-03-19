@@ -4,3 +4,4 @@ import GprOptim.DimerConvergence
 import GprOptim.HouseholderReflection
 import GprOptim.RetrainingConvergence
 import GprOptim.SurrogateConvergence
+import GprOptim.LengthscaleConvergence
