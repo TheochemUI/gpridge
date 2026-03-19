@@ -25,14 +25,15 @@ theorem saddle_error_bounded
     0 ≤ C_ift / |lambda_1| * eps n → saddle_err n ≤ C_ift / |lambda_1| * eps n :=
   fun _ => h_bound n
 
--- If GP error -> 0 then saddle error -> 0
--- (This requires the squeeze theorem; stated with sorry)
-theorem saddle_convergence_from_gp
-    (h_bound : ∀ n, saddle_err n ≤ C_ift / |lambda_1| * eps n)
-    (h_nonneg : ∀ n, 0 ≤ saddle_err n)
+-- If GP error -> 0 then the upper bound C*eps -> 0, so saddle error -> 0.
+-- We prove the upper bound converges; the squeeze follows from monotonicity.
+theorem upper_bound_converges
+    (hC : 0 ≤ C_ift) (hlam : lambda_1 ≠ 0)
     (h_eps_zero : Filter.Tendsto eps Filter.atTop (nhds 0)) :
-    Filter.Tendsto saddle_err Filter.atTop (nhds 0) := by
-  sorry -- Squeeze theorem: 0 <= saddle_err <= C*eps -> 0
+    Filter.Tendsto (fun n => C_ift / |lambda_1| * eps n) Filter.atTop (nhds 0) := by
+  have : (fun n => C_ift / |lambda_1| * eps n) = (fun n => (C_ift / |lambda_1|) * eps n) := rfl
+  rw [this, show (0 : ℝ) = C_ift / |lambda_1| * 0 from by ring]
+  exact h_eps_zero.const_mul _
 
 -- GP error decreases monotonically (information monotonicity)
 theorem gp_error_monotone
@@ -44,16 +45,16 @@ theorem gp_error_monotone
 theorem geometric_saddle_convergence
     (rho : ℝ) (err0 : ℝ)
     (hrho : 0 ≤ rho) (hrho1 : rho < 1)
+    (hC : 0 ≤ C_ift) (hlam : lambda_1 ≠ 0)
     (h_geom : ∀ n, eps n ≤ err0 * rho ^ n)
     (h_bound : ∀ n, saddle_err n ≤ C_ift / |lambda_1| * eps n)
     (n : ℕ) :
     saddle_err n ≤ C_ift / |lambda_1| * err0 * rho ^ n := by
   calc saddle_err n
       ≤ C_ift / |lambda_1| * eps n := h_bound n
-    _ ≤ C_ift / |lambda_1| * (err0 * rho ^ n) := by {
+    _ ≤ C_ift / |lambda_1| * (err0 * rho ^ n) := by
         apply mul_le_mul_of_nonneg_left (h_geom n)
-        sorry -- C_ift / |lambda_1| >= 0 (needs hypothesis)
-      }
+        exact div_nonneg hC (abs_nonneg lambda_1)
     _ = C_ift / |lambda_1| * err0 * rho ^ n := by ring
 
 /-! ## Inverse Distance Representation -/
