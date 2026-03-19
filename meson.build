@@ -75,6 +75,7 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
+    'gpr/neb/GPNEB.cpp',
     'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',
     'gpr/ml/ARDGridSearch.cpp',
