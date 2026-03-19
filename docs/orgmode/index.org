@@ -27,6 +27,7 @@ point searches on potential energy surfaces.  It provides:
 - Analytical test potentials (LJ, Muller-Brown, LEPS)
 - Highway SIMD + OpenMP + runtime CUDA acceleration
 - Python bindings via nanobind with ASE calculator integration
+- C API with Fortran module for interop with legacy simulation codes
 - Dual Meson + CMake build systems
 
 * Tutorial
@@ -37,6 +38,7 @@ point searches on potential energy surfaces.  It provides:
    :caption: Tutorial
 
    tutorial_muller_brown
+   tutorial_fortran
 #+end_export
 
 * How-to Guides
@@ -48,6 +50,7 @@ point searches on potential energy surfaces.  It provides:
 
    howto_tprocess
    howto_gpneb
+   howto_fortran_capi
 #+end_export
 
 * User Guide
