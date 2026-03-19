@@ -364,6 +364,7 @@ if get_option('do_install')
         'managers/io': [
             'ErrorManager.h', 'FileManager.h', 'FileManager.inl', 'LogManager.h',
         ],
+        'gpr/capi': ['gpr_optim_c.h'],
     }
     foreach subdir, hdrs : _impl_headers
         _paths = []
