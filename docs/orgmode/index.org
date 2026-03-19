@@ -17,9 +17,38 @@ point searches on potential energy surfaces.  It provides:
 - Squared-exponential atom-type (SexpatCF) covariance functions designed for
   atomic configurations
 - Joint energy and gradient observations for data-efficient GP modelling
-- SCG and ADAM hyperparameter optimisers
+- Student-t process for robustness to outlier observations
+- SCG hyperparameter optimiser + factorized eigendecomp path
+- Bayesian model averaging over hyperparameters (FBPMGP)
 - Atomic dimer method for transition state searches
-- Python bindings via nanobind
+- GP-accelerated NEB with climbing image and OIE acquisition
+- GP-accelerated geometry minimization
+- Random Fourier Features for O(n) approximate GP
+- Analytical test potentials (LJ, Muller-Brown, LEPS)
+- Highway SIMD + OpenMP + runtime CUDA acceleration
+- Python bindings via nanobind with ASE calculator integration
+- Dual Meson + CMake build systems
+
+* Tutorial
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :caption: Tutorial
+
+   tutorial_muller_brown
+#+end_export
+
+* How-to Guides
+
+#+begin_export rst
+.. toctree::
+   :maxdepth: 2
+   :caption: How-to
+
+   howto_tprocess
+   howto_gpneb
+#+end_export
 
 * User Guide
 
