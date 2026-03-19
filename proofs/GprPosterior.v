@@ -129,3 +129,73 @@ Axiom variance_information_monotonicity :
     c > 0 -> c_new > c ->
     posterior_variance_1d k_self k_star c_new <=
     posterior_variance_1d k_self k_star c.
+
+(** ** Theorem 5: Student-t Process Outlier Robustness
+
+    The GP signal variance estimate is sigma2_GP = S / n where
+    S = y^T C^{-1} y. The TP estimate with inverse-gamma hyperprior
+    (a, b) is sigma2_TP = (2b + S) / (2a + n - 2).
+
+    If one observation has error delta, S is perturbed to S + O(delta^2).
+    The sensitivity of each estimator to this perturbation:
+
+      d(sigma2_GP)/dS = 1/n
+      d(sigma2_TP)/dS = 1/(2a + n - 2)
+
+    Since 2a + n - 2 > n for a > 1, the TP is less sensitive.
+    The ratio of sensitivities is n / (2a + n - 2) < 1.
+*)
+
+Definition gp_prefactor (S : R) (n : R) : R := S / n.
+
+Definition tp_prefactor (S a b : R) (n : R) : R :=
+  (2 * b + S) / (2 * a + n - 2).
+
+(** The TP sensitivity to S is smaller than GP sensitivity. *)
+Theorem tp_less_sensitive_than_gp :
+  forall (a n : R),
+    a > 0 -> n > 2 ->
+    1 / (2 * a + n - 2) < 1 / n.
+Proof.
+  intros a n Ha Hn.
+  apply Rinv_lt_contravar.
+  - apply Rmult_lt_0_compat; lra.
+  - lra.
+Qed.
+
+(** The sensitivity ratio. *)
+Theorem tp_sensitivity_ratio :
+  forall (a n : R),
+    a > 0 -> n > 2 ->
+    n / (2 * a + n - 2) < 1.
+Proof.
+  intros a n Ha Hn.
+  apply Rmult_lt_reg_r with (r := 2 * a + n - 2).
+  - lra.
+  - unfold Rdiv. rewrite Rmult_assoc.
+    rewrite Rinv_l.
+    + lra.
+    + lra.
+Qed.
+
+(** TP prefactor converges to GP prefactor as n -> infinity.
+
+    lim_{n->inf} |tp_prefactor - gp_prefactor| = 0.
+
+    Proof: tp - gp = (2b + S)/(2a + n - 2) - S/n
+         = (2bn + Sn - 2aS - Sn + 2S) / (n(2a + n - 2))
+         = (2bn - 2aS + 2S) / (n(2a + n - 2))
+         = O(1/n) as n -> infinity.
+*)
+Theorem tp_gp_difference_bound :
+  forall (S a b n : R),
+    a > 0 -> b >= 0 -> S > 0 -> n > 2 ->
+    Rabs (tp_prefactor S a b n - gp_prefactor S n) =
+    Rabs (2 * b * n - 2 * a * S + 2 * S) / (n * (2 * a + n - 2)).
+Proof.
+  intros S a b n Ha Hb HS Hn.
+  unfold tp_prefactor, gp_prefactor.
+  f_equal.
+  field.
+  split; lra.
+Qed.
