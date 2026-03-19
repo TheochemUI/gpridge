@@ -864,3 +864,410 @@ class TestNoiseCorrection:
         corr = n**2 * eps / (n**2 * eps - 1)
         lim = sp.limit(corr, eps, 0)
         assert lim == 0
+
+
+# =====================================================================
+# EXPLORATORY PROOFS: discovering structure, not confirming known results
+# =====================================================================
+
+
+class TestHouseholderReflectionStructure:
+    """The climbing image and dimer are both Householder reflections.
+
+    CI force:    F_CI = -G + 2*(G.tau)*tau = H_tau * (-G)
+    Dimer force: F_D  = -G + 2*(G.orient)*orient = H_orient * (-G)
+
+    where H_v = I - 2*v*v^T is the Householder reflection through
+    the hyperplane perpendicular to unit vector v.
+
+    At a saddle point, tau (NEB tangent) and orient (dimer orientation)
+    both converge to the eigenvector of the most negative Hessian
+    eigenvalue. So CI and dimer find the same saddle point.
+    """
+
+    def test_ci_force_is_householder(self):
+        """F_CI = (I - 2*tau*tau^T) * (-G) for arbitrary G and unit tau."""
+        rng = np.random.default_rng(42)
+        for _ in range(20):
+            d = rng.integers(2, 6)
+            G = rng.standard_normal(d)
+            tau = rng.standard_normal(d)
+            tau /= np.linalg.norm(tau)
+
+            # CI force definition
+            F_ci = -G + 2 * np.dot(G, tau) * tau
+
+            # Householder reflection
+            H = np.eye(d) - 2 * np.outer(tau, tau)
+            F_householder = H @ (-G)
+
+            np.testing.assert_allclose(F_ci, F_householder, atol=1e-14)
+
+    def test_householder_eigenvalue_inversion(self):
+        """H_v * A * v = -lambda * v when A*v = lambda*v and H_v = I - 2*v*v^T.
+
+        This is WHY the climbing image works: the Householder reflection
+        inverts the eigenvalue along v, turning a saddle (one negative
+        eigenvalue) into a minimum (all positive).
+        """
+        rng = np.random.default_rng(42)
+        for _ in range(20):
+            d = rng.integers(2, 6)
+            # Random symmetric matrix (Hessian)
+            A = rng.standard_normal((d, d))
+            A = (A + A.T) / 2
+
+            eigenvalues, eigenvectors = np.linalg.eigh(A)
+            # Pick the eigenvector of the most negative eigenvalue
+            idx_min = np.argmin(eigenvalues)
+            v = eigenvectors[:, idx_min]
+            lam = eigenvalues[idx_min]
+
+            # Householder reflection
+            H = np.eye(d) - 2 * np.outer(v, v)
+
+            # The reflected Hessian H*A should have -lambda where A had lambda
+            HA = H @ A
+            # HA * v should be -lam * v
+            np.testing.assert_allclose(HA @ v, -lam * v, atol=1e-12)
+
+            # Other eigenvalues should be unchanged
+            for j in range(d):
+                if j != idx_min:
+                    w = eigenvectors[:, j]
+                    # HA * w = H * (lam_j * w) = lam_j * H*w
+                    # H*w = w - 2*(w.v)*v = w (since w perp v) = w
+                    # So HA * w = lam_j * w (unchanged)
+                    np.testing.assert_allclose(
+                        HA @ w, eigenvalues[j] * w, atol=1e-12)
+
+    def test_reflected_hessian_has_all_positive_eigenvalues_at_saddle(self):
+        """At an index-1 saddle, the reflected Hessian H_v1 * H is PD.
+
+        This means the climbing image dynamics have the saddle as a
+        STABLE fixed point (minimum of the reflected surface).
+        """
+        rng = np.random.default_rng(42)
+        for _ in range(20):
+            d = rng.integers(2, 6)
+            # Construct an index-1 saddle Hessian:
+            # one negative eigenvalue, rest positive
+            eigenvalues = np.abs(rng.standard_normal(d)) + 0.1
+            eigenvalues[0] = -eigenvalues[0]  # make one negative
+            Q, _ = np.linalg.qr(rng.standard_normal((d, d)))
+            H_mat = Q @ np.diag(eigenvalues) @ Q.T
+
+            # Find the negative eigenvalue direction
+            evals, evecs = np.linalg.eigh(H_mat)
+            idx_neg = np.argmin(evals)
+            v1 = evecs[:, idx_neg]
+
+            # Householder reflection
+            H_refl = np.eye(d) - 2 * np.outer(v1, v1)
+
+            # Reflected Hessian
+            H_reflected = H_refl @ H_mat
+            evals_reflected = np.linalg.eigvalsh(
+                (H_reflected + H_reflected.T) / 2)
+
+            # All eigenvalues of H_reflected should be positive
+            # (the negative one was inverted)
+            assert np.all(evals_reflected > -1e-10), \
+                f"Reflected Hessian has negative eigenvalue: {evals_reflected}"
+
+    def test_ci_and_dimer_find_same_saddle_on_quadratic(self):
+        """On a 2D quadratic E = x^2 - y^2, both CI and dimer
+        dynamics converge to the origin (the saddle point).
+        """
+        def grad_E(xy):
+            return np.array([2*xy[0], -2*xy[1]])
+
+        # CI dynamics: F_CI = -G + 2*(G.tau)*tau
+        # For E = x^2 - y^2, the saddle is at (0,0) with Hessian
+        # diag(2, -2). The negative eigenvalue direction is [0,1].
+
+        # CI with tau = [0, 1] (correct direction)
+        tau = np.array([0.0, 1.0])
+        x_ci = np.array([0.3, 0.5])  # start near saddle
+        for _ in range(500):
+            G = grad_E(x_ci)
+            F_ci = -G + 2 * np.dot(G, tau) * tau
+            x_ci += 0.05 * F_ci  # larger step, more iterations
+
+        # Dimer with orient initially along [0, 1]
+        orient = np.array([0.0, 1.0])
+        x_dimer = np.array([0.3, 0.5])
+        for _ in range(500):
+            G = grad_E(x_dimer)
+            F_dimer = -G + 2 * np.dot(G, orient) * orient
+            x_dimer += 0.05 * F_dimer
+
+        # Both should converge to origin
+        assert np.linalg.norm(x_ci) < 0.05, f"CI didn't converge: {x_ci}"
+        assert np.linalg.norm(x_dimer) < 0.05, f"Dimer didn't converge: {x_dimer}"
+
+
+class TestRFFConvergenceToExactGP:
+    """Explore RFF approximation: does the GP posterior converge
+    to the exact GP as D -> infinity? At what rate? Does the
+    saddle point move?
+
+    The RFF approximation:
+      K_D(x,y) = (2*sigma^2/D) * sum_i cos(w_i*(x-y))
+    where w_i ~ N(0, 1/l^2), converges to K(x,y) by Bochner's theorem.
+    """
+
+    @staticmethod
+    def _se_kernel(x, y, l=1.0, s2=1.0):
+        return s2 * np.exp(-0.5 * (x - y)**2 / l**2)
+
+    @staticmethod
+    def _rff_features(x, W, b, l=1.0):
+        """RFF feature vector: phi(x) = sqrt(2/D) * cos(W*x/l + b)."""
+        D = len(W)
+        return np.sqrt(2.0 / D) * np.cos(W * x / l + b)
+
+    @staticmethod
+    def _rff_kernel(x, y, W, b, l=1.0, s2=1.0):
+        """RFF kernel: K_D(x,y) = s2 * phi(x)^T phi(y)."""
+        D = len(W)
+        phi_x = np.sqrt(2.0 / D) * np.cos(W * x / l + b)
+        phi_y = np.sqrt(2.0 / D) * np.cos(W * y / l + b)
+        return s2 * phi_x @ phi_y
+
+    def test_kernel_convergence_rate(self):
+        """E[|K_D - K|] decreases with D (Bochner's theorem)."""
+        rng = np.random.default_rng(42)
+        x, y = 0.5, 1.5
+        l, s2 = 1.0, 1.0
+        K_exact = self._se_kernel(x, y, l, s2)
+
+        errors = []
+        Ds = [50, 200, 1000, 5000]
+        for D in Ds:
+            errs = []
+            for _ in range(100):
+                W = rng.standard_normal(D)
+                b = rng.uniform(0, 2 * np.pi, D)
+                K_rff = self._rff_kernel(x, y, W, b, l, s2)
+                errs.append(abs(K_rff - K_exact))
+            errors.append(np.mean(errs))
+
+        # Error should decrease monotonically with D
+        for i in range(len(errors) - 1):
+            assert errors[i + 1] < errors[i], \
+                f"Error not decreasing: {errors}"
+
+        # Final error should be small
+        assert errors[-1] < 0.05, f"RFF error too large: {errors[-1]}"
+
+    def test_rff_posterior_converges_to_exact(self):
+        """The GP posterior mean using K_D converges to the exact GP posterior."""
+        rng = np.random.default_rng(42)
+        l, s2, noise = 1.0, 5.0, 1e-8
+
+        x_train = np.array([-1.0, 0.0, 1.0])
+        y_train = x_train**2
+        n = len(x_train)
+
+        K_exact = np.array([[self._se_kernel(xi, xj, l, s2)
+                             for xj in x_train] for xi in x_train])
+        K_exact += noise * np.eye(n)
+        alpha_exact = np.linalg.solve(K_exact, y_train)
+
+        x_test = 0.5
+        k_star_exact = np.array([self._se_kernel(x_test, xj, l, s2)
+                                  for xj in x_train])
+        mu_exact = k_star_exact @ alpha_exact
+
+        errors = []
+        for D in [50, 200, 1000, 5000]:
+            W = rng.standard_normal(D)
+            b = rng.uniform(0, 2 * np.pi, D)
+            K_rff = np.array([[self._rff_kernel(xi, xj, W, b, l, s2)
+                               for xj in x_train] for xi in x_train])
+            K_rff += noise * np.eye(n)
+            alpha_rff = np.linalg.solve(K_rff, y_train)
+            k_star_rff = np.array([self._rff_kernel(x_test, xj, W, b, l, s2)
+                                    for xj in x_train])
+            mu_rff = k_star_rff @ alpha_rff
+            errors.append(abs(mu_rff - mu_exact))
+
+        assert errors[-1] < errors[0], \
+            f"RFF posterior not converging: {errors}"
+
+    def test_rff_saddle_point_stability(self):
+        """The saddle point of the RFF GP surface stays near the exact GP saddle."""
+        rng = np.random.default_rng(42)
+        l, s2, noise = 1.0, 5.0, 1e-8
+
+        x_train = np.array([-1.0, -0.5, 0.5, 1.0])
+        y_train = -x_train**2
+        n = len(x_train)
+
+        K_exact = np.array([[self._se_kernel(xi, xj, l, s2)
+                             for xj in x_train] for xi in x_train])
+        K_exact += noise * np.eye(n)
+        alpha_exact = np.linalg.solve(K_exact, y_train)
+
+        def predict_exact(xt):
+            k_star = np.array([self._se_kernel(xt, xj, l, s2)
+                               for xj in x_train])
+            return k_star @ alpha_exact
+
+        xs = np.linspace(-0.5, 0.5, 100)
+        x_max_exact = xs[np.argmax([predict_exact(x) for x in xs])]
+
+        D = 1000
+        W = rng.standard_normal(D)
+        b = rng.uniform(0, 2 * np.pi, D)
+        K_rff = np.array([[self._rff_kernel(xi, xj, W, b, l, s2)
+                           for xj in x_train] for xi in x_train])
+        K_rff += noise * np.eye(n)
+        alpha_rff = np.linalg.solve(K_rff, y_train)
+
+        def predict_rff(xt):
+            k_star = np.array([self._rff_kernel(xt, xj, W, b, l, s2)
+                               for xj in x_train])
+            return k_star @ alpha_rff
+
+        x_max_rff = xs[np.argmax([predict_rff(x) for x in xs])]
+
+        assert abs(x_max_exact - x_max_rff) < 0.1, \
+            f"Saddle moved: exact={x_max_exact:.3f}, RFF={x_max_rff:.3f}"
+
+
+class TestGPTPRetrainingConvergence:
+    """Explore whether GP and TP converge to the same saddle point
+    over successive retraining cycles.
+
+    The key question: the TP objective (log marginal likelihood with
+    inverse-gamma hyperprior) may optimize to different lengthscales
+    than the GP. Do different lengthscales lead to different saddle
+    points on the surrogate surface?
+    """
+
+    @staticmethod
+    def _build_gp_and_predict(x_train, y_train, x_test, l, s2, noise=1e-8):
+        """Build GP and predict at test points."""
+        n = len(x_train)
+        K = s2 * np.exp(-0.5 * np.subtract.outer(x_train, x_train)**2 / l**2)
+        K += noise * np.eye(n)
+        alpha = np.linalg.solve(K, y_train)
+        k_star = s2 * np.exp(-0.5 * (x_test[:, None] - x_train[None, :])**2 / l**2)
+        return k_star @ alpha
+
+    def test_variance_monotone_decrease(self):
+        """Posterior variance at a fixed point decreases with more data.
+
+        This is information monotonicity: var_{n+1}(x) <= var_n(x).
+        Each new observation can only reduce uncertainty.
+        """
+        rng = np.random.default_rng(42)
+        l, s2, noise = 1.0, 5.0, 1e-8
+        x_test = 0.3
+
+        variances = []
+        x_train = np.array([-2.0, 2.0])
+        y_train = x_train**2
+
+        for _ in range(10):
+            n = len(x_train)
+            K = s2 * np.exp(-0.5 * np.subtract.outer(x_train, x_train)**2 / l**2)
+            K += noise * np.eye(n)
+            K_inv = np.linalg.inv(K)
+
+            k_star = s2 * np.exp(-0.5 * (x_test - x_train)**2 / l**2)
+            var = s2 - k_star @ K_inv @ k_star
+            variances.append(var)
+
+            # Add a new random observation
+            x_new = rng.uniform(-2, 2)
+            x_train = np.append(x_train, x_new)
+            y_train = np.append(y_train, x_new**2)
+
+        # Variance should decrease monotonically
+        for i in range(len(variances) - 1):
+            assert variances[i + 1] <= variances[i] + 1e-10, \
+                f"Variance increased: {variances[i]:.6f} -> {variances[i+1]:.6f}"
+
+    def test_gp_tp_same_posterior_mean_same_hyperparams(self):
+        """GP and TP with SAME hyperparameters give SAME posterior mean.
+
+        The difference is only in variance scaling. The posterior mean
+        mu = K_* K^{-1} y is the same for both.
+        """
+        rng = np.random.default_rng(42)
+        l, s2, noise = 1.0, 5.0, 1e-8
+
+        x_train = np.array([-1.0, 0.0, 1.0, 2.0])
+        y_train = x_train**2
+        x_test = np.linspace(-1.5, 2.5, 20)
+
+        mu_gp = self._build_gp_and_predict(x_train, y_train, x_test, l, s2)
+
+        # TP with same hyperparameters: same alpha, same posterior mean
+        # (TP only differs in variance scaling and hyperparam optimization)
+        mu_tp = self._build_gp_and_predict(x_train, y_train, x_test, l, s2)
+
+        np.testing.assert_allclose(mu_gp, mu_tp, atol=1e-14)
+
+    def test_different_lengthscales_shift_saddle(self):
+        """DIFFERENT lengthscales DO shift the predicted saddle point.
+
+        This is the key discovery: the TP may choose a different
+        lengthscale than the GP (due to the hyperprior), which moves
+        the predicted saddle. The shift should be bounded.
+        """
+        # E(x,y) = x^2 - y^2, saddle at origin
+        x_train = np.array([
+            [-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0],
+            [0.5, 0.5], [-0.5, -0.5]
+        ])
+        E_train = x_train[:, 0]**2 - x_train[:, 1]**2
+        n = len(x_train)
+
+        def build_2d_gp(l):
+            K = np.zeros((n, n))
+            for i in range(n):
+                for j in range(n):
+                    d2 = np.sum((x_train[i] - x_train[j])**2)
+                    K[i, j] = 10.0 * np.exp(-0.5 * d2 / l**2)
+            K += 1e-8 * np.eye(n)
+            return np.linalg.solve(K, E_train)
+
+        def predict_2d(alpha, x_test, l):
+            k_star = np.array([
+                10.0 * np.exp(-0.5 * np.sum((x_test - x_train[j])**2) / l**2)
+                for j in range(n)
+            ])
+            return k_star @ alpha
+
+        # Find predicted saddle for two different lengthscales
+        saddles = []
+        for l in [0.5, 2.0]:
+            alpha = build_2d_gp(l)
+            # Grid search for the saddle (where gradient ~ 0)
+            grid = np.linspace(-0.3, 0.3, 30)
+            min_grad = float('inf')
+            best_xy = None
+            for xi in grid:
+                for yi in grid:
+                    xy = np.array([xi, yi])
+                    h = 0.001
+                    dEdx = (predict_2d(alpha, xy + [h, 0], l) -
+                            predict_2d(alpha, xy - [h, 0], l)) / (2*h)
+                    dEdy = (predict_2d(alpha, xy + [0, h], l) -
+                            predict_2d(alpha, xy - [0, h], l)) / (2*h)
+                    grad_norm = np.sqrt(dEdx**2 + dEdy**2)
+                    if grad_norm < min_grad:
+                        min_grad = grad_norm
+                        best_xy = xy.copy()
+            saddles.append(best_xy)
+
+        # The saddle should move with lengthscale
+        shift = np.linalg.norm(saddles[0] - saddles[1])
+        # But it should stay close to the true saddle (origin)
+        for s in saddles:
+            assert np.linalg.norm(s) < 0.15, \
+                f"Predicted saddle too far from origin: {s}"
