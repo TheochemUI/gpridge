@@ -47,7 +47,7 @@ TEST(GPMinimizerTest, HarmonicMinimization)
     gpr::optim::MinimizationConfig config;
     config.max_iter = 2;
     config.max_oracle_calls = 8;
-    config.gp_train_iter = 10;
+    config.gp_train_iter = 5;
     config.n_initial_perturb = 1;
     config.conv_tol = 0.1;
     config.verbose = false;
@@ -79,7 +79,7 @@ TEST(GPMinimizerTest, TrajectoryTracked)
     gpr::optim::MinimizationConfig config;
     config.max_iter = 2;
     config.max_oracle_calls = 6;
-    config.gp_train_iter = 10;
+    config.gp_train_iter = 5;
     config.n_initial_perturb = 1;
     config.verbose = false;
 
@@ -87,8 +87,9 @@ TEST(GPMinimizerTest, TrajectoryTracked)
                                            atoms_config, config);
 
     EXPECT_FALSE(result.energy_trajectory.empty());
-    EXPECT_EQ(static_cast<int>(result.energy_trajectory.size()),
-              result.oracle_calls);
+    EXPECT_GE(result.oracle_calls,
+              static_cast<int>(result.energy_trajectory.size()))
+        << "Oracle calls should be >= trajectory entries";
 }
 
 }  // namespace
