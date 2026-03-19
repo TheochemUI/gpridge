@@ -113,5 +113,61 @@ TEST_F(RandomFourierFeaturesTest, BatchMatchesSingle)
     }
 }
 
+TEST_F(RandomFourierFeaturesTest, RFFPredictionQuality)
+{
+    // Train a simple GP via RFF features and verify predictions match exact GP.
+    // This tests that RFF doesn't degrade prediction quality significantly.
+    const int n_train = 10;
+    const int n_test = 3;
+    const int dim = 2;
+    const double noise = 1e-4;
+
+    Eigen::MatrixXd X_train(n_train, dim);
+    Eigen::VectorXd y_train(n_train);
+    for (int i = 0; i < n_train; ++i) {
+        X_train(i, 0) = -1.0 + 2.0 * i / (n_train - 1);
+        X_train(i, 1) = 0.0;
+        y_train(i) = std::sin(X_train(i, 0));  // simple function
+    }
+
+    Eigen::MatrixXd X_test(n_test, dim);
+    X_test << -0.5, 0.0, 0.0, 0.0, 0.5, 0.0;
+
+    // Exact GP prediction
+    double ls = 1.0;
+    Eigen::MatrixXd K_exact(n_train, n_train);
+    for (int i = 0; i < n_train; ++i)
+        for (int j = 0; j < n_train; ++j)
+            K_exact(i, j) = std::exp(-(X_train.row(i) - X_train.row(j)).squaredNorm() / (2*ls*ls));
+    K_exact.diagonal().array() += noise;
+    Eigen::VectorXd alpha_exact = K_exact.llt().solve(y_train);
+
+    Eigen::VectorXd pred_exact(n_test);
+    for (int t = 0; t < n_test; ++t) {
+        double pred = 0;
+        for (int i = 0; i < n_train; ++i) {
+            pred += alpha_exact(i) * std::exp(-(X_test.row(t) - X_train.row(i)).squaredNorm() / (2*ls*ls));
+        }
+        pred_exact(t) = pred;
+    }
+
+    // RFF GP prediction
+    const int n_features = 5000;
+    RandomFourierFeatures rff(n_features, ls, dim, 42);
+    Eigen::MatrixXd Phi_train = rff.transformBatch(X_train);
+    Eigen::MatrixXd K_rff = Phi_train * Phi_train.transpose();
+    K_rff.diagonal().array() += noise;
+    Eigen::VectorXd alpha_rff = K_rff.llt().solve(y_train);
+
+    Eigen::MatrixXd Phi_test = rff.transformBatch(X_test);
+    Eigen::VectorXd pred_rff = Phi_test * Phi_train.transpose() * alpha_rff;
+
+    // RFF predictions should be close to exact GP
+    for (int t = 0; t < n_test; ++t) {
+        EXPECT_NEAR(pred_rff(t), pred_exact(t), 0.1)
+            << "RFF prediction at test point " << t << " deviates from exact GP";
+    }
+}
+
 }  // namespace tests
 }  // namespace gpr
