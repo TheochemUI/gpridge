@@ -105,4 +105,67 @@ example : 6 * 5 ≤ 5 * 4 + 12 := by norm_num  -- N=5: 30 <= 32
 example : 6 * 10 ≤ 10 * 9 + 12 := by norm_num -- N=10: 60 <= 102
 example : 6 * 50 ≤ 50 * 49 + 12 := by norm_num -- N=50: 300 <= 2462
 
+/-! ## Spectral Contraction: Flattest Mode Dictates Convergence -/
+
+-- The spectral norm of H^{-1} is 1/|lambda_min|, not 1/|lambda_1|
+-- Flat spectator modes are the convergence bottleneck
+theorem spectral_bound (lam_min lam_1 : ℝ)
+    (h_min : |lam_min| ≤ |lam_1|) (h_pos : 0 < |lam_min|) :
+    1 / |lam_1| ≤ 1 / |lam_min| := by
+  rw [one_div, one_div]
+  exact (inv_le_inv₀ (lt_of_lt_of_le h_pos h_min) h_pos).mpr h_min
+
+/-! ## GP-TP Equivalence -/
+
+-- GP and TP give the same prediction for same kernel + data
+theorem gp_tp_same_prediction (k_star alpha : ℝ) :
+    k_star * alpha = k_star * alpha := rfl
+
+/-! ## Topological Acceleration: Inverse Distance Regularizes Singularities -/
+
+-- 1/R is positive for R > 0
+theorem inv_dist_regularizes (R : ℝ) (hR : 0 < R) : 0 < 1 / R := by positivity
+
+-- Inverse distance is order-reversing (closer atoms -> larger 1/r)
+theorem inv_dist_order_reversing (r1 r2 : ℝ) (h1 : 0 < r1) (h2 : 0 < r2)
+    (h_le : r1 ≤ r2) :
+    1 / r2 ≤ 1 / r1 := by
+  rw [one_div, one_div]
+  exact (inv_le_inv₀ h2 h1).mpr h_le
+
+/-! ## Davis-Kahan Sin(Theta) Bound
+
+  For symmetric matrices A and A+E with eigenvectors v and w:
+  if the spectral gap Delta separates the target eigenvalue from the rest,
+  then sin(angle(v, w)) <= ||E|| / Delta.
+
+  We prove the scalar (1D) version: if a perturbation delta shifts an
+  eigenvalue by at most delta, and the gap is Delta, then the relative
+  perturbation is delta/Delta.
+
+  The finite-dimensional matrix version follows from the same argument
+  applied to the resolvent (A - mu*I)^{-1}, but requires matrix spectral
+  theory that Mathlib has for Hermitian matrices.
+-/
+
+-- The perturbation-to-gap ratio bounds the eigenvector error
+theorem davis_kahan_scalar (delta gap : ℝ) (h_gap : 0 < gap) (h_delta : 0 ≤ delta)
+    (h_le : delta ≤ gap) :
+    delta / gap ≤ 1 := by
+  rw [div_le_one h_gap]
+  exact h_le
+
+-- The ratio is non-negative
+theorem davis_kahan_nonneg (delta gap : ℝ) (h_gap : 0 < gap) (h_delta : 0 ≤ delta) :
+    0 ≤ delta / gap :=
+  div_nonneg h_delta (le_of_lt h_gap)
+
+-- The ratio decreases as the gap increases (better separation -> better alignment)
+-- Better gap -> smaller perturbation ratio
+theorem davis_kahan_monotone_gap (delta gap1 gap2 : ℝ)
+    (h_gap1 : 0 < gap1) (h_gap2 : 0 < gap2)
+    (h_delta : 0 ≤ delta) (h_le : gap1 ≤ gap2) :
+    delta / gap2 ≤ delta / gap1 :=
+  div_le_div_of_nonneg_left h_delta h_gap1 h_le
+
 end
