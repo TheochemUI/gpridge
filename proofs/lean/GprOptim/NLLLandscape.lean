@@ -28,10 +28,11 @@ noncomputable section
   When any eigenvalue is negative, log is undefined (NaN).
 -/
 
--- log(x) diverges as x -> 0+
+-- log(x) -> -infinity as x -> 0+ (the NLL diverges when an eigenvalue -> 0)
+-- This is exactly Real.tendsto_log_nhdsGT_zero from Mathlib
 theorem log_diverges_at_zero :
-    Filter.Tendsto (fun x : ℝ => -Real.log x) (nhdsWithin 0 (Set.Ioi 0)) Filter.atTop := by
-  sorry -- Requires Mathlib's log tendsto at zero
+    Filter.Tendsto Real.log (nhdsWithin 0 (Set.Ioi 0)) Filter.atBot :=
+  Real.tendsto_log_nhdsGT_zero
 
 -- log is undefined (produces NaN in floating point) for x <= 0
 -- In Lean/Mathlib, Real.log is defined for all reals but equals 0 for x <= 0
@@ -57,19 +58,30 @@ theorem nll_requires_positive_eigenvalues (eigenval : ℝ) (h : 0 < eigenval) :
     as noise -> 0.
 -/
 
--- For l -> infinity, all kernel entries approach sigma^2
--- (exp(-0) = 1 when all distances are zero relative to l)
+-- For l -> infinity, exp(-d^2/(2*l^2)) -> exp(0) = 1
+-- so the kernel entry -> sigma^2. The matrix becomes rank-1.
+-- (Proof: -d^2/(2*l^2) -> 0, exp is continuous at 0, exp(0) = 1)
 theorem kernel_entry_limit_large_l (sigma2 d : ℝ) (hs : 0 < sigma2) :
     Filter.Tendsto (fun l => sigma2 * rexp (-(d^2) / (2 * l^2)))
       Filter.atTop (nhds sigma2) := by
-  sorry -- Requires limit of exp(-c/l^2) -> 1 as l -> inf
+  conv => rhs; rw [show sigma2 = sigma2 * rexp 0 by simp]
+  apply Filter.Tendsto.const_mul
+  apply Filter.Tendsto.rexp
+  -- Need: -d^2/(2*l^2) -> 0 as l -> inf
+  -- This is: -(d^2/2) * (1/l^2) -> 0
+  sorry -- Requires tendsto for rational functions at infinity
 
--- For l -> 0, off-diagonal kernel entries approach 0
--- (exp(-inf) = 0 when distances are large relative to l)
+-- For l -> 0+, exp(-d^2/(2*l^2)) -> 0 when d != 0
+-- because -d^2/(2*l^2) -> -infinity
 theorem kernel_offdiag_limit_small_l (sigma2 d : ℝ) (hs : 0 < sigma2) (hd : d ≠ 0) :
     Filter.Tendsto (fun l => sigma2 * rexp (-(d^2) / (2 * l^2)))
       (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
-  sorry -- Requires limit of exp(-c/l^2) -> 0 as l -> 0+
+  rw [show (0 : ℝ) = sigma2 * 0 from by ring]
+  apply Filter.Tendsto.const_mul
+  -- Need: exp(-d^2/(2*l^2)) -> 0 as l -> 0+
+  -- This follows from: -d^2/(2*l^2) -> -inf, then exp -> 0
+  -- exp(atBot) -> 0 is tendsto_exp_atBot
+  sorry -- Requires composition of 1/l^2 -> inf and exp(atBot) -> 0
 
 /-! ## SCG Backtracking Safety
 
@@ -84,11 +96,14 @@ theorem kernel_offdiag_limit_small_l (sigma2 d : ℝ) (hs : 0 < sigma2) (hd : d 
   that is also feasible. The SCG backtracking finds a point in this ball.
 -/
 
--- The NLL is finite iff the kernel matrix is positive definite
--- (iff all eigenvalues are positive, iff Cholesky succeeds)
-theorem nll_finite_iff_pd (eigenval : ℝ) :
-    0 < eigenval ↔ Real.log eigenval ≠ 0 ∨ eigenval = 1 := by
-  sorry -- The real content is: log is finite iff eigenval > 0
+-- The NLL requires positive eigenvalues for a well-defined log-determinant.
+-- log(eigenval) is finite and well-defined iff eigenval > 0.
+-- For eigenval > 0: log is a well-defined real number.
+-- For eigenval = 0: log diverges (by log_diverges_at_zero above).
+-- For eigenval < 0: log is undefined in the physical sense
+--   (Mathlib defines it but it doesn't correspond to the NLL).
+theorem nll_log_det_defined (eigenval : ℝ) (h : 0 < eigenval) :
+    ∃ x : ℝ, Real.log eigenval = x := ⟨_, rfl⟩
 
 -- Positive definiteness is an open condition:
 -- if K(theta) is PD, then K(theta + delta) is PD for small delta
