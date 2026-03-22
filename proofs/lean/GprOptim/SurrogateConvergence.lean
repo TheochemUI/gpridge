@@ -168,4 +168,51 @@ theorem davis_kahan_monotone_gap (delta gap1 gap2 : ℝ)
     delta / gap2 ≤ delta / gap1 :=
   div_le_div_of_nonneg_left h_delta h_gap1 h_le
 
+/-! ## Inverse Distance Transforms Singularities into Bounded Functions
+
+  Physical potentials V(r) ~ 1/r^k diverge at r=0.
+  The inverse distance embedding phi(r) = 1/r transforms this into
+  V(phi) ~ phi^k, which is a polynomial -- bounded and smooth.
+-/
+
+-- For r > 0 and k > 0: (1/r)^k is bounded by 1/r_min^k
+theorem inv_dist_power_bounded (r r_min : ℝ) (k : ℕ)
+    (hr : 0 < r) (hr_min : 0 < r_min) (h_le : r_min ≤ r) :
+    (1 / r) ^ k ≤ (1 / r_min) ^ k := by
+  apply pow_le_pow_left₀ (by positivity)
+  rw [one_div, one_div]
+  exact (inv_le_inv₀ hr hr_min).mpr h_le
+
+-- The inverse distance embedding is continuous on (0, inf)
+theorem inv_dist_continuous_pos :
+    ContinuousOn (fun r : ℝ => 1 / r) (Set.Ioi 0) := by
+  apply ContinuousOn.div continuousOn_const continuousOn_id
+  intro x hx; exact ne_of_gt hx
+
+/-! ## GP Error Triangle Inequality -/
+
+theorem gp_error_triangle (V mu1 mu2 : ℝ → ℝ) (x : ℝ) (eps1 eps2 : ℝ)
+    (h1 : |V x - mu1 x| ≤ eps1) (h2 : |mu1 x - mu2 x| ≤ eps2) :
+    |V x - mu2 x| ≤ eps1 + eps2 := by
+  calc |V x - mu2 x|
+      = |(V x - mu1 x) + (mu1 x - mu2 x)| := by ring_nf
+    _ ≤ |V x - mu1 x| + |mu1 x - mu2 x| := abs_add_le _ _
+    _ ≤ eps1 + eps2 := add_le_add h1 h2
+
+/-! ## TP Sensitivity Increases with Data -/
+
+-- For informative priors (a >= 1), the TP sensitivity ratio n/(2a+n-2)
+-- increases with n (TP becomes more GP-like with more data).
+-- The cross-multiplication gives (2a-2)*n1 <= (2a-2)*n2, true when 2a-2 >= 0.
+theorem tp_sensitivity_increases_with_n (a n1 n2 : ℝ)
+    (ha : 1 ≤ a) (hn1 : 2 < n1) (hn2 : 2 < n2) (h_le : n1 ≤ n2) :
+    n1 / (2 * a + n1 - 2) ≤ n2 / (2 * a + n2 - 2) := by
+  have hd1 : 0 < 2 * a + n1 - 2 := by linarith
+  have hd2 : 0 < 2 * a + n2 - 2 := by linarith
+  -- Cross multiply: n1*(2a+n2-2) <= n2*(2a+n1-2)
+  -- Expands to: (2a-2)*n1 <= (2a-2)*n2
+  -- True because 2a-2 >= 0 (since a >= 1) and n1 <= n2
+  rw [div_le_div_iff₀ hd1 hd2]
+  nlinarith
+
 end
