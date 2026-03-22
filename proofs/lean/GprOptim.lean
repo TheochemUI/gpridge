@@ -4,6 +4,7 @@ import GprOptim.DimerConvergence
 import GprOptim.HouseholderReflection
 import GprOptim.RetrainingConvergence
 import GprOptim.SurrogateConvergence
+import GprOptim.NLLLandscape
 import GprOptim.LengthscaleConvergence
 import GprOptim.BMAVariance
 import GprOptim.DerivativeRKHS
