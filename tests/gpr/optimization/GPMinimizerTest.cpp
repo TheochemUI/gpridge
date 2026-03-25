@@ -61,8 +61,8 @@ TEST(GPMinimizerTest, HarmonicMinimization)
     // Energy should decrease from initial
     double e_init = 0.0;
     for (int i = 0; i < 6; ++i) e_init += 0.5 * (x_init(i) - 2.0) * (x_init(i) - 2.0);
-    EXPECT_LE(result.e_final, e_init + 0.1)
-        << "Energy should not increase significantly during minimization";
+    EXPECT_LT(result.e_final, e_init)
+        << "Energy must decrease during minimization";
 }
 
 TEST(GPMinimizerTest, TrajectoryTracked)

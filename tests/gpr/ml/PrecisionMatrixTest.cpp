@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/StudentTProcessRegression.h"
 #include "managers/io/FileManager.h"
 #include "structures/Structures.h"
 
@@ -185,6 +186,55 @@ TEST_F(PrecisionMatrixTest, VarianceEquivalence)
         EXPECT_NEAR(var_chol.G(0, d), var_prec.G(0, d), 1e-10)
             << "Gradient variance component " << d << " differs";
     }
+}
+
+TEST_F(PrecisionMatrixTest, TPPredictionEquivalence)
+{
+    // Same test but with Student-t process
+    gpr::StudentTProcessRegression tp_chol;
+    auto params_chol = makeParams(false);
+    params_chol.max_iter.value = 0;
+    tp_chol.initialize(params_chol, conf_info);
+    tp_chol.setHyperpriorParameters(2.0, 1.0);
+    tp_chol.setHyperparameters(obs, conf_info);
+    tp_chol.optimize(obs);
+
+    gpr::StudentTProcessRegression tp_prec;
+    auto params_prec = makeParams(true);
+    params_prec.max_iter.value = 0;
+    tp_prec.initialize(params_prec, conf_info);
+    tp_prec.setHyperpriorParameters(2.0, 1.0);
+    tp_prec.setHyperparameters(obs, conf_info);
+    tp_prec.optimize(obs);
+
+    Observation test_obs;
+    test_obs.R.resize(1, obs.R.cols());
+    test_obs.R.row(0) = (obs.R.row(0) + obs.R.row(1)) / 2.0;
+    test_obs.E.resize(1, 1);
+    test_obs.G.resize(1, obs.R.cols());
+
+    Observation test_chol = test_obs;
+    Observation test_prec = test_obs;
+
+    tp_chol.calculatePotential(test_chol);
+    tp_prec.calculatePotential(test_prec);
+
+    EXPECT_NEAR(test_chol.E(0, 0), test_prec.E(0, 0), 1e-12)
+        << "TP energy predictions differ";
+
+    for (int d = 0; d < obs.R.cols(); ++d) {
+        EXPECT_NEAR(test_chol.G(0, d), test_prec.G(0, d), 1e-12)
+            << "TP gradient component " << d << " differs";
+    }
+
+    // TP variance equivalence
+    Observation var_chol = test_obs;
+    Observation var_prec = test_obs;
+    tp_chol.calculateVariance(var_chol);
+    tp_prec.calculateVariance(var_prec);
+
+    EXPECT_NEAR(var_chol.E(0, 0), var_prec.E(0, 0), 1e-10)
+        << "TP energy variance differs";
 }
 
 }  // namespace tests
