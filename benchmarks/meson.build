@@ -25,3 +25,18 @@ executable(
     cpp_args: gpr_optim_args,
     install: false,
 )
+
+# DBCSR sparse benchmark (optional: requires MPI + DBCSR)
+dbcsr_dep = dependency('DBCSR', method: 'cmake', modules: ['DBCSR::dbcsr_c'], required: false)
+mpi_dep = dependency('mpi', language: 'c', required: false)
+if dbcsr_dep.found() and mpi_dep.found()
+    executable(
+        'bench_dbcsr_sparse',
+        'bench_dbcsr_sparse.cpp',
+        dependencies: [gpr_optim_deps, dbcsr_dep, mpi_dep],
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: gpr_optim_args,
+        install: false,
+    )
+endif

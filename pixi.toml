@@ -27,6 +27,7 @@ analysis = {features = ["analysis"]}
 docs = {features = ["docs"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
+dbcsr = {features = ["dbcsr"]}
 
 [feature.analysis.dependencies]
 ase = ">=3.27.0,<4"
@@ -88,6 +89,10 @@ sympy = ">=1.13,<2"
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
+
+[feature.dbcsr.dependencies]
+openmpi = ">=5.0"
+dbcsr = ">=2.9"
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
