@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: MIT
+// Precision matrix equivalence test: verify that the precision matrix
+// path (P = K^{-1}) gives identical results to the Cholesky path (L).
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "managers/io/FileManager.h"
+#include "structures/Structures.h"
+
+namespace gpr {
+namespace tests {
+
+class PrecisionMatrixTest : public ::testing::Test {
+protected:
+    void SetUp() override
+    {
+        // Load CuH2 test data (same as GaussianProcessRegressionTest)
+        x1.resize(14, 6);
+        x1_ind.resize(14);
+        conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
+        conf_info.atoms_froz_active.type.resize(1, 26);
+        conf_info.atoms_mov.type.resize(1, 2);
+        conf_info.pairtype.resize(2, 2);
+
+        FieldMatrixd tmp_vec;
+        EigenMatrix tmp_matrix;
+
+        tmp_vec.resize(14, 7);
+        io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
+                                     tmp_vec);
+        tmp_matrix = tmp_vec;
+        x1 = tmp_matrix.block(0, 0, 14, 6);
+        x1_ind = tmp_matrix.col(6);
+
+        io_manager.readFromPlainFile(
+            "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+            conf_info.atoms_froz_active.positions);
+
+        conf_info.atoms_mov.type.setConstant(0);
+        conf_info.atoms_froz_active.type.setConstant(1);
+        conf_info.pairtype(0, 0) = 0;
+        conf_info.pairtype(0, 1) = 1;
+        conf_info.pairtype(1, 0) = 1;
+        conf_info.pairtype(1, 1) = EMPTY;
+        conf_info.n_pt = 2;
+
+        // Build training observation
+        FieldMatrixd E_ref, G_ref, R_ref;
+        tmp_vec.resize(2, 1);
+        io_manager.readFromPlainFile(
+            "tests/reference/gpr/auxiliary/InputRCuH2.dat", tmp_vec);
+        // Use first 2 observations for simplicity
+        obs.R.resize(2, x1.cols());
+        obs.R.row(0) = x1.row(0);
+        obs.R.row(1) = x1.row(1);
+        obs.E.resize(2, 1);
+        obs.E(0, 0) = 0.1;
+        obs.E(1, 0) = 0.2;
+        obs.G.resize(2, x1.cols());
+        obs.G.setZero();
+        obs.G(0, 0) = 0.01;
+        obs.G(1, 0) = -0.02;
+    }
+
+    InputParameters makeParams(bool use_prec)
+    {
+        InputParameters params;
+        params.jitter_sigma2.value = 1e-6;
+        params.sigma2.value = 1e-6;
+        params.magnSigma2.value = 10.0;
+        params.max_iter.value = 50;
+        params.report_level.value = 0;
+        params.optimization_alg.value = "SCG_opt";
+        params.use_precision.value = use_prec;
+        return params;
+    }
+
+    EigenMatrix x1;
+    Eigen::VectorXd x1_ind;
+    AtomsConfiguration conf_info;
+    Observation obs;
+    io::FileManager io_manager;
+};
+
+TEST_F(PrecisionMatrixTest, EnergyEquivalence)
+{
+    // Train GP with Cholesky path
+    GaussianProcessRegression gpr_chol;
+    auto params_chol = makeParams(false);
+    gpr_chol.initialize(params_chol, conf_info);
+    gpr_chol.setHyperparameters(obs, conf_info);
+    gpr_chol.optimize(obs);
+
+    // Train GP with precision path (same hyperparameters)
+    GaussianProcessRegression gpr_prec;
+    auto params_prec = makeParams(true);
+    gpr_prec.initialize(params_prec, conf_info);
+    gpr_prec.setHyperparameters(obs, conf_info);
+    gpr_prec.optimize(obs);
+
+    // Both should have converged (or at least not failed)
+    EXPECT_FALSE(gpr_chol.failedOptimizer);
+    EXPECT_FALSE(gpr_prec.failedOptimizer);
+}
+
+TEST_F(PrecisionMatrixTest, PredictionEquivalence)
+{
+    // Set up two GPs with same fixed hyperparameters (no optimization)
+    GaussianProcessRegression gpr_chol;
+    auto params_chol = makeParams(false);
+    params_chol.max_iter.value = 0;  // skip optimization
+    gpr_chol.initialize(params_chol, conf_info);
+    gpr_chol.setHyperparameters(obs, conf_info);
+    gpr_chol.optimize(obs);
+
+    GaussianProcessRegression gpr_prec;
+    auto params_prec = makeParams(true);
+    params_prec.max_iter.value = 0;
+    gpr_prec.initialize(params_prec, conf_info);
+    gpr_prec.setHyperparameters(obs, conf_info);
+    gpr_prec.optimize(obs);
+
+    // Predict at a test point
+    Observation test_obs;
+    test_obs.R.resize(1, obs.R.cols());
+    test_obs.R.row(0) = (obs.R.row(0) + obs.R.row(1)) / 2.0;
+    test_obs.E.resize(1, 1);
+    test_obs.G.resize(1, obs.R.cols());
+
+    Observation test_chol = test_obs;
+    Observation test_prec = test_obs;
+
+    gpr_chol.calculatePotential(test_chol);
+    gpr_prec.calculatePotential(test_prec);
+
+    // Energy prediction should match
+    EXPECT_NEAR(test_chol.E(0, 0), test_prec.E(0, 0), 1e-12)
+        << "Energy predictions differ between Cholesky and precision paths";
+
+    // Gradient prediction should match
+    for (int d = 0; d < obs.R.cols(); ++d) {
+        EXPECT_NEAR(test_chol.G(0, d), test_prec.G(0, d), 1e-12)
+            << "Gradient component " << d << " differs";
+    }
+}
+
+TEST_F(PrecisionMatrixTest, VarianceEquivalence)
+{
+    GaussianProcessRegression gpr_chol;
+    auto params_chol = makeParams(false);
+    params_chol.max_iter.value = 0;
+    gpr_chol.initialize(params_chol, conf_info);
+    gpr_chol.setHyperparameters(obs, conf_info);
+    gpr_chol.optimize(obs);
+
+    GaussianProcessRegression gpr_prec;
+    auto params_prec = makeParams(true);
+    params_prec.max_iter.value = 0;
+    gpr_prec.initialize(params_prec, conf_info);
+    gpr_prec.setHyperparameters(obs, conf_info);
+    gpr_prec.optimize(obs);
+
+    // Compute variance at test point
+    Observation test_obs;
+    test_obs.R.resize(1, obs.R.cols());
+    test_obs.R.row(0) = (obs.R.row(0) + obs.R.row(1)) / 2.0;
+    test_obs.E.resize(1, 1);
+    test_obs.G.resize(1, obs.R.cols());
+
+    Observation var_chol = test_obs;
+    Observation var_prec = test_obs;
+
+    gpr_chol.calculateVariance(var_chol);
+    gpr_prec.calculateVariance(var_prec);
+
+    // Energy variance should match
+    EXPECT_NEAR(var_chol.E(0, 0), var_prec.E(0, 0), 1e-10)
+        << "Energy variance differs";
+
+    // Gradient variance should match
+    for (int d = 0; d < obs.R.cols(); ++d) {
+        EXPECT_NEAR(var_chol.G(0, d), var_prec.G(0, d), 1e-10)
+            << "Gradient variance component " << d << " differs";
+    }
+}
+
+}  // namespace tests
+}  // namespace gpr

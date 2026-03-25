@@ -54,6 +54,7 @@ test_array = [  #
     ['test_prior_unif', files('gpr/prior/PriorUnifTest.cpp')],
     ['test_atomic_dimer', files('gpr/AtomicDimerTest.cpp')],
     # test_dimer_integration registered separately below with extended timeout
+    ['test_precision_matrix', files('gpr/ml/PrecisionMatrixTest.cpp')],
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
