@@ -62,6 +62,15 @@ elif linalg_backend == 'stdpar'
         gpr_optim_deps += cc.find_library('cblas', required: true)
     endif
     gpr_optim_deps += dependency('tbb', required: true)
+elif linalg_backend == 'dbcsr'
+    gpr_optim_args += ['-DGPR_LINALG_DBCSR']
+    gpr_optim_deps += dependency('DBCSR', method: 'cmake',
+                                  modules: ['DBCSR::dbcsr_c'], required: true)
+    gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    # SuiteSparse CHOLMOD for sparse Cholesky
+    cc = meson.get_compiler('cpp')
+    gpr_optim_deps += cc.find_library('cholmod', required: true)
+    gpr_optim_sources_extra = files('gpr/linalg/DBCSRState.cpp')
 endif
 
 gpr_optim_sources = files(
@@ -234,6 +243,10 @@ rgpot_proj = subproject(
 )
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
+
+if linalg_backend == 'dbcsr'
+    gpr_optim_sources += files('gpr/linalg/DBCSRState.cpp')
+endif
 
 libgpr_optim = library(
     'gpr_optim',

@@ -93,6 +93,7 @@ bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 [feature.dbcsr.dependencies]
 openmpi = ">=5.0"
 dbcsr = ">=2.9"
+suitesparse = ">=7.0"
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
