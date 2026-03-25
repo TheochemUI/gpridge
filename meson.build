@@ -1,6 +1,6 @@
 project(
     'gpr_optim',
-    'cpp',
+    'cpp', 'c',
     version: '0.2.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
@@ -68,9 +68,14 @@ elif linalg_backend == 'dbcsr'
                                   modules: ['DBCSR::dbcsr_c'], required: true)
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
     # SuiteSparse CHOLMOD for sparse Cholesky
-    cc = meson.get_compiler('cpp')
-    gpr_optim_deps += cc.find_library('cholmod', required: true)
-    gpr_optim_sources_extra = files('gpr/linalg/DBCSRState.cpp')
+    # Use cmake to find SuiteSparse which properly sets include/lib paths
+    cholmod_dep = dependency('CHOLMOD', method: 'cmake', required: false)
+    if not cholmod_dep.found()
+        c_compiler = meson.get_compiler('c')
+        cholmod_dep = c_compiler.find_library('cholmod', required: true,
+            dirs: [get_option('prefix') / 'lib'])
+    endif
+    gpr_optim_deps += cholmod_dep
 endif
 
 gpr_optim_sources = files(

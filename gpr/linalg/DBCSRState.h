@@ -52,6 +52,11 @@ public:
     dbcsr_matrix cachedPrecision() const { return cached_P_; }
     bool hasCachedPrecision() const { return has_cached_P_; }
 
+    // Cached CHOLMOD factor (from last Cholesky decomposition)
+    void cacheCholmodFactor(cholmod_factor* f);
+    cholmod_factor* cachedFactor() const { return cached_factor_; }
+    bool hasCachedFactor() const { return cached_factor_ != nullptr; }
+
 private:
     DBCSRState();
     ~DBCSRState();
@@ -75,6 +80,7 @@ private:
 
     dbcsr_matrix cached_P_ = nullptr;
     bool has_cached_P_ = false;
+    cholmod_factor* cached_factor_ = nullptr;
 
     bool mpi_initialized_ = false;
     bool dbcsr_initialized_ = false;

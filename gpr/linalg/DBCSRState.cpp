@@ -197,15 +197,17 @@ EigenMatrix DBCSRState::dbcsrToEigen(dbcsr_matrix m, int n)
     int nb = n_blocks_;
     int bs = block_size_;
 
-    // Iterate over blocks
+    // Iterate over blocks using 2D block API
     dbcsr_iterator iter;
-    c_dbcsr_iterator_start(&iter, m, nullptr, nullptr, nullptr);
+    c_dbcsr_iterator_start(&iter, m, nullptr, nullptr, nullptr, nullptr, nullptr);
 
     int row, col, row_size, col_size;
-    const double* block_data;
+    bool transposed;
+    double* block_data;
     while (c_dbcsr_iterator_blocks_left(iter)) {
-        c_dbcsr_iterator_next_block_d(iter, &row, &col, &block_data,
-                                       &row_size, &col_size);
+        c_dbcsr_iterator_next_2d_block_d(iter, &row, &col, &block_data,
+                                          &transposed, nullptr, &row_size, &col_size,
+                                          nullptr, nullptr);
         for (int dj = 0; dj < col_size; ++dj)
             for (int di = 0; di < row_size; ++di)
                 result(row * bs + di, col * bs + dj) = block_data[di + dj * row_size];
@@ -229,6 +231,14 @@ Eigen::VectorXd DBCSRState::cholmodToEigenVec(cholmod_dense* x, int n)
 void DBCSRState::freeCholmod(cholmod_sparse* A)
 {
     cholmod_free_sparse(&A, &cholmod_c_);
+}
+
+void DBCSRState::cacheCholmodFactor(cholmod_factor* f)
+{
+    if (cached_factor_) {
+        cholmod_free_factor(&cached_factor_, &cholmod_c_);
+    }
+    cached_factor_ = f;
 }
 
 void DBCSRState::cachePrecisionDBCSR(dbcsr_matrix P)
