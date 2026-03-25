@@ -105,6 +105,9 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     opt_alg_settings.tolerance_sol = parameters.tolerance_sol.value;
     opt_alg_settings.lambda_limit = parameters.lambda_limit.value;
     opt_alg_settings.lambda = parameters.lambda.value;
+
+    // Precision matrix mode
+    use_precision_ = parameters.use_precision.value;
 }
 
 // used to be update()
@@ -192,11 +195,15 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // V = diag(Cov);
     V = cov_matrix.diagonal();
 
-    // v = L\KK;
-    v = linalg::forward_solve_mat(L, KK);
-
-    // VarEG_R = V - sum(v'.*v',2);
-    VarEG_R = V - v.colwise().squaredNorm().transpose();
+    if (use_precision_) {
+        // Precision path: Var = diag(Cov) - diag(KK^T P KK)
+        EigenMatrix PKK = P_ * KK;
+        VarEG_R = V - (KK.cwiseProduct(PKK)).colwise().sum().transpose();
+    } else {
+        // Cholesky path: v = L\KK; Var = diag(Cov) - sum(v^2)
+        v = linalg::forward_solve_mat(L, KK);
+        VarEG_R = V - v.colwise().squaredNorm().transpose();
+    }
 
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
@@ -436,11 +443,15 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
     }
 
-    // Compute C⁻¹ via the already-available Cholesky factor L:
-    // L⁻¹ via forward substitution, then C⁻¹ = L⁻ᵀ L⁻¹
-    invC = linalg::cholesky_inverse(L);
+    if (use_precision_) {
+        // Precision path: P_ = K^{-1} already computed in decomposeCovarianceMatrix
+        invC = P_;
+    } else {
+        // Cholesky path: compute C^{-1} from L
+        invC = linalg::cholesky_inverse(L);
+    }
 
-    // alpha = C⁻¹y, computed consistently from invC
+    // alpha = C^{-1} y
     alpha.noalias() = invC * y;
 
     // Gradient with respect to covariance function parameters
@@ -513,6 +524,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
 
     if (linalg::cholesky(C, L)) {
+        if (use_precision_) {
+            P_ = linalg::cholesky_inverse(L);
+        }
         return true;
     }
 
@@ -525,6 +539,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
         C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
+            if (use_precision_) {
+                P_ = linalg::cholesky_inverse(L);
+            }
             return true;
         }
         rescue_jitter *= 10.0;
@@ -534,9 +551,13 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
-    // This function mimics the following MATLAB code
-    // a = L'\(L\[E_all;G_all(:)]);
-    a = linalg::back_solve(L, b);
+    if (use_precision_) {
+        // Precision path: a = P * y directly (skips the two-stage L solve)
+        a = P_ * energy_and_gradient;
+    } else {
+        // Cholesky path: a = L^{-T}(L^{-1} y)
+        a = linalg::back_solve(L, b);
+    }
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(

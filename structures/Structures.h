@@ -363,6 +363,13 @@ struct InputParameters {
     KeyValuePair<bool> use_prune = {"use_prune", false};
 
     /**
+     * Use precision matrix (K^{-1}) instead of Cholesky factor for
+     * predictions and gradient computation. Mathematically equivalent,
+     * enables future sparse solver integration (DBCSR).
+     */
+    KeyValuePair<bool> use_precision = {"use_precision", false};
+
+    /**
      * Number of values to keep before prune begins
      */
     KeyValuePair<int> start_prune_at = {"start_prune_at", 10};

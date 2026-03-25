@@ -389,6 +389,17 @@ public:
      */
     void updateConfiguration(const AtomsConfiguration& conf_info);
 
+    /**
+     * @brief Enable precision matrix mode.
+     *
+     * When enabled, the GP stores P = K^{-1} after Cholesky decomposition
+     * and uses P for predictions and gradient computation instead of
+     * triangular solves with L. This is mathematically equivalent but
+     * enables future sparse precision matrix solvers (DBCSR, Vecchia).
+     */
+    void setUsePrecisionMatrix(bool use) { use_precision_ = use; }
+    bool usePrecisionMatrix() const { return use_precision_; }
+
     // Helper for testing
     const AtomsConfiguration& getAtomsConfig() const
     {
@@ -431,8 +442,14 @@ private:
 protected:
     EigenMatrix C;      // Auxiliary matrix
     EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
+    EigenMatrix P_;     // Precision matrix K^{-1} (when use_precision_ is true)
     Eigen::VectorXd b;  // Auxiliary vector
     Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
+
+    // Precision matrix mode: use P_ = K^{-1} instead of L for predictions
+    // and gradients. For validation, P_ is computed from L via cholesky_inverse.
+    // For production, P_ will be computed by a sparse solver (DBCSR).
+    bool use_precision_ = false;
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd R_indices;  // Vector of indices that correspond to
                                 // repetitive rows in R_matrix
