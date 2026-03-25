@@ -15,3 +15,13 @@ executable(
     cpp_args: gpr_optim_args,
     install: false,
 )
+
+executable(
+    'precision_sparsity',
+    'precision_sparsity.cpp',
+    dependencies: [gpr_optim_deps],
+    include_directories: gpr_optim_incdirs,
+    link_with: libgpr_optim,
+    cpp_args: gpr_optim_args,
+    install: false,
+)
