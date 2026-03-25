@@ -274,4 +274,85 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
         << "Dimer should have made at least one true force evaluation.";
 }
 
+TEST_F(DimerIntegrationTest, PrecisionModeEquivalence)
+{
+    auto atoms_config = makeConfig();
+
+    auto make_pot = []() {
+        return pot::PotentialWrapper(
+            []([[maybe_unused]] long N, const double* R, const int*, double* F,
+               double* U, double*, const double*) {
+                const double k = 1.0, r0 = 2.9;
+                double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+                double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (r < 1e-10) r = 1e-10;
+                double dr = r - r0;
+                if (U) *U = 0.5 * k * dr * dr;
+                double f_mag = -k * dr / r;
+                F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
+                F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            });
+    };
+
+    auto make_init = [&]() -> std::tuple<gpr::Observation, gpr::Observation, gpr::Coord> {
+        gpr::Observation init_mid;
+        init_mid.R.resize(1, 6);
+        init_mid.R(0, 0) = 0.0; init_mid.R(0, 1) = 0.0; init_mid.R(0, 2) = 0.0;
+        init_mid.R(0, 3) = 0.0; init_mid.R(0, 4) = 0.0; init_mid.R(0, 5) = 3.5;
+
+        gpr::Observation init_obs;
+        init_obs.clear();
+
+        gpr::Coord orient(1, 6);
+        orient.setZero();
+        orient(0, 2) = -1.0;
+        orient(0, 5) = 1.0;
+        orient /= orient.norm();
+
+        return {init_obs, init_mid, orient};
+    };
+
+    // Run with Cholesky
+    auto params_chol = makeParams();
+    params_chol.use_precision.value = false;
+    auto [init_obs_c, init_mid_c, orient_c] = make_init();
+    auto pot_chol = make_pot();
+    atmd::AtomicDimer dimer_chol;
+    dimer_chol.initialize(params_chol, init_obs_c, init_mid_c, orient_c, atoms_config);
+    dimer_chol.execute(pot_chol);
+
+    // Run with precision matrix
+    auto params_prec = makeParams();
+    params_prec.use_precision.value = true;
+    auto [init_obs_p, init_mid_p, orient_p] = make_init();
+    auto pot_prec = make_pot();
+    atmd::AtomicDimer dimer_prec;
+    dimer_prec.initialize(params_prec, init_obs_p, init_mid_p, orient_p, atoms_config);
+    dimer_prec.execute(pot_prec);
+
+    // Same number of force calls
+    EXPECT_EQ(dimer_chol.getTotalForceCalls(), dimer_prec.getTotalForceCalls())
+        << "Force call count differs between Cholesky and precision paths";
+
+    // Same number of GP calls
+    EXPECT_EQ(dimer_chol.getTotalGPRForceCalls(), dimer_prec.getTotalGPRForceCalls())
+        << "GPR call count differs";
+
+    // Same final energy
+    EXPECT_NEAR(dimer_chol.getFinalEnergy(), dimer_prec.getFinalEnergy(), 1e-10)
+        << "Final energy differs";
+
+    // Same final curvature
+    EXPECT_NEAR(dimer_chol.getFinalCurvature(), dimer_prec.getFinalCurvature(), 1e-8)
+        << "Final curvature differs";
+
+    // Same final coordinates
+    auto coord_chol = dimer_chol.getFinalCoordOfMidPoint();
+    auto coord_prec = dimer_prec.getFinalCoordOfMidPoint();
+    for (int i = 0; i < coord_chol.size(); ++i) {
+        EXPECT_NEAR(coord_chol(i), coord_prec(i), 1e-8)
+            << "Final coordinate " << i << " differs";
+    }
+}
+
 }  // anonymous namespace
