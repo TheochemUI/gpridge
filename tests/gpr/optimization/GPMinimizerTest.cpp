@@ -50,7 +50,7 @@ TEST(GPMinimizerTest, HarmonicMinimization)
     config.gp_train_iter = 50;
     config.n_initial_perturb = 2;
     config.conv_tol = 0.5;
-    config.jitter_sigma2 = 1e-4;
+    config.jitter_sigma2 = 1e-2;
     config.verbose = false;
 
     auto result = gpr::optim::gp_minimize(harmonic_oracle, x_init,
@@ -82,7 +82,7 @@ TEST(GPMinimizerTest, TrajectoryTracked)
     config.max_oracle_calls = 12;
     config.gp_train_iter = 50;
     config.n_initial_perturb = 2;
-    config.jitter_sigma2 = 1e-4;
+    config.jitter_sigma2 = 1e-2;
     config.verbose = false;
 
     auto result = gpr::optim::gp_minimize(harmonic_oracle, x_init,
