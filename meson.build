@@ -278,6 +278,12 @@ if get_option('use_chemfiles')
     )
 endif
 
+if get_option('use_readcon')
+    gpr_optim_args += ['-DUSE_READCON']
+    readcon_proj = subproject('readcon-core')
+    readcon_dep = readcon_proj.get_variable('readcon_dep')
+endif
+
 if get_option('use_capnp')
     gpr_optim_args += ['-DUSE_CAPNP=TRUE']
     subdir('schema')
@@ -294,29 +300,23 @@ endif
 if get_option('with_tests')
     subdir('tests')
 
+    gprd_extra_deps = []
+    gprd_link_with = []
     if get_option('use_capnp')
-        executable(
-            'gprd',
-            'main.cpp',
-            dependencies: [
-                test_deps,
-                gpr_optim_deps,
-                gpr_optim_dep,
-                capnp_rpc_dep,
-            ],
-            link_with: capnp_fileloader,
-            cpp_args: gpr_optim_args,
-            install: true,
-        )
-    else
-        executable(
-            'gprd',
-            'main.cpp',
-            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep],
-            cpp_args: gpr_optim_args,
-            install: true,
-        )
+        gprd_extra_deps += [capnp_rpc_dep]
+        gprd_link_with += [capnp_fileloader]
     endif
+    if get_option('use_readcon')
+        gprd_extra_deps += [readcon_dep]
+    endif
+    executable(
+        'gprd',
+        'main.cpp',
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
 
     run_command(
         'bash',

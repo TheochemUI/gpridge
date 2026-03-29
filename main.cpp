@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: MIT
-// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-/*
- * main.cpp
- *
- *  Created on: 28 May 2020
- *      Author: Maxim Masterov
- *     Company: SURFSara
- */
-
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <random>
+#include <string>
 #include <unordered_map>
 
 #include "data_types/EigenHelpers.h"
@@ -19,6 +17,7 @@
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
 #include "rgpot/CuH2/CuH2Pot.hpp"
+#include "rgpot/LennardJones/LJPot.hpp"
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -34,20 +33,14 @@
 #include "managers/io/CapnProtoManager.h"
 #endif
 
-/**
- * @brief Fill in the structure of \e atoms_config.
- *
- * This function will populate a structure of \e atoms_config and determine
- * frozen active, frozen inactive and moving atoms. It will also set up the
- * vector of pairtypes.
- *
- * @param R_init Initial coordinates of moving atoms
- * @param parameters Structure of input parameters
- * @param atomtypes Map of atom types, where key represents the atom names
- * @param atoms_config Structure of all atoms configuration. It should contain
- * information on positions of all atoms, their IDs and an idicator if atom is
- * frozen or moving
- */
+#ifdef USE_READCON
+#include "readcon-core.h"
+#endif
+
+// ---------------------------------------------------------------------------
+// Helpers shared between legacy CuH2 path and generic .con path
+// ---------------------------------------------------------------------------
+
 void initializeAtomsConfiguration(
     const gpr::Coord& R_init, const gpr::InputParameters& parameters,
     const std::unordered_map<std::string, gpr::Index_t> atomtypes,
@@ -59,14 +52,16 @@ void initializeAtomsConfiguration(
         static_cast<gpr::Index_t>(atoms_config.is_frozen.size()) -
         number_of_mov_atoms;
 
-    // Resize structures for moving and frozen atoms
     atoms_config.atoms_mov.resize(number_of_mov_atoms);
     atoms_config.atoms_froz_inactive.resize(number_of_fro_atoms);
 
-    atoms_config.atoms_mov.type.setConstant(atomtypes.at("H2"));
-    atoms_config.atoms_froz_inactive.type.setConstant(atomtypes.at("Cu"));
+    // Assign types based on frozen status
+    // For the generic path, types are already set from .con atomic numbers
+    if (atomtypes.count("H2") && atomtypes.count("Cu")) {
+        atoms_config.atoms_mov.type.setConstant(atomtypes.at("H2"));
+        atoms_config.atoms_froz_inactive.type.setConstant(atomtypes.at("Cu"));
+    }
 
-    // Assign moving and frozen atoms and list all frozen atoms as inactive
     gpr::Index_t counter_f = 0, counter_m = 0;
     for (Eigen::Index n = 0; n < atoms_config.is_frozen.size(); ++n) {
         if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM)
@@ -80,48 +75,37 @@ void initializeAtomsConfiguration(
                                            static_cast<gpr::Index_t>(n)));
     }
 
-    // Pairtype indices for pairs of atomtypes (n_at x n_at)
-    // Active pairtypes are indexed as 0,1,...,n_pt-1. Inactive pairtypes are
-    // given index EMPTY.
     atoms_config.pairtype.resize((gpr::Index_t)atomtypes.size(),
                                  (gpr::Index_t)atomtypes.size());
     atoms_config.pairtype.setConstant(EMPTY);
 
-    // Set pairtype indices for moving+moving atom pairs (and update number of
-    // active pairtypes)
     problem_setup.setPairtypeForMovingAtoms(
         atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
 
-    // Activate frozen atoms within activation distance
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       atoms_config);
 }
 
-void setUpProblem(atmd::AtomicDimer& atomic_dimer)
+// ---------------------------------------------------------------------------
+// Legacy CuH2 setup (unchanged, used when no --pos is given)
+// ---------------------------------------------------------------------------
+
+void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 {
     std::map<std::string, gpr::Coord*> dict_coord;
     std::map<std::string, gpr::FieldMatrixd*> dict_field;
 
     gpr::io::FileManager fm;
-
     aux::ProblemSetUp problem_setup;
-    gpr::Coord R_all_init;         // no initial data points
-    gpr::FieldMatrixd E_all_init;  // no initial data
-    gpr::Coord G_all_init;         // no initial data
     gpr::Coord R_init;
-    gpr::FieldMatrixd E_init;
-    gpr::Coord G_init;
-    gpr::Coord orient_init, orient_init_tmp, orient_start;
-    gpr::Coord R_sp, R;
+    gpr::Coord orient_init, orient_start;
+    gpr::Coord R_sp;
     gpr::FieldMatrixd conf;
     gpr::InputParameters parameters;
-    gpr::Observation init_observations;
-    gpr::Observation init_middle_point;
     gpr::AtomsConfiguration atoms_config;
 
     atoms_config.clear();
 
-    // Read input parameters
 #ifdef USE_CAPNP
     try {
         gpr::io::loadParametersFromCapnp("input/capnp_params.bin", parameters);
@@ -133,27 +117,21 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
     fm.readInputFile("input/input.dat", parameters);
 #endif
 
-    // Read the initial orientation from the input file
     dict_coord["orient_init"] = &orient_init;
     dict_coord["orient_start"] = &orient_start;
     fm.readDataFile("input/orients_CuH2.dat", dict_coord);
     dict_coord.clear();
 
-    // Read the initial middle point from the input file
     dict_coord["R_sp"] = &R_sp;
     fm.readDataFile("input/displacedH2.dat", dict_coord);
     dict_coord.clear();
 
-    // Read the initial configuration data from the input file
     dict_field["conf"] = &conf;
     fm.readDataFile("input/CuH2-init_PES_point.dat", dict_field);
     dict_field.clear();
 
-    // Set up a structure with configuration of all atoms
     atoms_config.assignFromField(conf);
 
-    // Define the initial middle point of the dimer
-    // Initial middle point not observed
     R_init.resize(1, R_sp.cols());
     double dist_sp = parameters.dist_sp.value[parameters.i_dist.value];
     for (Eigen::Index n = 0; n < R_sp.cols(); ++n) {
@@ -161,15 +139,9 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
             *(R_sp.data() + n) +
             dist_sp * orient_start(parameters.i_run.value, n);
     }
-    E_init.resize(0, 0);
-    G_init.resize(0, 0);
 
-    /* ********************************************************* */
-    /* ********************************************************* */
-    /* ********************************************************* */
     std::unordered_map<std::string, gpr::Index_t> atomtypes = {{"H2", 0},
                                                                {"Cu", 1}};
-    // We know that only the last two atoms are H2
     atoms_config.type.resize(1, atoms_config.id.size());
     atoms_config.type.setConstant(atomtypes["Cu"]);
     *(atoms_config.type.data() + atoms_config.type.size() - 2) =
@@ -177,16 +149,14 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
     *(atoms_config.type.data() + atoms_config.type.size() - 1) =
         atomtypes["H2"];
 
-    // Populate atomic numbers: 216x Cu (Z=29), 2x H (Z=1)
     atoms_config.atomicNrs.resize(1, atoms_config.id.size());
     atoms_config.atomicNrs.setConstant(29);
     atoms_config.atomicNrs(0, atoms_config.atomicNrs.size() - 2) = 1;
     atoms_config.atomicNrs(0, atoms_config.atomicNrs.size() - 1) = 1;
     initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
-    /* ********************************************************* */
-    /* ********************************************************* */
-    /* ********************************************************* */
 
+    gpr::Observation init_observations;
+    gpr::Observation init_middle_point;
     init_observations.clear();
     init_middle_point.clear();
     init_middle_point.R = R_init;
@@ -195,28 +165,272 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
                             orient_init, atoms_config);
 }
 
+// ---------------------------------------------------------------------------
+// Generic .con path (via readcon-core)
+// ---------------------------------------------------------------------------
+
+#ifdef USE_READCON
+void setUpProblemFromCon(const char* con_file, const char* config_file,
+                         atmd::AtomicDimer& atomic_dimer,
+                         gpr::InputParameters& parameters)
+{
+    // Load parameters
+#ifdef USE_CAPNP
+    if (config_file) {
+        gpr::io::loadParametersFromCapnp(config_file, parameters);
+    }
+#else
+    if (config_file) {
+        gpr::io::FileManager fm;
+        fm.readInputFile(config_file, parameters);
+    }
+    (void)config_file;
+#endif
+
+    // Read geometry from .con file
+    readcon::RKRConFrame* frame = readcon::rkr_read_first_frame(con_file);
+    if (!frame) {
+        std::cerr << "Error: could not read .con file: " << con_file << "\n";
+        exit(EXIT_FAILURE);
+    }
+    readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+    if (!cf) {
+        readcon::free_rkr_frame(frame);
+        std::cerr << "Error: could not parse frame from: " << con_file << "\n";
+        exit(EXIT_FAILURE);
+    }
+
+    int n_atoms = static_cast<int>(cf->num_atoms);
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.clear();
+
+    atoms_config.positions.resize(1, 3 * n_atoms);
+    atoms_config.is_frozen.resize(1, n_atoms);
+    atoms_config.id.resize(1, n_atoms);
+    atoms_config.atomicNrs.resize(1, n_atoms);
+    atoms_config.type.resize(1, n_atoms);
+
+    // Map unique atomic numbers to type indices
+    std::map<uint64_t, gpr::Index_t> z_to_type;
+    std::unordered_map<std::string, gpr::Index_t> atomtypes;
+    for (int i = 0; i < n_atoms; ++i) {
+        auto Z = cf->atoms[i].atomic_number;
+        if (z_to_type.find(Z) == z_to_type.end()) {
+            gpr::Index_t idx = static_cast<gpr::Index_t>(z_to_type.size());
+            z_to_type[Z] = idx;
+            atomtypes["Z" + std::to_string(Z)] = idx;
+        }
+    }
+
+    int n_moving = 0;
+    for (int i = 0; i < n_atoms; ++i) {
+        atoms_config.positions(0, 3 * i) = cf->atoms[i].x;
+        atoms_config.positions(0, 3 * i + 1) = cf->atoms[i].y;
+        atoms_config.positions(0, 3 * i + 2) = cf->atoms[i].z;
+        atoms_config.is_frozen(0, i) =
+            cf->atoms[i].is_fixed ? FROZEN_ATOM : MOVING_ATOM;
+        atoms_config.id(0, i) = static_cast<gpr::Index_t>(cf->atoms[i].atom_id);
+        atoms_config.atomicNrs(0, i) =
+            static_cast<gpr::Index_t>(cf->atoms[i].atomic_number);
+        atoms_config.type(0, i) = z_to_type[cf->atoms[i].atomic_number];
+        if (!cf->atoms[i].is_fixed) n_moving++;
+    }
+
+    // Pairtype matrix
+    int n_types = static_cast<int>(z_to_type.size());
+    atoms_config.pairtype.resize(n_types, n_types);
+    atoms_config.pairtype.setConstant(EMPTY);
+    atoms_config.n_pt = 0;
+
+    // Moving atoms subset
+    atoms_config.atoms_mov.resize(n_moving);
+    atoms_config.atoms_mov.type.resize(1, n_moving);
+    int mi = 0;
+    for (int i = 0; i < n_atoms; ++i) {
+        if (!cf->atoms[i].is_fixed) {
+            gpr::coord::set(atoms_config.atoms_mov.positions, 0, mi,
+                            gpr::coord::at(atoms_config.positions,
+                                           static_cast<gpr::Index_t>(i)));
+            atoms_config.atoms_mov.type(0, mi) = atoms_config.type(0, i);
+            mi++;
+        }
+    }
+
+    // Set pairtypes from moving atom types
+    aux::ProblemSetUp problem_setup;
+    problem_setup.setPairtypeForMovingAtoms(
+        atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
+
+    // Cell dimensions from .con
+    parameters.cell_dimensions.value[0] = cf->cell[0];
+    parameters.cell_dimensions.value[4] = cf->cell[1];
+    parameters.cell_dimensions.value[8] = cf->cell[2];
+
+    // Initial midpoint = positions from .con
+    gpr::Coord R_init(1, 3 * n_atoms);
+    for (int i = 0; i < n_atoms; ++i) {
+        R_init(0, 3 * i) = cf->atoms[i].x;
+        R_init(0, 3 * i + 1) = cf->atoms[i].y;
+        R_init(0, 3 * i + 2) = cf->atoms[i].z;
+    }
+
+    // Activate frozen atoms
+    problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
+                                      atoms_config);
+
+    readcon::free_c_frame(cf);
+    readcon::free_rkr_frame(frame);
+
+    // Random initial orientation (unit vector in R^{3*n_moving})
+    gpr::Coord orient(1, 3 * n_moving);
+    std::mt19937 rng(42);
+    std::normal_distribution<double> normal(0.0, 1.0);
+    for (int i = 0; i < 3 * n_moving; ++i)
+        orient(0, i) = normal(rng);
+    orient /= orient.norm();
+
+    gpr::Observation init_observations;
+    gpr::Observation init_middle_point;
+    init_observations.clear();
+    init_middle_point.clear();
+    init_middle_point.R = R_init;
+
+    atomic_dimer.initialize(parameters, init_observations, init_middle_point,
+                            orient, atoms_config);
+}
+#endif  // USE_READCON
+
+// ---------------------------------------------------------------------------
+// CLI parsing
+// ---------------------------------------------------------------------------
+
+struct CliArgs {
+    const char* pos_file = nullptr;    // --pos pos.con
+    const char* config_file = nullptr; // --config params.bin
+    std::string potential = "lj";      // --potential lj|cuh2
+};
+
+CliArgs parseCli(int argc, char** argv)
+{
+    CliArgs args;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--pos") == 0 && i + 1 < argc)
+            args.pos_file = argv[++i];
+        else if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc)
+            args.config_file = argv[++i];
+        else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
+            args.potential = argv[++i];
+    }
+    return args;
+}
+
+// ---------------------------------------------------------------------------
+// main
+// ---------------------------------------------------------------------------
+
 int main(int argc, char** argv)
 {
-    int error = 0;
-
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Init(&argc, &argv);
 #endif
 
-    // Declare main objects
+    auto cli = parseCli(argc, argv);
     atmd::AtomicDimer atomic_dimer;
-    rgpot::CuH2Pot cuh2;
-    auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
 
-    // Set up the problem
-    setUpProblem(atomic_dimer);
+    if (cli.pos_file) {
+#ifdef USE_READCON
+        gpr::InputParameters parameters;
+        // Set sensible defaults for GPR dimer (matching gprd_zbl configs)
+        parameters.dimer_sep.value = 0.01;
+        parameters.method_rot.value = "LBFGS_alg";
+        parameters.method_trans.value = "LBFGS_alg";
+        parameters.param_trans.value[0] = 0.1;
+        parameters.param_trans.value[1] = 0.1;
+        parameters.T_dimer.value = 0.01;
+        parameters.T_anglerot_init.value = 0.0873;
+        parameters.T_anglerot_gp.value = 0.01;
+        parameters.initrot_nogp.value = 1;
+        parameters.num_iter_initrot.value = 6;
+        parameters.num_iter_rot_gp.value = 10;
+        parameters.divisor_T_dimer_gp.value = 10;
+        parameters.disp_max.value = 0.5;
+        parameters.ratio_at_limit.value = 0.666666666666667;
+        parameters.num_bigiter.value = 300;
+        parameters.num_iter.value = 200;
+        parameters.islarge_num_iter.value = 2;
+        parameters.eval_image1.value = 0;
+        parameters.load_file.value = "none";
+        parameters.save_file.value = "none";
+        parameters.debug_level.value = 0;
+        parameters.report_level.value = 2;
+        parameters.debug_output_dir.value = "output";
+        parameters.debug_output_file_R.value = "position";
+        parameters.debug_output_file_E.value = "energy";
+        parameters.debug_output_file_G.value = "gradient";
+        parameters.debug_output_file_extension.value = "dat";
+        parameters.debug_offset_from_mid_point.value = 3.0;
+        parameters.debug_dy.value = 0.1;
+        parameters.debug_dz.value = 0.1;
+        parameters.gp_sigma2.value = 1e-5;
+        parameters.jitter_sigma2.value = 0.0;
+        parameters.sigma2.value = 1e-5;
+        parameters.magnSigma2.value = 0.0;
+        parameters.constSigma2.value = 0.0;
+        parameters.prior_mu.value = 0;
+        parameters.prior_nu.value = 20;
+        parameters.prior_s2.value = 1;
+        parameters.optimization_alg.value = "SCG_opt";
+        parameters.max_iter.value = 400;
+        parameters.tolerance_func.value = 1e-3;
+        parameters.tolerance_sol.value = 1e-3;
+        parameters.lambda_limit.value = 1e16;
+        parameters.lambda.value = 100.0;
+        parameters.check_derivative.value = "false";
+        parameters.i_dist.value = 0;
+        parameters.i_run.value = 0;
+        parameters.dist_sp.value[0] = 0.02;
+        parameters.actdist_fro.value = 30.3;
+        parameters.es_threshold.value = 1.2;
+        parameters.es_dist_metric.value = DistanceMetricType::EMD;
+        parameters.fps_metric.value = DistanceMetricType::EMD;
+        parameters.fps_history.value = 10;
+        parameters.rot_opt.value = "lbfgs";
+        parameters.use_prune.value = false;
+        parameters.start_prune_at.value = 10;
+        parameters.nprune_vals.value = 4;
+        parameters.prune_threshold.value = 0.5;
+        parameters.rotation_removal_projection_threshold.value = 50000;
 
-    // Execute the dimer method with GPR
-    atomic_dimer.execute(potential);
+        setUpProblemFromCon(cli.pos_file, cli.config_file, atomic_dimer,
+                            parameters);
+
+        if (cli.potential == "lj") {
+            rgpot::LJPot lj;
+            auto potential = pot::PotentialWrapper::from_rgpot(lj);
+            atomic_dimer.execute(potential);
+        } else if (cli.potential == "cuh2") {
+            rgpot::CuH2Pot cuh2;
+            auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
+            atomic_dimer.execute(potential);
+        } else {
+            std::cerr << "Unknown potential: " << cli.potential << "\n";
+            return 1;
+        }
+#else
+        std::cerr << "Error: --pos requires building with -Duse_readcon=true\n";
+        return 1;
+#endif
+    } else {
+        // Legacy CuH2 path (no CLI args)
+        setUpProblemCuH2(atomic_dimer);
+        rgpot::CuH2Pot cuh2;
+        auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
+        atomic_dimer.execute(potential);
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Finalize();
 #endif
 
-    return error;
+    return 0;
 }
