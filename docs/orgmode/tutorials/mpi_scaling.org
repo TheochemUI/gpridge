@@ -199,10 +199,10 @@ A real saddle point search on a hydrocarbon radical. The GP training set
 grows from 86 to 500+ data points as the dimer converges. With PET-MAD as
 the potential:
 
-| Ranks | Wall time (s) | Outer iterations | Final force (eV/A) |
-|-------+---------------+------------------+--------------------|
-|     4 |         558.7 |               13 |             0.0126 |
-|     1 |       (still running at time of writing) |          |                    |
+| Ranks | Wall time (s) | Speedup | Outer iterations | Force evals |
+|-------+---------------+---------+------------------+-------------|
+|     1 |        4829.5 |    1.0x |               17 |          23 |
+|     4 |         558.7 |    8.6x |               13 |          19 |
 
 The np=4 run converges in 9.3 minutes with the dimer finding a saddle point
 at energy -6.952 eV. The observation count grows to 500+ during the search,
@@ -221,13 +221,17 @@ Iteration   np=1     np=4
 3           3.75     4.07
 4           3.37     5.78
 5           2.50     1.70
-6            ...     0.96
-7            ...     0.81
-8            ...     0.26
-9            ...     0.16
-10           ...     0.05
-11           ...     0.02
-12           ...     0.01  (converged)
+6           2.80     0.96
+7           2.87     0.81
+8           2.61     0.26
+9           2.57     0.16
+10          4.69     0.05
+11          1.12     0.02
+12          0.55     0.01  (np=4 converged)
+13          0.25
+14          0.06
+15          0.03
+16          0.02     (np=1 converged)
 #+end_example
 
 The slight differences between ranks (e.g. 8.99 vs 8.65 at iteration 1)
