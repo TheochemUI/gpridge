@@ -74,6 +74,23 @@ if linalg_backend == 'scalapack'
          args: ['-np', '1', '--oversubscribe', scalapack_test_exe],
          workdir: meson.project_source_root(),
          env: test_env, timeout: 60)
+
+    mpi_consistency_exe = executable(
+        'test_scalapack_mpi_consistency',
+        sources: files('gpr/ScalapackMPIConsistencyTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_mpi_consistency_np1', mpiexec,
+         args: ['-np', '1', '--oversubscribe', mpi_consistency_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+    test('test_mpi_consistency_np4', mpiexec,
+         args: ['-np', '4', '--oversubscribe', mpi_consistency_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
 endif
 
 foreach test : test_array
