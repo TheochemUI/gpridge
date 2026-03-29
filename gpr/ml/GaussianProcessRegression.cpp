@@ -11,6 +11,7 @@
  */
 
 #include "GaussianProcessRegression.h"
+#include "ObservationReorder.h"
 
 #include "FactorizedLikelihood.h"
 #include "NoiseGridSearch.h"
@@ -852,6 +853,15 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
                                                  opt_energy_and_gradient);
 
+    // Reorder observations by spatial proximity for cache-friendly K assembly
+    auto perm = spatialReorderPermutation(opt_R_matrix, opt_R_indices);
+    if (perm.size() > 1) {
+        int bs = static_cast<int>(opt_R_matrix.rows()) /
+                 static_cast<int>(perm.size());
+        applyBlockPermutation(perm, bs, opt_R_matrix, opt_R_indices,
+                              opt_energy_and_gradient);
+    }
+
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
@@ -993,6 +1003,15 @@ void GaussianProcessRegression::updateModelWithFullData(
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
+
+    // Reorder observations by spatial proximity for cache-friendly K assembly
+    auto perm = spatialReorderPermutation(R_matrix, R_indices);
+    if (perm.size() > 1) {
+        int bs = static_cast<int>(R_matrix.rows()) /
+                 static_cast<int>(perm.size());
+        applyBlockPermutation(perm, bs, R_matrix, R_indices,
+                              energy_and_gradient);
+    }
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
