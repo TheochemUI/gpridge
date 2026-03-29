@@ -17,6 +17,10 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#include "gpr/linalg/ScalapackState.h"
+#endif
 
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
@@ -222,18 +226,47 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
     extractUniqueIndices(x_ind, uDdim);
 
-    // Apply all covariance functions
+#ifdef GPR_LINALG_SCALAPACK
+    // Fused path: compute both kernels without reduction, accumulate into
+    // cov_matrix, then do a SINGLE Iallreduce overlapped with noise addition.
+    {
+        EigenMatrix Ktemp_const;
+        applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
+                                false /* no reduce */);
+        applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
+                                false /* no reduce */);
+
+        // Accumulate both partial results into cov_matrix
+        cov_matrix.noalias() += Ktemp_const;
+        cov_matrix.noalias() += Ktemp;
+
+        // Start non-blocking Allreduce
+        auto& _st = linalg::ScalapackState::instance();
+        MPI_Request req = MPI_REQUEST_NULL;
+        if (_st.nprocs() > 1)
+            MPI_Iallreduce(MPI_IN_PLACE, cov_matrix.data(),
+                           static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
+                           MPI_SUM, MPI_COMM_WORLD, &req);
+
+        // Overlap: compute noise term while Allreduce is in flight
+        FieldMatrixd C_lik;
+        FieldMatrixd x_coord = x;
+        lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C_lik);
+
+        // Wait for Allreduce to complete
+        if (_st.nprocs() > 1)
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+
+        cov_matrix += C_lik;
+    }
+#else
+    // Non-MPI path: sequential, same as before
     applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp);
     cov_matrix.noalias() += Ktemp;
 
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
     cov_matrix.noalias() += Ktemp;
 
-    // NOTE: MATLAB's trcov adds jitterSigma2 to the diagonal here.
-    // In this C++ implementation, jitter is added separately in
-    // decomposeCovarianceMatrix() instead — both approaches are equivalent.
-
-    //    C = C + gp.lik.fh.trcov(gp.lik, x1);
     FieldMatrixd C_lik;
     FieldMatrixd x_coord = x;
 
@@ -244,6 +277,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C_lik);
 
     cov_matrix += C_lik;
+#endif
 
     // log_man << "Training covariance matrix is " << cov_matrix.size() << "
     // over ( " << cov_matrix.rows() << ", " << cov_matrix.cols() << " )" <<

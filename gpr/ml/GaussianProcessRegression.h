@@ -304,7 +304,8 @@ private:
     void applyCovarianceFunction(const EigenMatrix& x,
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
-                                 CovFunc& sexpat_cov_func, EigenMatrix& Ktemp);
+                                 CovFunc& sexpat_cov_func, EigenMatrix& Ktemp,
+                                 bool do_reduce = true);
 
     /**
      * @brief Apply cross-covariance function between two sets of inputs.
