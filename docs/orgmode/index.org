@@ -39,6 +39,7 @@ point searches on potential energy surfaces.  It provides:
 
    tutorial_muller_brown
    tutorial_fortran
+   tutorials/mpi_scaling
 #+end_export
 
 * How-to Guides
