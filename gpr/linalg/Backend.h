@@ -124,6 +124,8 @@ double log_det_cholesky(const EigenMatrix& L);
 #include "KokkosBackend.h"
 #elif defined(GPR_LINALG_STDPAR)
 #include "StdParBackend.h"
+#elif defined(GPR_LINALG_SCALAPACK)
+#include "ScalapackBackend.h"
 #else
 #include "EigenBackend.h"
 #endif

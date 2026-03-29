@@ -60,6 +60,22 @@ test_array = [  #
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
 ]
 
+if linalg_backend == 'scalapack'
+    mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    scalapack_test_exe = executable(
+        'test_scalapackbackend',
+        sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_scalapackbackend', mpiexec,
+         args: ['-np', '1', '--oversubscribe', scalapack_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+endif
+
 foreach test : test_array
     test(
         test.get(0),
