@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// MPI scaling test: verify that GP operations get faster with more ranks.
+// Runs optimize() on a synthetic GP problem with enough observations to
+// make kernel assembly + Cholesky measurable.
+//
+// Run at different rank counts and compare the [Timing] output:
+//   mpirun -np 1 ./test_scalapack_scaling
+//   mpirun -np 4 ./test_scalapack_scaling
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cmath>
+
+#include "../../gpr/ml/GaussianProcessRegression.h"
+#include "../../structures/Structures.h"
+
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
+
+namespace {
+
+class ScalapackScalingTest : public ::testing::Test {
+protected:
+    // Build a synthetic GP problem with n_obs observations.
+    // 2 moving atoms, D=3 spatial dims -> block_size=7, matrix dim = 7*n_obs.
+    void buildProblem(int n_obs) {
+        n_obs_ = n_obs;
+
+        cfg_.positions.resize(1, 6);
+        cfg_.positions.setZero();
+        cfg_.positions(0, 5) = 3.0;
+        cfg_.is_frozen.resize(1, 2);
+        cfg_.is_frozen.setConstant(MOVING_ATOM);
+        cfg_.id.resize(1, 2);
+        cfg_.id(0, 0) = 0; cfg_.id(0, 1) = 1;
+        cfg_.atomicNrs.resize(1, 2);
+        cfg_.atomicNrs.setConstant(1);
+        cfg_.type.resize(1, 2);
+        cfg_.type.setZero();
+        cfg_.atoms_mov.resize(2);
+        cfg_.atoms_mov.type.resize(1, 2);
+        cfg_.atoms_mov.type.setZero();
+        for (gpr::Index_t i = 0; i < 2; ++i)
+            gpr::coord::set(cfg_.atoms_mov.positions, 0, i,
+                            gpr::coord::at(cfg_.positions, i));
+        cfg_.pairtype.resize(1, 1);
+        cfg_.pairtype(0, 0) = 0;
+        cfg_.n_pt = 1;
+
+        obs_.R.resize(n_obs, 6);
+        obs_.E.resize(n_obs, 1);
+        obs_.G.resize(n_obs, 6);
+        for (int i = 0; i < n_obs; ++i) {
+            double t = 2.5 + 0.05 * i;
+            obs_.R(i, 0) = 0.0; obs_.R(i, 1) = 0.0; obs_.R(i, 2) = 0.0;
+            obs_.R(i, 3) = 0.0; obs_.R(i, 4) = 0.0; obs_.R(i, 5) = t;
+            double dr = t - 2.9;
+            obs_.E(i, 0) = 0.5 * dr * dr;
+            double f = dr / std::max(t, 1e-10);
+            obs_.G(i, 0) = 0.0; obs_.G(i, 1) = 0.0; obs_.G(i, 2) = -f;
+            obs_.G(i, 3) = 0.0; obs_.G(i, 4) = 0.0; obs_.G(i, 5) = f;
+        }
+    }
+
+    int n_obs_ = 0;
+    gpr::AtomsConfiguration cfg_;
+    gpr::Observation obs_;
+};
+
+TEST_F(ScalapackScalingTest, OptimizeTimingScales)
+{
+    buildProblem(20);  // D = 7*20 = 140, 28 blocks
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    // Warm up (BLACS init)
+    gpr_model.optimize(obs_);
+
+    // Timed run
+    const int n_repeats = 3;
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.optimize(obs_);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    // Print timing (visible in meson test -v output)
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " optimize=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_GT(per_call_ms, 0.0);
+}
+
+TEST_F(ScalapackScalingTest, PredictionTimingScales)
+{
+    buildProblem(20);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    // Build a test point for prediction
+    gpr::Observation test_pt;
+    test_pt.R.resize(1, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.1;
+    test_pt.E.resize(1, 1);
+    test_pt.E.setZero();
+    test_pt.G.resize(1, 6);
+    test_pt.G.setZero();
+
+    // Warm up
+    gpr_model.calculatePotential(test_pt);
+
+    // Timed run
+    const int n_repeats = 20;
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.calculatePotential(test_pt);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " predict=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    // Prediction must produce finite values
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    for (int i = 0; i < 6; ++i)
+        EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
+}
+
+}  // anonymous namespace
