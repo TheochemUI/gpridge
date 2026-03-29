@@ -20,6 +20,10 @@
 #include "managers/io/FileManager.h"
 #include "rgpot/CuH2/CuH2Pot.hpp"
 
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
+
 #ifdef USE_CAPNP
 #include <capnp/message.h>
 #include <capnp/serialize.h>
@@ -191,12 +195,13 @@ void setUpProblem(atmd::AtomicDimer& atomic_dimer)
                             orient_init, atoms_config);
 }
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
+int main(int argc, char** argv)
 {
     int error = 0;
 
-    //    ::testing::InitGoogleTest(&argc, argv);
-    //    error = RUN_ALL_TESTS();
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Init(&argc, &argv);
+#endif
 
     // Declare main objects
     atmd::AtomicDimer atomic_dimer;
@@ -208,6 +213,10 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
 
     // Execute the dimer method with GPR
     atomic_dimer.execute(potential);
+
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Finalize();
+#endif
 
     return error;
 }

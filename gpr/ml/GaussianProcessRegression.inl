@@ -14,6 +14,10 @@
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#include "gpr/linalg/ScalapackState.h"
+#endif
 
 namespace gpr {
 
@@ -86,46 +90,59 @@ void GaussianProcessRegression::applyCovarianceFunction(
         Ktemp.resize(x.rows(), x.rows());
         Ktemp.setZero();
 
-        extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
-        // the block of covariance matrix
-        cov_func.calculateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
+#ifdef GPR_LINALG_SCALAPACK
+        auto& _mpi_st = linalg::ScalapackState::instance();
+        int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
+        int _mpi_blk = 0;
+#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#else
+#define GPR_OWN_BLOCK() true
+#endif
 
-        // Top-left block: Ktemp(ind_Ddim==0, ind_Ddim==0) = tmp_cov
-        Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
+        extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
+
+        if (GPR_OWN_BLOCK()) {
+            cov_func.calculateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
+            Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
+        }
 
         for (Index_t n = 0; n < uDdim.size(); ++n) {
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
-            // the blocks on the left side, below Kff
-            cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
-            cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
+            if (GPR_OWN_BLOCK()) {
+                cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
+                cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
 
-            // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim==0) = Kdf{1};
-            assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[0], Ktemp);
-
-            // Ktemp(ind_Ddim==0,ind_Ddim==uDdim(u1)) = Kdf{1}';
-            assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[0], Ktemp,
-                                true);
-
-            // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim==uDdim(u1)) = D{1};
-            assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[0],
-                                Ktemp);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[0],
+                                    Ktemp);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[0],
+                                    Ktemp, true);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[n],
+                                    D[0], Ktemp);
+            }
 
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                dims2(0, 0) = uDdim[m];
-                extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
-                cov_func.ginput3(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                if (GPR_OWN_BLOCK()) {
+                    dims2(0, 0) = uDdim[m];
+                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                    cov_func.ginput3(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
-                // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim==uDdim2(u2)) = Kdf2{1};
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
-                                    Kdf2[0], Ktemp);
-
-                // Ktemp(ind_Ddim==uDdim2(u2),ind_Ddim==uDdim(u1)) = Kdf2{1}';
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
-                                    Kdf2[0], Ktemp, true);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
+                                        Kdf2[0], Ktemp);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
+                                        Kdf2[0], Ktemp, true);
+                }
             }
         }
+
+#ifdef GPR_LINALG_SCALAPACK
+        if (_mpi_np > 1)
+            MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
+                          static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
+                          MPI_COMM_WORLD);
+#endif
+#undef GPR_OWN_BLOCK
     }
 }
 
@@ -158,6 +175,15 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
                                                    ind_Ddim.size()),
         ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
 
+#ifdef GPR_LINALG_SCALAPACK
+    auto& _mpi_st = linalg::ScalapackState::instance();
+    int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
+    int _mpi_blk = 0;
+#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#else
+#define GPR_OWN_BLOCK() true
+#endif
+
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)x1.cols() + 1);
     x1_loc_0.setZero();
@@ -170,44 +196,41 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 
     // % Non-derivative observation non-derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
-        cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
-        assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
+        if (GPR_OWN_BLOCK()) {
+            cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
+        }
     }
 
     // % Non-derivative observation, derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim2.size(); ++i) {
-            dims2(0, 0) = uDdim2[i];
-            x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[i]).count(),
-                            (Index_t)x2.cols() + 1);
-            x2_loc_1.setZero();
-            extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
-
-            // Kdf = gpcf.fh.ginput4(gpcf, x2(ind_Ddim2==uDdim2(u2),:),
-            // x1(ind_Ddim==0,:), uDdim2(u2));
-            cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
-            // Ktemp(ind_Ddim==0,ind_Ddim2==uDdim2(u2)) = Kdf{1}';
-            assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, uDdim2[i], Kdf[0],
-                                Ktemp, true);
+            if (GPR_OWN_BLOCK()) {
+                dims2(0, 0) = uDdim2[i];
+                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[i]).count(),
+                                (Index_t)x2.cols() + 1);
+                x2_loc_1.setZero();
+                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+                cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, uDdim2[i], Kdf[0],
+                                    Ktemp, true);
+            }
         }
     }
 
     // % Derivative observation non-derivative prediction
     if ((ind_Ddim2_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim.size(); ++i) {
-            dims1(0, 0) = uDdim[i];
-            x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
-                            (Index_t)x1.cols() + 1);
-            x1_loc_1.setZero();
-            extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
-
-            // Kdf = gpcf.fh.ginput4(gpcf, x1(ind_Ddim==uDdim(u1),:),
-            // x2(ind_Ddim2==0,:), uDdim(u1));
-            cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
-
-            // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim2==0) = Kdf{1};
-            assignBlockToMatrix(ind_Ddim, ind_Ddim2, uDdim[i], 0, Kdf[0],
-                                Ktemp);
+            if (GPR_OWN_BLOCK()) {
+                dims1(0, 0) = uDdim[i];
+                x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
+                                (Index_t)x1.cols() + 1);
+                x1_loc_1.setZero();
+                extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+                cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim2, uDdim[i], 0, Kdf[0],
+                                    Ktemp);
+            }
         }
     }
 
@@ -219,25 +242,30 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
         x1_loc_1.setZero();
         extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
         for (Index_t j = 0; j < uDdim2.size(); ++j) {
-            dims2(0, 0) = uDdim2[j];
-            x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
-                            (Index_t)x2.cols() + 1);
-            x2_loc_1.setZero();
-            extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
-            if (uDdim[i] == uDdim2[j]) {
-                // Kdf2 = gpcf.fh.ginput2(gpcf, x1(ind_Ddim==uDdim(u1),:)
-                // ,x2(ind_Ddim2==uDdim2(u2),:), uDdim(u1));
-                cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
-            } else {
-                // Kdf2 = gpcf.fh.ginput3(gpcf, x1(ind_Ddim==uDdim(u1),:)
-                // ,x2(ind_Ddim2==uDdim2(u2),:), uDdim(u1), uDdim2(u2));
-                cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
+            if (GPR_OWN_BLOCK()) {
+                dims2(0, 0) = uDdim2[j];
+                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
+                                (Index_t)x2.cols() + 1);
+                x2_loc_1.setZero();
+                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+                if (uDdim[i] == uDdim2[j]) {
+                    cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
+                } else {
+                    cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
+                }
+                assignBlockToMatrix(ind_Ddim, ind_Ddim2, uDdim[i], uDdim2[j],
+                                    Kdf2[0], Ktemp);
             }
-            // Ktemp(ind_Ddim==uDdim(u1),ind_Ddim2==uDdim2(u2)) = Kdf2{1};
-            assignBlockToMatrix(ind_Ddim, ind_Ddim2, uDdim[i], uDdim2[j],
-                                Kdf2[0], Ktemp);
         }
     }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (_mpi_np > 1)
+        MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
+                      static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+#endif
+#undef GPR_OWN_BLOCK
 }
 
 template <typename CovFunc>
@@ -275,10 +303,22 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     if (DKffa.size() != 0) {
         gdata.resize(1, (Index_t)DKffa.size());
         DKffc.resize(DKffa.size());
+
+#ifdef GPR_LINALG_SCALAPACK
+        auto& _mpi_st = linalg::ScalapackState::instance();
+        int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
+        int _mpi_blk = 0;
+#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#else
+#define GPR_OWN_BLOCK() true
+#endif
+
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-            DKffc[elt].resize(x.rows(), x.rows());
-            assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, 0, DKffa[elt],
-                                DKffc[elt]);
+            DKffc[elt] = EigenMatrix::Zero(x.rows(), x.rows());
+            if (GPR_OWN_BLOCK()) {
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, 0, DKffa[elt],
+                                    DKffc[elt]);
+            }
         }
 
         std::vector<FieldMatrixd> Kdf;
@@ -293,45 +333,49 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
-            // the blocks on the left side, below Kff
-            cov_func.calculateGradOfCovMatrixWithDerivatives(x_loc_1, x_loc_0,
-                                                             dims1, Kdf);
-            cov_func.calculateGradOfCovMatrixWithDerivatives2(x_loc_1, x_loc_1,
-                                                              dims1, dims1, D);
+            if (GPR_OWN_BLOCK()) {
+                cov_func.calculateGradOfCovMatrixWithDerivatives(
+                    x_loc_1, x_loc_0, dims1, Kdf);
+                cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                    x_loc_1, x_loc_1, dims1, dims1, D);
 
-            for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==0) = Kdf{inp};
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt],
-                                    DKffc[elt]);
-
-                // DKffc{inp}(ind_Ddim==0,ind_Ddim==uDdim(u1)) = Kdf{inp}';
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt],
-                                    DKffc[elt], true);
-
-                // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==uDdim(u1)) = D{inp};
-                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[n],
-                                    D[elt], DKffc[elt]);
+                for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0,
+                                        Kdf[elt], DKffc[elt]);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, uDdim[n],
+                                        Kdf[elt], DKffc[elt], true);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[n],
+                                        D[elt], DKffc[elt]);
+                }
             }
 
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                dims2(0, 0) = uDdim[m];
-                extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
-                cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                    x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                if (GPR_OWN_BLOCK()) {
+                    dims2(0, 0) = uDdim[m];
+                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                        x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
-                for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    // DKffc{inp}(ind_Ddim==uDdim(u1),ind_Ddim==uDdim2(u2)) =
-                    // Kdf2{inp};
-                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
-                                        Kdf2[elt], DKffc[elt]);
-
-                    // DKffc{inp}(ind_Ddim==uDdim2(u2),ind_Ddim==uDdim(u1)) =
-                    // Kdf2{inp}';
-                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
-                                        Kdf2[elt], DKffc[elt], true);
+                    for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n],
+                                            uDdim[m], Kdf2[elt], DKffc[elt]);
+                        assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[m],
+                                            uDdim[n], Kdf2[elt], DKffc[elt],
+                                            true);
+                    }
                 }
             }
         }
+
+#ifdef GPR_LINALG_SCALAPACK
+        if (_mpi_np > 1) {
+            for (Index_t elt = 0; elt < DKffa.size(); ++elt)
+                MPI_Allreduce(MPI_IN_PLACE, DKffc[elt].data(),
+                              static_cast<int>(DKffc[elt].size()), MPI_DOUBLE,
+                              MPI_SUM, MPI_COMM_WORLD);
+        }
+#endif
+#undef GPR_OWN_BLOCK
 
         // Evaluate the gradient with respect to covariance function parameters
         Eigen::VectorXd DKb;
