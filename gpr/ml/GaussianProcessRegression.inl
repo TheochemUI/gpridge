@@ -40,7 +40,8 @@ inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
 template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
-    const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp)
+    const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp,
+    bool do_reduce)
 {
     FieldMatrixd Kff;
     std::vector<FieldMatrixd> Kdf;
@@ -137,10 +138,12 @@ void GaussianProcessRegression::applyCovarianceFunction(
         }
 
 #ifdef GPR_LINALG_SCALAPACK
-        if (_mpi_np > 1)
+        if (do_reduce && _mpi_np > 1)
             MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
                           static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
                           MPI_COMM_WORLD);
+#else
+        (void)do_reduce;
 #endif
 #undef GPR_OWN_BLOCK
     }
