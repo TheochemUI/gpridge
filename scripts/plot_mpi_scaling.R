@@ -34,6 +34,20 @@ scaling <- tribble(
   4,       8.3,
   8,       4.7,
 ) |>
+
+# PET-MAD scaling (separate data for second plot panel)
+scaling_petmad <- tribble(
+  ~ranks, ~wall_s,
+  1,      4829.5,
+  4,       558.7,
+  16,      263.8,
+) |>
+  mutate(
+    speedup = wall_s[1] / wall_s,
+    ideal   = ranks
+  )
+
+scaling <- scaling |>
   mutate(
     speedup = wall_s[1] / wall_s,
     ideal   = ranks
