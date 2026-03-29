@@ -13,6 +13,9 @@
 #include "AtomicDimer.h"
 
 #include <cmath>
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
 #include <cstddef>
 #include <filesystem>
 #include <limits>
@@ -838,11 +841,42 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 {
     aux::ProblemSetUp problem_setup;
 
+    // Helper: call potential on rank 0 only, broadcast result
+    auto callPotentialBcast = [&](gpr::Observation& obs) {
+#ifdef GPR_LINALG_SCALAPACK
+        int rank = 0, nprocs = 1;
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        }
+        if (mpi_up && nprocs > 1) {
+            if (rank == 0) {
+                problem_setup.calculateGeneralPotential(
+                    atoms_config, cell_dimensions, obs, general_potential,
+                    num_of_gen_potential_calls);
+            } else {
+                Eigen::Index nr = obs.R.rows(), nc = obs.R.cols();
+                obs.E.resize(nr, 1);
+                obs.G.resize(nr, nc);
+                ++num_of_gen_potential_calls;
+            }
+            MPI_Bcast(obs.E.data(), static_cast<int>(obs.E.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(obs.G.data(), static_cast<int>(obs.G.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else
+#endif
+        {
+            problem_setup.calculateGeneralPotential(
+                atoms_config, cell_dimensions, obs, general_potential,
+                num_of_gen_potential_calls);
+        }
+    };
+
     if (middle_point_init.E.size() == 0) {
-        // Calculate energy and gradient at the middle point of the dimer
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential,
-                                                num_of_gen_potential_calls);
+        callPotentialBcast(middle_point);
 
         // Set zero level of biased potential to the energy of the middle point
         // of the initial dimer
@@ -855,9 +889,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     } else {
         E_zero_level = middle_point_init.E;
 
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential,
-                                                num_of_gen_potential_calls);
+        callPotentialBcast(middle_point);
 
         middle_point.E = middle_point_init.E;
         middle_point.G = middle_point_init.G;
@@ -875,12 +907,42 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(
 {
     aux::ProblemSetUp problem_setup;
 
-    problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, obs,
-                                            general_potential,
-                                            num_of_gen_potential_calls);
+    // Force eval: rank 0 only, broadcast to all ranks
+    auto callPotBcast = [&](gpr::Observation& o) {
+#ifdef GPR_LINALG_SCALAPACK
+        int rank = 0, nprocs = 1;
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        }
+        if (mpi_up && nprocs > 1) {
+            if (rank == 0) {
+                problem_setup.calculateGeneralPotential(
+                    atoms_config, cell_dimensions, o, general_potential,
+                    num_of_gen_potential_calls);
+            } else {
+                Eigen::Index nr = o.R.rows(), nc = o.R.cols();
+                o.E.resize(nr, 1);
+                o.G.resize(nr, nc);
+                ++num_of_gen_potential_calls;
+            }
+            MPI_Bcast(o.E.data(), static_cast<int>(o.E.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(o.G.data(), static_cast<int>(o.G.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else
+#endif
+        {
+            problem_setup.calculateGeneralPotential(
+                atoms_config, cell_dimensions, o, general_potential,
+                num_of_gen_potential_calls);
+        }
+    };
 
+    callPotBcast(obs);
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
-
     all_obs.append(obs);
 }
 
