@@ -22,6 +22,9 @@
 #ifdef RGPOT_HAS_XTB
 #include "rgpot/XTBPot/XTBPot.hpp"
 #endif
+#ifdef RGPOT_HAS_METATOMIC
+#include "rgpot/MetatomicPot/MetatomicPot.hpp"
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -328,7 +331,8 @@ struct CliArgs {
     const char* pos_file = nullptr;    // --pos pos.con
     const char* config_file = nullptr; // --config params.bin
     const char* orient_file = nullptr; // --orient direction.dat
-    std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2
+    const char* model_path = nullptr;  // --model path/to/model.pt
+    std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -341,6 +345,8 @@ CliArgs parseCli(int argc, char** argv)
             args.config_file = argv[++i];
         else if (std::strcmp(argv[i], "--orient") == 0 && i + 1 < argc)
             args.orient_file = argv[++i];
+        else if (std::strcmp(argv[i], "--model") == 0 && i + 1 < argc)
+            args.model_path = argv[++i];
         else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
             args.potential = argv[++i];
     }
@@ -445,6 +451,19 @@ int main(int argc, char** argv)
             cfg.method = rgpot::GFNMethod::GFNFF;
             rgpot::XTBPot xtb(cfg);
             auto potential = pot::PotentialWrapper::from_rgpot(xtb);
+            atomic_dimer.execute(potential);
+#endif
+#ifdef RGPOT_HAS_METATOMIC
+        } else if (cli.potential == "metatomic") {
+            if (!cli.model_path) {
+                std::cerr << "Error: --model required for metatomic potential\n";
+                return 1;
+            }
+            rgpot::MetatomicConfig mcfg;
+            mcfg.model_path = cli.model_path;
+            mcfg.device = "cpu";
+            rgpot::MetatomicPot mpot(mcfg);
+            auto potential = pot::PotentialWrapper::from_rgpot(mpot);
             atomic_dimer.execute(potential);
 #endif
         } else {
