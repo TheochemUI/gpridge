@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+// Singleton managing BLACS process grid and ScaLAPACK descriptor/buffer
+// utilities for the distributed dense linear algebra backend.
+
+#ifndef GPR_LINALG_SCALAPACKSTATE_H_
+#define GPR_LINALG_SCALAPACKSTATE_H_
+
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <vector>
+
+#include <mpi.h>
+
+#include "../../backend/Macros.h"
+
+// ScaLAPACK / BLACS / PBLAS C-callable Fortran routines.
+// Conda-forge scalapack 2.1.0 uses lowercase + underscore mangling.
+extern "C" {
+
+// BLACS (C interface -- no underscore)
+void Cblacs_pinfo(int* mypnum, int* nprocs);
+void Cblacs_get(int context, int request, int* value);
+void Cblacs_gridinit(int* context, const char* order, int np_row, int np_col);
+void Cblacs_gridinfo(int context, int* np_row, int* np_col,
+                     int* my_row, int* my_col);
+void Cblacs_gridexit(int context);
+void Cblacs_exit(int doneflag);
+int Cblacs2sys_handle(int context);
+
+// ScaLAPACK tools (Fortran interface -- underscore)
+void descinit_(int* desc, const int* m, const int* n, const int* mb,
+               const int* nb, const int* irsrc, const int* icsrc,
+               const int* ictxt, const int* lld, int* info);
+int numroc_(const int* n, const int* nb, const int* iproc,
+            const int* isrcproc, const int* nprocs);
+
+// Redistribution
+void Cpdgemr2d(int m, int n,
+               const double* a, int ia, int ja, const int* desca,
+               double* b, int ib, int jb, const int* descb, int ictxt);
+
+}  // extern "C"
+
+namespace gpr {
+namespace linalg {
+
+class ScalapackState {
+public:
+    static ScalapackState& instance()
+    {
+        static ScalapackState inst;
+        return inst;
+    }
+
+    // Idempotent initialization. Call before any ScaLAPACK operation.
+    void initialize(int block_size = 64)
+    {
+        if (initialized_) return;
+
+        // Ensure MPI is up (BLACS piggybacks on MPI)
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) {
+            MPI_Init(nullptr, nullptr);
+            owns_mpi_ = true;
+        }
+
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs_);
+        MPI_Comm_rank(MPI_COMM_WORLD, &myrank_);
+
+        mb_ = block_size;
+
+        // Create BLACS process grid (as close to square as possible)
+        Cblacs_get(-1, 0, &ictxt_);
+        nprow_ = static_cast<int>(std::sqrt(static_cast<double>(nprocs_)));
+        if (nprow_ < 1) nprow_ = 1;
+        while (nprocs_ % nprow_ != 0) --nprow_;
+        npcol_ = nprocs_ / nprow_;
+        Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
+        Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
+
+        initialized_ = true;
+    }
+
+    // Fill a 9-element ScaLAPACK descriptor for an (m x n) distributed matrix.
+    void make_desc(int m, int n, int* desc) const
+    {
+        int lld = std::max(1, local_rows(m));
+        int info = 0;
+        int zero = 0;
+        descinit_(desc, &m, &n, &mb_, &mb_, &zero, &zero, &ictxt_, &lld, &info);
+        assert(info == 0);
+    }
+
+    // Local row count for global dimension m on this rank.
+    int local_rows(int m) const
+    {
+        int zero = 0;
+        return numroc_(&m, &mb_, &myrow_, &zero, &nprow_);
+    }
+
+    // Local column count for global dimension n on this rank.
+    int local_cols(int n) const
+    {
+        int zero = 0;
+        return numroc_(&n, &mb_, &mycol_, &zero, &npcol_);
+    }
+
+    // Scatter a global ColMajor matrix (meaningful on rank 0) into a
+    // block-cyclic distributed buffer. Returns local buffer; fills desc.
+    std::vector<double> scatter(const EigenMatrix& global,
+                                int m, int n, int* desc) const
+    {
+        make_desc(m, n, desc);
+        int lr = local_rows(m);
+        int lc = local_cols(n);
+        std::vector<double> local(static_cast<size_t>(lr) * lc, 0.0);
+
+        if (nprocs_ == 1) {
+            // Single rank: just copy (no redistribution overhead)
+            assert(lr == m && lc == n);
+            if (global.size() > 0)
+                std::copy_n(global.data(), static_cast<size_t>(m) * n,
+                            local.data());
+            return local;
+        }
+
+        // Build a single-process descriptor covering the full matrix on rank 0
+        int desc_g[9];
+        int lld_g = std::max(1, m);
+        int zero = 0;
+        int info = 0;
+        descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld_g, &info);
+        assert(info == 0);
+
+        // Redistribute: rank-0 global -> distributed block-cyclic
+        Cpdgemr2d(m, n,
+                  global.data(), 1, 1, desc_g,
+                  local.data(), 1, 1, desc,
+                  ictxt_);
+        return local;
+    }
+
+    // Gather a distributed buffer back into a global EigenMatrix on ALL ranks.
+    EigenMatrix gather(const double* local, const int* desc,
+                       int m, int n) const
+    {
+        EigenMatrix global = EigenMatrix::Zero(m, n);
+
+        if (nprocs_ == 1) {
+            int lr = local_rows(m);
+            int lc = local_cols(n);
+            std::copy_n(local, static_cast<size_t>(lr) * lc, global.data());
+            return global;
+        }
+
+        // Single-process descriptor on rank 0
+        int desc_g[9];
+        int lld_g = std::max(1, m);
+        int zero = 0;
+        int info = 0;
+        descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld_g, &info);
+        assert(info == 0);
+
+        // Redistribute: distributed -> rank-0 global
+        Cpdgemr2d(m, n,
+                  local, 1, 1, desc,
+                  global.data(), 1, 1, desc_g,
+                  ictxt_);
+
+        // Broadcast from rank 0 to all ranks
+        MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        return global;
+    }
+
+    // Cache the distributed L buffer after cholesky() for reuse in solves.
+    void cache_L(std::vector<double> L_dist, const int* desc, int n)
+    {
+        L_cache_ = std::move(L_dist);
+        std::copy_n(desc, 9, L_desc_);
+        L_n_ = n;
+        has_L_ = true;
+    }
+
+    bool has_cached_L() const { return has_L_; }
+    const double* cached_L() const { return L_cache_.data(); }
+    double* cached_L_mut() { return L_cache_.data(); }
+    const int* cached_L_desc() const { return L_desc_; }
+    int cached_n() const { return L_n_; }
+    void invalidate_L() { has_L_ = false; }
+
+    // Accessors
+    int context() const { return ictxt_; }
+    int nprocs() const { return nprocs_; }
+    int myrank() const { return myrank_; }
+    int myrow() const { return myrow_; }
+    int mycol() const { return mycol_; }
+    int nprow() const { return nprow_; }
+    int npcol() const { return npcol_; }
+    int block_size() const { return mb_; }
+    bool is_root() const { return myrank_ == 0; }
+
+private:
+    ScalapackState() = default;
+    ~ScalapackState()
+    {
+        if (!initialized_) return;
+        int mpi_fin = 0;
+        MPI_Finalized(&mpi_fin);
+        if (mpi_fin) return;
+
+        Cblacs_gridexit(ictxt_);
+        if (owns_mpi_) MPI_Finalize();
+    }
+    ScalapackState(const ScalapackState&) = delete;
+    ScalapackState& operator=(const ScalapackState&) = delete;
+
+    int ictxt_ = -1;
+    int nprow_ = 1, npcol_ = 1;
+    int myrow_ = 0, mycol_ = 0;
+    int nprocs_ = 1, myrank_ = 0;
+    int mb_ = 64;
+    bool initialized_ = false;
+    bool owns_mpi_ = false;
+
+    // Cached Cholesky factor (distributed layout)
+    std::vector<double> L_cache_;
+    int L_desc_[9] = {};
+    int L_n_ = 0;
+    bool has_L_ = false;
+};
+
+}  // namespace linalg
+}  // namespace gpr
+
+#endif  // GPR_LINALG_SCALAPACKSTATE_H_

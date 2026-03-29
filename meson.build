@@ -1,6 +1,6 @@
 project(
     'gpr_optim',
-    'cpp',
+    'cpp', 'c',
     version: '0.2.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
@@ -62,6 +62,15 @@ elif linalg_backend == 'stdpar'
         gpr_optim_deps += cc.find_library('cblas', required: true)
     endif
     gpr_optim_deps += dependency('tbb', required: true)
+elif linalg_backend == 'scalapack'
+    gpr_optim_args += ['-DGPR_LINALG_SCALAPACK']
+    gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+    if not scalapack_dep.found()
+        c_compiler = meson.get_compiler('cpp')
+        scalapack_dep = c_compiler.find_library('scalapack', required: true)
+    endif
+    gpr_optim_deps += scalapack_dep
 endif
 
 gpr_optim_sources = files(

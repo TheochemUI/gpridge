@@ -27,6 +27,7 @@ analysis = {features = ["analysis"]}
 docs = {features = ["docs"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
+scalapack = {features = ["scalapack"], solve-group = "default"}
 
 [feature.analysis.dependencies]
 ase = ">=3.27.0,<4"
@@ -104,6 +105,14 @@ coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs Gpr
 coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
 coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
 coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-approx", "coq-dimer", "coq-neb"] }
+
+[feature.scalapack]
+platforms = ["linux-64"]
+
+[feature.scalapack.dependencies]
+openmpi = ">=5.0,<6"
+scalapack = ">=2.2,<3"
+ninja = ">=1.13,<2"
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
