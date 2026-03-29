@@ -203,6 +203,11 @@ the potential:
 |-------+---------------+---------+------------------+-------------|
 |     1 |        4829.5 |    1.0x |               17 |          23 |
 |     4 |         558.7 |    8.6x |               13 |          19 |
+|    16 |         263.8 |   18.3x |               13 |          19 |
+
+All multi-rank runs use =OMP_NUM_THREADS=2= to control torch thread
+contention. The np=16 run uses rank-0-only force evaluation with
+=MPI_Bcast=, eliminating 15 redundant ML inference calls.
 
 The np=4 run converges in 9.3 minutes with the dimer finding a saddle point
 at energy -6.952 eV. The observation count grows to 500+ during the search,
