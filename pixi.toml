@@ -114,6 +114,7 @@ openmpi = ">=5.0,<6"
 scalapack = ">=2.2,<3"
 ninja = ">=1.13,<2"
 rust = ">=1.88"
+xtb = ">=6.7,<7"
 
 [feature.scalapack.tasks]
 install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }

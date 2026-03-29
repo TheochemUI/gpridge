@@ -4,6 +4,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <random>
@@ -18,6 +19,9 @@
 #include "managers/io/FileManager.h"
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
+#ifdef RGPOT_HAS_XTB
+#include "rgpot/XTBPot/XTBPot.hpp"
+#endif
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -171,6 +175,7 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
 
 #ifdef USE_READCON
 void setUpProblemFromCon(const char* con_file, const char* config_file,
+                         const char* orient_file,
                          atmd::AtomicDimer& atomic_dimer,
                          gpr::InputParameters& parameters)
 {
@@ -281,13 +286,28 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     readcon::free_c_frame(cf);
     readcon::free_rkr_frame(frame);
 
-    // Random initial orientation (unit vector in R^{3*n_moving})
-    gpr::Coord orient(1, 3 * n_moving);
-    std::mt19937 rng(42);
-    std::normal_distribution<double> normal(0.0, 1.0);
-    for (int i = 0; i < 3 * n_moving; ++i)
-        orient(0, i) = normal(rng);
-    orient /= orient.norm();
+    // Initial orientation: read from file or generate random
+    gpr::Coord orient(1, 3 * n_atoms);
+    orient.setZero();
+    if (orient_file) {
+        // direction.dat: N_atoms lines of "dx dy dz"
+        std::ifstream ofs(orient_file);
+        if (!ofs) {
+            std::cerr << "Error: could not open orient file: "
+                      << orient_file << "\n";
+            exit(EXIT_FAILURE);
+        }
+        for (int i = 0; i < n_atoms; ++i)
+            ofs >> orient(0, 3 * i) >> orient(0, 3 * i + 1)
+                >> orient(0, 3 * i + 2);
+    } else {
+        std::mt19937 rng(42);
+        std::normal_distribution<double> normal(0.0, 1.0);
+        for (int i = 0; i < 3 * n_atoms; ++i)
+            orient(0, i) = normal(rng);
+    }
+    double onorm = orient.norm();
+    if (onorm > 1e-15) orient /= onorm;
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -307,7 +327,8 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
 struct CliArgs {
     const char* pos_file = nullptr;    // --pos pos.con
     const char* config_file = nullptr; // --config params.bin
-    std::string potential = "lj";      // --potential lj|cuh2
+    const char* orient_file = nullptr; // --orient direction.dat
+    std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -318,6 +339,8 @@ CliArgs parseCli(int argc, char** argv)
             args.pos_file = argv[++i];
         else if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc)
             args.config_file = argv[++i];
+        else if (std::strcmp(argv[i], "--orient") == 0 && i + 1 < argc)
+            args.orient_file = argv[++i];
         else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
             args.potential = argv[++i];
     }
@@ -340,16 +363,16 @@ int main(int argc, char** argv)
     if (cli.pos_file) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
-        // Set sensible defaults for GPR dimer (matching gprd_zbl configs)
+        // Defaults matching gprd_zbl/runs/manual/oxad/config.ini
         parameters.dimer_sep.value = 0.01;
         parameters.method_rot.value = "LBFGS_alg";
         parameters.method_trans.value = "LBFGS_alg";
         parameters.param_trans.value[0] = 0.1;
-        parameters.param_trans.value[1] = 0.1;
-        parameters.T_dimer.value = 0.01;
+        parameters.param_trans.value[1] = 0.05;
+        parameters.T_dimer.value = 0.1;
         parameters.T_anglerot_init.value = 0.0873;
         parameters.T_anglerot_gp.value = 0.01;
-        parameters.initrot_nogp.value = 1;
+        parameters.initrot_nogp.value = 0;  // USE GP for initial rotations
         parameters.num_iter_initrot.value = 6;
         parameters.num_iter_rot_gp.value = 10;
         parameters.divisor_T_dimer_gp.value = 10;
@@ -373,7 +396,7 @@ int main(int argc, char** argv)
         parameters.debug_dz.value = 0.1;
         parameters.gp_sigma2.value = 1e-5;
         parameters.jitter_sigma2.value = 0.0;
-        parameters.sigma2.value = 1e-5;
+        parameters.sigma2.value = 1e-7;
         parameters.magnSigma2.value = 0.0;
         parameters.constSigma2.value = 0.0;
         parameters.prior_mu.value = 0;
@@ -401,8 +424,8 @@ int main(int argc, char** argv)
         parameters.prune_threshold.value = 0.5;
         parameters.rotation_removal_projection_threshold.value = 50000;
 
-        setUpProblemFromCon(cli.pos_file, cli.config_file, atomic_dimer,
-                            parameters);
+        setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
+                            atomic_dimer, parameters);
 
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
@@ -412,6 +435,18 @@ int main(int argc, char** argv)
             rgpot::CuH2Pot cuh2;
             auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
             atomic_dimer.execute(potential);
+#ifdef RGPOT_HAS_XTB
+        } else if (cli.potential == "xtb" || cli.potential == "gfn2") {
+            rgpot::XTBPot xtb;
+            auto potential = pot::PotentialWrapper::from_rgpot(xtb);
+            atomic_dimer.execute(potential);
+        } else if (cli.potential == "gfnff") {
+            rgpot::XTBConfig cfg;
+            cfg.method = rgpot::GFNMethod::GFNFF;
+            rgpot::XTBPot xtb(cfg);
+            auto potential = pot::PotentialWrapper::from_rgpot(xtb);
+            atomic_dimer.execute(potential);
+#endif
         } else {
             std::cerr << "Unknown potential: " << cli.potential << "\n";
             return 1;

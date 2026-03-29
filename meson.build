@@ -232,15 +232,16 @@ if get_option('use_chemfiles')
     endif
 endif
 
-rgpot_proj = subproject(
-    'rgpot',
-    default_options: [
-        'pure_lib=true',
-        'with_eigen=true',
-        'with_tests=false',
-        'with_examples=false',
-    ],
-)
+_rgpot_opts = [
+    'pure_lib=true',
+    'with_eigen=true',
+    'with_tests=false',
+    'with_examples=false',
+]
+if get_option('use_readcon')
+    _rgpot_opts += ['with_xtb=true']
+endif
+rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
 
