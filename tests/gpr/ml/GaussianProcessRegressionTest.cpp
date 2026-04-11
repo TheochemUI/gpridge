@@ -9,12 +9,37 @@
 #include "GaussianProcessRegressionTest.h"
 
 #include <cmath>
+#include <limits>
 
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 
 namespace gpr {
 namespace tests {
+
+namespace {
+
+class NonFiniteEnergyRegression : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::evaluateEnergyAndGradient;
+
+protected:
+    double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&) override
+    {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    void evaluateGradient(const EigenMatrix&, const Eigen::VectorXd&,
+                          const Eigen::VectorXd&,
+                          Eigen::VectorXd& gradient) override
+    {
+        gradient.resize(2);
+        gradient.setConstant(42.0);
+    }
+};
+
+}  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
 {
@@ -257,6 +282,24 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
               grad_threshold)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
+}
+
+TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
+{
+    NonFiniteEnergyRegression reg;
+    Eigen::VectorXd w;
+    Eigen::VectorXd y;
+    double energy = 0.0;
+    Eigen::VectorXd gradient(2);
+    gradient.setConstant(-1.0);
+    gpr::EnergyAndGradient energy_and_gradient(energy, gradient);
+
+    reg.evaluateEnergyAndGradient(w, x1, x1_ind, y, energy_and_gradient);
+
+    EXPECT_FALSE(std::isfinite(energy_and_gradient.energy));
+    ASSERT_EQ(energy_and_gradient.gradient.size(), 2);
+    EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(0), 0.0);
+    EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(1), 0.0);
 }
 
 TEST_F(GaussianProcessRegressionTest, calculatePotential)
