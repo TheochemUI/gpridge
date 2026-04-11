@@ -110,6 +110,17 @@ public:
         return numroc_(&n, &mb_, &mycol_, &zero, &npcol_);
     }
 
+    int local_index_for_global(int global_index, int block_size,
+                               int proc_coord, int nprocs_dim) const
+    {
+        const int block = global_index / block_size;
+        const int intra = global_index % block_size;
+        const int owner = block % nprocs_dim;
+        assert(owner == proc_coord);
+        const int local_block = block / nprocs_dim;
+        return local_block * block_size + intra;
+    }
+
     // Scatter a global ColMajor matrix (meaningful on rank 0) into a
     // block-cyclic distributed buffer. Returns local buffer; fills desc.
     std::vector<double> scatter(const EigenMatrix& global,
@@ -145,17 +156,27 @@ public:
         return local;
     }
 
-    // Gather a distributed buffer back into a global EigenMatrix on ALL ranks.
+    // Gather a distributed buffer back into a global EigenMatrix.
+    // By default the gathered matrix is broadcast to all ranks for callers
+    // that still need replicated results; large square intermediates can stay
+    // root-local by passing broadcast_result=false.
     EigenMatrix gather(const double* local, const int* desc,
-                       int m, int n) const
+                       int m, int n, bool broadcast_result = true) const
     {
-        EigenMatrix global = EigenMatrix::Zero(m, n);
+        EigenMatrix global;
 
         if (nprocs_ == 1) {
+            global = EigenMatrix::Zero(m, n);
             int lr = local_rows(m);
             int lc = local_cols(n);
             std::copy_n(local, static_cast<size_t>(lr) * lc, global.data());
             return global;
+        }
+
+        if (broadcast_result || is_root()) {
+            global = EigenMatrix::Zero(m, n);
+        } else {
+            global = EigenMatrix::Zero(1, 1);
         }
 
         // Single-process descriptor on rank 0
@@ -172,8 +193,11 @@ public:
                   global.data(), 1, 1, desc_g,
                   ictxt_);
 
-        // Broadcast from rank 0 to all ranks
-        MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        if (broadcast_result) {
+            MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else if (!is_root()) {
+            global.resize(0, 0);
+        }
         return global;
     }
 

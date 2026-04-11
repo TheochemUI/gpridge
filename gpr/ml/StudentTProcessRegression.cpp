@@ -62,6 +62,21 @@ void StudentTProcessRegression::evaluateGradient(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, Eigen::VectorXd& gradient)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    auto& mpi_st = linalg::ScalapackState::instance();
+    const bool root_only_gradient = mpi_st.nprocs() > 1;
+    if (root_only_gradient && !mpi_st.is_root()) {
+        int grad_size = 0;
+        MPI_Bcast(&grad_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        gradient.resize(grad_size);
+        if (grad_size > 0) {
+            MPI_Bcast(gradient.data(), grad_size, MPI_DOUBLE, 0,
+                      MPI_COMM_WORLD);
+        }
+        return;
+    }
+#endif
+
     // The TP gradient has the same structure as GP but with a different
     // scaling on the data term:
     //   GP:  gdata = 0.5 * (Cdl - Bdl)
@@ -157,6 +172,17 @@ void StudentTProcessRegression::evaluateGradient(
             }
         }
     }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (root_only_gradient) {
+        int grad_size = static_cast<int>(gradient.size());
+        MPI_Bcast(&grad_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        if (grad_size > 0) {
+            MPI_Bcast(gradient.data(), grad_size, MPI_DOUBLE, 0,
+                      MPI_COMM_WORLD);
+        }
+    }
+#endif
 }
 
 void StudentTProcessRegression::calculateVariance(Observation& image1)

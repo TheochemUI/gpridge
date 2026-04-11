@@ -459,6 +459,21 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    auto& mpi_st = linalg::ScalapackState::instance();
+    const bool root_only_gradient = mpi_st.nprocs() > 1;
+    if (root_only_gradient && !mpi_st.is_root()) {
+        int grad_size = 0;
+        MPI_Bcast(&grad_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        gradient.resize(grad_size);
+        if (grad_size > 0) {
+            MPI_Bcast(gradient.data(), grad_size, MPI_DOUBLE, 0,
+                      MPI_COMM_WORLD);
+        }
+        return;
+    }
+#endif
+
     EigenMatrix invC;
     Eigen::VectorXd alpha;
     Eigen::VectorXd uDdim;
@@ -513,6 +528,17 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
             Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (root_only_gradient) {
+        int grad_size = static_cast<int>(gradient.size());
+        MPI_Bcast(&grad_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
+        if (grad_size > 0) {
+            MPI_Bcast(gradient.data(), grad_size, MPI_DOUBLE, 0,
+                      MPI_COMM_WORLD);
+        }
+    }
+#endif
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
