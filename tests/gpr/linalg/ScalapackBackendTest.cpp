@@ -138,6 +138,25 @@ TEST(ScalapackBackendTest, TraceProduct)
     EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
 }
 
+TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix B(3, 3);
+    B << 2, 1, 0,
+         1, 3, 1,
+         0, 1, 4;
+
+    const gpr::EigenMatrix Cinv = C.inverse();
+    const double dense_trace = (Cinv * B).trace();
+    const double solve_trace =
+        gpr::linalg::trace_cholesky_solve_scalapack(L, B);
+
+    EXPECT_NEAR(solve_trace, dense_trace, 1e-12);
+}
+
 TEST(ScalapackBackendTest, LogDetCholesky)
 {
     gpr::EigenMatrix L = gpr::EigenMatrix::Zero(3, 3);

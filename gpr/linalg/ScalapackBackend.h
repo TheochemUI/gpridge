@@ -124,6 +124,8 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
     int desc_b[9], one = 1;
     std::vector<double> work = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
+    // Evaluate trace(C^{-1} B) via the Cholesky factor C = L L^T without
+    // materializing C^{-1}: first solve L X = B, then L^T Y = X, so Y = C^{-1} B.
     pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
             st.cached_L(), &one, &one, st.cached_L_desc(),
             work.data(), &one, &one, desc_b);
