@@ -31,8 +31,13 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
     D.resize(x1.rows(), x2.rows());
     D.setZero();
     if (calc_options & field_type) {
-        for (gpr::Index_t pt = 0; pt < conf_info.n_pt; ++pt)
-            D_pt.push_back(D);
+        D_pt.resize(conf_info.n_pt);
+        for (gpr::Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
+            D_pt[pt].resize(x1.rows(), x2.rows());
+            D_pt[pt].setZero();
+        }
+    } else {
+        D_pt.clear();
     }
 }
 
