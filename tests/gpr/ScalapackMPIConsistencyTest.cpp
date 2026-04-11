@@ -231,37 +231,64 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 
-    // Verify L * L^T = C
-    gpr::EigenMatrix LLT = L * L.transpose();
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            EXPECT_NEAR(LLT(i, j), C(i, j), 1e-10);
+#ifdef GPR_LINALG_SCALAPACK
+    const bool root_has_dense =
+        gpr::linalg::ScalapackState::instance().is_root();
+#else
+    const bool root_has_dense = true;
+#endif
+
+    if (root_has_dense) {
+        gpr::EigenMatrix LLT = L * L.transpose();
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                EXPECT_NEAR(LLT(i, j), C(i, j), 1e-10);
+    } else {
+        EXPECT_EQ(L.size(), 0);
+    }
 
     // Verify forward_solve: L * x = b => x = L^{-1} b
     Eigen::VectorXd b = Eigen::VectorXd::LinSpaced(n, 1.0, 7.0);
     Eigen::VectorXd x = gpr::linalg::forward_solve(L, b);
-    Eigen::VectorXd Lx = L * x;
-    for (int i = 0; i < n; ++i)
-        EXPECT_NEAR(Lx(i), b(i), 1e-10);
+    if (root_has_dense) {
+        Eigen::VectorXd Lx = L * x;
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(Lx(i), b(i), 1e-10);
+    } else {
+        EXPECT_EQ(L.size(), 0);
+    }
 
     // Verify back_solve: L^T * x = b
     x = gpr::linalg::back_solve(L, b);
-    Eigen::VectorXd LTx = L.transpose() * x;
-    for (int i = 0; i < n; ++i)
-        EXPECT_NEAR(LTx(i), b(i), 1e-10);
+    if (root_has_dense) {
+        Eigen::VectorXd LTx = L.transpose() * x;
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(LTx(i), b(i), 1e-10);
+    } else {
+        EXPECT_EQ(L.size(), 0);
+    }
 
     // Verify cholesky_inverse: Cinv * C = I
     gpr::EigenMatrix Cinv = gpr::linalg::cholesky_inverse(L);
-    gpr::EigenMatrix I = Cinv * C;
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            EXPECT_NEAR(I(i, j), (i == j) ? 1.0 : 0.0, 1e-10);
+    if (root_has_dense) {
+        gpr::EigenMatrix I = Cinv * C;
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                EXPECT_NEAR(I(i, j), (i == j) ? 1.0 : 0.0, 1e-10);
+    } else {
+        EXPECT_EQ(Cinv.size(), 0);
+    }
 
     // Verify log_det_cholesky
     double ld = gpr::linalg::log_det_cholesky(L);
     double ld_ref = 0.0;
-    for (int i = 0; i < n; ++i)
-        ld_ref += std::log(L(i, i));
+    if (root_has_dense) {
+        for (int i = 0; i < n; ++i)
+            ld_ref += std::log(L(i, i));
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Bcast(&ld_ref, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
     EXPECT_NEAR(ld, ld_ref, 1e-12);
 
 #ifdef GPR_LINALG_SCALAPACK

@@ -381,33 +381,34 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #undef GPR_OWN_BLOCK
 
         // Evaluate the gradient with respect to covariance function parameters.
-        // Fused loop: read invC and b once, accumulate all n_hp gradients
-        // in a single pass. Avoids n_hp separate passes over O(n^2) data.
         {
             const Index_t n_hp = static_cast<Index_t>(DKffa.size());
             const Eigen::Index n = DKffc[0].rows();
-            const Eigen::Index n2 = n * n;
-
-            // Accumulate trace(invC * DK[elt]) and b^T DK[elt] b for all elt
             std::vector<double> Cdl(n_hp, 0.0);
             std::vector<double> Bdl(n_hp, 0.0);
 
-            // Fused trace_product: one pass over invC, accumulate all DK traces
-            for (Eigen::Index idx = 0; idx < n2; ++idx) {
-                double inv_val = *(invC.data() + idx);
-                for (Index_t elt = 0; elt < n_hp; ++elt)
-                    Cdl[elt] += inv_val * *(DKffc[elt].data() + idx);
-            }
+#ifdef GPR_LINALG_SCALAPACK
+            const bool use_solve_based_trace =
+                linalg::ScalapackState::instance().nprocs() > 1;
+#else
+            const bool use_solve_based_trace = false;
+#endif
 
-            // Per-hyperparameter: DKb = DK[elt] * b, Bdl = b . DKb
             Eigen::VectorXd DKb(n);
             for (Index_t elt = 0; elt < n_hp; ++elt) {
+                if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+                    Cdl[elt] =
+                        linalg::trace_cholesky_solve_scalapack(L, DKffc[elt]);
+#endif
+                } else {
+                    Cdl[elt] = linalg::trace_product(invC, DKffc[elt]);
+                }
+
                 DKb.noalias() = DKffc[elt] * b;
                 Bdl[elt] = b.dot(DKb);
-            }
-
-            for (Index_t elt = 0; elt < n_hp; ++elt)
                 *(gdata.data() + elt) = 0.5 * (Cdl[elt] - Bdl[elt]);
+            }
         }
         gpr::field::appendRows(gprior, gprior_cf);
     }
