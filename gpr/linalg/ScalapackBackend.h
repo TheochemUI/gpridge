@@ -45,11 +45,13 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (info != 0) return false;
 
     st.cache_L(buf, desc, n);
-    L = st.gather(buf.data(), desc, n, n);
+    L = st.gather(buf.data(), desc, n, n, false);
 
-    for (int j = 1; j < n; ++j)
-        for (int i = 0; i < j; ++i)
-            L(i, j) = 0.0;
+    if (L.size() != 0) {
+        for (int j = 1; j < n; ++j)
+            for (int i = 0; i < j; ++i)
+                L(i, j) = 0.0;
+    }
     return true;
 }
 
@@ -125,10 +127,12 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
 
-    EigenMatrix invC = st.gather(work.data(), desc, n, n);
-    for (int j = 0; j < n; ++j)
-        for (int i = 0; i < j; ++i)
-            invC(i, j) = invC(j, i);
+    EigenMatrix invC = st.gather(work.data(), desc, n, n, false);
+    if (invC.size() != 0) {
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < j; ++i)
+                invC(i, j) = invC(j, i);
+    }
     return invC;
 }
 
@@ -154,11 +158,38 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
 inline double log_det_cholesky(const EigenMatrix& L)
 {
-    const int n = static_cast<int>(L.rows());
-    double sum = 0.0;
-    for (int i = 0; i < n; ++i)
-        sum += std::log(L(i, i));
-    return sum;
+    auto& st = ScalapackState::instance();
+    st.initialize();
+
+    if (st.nprocs() == 1 || !st.has_cached_L()) {
+        const int n = static_cast<int>(L.rows());
+        double sum = 0.0;
+        for (int i = 0; i < n; ++i)
+            sum += std::log(L(i, i));
+        return sum;
+    }
+
+    const int n = st.cached_n();
+    const int local_rows = st.local_rows(n);
+    double local_sum = 0.0;
+    for (int i = 0; i < n; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(i, st.block_size(),
+                                                      st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(i, st.block_size(),
+                                                      st.mycol(), st.npcol());
+        local_sum += std::log(
+            st.cached_L()[static_cast<size_t>(local_i) +
+                           static_cast<size_t>(local_j) * local_rows]);
+    }
+
+    double global_sum = 0.0;
+    MPI_Allreduce(&local_sum, &global_sum, 1, MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    return global_sum;
 }
 
 }  // namespace linalg
