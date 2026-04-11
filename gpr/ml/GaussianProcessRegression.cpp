@@ -393,10 +393,16 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 
     energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
 
-    if (fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
+    if (!std::isfinite(energy_and_gradient.energy) ||
+        fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
         io::ErrorManager err;
-        err << "Energy field is empty!"
-            << "\n";
+        if (!std::isfinite(energy_and_gradient.energy)) {
+            err << "Energy is not finite; skipping gradient evaluation."
+                << "\n";
+        } else {
+            err << "Energy field is empty!"
+                << "\n";
+        }
         energy_and_gradient.gradient.setZero();
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
