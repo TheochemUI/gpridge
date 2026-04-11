@@ -480,6 +480,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         calculateMeanPrediction(y);
     }
 
+    // Keep the SCG algebra in terms of the Cholesky factor and solves:
+    // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
     alpha = linalg::back_solve(L, b);
 
 #ifndef GPR_LINALG_SCALAPACK

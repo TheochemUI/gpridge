@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../structures/Structures.h"
@@ -23,6 +24,17 @@
 #endif
 
 namespace {
+
+int readEnvInt(const char* name, int fallback)
+{
+    const char* raw = std::getenv(name);
+    if (raw == nullptr || *raw == '\0') return fallback;
+
+    char* end = nullptr;
+    long value = std::strtol(raw, &end, 10);
+    if (end == raw || *end != '\0' || value <= 0) return fallback;
+    return static_cast<int>(value);
+}
 
 class ScalapackScalingTest : public ::testing::Test {
 protected:
@@ -74,7 +86,8 @@ protected:
 
 TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 {
-    buildProblem(20);  // D = 7*20 = 140, 28 blocks
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
 
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-8;
@@ -104,7 +117,8 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     gpr_model.optimize(obs_);
 
     // Timed run
-    const int n_repeats = 3;
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
         gpr_model.optimize(obs_);
@@ -127,7 +141,8 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 
 TEST_F(ScalapackScalingTest, PredictionTimingScales)
 {
-    buildProblem(20);
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
 
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-8;
@@ -169,7 +184,8 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     gpr_model.calculatePotential(test_pt);
 
     // Timed run
-    const int n_repeats = 20;
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
         gpr_model.calculatePotential(test_pt);
