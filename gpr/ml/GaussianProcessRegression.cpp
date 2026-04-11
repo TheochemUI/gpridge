@@ -459,21 +459,6 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
-#ifdef GPR_LINALG_SCALAPACK
-    auto& mpi_st = linalg::ScalapackState::instance();
-    const bool root_only_gradient = mpi_st.nprocs() > 1;
-    if (root_only_gradient && !mpi_st.is_root()) {
-        int grad_size = 0;
-        MPI_Bcast(&grad_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        gradient.resize(grad_size);
-        if (grad_size > 0) {
-            MPI_Bcast(gradient.data(), grad_size, MPI_DOUBLE, 0,
-                      MPI_COMM_WORLD);
-        }
-        return;
-    }
-#endif
-
     EigenMatrix invC;
     Eigen::VectorXd alpha;
     Eigen::VectorXd uDdim;
@@ -491,12 +476,15 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
     }
 
-    // Compute C⁻¹ via the already-available Cholesky factor L:
-    // L⁻¹ via forward substitution, then C⁻¹ = L⁻ᵀ L⁻¹
-    invC = linalg::cholesky_inverse(L);
+    if (b.rows() != y.rows()) {
+        calculateMeanPrediction(y);
+    }
 
-    // alpha = C⁻¹y, computed consistently from invC
-    alpha.noalias() = invC * y;
+    alpha = linalg::back_solve(L, b);
+
+#ifndef GPR_LINALG_SCALAPACK
+    invC = linalg::cholesky_inverse(L);
+#endif
 
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
@@ -528,17 +516,6 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
             Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
-
-#ifdef GPR_LINALG_SCALAPACK
-    if (root_only_gradient) {
-        int grad_size = static_cast<int>(gradient.size());
-        MPI_Bcast(&grad_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        if (grad_size > 0) {
-            MPI_Bcast(gradient.data(), grad_size, MPI_DOUBLE, 0,
-                      MPI_COMM_WORLD);
-        }
-    }
-#endif
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)

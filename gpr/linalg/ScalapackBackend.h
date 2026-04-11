@@ -108,10 +108,57 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     return st.gather(x_buf.data(), desc_b, m, ncols).col(0);
 }
 
+inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
+                                             const EigenMatrix& B)
+{
+    auto& st = ScalapackState::instance();
+    const int m = static_cast<int>(B.rows());
+    const int ncols = static_cast<int>(B.cols());
+
+    if (!st.has_cached_L() || st.cached_n() != m) {
+        int desc[9];
+        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+        st.cache_L(std::move(Lbuf), desc, m);
+    }
+
+    int desc_b[9], one = 1;
+    std::vector<double> work = st.scatter(B, m, ncols, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            work.data(), &one, &one, desc_b);
+
+    const int diag_n = std::min(m, ncols);
+    const int local_rows = st.local_rows(m);
+    double local_trace = 0.0;
+    for (int i = 0; i < diag_n; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(i, st.block_size(),
+                                                      st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(i, st.block_size(),
+                                                      st.mycol(), st.npcol());
+        local_trace += work[static_cast<size_t>(local_i) +
+                            static_cast<size_t>(local_j) * local_rows];
+    }
+
+    if (st.nprocs() == 1) return local_trace;
+
+    double global_trace = 0.0;
+    MPI_Allreduce(&local_trace, &global_trace, 1, MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    return global_trace;
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
-    const int n = static_cast<int>(L.rows());
+    const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
 
     std::vector<double> work;
     int desc[9];
