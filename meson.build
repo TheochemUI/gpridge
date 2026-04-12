@@ -130,6 +130,7 @@ endif
 # Stored separately from deps because we need link_whole, not link_with.
 mimalloc_lib = []
 if get_option('allocator') == 'mimalloc'
+    gpr_optim_args += ['-DUSE_MIMALLOC']
     mimalloc_proj = subproject(
         'mimalloc',
         default_options: ['default_library=static', 'override=true'],
