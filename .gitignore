@@ -213,6 +213,7 @@ docs/source/xml/
 docs/source/api/
 docs/doctrees/
 docs/build/
+_apalache-out/
 # Generated RST from org-mode (tracked in orgmode/)
 docs/source/*.rst
 docs/source/contributing/
@@ -230,6 +231,9 @@ CLAUDE.md
 # VS-code files
 .vscode/
 googletest
+
+# Local traces
+gpr_trace.txt
 ### https://raw.github.com/github/gitignore/218a941be92679ce67d0484547e3e142b2f5f6f0/Global/macOS.gitignore
 
 # General
