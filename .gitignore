@@ -224,10 +224,6 @@ proofs/*.vok
 proofs/*.vos
 proofs/*.glob
 
-# Claude config
-CLAUDE.md
-.claude/
-
 # VS-code files
 .vscode/
 googletest
