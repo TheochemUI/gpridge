@@ -158,6 +158,10 @@ bench-petmad-mpi4-exact = { cmd = "BACKEND=scalapack bash scripts/run_petmad_ben
 bench-petmad-mpi4-fd = { cmd = "BACKEND=scalapack bash scripts/run_petmad_bench.sh finite_difference 4", depends-on = ["build-petbuild-scalapack"] }
 bench-petmad-all = { depends-on = ["bench-petmad-exact", "bench-petmad-fd", "bench-petmad-mpi2-exact", "bench-petmad-mpi2-fd", "bench-petmad-mpi4-exact", "bench-petmad-mpi4-fd"] }
 bench-petmad-asv = { cmd = "asv run --bench TimePetMadCurvature --python=same -e", depends-on = ["build-petbuild-eigen", "build-petbuild-scalapack"] }
+bench-hpc-scaling = { cmd = "asv run --bench TimeGradientComputation --bench TimeARDGridSearch --bench TimeBMAFit --bench TrackGradientScaling --python=same -e", depends-on = ["build-petbuild-eigen"] }
+bench-hpc-scaling-quick = { cmd = "asv dev --bench TimeGradientComputation --bench TimeARDGridSearch --python=same", depends-on = ["build-petbuild-eigen"] }
+bench-hpc-compare = { cmd = "asv compare HEAD~1 HEAD --bench Time", depends-on = ["bench-hpc-scaling"] }
+bench-hpc-html = { cmd = "asv publish && asv preview" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
