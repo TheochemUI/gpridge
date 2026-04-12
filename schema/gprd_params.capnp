@@ -11,6 +11,11 @@ enum HyperparameterOptimizer {
   adam @1;
 }
 
+enum ScgCurvatureMode {
+  exact @0;
+  finiteDifference @1;
+}
+
 enum DistanceMetric{
   max1DLog @0;
   rmsd @1;
@@ -88,6 +93,7 @@ struct HyperparameterOptimization {
   struct ScgOptions {
     lambdaLimit @0 :Float64;
     lambda @1 :Float64;
+    curvatureMode @2 :ScgCurvatureMode = exact;
   }
   struct AdamOptions {
     lr @0 :Float64;
