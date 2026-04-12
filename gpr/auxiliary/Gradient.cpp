@@ -213,6 +213,15 @@ void Gradient::calculateDerivativesSameDim(
                            OptionsForGradCalculation::D12_pt, D12,
                            derivatives_pt.D12);
 
+    // Reserve space to avoid reallocations during push_back
+    const auto n_dims = static_cast<size_t>(dims.size());
+    if (calc_options & OptionsForGradCalculation::D1)
+        derivatives.D1.reserve(n_dims);
+    if (calc_options & OptionsForGradCalculation::D2)
+        derivatives.D2.reserve(n_dims);
+    if (calc_options & OptionsForGradCalculation::D12)
+        derivatives.D12.reserve(n_dims);
+
     for (Eigen::Index dim_counter = 0; dim_counter < dims.size();
          ++dim_counter) {
         gpr::Index_t i_dim = *(dims.data() + dim_counter);
@@ -287,6 +296,16 @@ void Gradient::calculateDerivativesDiffDim(
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D12_pt, D12,
                            derivatives_pt.D12);
+
+    // Reserve space to avoid reallocations during push_back
+    const auto total_dims =
+        static_cast<size_t>(dims1.size()) * static_cast<size_t>(dims2.size());
+    if (calc_options & OptionsForGradCalculation::D1)
+        derivatives.D1.reserve(total_dims);
+    if (calc_options & OptionsForGradCalculation::D2)
+        derivatives.D2.reserve(total_dims);
+    if (calc_options & OptionsForGradCalculation::D12)
+        derivatives.D12.reserve(total_dims);
 
     for (Eigen::Index n = 0; n < s2.size(); ++n)
         *(s2.data() + n) =
