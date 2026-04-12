@@ -7,6 +7,9 @@
 
 #include <cmath>
 #include <limits>
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 namespace gpr {
 
@@ -44,8 +47,24 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
     // For D=1, simple grid over (ls, noise)
     // For D>1, nested loops (practical up to D=5)
     if (n_pairtypes == 1) {
-        for (double ls : ls_grid) {
-            for (double noise : noise_grid) {
+        const int n_total = n_ls_per_dim_ * n_noise_;
+#ifdef USE_OPENMP
+#pragma omp parallel
+#endif
+        {
+            ARDSearchResult local_best;
+            local_best.best_likelihood = std::numeric_limits<double>::infinity();
+            int local_evals = 0;
+
+#ifdef USE_OPENMP
+#pragma omp for nowait schedule(dynamic)
+#endif
+            for (int idx = 0; idx < n_total; ++idx) {
+                int i_ls = idx / n_noise_;
+                int i_noise = idx % n_noise_;
+                double ls = ls_grid[i_ls];
+                double noise = noise_grid[i_noise];
+
                 EigenMatrix K = kernel_builder({ls}, noise);
                 Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
@@ -53,44 +72,103 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                 fl.setEigendecomposition(solver.eigenvalues(),
                                         solver.eigenvectors(), y);
                 double ll = fl.evaluateGP(noise);
-                best.total_evaluations++;
+                local_evals++;
 
-                if (std::isfinite(ll) && ll < best.best_likelihood) {
-                    best.best_likelihood = ll;
-                    best.best_lengthscales = {ls};
-                    best.best_noise = noise;
-                    best.best_prefactor = fl.analyticalPrefactor(noise);
+                if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                    local_best.best_likelihood = ll;
+                    local_best.best_lengthscales = {ls};
+                    local_best.best_noise = noise;
+                    local_best.best_prefactor = fl.analyticalPrefactor(noise);
                 }
+            }
+
+#ifdef USE_OPENMP
+#pragma omp critical
+#endif
+            {
+                if (local_best.best_likelihood < best.best_likelihood) {
+                    best.best_likelihood = local_best.best_likelihood;
+                    best.best_lengthscales = local_best.best_lengthscales;
+                    best.best_noise = local_best.best_noise;
+                    best.best_prefactor = local_best.best_prefactor;
+                }
+                best.total_evaluations += local_evals;
             }
         }
     } else if (n_pairtypes == 2) {
-        for (double ls1 : ls_grid) {
-            for (double ls2 : ls_grid) {
-                for (double noise : noise_grid) {
-                    EigenMatrix K = kernel_builder({ls1, ls2}, noise);
-                    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
+        const int n_total = n_ls_per_dim_ * n_ls_per_dim_ * n_noise_;
+#ifdef USE_OPENMP
+#pragma omp parallel
+#endif
+        {
+            ARDSearchResult local_best;
+            local_best.best_likelihood = std::numeric_limits<double>::infinity();
+            int local_evals = 0;
 
-                    FactorizedLikelihood fl;
-                    fl.setEigendecomposition(solver.eigenvalues(),
-                                            solver.eigenvectors(), y);
-                    double ll = fl.evaluateGP(noise);
-                    best.total_evaluations++;
+#ifdef USE_OPENMP
+#pragma omp for nowait schedule(dynamic)
+#endif
+            for (int idx = 0; idx < n_total; ++idx) {
+                int i_ls1 = idx / (n_ls_per_dim_ * n_noise_);
+                int rem = idx % (n_ls_per_dim_ * n_noise_);
+                int i_ls2 = rem / n_noise_;
+                int i_noise = rem % n_noise_;
+                double ls1 = ls_grid[i_ls1];
+                double ls2 = ls_grid[i_ls2];
+                double noise = noise_grid[i_noise];
 
-                    if (std::isfinite(ll) && ll < best.best_likelihood) {
-                        best.best_likelihood = ll;
-                        best.best_lengthscales = {ls1, ls2};
-                        best.best_noise = noise;
-                        best.best_prefactor = fl.analyticalPrefactor(noise);
-                    }
+                EigenMatrix K = kernel_builder({ls1, ls2}, noise);
+                Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
+
+                FactorizedLikelihood fl;
+                fl.setEigendecomposition(solver.eigenvalues(),
+                                        solver.eigenvectors(), y);
+                double ll = fl.evaluateGP(noise);
+                local_evals++;
+
+                if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                    local_best.best_likelihood = ll;
+                    local_best.best_lengthscales = {ls1, ls2};
+                    local_best.best_noise = noise;
+                    local_best.best_prefactor = fl.analyticalPrefactor(noise);
                 }
+            }
+
+#ifdef USE_OPENMP
+#pragma omp critical
+#endif
+            {
+                if (local_best.best_likelihood < best.best_likelihood) {
+                    best.best_likelihood = local_best.best_likelihood;
+                    best.best_lengthscales = local_best.best_lengthscales;
+                    best.best_noise = local_best.best_noise;
+                    best.best_prefactor = local_best.best_prefactor;
+                }
+                best.total_evaluations += local_evals;
             }
         }
     } else {
         // General case: recursive enumeration for D > 2
         // For now, use isotropic (all same) as fallback
-        for (double ls : ls_grid) {
-            std::vector<double> ls_vec(n_pairtypes, ls);
-            for (double noise : noise_grid) {
+        const int n_total = n_ls_per_dim_ * n_noise_;
+#ifdef USE_OPENMP
+#pragma omp parallel
+#endif
+        {
+            ARDSearchResult local_best;
+            local_best.best_likelihood = std::numeric_limits<double>::infinity();
+            int local_evals = 0;
+
+#ifdef USE_OPENMP
+#pragma omp for nowait schedule(dynamic)
+#endif
+            for (int idx = 0; idx < n_total; ++idx) {
+                int i_ls = idx / n_noise_;
+                int i_noise = idx % n_noise_;
+                double ls = ls_grid[i_ls];
+                double noise = noise_grid[i_noise];
+                std::vector<double> ls_vec(n_pairtypes, ls);
+
                 EigenMatrix K = kernel_builder(ls_vec, noise);
                 Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K);
 
@@ -98,14 +176,27 @@ ARDSearchResult ARDGridSearch::searchGP(const Eigen::VectorXd& y,
                 fl.setEigendecomposition(solver.eigenvalues(),
                                         solver.eigenvectors(), y);
                 double ll = fl.evaluateGP(noise);
-                best.total_evaluations++;
+                local_evals++;
 
-                if (std::isfinite(ll) && ll < best.best_likelihood) {
-                    best.best_likelihood = ll;
-                    best.best_lengthscales = ls_vec;
-                    best.best_noise = noise;
-                    best.best_prefactor = fl.analyticalPrefactor(noise);
+                if (std::isfinite(ll) && ll < local_best.best_likelihood) {
+                    local_best.best_likelihood = ll;
+                    local_best.best_lengthscales = ls_vec;
+                    local_best.best_noise = noise;
+                    local_best.best_prefactor = fl.analyticalPrefactor(noise);
                 }
+            }
+
+#ifdef USE_OPENMP
+#pragma omp critical
+#endif
+            {
+                if (local_best.best_likelihood < best.best_likelihood) {
+                    best.best_likelihood = local_best.best_likelihood;
+                    best.best_lengthscales = local_best.best_lengthscales;
+                    best.best_noise = local_best.best_noise;
+                    best.best_prefactor = local_best.best_prefactor;
+                }
+                best.total_evaluations += local_evals;
             }
         }
     }
