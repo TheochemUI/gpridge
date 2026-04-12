@@ -362,8 +362,13 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
     std::vector<FieldMatrixd> DK_pt;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     FieldMatrixd DK;
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
@@ -411,8 +416,13 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
     std::vector<FieldMatrixd> DK_pt;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     std::vector<FieldMatrixd> DKdd;
     FieldMatrixd DK;
     uint8_t calc_options =
@@ -491,8 +501,13 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
     if (x2.size() == 0) x2 = x1;
 
     aux::Gradient grad_calculator;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     const uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
 
@@ -536,8 +551,13 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
     if (x2.size() == 0) x2 = x1;
 
     aux::Gradient grad_calculator;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     const uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
         OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
@@ -654,8 +674,13 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 {
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     FieldMatrixd DK;
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
@@ -686,8 +711,13 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 {
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;  // dummy object
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{  // dummy object
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     FieldMatrixd DK;
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
@@ -723,8 +753,13 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 {
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    memory::ScopedHeap heap;
+    Derivatives<DerivativeVec> derivatives{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
+    Derivatives<DerivativeVec> derivatives_pt{
+        heap.make_vector<FieldMatrixd>(), heap.make_vector<FieldMatrixd>(),
+        heap.make_vector<FieldMatrixd>()};
     FieldMatrixd DK;
     uint8_t calc_options = OptionsForGradCalculation::D1;
 

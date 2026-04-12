@@ -115,6 +115,12 @@ public:
         return mi_heap_malloc_aligned(heap_, size, alignment);
     }
 
+    /**
+     * @brief Create a HeapVector using this heap's allocator.
+     */
+    template <typename T>
+    HeapVector<T> make_vector() const;
+
 private:
     mi_heap_t* heap_;
 };
@@ -124,6 +130,19 @@ private:
  */
 template <typename T>
 using HeapVector = std::vector<T, HeapAllocator<T>>;
+
+/**
+ * @brief Create a HeapVector with this heap's allocator.
+ *
+ * This is the preferred way to create vectors that benefit from bulk-destroy
+ * semantics. The vector will be freed when the heap is destroyed, and
+ * individual element destructor calls become no-ops.
+ */
+template <typename T>
+HeapVector<T> ScopedHeap::make_vector() const
+{
+    return HeapVector<T>(allocator<T>());
+}
 
 }  // namespace memory
 }  // namespace gpr
@@ -140,16 +159,23 @@ namespace memory {
 template <typename T>
 using HeapAllocator = std::allocator<T>;
 
+// Use explicit allocator type for ABI consistency with mimalloc path
 template <typename T>
-using HeapVector = std::vector<T>;
+using HeapVector = std::vector<T, HeapAllocator<T>>;
 
 // Stub ScopedHeap that does nothing when mimalloc is not available
 class ScopedHeap {
 public:
     template <typename T>
-    std::allocator<T> allocator() const
+    HeapAllocator<T> allocator() const
     {
-        return std::allocator<T>();
+        return HeapAllocator<T>();
+    }
+
+    template <typename T>
+    HeapVector<T> make_vector() const
+    {
+        return HeapVector<T>();
     }
 };
 

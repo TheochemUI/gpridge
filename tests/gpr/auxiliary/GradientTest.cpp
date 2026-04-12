@@ -47,10 +47,17 @@ TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
 {
     gpr::Coord x1, x2;
     gpr::FieldMatrixIdx dims1, dims2;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_pt;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_ref;
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_pt_ref;
+    gpr::memory::ScopedHeap heap;
+    gpr::Derivatives<gpr::DerivativeVec> derivatives{
+        heap.make_vector<gpr::FieldMatrixd>(),
+        heap.make_vector<gpr::FieldMatrixd>(),
+        heap.make_vector<gpr::FieldMatrixd>()};
+    gpr::Derivatives<gpr::DerivativeVec> derivatives_pt{
+        heap.make_vector<gpr::FieldMatrixd>(),
+        heap.make_vector<gpr::FieldMatrixd>(),
+        heap.make_vector<gpr::FieldMatrixd>()};
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_ref;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd>> derivatives_pt_ref;
     gpr::FieldMatrixd lengthScale;
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
