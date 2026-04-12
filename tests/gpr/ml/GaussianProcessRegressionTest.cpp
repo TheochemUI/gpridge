@@ -284,6 +284,15 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
            "to the expected one.";
 }
 
+TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
+{
+    gpr::InputParameters params;
+
+    params.curvature_mode.value = "bogus_mode";
+
+    EXPECT_THROW(this->initialize(params, conf_info), std::invalid_argument);
+}
+
 TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 {
     NonFiniteEnergyRegression reg;
