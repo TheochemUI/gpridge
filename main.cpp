@@ -274,12 +274,12 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     parameters.cell_dimensions.value[4] = cf->cell[1];
     parameters.cell_dimensions.value[8] = cf->cell[2];
 
-    // Initial midpoint = positions from .con
-    gpr::Coord R_init(1, 3 * n_atoms);
-    for (int i = 0; i < n_atoms; ++i) {
-        R_init(0, 3 * i) = cf->atoms[i].x;
-        R_init(0, 3 * i + 1) = cf->atoms[i].y;
-        R_init(0, 3 * i + 2) = cf->atoms[i].z;
+    // Initial midpoint is stored in moving-atom coordinates only, matching
+    // the AtomicDimer/GPR interfaces.
+    gpr::Coord R_init(1, 3 * n_moving);
+    for (int i = 0; i < n_moving; ++i) {
+        gpr::coord::set(R_init, 0, i,
+                        gpr::coord::at(atoms_config.atoms_mov.positions, i));
     }
 
     // Activate frozen atoms
@@ -289,24 +289,37 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
     readcon::free_c_frame(cf);
     readcon::free_rkr_frame(frame);
 
-    // Initial orientation: read from file or generate random
-    gpr::Coord orient(1, 3 * n_atoms);
+    // Initial orientation is likewise defined on moving atoms only.
+    gpr::Coord orient(1, 3 * n_moving);
     orient.setZero();
     if (orient_file) {
-        // direction.dat: N_atoms lines of "dx dy dz"
+        // direction.dat contains one line per atom; retain only moving atoms.
         std::ifstream ofs(orient_file);
         if (!ofs) {
             std::cerr << "Error: could not open orient file: "
                       << orient_file << "\n";
             exit(EXIT_FAILURE);
         }
-        for (int i = 0; i < n_atoms; ++i)
-            ofs >> orient(0, 3 * i) >> orient(0, 3 * i + 1)
-                >> orient(0, 3 * i + 2);
+        int mi_orient = 0;
+        for (int i = 0; i < n_atoms; ++i) {
+            double dx = 0.0, dy = 0.0, dz = 0.0;
+            ofs >> dx >> dy >> dz;
+            if (!ofs) {
+                std::cerr << "Error: malformed orient file: " << orient_file
+                          << "\n";
+                exit(EXIT_FAILURE);
+            }
+            if (!cf->atoms[i].is_fixed) {
+                orient(0, 3 * mi_orient) = dx;
+                orient(0, 3 * mi_orient + 1) = dy;
+                orient(0, 3 * mi_orient + 2) = dz;
+                mi_orient++;
+            }
+        }
     } else {
         std::mt19937 rng(42);
         std::normal_distribution<double> normal(0.0, 1.0);
-        for (int i = 0; i < 3 * n_atoms; ++i)
+        for (int i = 0; i < 3 * n_moving; ++i)
             orient(0, i) = normal(rng);
     }
     double onorm = orient.norm();
@@ -333,7 +346,7 @@ struct CliArgs {
     const char* orient_file = nullptr; // --orient direction.dat
     const char* model_path = nullptr;  // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
-    std::string curvature_mode = "exact"; // --curvature-mode exact|finite_difference
+    const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -432,7 +445,8 @@ int main(int argc, char** argv)
         parameters.nprune_vals.value = 4;
         parameters.prune_threshold.value = 0.5;
         parameters.rotation_removal_projection_threshold.value = 50000;
-        parameters.curvature_mode.value = cli.curvature_mode;
+        if (cli.curvature_mode != nullptr)
+            parameters.curvature_mode.value = cli.curvature_mode;
 
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);
