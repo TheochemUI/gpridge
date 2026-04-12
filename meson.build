@@ -125,6 +125,14 @@ if get_option('use_openmp')
     gpr_optim_deps += omp_dep
 endif
 
+if get_option('allocator') == 'mimalloc'
+    # NOTE: current integration links mimalloc alongside glibc, which causes
+    # a regression on small allocations (symbols resolve to whichever lib was
+    # loaded first).  Proper malloc override needs static link with
+    # MI_OVERRIDE=ON and link-before-libc.  See README for status.
+    gpr_optim_deps += dependency('mimalloc', required: true)
+endif
+
 if get_option('use_highs')
     gpr_optim_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
