@@ -1,4 +1,4 @@
 [wrap-git]
 url = https://github.com/OmniPotentRPC/rgpot.git
-revision = e506611
+revision = v1.1.0
 depth = 1

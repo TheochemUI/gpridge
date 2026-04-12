@@ -333,6 +333,7 @@ struct CliArgs {
     const char* orient_file = nullptr; // --orient direction.dat
     const char* model_path = nullptr;  // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
+    std::string curvature_mode = "exact"; // --curvature-mode exact|finite_difference
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -349,6 +350,8 @@ CliArgs parseCli(int argc, char** argv)
             args.model_path = argv[++i];
         else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
             args.potential = argv[++i];
+        else if (std::strcmp(argv[i], "--curvature-mode") == 0 && i + 1 < argc)
+            args.curvature_mode = argv[++i];
     }
     return args;
 }
@@ -429,6 +432,7 @@ int main(int argc, char** argv)
         parameters.nprune_vals.value = 4;
         parameters.prune_threshold.value = 0.5;
         parameters.rotation_removal_projection_threshold.value = 50000;
+        parameters.curvature_mode.value = cli.curvature_mode;
 
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);

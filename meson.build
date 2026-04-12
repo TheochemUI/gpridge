@@ -125,6 +125,10 @@ if get_option('use_openmp')
     gpr_optim_deps += omp_dep
 endif
 
+if get_option('allocator') == 'mimalloc'
+    gpr_optim_deps += dependency('mimalloc', required: true)
+endif
+
 if get_option('use_highs')
     gpr_optim_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
@@ -239,7 +243,7 @@ _rgpot_opts = [
     'with_examples=false',
 ]
 if get_option('use_readcon')
-    _rgpot_opts += ['with_xtb=true', 'with_metatomic=true']
+    _rgpot_opts += ['with_metatomic=true']
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')

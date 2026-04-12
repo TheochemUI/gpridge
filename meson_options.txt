@@ -12,3 +12,4 @@ option('linalg_backend', type: 'combo', choices: ['eigen', 'cusolver', 'kokkos',
 option('use_highway', type: 'boolean', value: false, description: 'Use Google Highway for SIMD-accelerated distance/covariance kernels')
 option('use_openmp', type: 'boolean', value: false, description: 'Use OpenMP for thread-level parallelism in distance/covariance loops')
 option('use_readcon', type: 'boolean', value: false, description: 'Use readcon-core for .con file I/O in gprd')
+option('allocator', type: 'combo', choices: ['system', 'mimalloc'], value: 'system', description: 'Global allocator: system malloc or mimalloc')

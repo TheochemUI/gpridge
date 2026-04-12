@@ -1,0 +1,8 @@
+{
+  "sigma2": 0.5,
+  "lengthscale": 1.0,
+  "noise_var": 0.0001,
+  "exact_curvature": 0.5101093117414162,
+  "fd_curvature": 0.5101519207073578,
+  "relative_error": 4.260896594165953e-05
+}

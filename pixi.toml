@@ -137,9 +137,22 @@ metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
+asv = ">=0.6.4, <0.7"
 
 [feature.scalapack.tasks]
 install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }
+setup-petbuild-eigen = { cmd = "bash scripts/setup_petbuild.sh eigen" }
+setup-petbuild-scalapack = { cmd = "bash scripts/setup_petbuild.sh scalapack" }
+build-petbuild-eigen = { cmd = "meson compile -C petbuild-eigen -j32 gprd", depends-on = ["setup-petbuild-eigen"] }
+build-petbuild-scalapack = { cmd = "meson compile -C petbuild-scalapack -j32 gprd", depends-on = ["setup-petbuild-scalapack"] }
+bench-petmad-exact = { cmd = "BACKEND=eigen bash scripts/run_petmad_bench.sh exact 1", depends-on = ["build-petbuild-eigen"] }
+bench-petmad-fd = { cmd = "BACKEND=eigen bash scripts/run_petmad_bench.sh finite_difference 1", depends-on = ["build-petbuild-eigen"] }
+bench-petmad-mpi2-exact = { cmd = "BACKEND=scalapack bash scripts/run_petmad_bench.sh exact 2", depends-on = ["build-petbuild-scalapack"] }
+bench-petmad-mpi2-fd = { cmd = "BACKEND=scalapack bash scripts/run_petmad_bench.sh finite_difference 2", depends-on = ["build-petbuild-scalapack"] }
+bench-petmad-mpi4-exact = { cmd = "BACKEND=scalapack bash scripts/run_petmad_bench.sh exact 4", depends-on = ["build-petbuild-scalapack"] }
+bench-petmad-mpi4-fd = { cmd = "BACKEND=scalapack bash scripts/run_petmad_bench.sh finite_difference 4", depends-on = ["build-petbuild-scalapack"] }
+bench-petmad-all = { depends-on = ["bench-petmad-exact", "bench-petmad-fd", "bench-petmad-mpi2-exact", "bench-petmad-mpi2-fd", "bench-petmad-mpi4-exact", "bench-petmad-mpi4-fd"] }
+bench-petmad-asv = { cmd = "asv run --bench TimePetMadCurvature --python=same -e", depends-on = ["build-petbuild-eigen", "build-petbuild-scalapack"] }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}

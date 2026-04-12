@@ -1,0 +1,30 @@
+[
+  {
+    "n_obs": 10,
+    "dim": 3,
+    "exact_curvature": 0.17759343939486016,
+    "fd_curvature": 0.17760903858743401,
+    "relative_error": 1.5599192573850784e-05
+  },
+  {
+    "n_obs": 20,
+    "dim": 3,
+    "exact_curvature": 0.5101093117414162,
+    "fd_curvature": 0.5101519207073578,
+    "relative_error": 4.260896594165953e-05
+  },
+  {
+    "n_obs": 40,
+    "dim": 3,
+    "exact_curvature": 0.9951334274484496,
+    "fd_curvature": 0.9951506285688082,
+    "relative_error": 1.7201120358634192e-05
+  },
+  {
+    "n_obs": 80,
+    "dim": 3,
+    "exact_curvature": 2.5365669538380198,
+    "fd_curvature": 2.5379165435879254,
+    "relative_error": 0.0005317707366364649
+  }
+]
