@@ -24,6 +24,151 @@
 
 namespace gpr {
 
+namespace {
+
+struct Dual2 {
+    double value = 0.0;
+    double first = 0.0;
+    double second = 0.0;
+};
+
+inline Dual2 constant_dual(double value)
+{
+    return {value, 0.0, 0.0};
+}
+
+inline Dual2 direction_dual(double value, double direction)
+{
+    return {value, direction * value, direction * direction * value};
+}
+
+inline Dual2 operator+(const Dual2& a, const Dual2& b)
+{
+    return {a.value + b.value, a.first + b.first, a.second + b.second};
+}
+
+inline Dual2 operator-(const Dual2& a, const Dual2& b)
+{
+    return {a.value - b.value, a.first - b.first, a.second - b.second};
+}
+
+inline Dual2 operator*(const Dual2& a, const Dual2& b)
+{
+    return {a.value * b.value,
+            a.first * b.value + a.value * b.first,
+            a.second * b.value + 2.0 * a.first * b.first +
+                a.value * b.second};
+}
+
+inline Dual2 operator*(double scalar, const Dual2& a)
+{
+    return {scalar * a.value, scalar * a.first, scalar * a.second};
+}
+
+inline Dual2 operator/(const Dual2& a, const Dual2& b)
+{
+    const double inv = 1.0 / b.value;
+    const double inv2 = inv * inv;
+    const double inv3 = inv2 * inv;
+    const Dual2 inv_b{inv, -b.first * inv2,
+                      2.0 * b.first * b.first * inv3 - b.second * inv2};
+    return a * inv_b;
+}
+
+inline Dual2 log_dual(const Dual2& a)
+{
+    const double inv = 1.0 / a.value;
+    return {std::log(a.value), a.first * inv,
+            a.second * inv - a.first * a.first * inv * inv};
+}
+
+inline Dual2 sqrt_dual(const Dual2& a)
+{
+    const double root = std::sqrt(a.value);
+    const double inv2root = 0.5 / root;
+    return {root, a.first * inv2root,
+            a.second * inv2root - 0.25 * a.first * a.first / (a.value * root)};
+}
+
+struct DirectionalKernelScalars {
+    double sigma_dir = 0.0;
+    Eigen::VectorXd length_dir;
+};
+
+DirectionalKernelScalars unpack_direction(const SexpatCF& cov_func,
+                                          const Eigen::VectorXd& direction)
+{
+    DirectionalKernelScalars unpacked;
+    unpacked.sigma_dir = direction.size() > 0 ? direction(0) : 0.0;
+
+    const Eigen::Index n_ls =
+        cov_func.getLengthScaleRef().size();
+    unpacked.length_dir.resize(n_ls);
+    unpacked.length_dir.setZero();
+    for (Eigen::Index i = 0; i < n_ls && i + 1 < direction.size(); ++i)
+        unpacked.length_dir(i) = direction(i + 1);
+    return unpacked;
+}
+
+inline double expanded_length_direction(const Eigen::VectorXd& direction,
+                                        Eigen::Index idx)
+{
+    if (direction.size() == 0) return 0.0;
+    return direction.size() == 1 ? direction(0) : direction(idx);
+}
+
+inline void accumulate_directional_pt_fields(
+    const std::vector<FieldMatrixd>& pt_fields, const Eigen::VectorXd& direction,
+    double linear_scale, double quadratic_scale, FieldMatrixd& first,
+    FieldMatrixd& second)
+{
+    if (pt_fields.empty()) return;
+
+    if (first.size() == 0) {
+        first.resize(pt_fields[0].rows(), pt_fields[0].cols());
+        first.setZero();
+        second.resize(pt_fields[0].rows(), pt_fields[0].cols());
+        second.setZero();
+    }
+
+    for (Eigen::Index pt = 0; pt < static_cast<Eigen::Index>(pt_fields.size());
+         ++pt) {
+        const double dir = expanded_length_direction(direction, pt);
+        first.noalias() += linear_scale * dir * pt_fields[pt];
+        second.noalias() += quadratic_scale * dir * dir * pt_fields[pt];
+    }
+}
+
+inline void compute_kernel_prefactors(const FieldMatrixd& K,
+                                      const std::vector<FieldMatrixd>& dist_pt,
+                                      const Eigen::VectorXd& direction,
+                                      double sigma_dir, FieldMatrixd& k1,
+                                      FieldMatrixd& k2)
+{
+    k1.resize(K.rows(), K.cols());
+    k1.setConstant(sigma_dir);
+    FieldMatrixd s2_term = FieldMatrixd::Zero(K.rows(), K.cols());
+    for (Eigen::Index pt = 0; pt < static_cast<Eigen::Index>(dist_pt.size());
+         ++pt) {
+        const double dir = expanded_length_direction(direction, pt);
+        k1.array() -= dir * dist_pt[pt].array();
+        s2_term.array() += dir * dir * dist_pt[pt].array();
+    }
+
+    k2 =
+        (k1.array().square() + 2.0 * s2_term.array()).matrix();
+}
+
+inline FieldMatrixd evaluate_kernel_matrix(const SexpatCF& cov_func,
+                                           const Coord& x1, Coord& x2)
+{
+    FieldMatrixd K;
+    const_cast<SexpatCF&>(cov_func).calculateCovarianceMatrix(x1, x2, K);
+    return K;
+}
+
+}  // namespace
+
 SexpatCF::SexpatCF()
 {
     clear();
@@ -290,6 +435,197 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
         }
         DKff.push_back(DK);
     }
+}
+
+void SexpatCF::calculateDirectionalCovarianceMatrix(
+    const Coord& x1, Coord& x2, const Eigen::VectorXd& direction,
+    FieldMatrixd& first, FieldMatrixd& second)
+{
+    first.resize(0, 0);
+    second.resize(0, 0);
+    if (lengthScale.size() <= 1) return;
+
+    FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
+    std::vector<FieldMatrixd> dist_pt;
+    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+
+    const auto dirs = unpack_direction(*this, direction);
+    FieldMatrixd k1, k2;
+    compute_kernel_prefactors(K, dist_pt, dirs.length_dir, dirs.sigma_dir, k1,
+                              k2);
+
+    first = (K.array() * k1.array()).matrix();
+    second = (K.array() * k2.array()).matrix();
+}
+
+void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
+    const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
+    const Eigen::VectorXd& direction, FieldMatrixd& first,
+    FieldMatrixd& second)
+{
+    first.resize(0, 0);
+    second.resize(0, 0);
+    if (lengthScale.size() <= 1) return;
+
+    if (x2.size() == 0) x2 = x1;
+
+    aux::Gradient grad_calculator;
+    Derivatives<std::vector<FieldMatrixd>> derivatives;
+    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    const uint8_t calc_options =
+        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
+
+    grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
+                                                dims, calc_options, derivatives,
+                                                derivatives_pt);
+
+    FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
+    std::vector<FieldMatrixd> dist_pt;
+    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+
+    const auto dirs = unpack_direction(*this, direction);
+    FieldMatrixd k1, k2;
+    compute_kernel_prefactors(K, dist_pt, dirs.length_dir, dirs.sigma_dir, k1,
+                              k2);
+
+    FieldMatrixd d1_first;
+    FieldMatrixd d1_second;
+    accumulate_directional_pt_fields(derivatives_pt.D1, dirs.length_dir, 2.0,
+                                     -4.0, d1_first, d1_second);
+
+    const auto& D1 = derivatives.D1[0];
+    first =
+        (-0.5 * K.array() * (k1.array() * D1.array() + d1_first.array()))
+            .matrix();
+    second = (-0.5 * K.array() *
+              (k2.array() * D1.array() + 2.0 * k1.array() * d1_first.array() +
+               d1_second.array()))
+                 .matrix();
+}
+
+void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
+    const Coord& x1, Coord& x2, FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
+    const Eigen::VectorXd& direction, FieldMatrixd& first,
+    FieldMatrixd& second)
+{
+    first.resize(0, 0);
+    second.resize(0, 0);
+    if (lengthScale.size() <= 1) return;
+
+    if (x2.size() == 0) x2 = x1;
+
+    aux::Gradient grad_calculator;
+    Derivatives<std::vector<FieldMatrixd>> derivatives;
+    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    const uint8_t calc_options =
+        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+        OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
+        OptionsForGradCalculation::D2_pt | OptionsForGradCalculation::D12_pt;
+
+    if (dims1(0, 0) == dims2(0, 0)) {
+        grad_calculator.calculateDerivativesSameDim(
+            x1, x2, conf_info, lengthScale, dims1, calc_options, derivatives,
+            derivatives_pt);
+    } else {
+        grad_calculator.calculateDerivativesDiffDim(
+            x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
+            Directions::x, derivatives, derivatives_pt);
+    }
+
+    FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
+    std::vector<FieldMatrixd> dist_pt;
+    dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
+
+    const auto dirs = unpack_direction(*this, direction);
+    FieldMatrixd k1, k2;
+    compute_kernel_prefactors(K, dist_pt, dirs.length_dir, dirs.sigma_dir, k1,
+                              k2);
+
+    FieldMatrixd d1_first, d1_second, d2_first, d2_second, d12_first,
+        d12_second;
+    accumulate_directional_pt_fields(derivatives_pt.D1, dirs.length_dir, 2.0,
+                                     -4.0, d1_first, d1_second);
+    accumulate_directional_pt_fields(derivatives_pt.D2, dirs.length_dir, 2.0,
+                                     -4.0, d2_first, d2_second);
+    accumulate_directional_pt_fields(derivatives_pt.D12, dirs.length_dir, 2.0,
+                                     -4.0, d12_first, d12_second);
+
+    const auto& D1 = derivatives.D1[0];
+    const auto& D2 = derivatives.D2[0];
+    const auto& D12 = derivatives.D12[0];
+
+    const FieldMatrixd base =
+        (-0.5 * D12.array() + 0.25 * D1.array() * D2.array()).matrix();
+    const FieldMatrixd base_first =
+        (-0.5 * d12_first.array() +
+         0.25 * (d1_first.array() * D2.array() + D1.array() * d2_first.array()))
+            .matrix();
+    const FieldMatrixd base_second =
+        (-0.5 * d12_second.array() +
+         0.25 * (d1_second.array() * D2.array() +
+                 2.0 * d1_first.array() * d2_first.array() +
+                 D1.array() * d2_second.array()))
+            .matrix();
+
+    first = (K.array() *
+             (k1.array() * base.array() + base_first.array()))
+                .matrix();
+    second =
+        (K.array() * (k2.array() * base.array() +
+                      2.0 * k1.array() * base_first.array() +
+                      base_second.array()))
+            .matrix();
+}
+
+double SexpatCF::calculateDirectionalLogPriorCurvature(
+    const Eigen::VectorXd& direction) const
+{
+    if (direction.size() == 0) return 0.0;
+
+    const auto dirs = unpack_direction(*this, direction);
+    double curvature = 0.0;
+
+    PriorGaussian prior_gaussian;
+    PriorSqrtt prior_sqrtt;
+    prior_gaussian.setParameters(prior_parameters_gaussian);
+    prior_sqrtt.setParameters(prior_parameters_sqrtt);
+
+    if (magnSigma2 > 0.0 && prior_sqrtt.getNu() > 0.0 &&
+        prior_sqrtt.getS2() > 0.0) {
+        Dual2 sigma = direction_dual(magnSigma2, dirs.sigma_dir);
+        Dual2 sqrt_sigma = sqrt_dual(sigma);
+        const double nu = prior_sqrtt.getNu();
+        const double mu = prior_sqrtt.getMu();
+        const double s2 = prior_sqrtt.getS2();
+
+        Dual2 centered = sqrt_sigma - constant_dual(mu);
+        Dual2 log_prior =
+            constant_dual(std::lgamma(0.5 * (nu + 1)) - std::lgamma(0.5 * nu) -
+                          0.5 * std::log(nu * M_PI * s2)) -
+            0.5 * (nu + 1) * log_dual(constant_dual(1.0) +
+                                      centered * centered /
+                                          constant_dual(nu * s2)) -
+            log_dual(2.0 * sqrt_sigma) + log_dual(sigma);
+        curvature += log_prior.second;
+    }
+
+    const double gauss_s2 = prior_gaussian.getS2();
+    const double gauss_mu = prior_gaussian.getMu();
+    if (gauss_s2 > 0.0) {
+        for (Eigen::Index i = 0; i < lengthScale.size(); ++i) {
+            const double dir = expanded_length_direction(dirs.length_dir, i);
+            const double value = *(lengthScale.data() + i);
+            Dual2 ell = direction_dual(value, dir);
+            Dual2 centered = ell - constant_dual(gauss_mu);
+            Dual2 log_prior =
+                constant_dual(-0.5 * (std::log(2.0 * M_PI) + std::log(gauss_s2))) -
+                0.5 * centered * centered / constant_dual(gauss_s2) +
+                log_dual(ell);
+            curvature += log_prior.second;
+        }
+    }
+
+    return curvature;
 }
 
 void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
