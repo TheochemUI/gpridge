@@ -290,7 +290,8 @@ void Dimer::optimizeRotationAngle(
         image1.R.resize(0, 0);
         image1.E.resize(0, 0);
         image1.G.resize(0, 0);
-        std::cout << "Emptying R_obs\n";
+        std::cout << "Dimer rotation converged (omega < T_anglerot); "
+                  << "skipping image-1 update\n";
     } else {
         gpr::Coord orient_rot;
         gpr::Coord orient_est;
