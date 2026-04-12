@@ -540,6 +540,63 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     }
 }
 
+bool GaussianProcessRegression::evaluateDirectionalCurvature(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+    double& curvature)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+
+    if (!is_decomposed_succesfully || direction.size() == 0) return false;
+    if (sexpat_cov_func == nullptr || sexpat_cov_func->getLengthScaleRef().size() <= 1)
+        return false;
+
+    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+
+    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    EigenMatrix first, second;
+    assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction, first,
+                                             second);
+
+    if (first.size() == 0 || second.size() == 0) return false;
+
+    EigenMatrix solve_first =
+        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+    const double trace_adad =
+        linalg::trace_product(solve_first, solve_first.transpose());
+    const Eigen::VectorXd v = first * alpha;
+    const Eigen::VectorXd z = linalg::back_solve(L, linalg::forward_solve(L, v));
+
+#ifdef GPR_LINALG_SCALAPACK
+    const bool use_solve_based_trace =
+        linalg::ScalapackState::instance().nprocs() > 1;
+#else
+    const bool use_solve_based_trace = false;
+#endif
+
+    double trace_ae = 0.0;
+    if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+        trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+#endif
+    } else {
+        EigenMatrix invC = linalg::cholesky_inverse(L);
+        trace_ae = linalg::trace_product(invC, second);
+    }
+
+    const double quad = v.dot(z);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+    const double prior_curvature =
+        -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+    curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+                prior_curvature;
+    return std::isfinite(curvature);
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;

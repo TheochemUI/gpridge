@@ -414,6 +414,113 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     }
 }
 
+inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
+    const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
+    const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
+    EigenMatrix& first, EigenMatrix& second)
+{
+    FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
+    FieldMatrixIdx dims1, dims2;
+    FieldMatrixd block_first, block_second;
+    const Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
+
+    x_loc_0.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
+    x_loc_0.setZero();
+    x_loc_1.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
+    x_loc_1.setZero();
+    x_loc_2.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
+    x_loc_2.setZero();
+    dims1.resize(1, 1);
+    dims2.resize(1, 1);
+
+    first.resize(x.rows(), x.rows());
+    first.setZero();
+    second.resize(x.rows(), x.rows());
+    second.setZero();
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& _mpi_st = linalg::ScalapackState::instance();
+    int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
+    int _mpi_blk = 0;
+#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#else
+#define GPR_OWN_BLOCK() true
+#endif
+
+    extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
+    if (GPR_OWN_BLOCK()) {
+        sexpat_cov_func->calculateDirectionalCovarianceMatrix(
+            x_loc_0, x_loc_0, direction, block_first, block_second);
+        if (block_first.size() != 0) {
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, 0, block_first, first);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, 0, block_second, second);
+        }
+    }
+
+    for (Index_t n = 0; n < uDdim.size(); ++n) {
+        dims1(0, 0) = uDdim[n];
+        extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
+
+        if (GPR_OWN_BLOCK()) {
+            sexpat_cov_func->calculateDirectionalCovarianceMatrixWithDerivatives(
+                x_loc_1, x_loc_0, dims1, direction, block_first, block_second);
+            if (block_first.size() != 0) {
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0,
+                                    block_first, first);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, uDdim[n],
+                                    block_first, first, true);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0,
+                                    block_second, second);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, uDdim[n],
+                                    block_second, second, true);
+            }
+
+            sexpat_cov_func
+                ->calculateDirectionalCovarianceMatrixWithDerivatives2(
+                    x_loc_1, x_loc_1, dims1, dims1, direction, block_first,
+                    block_second);
+            if (block_first.size() != 0) {
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[n],
+                                    block_first, first);
+                assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[n],
+                                    block_second, second);
+            }
+        }
+
+        for (Index_t m = n + 1; m < uDdim.size(); ++m) {
+            if (GPR_OWN_BLOCK()) {
+                dims2(0, 0) = uDdim[m];
+                extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                sexpat_cov_func
+                    ->calculateDirectionalCovarianceMatrixWithDerivatives2(
+                        x_loc_1, x_loc_2, dims1, dims2, direction, block_first,
+                        block_second);
+                if (block_first.size() != 0) {
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
+                                        block_first, first);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
+                                        block_first, first, true);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
+                                        block_second, second);
+                    assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
+                                        block_second, second, true);
+                }
+            }
+        }
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (_mpi_np > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, first.data(), static_cast<int>(first.size()),
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, second.data(),
+                      static_cast<int>(second.size()), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+    }
+#endif
+#undef GPR_OWN_BLOCK
+}
+
 inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
 {
     jitter_sigma2 = value;

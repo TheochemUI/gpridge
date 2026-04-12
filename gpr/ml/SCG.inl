@@ -118,18 +118,30 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
 
-            sigma = sigma0 / sqrt(kappa);
-            x_plus = w + sigma * p;
-            evaluate_penalized(x_plus, tmp, r_new);
-            while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
-                   !std::isnan(f_old)) {
-                sigma = 2. * sigma;
-                kappa = 0.25 * kappa;
+            const double boundary_gap = max_log_magnSigma2 - w(0);
+            const double barrier_curvature =
+                boundary_gap > 1e-9 ? barrier_strength * p(0) * p(0) /
+                                          (boundary_gap * boundary_gap)
+                                    : std::numeric_limits<double>::infinity();
+
+            double exact_curvature = std::numeric_limits<double>::quiet_NaN();
+            if (settings.curvature_mode == gpr::ScgCurvatureMode::EXACT &&
+                holder.evaluateDirectionalCurvature(x_ind, x, y, p,
+                                                    exact_curvature)) {
+                gamma = exact_curvature + barrier_curvature;
+            } else {
+                sigma = sigma0 / sqrt(kappa);
                 x_plus = w + sigma * p;
-                // [tmp,gplus] = fun(xplus);
                 evaluate_penalized(x_plus, tmp, r_new);
+                while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
+                       !std::isnan(f_old)) {
+                    sigma = 2. * sigma;
+                    kappa = 0.25 * kappa;
+                    x_plus = w + sigma * p;
+                    evaluate_penalized(x_plus, tmp, r_new);
+                }
+                gamma = (p.dot(r_new - r)) / sigma;
             }
-            gamma = (p.dot(r_new - r)) / sigma;
         }
 
         // Increase effective curvature and evaluate step size alpha
