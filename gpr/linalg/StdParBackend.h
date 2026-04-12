@@ -120,6 +120,23 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
                                  A.data() + n, B.data(), 0.0);
 }
 
+/**
+ * @brief Compute tr(C^{-1} B) via Cholesky factor without forming C^{-1}.
+ */
+inline double trace_cholesky_solve(const EigenMatrix& L, const EigenMatrix& B)
+{
+    EigenMatrix X = B;
+    const int m = static_cast<int>(L.rows());
+    const int n = static_cast<int>(B.cols());
+    // X = L^{-1} B
+    cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasNoTrans,
+                CblasNonUnit, m, n, 1.0, L.data(), m, X.data(), m);
+    // X = L^{-T} X = C^{-1} B
+    cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasTrans,
+                CblasNonUnit, m, n, 1.0, L.data(), m, X.data(), m);
+    return X.diagonal().sum();
+}
+
 inline double log_det_cholesky(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());

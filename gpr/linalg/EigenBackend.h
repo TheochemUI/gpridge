@@ -67,6 +67,19 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     return A.cwiseProduct(B).sum();
 }
 
+/**
+ * @brief Compute tr(C^{-1} B) via Cholesky factor without forming C^{-1}.
+ *
+ * Given C = L L^T, evaluates tr(C^{-1} B) as tr(Y) where Y = L^{-T} L^{-1} B.
+ * This avoids the O(n^2) memory and O(n^3) cost of explicitly inverting C.
+ */
+inline double trace_cholesky_solve(const EigenMatrix& L, const EigenMatrix& B)
+{
+    EigenMatrix X = L.triangularView<Eigen::Lower>().solve(B);
+    L.transpose().triangularView<Eigen::Upper>().solveInPlace(X);
+    return X.diagonal().sum();
+}
+
 inline double log_det_cholesky(const EigenMatrix& L)
 {
     return L.diagonal().array().log().sum();

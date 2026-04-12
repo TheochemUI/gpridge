@@ -440,6 +440,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     double energy = 0.;
 
     is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
+    alpha_valid_ = false;  // Invalidate cached alpha when covariance changes
 
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
@@ -500,11 +501,17 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     if (b.rows() != y.rows()) {
         calculateMeanPrediction(y);
+        alpha_valid_ = false;  // b changed, alpha needs recomputation
     }
 
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-    alpha = linalg::back_solve(L, b);
+    // Cache alpha_ for reuse by evaluateDirectionalCurvature.
+    if (!alpha_valid_) {
+        alpha_ = linalg::back_solve(L, b);
+        alpha_valid_ = true;
+    }
+    alpha = alpha_;
 
 #ifndef GPR_LINALG_SCALAPACK
     invC = linalg::cholesky_inverse(L);
@@ -553,9 +560,18 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     if (sexpat_cov_func == nullptr || sexpat_cov_func->getLengthScaleRef().size() <= 1)
         return false;
 
-    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+    if (b.rows() != y.rows()) {
+        calculateMeanPrediction(y);
+        alpha_valid_ = false;
+    }
 
-    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    // Reuse cached alpha_ if available (typically set by preceding evaluateGradient call)
+    if (!alpha_valid_) {
+        alpha_ = linalg::back_solve(L, b);
+        alpha_valid_ = true;
+    }
+    const Eigen::VectorXd& alpha = alpha_;
+
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
@@ -572,22 +588,17 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd v = first * alpha;
     const Eigen::VectorXd z = linalg::back_solve(L, linalg::forward_solve(L, v));
 
+    // Compute tr(C^{-1} E) via solve-based trace, avoiding O(n^2) inverse.
+    // ScaLAPACK has its own distributed version; other backends use
+    // trace_cholesky_solve which is O(n^2 * k) instead of O(n^3).
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace =
-        linalg::ScalapackState::instance().nprocs() > 1;
+    const double trace_ae =
+        (linalg::ScalapackState::instance().nprocs() > 1)
+            ? linalg::trace_cholesky_solve_scalapack(L, second)
+            : linalg::trace_cholesky_solve(L, second);
 #else
-    const bool use_solve_based_trace = false;
+    const double trace_ae = linalg::trace_cholesky_solve(L, second);
 #endif
-
-    double trace_ae = 0.0;
-    if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-        trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
-#endif
-    } else {
-        EigenMatrix invC = linalg::cholesky_inverse(L);
-        trace_ae = linalg::trace_product(invC, second);
-    }
 
     const double quad = v.dot(z);
     const double alpha_e_alpha = alpha.dot(second * alpha);
@@ -1148,6 +1159,7 @@ void GaussianProcessRegression::updateModelWithFullData(
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
+    alpha_valid_ = false;  // Invalidate cached alpha when covariance changes
 
     if (!is_decomposed_succesfully) {
         log_man << "Warning! Matrix L is not positive definite after "

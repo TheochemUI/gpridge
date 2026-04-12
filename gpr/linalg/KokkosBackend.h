@@ -267,6 +267,33 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     return result;
 }
 
+/**
+ * @brief Compute tr(C^{-1} B) via Cholesky factor without forming C^{-1}.
+ */
+inline double trace_cholesky_solve(const EigenMatrix& L, const EigenMatrix& B)
+{
+    detail::ensure_kokkos();
+    const int m = static_cast<int>(L.rows());
+    const int n = static_cast<int>(B.cols());
+
+    auto d_L = detail::to_device(detail::wrap(L), "tcs_L");
+    detail::device_matrix_t d_X("tcs_X", m, n);
+    Kokkos::deep_copy(d_X, detail::wrap(B));
+
+    // X = L^{-1} B
+    KokkosBlas::trsm("L", "L", "N", "N", 1.0, d_L, d_X);
+    // X = L^{-T} X = C^{-1} B
+    KokkosBlas::trsm("L", "L", "T", "N", 1.0, d_L, d_X);
+
+    const int diag_n = std::min(m, n);
+    double result = 0.0;
+    Kokkos::parallel_reduce(
+        "trace_cholesky_solve", Kokkos::RangePolicy<detail::exec_space>(0, diag_n),
+        KOKKOS_LAMBDA(int i, double& lsum) { lsum += d_X(i, i); },
+        result);
+    return result;
+}
+
 inline double log_det_cholesky(const EigenMatrix& L)
 {
     detail::ensure_kokkos();

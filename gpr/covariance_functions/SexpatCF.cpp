@@ -26,6 +26,12 @@ namespace gpr {
 
 namespace {
 
+/**
+ * @brief Second-order dual number for automatic differentiation.
+ *
+ * Tracks value, first derivative, and second derivative simultaneously.
+ * Used for computing exact directional curvature of the log prior.
+ */
 struct Dual2 {
     double value = 0.0;
     double first = 0.0;
@@ -37,6 +43,21 @@ inline Dual2 constant_dual(double value)
     return {value, 0.0, 0.0};
 }
 
+/**
+ * @brief Create a dual number for a log-space hyperparameter perturbation.
+ *
+ * GP hyperparameters (sigma^2, length scales) are optimized in log-space.
+ * A perturbation along direction d in log-space corresponds to:
+ *   theta(t) = theta_0 * exp(t * d)
+ *
+ * This gives:
+ *   d(theta)/dt |_{t=0} = d * theta_0
+ *   d^2(theta)/dt^2 |_{t=0} = d^2 * theta_0
+ *
+ * @param value The current hyperparameter value theta_0
+ * @param direction The log-space perturbation direction d
+ * @return Dual2 with value=theta_0, first=d*theta_0, second=d^2*theta_0
+ */
 inline Dual2 direction_dual(double value, double direction)
 {
     return {value, direction * value, direction * direction * value};

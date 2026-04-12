@@ -458,6 +458,8 @@ protected:
     EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
     Eigen::VectorXd b;  // Auxiliary vector
     Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
+    Eigen::VectorXd alpha_;  // Cached alpha = L^{-T} b = C^{-1} y (valid when b is set)
+    bool alpha_valid_ = false;  // True when alpha_ matches current b
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd R_indices;  // Vector of indices that correspond to
                                 // repetitive rows in R_matrix

@@ -116,6 +116,22 @@ EigenMatrix cholesky_inverse(const EigenMatrix& L);
 double trace_product(const EigenMatrix& A, const EigenMatrix& B);
 
 /**
+ * @brief Trace of inverse times matrix via Cholesky solve.
+ *
+ * Computes @f$ \operatorname{tr}(C^{-1} B) @f$ given the Cholesky factor
+ * @f$ C = L L^T @f$, without forming the inverse explicitly.  Uses two
+ * triangular solves: @f$ X = L^{-T} L^{-1} B @f$, then sums @f$ X_{ii} @f$.
+ *
+ * This is O(n^2 k) where k = cols(B), compared to O(n^3) for forming the
+ * full inverse.  Memory usage is O(n*k) instead of O(n^2).
+ *
+ * @param[in] L  Lower-triangular Cholesky factor.
+ * @param[in] B  Matrix of same row dimension as @p L.
+ * @return The scalar @f$ \operatorname{tr}(C^{-1} B) @f$.
+ */
+double trace_cholesky_solve(const EigenMatrix& L, const EigenMatrix& B);
+
+/**
  * @brief Half log-determinant from Cholesky factor.
  *
  * Computes @f$ \sum_i \ln L_{ii} = \tfrac{1}{2}\ln|C| @f$.

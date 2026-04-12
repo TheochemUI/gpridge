@@ -522,6 +522,51 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     return result;
 }
 
+/**
+ * @brief Compute tr(C^{-1} B) via Cholesky factor without forming C^{-1}.
+ */
+inline double trace_cholesky_solve(const EigenMatrix& L, const EigenMatrix& B)
+{
+    const int m = static_cast<int>(L.rows());
+    const int n = static_cast<int>(B.cols());
+    auto& state = detail::DeviceState::instance();
+    auto& cblas = detail::CublasLib::instance();
+
+    double* d_L_ptr;
+    detail::DevBuf d_L_tmp;
+    if (state.l_on_device && state.cached_n == m) {
+        d_L_ptr = state.d_L;
+    } else {
+        d_L_tmp = detail::DevBuf(m * m);
+        detail::h2d(d_L_tmp, L.data(), m * m);
+        d_L_ptr = d_L_tmp;
+    }
+
+    detail::DevBuf d_X(m * n);
+    detail::h2d(d_X, B.data(), m * n);
+
+    const double alpha = 1.0;
+    // X = L^{-1} B
+    detail::check_cublas(
+        cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
+                          CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N,
+                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m, d_X,
+                          m),
+        "dtrsm fwd trace");
+    // X = L^{-T} X = C^{-1} B
+    detail::check_cublas(
+        cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
+                          CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m, d_X,
+                          m),
+        "dtrsm back trace");
+
+    // Sum diagonal on device; copy back
+    EigenMatrix X(m, n);
+    detail::d2h(X.data(), d_X, m * n);
+    return X.diagonal().sum();
+}
+
 inline double log_det_cholesky(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());
