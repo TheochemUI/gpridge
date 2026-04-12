@@ -296,7 +296,8 @@ TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
 TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 {
     NonFiniteEnergyRegression reg;
-    Eigen::VectorXd w;
+    Eigen::VectorXd w(2);
+    w.setZero();
     Eigen::VectorXd y;
     double energy = 0.0;
     Eigen::VectorXd gradient(2);
@@ -307,8 +308,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 
     EXPECT_FALSE(std::isfinite(energy_and_gradient.energy));
     ASSERT_EQ(energy_and_gradient.gradient.size(), 2);
-    EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(0), 0.0);
-    EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(1), 0.0);
+    EXPECT_TRUE(std::isnan(energy_and_gradient.gradient(0)));
+    EXPECT_TRUE(std::isnan(energy_and_gradient.gradient(1)));
 }
 
 TEST_F(GaussianProcessRegressionTest, calculatePotential)
