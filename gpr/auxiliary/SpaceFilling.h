@@ -13,6 +13,13 @@
  * - Morton via pdep (BMI2) or bit interleaving
  * - Morton->Hilbert via 96-byte LUT (2.5x faster than Skilling algorithm)
  *
+ * @note Cache locality benefit requires PHYSICAL data reordering, not just
+ * iteration permutation. Permuting iteration indices while keeping data in
+ * original order causes cache misses due to indirection. To get speedup:
+ * 1. Compute hilbert_permutation for atom coordinates
+ * 2. Physically reorder position/type arrays by permutation
+ * 3. Iterate in natural order over reordered data
+ *
  * Reference: https://threadlocalmutex.com/?p=149
  */
 

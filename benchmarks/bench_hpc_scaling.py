@@ -319,3 +319,100 @@ class TrackGradientScaling:
         return t1 / tn if tn > 0 else 0.0
 
     track_speedup.unit = "x speedup"
+
+
+# ---------------------------------------------------------------------------
+# Benchmarks: Distance computation
+# ---------------------------------------------------------------------------
+
+
+class TimeDistanceComputation:
+    """Benchmark distance computation for cache locality analysis.
+
+    The distance computation iterates over atom pairs (j, i) and observation
+    pairs (n, m). This benchmark measures whether Hilbert-ordered atom
+    iteration improves cache hit rates.
+    """
+
+    params = ([10, 20, 40, 80], [6, 12, 24])
+    param_names = ["n_obs", "n_atoms"]
+    timeout = 120
+
+    def setup(self, n_obs, n_atoms):
+        import numpy as np
+
+        rng = np.random.default_rng(42)
+
+        # Generate random atom positions (n_obs configurations, each with n_atoms)
+        self.R = rng.standard_normal((n_obs, n_atoms * 3))
+
+        # Build minimal conf_info
+        self.cfg = gpr_optim.AtomsConfiguration()
+        self.cfg.positions = self.R[0:1]
+        self.cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
+        self.cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
+        self.cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
+
+        # All atoms moving, single type
+        atom_types = np.zeros(n_atoms, dtype=np.uint32)
+        gpr_optim.initialize_atoms_config(
+            self.cfg, atom_types, self.R[:1], actdist_fro=5.0, n_atom_types=1
+        )
+
+        self.lengthscale = np.array([1.0])
+        self.n_obs = n_obs
+
+    def time_dist_at(self, n_obs, n_atoms):
+        """Time dist_at computation."""
+        dist = gpr_optim.Distance()
+        result = np.zeros((self.n_obs, self.n_obs))
+        dist.dist_at(self.R, self.R, self.cfg, self.lengthscale, result)
+
+
+class TrackDistanceScaling:
+    """Track how distance computation scales with problem size.
+
+    Reports time per observation pair to detect scaling regressions.
+    """
+
+    params = ([20, 40, 80],)
+    param_names = ["n_obs"]
+    timeout = 120
+
+    def setup(self, n_obs):
+        import numpy as np
+
+        rng = np.random.default_rng(42)
+        n_atoms = 12  # Fixed atom count
+
+        self.R = rng.standard_normal((n_obs, n_atoms * 3))
+
+        self.cfg = gpr_optim.AtomsConfiguration()
+        self.cfg.positions = self.R[0:1]
+        self.cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
+        self.cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
+        self.cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
+
+        atom_types = np.zeros(n_atoms, dtype=np.uint32)
+        gpr_optim.initialize_atoms_config(
+            self.cfg, atom_types, self.R[:1], actdist_fro=5.0, n_atom_types=1
+        )
+
+        self.lengthscale = np.array([1.0])
+        self.n_obs = n_obs
+
+    def track_time_per_pair(self, n_obs):
+        """Track time per observation pair (n^2 scaling check)."""
+        import time
+
+        dist = gpr_optim.Distance()
+        result = np.zeros((self.n_obs, self.n_obs))
+
+        start = time.perf_counter()
+        dist.dist_at(self.R, self.R, self.cfg, self.lengthscale, result)
+        elapsed = time.perf_counter() - start
+
+        n_pairs = self.n_obs * self.n_obs
+        return elapsed / n_pairs * 1e6  # microseconds per pair
+
+    track_time_per_pair.unit = "us/pair"
