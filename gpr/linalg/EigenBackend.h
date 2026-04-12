@@ -48,6 +48,11 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return L.triangularView<Eigen::Lower>().solve(B);
 }
 
+inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
+    return L.transpose().triangularView<Eigen::Upper>().solve(B);
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(

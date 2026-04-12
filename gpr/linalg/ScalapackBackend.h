@@ -77,6 +77,27 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
+inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
+    auto& st = ScalapackState::instance();
+    const int m = static_cast<int>(B.rows());
+    const int ncols = static_cast<int>(B.cols());
+
+    if (!st.has_cached_L() || st.cached_n() != m) {
+        int desc[9];
+        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+        st.cache_L(std::move(Lbuf), desc, m);
+    }
+
+    int desc_b[9], one = 1;
+    std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            b_buf.data(), &one, &one, desc_b);
+    return st.gather(b_buf.data(), desc_b, m, ncols);
+}
+
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {

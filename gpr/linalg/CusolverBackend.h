@@ -433,6 +433,39 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return X;
 }
 
+inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
+    const int m = static_cast<int>(L.rows());
+    const int n = static_cast<int>(B.cols());
+    auto& state = detail::DeviceState::instance();
+    auto& cblas = detail::CublasLib::instance();
+
+    double* d_L_ptr;
+    detail::DevBuf d_L_tmp;
+    if (state.l_on_device && state.cached_n == m) {
+        d_L_ptr = state.d_L;
+    } else {
+        d_L_tmp = detail::DevBuf(m * m);
+        detail::h2d(d_L_tmp, L.data(), m * m);
+        d_L_ptr = d_L_tmp;
+    }
+
+    detail::DevBuf d_X(m * n);
+    detail::h2d(d_X, B.data(), m * n);
+
+    const double alpha = 1.0;
+    detail::check_cublas(
+        cblas.cublasDtrsm(detail::cublas_handle(), CUBLAS_SIDE_LEFT,
+                          CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                          CUBLAS_DIAG_NON_UNIT, m, n, &alpha, d_L_ptr, m, d_X,
+                          m),
+        "dtrsm_t");
+
+    EigenMatrix X(m, n);
+    detail::d2h(X.data(), d_X, m * n);
+    return X;
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     const int n = static_cast<int>(L.rows());

@@ -81,6 +81,17 @@ Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b);
 EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B);
 
 /**
+ * @brief Back triangular solve with matrix RHS (BLAS equivalent: dtrsm).
+ *
+ * Solves @f$ L^T X = B @f$ where @p L is lower-triangular.
+ *
+ * @param[in] L  Lower-triangular matrix.
+ * @param[in] B  Right-hand side matrix.
+ * @return Solution matrix @f$ X = L^{-T} B @f$.
+ */
+EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B);
+
+/**
  * @brief Symmetric inverse from Cholesky factor (LAPACK equivalent: dpotri).
  *
  * Computes @f$ C^{-1} = L^{-T} L^{-1} @f$ given the lower-triangular

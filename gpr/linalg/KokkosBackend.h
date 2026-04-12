@@ -201,6 +201,20 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return X;
 }
 
+inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
+    detail::ensure_kokkos();
+    auto d_L = detail::to_device(detail::wrap(L), "trsm_t_L");
+    auto d_X = detail::to_device(detail::wrap(B), "trsm_t_X");
+
+    KokkosBlas::trsm("L", "L", "T", "N", 1.0, d_L, d_X);
+    Kokkos::fence();
+
+    EigenMatrix X;
+    detail::to_eigen(d_X, X);
+    return X;
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     detail::ensure_kokkos();
