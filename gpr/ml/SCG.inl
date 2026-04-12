@@ -69,7 +69,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (gradient.size() != w_current.size()) {
             gradient.resize(w_current.size());
-            gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+            gradient.setZero();
         }
 
         // 2. Apply the barrier penalty

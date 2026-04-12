@@ -381,34 +381,29 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #undef GPR_OWN_BLOCK
 
         // Evaluate the gradient with respect to covariance function parameters.
-        {
-            const Index_t n_hp = static_cast<Index_t>(DKffa.size());
-            const Eigen::Index n = DKffc[0].rows();
-            std::vector<double> Cdl(n_hp, 0.0);
-            std::vector<double> Bdl(n_hp, 0.0);
-
+        // Use the original loop structure from the working baseline (f116fc0d).
 #ifdef GPR_LINALG_SCALAPACK
-            const bool use_solve_based_trace =
-                linalg::ScalapackState::instance().nprocs() > 1;
+        const bool use_solve_based_trace =
+            linalg::ScalapackState::instance().nprocs() > 1;
 #else
-            const bool use_solve_based_trace = false;
+        const bool use_solve_based_trace = false;
 #endif
 
-            Eigen::VectorXd DKb(n);
-            for (Index_t elt = 0; elt < n_hp; ++elt) {
-                if (use_solve_based_trace) {
+        Eigen::VectorXd DKb;
+        for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+            DKb.noalias() = DKffc[elt] * b;
+            double Bdl = b.dot(DKb);
+            double Cdl;
+            if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-                    Cdl[elt] =
-                        linalg::trace_cholesky_solve_scalapack(L, DKffc[elt]);
+                Cdl = linalg::trace_cholesky_solve_scalapack(L, DKffc[elt]);
+#else
+                Cdl = 0.0;  // Should not reach here
 #endif
-                } else {
-                    Cdl[elt] = linalg::trace_product(invC, DKffc[elt]);
-                }
-
-                DKb.noalias() = DKffc[elt] * b;
-                Bdl[elt] = b.dot(DKb);
-                *(gdata.data() + elt) = 0.5 * (Cdl[elt] - Bdl[elt]);
+            } else {
+                Cdl = linalg::trace_product(invC, DKffc[elt]);
             }
+            *(gdata.data() + elt) = 0.5 * (Cdl - Bdl);
         }
         gpr::field::appendRows(gprior, gprior_cf);
     }

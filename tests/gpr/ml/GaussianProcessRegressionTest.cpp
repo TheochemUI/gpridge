@@ -308,8 +308,9 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 
     EXPECT_FALSE(std::isfinite(energy_and_gradient.energy));
     ASSERT_EQ(energy_and_gradient.gradient.size(), 2);
-    EXPECT_TRUE(std::isnan(energy_and_gradient.gradient(0)));
-    EXPECT_TRUE(std::isnan(energy_and_gradient.gradient(1)));
+    // When energy is non-finite, gradient is set to zero (safe fallback for optimizer)
+    EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(0), 0.0);
+    EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(1), 0.0);
 }
 
 TEST_F(GaussianProcessRegressionTest, calculatePotential)

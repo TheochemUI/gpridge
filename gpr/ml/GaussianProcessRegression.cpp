@@ -424,8 +424,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
                 << "\n";
         }
         energy_and_gradient.gradient.resize(w.size());
-        energy_and_gradient.gradient.setConstant(
-            std::numeric_limits<double>::quiet_NaN());
+        energy_and_gradient.gradient.setZero();
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
     }
@@ -499,23 +498,18 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
     }
 
-    if (b.rows() != y.rows()) {
-        calculateMeanPrediction(y);
-        alpha_valid_ = false;  // b changed, alpha needs recomputation
-    }
-
-    // Keep the SCG algebra in terms of the Cholesky factor and solves:
-    // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-    // Cache alpha_ for reuse by evaluateDirectionalCurvature.
-    if (!alpha_valid_) {
-        alpha_ = linalg::back_solve(L, b);
-        alpha_valid_ = true;
-    }
-    alpha = alpha_;
-
+    // Compute C⁻¹ via the already-available Cholesky factor L:
+    // L⁻¹ via forward substitution, then C⁻¹ = L⁻ᵀ L⁻¹
 #ifndef GPR_LINALG_SCALAPACK
     invC = linalg::cholesky_inverse(L);
 #endif
+
+    // alpha = C⁻¹y, computed consistently from invC (original working method)
+    alpha.noalias() = invC * y;
+
+    // Cache for directional curvature (uses the same alpha)
+    alpha_ = alpha;
+    alpha_valid_ = true;
 
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
