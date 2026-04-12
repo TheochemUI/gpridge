@@ -125,12 +125,18 @@ if get_option('use_openmp')
     gpr_optim_deps += omp_dep
 endif
 
+# mimalloc allocator override: we need static link + whole-archive to ensure
+# mimalloc's malloc/free symbols take precedence over glibc.
+# Stored separately from deps because we need link_whole, not link_with.
+mimalloc_lib = []
 if get_option('allocator') == 'mimalloc'
-    # NOTE: current integration links mimalloc alongside glibc, which causes
-    # a regression on small allocations (symbols resolve to whichever lib was
-    # loaded first).  Proper malloc override needs static link with
-    # MI_OVERRIDE=ON and link-before-libc.  See README for status.
-    gpr_optim_deps += dependency('mimalloc', required: true)
+    mimalloc_proj = subproject(
+        'mimalloc',
+        default_options: ['default_library=static', 'override=true'],
+    )
+    mimalloc_lib = [mimalloc_proj.get_variable('mi_lib')]
+    # Include dir for optional explicit mi_* API usage
+    gpr_optim_incdirs += mimalloc_proj.get_variable('mi_inc')
 endif
 
 if get_option('use_highs')
@@ -257,6 +263,7 @@ libgpr_optim = library(
     'gpr_optim',
     gpr_optim_sources,
     dependencies: gpr_optim_deps,
+    link_whole: mimalloc_lib,  # Static mimalloc with all symbols for malloc override
     cpp_args: gpr_optim_args,
     install: get_option('do_install'),
 )
@@ -323,6 +330,7 @@ if get_option('with_tests')
         'main.cpp',
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
+        link_whole: mimalloc_lib,  # Ensure mimalloc malloc override in final executable
         cpp_args: gpr_optim_args,
         install: true,
     )

@@ -1,5 +1,6 @@
 test_args = gpr_optim_args
 test_deps = gpr_optim_deps
+test_link_whole = mimalloc_lib  # For malloc override in test executables
 
 # Set up test environment so transitive shared library deps (e.g. HDF5 from
 # conda/pixi) are found at runtime. RUNPATH on the test executable does not
@@ -68,6 +69,7 @@ if linalg_backend == 'scalapack'
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
+        link_whole: test_link_whole,
         cpp_args: test_args,
     )
     test('test_scalapackbackend', mpiexec,
@@ -81,6 +83,7 @@ if linalg_backend == 'scalapack'
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
+        link_whole: test_link_whole,
         cpp_args: test_args,
     )
     test('test_mpi_consistency_np1', mpiexec,
@@ -98,6 +101,7 @@ if linalg_backend == 'scalapack'
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
+        link_whole: test_link_whole,
         cpp_args: test_args,
     )
     test('test_scaling_np1', mpiexec,
@@ -119,6 +123,7 @@ foreach test : test_array
             dependencies: test_deps,
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
+            link_whole: test_link_whole,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -141,6 +146,7 @@ foreach slow_test : [
             dependencies: test_deps,
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
+            link_whole: test_link_whole,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -158,6 +164,7 @@ if get_option('use_highway')
             dependencies: test_deps,
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
+            link_whole: test_link_whole,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -173,6 +180,7 @@ test(
         dependencies: test_deps,
         include_directories: gpr_optim_incdirs,
         link_with: libgpr_optim,
+        link_whole: test_link_whole,
         cpp_args: test_args,
     ),
     workdir: meson.project_source_root(),
@@ -188,6 +196,7 @@ if get_option('use_chemfiles')
             dependencies: [test_deps, chemfiles_dep],
             include_directories: gpr_optim_incdirs,
             link_with: [libgpr_optim, chemfiles_io],
+            link_whole: test_link_whole,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
@@ -204,6 +213,7 @@ if get_option('use_capnp')
             dependencies: [test_deps, capnp_rpc_dep],
             include_directories: gpr_optim_incdirs,
             link_with: [libgpr_optim, capnp_fileloader],
+            link_whole: test_link_whole,
             cpp_args: test_args,
         ),
         workdir: meson.project_source_root(),
