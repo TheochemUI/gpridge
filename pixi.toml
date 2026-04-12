@@ -11,6 +11,8 @@ extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
 
 [tasks]
 apalache-scg-curvature = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/scg_curvature_mode.cfg docs/verification/scg_curvature_mode.tla" }
+apalache-parallel-reduction = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/parallel_reduction.cfg docs/verification/parallel_reduction.tla" }
+apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-reduction"] }
 
 [dependencies]
 gtest = ">=1.17.0,<2"
