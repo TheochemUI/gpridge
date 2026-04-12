@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cmath>
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 namespace gpr {
 
@@ -38,8 +41,12 @@ void BayesianModelAveraging::fit(const Eigen::VectorXd& y,
                                   double tp_a, double tp_b)
 {
     std::vector<double> log_likelihoods(grid_params_.size());
+    const auto n_params = static_cast<int>(grid_params_.size());
 
-    for (size_t idx = 0; idx < grid_params_.size(); ++idx) {
+#ifdef USE_OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int idx = 0; idx < n_params; ++idx) {
         double log_ls = grid_params_[idx].first;
         double log_noise = grid_params_[idx].second;
         double ls = std::pow(10.0, log_ls);
