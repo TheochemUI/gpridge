@@ -17,6 +17,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#include <stdexcept>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #include "gpr/linalg/ScalapackState.h"
@@ -29,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <type_traits>
 #include <unordered_set>
 
 #include "../../backend/DistributionFunctions.h"
@@ -36,6 +38,18 @@
 #include "../auxiliary/Distance.h"
 
 namespace gpr {
+
+namespace {
+
+ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
+{
+    if (value == "exact") return ScgCurvatureMode::EXACT;
+    if (value == "finite_difference") return ScgCurvatureMode::FINITE_DIFFERENCE;
+
+    throw std::invalid_argument("Unknown SCG curvature_mode: " + value);
+}
+
+}  // namespace
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
@@ -99,16 +113,22 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     // Initialize constant covariance function
     const_cov_fun->setConstSigma2(parameters.constSigma2.value);
 
-    if (parameters.check_derivative.value == "true")
-        opt_alg_settings.check_derivative = true;
-    else
-        opt_alg_settings.check_derivative = false;
-    opt_alg_settings.report_level = parameters.report_level.value;
-    opt_alg_settings.max_iter = parameters.max_iter.value;
-    opt_alg_settings.tolerance_func = parameters.tolerance_func.value;
-    opt_alg_settings.tolerance_sol = parameters.tolerance_sol.value;
-    opt_alg_settings.lambda_limit = parameters.lambda_limit.value;
-    opt_alg_settings.lambda = parameters.lambda.value;
+    const bool check_derivative = parameters.check_derivative.value == "true";
+    scg_opt_settings.common.check_derivative = check_derivative;
+    scg_opt_settings.common.report_level = parameters.report_level.value;
+    scg_opt_settings.common.max_iter = parameters.max_iter.value;
+    scg_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
+    scg_opt_settings.lambda_limit = parameters.lambda_limit.value;
+    scg_opt_settings.lambda = parameters.lambda.value;
+    scg_opt_settings.curvature_mode =
+        parseScgCurvatureMode(parameters.curvature_mode.value);
+
+    ceres_opt_settings.common.check_derivative = check_derivative;
+    ceres_opt_settings.common.report_level = parameters.report_level.value;
+    ceres_opt_settings.common.max_iter = parameters.max_iter.value;
+    ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 }
 
 // used to be update()
@@ -918,8 +938,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
 
-    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_alg_settings); },
-               popt);
+    std::visit(
+        [&](auto& opt) {
+            using OptType = std::decay_t<decltype(opt)>;
+            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                opt.setAlgorithmSettings(scg_opt_settings);
+            }
+#ifdef USE_CERES
+            else if constexpr (std::is_same_v<OptType, funcmin::Ceres>) {
+                opt.setAlgorithmSettings(ceres_opt_settings);
+            }
+#endif
+        },
+        popt);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()

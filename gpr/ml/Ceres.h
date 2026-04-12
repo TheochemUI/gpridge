@@ -31,10 +31,10 @@ public:
                   FuncName func_to_min, ClassName& holder, double);
 
     inline void setAlgorithmSettings(
-        const gpr::OptimizationAlgorithmSettings& _settings);
+        const gpr::CeresOptimizationSettings& _settings);
 
 private:
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::CeresOptimizationSettings settings;
 };
 
 }  // namespace funcmin

@@ -108,32 +108,16 @@ struct GPRSetup {
 /**
  * @brief Settings for the optimization algorithm.
  */
-struct OptimizationAlgorithmSettings {
+enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
+
+struct OptimizerCommonSettings {
     bool check_derivative;
     uint8_t report_level;
     Index_t max_iter;
     double tolerance_func;
     double tolerance_sol;
-    // SCG parameters
-    double lambda_limit;
-    double lambda;
-    // ADAM-specific parameters
-    double learning_rate;
-    double learning_rate_decay;
-    double beta1;
-    double beta2;
-    double epsilon;
-    double weight_decay;
-    bool amsgrad;
-    OptimizationAlgorithmSettings()
-    {
-        setDefault();
-    }
 
-    ~OptimizationAlgorithmSettings()
-    {
-        setDefault();
-    }
+    OptimizerCommonSettings() { setDefault(); }
 
     void setDefault()
     {
@@ -142,9 +126,41 @@ struct OptimizationAlgorithmSettings {
         max_iter = 400;
         tolerance_func = 1e-4;
         tolerance_sol = 1e-4;
+    }
+};
+
+struct ScgOptimizationSettings {
+    OptimizerCommonSettings common;
+    double lambda_limit;
+    double lambda;
+    ScgCurvatureMode curvature_mode;
+
+    ScgOptimizationSettings() { setDefault(); }
+
+    void setDefault()
+    {
+        common.setDefault();
         lambda_limit = 1e20;
         lambda = 10.;
-        // ADAM-specific parameters
+        curvature_mode = ScgCurvatureMode::EXACT;
+    }
+};
+
+struct AdamOptimizationSettings {
+    OptimizerCommonSettings common;
+    double learning_rate;
+    double learning_rate_decay;
+    double beta1;
+    double beta2;
+    double epsilon;
+    double weight_decay;
+    bool amsgrad;
+
+    AdamOptimizationSettings() { setDefault(); }
+
+    void setDefault()
+    {
+        common.setDefault();
         // NOTE(rg): Generally a high learning rate here is fine, just need to
         // reach a low value, fast
         learning_rate = 1e-1;  // from PyTorch
@@ -155,6 +171,12 @@ struct OptimizationAlgorithmSettings {
         weight_decay = 0.1;
         amsgrad = true;
     }
+};
+
+struct CeresOptimizationSettings {
+    OptimizerCommonSettings common;
+
+    CeresOptimizationSettings() { common.setDefault(); }
 };
 
 /**
@@ -432,6 +454,7 @@ struct InputParameters {
     KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
     KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
     KeyValuePair<double> lambda = {"lambda", 10.};
+    KeyValuePair<std::string> curvature_mode = {"curvature_mode", "exact"};
     KeyValuePair<double> learning_rate = {"learning_rate", 0.8};
     KeyValuePair<double> learning_rate_decay = {"learning_rate_decay", 0.999};
     KeyValuePair<double> beta1 = {"beta1", 0.9};
@@ -521,6 +544,8 @@ struct InputParameters {
         log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
+        log_man << curvature_mode.key << " : " << curvature_mode.value
+                << "\n";
 
         log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";

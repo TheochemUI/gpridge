@@ -29,7 +29,7 @@ TEST_F(ADAMTest, optimization)
     gpr::AtomsConfiguration conf_info;
     gpr::PriorBase parameters;
     gpr::GPRSetup gpr_parameters;
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::AdamOptimizationSettings settings;
     io::FileManager io_manager;
 
     gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
@@ -106,12 +106,12 @@ TEST_F(ADAMTest, optimization)
     gpr_model.setParameters(gpr_parameters);
 
     // Set up solver
-    settings.max_iter = 500;
+    settings.common.max_iter = 500;
     settings.learning_rate = 0.1;
     settings.learning_rate_decay = 0.995;
-    settings.tolerance_func = 1e-4;
-    settings.tolerance_sol = 5e-3;
-    settings.report_level = 2;
+    settings.common.tolerance_func = 1e-4;
+    settings.common.tolerance_sol = 5e-3;
+    settings.common.report_level = 2;
     settings.beta1 = 0.9;
     settings.beta2 = 0.94;
     settings.epsilon = 1.0e-8;
