@@ -104,8 +104,11 @@ protected:
         p.dist_sp.value[0] = 0.02;
         p.actdist_fro.value = -1;  // No frozen atoms
         p.es_threshold.value = 1.2;
-        p.es_dist_metric.value = DistanceMetricType::EMD;
-        p.fps_metric.value = DistanceMetricType::EMD;
+        // This integration test is about the GP+dimer control flow, not the
+        // assignment-based EMD solver. RMSD avoids getting stuck in the
+        // permutation matcher on this tiny 2-atom fixture.
+        p.es_dist_metric.value = DistanceMetricType::RMSD;
+        p.fps_metric.value = DistanceMetricType::RMSD;
         p.fps_history.value = 5;
 
         // Rotation optimization

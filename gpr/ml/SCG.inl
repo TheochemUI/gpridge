@@ -14,6 +14,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <cstdlib>
 
 namespace funcmin {
 
@@ -65,6 +66,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
         func_count++;
         grad_count++;
+
+        if (gradient.size() != w_current.size()) {
+            gradient.resize(w_current.size());
+            gradient.setConstant(std::numeric_limits<double>::quiet_NaN());
+        }
 
         // 2. Apply the barrier penalty
         const double boundary_gap = max_log_magnSigma2 - w_current(0);

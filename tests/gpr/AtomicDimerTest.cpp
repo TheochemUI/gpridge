@@ -50,6 +50,7 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
     atom_config.positions.resize(1, num_atoms * 3);
     atom_config.is_frozen.resize(1, num_atoms);
     atom_config.id.resize(1, num_atoms);
+    atom_config.n_pt = 1;
 
     box[0] = Eigen::Vector3d(10., 0., 0.);
     box[1] = Eigen::Vector3d(0., 10., 0.);

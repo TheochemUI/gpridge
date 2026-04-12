@@ -423,7 +423,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
             err << "Energy field is empty!"
                 << "\n";
         }
-        energy_and_gradient.gradient.setZero();
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setConstant(
+            std::numeric_limits<double>::quiet_NaN());
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
     }
