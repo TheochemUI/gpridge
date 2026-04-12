@@ -14,6 +14,9 @@
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
 #endif
+#ifdef USE_OPENMP
+#include <omp.h>
+#endif
 
 #include <cfloat>
 
@@ -392,17 +395,25 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // Pre-compute exp(-0.5 * dist²)
     auto expdist = (-0.5 * dist.array().square()).exp().eval();
 
-    for (Eigen::Index n = 0; n < dims.size(); ++n) {
-        for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
-            DK = (magnSigma2 * expdist *
-                  (-derivatives_pt.D1[pt].array() +
-                   0.5 * derivatives.D1[n].array() * dist_pt[pt].array()))
-                     .matrix();
-            DK_pt.push_back(DK);
+    // Pre-allocate for thread-safe parallel access
+    const auto n_dims = static_cast<Index_t>(dims.size());
+    const auto n_pt = conf_info.n_pt;
+    DK_pt.resize(n_dims * n_pt);
+
+#ifdef USE_OPENMP
+#pragma omp parallel for collapse(2) schedule(static)
+#endif
+    for (Index_t n = 0; n < n_dims; ++n) {
+        for (Index_t pt = 0; pt < n_pt; ++pt) {
+            DK_pt[n * n_pt + pt] =
+                (magnSigma2 * expdist *
+                 (-derivatives_pt.D1[pt].array() +
+                  0.5 * derivatives.D1[n].array() * dist_pt[pt].array()))
+                    .matrix();
         }
     }
 
-    for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
+    for (Index_t pt = 0; pt < n_pt; ++pt) {
         DKff.push_back(DK_pt[pt]);
     }
 }
