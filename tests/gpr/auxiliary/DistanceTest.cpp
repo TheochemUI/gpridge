@@ -8,6 +8,7 @@
 
 #include "DistanceTest.h"
 
+#include <set>
 #include <vector>
 
 #include "data_types/EigenHelpers.h"
@@ -842,6 +843,97 @@ TEST_F(DistanceTest, CacheWithDifferentLengthscales)
                 << "ls=0.3 mismatch at (" << n << ", " << m << ")";
         }
     }
+}
+
+// =============================================================================
+// Space-Filling Curve Tests
+// =============================================================================
+
+#include "../../../gpr/auxiliary/SpaceFilling.h"
+
+TEST(SpaceFillingTest, MortonBasic)
+{
+    // Morton index interleaves bits: xyz -> ...z2y2x2z1y1x1z0y0x0
+    // For single-bit inputs: morton(1,0,0) = 001 = 1
+    //                        morton(0,1,0) = 010 = 2
+    //                        morton(0,0,1) = 100 = 4
+    EXPECT_EQ(gpr::sfc::morton_3d(1, 0, 0), 1u);
+    EXPECT_EQ(gpr::sfc::morton_3d(0, 1, 0), 2u);
+    EXPECT_EQ(gpr::sfc::morton_3d(0, 0, 1), 4u);
+    EXPECT_EQ(gpr::sfc::morton_3d(1, 1, 1), 7u);
+
+    // Two-bit inputs: morton(2,0,0) = 001000 = 8
+    EXPECT_EQ(gpr::sfc::morton_3d(2, 0, 0), 8u);
+    EXPECT_EQ(gpr::sfc::morton_3d(3, 3, 3), 63u);  // 111111 in binary
+}
+
+TEST(SpaceFillingTest, MortonToHilbert)
+{
+    // Test that Morton->Hilbert conversion produces valid output
+    // Hilbert indices should be unique for unique Morton indices
+    std::set<uint32_t> hilbert_set;
+    for (uint32_t m = 0; m < 64; ++m) {  // 2^6 = 64 for 2 bits per dim
+        uint32_t h = gpr::sfc::morton_to_hilbert_3d(m, 2);
+        EXPECT_LT(h, 64u) << "Hilbert index out of range for morton=" << m;
+        hilbert_set.insert(h);
+    }
+    // All 64 values should be unique (bijection)
+    EXPECT_EQ(hilbert_set.size(), 64u);
+}
+
+TEST(SpaceFillingTest, HilbertLocalityProperty)
+{
+    // Hilbert curves preserve locality: all 8 corners of a cube should produce
+    // unique, valid Hilbert indices
+    std::vector<std::tuple<double, double, double>> corners = {
+        {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0},
+        {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}};
+
+    std::set<uint32_t> hilbert_set;
+    for (const auto& [x, y, z] : corners) {
+        uint32_t h = gpr::sfc::hilbert_3d(x, y, z, 0.0, 1.0, 4);
+        // 4 bits per dim = 4096 possible values
+        EXPECT_LT(h, 4096u) << "Hilbert index out of range";
+        hilbert_set.insert(h);
+    }
+
+    // All 8 corners should map to distinct Hilbert indices
+    EXPECT_EQ(hilbert_set.size(), 8u);
+}
+
+TEST(SpaceFillingTest, HilbertPermutation)
+{
+    // Test permutation generation for a simple 4-atom system
+    // Place atoms at corners of a tetrahedron
+    std::vector<double> coords = {
+        0.0, 0.0, 0.0,  // atom 0: origin
+        1.0, 0.0, 0.0,  // atom 1: along x
+        0.5, 0.87, 0.0, // atom 2: in xy plane
+        0.5, 0.29, 0.82 // atom 3: above plane
+    };
+
+    auto perm = gpr::sfc::hilbert_permutation(coords.data(), 4, 8);
+
+    ASSERT_EQ(perm.size(), 4u);
+
+    // Check that permutation is valid (contains 0,1,2,3 exactly once)
+    std::vector<size_t> sorted_perm = perm;
+    std::sort(sorted_perm.begin(), sorted_perm.end());
+    EXPECT_EQ(sorted_perm, (std::vector<size_t>{0, 1, 2, 3}));
+}
+
+TEST(SpaceFillingTest, HilbertPermutationEmpty)
+{
+    auto perm = gpr::sfc::hilbert_permutation(nullptr, 0, 8);
+    EXPECT_TRUE(perm.empty());
+}
+
+TEST(SpaceFillingTest, HilbertPermutationSingleAtom)
+{
+    std::vector<double> coords = {1.0, 2.0, 3.0};
+    auto perm = gpr::sfc::hilbert_permutation(coords.data(), 1, 8);
+    ASSERT_EQ(perm.size(), 1u);
+    EXPECT_EQ(perm[0], 0u);
 }
 
 } /* namespace tests */
