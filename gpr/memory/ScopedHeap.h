@@ -50,6 +50,12 @@ template <typename T>
 using HeapAllocator = mi_heap_destroy_stl_allocator<T>;
 
 /**
+ * @brief Convenience typedef for vectors using a scoped heap.
+ */
+template <typename T>
+using HeapVector = std::vector<T, HeapAllocator<T>>;
+
+/**
  * @brief RAII wrapper for a mimalloc heap with bulk-destroy semantics.
  *
  * Creates a new heap on construction. When destroyed (or when all allocators
@@ -124,12 +130,6 @@ public:
 private:
     mi_heap_t* heap_;
 };
-
-/**
- * @brief Convenience typedef for vectors using a scoped heap.
- */
-template <typename T>
-using HeapVector = std::vector<T, HeapAllocator<T>>;
 
 /**
  * @brief Create a HeapVector with this heap's allocator.

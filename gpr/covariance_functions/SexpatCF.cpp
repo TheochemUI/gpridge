@@ -139,7 +139,7 @@ inline double expanded_length_direction(const Eigen::VectorXd& direction,
 }
 
 inline void accumulate_directional_pt_fields(
-    const std::vector<FieldMatrixd>& pt_fields, const Eigen::VectorXd& direction,
+    const DerivativeVec& pt_fields, const Eigen::VectorXd& direction,
     double linear_scale, double quadratic_scale, FieldMatrixd& first,
     FieldMatrixd& second)
 {

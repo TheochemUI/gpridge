@@ -133,11 +133,11 @@ if get_option('allocator') == 'mimalloc'
     gpr_optim_args += ['-DUSE_MIMALLOC']
     mimalloc_proj = subproject(
         'mimalloc',
-        default_options: ['default_library=static', 'override=true'],
+        default_options: ['default_library=static', 'override=true', 'debug=false'],
     )
     mimalloc_lib = [mimalloc_proj.get_variable('mi_lib')]
-    # Include dir for optional explicit mi_* API usage
-    gpr_optim_incdirs += mimalloc_proj.get_variable('mi_inc')
+    # Use dependency for proper include dirs and build ordering
+    gpr_optim_deps += dependency('mimalloc')
 endif
 
 if get_option('use_highs')

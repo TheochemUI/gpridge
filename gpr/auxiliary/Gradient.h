@@ -128,7 +128,7 @@ private:
         const gpr::Pair<Eigen::Index>& at, const uint8_t calc_options,
         const uint8_t field_type, const double lengtScale2_rec,
         const gpr::Index_t pt, const double val1, const double val2,
-        gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd>& D_pt);
+        gpr::FieldMatrixd& D, gpr::DerivativeVec& D_pt);
 
     /**
      * @brief Calculate gradient between moving atoms
