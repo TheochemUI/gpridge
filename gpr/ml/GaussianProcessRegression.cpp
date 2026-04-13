@@ -597,6 +597,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // NOTE: C is a truncated covariance!
 
     Index_t N_im = image1.R.rows();
+    Index_t D = image1.R.cols();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
     EigenMatrix KK;
@@ -609,8 +610,25 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
-    // log_man << "KK is " << KK.size() << " over ( " << KK.rows() << ", " <<
-    // KK.cols() << " )" << "\n";
+
+    // When the most recent Cholesky rescue in decomposeCovarianceMatrix fails,
+    // `a` keeps whatever size it had before (stale from a previous iteration
+    // with a differently-sized training set). KK is sized from the CURRENT
+    // R_matrix, so KK.transpose() * a would be an invalid matrix product
+    // (asserts at Eigen/src/Core/Product.h:96 in debug builds, silent UB in
+    // release). Emit NaN for energy/gradient so the caller's existing
+    // "Energy is not finite" path handles the failure cleanly; the path is
+    // already wired into the SCG/dimer outer loops as a retry signal.
+    if (KK.rows() != a.size()) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        image1.E.resize(1, N_im);
+        image1.G.resize(N_im, D);
+        for (Index_t i = 0; i < N_im; ++i) image1.E(0, i) = nan;
+        for (Index_t i = 0; i < N_im; ++i)
+            for (Index_t j = 0; j < D; ++j) image1.G(i, j) = nan;
+        ++num_of_potential_calls;
+        return;
+    }
 
     // EG_R = KK'*a;
     EG_R.noalias() = KK.transpose() * a;
@@ -622,7 +640,6 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
     // EG_R stores gradient columns contiguously (col-major order in the
     // original loop), so we use a ColMajor map and assign to RowMajor G.
-    Index_t D = image1.R.cols();
     image1.G.resize(N_im, D);
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
