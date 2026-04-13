@@ -278,3 +278,9 @@ subprojects/fortcuh2.wrap
 .tmp/
 *.h5
 compile_commands.json
+
+# EESSI overlay (eessi/pixi.toml)
+eessi/build/
+eessi/build-scalapack/
+eessi/install/
+eessi/.pixi/
