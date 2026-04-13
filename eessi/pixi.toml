@@ -194,3 +194,10 @@ description = "Drop into a subshell with EESSI modules loaded (stays inside cvmf
 cmd = """
 bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && exec bash -i'
 """
+
+[tasks.bench-compare]
+description = "Side-by-side bench_distance: EESSI (this overlay) vs. default pixi. Expects both release builds present; see scripts/bench_compare.sh for env overrides."
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  bash "$PIXI_PROJECT_ROOT/scripts/bench_compare.sh"'
+"""
