@@ -181,12 +181,16 @@ endif
 
 if get_option('use_hdf5')
     gpr_optim_args += ['-DWITH_HDF5']
-    gpr_optim_deps += dependency(
-        'HighFive',
-        method: 'cmake',
-        modules: ['HighFive::HighFive'],
-        required: true,
-    )
+    # Direct HDF5 C API (via our thin managers/io/H5Dump wrapper). Replaces
+    # HighFive: its CMake config hardcoded the HDF5::HDF5 target it was built
+    # against, which SONAME-pinned the final binary to whatever HDF5 shipped
+    # in that feedstock -- defeating EESSI-module HDF5 at link time.
+    hdf5_dep = dependency('hdf5', language: 'c', required: false)
+    if not hdf5_dep.found()
+        hdf5_dep = dependency('hdf5', method: 'pkg-config', required: true)
+    endif
+    gpr_optim_deps += hdf5_dep
+    gpr_optim_sources += files('managers/io/H5Dump.cpp')
 endif
 
 

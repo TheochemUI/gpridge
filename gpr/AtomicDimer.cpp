@@ -32,7 +32,7 @@
 #ifdef WITH_HDF5
 
 #define H5_USE_EIGEN
-#include <highfive/H5Easy.hpp>
+#include "../managers/io/H5Dump.h"
 
 #ifdef H5_USE_EIGEN
 #include <Eigen/Eigen>
@@ -682,19 +682,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
-    H5Easy::File file("gpr_optim_out.h5", H5Easy::File::OpenOrCreate);
-    H5Easy::dump(
-        file, "/" + addl_group + "/" + std::to_string(idx) + "/positions",
-        Eigen::Map<const Eigen::VectorXd>(middle_point.R.data(),
-                                          middle_point.R.size()));
-    H5Easy::dump(
-        file, "/" + addl_group + "/" + std::to_string(idx) + "/gradients",
-        Eigen::Map<const Eigen::VectorXd>(middle_point.G.data(),
-                                          middle_point.G.size()));
-    H5Easy::dump(
-        file, "/" + addl_group + "/" + std::to_string(idx) + "/energy",
-        Eigen::Map<const Eigen::VectorXd>(middle_point.E.data(),
-                                          middle_point.E.size()));
+    gpr::io::H5Dumper file("gpr_optim_out.h5",
+                           gpr::io::H5Dumper::Mode::OpenOrCreate);
+    const std::string base = "/" + addl_group + "/" + std::to_string(idx);
+    file.dump(base + "/positions", middle_point.R.data(),
+              middle_point.R.size());
+    file.dump(base + "/gradients", middle_point.G.data(),
+              middle_point.G.size());
+    file.dump(base + "/energy", middle_point.E.data(),
+              middle_point.E.size());
 }
 #endif
 
@@ -1049,7 +1045,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
 
 #ifdef WITH_HDF5
-    H5Easy::File file("gpr_optim_out.h5", H5Easy::File::Overwrite);
+    gpr::io::H5Dumper file("gpr_optim_out.h5",
+                           gpr::io::H5Dumper::Mode::Overwrite);
 #endif
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
         log_man << "Outer rotational iteration: " << outer_iter << "\n";
@@ -1073,21 +1070,16 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         gpr::field::appendRows(approx_obs.R, temp);
         calculateApproximatePotential(approx_obs);
 #ifdef WITH_HDF5
-        H5Easy::dump(
-            file,
-            "/initial_rotations/" + std::to_string(outer_iter) + "/positions",
-            Eigen::Map<Eigen::VectorXd>(approx_obs.R.data(),
-                                        approx_obs.R.size()));
-        H5Easy::dump(
-            file,
-            "/initial_rotations/" + std::to_string(outer_iter) + "/gradients",
-            Eigen::Map<Eigen::VectorXd>(approx_obs.G.data(),
-                                        approx_obs.G.size()));
-        H5Easy::dump(
-            file,
-            "/initial_rotations/" + std::to_string(outer_iter) + "/energy",
-            Eigen::Map<Eigen::VectorXd>(approx_obs.E.data(),
-                                        approx_obs.E.size()));
+        {
+            const std::string base =
+                "/initial_rotations/" + std::to_string(outer_iter);
+            file.dump(base + "/positions", approx_obs.R.data(),
+                      approx_obs.R.size());
+            file.dump(base + "/gradients", approx_obs.G.data(),
+                      approx_obs.G.size());
+            file.dump(base + "/energy", approx_obs.E.data(),
+                      approx_obs.E.size());
+        }
 #endif
 
         rot_info.clear();

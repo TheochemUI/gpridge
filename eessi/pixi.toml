@@ -56,10 +56,9 @@ GPR_PREFIX      = "$PIXI_PROJECT_ROOT/install"
 # with WHY it is still conda-forge rather than EESSI.
 # ----------------------------------------------------------------------
 [dependencies]
-# HighFive: header-only HDF5 C++ wrapper. Not in EESSI 2025.06. HDF5 itself
-# is EESSI (HDF5/1.14.6-gompi-2025a); HighFive just wraps it. Header-only,
-# so "HDF5 from EESSI + HighFive from conda" is safe.
-highfive  = ">=3.2.0,<4"
+# (HighFive removed: its CMake config was SONAME-pinned to the conda HDF5
+# it was built against, shadowing EESSI HDF5 at link time. managers/io/H5Dump
+# uses the raw HDF5 C API directly -- covered by the EESSI HDF5 module.)
 
 # Rust: for cbindgen in Rust subprojects (readcon/gpulite). Not wired into
 # EESSI 2025a's foss bundle.
