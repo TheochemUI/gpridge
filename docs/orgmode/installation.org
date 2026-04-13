@@ -6,8 +6,25 @@ Installation
 ============
 #+end_export
 
+* Two supported environments
+
+~gpr_optim~ ships two [[https://prefix.dev/][pixi]] manifests. The
+default (top-level ~pixi.toml~) is conda-forge based and works on any
+Linux/macOS box with ~pixi~ installed. The EESSI overlay
+(~eessi/pixi.toml~) offloads the HPC toolchain to
+=/cvmfs/software.eessi.io= and leaves pixi to pin only the packages
+EESSI does not ship.
+
+Use the default for portable development and CI. Use the overlay on
+hosts where CVMFS is available and you want microarchitecture-tuned
+OpenBLAS / FFTW / HDF5 / OpenMPI / ScaLAPACK. See
+[[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
+for the full comparison, Arch-laptop ~cvmfsexec~ setup (el9 libfuse3
+fix + correct pub key + Stratum-1 URL pool), and the dep-provenance
+matrix.
+
 * Prerequisites
-~gproptim~ uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
+~gpr_optim~ uses [[https://prefix.dev/][pixi]] for reproducible dependency management.
 
 ** C++ Library
 Requires:
@@ -46,6 +63,24 @@ meson setup builddir -Dwith_tests=true
 meson compile -C builddir
 meson test -C builddir
 #+end_src
+
+** EESSI overlay build
+
+On hosts with =/cvmfs/software.eessi.io= available (native or through
+~cvmfsexec~):
+
+#+begin_src bash
+cd eessi
+pixi run bootstrap-eessi               # Arch-laptop cvmfsexec setup (once)
+~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l
+cd eessi                               # back inside the cvmfsexec shell
+pixi run probe                         # verify EESSI resolved the microarch
+pixi run setup && pixi run build && pixi run test
+#+end_src
+
+See [[file:eessi_overlay.org][EESSI overlay vs. the default pixi environment]]
+for the full narrative, ldd expectations, and when the overlay's
+microarch tuning actually helps.
 
 * Editable install (development)
 #+begin_src bash

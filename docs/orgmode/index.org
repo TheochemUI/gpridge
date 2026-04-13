@@ -62,6 +62,7 @@ point searches on potential energy surfaces.  It provides:
    :caption: Guide
 
    installation
+   eessi_overlay
    usage
    performance
    rpc
