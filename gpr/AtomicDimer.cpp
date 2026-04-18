@@ -218,7 +218,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         reduced_obs.E.resize(1, 1);
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
 
-        gpr_model->calculatePotential(reduced_obs);
+        gpr_model->calculatePotentialDispatched(reduced_obs);
 
         for (gpr::Index_t j = 0; j < approx_obs.R.cols(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
@@ -525,7 +525,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         gpr::field::appendRows(approx_obs.R, temp);
-        gpr_model->calculatePotential(approx_obs);
+        gpr_model->calculatePotentialDispatched(approx_obs);
 
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
@@ -677,7 +677,7 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
             current_coord(2) = orig_coord(2) + k * debug_output_info.dz;
             gpr::coord::set(tmp_obs.R, 0, 0, current_coord);
 
-            gpr_model->calculatePotential(tmp_obs);
+            gpr_model->calculatePotentialDispatched(tmp_obs);
 
             loc_R.row(counter) = Eigen::Map<Eigen::RowVectorXd>(
                 tmp_obs.R.data(), tmp_obs.R.size());
@@ -980,7 +980,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         gpr::field::appendRows(approx_obs.R, temp);
-        gpr_model->calculatePotential(approx_obs);
+        gpr_model->calculatePotentialDispatched(approx_obs);
 #ifdef WITH_HDF5
         {
             const std::string base =
