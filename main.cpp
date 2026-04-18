@@ -264,6 +264,28 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
         }
     }
 
+    // Frozen-inactive subset (required by activateFrozenAtoms() unless ALL
+    // atoms are moving). setUpProblemCuH2 populates this explicitly; the
+    // .con path was missing it, so any partially-frozen .con failed with
+    // 'atomtype_froz_inactive is empty' before this block was added.
+    const int n_fixed = n_atoms - n_moving;
+    if (n_fixed > 0) {
+        atoms_config.atoms_froz_inactive.resize(n_fixed);
+        atoms_config.atoms_froz_inactive.type.resize(1, n_fixed);
+        int fi = 0;
+        for (int i = 0; i < n_atoms; ++i) {
+            if (cf->atoms[i].is_fixed) {
+                gpr::coord::set(atoms_config.atoms_froz_inactive.positions, 0,
+                                fi,
+                                gpr::coord::at(atoms_config.positions,
+                                               static_cast<gpr::Index_t>(i)));
+                atoms_config.atoms_froz_inactive.type(0, fi) =
+                    atoms_config.type(0, i);
+                fi++;
+            }
+        }
+    }
+
     // Set pairtypes from moving atom types
     aux::ProblemSetUp problem_setup;
     problem_setup.setPairtypeForMovingAtoms(
