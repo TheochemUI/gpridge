@@ -923,6 +923,51 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     return std::isfinite(curvature);
 }
 
+bool GaussianProcessRegression::assembleExactHessian(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
+{
+    // Polarisation identity, symbolically validated in
+    // python/tests/test_sympy_laplace.py::test_polarisation_identity_recovers_off_diagonal.
+    // Uses p(p+1)/2 directional oracle calls at theta* (each of which reuses
+    // the cached Cholesky factor L and alpha): p for the diagonal and p(p-1)/2
+    // for the off-diagonal, recovered via
+    //   H_ij = ( (e_i+e_j)^T H (e_i+e_j) - H_ii - H_jj ) / 2.
+    const int p = n_hyperparameters;
+    H = Eigen::MatrixXd::Constant(p, p,
+                                  std::numeric_limits<double>::quiet_NaN());
+    if (p <= 0) return false;
+
+    // Diagonal entries via e_i probes.
+    for (int i = 0; i < p; ++i) {
+        Eigen::VectorXd e_i = Eigen::VectorXd::Zero(p);
+        e_i(i) = 1.0;
+        double h_ii;
+        if (!evaluateDirectionalCurvature(x_ind, x, y, e_i, h_ii)) {
+            return false;
+        }
+        H(i, i) = h_ii;
+    }
+
+    // Off-diagonal entries via (e_i + e_j) probes.
+    for (int i = 0; i < p; ++i) {
+        for (int j = i + 1; j < p; ++j) {
+            Eigen::VectorXd d = Eigen::VectorXd::Zero(p);
+            d(i) = 1.0;
+            d(j) = 1.0;
+            double h_sum;
+            if (!evaluateDirectionalCurvature(x_ind, x, y, d, h_sum)) {
+                return false;
+            }
+            const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
+            H(i, j) = h_ij;
+            H(j, i) = h_ij;
+        }
+    }
+
+    return true;
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
