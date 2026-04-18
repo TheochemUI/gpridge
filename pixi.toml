@@ -109,6 +109,7 @@ pytest = ">=9.0.2,<10"
 
 [feature.sympy_derivation.tasks]
 derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curvature.py -v" }
+derive-laplace = { cmd = "pytest --noconftest python/tests/test_sympy_laplace.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
