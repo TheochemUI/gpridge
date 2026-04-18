@@ -63,13 +63,34 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     lambda_ = solver.eigenvalues();
     U_ = solver.eigenvectors();
 
-    constexpr double kMinEig = 1e-12;
+    // Relative PD floor + cond(H) warning. Absolute 1e-12 was too loose on
+    // problems where SCG leaves a near-flat hyperparameter direction; the
+    // relative floor catches the genuine non-PD case without false
+    // positives on well-scaled Hessians. cond(H) > 1e8 is flagged (not
+    // rejected) because the CCD grid still builds -- the grid just stretches
+    // into implausible theta regions along the flat direction.
+    const double lambda_max = lambda_.maxCoeff();
+    if (!(lambda_max > 0.0)) {
+        throw std::runtime_error(
+            "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
+    }
+    constexpr double kRelFloor = 1e-10;
+    constexpr double kCondLimit = 1e8;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        if (!(lambda_(i) > kMinEig)) {
+        if (lambda_(i) <= kRelFloor * lambda_max) {
             throw std::runtime_error(
-                "LaplaceINLA::setHessian: Hessian not positive-definite "
-                "(eigenvalue <= 1e-12); SCG may not have converged");
+                "LaplaceINLA::setHessian: Hessian near-singular; eigenvalue "
+                + std::to_string(lambda_(i)) + " << lambda_max = "
+                + std::to_string(lambda_max)
+                + " (SCG may not have converged)");
         }
+    }
+    const double cond_h = lambda_max / lambda_.minCoeff();
+    if (cond_h > kCondLimit) {
+        std::fprintf(stderr,
+            "[LaplaceINLA] warning: cond(H) = %.2e exceeds %.2e; "
+            "CCD grid may stretch into implausible theta regions.\n",
+            cond_h, kCondLimit);
     }
 
     // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda^{-1/2} z.
@@ -109,16 +130,20 @@ void LaplaceINLA::buildGrid(double f0)
         z_k_.emplace_back(std::move(z_minus));
     }
 
-    // 2^p factorial corners at radius f0 in L2 (so each axis at +/- f0/sqrt(p)).
-    const int n_corner = 1 << p;
-    const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
-    for (int bits = 0; bits < n_corner; ++bits) {
-        Eigen::VectorXd z(p);
-        for (int i = 0; i < p; ++i) {
-            const int sign = ((bits >> i) & 1) ? +1 : -1;
-            z(i) = sign * corner_axis;
+    // 2^p factorial corners at radius f0 in L2 (each axis at +/- f0/sqrt(p)).
+    // Skip when p == 1 because corner and axial points coincide (both at
+    // z = +/- f0) -- adding them would inflate the grid with duplicates.
+    if (p >= 2) {
+        const int n_corner = 1 << p;
+        const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
+        for (int bits = 0; bits < n_corner; ++bits) {
+            Eigen::VectorXd z(p);
+            for (int i = 0; i < p; ++i) {
+                const int sign = ((bits >> i) & 1) ? +1 : -1;
+                z(i) = sign * corner_axis;
+            }
+            z_k_.emplace_back(std::move(z));
         }
-        z_k_.emplace_back(std::move(z));
     }
 
     // Map every z to theta = theta* + U Lambda^{-1/2} z.
@@ -140,19 +165,17 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
                                         KernelBuilder kb,
                                         const Eigen::VectorXd& theta) const
 {
-    // Project convention: theta = (log_magnsigma2, log_lengthscale) for p = 2.
-    // BMA's kernel_builder expects (lengthscale, noise_variance) in *linear*
-    // space. Convert here; if callers need a different parameterisation they
-    // can pass theta directly (this method is private -- only fit + predict
-    // use it, and both use the same convention).
-    //
-    // For now we match BMA's signature: lengthscale = exp(theta[0]),
-    // noise = exp(theta[1]) (or magnSigma2 depending on what the builder
-    // wants). Callers that need a 3+ dim theta should extend this.
-    double lengthscale = std::exp(theta(0));
-    double noise = (theta.size() > 1) ? std::exp(theta(1)) : 1e-6;
-
-    auto [K_XX, K_cross, k_diag] = kb(lengthscale, noise);
+    // Raw theta passes straight through to the builder; caller owns the
+    // log-base convention. Load-bearing contract (header-documented): the
+    // LAST element of theta is always log-noise (natural log), needed
+    // locally for FactorizedLikelihood::evaluateGP/evaluateTP's signal-
+    // to-noise term. Other components are opaque to LaplaceINLA.
+    if (theta.size() < 1) {
+        throw std::runtime_error(
+            "LaplaceINLA::evaluateNLMLAtTheta: theta must have at least one "
+            "component (log-noise)");
+    }
+    auto [K_XX, K_cross, k_diag] = kb(theta);
     (void)K_cross;
     (void)k_diag;
 
@@ -163,9 +186,10 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
     FactorizedLikelihood fl;
     fl.setEigendecomposition(D, U, y);
 
-    // NLML: FactorizedLikelihood returns log p(y|theta); our phi uses
-    // -log p(y|theta) so we negate. BMA also negates (see comment at
-    // BayesianModelAveraging.cpp:78-79).
+    const double noise = std::exp(theta(theta.size() - 1));
+
+    // FactorizedLikelihood returns log p(y|theta); phi wants -log p(y|theta)
+    // so we negate. BMA does the same (see BayesianModelAveraging.cpp:78-79).
     if (lik_ == Likelihood::T_CLOSED_FORM) {
         return -fl.evaluateTP(noise, tp_a_, tp_b_);
     }
@@ -238,10 +262,9 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
     for (size_t k = 0; k < theta_k_.size(); ++k) {
         if (w_final_(k) < 1e-15) continue;
         const Eigen::VectorXd& theta_k = theta_k_[k];
-        const double lengthscale = std::exp(theta_k(0));
-        const double noise = (theta_k.size() > 1) ? std::exp(theta_k(1))
-                                                   : 1e-6;
-        auto [K_XX, K_cross, k_diag] = kb(lengthscale, noise);
+        auto [K_XX, K_cross, k_diag] = kb(theta_k);
+        // Contract: last element of theta is always log-noise (natural log).
+        const double noise = std::exp(theta_k(theta_k.size() - 1));
 
         K_XX.diagonal().array() += noise;
         Eigen::LLT<EigenMatrix> llt(K_XX);

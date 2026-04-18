@@ -32,7 +32,6 @@
 #include <vector>
 
 #include "../../backend/Macros.h"
-#include "BayesianModelAveraging.h"
 
 namespace gpr {
 
@@ -53,10 +52,16 @@ struct INLAPrediction {
  *   inla.fit(y, kernel_builder, log_prior);
  *   INLAPrediction p = inla.predict(y, kernel_builder);
  *
- * The KernelBuilder callback signature matches BayesianModelAveraging::KernelBuilder
- * so callers can swap BMA <-> LaplaceINLA without changing kernel closures,
- * except that LaplaceINLA passes theta_k in LOG-hyperparameter space directly
- * (two scalars for the common p=2 case: log_magnsigma2 and log_lengthscale).
+ * The KernelBuilder callback signature takes the RAW hyperparameter vector
+ * theta directly (caller owns the log-base convention). This differs from
+ * BayesianModelAveraging::KernelBuilder, which takes (lengthscale, noise)
+ * in linear space; callers who want to share a kernel closure across
+ * LaplaceINLA and BMA should write two adapters rather than rely on
+ * implicit coercion inside either class.
+ *
+ * LOAD-BEARING CONTRACT: the LAST element of theta is always log-noise
+ * (natural log). LaplaceINLA extracts it internally for
+ * FactorizedLikelihood::evaluateGP / evaluateTP.
  */
 class LaplaceINLA {
 public:
@@ -68,7 +73,13 @@ public:
         NON_GAUSSIAN            ///< Inner Laplace via ObservationLikelihood (future)
     };
 
-    using KernelBuilder = BayesianModelAveraging::KernelBuilder;
+    /// Builds kernel matrices from the RAW hyperparameter vector theta.
+    /// CONVENTION: the last element of theta is always log-noise (natural
+    /// log). Callers own the log-base for the other components.
+    /// Returns (K_XX, K_test_X, k_test_test_diag).
+    using KernelBuilder = std::function<
+        std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd>(
+            const Eigen::VectorXd& theta)>;
 
     /// Log prior over hyperparameters. Called at every grid point.
     /// Return 0.0 for a flat improper prior; any log density otherwise.
