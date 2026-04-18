@@ -255,5 +255,53 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
     }
 }
 
+TEST_F(SCGTest, calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
+{
+    // On a freshly-fitted GP whose log-posterior at theta* is well-
+    // approximated by its Gaussian surrogate, the Laplace mixture mean
+    // should agree with the MAP point prediction up to a small fraction
+    // of the per-point variance -- because in the quadratic-phi limit
+    // rho_k = 1 for all k and the grid is designed to integrate z*z^T
+    // exactly, so the mean of the mixture equals the MAP mean.
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    // Evaluate energy+gradient at the reference hyperparameters so the
+    // internal L, alpha, R_matrix cache is populated (the dimer/NEB
+    // convention before calling calculatePotential).
+    Eigen::VectorXd grad(data.w.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, grad);
+    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
+                                         eg);
+
+    // Use a handful of training points as the "prediction" target so
+    // calculatePotential has something meaningful to predict against.
+    gpr::Observation img_map;
+    img_map.R = data.x.topRows(3);
+    gpr::Observation img_lap = img_map;
+    data.model.calculatePotential(img_map);
+    data.model.calculatePotentialLaplace(img_lap);
+
+    // Outputs must be finite and same shape.
+    ASSERT_EQ(img_map.E.cols(), img_lap.E.cols());
+    ASSERT_EQ(img_map.G.rows(), img_lap.G.rows());
+    for (Eigen::Index i = 0; i < img_map.E.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(img_lap.E(i)))
+            << "Laplace mean NaN at energy index " << i;
+    }
+
+    // Agreement is within 10% (relative) on this fixture: the curvature
+    // at the SCG-found MAP is not perfectly quadratic, so some grid
+    // spread is expected.
+    const double scale =
+        std::max({1.0, img_map.E.cwiseAbs().maxCoeff(),
+                  img_lap.E.cwiseAbs().maxCoeff()});
+    for (Eigen::Index i = 0; i < img_map.E.size(); ++i) {
+        EXPECT_NEAR(img_lap.E(i), img_map.E(i), 0.10 * scale)
+            << "Laplace mean diverges from MAP at index " << i;
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */
