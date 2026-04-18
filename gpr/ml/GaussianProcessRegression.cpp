@@ -714,8 +714,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     curvature = std::numeric_limits<double>::quiet_NaN();
 
     if (!is_decomposed_succesfully || direction.size() == 0) return false;
-    if (sexpat_cov_func == nullptr || sexpat_cov_func->getLengthScaleRef().size() <= 1)
-        return false;
+    if (sexpat_cov_func == nullptr) return false;
+    // Note: previously guarded on getLengthScaleRef().size() <= 1. That
+    // silently disabled the oracle on single-pair-type systems (e.g. pure
+    // Pt) and made assembleExactHessian/calculatePotentialLaplace fall
+    // back to MAP without warning. The closed-form curvature (Williams-
+    // Rasmussen 5.9: -(1/2) tr(ADAD) + (1/2) tr(AE) + alpha^T DAD alpha
+    // - (1/2) alpha^T E alpha) is well-defined for any n_ls >= 0, and
+    // SexpatCF::unpack_direction + assembleDirectionalCovarianceDerivatives
+    // both handle n_ls=1 correctly.
 
     if (b.rows() != y.rows()) {
         calculateMeanPrediction(y);
