@@ -273,6 +273,22 @@ int main(int argc, char** argv)
     auto cli = parseCli(argc, argv);
     atmd::AtomicDimer atomic_dimer;
 
+    // Apply --uncertainty-mode to the underlying GPR. The dispatch seam
+    // (calculatePotentialDispatched) routes between MAP / BMA / LAPLACE
+    // at every call site in AtomicDimer.
+    if (cli.uncertainty_mode && atomic_dimer.getGPRModel()) {
+        if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::LAPLACE);
+        } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::BMA);
+        } else {
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::MAP);
+        }
+    }
+
     if (cli.pos_file) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
