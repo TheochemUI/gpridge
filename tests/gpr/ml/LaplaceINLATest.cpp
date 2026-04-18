@@ -25,10 +25,30 @@ protected:
         y << 1.0, -0.5, 0.3;
     }
 
-    // Shared RBF kernel builder -- same signature + lineage as
-    // BayesianModelAveragingTest::makeBuilder, so LaplaceINLA and BMA
-    // chew on identical kernel surfaces.
+    // Raw-theta builder for LaplaceINLA. Contract: theta = (log_ls, log_noise)
+    // in natural log; kernel is computed from exp(log_ls) only (noise is
+    // added to K_XX in LaplaceINLA::predict).
     gpr::LaplaceINLA::KernelBuilder makeBuilder()
+    {
+        return [this](const Eigen::VectorXd& theta)
+            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+            const double ls = std::exp(theta(0));
+            const int n = 3;
+            gpr::EigenMatrix K(n, n);
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double d = (x[i] - x[j]);
+                    K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+                }
+            }
+            return {K, K, Eigen::VectorXd::Ones(n)};
+        };
+    }
+
+    // Separate BMA-flavoured builder that takes (ls_linear, noise_linear).
+    // No silent coercion between the two conventions; the test holds both
+    // classes' API surfaces side-by-side without cross-contamination.
+    gpr::BayesianModelAveraging::KernelBuilder makeBmaBuilder()
     {
         return [this](double ls, double noise)
             -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
@@ -134,19 +154,24 @@ TEST_F(LaplaceINLATest, PredictionIsFiniteAndMatchesBMAOrder)
         EXPECT_GE(inla_pred.variance(i), 0.0);
     }
 
+    // BMA uses its own (ls, noise) builder convention (log10 internally via
+    // pow(10, .)). Set its grid so its MAP-ish centre lies near the Laplace
+    // MAP (theta_star = (log_ls=0, log_noise=-6) in natural log).
     gpr::BayesianModelAveraging bma;
-    bma.setGrid(-1.0, 1.0, 11, -8.0, -4.0, 11);
-    bma.fit(y, builder);
-    auto bma_pred = bma.predict(y, builder);
+    bma.setGrid(-0.5, 0.5, 11, std::log10(std::exp(-7.0)),
+                std::log10(std::exp(-5.0)), 11);
+    auto bma_builder = makeBmaBuilder();
+    bma.fit(y, bma_builder);
+    auto bma_pred = bma.predict(y, bma_builder);
 
-    // Means should agree to within 20% on this noisy 3-point toy. The real
-    // accuracy gate is the CuH2 real-systems test (GPOptim-fgx).
+    // 5% tolerance on this 3-point synthetic toy. The real accuracy gate is
+    // the CuH2 real-systems test (GPOptim-fgx).
     for (Eigen::Index i = 0; i < bma_pred.mean.size(); ++i) {
         const double scale = std::max(
             {1.0, std::fabs(bma_pred.mean(i)), std::fabs(inla_pred.mean(i))});
-        EXPECT_NEAR(inla_pred.mean(i), bma_pred.mean(i), 0.2 * scale)
+        EXPECT_NEAR(inla_pred.mean(i), bma_pred.mean(i), 0.05 * scale)
             << "INLA mean at point " << i
-            << " deviates more than 20% from BMA reference";
+            << " deviates more than 5% from BMA reference";
     }
 }
 
