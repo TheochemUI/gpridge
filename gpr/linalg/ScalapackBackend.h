@@ -129,6 +129,19 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     return st.gather(x_buf.data(), desc_b, m, ncols).col(0);
 }
 
+// Local (non-distributed) trace(C^{-1} B) using a lower-triangular Cholesky
+// factor L. Mirrors EigenBackend::trace_cholesky_solve: given C = L L^T,
+// computes tr(L^{-T} L^{-1} B) via two in-place triangular solves and a
+// diagonal sum. Provided under the scalapack backend so np=1 fast paths
+// (evaluateDirectionalCurvature, assembleExactHessian) can call
+// trace_cholesky_solve without needing a non-scalapack backend header.
+inline double trace_cholesky_solve(const EigenMatrix& L, const EigenMatrix& B)
+{
+    EigenMatrix X = L.triangularView<Eigen::Lower>().solve(B);
+    L.transpose().triangularView<Eigen::Upper>().solveInPlace(X);
+    return X.diagonal().sum();
+}
+
 inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
                                              const EigenMatrix& B)
 {
