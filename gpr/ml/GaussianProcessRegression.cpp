@@ -235,6 +235,158 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
+{
+    // Fall back to MAP variance if the Laplace grid cannot be built.
+    if (!ensureLaplaceFit() || !laplace_cache_) {
+        calculateVariance(image1);
+        return;
+    }
+
+    const std::vector<Eigen::VectorXd>& theta_grid =
+        laplace_cache_->gridPoints();
+    const Eigen::VectorXd& w_grid = laplace_cache_->gridWeights();
+    const int K = static_cast<int>(theta_grid.size());
+    if (K == 0 || R_matrix.size() == 0) {
+        calculateVariance(image1);
+        return;
+    }
+
+    // Save + restore the primary kernel state across the loop (same pattern
+    // as calculatePotentialLaplace). Law of total variance over theta_k:
+    //   var_INLA(x*) = E_theta[var(x* | theta)] + Var_theta[mu(x* | theta)]
+    // Split into the two terms as we iterate; assemble at end.
+    const double saved_magn = sexpat_cov_func->getMagnSigma2();
+    FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
+    const double saved_sigma2 = sigma2;
+
+    const Eigen::VectorXd y_train = b.size() > 0 ? linalg::back_solve(L, b)
+                                                 : Eigen::VectorXd{};
+    if (y_train.size() == 0) {
+        sexpat_cov_func->setMagnSigma2(saved_magn);
+        sexpat_cov_func->getLengthScaleRef() = saved_ls;
+        sigma2 = saved_sigma2;
+        calculateVariance(image1);
+        return;
+    }
+
+    const int N_im = static_cast<int>(image1.R.rows());
+    const int D = static_cast<int>(image1.R.cols());
+
+    // Per-grid: predictive mean (from calculatePotential) and variance
+    // (from calculateVariance). Accumulate first and second moments for
+    // the law of total variance.
+    std::vector<FieldMatrixd> mu_E_k(K), mu_G_k(K);
+    std::vector<FieldMatrixd> var_E_k(K), var_G_k(K);
+    std::vector<double> phi(K);
+    bool any_valid = false;
+
+    for (int k = 0; k < K; ++k) {
+        const Eigen::VectorXd& th = theta_grid[k];
+        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
+        const int n_ls = static_cast<int>(saved_ls.size());
+        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
+            sexpat_cov_func->getLengthScaleRef()(0, i) = std::exp(th(1 + i));
+        }
+        sigma2 = std::exp(th(th.size() - 1));
+
+        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
+            phi[k] = std::numeric_limits<double>::infinity();
+            continue;
+        }
+        calculateMeanPrediction(y_train);
+        calculatePosteriorMeanPrediction();
+        phi[k] = 0.5 * (y_train.dot(a) + L.diagonal().array().log().sum() * 2.0
+                        + y_train.size() * std::log(2.0 * M_PI));
+
+        Observation scratch_mu = image1;
+        Observation scratch_var = image1;
+        calculatePotential(scratch_mu);
+        calculateVariance(scratch_var);
+        mu_E_k[k] = scratch_mu.E;
+        mu_G_k[k] = scratch_mu.G;
+        var_E_k[k] = scratch_var.E;
+        var_G_k[k] = scratch_var.G;
+        any_valid = true;
+    }
+
+    // Restore + re-decompose so the cached MAP state is intact.
+    sexpat_cov_func->setMagnSigma2(saved_magn);
+    sexpat_cov_func->getLengthScaleRef() = saved_ls;
+    sigma2 = saved_sigma2;
+    if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
+        image1.E.resize(1, N_im);
+        image1.G.resize(N_im, D);
+        image1.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        image1.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        return;
+    }
+    calculateMeanPrediction(y_train);
+    calculatePosteriorMeanPrediction();
+
+    if (!any_valid) {
+        calculateVariance(image1);
+        return;
+    }
+
+    // Normalised mixture weights (max-shift for numerical stability).
+    double phi_min = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < K; ++k)
+        if (std::isfinite(phi[k])) phi_min = std::min(phi_min, phi[k]);
+    Eigen::VectorXd w_final(K);
+    double Z = 0.0;
+    for (int k = 0; k < K; ++k) {
+        const double rho = std::isfinite(phi[k]) ? std::exp(-(phi[k] - phi_min))
+                                                 : 0.0;
+        w_final(k) = w_grid(k) * rho;
+        Z += w_final(k);
+    }
+    if (!(Z > 0.0)) {
+        calculateVariance(image1);
+        return;
+    }
+    w_final /= Z;
+
+    // Mixture first moment of mu (needed for Var_theta[mu(x|theta)]).
+    FieldMatrixd mu_bar_E = FieldMatrixd::Zero(1, N_im);
+    FieldMatrixd mu_bar_G = FieldMatrixd::Zero(N_im, D);
+    for (int k = 0; k < K; ++k) {
+        if (!(w_final(k) > 0.0) || mu_E_k[k].size() == 0) continue;
+        mu_bar_E += w_final(k) * mu_E_k[k];
+        mu_bar_G += w_final(k) * mu_G_k[k];
+    }
+
+    // var_INLA = E[var_k] + Var[mu_k] = sum w_k (var_k + (mu_k - mu_bar)^2).
+    image1.E.resize(1, N_im);
+    image1.G.resize(N_im, D);
+    image1.E.setZero();
+    image1.G.setZero();
+    for (int k = 0; k < K; ++k) {
+        if (!(w_final(k) > 0.0) || var_E_k[k].size() == 0) continue;
+        const FieldMatrixd dE = mu_E_k[k] - mu_bar_E;
+        const FieldMatrixd dG = mu_G_k[k] - mu_bar_G;
+        image1.E += w_final(k) * (var_E_k[k] + dE.cwiseProduct(dE));
+        image1.G += w_final(k) * (var_G_k[k] + dG.cwiseProduct(dG));
+    }
+    // Numerical floor (variance cannot be negative).
+    image1.E = image1.E.cwiseMax(0.0);
+    image1.G = image1.G.cwiseMax(0.0);
+}
+
+void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
+{
+    switch (uncertainty_mode_) {
+    case UncertaintyMode::LAPLACE:
+        calculateVarianceLaplace(image1);
+        return;
+    case UncertaintyMode::BMA:
+    case UncertaintyMode::MAP:
+    default:
+        calculateVariance(image1);
+        return;
+    }
+}
+
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
 {
