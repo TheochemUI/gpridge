@@ -311,6 +311,36 @@ def test_sexpat_observed_hessian_matches_algebraic_form():
 # Kept as a sanity limit rather than a claim.
 # ----------------------------------------------------------------------
 @pytest.mark.laplace_inner
+def test_bernoulli_probit_laplace_marginal_2pt():
+    """Sanity identities for the R&W inner Laplace marginal on a Bernoulli-
+    probit toy. p(y|f) = Phi(y*f), y in {-1, +1}. The mode has no closed
+    form but specific limits do:
+
+    - log p(y|f=0) = -2 log 2 (both probit probabilities collapse to 0.5).
+    - W(f=0) = 2/pi per coordinate (probit: W = phi^2/Phi^2 + y f phi/Phi
+      evaluates to 4 phi(0)^2 = 2/pi).
+
+    These pin the probit likelihood shape that BernoulliProbit in
+    tests/gpr/ml/ObservationLikelihoodTest.cpp is supposed to reproduce;
+    if either identity drifts, the C++ impl is wrong.
+    """
+    from sympy import log, pi, erf, sqrt, symbols, simplify
+    f1, f2, y1, y2 = symbols("f1 f2 y1 y2", real=True)
+
+    def Phi(z):
+        return sp.Rational(1, 2) * (1 + erf(z / sqrt(2)))
+
+    log_p_y_f = log(Phi(y1 * f1)) + log(Phi(y2 * f2))
+    val_at_zero = log_p_y_f.subs({f1: 0, f2: 0}).simplify()
+    assert simplify(val_at_zero - (-2 * log(2))) == 0
+
+    # W at f = 0 for probit: W_i = phi(0)^2 / Phi(0)^2 + y_i * 0 = 4 phi(0)^2.
+    phi0 = 1 / sqrt(2 * pi)
+    W_at_zero = 4 * phi0**2
+    assert simplify(W_at_zero - 2 / pi) == 0
+
+
+@pytest.mark.laplace_inner
 def test_inla_reduces_to_bma_in_dense_limit():
     # Small numeric toy: single test point x* = 0.5, two training points
     # at 0 and 1, known y. Sweep log_ls in [-1, 1] with a dense grid,

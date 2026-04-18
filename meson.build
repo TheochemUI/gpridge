@@ -95,6 +95,7 @@ gpr_optim_sources = files(
     'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
     'gpr/ml/LaplaceINLA.cpp',
+    'gpr/ml/ObservationLikelihood.cpp',
     'gpr/ml/RandomFourierFeatures.cpp',
     'gpr/ml/StudentTProcessRegression.cpp',
     'gpr/ml/TrustRadius.cpp',
