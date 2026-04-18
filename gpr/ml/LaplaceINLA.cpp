@@ -5,6 +5,7 @@
 #include "LaplaceINLA.h"
 
 #include "FactorizedLikelihood.h"
+#include "ObservationLikelihood.h"
 
 #include <algorithm>
 #include <cmath>
@@ -178,6 +179,19 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
     auto [K_XX, K_cross, k_diag] = kb(theta);
     (void)K_cross;
     (void)k_diag;
+
+    // Inner Laplace path: opt-in, requires an attached ObservationLikelihood.
+    // K_XX here is the PRIOR covariance on the latent f (no noise added);
+    // findFMode + laplaceMarginalLogLik handle the rest.
+    if (lik_ == Likelihood::NON_GAUSSIAN) {
+        if (!ol_) {
+            throw std::runtime_error(
+                "LaplaceINLA: NON_GAUSSIAN requested but no "
+                "ObservationLikelihood attached (setObservationLikelihood)");
+        }
+        const Eigen::VectorXd f_mode = findFMode(K_XX, y, *ol_);
+        return -laplaceMarginalLogLik(K_XX, y, f_mode, *ol_);
+    }
 
     Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
     const Eigen::VectorXd D = solver.eigenvalues();

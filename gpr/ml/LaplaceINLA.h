@@ -29,11 +29,14 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "../../backend/Macros.h"
 
 namespace gpr {
+
+class ObservationLikelihood;
 
 struct INLAPrediction {
     Eigen::VectorXd mean;       ///< INLA-averaged predictive mean
@@ -96,6 +99,13 @@ public:
 
     /// TP hyperprior (only used when lik_ == T_CLOSED_FORM).
     void setTPHyperprior(double a, double b) { tp_a_ = a; tp_b_ = b; }
+
+    /// Attach a non-Gaussian observation likelihood. Only consulted when
+    /// lik_ == NON_GAUSSIAN; the branch throws if this was never attached
+    /// (fail fast rather than silently falling back to Gaussian).
+    void setObservationLikelihood(
+        std::shared_ptr<ObservationLikelihood> ol)
+    { ol_ = std::move(ol); }
 
     /**
      * @brief Build the CCD grid in theta-space from (theta*, H).
@@ -175,6 +185,8 @@ private:
     Likelihood lik_ = Likelihood::GAUSSIAN_CLOSED_FORM;
     double tp_a_ = 1e-20;
     double tp_b_ = 1e-20;
+
+    std::shared_ptr<ObservationLikelihood> ol_;
 
     bool fitted_ = false;
 };
