@@ -179,5 +179,81 @@ TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
     EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
 }
 
+TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
+{
+    // Feeds the polarisation identity test
+    // (test_polarisation_identity_recovers_off_diagonal in
+    // python/tests/test_sympy_laplace.py) through the C++ implementation and
+    // cross-checks against a central-difference of the gradient.
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const int p = static_cast<int>(data.w.size());
+
+    // Make sure evaluateEnergyAndGradient has populated the cached Cholesky
+    // factor + alpha that the directional oracle relies on.
+    Eigen::VectorXd grad0(p);
+    double energy0 = 0.0;
+    gpr::EnergyAndGradient eg0(energy0, grad0);
+    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
+                                         eg0);
+
+    Eigen::MatrixXd H;
+    ASSERT_TRUE(data.model.assembleExactHessian(data.x_ind, data.x, data.y,
+                                                p, H));
+    ASSERT_EQ(H.rows(), p);
+    ASSERT_EQ(H.cols(), p);
+    for (int i = 0; i < p; ++i) {
+        for (int j = 0; j < p; ++j) {
+            ASSERT_TRUE(std::isfinite(H(i, j)));
+        }
+    }
+
+    // Symmetry is enforced by construction (H(j,i) = H(i,j)), but check the
+    // diagonal consistency between the two probes that touch it.
+    for (int i = 0; i < p; ++i) {
+        for (int j = 0; j < p; ++j) {
+            EXPECT_DOUBLE_EQ(H(i, j), H(j, i));
+        }
+    }
+
+    // Central difference of the gradient along each axis -- one column of H
+    // per FD call. 1e-3 relative step is a reasonable compromise for the test
+    // fixture's hyperparameter scale.
+    auto grad_at = [&](const Eigen::VectorXd& w) {
+        Eigen::VectorXd g(w.size());
+        double e = 0.0;
+        gpr::EnergyAndGradient eg(e, g);
+        data.model.evaluateEnergyAndGradient(w, data.x, data.x_ind, data.y,
+                                             eg);
+        return g;
+    };
+
+    Eigen::MatrixXd H_fd(p, p);
+    for (int j = 0; j < p; ++j) {
+        const double h = 1e-3 * std::max(1.0, std::fabs(data.w(j)));
+        Eigen::VectorXd w_plus = data.w;
+        Eigen::VectorXd w_minus = data.w;
+        w_plus(j) += h;
+        w_minus(j) -= h;
+        Eigen::VectorXd g_plus = grad_at(w_plus);
+        Eigen::VectorXd g_minus = grad_at(w_minus);
+        H_fd.col(j) = (g_plus - g_minus) / (2.0 * h);
+    }
+    // Symmetrise the FD Hessian (the true Hessian is symmetric; any
+    // asymmetry in H_fd is O(h^2) truncation noise).
+    H_fd = 0.5 * (H_fd + H_fd.transpose().eval());
+
+    const double scale =
+        std::max({1.0, H.cwiseAbs().maxCoeff(), H_fd.cwiseAbs().maxCoeff()});
+    for (int i = 0; i < p; ++i) {
+        for (int j = 0; j < p; ++j) {
+            EXPECT_NEAR(H(i, j), H_fd(i, j), 1e-3 * scale)
+                << "H(" << i << "," << j << ") mismatch: "
+                << "analytic=" << H(i, j) << " fd=" << H_fd(i, j);
+        }
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */

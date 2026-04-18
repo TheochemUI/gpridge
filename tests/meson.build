@@ -39,6 +39,7 @@ test_array = [  #
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
+    ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],

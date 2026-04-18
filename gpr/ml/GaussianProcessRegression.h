@@ -402,6 +402,42 @@ public:
                                       const Eigen::VectorXd& direction,
                                       double& curvature);
 
+    /**
+     * @brief Assemble the full p x p observed-information Hessian of the
+     *        negative log marginal likelihood at the current hyperparameters.
+     *
+     * Uses the evaluateDirectionalCurvature oracle plus the polarisation
+     * identity validated symbolically in
+     * python/tests/test_sympy_laplace.py::test_polarisation_identity_recovers_off_diagonal:
+     *
+     *   H(i,i) = e_i^T H e_i                       (p direct calls)
+     *   H(i,j) = ( (e_i+e_j)^T H (e_i+e_j)
+     *            - e_i^T H e_i
+     *            - e_j^T H e_j ) / 2               (p(p-1)/2 extra calls)
+     *
+     * Total: p(p+1)/2 directional oracle calls, each of which reuses the
+     * cached Cholesky factor L and alpha. Symmetrised on the way out.
+     *
+     * @param x_ind   unique-index vector (same semantics as
+     *                evaluateDirectionalCurvature).
+     * @param x       training input matrix.
+     * @param y       training targets.
+     * @param n_hyperparameters  p -- length of the hyperparameter vector the
+     *                           directional oracle is parameterised by (the
+     *                           direction argument to
+     *                           evaluateDirectionalCurvature has this
+     *                           length).
+     * @param H       [out] p x p observed Hessian. Resized to (p, p) on
+     *                successful return.
+     * @returns true if the oracle returned a finite curvature at every
+     *          probe direction. false on any failure; H is left NaN.
+     */
+    bool assembleExactHessian(const Eigen::VectorXd& x_ind,
+                              const EigenMatrix& x,
+                              const Eigen::VectorXd& y,
+                              int n_hyperparameters,
+                              Eigen::MatrixXd& H);
+
     // NOTE(rg): should be private
     std::unique_ptr<SexpatCF> sexpat_cov_func;
     // NOTE(rg): should be protected
