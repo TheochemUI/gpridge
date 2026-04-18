@@ -49,7 +49,7 @@ def _env_for_metatomic():
     return env
 
 
-def _run_gprd(mode, nprocs, backend):
+def _run_gprd(mode, nprocs, backend, uncertainty_mode="map"):
     build_dir = REPO_ROOT / f"petbuild-{backend}"
     binary = build_dir / "gprd"
     pos = REPO_ROOT / "bench_data/petmad/pos.con"
@@ -66,6 +66,7 @@ def _run_gprd(mode, nprocs, backend):
         "--potential", "metatomic",
         "--model", str(model),
         "--curvature-mode", mode,
+        "--uncertainty-mode", uncertainty_mode,
     ]
     if nprocs > 1:
         cmd = ["mpirun", "-n", str(nprocs)] + cmd
@@ -104,3 +105,39 @@ class TimePetMadCurvature:
     def time_saddle_search(self, mode, nprocs):
         backend = "eigen" if nprocs == 1 else "scalapack"
         _run_gprd(mode, nprocs, backend)
+
+
+class TimePetMadUncertainty:
+    """Time PET-MAD saddle search swept over --uncertainty-mode.
+
+    MAP is the default fast path (point-estimate predict, one Cholesky per
+    call). LAPLACE is the Rue et al. CCD mixture (1 + 2p + 2^p grid points
+    per predict, ~100x more work per call but captures hyperparameter
+    uncertainty). BMA is the dense uniform grid (kept as a reference path
+    but not plumbed through AtomicDimer; falls back to MAP at this call
+    site).
+
+    Expectation on CuH2 (216 Cu + 2 H, 7 image evaluations): MAP and
+    LAPLACE produce bit-identical saddles in comparable wall-time because
+    the dimer has few predict calls per iteration. On larger PET-MAD
+    systems with more acquisition iterations the delta can surface; the
+    parametric exists for that larger comparison.
+    """
+
+    params = [["exact", "finite_difference"], [1], ["map", "laplace", "bma"]]
+    param_names = ["curvature_mode", "nprocs", "uncertainty_mode"]
+    timeout = 900
+    number = 1
+    repeat = 3
+
+    def setup(self, mode, nprocs, uncertainty_mode):
+        backend = "eigen"
+        build_dir = REPO_ROOT / f"petbuild-{backend}"
+        if not (build_dir / "gprd").exists():
+            raise RuntimeError(
+                f"Build missing: {build_dir}. Run setup_petbuild.sh {backend}"
+            )
+
+    def time_saddle_search(self, mode, nprocs, uncertainty_mode):
+        backend = "eigen"
+        _run_gprd(mode, nprocs, backend, uncertainty_mode=uncertainty_mode)
