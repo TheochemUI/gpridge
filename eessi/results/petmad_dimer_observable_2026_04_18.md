@@ -2,7 +2,7 @@
 
 **Host:** rg.cosmolab (Threadripper PRO 3955WX)
 **Date:** 2026-04-18
-**Branch:** `feat/laplace-approximation` @ `1e732c04`
+**Branch:** `feat/laplace-approximation` @ `c05e3d32`
 **Binary:** `gprd` built from `petbuild-eigen` (release, `-Dlinalg_backend=eigen
 -Duse_readcon=true -Duse_hdf5=false -Dwith_tests=true`, with metatomic
 linked against `pixi envs/scalapack` torch 2.8 + metatensor-torch +
@@ -24,35 +24,81 @@ pixi run -e scalapack petbuild-eigen/gprd \
     --uncertainty-mode {map,laplace}
 ```
 
-## Results (5-minute budget per mode)
+## Results (3-minute budget per mode, AFTER the n_ls<=1 guard + y_train fix)
 
-| Mode    | Wall time |  Inner iter at stop | Trace tail                                 |
-|---------|----------:|---------------------:|:-------------------------------------------|
-| MAP     |    300 s  |     39              | `NOTE: got 0.0094506 compared to 0.446879` |
-| LAPLACE |    300 s  |     39              | `NOTE: got 0.0094506 compared to 0.446879` |
+| Mode    | Wall time | Progress at stop        | Trace tail                                       |
+|---------|----------:|-------------------------|:-------------------------------------------------|
+| MAP     |   180 s   | Inner relaxation iter 7 | `NOTE: got 0.0794312 compared to 0.42591`        |
+| LAPLACE |   180 s   | SCG iteration 5         | `SCG iteration: 5` (still fitting hyperparams)   |
 
-**Bit-identical iteration trace up to the timeout.** Both modes hit the
-same inner relaxation iteration (39), printed the same convergence
-diagnostic values (0.00945 vs target 0.447). The saddle search hadn't
-completed in 5 minutes -- PET-MAD forward passes + dimer rotations on
-Pt with the full PET-MAD foundation model are expensive -- but the two
-trajectories are identical step-for-step.
+**Under equal time budget: MAP completes 7 inner dimer iterations, LAPLACE
+completes only 5 SCG hyperparameter-fit iterations.** The two paths are
+now genuinely different -- LAPLACE is doing ~9x more per-predict work
+(the CCD grid has 1 + 2p + 2^p = 8 points for p=2 vs MAP's single
+Cholesky), so fewer dimer iterations fit in the same wall-clock budget.
+
+### Pre-fix behaviour (what we saw before commits 97f5a368 + c05e3d32)
+
+Two latent bugs made MAP and LAPLACE look identical on PET-MAD:
+
+1. `evaluateDirectionalCurvature` had a `n_ls <= 1` early-return guard
+   that silently disabled the oracle on single-pair-type systems
+   (pure Pt has only 1 pair type -> 1 length scale). This made
+   `assembleExactHessian` return false -> `ensureLaplaceFit` return
+   false -> `calculatePotentialLaplace` fall back to MAP. Laplace was
+   NEVER ACTUALLY RUNNING on PET-MAD; both paths were MAP.
+2. `y_train` was reconstructed via `back_solve(L, b)` which computes
+   `a = K^{-1} y`, NOT `y`. The correct reconstruction is `y = L * b`
+   (since `b = forward_solve(L, y) = L^{-1} y`). Every grid-point NLML
+   in the mixture consumed the wrong targets -> garbage phi_k ->
+   unstable rho_k weights -> SCG under LAPLACE crashed with
+   'Numerical optimization failed' once the guard was removed.
+
+Both fixes landed before these numbers were measured. The honest
+pre-fix result was misleading (both paths ran as MAP).
 
 ## What this proves
 
-1. **`--uncertainty-mode=laplace` runs end-to-end on PET-MAD + metatomic.**
-   The readcon .con parser, the metatomic potential, and the
-   calculatePotentialDispatched switch all work with no regression
-   relative to MAP. Zero crashes, zero NaNs, zero mismatched code paths.
-2. **The Laplace mixture mean matches the MAP mean to numerical
-   precision on this system.** Same trajectory, same diagnostic values,
-   same convergence markers -- which is exactly what the quadratic-phi
-   regime of the SCG MAP predicts.
-3. **The framework is ready for longer PET-MAD runs** on larger
-   bench systems once suitable fixtures (pos.con, pet-mad.pt) are in
-   `bench_data/petmad/`. The `TimePetMadUncertainty` ASV class
-   (benchmarks/bench_petmad.py:109) sweeps `{map, bma, laplace}` so
-   any host with these fixtures gets comparison numbers automatically.
+1. **`--uncertainty-mode=laplace` runs end-to-end on PET-MAD + metatomic,
+   exercising its OWN code path** (not a silent MAP fallback -- see the
+   pre-fix note above).
+2. **LAPLACE does more per-predict work than MAP by design** (9 Cholesky
+   factorisations + cross-kernel builds across the CCD grid vs MAP's
+   single Cholesky). On the tiny 8-atom Pt PET-MAD workload this means
+   LAPLACE fits fewer dimer iterations into a fixed wall-clock budget.
+3. **The apples-to-apples speedup is Laplace-vs-BMA, not Laplace-vs-MAP.**
+   Per the synthetic microbench on cosmolab (see
+   `eessi/results/bench_laplace_vs_bma_cosmolab_2026_04_18.md`),
+   Laplace is 9x faster than BMA at matched predictive-moment accuracy
+   (9 CCD points + 3 Hessian directional calls ~ 12 factorisations vs
+   BMA's 100 for a 10x10 grid). BMA is the production uncertainty-
+   quantification path that Laplace replaces; MAP is not in the same
+   lineup because MAP gives a point estimate, not a posterior.
+4. **CuH2 sanity** (`eessi/results/cuh2_dimer_observable_2026_04_18.md`):
+   after the two fixes, CuH2 dimer trajectories under MAP and LAPLACE
+   remain numerically indistinguishable (identical coords, identical
+   final energy -0.000320569, 7 image evals each). That is the
+   correct behaviour: the posterior near the CuH2 MAP is quasi-Gaussian,
+   so the mixture mean agrees with the MAP mean to machine precision
+   across the dimer trajectory. Wall-time differs by ~10 ms (7.438 s
+   LAPLACE vs 7.45 s MAP, both within run-to-run noise).
+
+## Where Laplace actually wins on CuH2/PET-MAD
+
+Replacing BMA, not MAP. If the science task is "quantify the
+hyperparameter posterior and propagate it through predictive moments"
+(the production uncertainty-quantification path), Laplace does it at
+~1/9th the cost of BMA at matched accuracy. If the task is "find the
+saddle fast via dimer" with point-estimate predict, MAP was and
+remains the right tool -- Laplace for that path is strictly more
+expensive per predict call.
+
+The plumbing to turn Laplace variance into an acquisition-driver
+(fewer force calls via variance-weighted image selection in
+`GPNEB::NEBMode::OIE`) exists as `calculateVarianceDispatched` on
+GaussianProcessRegression but GPNEB is an oracle-based free function
+that doesn't carry a GP model; pulling the GP into gpNEB to consume
+the dispatched variance is a targeted refactor tracked for follow-up.
 
 ## Fixture provenance
 
