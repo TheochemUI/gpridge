@@ -260,8 +260,12 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
     const double saved_sigma2 = sigma2;
 
-    const Eigen::VectorXd y_train = b.size() > 0 ? linalg::back_solve(L, b)
-                                                 : Eigen::VectorXd{};
+    // b = L^{-1} y (forward-solve convention in calculateMeanPrediction), so
+    // the training targets y are reconstructed via y = L * b, NOT
+    // back_solve(L, b) which would return a = L^{-T} b = K^{-1} y.
+    const Eigen::VectorXd y_train = b.size() > 0
+        ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
+        : Eigen::VectorXd{};
     if (y_train.size() == 0) {
         sexpat_cov_func->setMagnSigma2(saved_magn);
         sexpat_cov_func->getLengthScaleRef() = saved_ls;
@@ -1065,8 +1069,12 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // Reassemble from the current training data (R_matrix holds the
     // assembled-with-repetition R; b was set by the most-recent MAP
     // decomposition and is the right-hand side for back_solve).
-    const Eigen::VectorXd y_train = b.size() > 0 ? linalg::back_solve(L, b)
-                                                 : Eigen::VectorXd{};
+    // b = L^{-1} y (forward-solve convention in calculateMeanPrediction), so
+    // the training targets y are reconstructed via y = L * b, NOT
+    // back_solve(L, b) which would return a = L^{-T} b = K^{-1} y.
+    const Eigen::VectorXd y_train = b.size() > 0
+        ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
+        : Eigen::VectorXd{};
     if (y_train.size() == 0) {
         sexpat_cov_func->setMagnSigma2(saved_magn);
         sexpat_cov_func->getLengthScaleRef() = saved_ls;
