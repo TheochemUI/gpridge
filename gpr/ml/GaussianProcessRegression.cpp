@@ -498,14 +498,24 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
     }
 
-    // Compute C⁻¹ via the already-available Cholesky factor L:
-    // L⁻¹ via forward substitution, then C⁻¹ = L⁻ᵀ L⁻¹
+    // Compute C^{-1} via the already-available Cholesky factor L:
+    // L^{-1} via forward substitution, then C^{-1} = L^{-T} L^{-1}.
+    // Under scalapack backend we skip materializing invC (O(n^2) memory,
+    // expensive pdpotri) because trace_cholesky_solve handles the only
+    // downstream consumer without needing a full inverse.
 #ifndef GPR_LINALG_SCALAPACK
     invC = linalg::cholesky_inverse(L);
-#endif
-
-    // alpha = C⁻¹y, computed consistently from invC (original working method)
+    // alpha = C^{-1} y via invC (original working method, preserves numerics
+    // on the eigen-backend fast path).
     alpha.noalias() = invC * y;
+#else
+    // alpha = C^{-1} y via two triangular solves; equivalent to invC * y
+    // but does not require the O(n^3) cholesky_inverse under MPI. This also
+    // unblocks the np=1-under-scalapack code path which previously aborted
+    // with an empty invC matrix (Eigen Product.h:96 assertion in the
+    // alpha = invC * y line).
+    alpha = linalg::back_solve(L, linalg::forward_solve(L, y));
+#endif
 
     // Cache for directional curvature (uses the same alpha)
     alpha_ = alpha;

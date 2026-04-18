@@ -382,27 +382,28 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
         // Evaluate the gradient with respect to covariance function parameters.
         // Use the original loop structure from the working baseline (f116fc0d).
-#ifdef GPR_LINALG_SCALAPACK
-        const bool use_solve_based_trace =
-            linalg::ScalapackState::instance().nprocs() > 1;
-#else
-        const bool use_solve_based_trace = false;
-#endif
-
+        //
+        // Backend/cardinality routing:
+        //   - eigen (!SCALAPACK): trace_product(invC, DKffc) -- invC is
+        //     materialized in evaluateGradient, O(n^2) memory, cheapest per-kernel.
+        //   - scalapack + np>1: trace_cholesky_solve_scalapack -- distributed
+        //     two triangular solves + diagonal sum. No invC needed.
+        //   - scalapack + np=1: trace_cholesky_solve (local) -- same two
+        //     triangular solves without MPI collectives. invC is NOT materialized
+        //     under scalapack (evaluateGradient skips it), so we MUST use a
+        //     solve-based path even when nprocs()==1.
         Eigen::VectorXd DKb;
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             DKb.noalias() = DKffc[elt] * b;
             double Bdl = b.dot(DKb);
             double Cdl;
-            if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
-                Cdl = linalg::trace_cholesky_solve_scalapack(L, DKffc[elt]);
+            Cdl = (linalg::ScalapackState::instance().nprocs() > 1)
+                      ? linalg::trace_cholesky_solve_scalapack(L, DKffc[elt])
+                      : linalg::trace_cholesky_solve(L, DKffc[elt]);
 #else
-                Cdl = 0.0;  // Should not reach here
+            Cdl = linalg::trace_product(invC, DKffc[elt]);
 #endif
-            } else {
-                Cdl = linalg::trace_product(invC, DKffc[elt]);
-            }
             *(gdata.data() + elt) = 0.5 * (Cdl - Bdl);
         }
         gpr::field::appendRows(gprior, gprior_cf);
