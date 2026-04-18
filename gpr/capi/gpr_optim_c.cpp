@@ -524,7 +524,7 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculateVariance(query);
+    model->model->calculateVarianceDispatched(query);
 
     *var_E_out = query.E(0, 0);
     std::memcpy(var_G_out, query.G.data(), n_coords * sizeof(double));
@@ -550,10 +550,10 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     if (E_out) *E_out = query.E(0, 0);
     if (G_out) std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
 
-    // Predict variance
+    // Predict variance (dispatched: MAP or Laplace mixture)
     gpr::Observation var_query;
     var_query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculateVariance(var_query);
+    model->model->calculateVarianceDispatched(var_query);
 
     if (var_E_out) *var_E_out = var_query.E(0, 0);
     if (var_G_out) std::memcpy(var_G_out, var_query.G.data(),
@@ -589,7 +589,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
         if (var_E_out || var_G_out) {
             gpr::Observation vq;
             vq.R = Eigen::Map<const gpr::FieldMatrixd>(rq, 1, n_coords);
-            model->model->calculateVariance(vq);
+            model->model->calculateVarianceDispatched(vq);
 
             if (var_E_out) var_E_out[q] = vq.E(0, 0);
             if (var_G_out) {
