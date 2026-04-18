@@ -1198,6 +1198,7 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
  */
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
+    has_been_optimized_ = true;
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
 

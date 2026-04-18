@@ -237,6 +237,13 @@ public:
     /// AcquisitionStrategy consumers call this to respect the CLI flag.
     void calculateVarianceDispatched(Observation& image1);
 
+    /// Has optimize() been called at least once in this lifetime? The dimer
+    /// loop uses this under LAPLACE mode to skip redundant re-fits:
+    /// the Laplace mixture already integrates out hyperparameter
+    /// uncertainty, so a single fit at the start is sufficient on
+    /// training sets that grow slowly across outer iterations.
+    bool hasBeenOptimized() const { return has_been_optimized_; }
+
     /**
      * @brief Set sigma2 jitter value.
      */
@@ -523,6 +530,7 @@ private:
     std::unique_ptr<class LaplaceINLA> laplace_cache_;
     bool laplace_fit_valid_ = false;
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
+    bool has_been_optimized_ = false;
 
     double sigma2;
     double jitter_sigma2;
