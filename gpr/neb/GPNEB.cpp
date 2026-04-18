@@ -108,10 +108,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             case NEBMode::OIE: {
-                // Select image(s) to evaluate via acquisition strategy
+                // Select image(s) to evaluate via acquisition strategy.
                 int n_int = path.numIntermediate();
                 std::vector<Eigen::VectorXd> forces(n_int);
-                std::vector<double> variances(n_int, 1.0);  // placeholder
+                // Pull posterior variance from the caller's estimator when
+                // supplied (wired to GaussianProcessRegression::calculateVarianceDispatched
+                // by gprd/GPR consumers). Fall back to 1.0 to preserve
+                // the legacy MaxForce-equivalent behaviour for acquisition
+                // strategies that don't otherwise know about the GP.
+                std::vector<double> variances(n_int, 1.0);
+                const bool have_variance_estimator =
+                    static_cast<bool>(config.variance_estimator);
                 std::vector<Eigen::VectorXd> tangents(n_int);
                 std::vector<bool> evaluated(n_int, false);
 
@@ -123,6 +130,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     double tn = tau.norm();
                     if (tn > 1e-10) tau /= tn;
                     tangents[i] = tau;
+
+                    if (have_variance_estimator) {
+                        const double v =
+                            config.variance_estimator(path.image(i + 1).positions);
+                        variances[i] = std::isfinite(v) && v >= 0.0 ? v : 0.0;
+                    }
                 }
 
                 // Select images to evaluate
