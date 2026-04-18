@@ -795,6 +795,26 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     ++num_of_potential_calls;
 }
 
+void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1)
+{
+    switch (uncertainty_mode_) {
+    case UncertaintyMode::LAPLACE:
+        calculatePotentialLaplace(image1);
+        return;
+    case UncertaintyMode::BMA:
+        // BMA path not yet wired at this call site; delegate to MAP so
+        // --uncertainty-mode=bma runs an observably equivalent pipeline
+        // to MAP on the dimer side (BMA is used as a reference in bench,
+        // not in the production dispatch).
+        calculatePotential(image1);
+        return;
+    case UncertaintyMode::MAP:
+    default:
+        calculatePotential(image1);
+        return;
+    }
+}
+
 bool GaussianProcessRegression::ensureLaplaceFit()
 {
     // Fast path: already-valid cache for the current hyperparameters.

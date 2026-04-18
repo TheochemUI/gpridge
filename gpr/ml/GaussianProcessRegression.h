@@ -212,6 +212,19 @@ public:
     /// change so the next calculatePotentialLaplace rebuilds).
     void invalidateLaplaceFit();
 
+    /// Select which predictive path consumers should use. Default MAP
+    /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
+    /// through calculatePotentialLaplace (CCD mixture), BMA is reserved
+    /// for the reference path (not yet wired).
+    void setUncertaintyMode(UncertaintyMode mode) { uncertainty_mode_ = mode; }
+    UncertaintyMode getUncertaintyMode() const { return uncertainty_mode_; }
+
+    /// Dispatched predict: routes to calculatePotential (MAP) or
+    /// calculatePotentialLaplace based on uncertainty_mode_. This is what
+    /// AtomicDimer / GPNEB should call; the explicit non-dispatched
+    /// methods stay available for direct use (e.g. tests).
+    void calculatePotentialDispatched(Observation& image1);
+
     /**
      * @brief Set sigma2 jitter value.
      */
@@ -497,6 +510,7 @@ private:
     // header -- consumers that never touch Laplace don't pay the include.
     std::unique_ptr<class LaplaceINLA> laplace_cache_;
     bool laplace_fit_valid_ = false;
+    UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
 
     double sigma2;
     double jitter_sigma2;
