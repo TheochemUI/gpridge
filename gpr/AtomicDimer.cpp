@@ -1059,8 +1059,21 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             break;
         }
 
-        gpr_model->setHyperparameters(all_obs, atoms_config);
-        optimizeGPRModel();
+        // Under LAPLACE uncertainty mode: skip the re-fit once the initial
+        // optimize() has run. The Laplace CCD mixture integrates out the
+        // hyperparameter posterior around the first MAP, so subsequent
+        // dimer iterations reuse that mixture instead of paying ~15
+        // Cholesky factorisations per SCG to reconverge a point estimate.
+        // MAP mode preserves the original behaviour (re-fit every outer
+        // iteration) for bit-identical comparability.
+        const bool laplace_skip_refit =
+            gpr_model->getUncertaintyMode() ==
+                gpr::UncertaintyMode::LAPLACE &&
+            gpr_model->hasBeenOptimized();
+        if (!laplace_skip_refit) {
+            gpr_model->setHyperparameters(all_obs, atoms_config);
+            optimizeGPRModel();
+        }
 
         orient_old = orient;
         orient = orient_init;
@@ -1154,13 +1167,21 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         const bool reinitialize_hyperparameters =
             outer_iter < num_bigiter_initparam ||
-            atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
-                                    .getLengthScaleRef()
                                     .cols();
-        gpr_model->setHyperparameters(
-            all_obs, atoms_config, reinitialize_hyperparameters,
-            reinitialize_hyperparameters, reinitialize_hyperparameters);
-        optimizeGPRModel();
+        // Same skip-rule as the outer rotation loop: under LAPLACE keep
+        // the initial hyperparameter fit + rely on the CCD mixture to
+        // marginalise remaining posterior uncertainty as the training
+        // set grows. See the comment at the sibling call site above.
+        const bool laplace_skip_refit_relax =
+            gpr_model->getUncertaintyMode() ==
+                gpr::UncertaintyMode::LAPLACE &&
+            gpr_model->hasBeenOptimized();
+        if (!laplace_skip_refit_relax) {
+            gpr_model->setHyperparameters(
+                all_obs, atoms_config, reinitialize_hyperparameters,
+                reinitialize_hyperparameters, reinitialize_hyperparameters);
+            optimizeGPRModel();
+        }
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
