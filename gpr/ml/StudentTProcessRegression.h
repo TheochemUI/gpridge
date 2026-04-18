@@ -63,6 +63,21 @@ protected:
                           const Eigen::VectorXd& y,
                           Eigen::VectorXd& gradient) override;
 
+    /**
+     * @brief Per-CCD-grid-point refresh of tp_prefactor_ for Laplace
+     *        variance. Called by GaussianProcessRegression::calculateVarianceLaplace
+     *        after each grid-point Cholesky + mean prediction.
+     *
+     * Recomputes S_k = b^T b = y^T K_y(theta_k)^{-1} y and updates
+     *   tp_prefactor_ = (2 hp_b + S_k) / (2 hp_a + n - 2)
+     * so the next (virtual) calculateVariance call scales GP variance by
+     * the TP prefactor consistent with theta_k, not the stale MAP
+     * prefactor cached by evaluateEnergy. Without this, TP Laplace
+     * variance is just MAP variance times a single scalar -- defeats the
+     * purpose of integrating over the hyperparameter posterior.
+     */
+    void refreshVariancePrefactor(const Eigen::VectorXd& y_train) override;
+
 private:
     double hp_a_ = 1e-20;
     double hp_b_ = 1e-20;

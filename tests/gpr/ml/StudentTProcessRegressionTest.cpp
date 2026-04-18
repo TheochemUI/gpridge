@@ -206,5 +206,45 @@ TEST_F(StudentTProcessRegressionTest, TPPrefactorScalesWithHyperprior)
     EXPECT_NE(pf1, pf2);
 }
 
+// Regression test for the TP Laplace variance override: without the
+// per-grid-point refresh the mixture variance would be MAP variance times
+// a single scalar (stale prefactor), which defeats integrating over the
+// hyperparameter posterior. Here we drive the hook manually at two
+// distinct hyperparameter configurations and verify tp_prefactor_ tracks
+// the current Cholesky state, not the last evaluateEnergy call.
+TEST_F(StudentTProcessRegressionTest, RefreshVariancePrefactorTracksKernel)
+{
+    configureModel();
+    this->setHyperpriorParameters(1.0, 1.0);
+
+    // Config A: baseline hyperparameters
+    this->getSexpAtCovarianceFunction().setMagnSigma2(0.01);
+    this->getSexpAtCovarianceFunction().setLengthScale(1.0);
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x, x_ind));
+    this->calculateMeanPrediction(y);
+    this->refreshVariancePrefactor(y);
+    const double pf_A = this->getTPPrefactor();
+
+    // Config B: shorter length scale -> different K, different b, different S.
+    this->getSexpAtCovarianceFunction().setMagnSigma2(0.01);
+    this->getSexpAtCovarianceFunction().setLengthScale(0.3);
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x, x_ind));
+    this->calculateMeanPrediction(y);
+    this->refreshVariancePrefactor(y);
+    const double pf_B = this->getTPPrefactor();
+
+    EXPECT_GT(pf_A, 0.0);
+    EXPECT_GT(pf_B, 0.0);
+    EXPECT_NE(pf_A, pf_B);  // distinct kernels -> distinct TP prefactors
+
+    // Sanity: closed-form match. pf = (2b + S) / (2a + n - 2) at config B.
+    const double S_B = b.dot(b);
+    const double n = static_cast<double>(y.size());
+    const double expected_B =
+        (2.0 * this->getHyperpriorB() + S_B) /
+        (2.0 * this->getHyperpriorA() + n - 2.0);
+    EXPECT_NEAR(pf_B, expected_B, 1e-12);
+}
+
 }  // namespace tests
 }  // namespace gpr
