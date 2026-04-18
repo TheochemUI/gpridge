@@ -227,6 +227,18 @@ public:
     /// methods stay available for direct use (e.g. tests).
     void calculatePotentialDispatched(Observation& image1);
 
+    /// Laplace-mixture predictive variance (law of total variance over the
+    /// CCD grid centred at theta*). Same shape contract as calculateVariance:
+    /// writes per-test-point variance into image1.E (N_im scalars) and
+    /// per-dim gradient variance into image1.G (N_im x D). Falls back to
+    /// calculateVariance (MAP) if no Laplace fit can be built.
+    void calculateVarianceLaplace(Observation& image1);
+
+    /// Dispatched variance: calculateVariance (MAP) or
+    /// calculateVarianceLaplace based on uncertainty_mode_. GPNEB and
+    /// AcquisitionStrategy consumers call this to respect the CLI flag.
+    void calculateVarianceDispatched(Observation& image1);
+
     /**
      * @brief Set sigma2 jitter value.
      */
