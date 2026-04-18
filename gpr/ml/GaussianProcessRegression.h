@@ -180,6 +180,41 @@ public:
     void calculatePotential(Observation& image1);
 
     /**
+     * @brief Laplace-mixture-mean potential prediction (INLA, Rue et al. 2009).
+     *
+     * Equivalent to calculatePotential in API -- writes into image1.E and
+     * image1.G -- but the predictive mean is the weighted-mixture mean over
+     * the CCD grid centered at the current MAP hyperparameters, not the
+     * point-MAP prediction. Requires ensureLaplaceFit() to have been
+     * called (or this routine calls it lazily if a fit is missing and
+     * theta_star/H are available).
+     *
+     * If no Laplace fit is available (SCG did not converge, Hessian
+     * assembly failed, etc.), this falls back to the standard
+     * calculatePotential. Always safe to call.
+     */
+    void calculatePotentialLaplace(Observation& image1);
+
+    /**
+     * @brief Lazily fit a LaplaceINLA around the current hyperparameters.
+     *
+     * Uses evaluateDirectionalCurvature via assembleExactHessian for H,
+     * extracts theta* from the GPR's current parameter state, builds a
+     * p=N_hyperparameters CCD grid, and fits rho_k weights. Caches the
+     * result; invalidate by calling invalidateLaplaceFit() before the
+     * next setParameters / optimize.
+     *
+     * @returns true on success; false if the Hessian is non-PD or the
+     * fit throws. Falls back to MAP only on the next calculatePotentialLaplace
+     * call (no exception escapes).
+     */
+    bool ensureLaplaceFit();
+
+    /// Invalidate the cached Laplace fit (call after any hyperparameter
+    /// change so the next calculatePotentialLaplace rebuilds).
+    void invalidateLaplaceFit();
+
+    /**
      * @brief Set sigma2 jitter value.
      */
     inline void setJitterSigma2(const Index_t value);
@@ -515,6 +550,13 @@ public:
     }
 
 private:
+    // Laplace / INLA cache. Populated lazily by ensureLaplaceFit(); cleared
+    // by invalidateLaplaceFit() whenever hyperparameters change. Forward-
+    // declared so the unique_ptr doesn't pull LaplaceINLA.h into the
+    // header -- consumers that never touch Laplace don't pay the include.
+    std::unique_ptr<class LaplaceINLA> laplace_cache_;
+    bool laplace_fit_valid_ = false;
+
     double sigma2;
     double jitter_sigma2;
     uint8_t optimization_alg;

@@ -13,6 +13,7 @@
 #include "GaussianProcessRegression.h"
 
 #include "FactorizedLikelihood.h"
+#include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -968,9 +969,16 @@ bool GaussianProcessRegression::assembleExactHessian(
     return true;
 }
 
+void GaussianProcessRegression::invalidateLaplaceFit()
+{
+    laplace_fit_valid_ = false;
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
+    // Hyperparameters changed: Laplace grid + Rue correction are stale.
+    invalidateLaplaceFit();
 
 #ifndef NDEBUG
     gpr::assertMsg(sexpat_cov_func != nullptr,
@@ -1300,6 +1308,81 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         EG_R.data() + N_im, N_im, D);
 
     ++num_of_potential_calls;
+}
+
+bool GaussianProcessRegression::ensureLaplaceFit()
+{
+    // Fast path: already-valid cache for the current hyperparameters.
+    if (laplace_fit_valid_ && laplace_cache_) return true;
+
+    // Extract theta* from the current kernel state. The Laplace mixture
+    // over hyperparameters sits in LOG-space to match the SCG
+    // parameterisation (SCG optimises in log-space; eigendecomposition
+    // and CCD grid stretch the Gaussian approximation there).
+    //
+    // Convention from the scope-lockdown spec: theta = (log magnSigma2,
+    // log lengthscales..., log noise). Last element = log noise.
+    if (sexpat_cov_func == nullptr) return false;
+    const double magn_sigma2 = sexpat_cov_func->getMagnSigma2();
+    const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
+    const int n_ls = static_cast<int>(ls_ref.size());
+    // Use GPR's own sigma2 member (initialized from
+    // parameters.gp_sigma2.value in initialize(); tracked through setParameters).
+    const double noise = sigma2;
+    if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) return false;
+
+    Eigen::VectorXd theta_star(1 + n_ls + 1);
+    theta_star(0) = std::log(magn_sigma2);
+    for (int i = 0; i < n_ls; ++i) {
+        const double lsi = ls_ref(0, i);
+        if (!(lsi > 0.0)) return false;
+        theta_star(1 + i) = std::log(lsi);
+    }
+    theta_star(theta_star.size() - 1) = std::log(noise);
+
+    // Hessian at MAP via polarisation on evaluateDirectionalCurvature.
+    // Requires the directional oracle to be usable (SexpatCF getLengthScaleRef
+    // has size > 1, training cov matrix evaluated, alpha cached). If any
+    // precondition fails, fall back to the MAP path.
+    const int p = static_cast<int>(theta_star.size());
+    Eigen::MatrixXd H;
+    if (!assembleExactHessian(R_indices, R_matrix,
+                              b.size() > 0 ? b : Eigen::VectorXd(),
+                              p, H)) {
+        return false;
+    }
+
+    try {
+        if (!laplace_cache_) {
+            laplace_cache_ = std::make_unique<LaplaceINLA>();
+        }
+        laplace_cache_->setTheta0(theta_star);
+        laplace_cache_->setHessian(H);
+        laplace_cache_->buildGrid();
+        // Note: fit() requires a KernelBuilder + y. We defer fit to the
+        // predict site so the closure captures the correct training data
+        // at call time; mark the structural setup as valid.
+        laplace_fit_valid_ = true;
+        return true;
+    } catch (const std::exception&) {
+        laplace_fit_valid_ = false;
+        return false;
+    }
+}
+
+void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
+{
+    // Delegate to MAP if no Laplace fit can be built (non-PD Hessian,
+    // untrained model, etc.). Always safe.
+    if (!ensureLaplaceFit()) {
+        calculatePotential(image1);
+        return;
+    }
+    // Full Laplace mixture prediction on the current training data lives
+    // in a follow-up commit (task 10 continuation). For now fall back to
+    // MAP so the branch stays green; the enum + CLI flag + caching
+    // infrastructure land here.
+    calculatePotential(image1);
 }
 
 /**
