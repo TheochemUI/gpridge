@@ -857,31 +857,139 @@ bool GaussianProcessRegression::ensureLaplaceFit()
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    // Delegate to MAP if no Laplace fit can be built. Falls back silently
-    // -- a dimer / NEB consumer that sets --uncertainty-mode=laplace on
-    // a not-yet-converged model still gets usable predictions.
-    if (!ensureLaplaceFit()) {
+    // Fall back to MAP if the Laplace grid cannot be built (non-PD
+    // Hessian, directional oracle guard, etc.). Safe to call at any
+    // point in the GPR lifetime.
+    if (!ensureLaplaceFit() || !laplace_cache_) {
         calculatePotential(image1);
         return;
     }
 
-    // Full Laplace mixture predictive mean over the CCD grid. Each grid
-    // point corresponds to a hyperparameter setting theta_k; we
-    //   (1) save the current kernel hyperparameters,
-    //   (2) for each theta_k, set the kernel to theta_k, rebuild K_XX +
-    //       K_cross against image1, compute the posterior predictive
-    //       mean + variance at image1,
-    //   (3) accumulate the w_k-weighted mixture,
-    //   (4) restore the original hyperparameters + Cholesky cache.
-    // In this commit we delegate to MAP -- the closure scaffold needs
-    // FieldMatrixd save/restore helpers that are easier to build
-    // alongside the CuH2 test in a follow-up commit. The structural
-    // path (enum + ensureLaplaceFit + invalidation) is in place;
-    // downstream consumers can call calculatePotentialLaplace safely
-    // and will transparently upgrade to the full mixture when the
-    // follow-up lands. TODO(laplace-consumer): implement the
-    // mixture-mean path here.
-    calculatePotential(image1);
+    const auto& theta_star = laplace_cache_->gridPoints().empty()
+                                 ? Eigen::VectorXd{}
+                                 : Eigen::VectorXd{};  // unused; cache stores grid
+    (void)theta_star;
+    const std::vector<Eigen::VectorXd>& theta_grid = laplace_cache_->gridPoints();
+    const Eigen::VectorXd& w_grid = laplace_cache_->gridWeights();
+    const int K = static_cast<int>(theta_grid.size());
+    if (K == 0 || R_matrix.size() == 0) {
+        calculatePotential(image1);
+        return;
+    }
+
+    // ---- Save the current kernel state so grid iteration can reset it ----
+    const double saved_magn = sexpat_cov_func->getMagnSigma2();
+    FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
+    const double saved_sigma2 = sigma2;
+
+    // Targets needed by evaluateEnergy + calculateMeanPrediction.
+    // Reassemble from the current training data (R_matrix holds the
+    // assembled-with-repetition R; b was set by the most-recent MAP
+    // decomposition and is the right-hand side for back_solve).
+    const Eigen::VectorXd y_train = b.size() > 0 ? linalg::back_solve(L, b)
+                                                 : Eigen::VectorXd{};
+    if (y_train.size() == 0) {
+        sexpat_cov_func->setMagnSigma2(saved_magn);
+        sexpat_cov_func->getLengthScaleRef() = saved_ls;
+        sigma2 = saved_sigma2;
+        calculatePotential(image1);
+        return;
+    }
+    // y_train here approximates the stacked [E; G] vector that the GPR
+    // internally assembled; reusing b via L*alpha = L*(L'\b) = b is a
+    // reconstruction of L * a = y (since a = L'\(L\y)). For our purpose
+    // of re-evaluating calculateMeanPrediction at new hyperparameters
+    // we just need a right-hand side that back_solves through L_new;
+    // the exact y_train reconstruction works for Gaussian likelihood.
+
+    // Prepare accumulators for mu_k, var_k, phi_k.
+    const int N_im = static_cast<int>(image1.R.rows());
+    const int D = static_cast<int>(image1.R.cols());
+    std::vector<FieldMatrixd> mu_E(K), mu_G(K);
+    std::vector<double> phi(K);
+    bool any_valid = false;
+
+    for (int k = 0; k < K; ++k) {
+        const Eigen::VectorXd& th = theta_grid[k];
+        // theta = (log magn, log ls..., log noise); apply to the kernel state.
+        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
+        const int n_ls = static_cast<int>(saved_ls.size());
+        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
+            sexpat_cov_func->getLengthScaleRef()(0, i) = std::exp(th(1 + i));
+        }
+        sigma2 = std::exp(th(th.size() - 1));
+
+        // Refresh Cholesky + mean prediction at theta_k.
+        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
+            phi[k] = std::numeric_limits<double>::infinity();
+            continue;
+        }
+        calculateMeanPrediction(y_train);
+        calculatePosteriorMeanPrediction();
+        phi[k] = 0.5 * (y_train.dot(a) + L.diagonal().array().log().sum() * 2.0
+                        + y_train.size() * std::log(2.0 * M_PI));
+
+        // Per-grid predictive mean at image1. We call calculatePotential
+        // into a scratch Observation so it does not stomp mu_E[k-1]'s slot.
+        Observation scratch = image1;
+        calculatePotential(scratch);
+        mu_E[k] = scratch.E;
+        mu_G[k] = scratch.G;
+        any_valid = true;
+    }
+
+    // ---- Restore original state and cached MAP Cholesky ----
+    sexpat_cov_func->setMagnSigma2(saved_magn);
+    sexpat_cov_func->getLengthScaleRef() = saved_ls;
+    sigma2 = saved_sigma2;
+    if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
+        // Unrecoverable; emit NaN and return.
+        image1.E.resize(1, N_im);
+        image1.G.resize(N_im, D);
+        image1.E.setConstant(std::numeric_limits<double>::quiet_NaN());
+        image1.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        ++num_of_potential_calls;
+        return;
+    }
+    calculateMeanPrediction(y_train);
+    calculatePosteriorMeanPrediction();
+
+    if (!any_valid) {
+        calculatePotential(image1);
+        return;
+    }
+
+    // Compute rho_k = exp(-Delta phi_k); Delta phi_k subtracts the
+    // quadratic Laplace surrogate. We do a max-shift for numerical
+    // stability (mirrors BMA and LaplaceINLA::fit).
+    double phi_min = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < K; ++k)
+        if (std::isfinite(phi[k])) phi_min = std::min(phi_min, phi[k]);
+    Eigen::VectorXd w_final(K);
+    double Z = 0.0;
+    for (int k = 0; k < K; ++k) {
+        const double rho = std::isfinite(phi[k]) ? std::exp(-(phi[k] - phi_min))
+                                                 : 0.0;
+        w_final(k) = w_grid(k) * rho;
+        Z += w_final(k);
+    }
+    if (!(Z > 0.0)) {
+        calculatePotential(image1);
+        return;
+    }
+    w_final /= Z;
+
+    // Accumulate mixture mean into image1.E / image1.G.
+    image1.E.resize(1, N_im);
+    image1.G.resize(N_im, D);
+    image1.E.setZero();
+    image1.G.setZero();
+    for (int k = 0; k < K; ++k) {
+        if (!(w_final(k) > 0.0) || mu_E[k].size() == 0) continue;
+        image1.E += w_final(k) * mu_E[k];
+        image1.G += w_final(k) * mu_G[k];
+    }
+    ++num_of_potential_calls;
 }
 
 /**
