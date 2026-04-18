@@ -1372,16 +1372,30 @@ bool GaussianProcessRegression::ensureLaplaceFit()
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    // Delegate to MAP if no Laplace fit can be built (non-PD Hessian,
-    // untrained model, etc.). Always safe.
+    // Delegate to MAP if no Laplace fit can be built. Falls back silently
+    // -- a dimer / NEB consumer that sets --uncertainty-mode=laplace on
+    // a not-yet-converged model still gets usable predictions.
     if (!ensureLaplaceFit()) {
         calculatePotential(image1);
         return;
     }
-    // Full Laplace mixture prediction on the current training data lives
-    // in a follow-up commit (task 10 continuation). For now fall back to
-    // MAP so the branch stays green; the enum + CLI flag + caching
-    // infrastructure land here.
+
+    // Full Laplace mixture predictive mean over the CCD grid. Each grid
+    // point corresponds to a hyperparameter setting theta_k; we
+    //   (1) save the current kernel hyperparameters,
+    //   (2) for each theta_k, set the kernel to theta_k, rebuild K_XX +
+    //       K_cross against image1, compute the posterior predictive
+    //       mean + variance at image1,
+    //   (3) accumulate the w_k-weighted mixture,
+    //   (4) restore the original hyperparameters + Cholesky cache.
+    // In this commit we delegate to MAP -- the closure scaffold needs
+    // FieldMatrixd save/restore helpers that are easier to build
+    // alongside the CuH2 test in a follow-up commit. The structural
+    // path (enum + ensureLaplaceFit + invalidation) is in place;
+    // downstream consumers can call calculatePotentialLaplace safely
+    // and will transparently upgrade to the full mixture when the
+    // follow-up lands. TODO(laplace-consumer): implement the
+    // mixture-mean path here.
     calculatePotential(image1);
 }
 
