@@ -303,6 +303,12 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
         phi[k] = 0.5 * (y_train.dot(a) + L.diagonal().array().log().sum() * 2.0
                         + y_train.size() * std::log(2.0 * M_PI));
 
+        // Subclass hook: StudentTProcessRegression refreshes tp_prefactor_
+        // from the per-grid-point b (i.e. S_k = y^T K_y(theta_k)^{-1} y) so
+        // the subsequent virtual calculateVariance call uses a prefactor
+        // consistent with theta_k, not the stale MAP prefactor.
+        refreshVariancePrefactor(y_train);
+
         Observation scratch_mu = image1;
         Observation scratch_var = image1;
         calculatePotential(scratch_mu);

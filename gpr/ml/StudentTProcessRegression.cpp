@@ -168,4 +168,28 @@ void StudentTProcessRegression::calculateVariance(Observation& image1)
     image1.G.array() *= tp_prefactor_;
 }
 
+void StudentTProcessRegression::refreshVariancePrefactor(
+    const Eigen::VectorXd& y_train)
+{
+    // calculateMeanPrediction has just been called upstream, so b = L^{-1} y
+    // is current for theta_k. Recompute S_k and the TP prefactor so the
+    // subsequent calculateVariance (virtual-dispatched back into this class)
+    // uses a prefactor consistent with the current grid point.
+    //
+    // TP prefactor (Shah/Wilson/Ghahramani, eq. 7):
+    //     tp_prefactor = (2 hp_b + S) / (2 hp_a + n - 2)
+    // where S = y^T K_y^{-1} y = b.dot(b) with b = L^{-1} y.
+    if (b.size() == 0) {
+        return;
+    }
+    const double n = static_cast<double>(y_train.size());
+    const double n_adj = (n > 2.0) ? (n - 2.0) : 0.0;
+    const double denom = 2.0 * hp_a_ + n_adj;
+    if (!(denom > 0.0)) {
+        return;
+    }
+    const double S_k = b.dot(b);
+    tp_prefactor_ = (2.0 * hp_b_ + S_k) / denom;
+}
+
 }  // namespace gpr

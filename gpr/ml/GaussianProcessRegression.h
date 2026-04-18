@@ -456,6 +456,20 @@ public:
     virtual void calculateVariance(Observation& image1);
 
     /**
+     * @brief Hook called inside calculateVarianceLaplace at each CCD grid
+     *        point, right after calculateMeanPrediction (so b := L^{-1} y is
+     *        valid) and before calculateVariance(scratch_var). Purpose: let
+     *        subclasses refresh any hyperparameter-dependent cached scalar
+     *        that their override of calculateVariance consumes.
+     *
+     * Default: no-op. StudentTProcessRegression overrides this to recompute
+     * tp_prefactor_ = (2 hp_b + S) / (2 hp_a + n - 2) per grid point so the
+     * mixture variance reflects the TP's full hyperparameter posterior (the
+     * MAP prefactor is stale at every off-centre CCD point).
+     */
+    virtual void refreshVariancePrefactor(const Eigen::VectorXd& /*y_train*/) {}
+
+    /**
      * @brief Evaluate the exact directional curvature p^T H p for the current
      *        GP objective state.
      *
