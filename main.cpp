@@ -181,8 +181,10 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
         exit(EXIT_FAILURE);
     }
 
-    gpr::AtomsConfiguration atoms_config;
     gpr::Coord R_init;
+    // The post-PR-168 loadAtomsConfigurationFromFrame helper already
+    // populates atoms_froz_inactive, fixing the same gap that 6573f951
+    // patched inline; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
 
