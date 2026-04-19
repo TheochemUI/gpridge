@@ -72,6 +72,19 @@ proc createVenv(path, python: string) =
 proc venvPython(venvPath: string): string =
   venvPath / "bin" / "python"
 
+proc purelibDir(python: string): string =
+  runOrDie(&"""{python} -c "import sysconfig; print(sysconfig.get_paths()['purelib'])" """)
+
+proc syncPythonSources(repoDir, python: string) =
+  let pkgDir = purelibDir(python) / "gpr_optim"
+  for relPath in [
+    "python/gpr_optim/__init__.py",
+    "python/gpr_optim/_api.py",
+    "python/gpr_optim/_adapters.py",
+    "python/gpr_optim/_calculator.py",
+  ]:
+    copyFile(repoDir / relPath, pkgDir / splitPath(relPath).tail)
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -177,6 +190,9 @@ proc main() =
     if prBuildCode != 0:
       stderr.writeLine &"\nPR branch build failed:\n{prBuildOut}"
       quit 1
+
+    syncPythonSources(worktreeDir, basePython)
+    syncPythonSources(repo, prPython)
 
     # -- Phase 2: benchmark sequentially (no CPU contention) ---------------
     banner(&"Benchmarking {baseBranch} ...")
