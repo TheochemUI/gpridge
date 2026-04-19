@@ -151,7 +151,7 @@ proc main() =
       "/bin/bash", args = ["-c",
         &"""cd {worktreeDir} && \
            rm -rf build/cp* && \
-           uv pip install --python {basePython} -e . 2>&1"""],
+           uv pip install --python {basePython} . 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
@@ -159,7 +159,7 @@ proc main() =
       "/bin/bash", args = ["-c",
         &"""cd {repo} && \
            rm -rf build/cp* && \
-           uv pip install --python {prPython} -e . 2>&1"""],
+           uv pip install --python {prPython} . 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
