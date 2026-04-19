@@ -83,7 +83,7 @@ run_case() {
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
     mpirun -np "${rank}" --oversubscribe \
         "${build_dir}/tests/test_scalapack_scaling" \
-        --gtest_filter="ScalapackScalingTest.OptimizeTimingScales:ScalapackScalingTest.PredictionTimingScales"
+        --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales"
 }
 
 extract_metric() {
@@ -94,18 +94,18 @@ extract_metric() {
 
 if [[ "${MODE}" == "--self" ]]; then
     printf "\n%-6s %-14s %-14s\n" \
-        "Ranks" "Opt (ms)" "Pred (ms)"
+        "Ranks" "Train (ms)" "Pred (ms)"
     for rank in 1 ${RANKS}; do
         echo ">>> Running np=${rank} on head" >&2
         head_out="$(run_case "${HEAD_BUILD}" "${rank}")"
-        head_opt="$(extract_metric "${head_out}" "optimize")"
+        head_opt="$(extract_metric "${head_out}" "trainstep")"
         head_pred="$(extract_metric "${head_out}" "predict")"
         printf "%-6s %-14s %-14s\n" \
             "${rank}" "${head_opt}" "${head_pred}"
     done
 else
     printf "\n%-6s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
-        "Ranks" "Base opt (ms)" "Head opt (ms)" "Ratio" \
+        "Ranks" "Base train (ms)" "Head train (ms)" "Ratio" \
         "Base pred (ms)" "Head pred (ms)" "Ratio"
 
     for rank in ${RANKS}; do
@@ -114,8 +114,8 @@ else
         echo ">>> Running np=${rank} on head" >&2
         head_out="$(run_case "${HEAD_BUILD}" "${rank}")"
 
-        base_opt="$(extract_metric "${base_out}" "optimize")"
-        head_opt="$(extract_metric "${head_out}" "optimize")"
+        base_opt="$(extract_metric "${base_out}" "trainstep")"
+        head_opt="$(extract_metric "${head_out}" "trainstep")"
         base_pred="$(extract_metric "${base_out}" "predict")"
         head_pred="$(extract_metric "${head_out}" "predict")"
 

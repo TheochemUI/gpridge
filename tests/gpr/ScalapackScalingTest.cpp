@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <string>
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
@@ -106,6 +107,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     params.lambda_limit.value = 1e20;
     params.lambda.value = 10.0;
     params.check_derivative.value = "false";
+    params.report_level.value = 0;
     params.es_dist_metric.value = DistanceMetricType::EMD;
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
@@ -140,6 +142,43 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     EXPECT_GT(per_call_ms, 0.0);
 }
 
+TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
+{
+    buildProblem(20);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    testing::internal::CaptureStderr();
+    gpr_model.optimize(obs_);
+    const std::string stderr_output = testing::internal::GetCapturedStderr();
+
+    EXPECT_TRUE(stderr_output.empty()) << stderr_output;
+    EXPECT_FALSE(gpr_model.failedOptimizer);
+}
+
 TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
 {
     buildProblem(4);
@@ -160,6 +199,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
     params.lambda_limit.value = 1e20;
     params.lambda.value = 10.0;
     params.check_derivative.value = "false";
+    params.report_level.value = 0;
     params.es_dist_metric.value = DistanceMetricType::EMD;
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
@@ -183,6 +223,75 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
 #endif
 }
 
+TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " trainstep=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_GT(per_call_ms, 0.0);
+    EXPECT_TRUE(std::isfinite(energy));
+    EXPECT_EQ(gradient.size(), w.size());
+    EXPECT_TRUE(gradient.allFinite());
+}
+
 TEST_F(ScalapackScalingTest, PredictionTimingScales)
 {
     const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
@@ -204,6 +313,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     params.lambda_limit.value = 1e20;
     params.lambda.value = 10.0;
     params.check_derivative.value = "false";
+    params.report_level.value = 0;
     params.es_dist_metric.value = DistanceMetricType::EMD;
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;

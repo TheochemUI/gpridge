@@ -392,13 +392,13 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 
     if (!std::isfinite(energy_and_gradient.energy) ||
         fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
-        io::ErrorManager err;
-        if (!std::isfinite(energy_and_gradient.energy)) {
-            err << "Energy is not finite; skipping gradient evaluation."
-                << "\n";
-        } else {
-            err << "Energy field is empty!"
-                << "\n";
+        if (report_level >= 1) {
+            if (!std::isfinite(energy_and_gradient.energy)) {
+                log_man << "Energy is not finite; skipping gradient "
+                           "evaluation.\n";
+            } else {
+                log_man << "Energy field is empty!\n";
+            }
         }
         energy_and_gradient.gradient.setZero();
     } else {
@@ -418,8 +418,8 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
 
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite"
-                << "\n";
+        if (report_level >= 1)
+            log_man << "Warning! Matrix L is not positive definite\n";
         energy = std::numeric_limits<double>::quiet_NaN();
         ;
     } else {
@@ -687,8 +687,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // is unlikely to help. We break the loop and proceed with the failed
         // state.
         if (failedOptimizer) {
-            log_man << "Numerical optimization failed. Aborting optimization "
-                       "attempts.\n";
+            if (report_level >= 1) {
+                log_man << "Numerical optimization failed. Aborting "
+                           "optimization attempts.\n";
+            }
             setParameters(
                 optimized_parameters);  // Set the (likely poor) parameters
             break;
@@ -704,14 +706,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
             if (should_retry) {
                 retry_count++;
-                log_man
-                    << "Instability detected. Re-running optimization with an "
-                       "increased dataset. Attempt "
-                    << retry_count << "/" << max_retries << ".\n";
+                if (report_level >= 1) {
+                    log_man << "Instability detected. Re-running optimization "
+                               "with an increased dataset. Attempt "
+                            << retry_count << "/" << max_retries << ".\n";
+                }
             } else {
                 // Stability is acceptable, optimization is complete.
-                log_man << "Hyperparameters appear stable. Finalizing "
-                           "optimization.\n";
+                if (report_level >= 1) {
+                    log_man << "Hyperparameters appear stable. Finalizing "
+                               "optimization.\n";
+                }
                 break;  // Exit the while loop
             }
         } else {
@@ -721,8 +726,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
 
     if (retry_count > max_retries) {
-        log_man << "Warning: Reached max retries for optimization due to "
-                   "persistent instability.\n";
+        if (report_level >= 1) {
+            log_man << "Warning: Reached max retries for optimization due to "
+                       "persistent instability.\n";
+        }
     }
 
     // 5. Update the model's internal state using the full dataset and the last
@@ -1013,15 +1020,19 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     // retry.
     double flip_ratio = static_cast<double>(sign_flips) / total_possible_flips;
     if (flip_ratio > flip_threshold_) {
-        log_man << "Hyperparameter instability detected! Flip ratio: "
-                << flip_ratio << " > " << flip_threshold_ << "\n";
+        if (report_level >= 1) {
+            log_man << "Hyperparameter instability detected! Flip ratio: "
+                    << flip_ratio << " > " << flip_threshold_ << "\n";
+        }
 
         int old_history = fps_options.history;
         fps_options.history =
             std::min(old_history + history_increment_, max_history_);
 
-        log_man << "Increasing FPS history size from " << old_history << " to "
-                << fps_options.history << "\n";
+        if (report_level >= 1) {
+            log_man << "Increasing FPS history size from " << old_history
+                    << " to " << fps_options.history << "\n";
+        }
 
         // Clear history after adjustment to start fresh monitoring on the next
         // attempt.
@@ -1057,8 +1068,10 @@ void GaussianProcessRegression::updateModelWithFullData(
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
 
     if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite after "
-                   "re-evaluation with full dataset.\n";
+        if (report_level >= 1) {
+            log_man << "Warning! Matrix L is not positive definite after "
+                       "re-evaluation with full dataset.\n";
+        }
     } else {
         calculateMeanPrediction(energy_and_gradient);
         calculatePosteriorMeanPrediction();
