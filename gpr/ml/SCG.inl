@@ -148,9 +148,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         evaluate_penalized(x_new, f_new, r_new);
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
-            log_man << " Warning! Function value at xnew not finite "
-                       "or a number"
-                    << "\n";
+            if (settings.report_level >= 1) {
+                log_man << " Warning! Function value at xnew not finite "
+                           "or a number\n";
+            }
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
             delta = gamma + settings.lambda * kappa;
@@ -165,8 +166,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ++grad_count;
             fail_count++;
             if (fail_count > 100) {
-                log_man << " Critical! Too many failures"
-                        << "\n";
+                if (settings.report_level >= 1)
+                    log_man << " Critical! Too many failures\n";
                 this->failedOptim = true;
                 break;
             }

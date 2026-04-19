@@ -1,0 +1,4 @@
+[wrap-git]
+directory = fortcuh2
+url = https://github.com/TheochemUI/fortran_cuh2_src.git
+revision = v0.0.2
