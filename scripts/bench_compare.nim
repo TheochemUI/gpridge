@@ -279,7 +279,6 @@ proc main() =
     echo ""
     discard execCmd(
       &"""{spyglassBin} compare --sort ratio """ &
-      &"""--label-before "{baseBranch}" --label-after "{prRef}" """ &
       &""""{beforeFile}" "{afterFile}" "{benchJson}" """)
 
     echo &"\nCompleted in {elapsed:.1f}s. Results in {AsvResultsDir}/"
