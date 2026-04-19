@@ -139,6 +139,8 @@ vesin = ">=0.3.7, <0.4"
 
 [feature.scalapack.tasks]
 install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }
+bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
+bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}

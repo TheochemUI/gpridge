@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+MODE="${1:-compare}"
+BASE_REF="${2:-main}"
+RANKS="${GPR_SCALAPACK_BENCH_RANKS:-2 4 8 16}"
+NOBS="${GPR_SCALAPACK_SCALING_NOBS:-40}"
+OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
+PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
+
+ROOT="$(git rev-parse --show-toplevel)"
+HEAD_SHA="$(git rev-parse --short=8 HEAD)"
+HEAD_BUILD="${ROOT}/.bench-scalapack-head"
+BASE_WORKTREE="${ROOT}/.bench-scalapack-${BASE_REF}"
+BASE_BUILD="${BASE_WORKTREE}/build-scalapack"
+
+cleanup() {
+    if [[ "${GPR_SCALAPACK_BENCH_KEEP_WORKTREE:-0}" == "1" ]]; then
+        return
+    fi
+    if [[ -d "${BASE_WORKTREE}" ]]; then
+        git worktree remove --force "${BASE_WORKTREE}" >/dev/null 2>&1 || true
+        rm -rf "${BASE_WORKTREE}"
+    fi
+}
+trap cleanup EXIT
+
+rm -rf "${HEAD_BUILD}"
+
+if [[ "${MODE}" == "--self" ]]; then
+    echo "=== MPI scaling sweep ==="
+    echo "  head : $(git branch --show-current) (${HEAD_SHA})"
+    echo "  nobs : ${NOBS}"
+    echo "  ranks: 1 ${RANKS}"
+else
+    BASE_SHA="$(git rev-parse --short=8 "${BASE_REF}")"
+    echo "=== MPI scaling comparison ==="
+    echo "  base : ${BASE_REF} (${BASE_SHA})"
+    echo "  head : $(git branch --show-current) (${HEAD_SHA})"
+    echo "  nobs : ${NOBS}"
+    echo "  ranks: ${RANKS}"
+    rm -rf "${BASE_WORKTREE}"
+    git worktree add --detach "${BASE_WORKTREE}" "${BASE_REF}" >/dev/null
+fi
+
+configure_build() {
+    local repo_dir="$1"
+    local build_dir="$2"
+    if ! meson setup "${build_dir}" \
+        -Dlinalg_backend=scalapack \
+        -Dwith_tests=true \
+        -Duse_hdf5=false \
+        -Duse_capnp=false \
+        -Duse_readcon=false \
+        -Dwith_python=false \
+        -Ddo_install=false \
+        --wipe \
+        "${repo_dir}" >/dev/null; then
+        echo "Meson setup failed for ${repo_dir}" >&2
+        return 1
+    fi
+    if ! ninja -C "${build_dir}" >/tmp/gpr-scalapack-build.log 2>&1; then
+        echo "Build failed for ${repo_dir}" >&2
+        cat /tmp/gpr-scalapack-build.log >&2
+        return 1
+    fi
+}
+
+if [[ "${MODE}" == "--self" ]]; then
+    echo ">>> Building head"
+    configure_build "${ROOT}" "${HEAD_BUILD}"
+else
+    echo ">>> Building ${BASE_REF} and head"
+    configure_build "${ROOT}" "${HEAD_BUILD}"
+    configure_build "${BASE_WORKTREE}" "${BASE_BUILD}"
+fi
+
+run_case() {
+    local build_dir="$1"
+    local rank="$2"
+    GPR_SCALAPACK_SCALING_NOBS="${NOBS}" \
+    GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
+    GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
+    mpirun -np "${rank}" --oversubscribe \
+        "${build_dir}/tests/test_scalapack_scaling" \
+        --gtest_filter="ScalapackScalingTest.OptimizeTimingScales:ScalapackScalingTest.PredictionTimingScales"
+}
+
+extract_metric() {
+    local output="$1"
+    local metric="$2"
+    printf '%s\n' "${output}" | sed -n "s/.*${metric}=\([0-9.][0-9.]*\)ms.*/\1/p" | tail -1
+}
+
+if [[ "${MODE}" == "--self" ]]; then
+    printf "\n%-6s %-14s %-14s\n" \
+        "Ranks" "Opt (ms)" "Pred (ms)"
+    for rank in 1 ${RANKS}; do
+        echo ">>> Running np=${rank} on head" >&2
+        head_out="$(run_case "${HEAD_BUILD}" "${rank}")"
+        head_opt="$(extract_metric "${head_out}" "optimize")"
+        head_pred="$(extract_metric "${head_out}" "predict")"
+        printf "%-6s %-14s %-14s\n" \
+            "${rank}" "${head_opt}" "${head_pred}"
+    done
+else
+    printf "\n%-6s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
+        "Ranks" "Base opt (ms)" "Head opt (ms)" "Ratio" \
+        "Base pred (ms)" "Head pred (ms)" "Ratio"
+
+    for rank in ${RANKS}; do
+        echo ">>> Running np=${rank} on ${BASE_REF}" >&2
+        base_out="$(run_case "${BASE_BUILD}" "${rank}")"
+        echo ">>> Running np=${rank} on head" >&2
+        head_out="$(run_case "${HEAD_BUILD}" "${rank}")"
+
+        base_opt="$(extract_metric "${base_out}" "optimize")"
+        head_opt="$(extract_metric "${head_out}" "optimize")"
+        base_pred="$(extract_metric "${base_out}" "predict")"
+        head_pred="$(extract_metric "${head_out}" "predict")"
+
+        opt_ratio="$(python - <<PY
+base=${base_opt}
+head=${head_opt}
+print(f"{head/base:.3f}")
+PY
+)"
+        pred_ratio="$(python - <<PY
+base=${base_pred}
+head=${head_pred}
+print(f"{head/base:.3f}")
+PY
+)"
+
+        printf "%-6s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
+            "${rank}" "${base_opt}" "${head_opt}" "${opt_ratio}" \
+            "${base_pred}" "${head_pred}" "${pred_ratio}"
+    done
+fi
