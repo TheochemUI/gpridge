@@ -19,10 +19,21 @@ endif()
 option(GPR_OPTIM_BUILD_TESTS "Build tests" ${GPR_OPTIM_MAIN_PROJECT})
 option(GPR_OPTIM_USE_HIGHWAY "Use Highway SIMD" OFF)
 option(GPR_OPTIM_USE_OPENMP "Use OpenMP" OFF)
+option(GPR_OPTIM_USE_READCON "Use readcon-core for .con file I/O in gprd" OFF)
 set(GPR_OPTIM_INSTALL ${GPR_OPTIM_MAIN_PROJECT} CACHE BOOL "Install headers and library")
+set(GPR_OPTIM_READCON_SOURCE_DIR "/home/rgoswami/Git/Github/LODE/readcon-core" CACHE PATH
+    "Local readcon-core source directory")
 
 # --- Dependencies ---
-find_package(Eigen3 3.3 REQUIRED)
+find_package(Eigen3 3.3 QUIET)
+if(NOT Eigen3_FOUND)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/eigen-3.4.0/CMakeLists.txt")
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/subprojects/eigen-3.4.0
+            ${CMAKE_CURRENT_BINARY_DIR}/_deps/eigen EXCLUDE_FROM_ALL)
+    else()
+        find_package(Eigen3 3.3 REQUIRED)
+    endif()
+endif()
 
 if(GPR_OPTIM_USE_OPENMP)
     find_package(OpenMP REQUIRED)
@@ -36,18 +47,59 @@ endif()
 # rgpot (header-only core when pure_lib=true)
 find_package(rgpot QUIET)
 if(NOT rgpot_FOUND)
-    include(FetchContent)
-    FetchContent_Declare(rgpot
-        GIT_REPOSITORY https://github.com/OmniPotentRPC/rgpot.git
-        GIT_TAG HEAD
-        GIT_SHALLOW TRUE
-    )
-    set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
-    set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
-    set(RGPOT_WITH_TESTS OFF CACHE BOOL "" FORCE)
-    set(RGPOT_WITH_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(RGPOT_WITH_EIGEN ON CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(rgpot)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot/CMakeLists.txt")
+        set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_TESTS OFF CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_EIGEN ON CACHE BOOL "" FORCE)
+        add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/subprojects/rgpot
+            ${CMAKE_CURRENT_BINARY_DIR}/_deps/rgpot EXCLUDE_FROM_ALL)
+    else()
+        include(FetchContent)
+        FetchContent_Declare(rgpot
+            GIT_REPOSITORY https://github.com/OmniPotentRPC/rgpot.git
+            GIT_TAG HEAD
+            GIT_SHALLOW TRUE
+        )
+        set(RGPOT_PURE_LIB ON CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_CACHE OFF CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_TESTS OFF CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(RGPOT_WITH_EIGEN ON CACHE BOOL "" FORCE)
+        FetchContent_MakeAvailable(rgpot)
+    endif()
+endif()
+
+if(GPR_OPTIM_USE_READCON)
+    if(TARGET readcon-core)
+        set(_gpr_readcon_target readcon-core)
+    elseif(TARGET readcon-core::readcon-core)
+        set(_gpr_readcon_target readcon-core::readcon-core)
+    elseif(EXISTS "${GPR_OPTIM_READCON_SOURCE_DIR}/CMakeLists.txt")
+        add_subdirectory(${GPR_OPTIM_READCON_SOURCE_DIR}
+            ${CMAKE_CURRENT_BINARY_DIR}/_deps/readcon-core EXCLUDE_FROM_ALL)
+        if(TARGET readcon-core)
+            set(_gpr_readcon_target readcon-core)
+        elseif(TARGET readcon-core::readcon-core)
+            set(_gpr_readcon_target readcon-core::readcon-core)
+        endif()
+    endif()
+
+    if(NOT _gpr_readcon_target)
+        include(FetchContent)
+        FetchContent_Declare(readcon-core
+            GIT_REPOSITORY https://github.com/lode-org/readcon-core.git
+            GIT_TAG HEAD
+            GIT_SHALLOW TRUE
+        )
+        FetchContent_MakeAvailable(readcon-core)
+        if(TARGET readcon-core)
+            set(_gpr_readcon_target readcon-core)
+        elseif(TARGET readcon-core::readcon-core)
+            set(_gpr_readcon_target readcon-core::readcon-core)
+        endif()
+    endif()
 endif()
 
 # --- Library ---
@@ -78,6 +130,7 @@ add_library(gpr_optim
     gpr/observation_models/LikGaussian.cpp
     gpr/optimization/GPMinimizer.cpp
     gpr/optimization/LBFGS.cpp
+    managers/io/ReadConLoader.cpp
     gpr/prior/PriorGaussian.cpp
     gpr/prior/PriorLogNormal.cpp
     gpr/prior/PriorLogUnif.cpp
@@ -120,6 +173,11 @@ if(GPR_OPTIM_USE_HIGHWAY)
     )
     target_link_libraries(gpr_optim PRIVATE PkgConfig::HWY)
     target_compile_definitions(gpr_optim PRIVATE USE_HIGHWAY)
+endif()
+
+if(GPR_OPTIM_USE_READCON)
+    target_compile_definitions(gpr_optim PUBLIC USE_READCON)
+    target_link_libraries(gpr_optim PRIVATE ${_gpr_readcon_target})
 endif()
 
 # --- Tests ---
@@ -170,6 +228,7 @@ if(GPR_OPTIM_BUILD_TESTS)
     gpr_add_test(test_dimer_integration tests/gpr/DimerIntegrationTest.cpp)
     gpr_add_test(test_distfuncs tests/backend/DistributionFunctionsTest.cpp)
     gpr_add_test(test_managers_io tests/managers/io/FileManagerTest.cpp)
+    gpr_add_test(test_readcon_loader tests/managers/io/ReadConLoaderTest.cpp)
     gpr_add_test(test_lbfgs tests/gpr/optimization/LBFGSTest.cpp)
     gpr_add_test(test_eigenbackend tests/gpr/linalg/EigenBackendTest.cpp)
     gpr_add_test(test_rgpot_wrapper tests/gpr/potentials/RgpotWrapperTest.cpp)
@@ -186,6 +245,14 @@ if(GPR_OPTIM_BUILD_TESTS)
     if(GPR_OPTIM_USE_HIGHWAY)
         gpr_add_test(test_sexpatcf_hwy
             tests/gpr/covariance_functions/SexpatCFHwyTest.cpp)
+    endif()
+endif()
+
+if(GPR_OPTIM_MAIN_PROJECT)
+    add_executable(gprd main.cpp)
+    target_link_libraries(gprd PRIVATE gpr_optim)
+    if(GPR_OPTIM_USE_READCON)
+        target_link_libraries(gprd PRIVATE ${_gpr_readcon_target})
     endif()
 endif()
 

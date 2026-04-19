@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <vector>
+
+#include "../../../gpr/Enums.h"
+#include "../../../managers/io/ReadConLoader.h"
+
+namespace {
+
+TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
+{
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.clear();
+
+    atoms_config.positions.resize(1, 12);
+    atoms_config.positions << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        0.0, 1.0, 0.0,
+        0.0, 0.0, 1.0;
+    atoms_config.is_frozen.resize(1, 4);
+    atoms_config.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM,
+        MOVING_ATOM;
+    atoms_config.type.resize(1, 4);
+    atoms_config.type << 7, 1, 8, 1;
+    atoms_config.id.resize(1, 4);
+    atoms_config.id << 0, 1, 2, 3;
+    atoms_config.atomicNrs.resize(1, 4);
+    atoms_config.atomicNrs << 29, 1, 8, 1;
+
+    gpr::InputParameters parameters;
+    parameters.actdist_fro.value = -1.0;
+    gpr::Coord midpoint = atoms_config.positions;
+    std::unordered_map<std::string, gpr::Index_t> atomtypes = {
+        {"Z29", 7}, {"Z1", 1}, {"Z8", 8}
+    };
+
+    gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
+                                          atoms_config);
+
+    ASSERT_EQ(atoms_config.atoms_mov.type.size(), 2);
+    EXPECT_EQ(atoms_config.atoms_mov.type(0, 0), 1);
+    EXPECT_EQ(atoms_config.atoms_mov.type(0, 1), 1);
+
+    const gpr::Index_t n_frozen_inactive =
+        static_cast<gpr::Index_t>(atoms_config.atoms_froz_inactive.type.size());
+    const gpr::Index_t n_frozen_active =
+        static_cast<gpr::Index_t>(atoms_config.atoms_froz_active.type.size());
+    ASSERT_EQ(n_frozen_inactive + n_frozen_active, 2);
+
+    std::vector<gpr::Index_t> frozen_types;
+    frozen_types.reserve(2);
+    for (gpr::Index_t i = 0; i < atoms_config.atoms_froz_inactive.type.size();
+         ++i)
+        frozen_types.push_back(atoms_config.atoms_froz_inactive.type(0, i));
+    for (gpr::Index_t i = 0; i < atoms_config.atoms_froz_active.type.size();
+         ++i)
+        frozen_types.push_back(atoms_config.atoms_froz_active.type(0, i));
+    std::sort(frozen_types.begin(), frozen_types.end());
+
+    EXPECT_EQ(frozen_types[0], 7);
+    EXPECT_EQ(frozen_types[1], 8);
+}
+
+TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
+{
+    gpr::InputParameters parameters;
+    const std::array<double, 3> cell = {4.0, 5.0, 6.0};
+    const std::array<double, 3> angles = {90.0, 100.0, 110.0};
+
+    gpr::io::setCellDimensionsFromLengthsAndAngles(cell, angles, parameters);
+
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[0], 4.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[1], 0.0);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[2], 0.0);
+
+    EXPECT_NEAR(parameters.cell_dimensions.value[3],
+                5.0 * std::cos(110.0 * M_PI / 180.0), 1e-12);
+    EXPECT_NEAR(parameters.cell_dimensions.value[4],
+                5.0 * std::sin(110.0 * M_PI / 180.0), 1e-12);
+    EXPECT_DOUBLE_EQ(parameters.cell_dimensions.value[5], 0.0);
+
+    EXPECT_NEAR(parameters.cell_dimensions.value[6],
+                6.0 * std::cos(100.0 * M_PI / 180.0), 1e-12);
+    EXPECT_NE(parameters.cell_dimensions.value[7], 0.0);
+    EXPECT_NE(parameters.cell_dimensions.value[8], 6.0);
+}
+
+}  // namespace

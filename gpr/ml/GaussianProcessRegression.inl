@@ -93,6 +93,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
 #ifdef GPR_LINALG_SCALAPACK
         auto& _mpi_st = linalg::ScalapackState::instance();
+        _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
         int _mpi_blk = 0;
 #define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
@@ -180,6 +181,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& _mpi_st = linalg::ScalapackState::instance();
+    _mpi_st.initialize();
     int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
     int _mpi_blk = 0;
 #define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
@@ -309,6 +311,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
 #ifdef GPR_LINALG_SCALAPACK
         auto& _mpi_st = linalg::ScalapackState::instance();
+        _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
         int _mpi_blk = 0;
 #define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
@@ -388,8 +391,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             std::vector<double> Bdl(n_hp, 0.0);
 
 #ifdef GPR_LINALG_SCALAPACK
-            const bool use_solve_based_trace =
-                linalg::ScalapackState::instance().nprocs() > 1;
+            auto& _mpi_st = linalg::ScalapackState::instance();
+            _mpi_st.initialize();
+            const bool use_solve_based_trace = _mpi_st.nprocs() > 1;
 #else
             const bool use_solve_based_trace = false;
 #endif

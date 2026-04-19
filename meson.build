@@ -107,6 +107,7 @@ gpr_optim_sources = files(
     'gpr/prior/PriorT.cpp',
     'gpr/prior/PriorUnif.cpp',
     'managers/io/FileManager.cpp',
+    'managers/io/ReadConLoader.cpp',
 )
 
 if get_option('use_highway')
@@ -232,6 +233,13 @@ if get_option('use_chemfiles')
     endif
 endif
 
+if get_option('use_readcon')
+    gpr_optim_args += ['-DUSE_READCON']
+    readcon_proj = subproject('readcon-core')
+    readcon_dep = readcon_proj.get_variable('readcon_dep')
+    gpr_optim_deps += readcon_dep
+endif
+
 _rgpot_opts = [
     'pure_lib=true',
     'with_eigen=true',
@@ -277,12 +285,6 @@ if get_option('use_chemfiles')
         cpp_args: gpr_optim_args,
         install: get_option('do_install'),
     )
-endif
-
-if get_option('use_readcon')
-    gpr_optim_args += ['-DUSE_READCON']
-    readcon_proj = subproject('readcon-core')
-    readcon_dep = readcon_proj.get_variable('readcon_dep')
 endif
 
 if get_option('use_capnp')

@@ -230,6 +230,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     // Fused path: compute both kernels without reduction, accumulate into
     // cov_matrix, then do a SINGLE Iallreduce overlapped with noise addition.
     {
+        auto& _st = linalg::ScalapackState::instance();
+        _st.initialize();
         EigenMatrix Ktemp_const;
         applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
                                 false /* no reduce */);
@@ -241,7 +243,6 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         cov_matrix.noalias() += Ktemp;
 
         // Start non-blocking Allreduce
-        auto& _st = linalg::ScalapackState::instance();
         MPI_Request req = MPI_REQUEST_NULL;
         if (_st.nprocs() > 1)
             MPI_Iallreduce(MPI_IN_PLACE, cov_matrix.data(),
@@ -250,8 +251,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
         // Overlap: compute noise term while Allreduce is in flight
         FieldMatrixd C_lik;
-        FieldMatrixd x_coord = x;
-        lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C_lik);
+        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
 
         // Wait for Allreduce to complete
         if (_st.nprocs() > 1)
@@ -268,13 +268,12 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     cov_matrix.noalias() += Ktemp;
 
     FieldMatrixd C_lik;
-    FieldMatrixd x_coord = x;
 
 #ifndef NDEBUG
     gpr::assertMsg(lik_gaussian != nullptr,
                    "Object of Gausian likelihood is not allocated!");
 #endif
-    lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C_lik);
+    lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
 
     cov_matrix += C_lik;
 #endif
@@ -297,8 +296,6 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     C.resize(n, n1);
 
     C.setZero();
-    Ktemp.setZero();
-
     extractUniqueIndices(x1_ind, uDdim);
     extractUniqueIndices(x2_ind, uDdim2);
 
