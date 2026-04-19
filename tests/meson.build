@@ -56,6 +56,7 @@ test_array = [  #
     # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
+    ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
 ]

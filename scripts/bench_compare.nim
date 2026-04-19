@@ -117,9 +117,9 @@ proc main() =
 
   # Install bench deps into both venvs (ASV, spyglass, pypotlib)
   banner("Installing benchmark dependencies ...")
-  const spyglass = "git+https://github.com/airspeed-velocity/asv_spyglass.git@cleanerDesign"
-  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv \"{spyglass}\"")
-  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv \"{spyglass}\"")
+  const spyglass = "asv-spyglass==0.1.0"
+  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv {spyglass}")
+  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv {spyglass}")
   discard run("asv machine --yes")
 
   # Wipe stale ASV results to avoid picking up old files during comparison.

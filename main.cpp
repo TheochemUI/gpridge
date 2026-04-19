@@ -17,6 +17,7 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
+#include "managers/io/ReadConLoader.h"
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
 #ifdef RGPOT_HAS_XTB
@@ -43,55 +44,6 @@
 #ifdef USE_READCON
 #include "readcon-core.h"
 #endif
-
-// ---------------------------------------------------------------------------
-// Helpers shared between legacy CuH2 path and generic .con path
-// ---------------------------------------------------------------------------
-
-void initializeAtomsConfiguration(
-    const gpr::Coord& R_init, const gpr::InputParameters& parameters,
-    const std::unordered_map<std::string, gpr::Index_t> atomtypes,
-    gpr::AtomsConfiguration& atoms_config)
-{
-    aux::ProblemSetUp problem_setup;
-    gpr::Index_t number_of_mov_atoms = atoms_config.countMovingAtoms();
-    gpr::Index_t number_of_fro_atoms =
-        static_cast<gpr::Index_t>(atoms_config.is_frozen.size()) -
-        number_of_mov_atoms;
-
-    atoms_config.atoms_mov.resize(number_of_mov_atoms);
-    atoms_config.atoms_froz_inactive.resize(number_of_fro_atoms);
-
-    // Assign types based on frozen status
-    // For the generic path, types are already set from .con atomic numbers
-    if (atomtypes.count("H2") && atomtypes.count("Cu")) {
-        atoms_config.atoms_mov.type.setConstant(atomtypes.at("H2"));
-        atoms_config.atoms_froz_inactive.type.setConstant(atomtypes.at("Cu"));
-    }
-
-    gpr::Index_t counter_f = 0, counter_m = 0;
-    for (Eigen::Index n = 0; n < atoms_config.is_frozen.size(); ++n) {
-        if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM)
-            gpr::coord::set(atoms_config.atoms_mov.positions, 0, counter_m++,
-                            gpr::coord::at(atoms_config.positions,
-                                           static_cast<gpr::Index_t>(n)));
-        else
-            gpr::coord::set(atoms_config.atoms_froz_inactive.positions, 0,
-                            counter_f++,
-                            gpr::coord::at(atoms_config.positions,
-                                           static_cast<gpr::Index_t>(n)));
-    }
-
-    atoms_config.pairtype.resize((gpr::Index_t)atomtypes.size(),
-                                 (gpr::Index_t)atomtypes.size());
-    atoms_config.pairtype.setConstant(EMPTY);
-
-    problem_setup.setPairtypeForMovingAtoms(
-        atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
-
-    problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
-                                      atoms_config);
-}
 
 // ---------------------------------------------------------------------------
 // Legacy CuH2 setup (unchanged, used when no --pos is given)
@@ -160,7 +112,8 @@ void setUpProblemCuH2(atmd::AtomicDimer& atomic_dimer)
     atoms_config.atomicNrs.setConstant(29);
     atoms_config.atomicNrs(0, atoms_config.atomicNrs.size() - 2) = 1;
     atoms_config.atomicNrs(0, atoms_config.atomicNrs.size() - 1) = 1;
-    initializeAtomsConfiguration(R_init, parameters, atomtypes, atoms_config);
+    gpr::io::initializeAtomsConfiguration(R_init, parameters, atomtypes,
+                                          atoms_config);
 
     gpr::Observation init_observations;
     gpr::Observation init_middle_point;
@@ -208,88 +161,16 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
         exit(EXIT_FAILURE);
     }
 
-    int n_atoms = static_cast<int>(cf->num_atoms);
     gpr::AtomsConfiguration atoms_config;
-    atoms_config.clear();
-
-    atoms_config.positions.resize(1, 3 * n_atoms);
-    atoms_config.is_frozen.resize(1, n_atoms);
-    atoms_config.id.resize(1, n_atoms);
-    atoms_config.atomicNrs.resize(1, n_atoms);
-    atoms_config.type.resize(1, n_atoms);
-
-    // Map unique atomic numbers to type indices
-    std::map<uint64_t, gpr::Index_t> z_to_type;
-    std::unordered_map<std::string, gpr::Index_t> atomtypes;
-    for (int i = 0; i < n_atoms; ++i) {
-        auto Z = cf->atoms[i].atomic_number;
-        if (z_to_type.find(Z) == z_to_type.end()) {
-            gpr::Index_t idx = static_cast<gpr::Index_t>(z_to_type.size());
-            z_to_type[Z] = idx;
-            atomtypes["Z" + std::to_string(Z)] = idx;
-        }
-    }
-
-    int n_moving = 0;
-    for (int i = 0; i < n_atoms; ++i) {
-        atoms_config.positions(0, 3 * i) = cf->atoms[i].x;
-        atoms_config.positions(0, 3 * i + 1) = cf->atoms[i].y;
-        atoms_config.positions(0, 3 * i + 2) = cf->atoms[i].z;
-        atoms_config.is_frozen(0, i) =
-            cf->atoms[i].is_fixed ? FROZEN_ATOM : MOVING_ATOM;
-        atoms_config.id(0, i) = static_cast<gpr::Index_t>(cf->atoms[i].atom_id);
-        atoms_config.atomicNrs(0, i) =
-            static_cast<gpr::Index_t>(cf->atoms[i].atomic_number);
-        atoms_config.type(0, i) = z_to_type[cf->atoms[i].atomic_number];
-        if (!cf->atoms[i].is_fixed) n_moving++;
-    }
-
-    // Pairtype matrix
-    int n_types = static_cast<int>(z_to_type.size());
-    atoms_config.pairtype.resize(n_types, n_types);
-    atoms_config.pairtype.setConstant(EMPTY);
-    atoms_config.n_pt = 0;
-
-    // Moving atoms subset
-    atoms_config.atoms_mov.resize(n_moving);
-    atoms_config.atoms_mov.type.resize(1, n_moving);
-    int mi = 0;
-    for (int i = 0; i < n_atoms; ++i) {
-        if (!cf->atoms[i].is_fixed) {
-            gpr::coord::set(atoms_config.atoms_mov.positions, 0, mi,
-                            gpr::coord::at(atoms_config.positions,
-                                           static_cast<gpr::Index_t>(i)));
-            atoms_config.atoms_mov.type(0, mi) = atoms_config.type(0, i);
-            mi++;
-        }
-    }
-
-    // Set pairtypes from moving atom types
-    aux::ProblemSetUp problem_setup;
-    problem_setup.setPairtypeForMovingAtoms(
-        atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
-
-    // Cell dimensions from .con
-    parameters.cell_dimensions.value[0] = cf->cell[0];
-    parameters.cell_dimensions.value[4] = cf->cell[1];
-    parameters.cell_dimensions.value[8] = cf->cell[2];
-
-    // Initial midpoint = positions from .con
-    gpr::Coord R_init(1, 3 * n_atoms);
-    for (int i = 0; i < n_atoms; ++i) {
-        R_init(0, 3 * i) = cf->atoms[i].x;
-        R_init(0, 3 * i + 1) = cf->atoms[i].y;
-        R_init(0, 3 * i + 2) = cf->atoms[i].z;
-    }
-
-    // Activate frozen atoms
-    problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
-                                      atoms_config);
+    gpr::Coord R_init;
+    gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
+                                             parameters);
 
     readcon::free_c_frame(cf);
     readcon::free_rkr_frame(frame);
 
     // Initial orientation: read from file or generate random
+    int n_atoms = static_cast<int>(atoms_config.id.size());
     gpr::Coord orient(1, 3 * n_atoms);
     orient.setZero();
     if (orient_file) {
