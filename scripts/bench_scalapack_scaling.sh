@@ -7,9 +7,18 @@ RANKS="${GPR_SCALAPACK_BENCH_RANKS:-2 4 8 16}"
 NOBS="${GPR_SCALAPACK_SCALING_NOBS:-40}"
 OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
+MPI_PRELOAD="${GPR_MPI_LD_PRELOAD:-}"
+MPI_PROFILE_OPTS="${GPR_MPIP:-}"
 
-ROOT="$(git rev-parse --show-toplevel)"
-HEAD_SHA="$(git rev-parse --short=8 HEAD)"
+if git rev-parse --show-toplevel >/dev/null 2>&1; then
+    ROOT="$(git rev-parse --show-toplevel)"
+    HEAD_SHA="$(git rev-parse --short=8 HEAD)"
+    HEAD_BRANCH="$(git branch --show-current)"
+else
+    ROOT="$(pwd)"
+    HEAD_SHA="nogit"
+    HEAD_BRANCH="${GPR_BENCH_HEAD_LABEL:-workspace}"
+fi
 HEAD_BUILD="${ROOT}/.bench-scalapack-head"
 BASE_WORKTREE="${ROOT}/.bench-scalapack-${BASE_REF}"
 BASE_BUILD="${BASE_WORKTREE}/build-scalapack"
@@ -29,14 +38,14 @@ rm -rf "${HEAD_BUILD}"
 
 if [[ "${MODE}" == "--self" ]]; then
     echo "=== MPI scaling sweep ==="
-    echo "  head : $(git branch --show-current) (${HEAD_SHA})"
+    echo "  head : ${HEAD_BRANCH} (${HEAD_SHA})"
     echo "  nobs : ${NOBS}"
     echo "  ranks: 1 ${RANKS}"
 else
     BASE_SHA="$(git rev-parse --short=8 "${BASE_REF}")"
     echo "=== MPI scaling comparison ==="
     echo "  base : ${BASE_REF} (${BASE_SHA})"
-    echo "  head : $(git branch --show-current) (${HEAD_SHA})"
+    echo "  head : ${HEAD_BRANCH} (${HEAD_SHA})"
     echo "  nobs : ${NOBS}"
     echo "  ranks: ${RANKS}"
     rm -rf "${BASE_WORKTREE}"
@@ -78,10 +87,19 @@ fi
 run_case() {
     local build_dir="$1"
     local rank="$2"
+    local mpirun_args=()
+    if [[ -n "${MPI_PRELOAD}" ]]; then
+        mpirun_args+=(-x "LD_PRELOAD=${MPI_PRELOAD}")
+    fi
+    if [[ -n "${MPI_PROFILE_OPTS}" ]]; then
+        mpirun_args+=(-x "MPIP=${MPI_PROFILE_OPTS}")
+    fi
+    mpirun_args+=(-x PATH)
+    mpirun_args+=(-x LD_LIBRARY_PATH)
     GPR_SCALAPACK_SCALING_NOBS="${NOBS}" \
     GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
-    mpirun -np "${rank}" --oversubscribe \
+    mpirun "${mpirun_args[@]}" -np "${rank}" --oversubscribe \
         "${build_dir}/tests/test_scalapack_scaling" \
         --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales"
 }
