@@ -101,6 +101,7 @@ pytest = ">=9.0.2,<10"
 
 [feature.sympy_derivation.tasks]
 derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curvature.py -v" }
+derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"

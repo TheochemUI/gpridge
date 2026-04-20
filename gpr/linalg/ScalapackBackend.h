@@ -175,7 +175,35 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+    st.cache_inv(work, desc, n);
 
+    EigenMatrix invC = st.gather(work.data(), desc, n, n, true);
+    if (invC.size() != 0) {
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < j; ++i)
+                invC(i, j) = invC(j, i);
+    }
+    return invC;
+}
+
+inline EigenMatrix cholesky_inverse_root(const EigenMatrix& L)
+{
+    auto& st = ScalapackState::instance();
+    const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
+
+    std::vector<double> work;
+    int desc[9];
+    if (st.has_cached_L() && st.cached_n() == n) {
+        int lr = st.local_rows(n), lc = st.local_cols(n);
+        work.assign(st.cached_L(),
+                    st.cached_L() + static_cast<size_t>(lr) * lc);
+        std::copy_n(st.cached_L_desc(), 9, desc);
+    } else {
+        work = st.scatter(L, n, n, desc);
+    }
+
+    int info = 0, one = 1;
+    pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
     EigenMatrix invC = st.gather(work.data(), desc, n, n, false);
     if (invC.size() != 0) {
         for (int j = 0; j < n; ++j)

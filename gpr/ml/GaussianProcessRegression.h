@@ -361,6 +361,27 @@ public:
                              bool transpose_field = false);
 
     /**
+     * @brief Accumulate trace and quadratic-form contributions from one block.
+     *
+     * Adds the contribution of the logical block
+     *   matrix(ind_Ddim1 == row_val, ind_Ddim2 == col_val) = field
+     * to
+     *   trace_accum += tr(invC * dK_block)
+     *   quad_accum  += b^T dK_block b
+     * without materializing the full dK matrix.
+     */
+    void accumulateBlockContribution(const Eigen::VectorXd& ind_Ddim1,
+                                     const Eigen::VectorXd& ind_Ddim2,
+                                     const Index_t row_val,
+                                     const Index_t col_val,
+                                     const FieldMatrixd& field,
+                                     const EigenMatrix& invC,
+                                     const Eigen::VectorXd& b,
+                                     double& trace_accum,
+                                     double& quad_accum,
+                                     bool transpose_field = false);
+
+    /**
      * @brief Remove column from the dense matrix.
      * @param column_ind Column index
      * @param matrix Dense matrix

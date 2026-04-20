@@ -333,6 +333,39 @@ void GaussianProcessRegression::assignBlockToMatrix(
     }
 }
 
+void GaussianProcessRegression::accumulateBlockContribution(
+    const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
+    const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
+    const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
+    double& quad_accum, bool transpose_field)
+{
+    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
+    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
+    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
+    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
+
+    Index_t i_start = row_val * num_rep_Ddim1;
+    Index_t j_start = col_val * num_rep_Ddim2;
+    Index_t block_rows = num_rep_Ddim1;
+    Index_t block_cols = num_rep_Ddim2;
+
+    const auto b_row = b.segment(i_start, block_rows);
+    const auto b_col = b.segment(j_start, block_cols);
+
+    const auto inv_block = invC.block(i_start, j_start, block_rows, block_cols);
+
+    if (!transpose_field) {
+        const auto field_block = field.block(0, 0, block_rows, block_cols);
+        trace_accum += (inv_block.array() * field_block.array()).sum();
+        quad_accum += b_row.dot(field_block * b_col);
+    } else {
+        const EigenMatrix field_block =
+            field.block(0, 0, block_cols, block_rows).transpose();
+        trace_accum += (inv_block.array() * field_block.array()).sum();
+        quad_accum += b_row.dot(field_block * b_col);
+    }
+}
+
 void GaussianProcessRegression::extractCoordinatesByIndex(
     const EigenMatrix& x, [[maybe_unused]] const Eigen::VectorXd& ind_Ddim,
     const Index_t ind, FieldMatrixd& x_loc)
@@ -481,7 +514,9 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
     alpha = linalg::back_solve(L, b);
 
-#ifndef GPR_LINALG_SCALAPACK
+#ifdef GPR_LINALG_SCALAPACK
+    invC = linalg::cholesky_inverse_root(L);
+#else
     invC = linalg::cholesky_inverse(L);
 #endif
 

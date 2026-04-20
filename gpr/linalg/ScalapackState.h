@@ -208,6 +208,7 @@ public:
         std::copy_n(desc, 9, L_desc_);
         L_n_ = n;
         has_L_ = true;
+        has_inv_ = false;
     }
 
     bool has_cached_L() const { return has_L_; }
@@ -216,6 +217,20 @@ public:
     const int* cached_L_desc() const { return L_desc_; }
     int cached_n() const { return L_n_; }
     void invalidate_L() { has_L_ = false; }
+
+    void cache_inv(std::vector<double> inv_dist, const int* desc, int n)
+    {
+        Inv_cache_ = std::move(inv_dist);
+        std::copy_n(desc, 9, Inv_desc_);
+        Inv_n_ = n;
+        has_inv_ = true;
+    }
+
+    bool has_cached_inv() const { return has_inv_; }
+    const double* cached_inv() const { return Inv_cache_.data(); }
+    const int* cached_inv_desc() const { return Inv_desc_; }
+    int cached_inv_n() const { return Inv_n_; }
+    void invalidate_inv() { has_inv_ = false; }
 
     // Accessors
     int context() const { return ictxt_; }
@@ -256,6 +271,11 @@ private:
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
+
+    std::vector<double> Inv_cache_;
+    int Inv_desc_[9] = {};
+    int Inv_n_ = 0;
+    bool has_inv_ = false;
 };
 
 }  // namespace linalg
