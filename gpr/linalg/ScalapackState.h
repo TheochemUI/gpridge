@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 #include <mpi.h>
@@ -72,11 +73,21 @@ public:
         MPI_Comm_size(MPI_COMM_WORLD, &nprocs_);
         MPI_Comm_rank(MPI_COMM_WORLD, &myrank_);
 
+        if (const char* env_block = std::getenv("GPR_SCALAPACK_BLOCK_SIZE")) {
+            const int parsed = std::atoi(env_block);
+            if (parsed > 0) block_size = parsed;
+        }
         mb_ = block_size;
 
         // Create BLACS process grid (as close to square as possible)
         Cblacs_get(-1, 0, &ictxt_);
         nprow_ = static_cast<int>(std::sqrt(static_cast<double>(nprocs_)));
+        if (const char* env_nprow = std::getenv("GPR_SCALAPACK_NPROW")) {
+            const int parsed = std::atoi(env_nprow);
+            if (parsed > 0 && nprocs_ % parsed == 0) nprow_ = parsed;
+        } else if (nprocs_ == 2 && mb_ <= 16) {
+            nprow_ = 2;
+        }
         if (nprow_ < 1) nprow_ = 1;
         while (nprocs_ % nprow_ != 0) --nprow_;
         npcol_ = nprocs_ / nprow_;

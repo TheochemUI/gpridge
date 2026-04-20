@@ -26,6 +26,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "gpr/Enums.h"
 #include "gpr/ml/ParamOpt.h"
+#include "gpr/ml/PermutationUtils.h"
 
 namespace gpr {
 
@@ -230,6 +231,13 @@ protected:
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
                                   Eigen::VectorXd& gradient);
+
+    void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
+    [[nodiscard]] bool hasTrainingPermutation() const;
+    [[nodiscard]] EigenMatrix permuteTrainingRows(
+        const EigenMatrix& input) const;
+    [[nodiscard]] Eigen::VectorXd permuteTrainingVector(
+        const Eigen::VectorXd& input) const;
 
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal
@@ -458,6 +466,8 @@ protected:
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd R_indices;  // Vector of indices that correspond to
                                 // repetitive rows in R_matrix
+    StructuredPermutation training_permutation_;
+    bool has_training_permutation_ = false;
     Eigen::VectorXd
         energy_and_gradient;  // Vector of combined energy and gradients
     // --- Members for Dynamic History Sizing ---

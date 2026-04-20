@@ -59,6 +59,39 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+void GaussianProcessRegression::prepareTrainingPermutation(
+    const Eigen::VectorXd& x_ind)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+    linalg::ScalapackState::instance().initialize(tile_size);
+    training_permutation_ = buildObservationTiledPermutation(x_ind);
+    has_training_permutation_ = true;
+#else
+    (void)x_ind;
+    has_training_permutation_ = false;
+#endif
+}
+
+bool GaussianProcessRegression::hasTrainingPermutation() const
+{
+    return has_training_permutation_;
+}
+
+EigenMatrix GaussianProcessRegression::permuteTrainingRows(
+    const EigenMatrix& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteMatrixRows(input, training_permutation_);
+}
+
+Eigen::VectorXd GaussianProcessRegression::permuteTrainingVector(
+    const Eigen::VectorXd& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteVector(input, training_permutation_);
+}
+
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
@@ -189,6 +222,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    KK = permuteTrainingRows(KK);
 
     // Cov = gp_trcov(gp,R2);
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
@@ -503,7 +537,10 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // if-statement for sake of unit tests. Otherwise, the matrix C will not be
     // allocated.
     if (!is_training_cov_matrix_evaluated) {
+        prepareTrainingPermutation(x_ind);
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     }
 
     if (b.rows() != y.rows()) {
@@ -520,14 +557,25 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     invC = linalg::cholesky_inverse(L);
 #endif
 
+    if (hasTrainingPermutation()) {
+        alpha = gpr::unpermuteVector(alpha, training_permutation_);
+#ifdef GPR_LINALG_SCALAPACK
+        auto& _st = linalg::ScalapackState::instance();
+        if (_st.is_root())
+            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+#else
+        invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+#endif
+    }
+
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior);
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
-                                 gdata, gprior);
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
+                                 *sexpat_cov_func, gdata, gprior);
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
@@ -573,7 +621,10 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+    prepareTrainingPermutation(x_ind);
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
+    if (hasTrainingPermutation())
+        C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     if (jitter_sigma2 > 0.) {
         C.diagonal().array() += jitter_sigma2;
     }
@@ -600,6 +651,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
             return true;
@@ -621,7 +674,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
 {
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
-    b = linalg::forward_solve(L, y);
+    b = linalg::forward_solve(L, permuteTrainingVector(y));
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
@@ -642,6 +695,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    KK = permuteTrainingRows(KK);
 
     // When the most recent Cholesky rescue in decomposeCovarianceMatrix fails,
     // `a` keeps whatever size it had before (stale from a previous iteration

@@ -20,6 +20,17 @@ TEST(PermutationUtilsTest, BuildsStableDerivativeGrouping)
     EXPECT_EQ(p.perm, expected);
 }
 
+TEST(PermutationUtilsTest, BuildsObservationInterleavedBlocks)
+{
+    Eigen::VectorXd ind(6);
+    ind << 0, 0, 1, 1, 2, 2;
+
+    StructuredPermutation p = buildObservationTiledPermutation(ind);
+
+    std::vector<Index_t> expected{0, 2, 4, 1, 3, 5};
+    EXPECT_EQ(p.perm, expected);
+}
+
 TEST(PermutationUtilsTest, InvertsPermutationExactly)
 {
     Eigen::VectorXd ind(6);
@@ -64,6 +75,28 @@ TEST(PermutationUtilsTest, VectorRoundTripPreservesEntries)
     Eigen::VectorXd restored = unpermuteVector(permuted, p);
 
     EXPECT_TRUE(b.isApprox(restored, 0.0));
+}
+
+TEST(PermutationUtilsTest, RectangularRowPermutationPreservesColumnOrder)
+{
+    Eigen::VectorXd ind(5);
+    ind << 1, 0, 1, 2, 0;
+    StructuredPermutation p = buildStructuredPermutation(ind);
+
+    EigenMatrix A(5, 3);
+    A << 10.0, 11.0, 12.0,
+         20.0, 21.0, 22.0,
+         30.0, 31.0, 32.0,
+         40.0, 41.0, 42.0,
+         50.0, 51.0, 52.0;
+
+    EigenMatrix permuted = permuteMatrixRows(A, p);
+    EigenMatrix restored = unpermuteMatrixRows(permuted, p);
+
+    EXPECT_TRUE(A.isApprox(restored, 0.0));
+    EXPECT_DOUBLE_EQ(permuted(0, 0), 20.0);
+    EXPECT_DOUBLE_EQ(permuted(1, 0), 50.0);
+    EXPECT_DOUBLE_EQ(permuted(2, 0), 10.0);
 }
 
 }  // namespace
