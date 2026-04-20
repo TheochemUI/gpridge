@@ -45,13 +45,7 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (info != 0) return false;
 
     st.cache_L(buf, desc, n);
-    L = st.gather(buf.data(), desc, n, n, false);
-
-    if (L.size() != 0) {
-        for (int j = 1; j < n; ++j)
-            for (int i = 0; i < j; ++i)
-                L(i, j) = 0.0;
-    }
+    L.resize(0, 0);
     return true;
 }
 
@@ -80,9 +74,22 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {
-    EigenMatrix B(b.size(), 1);
-    B.col(0) = b;
-    return forward_solve_mat(L, B).col(0);
+    auto& st = ScalapackState::instance();
+    const int m = static_cast<int>(b.size());
+
+    if (!st.has_cached_L() || st.cached_n() != m) {
+        int desc[9];
+        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+        st.cache_L(std::move(Lbuf), desc, m);
+    }
+
+    int desc_b[9], ncols = 1, one = 1;
+    std::vector<double> b_buf = st.scatter_colvector_root(b, m, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            b_buf.data(), &one, &one, desc_b);
+    return st.gather_colvector_root(b_buf.data(), desc_b, m);
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
@@ -97,15 +104,13 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    EigenMatrix b_mat(m, 1);
-    b_mat.col(0) = b;
     int desc_b[9], ncols = 1, one = 1;
-    std::vector<double> x_buf = st.scatter(b_mat, m, ncols, desc_b);
+    std::vector<double> x_buf = st.scatter_colvector_root(b, m, desc_b);
     double alpha = 1.0;
     pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
             st.cached_L(), &one, &one, st.cached_L_desc(),
             x_buf.data(), &one, &one, desc_b);
-    return st.gather(x_buf.data(), desc_b, m, ncols).col(0);
+    return st.gather_colvector_root(x_buf.data(), desc_b, m);
 }
 
 inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
@@ -238,7 +243,7 @@ inline double log_det_cholesky(const EigenMatrix& L)
     auto& st = ScalapackState::instance();
     st.initialize();
 
-    if (st.nprocs() == 1 || !st.has_cached_L()) {
+    if (!st.has_cached_L()) {
         const int n = static_cast<int>(L.rows());
         double sum = 0.0;
         for (int i = 0; i < n; ++i)
@@ -262,6 +267,8 @@ inline double log_det_cholesky(const EigenMatrix& L)
             st.cached_L()[static_cast<size_t>(local_i) +
                            static_cast<size_t>(local_j) * local_rows]);
     }
+
+    if (st.nprocs() == 1) return local_sum;
 
     double global_sum = 0.0;
     MPI_Allreduce(&local_sum, &global_sum, 1, MPI_DOUBLE, MPI_SUM,

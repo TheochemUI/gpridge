@@ -156,6 +156,42 @@ public:
         return local;
     }
 
+    // Broadcast a replicated root vector and pack the owned entries directly
+    // into the distributed (m x 1) ScaLAPACK layout. This avoids Cpdgemr2d's
+    // datatype/communicator churn on the hot vector-solve path.
+    std::vector<double> scatter_colvector_root(const Eigen::VectorXd& global,
+                                               int m, int* desc) const
+    {
+        make_desc(m, 1, desc);
+        const int lr = local_rows(m);
+        const int lc = local_cols(1);
+        std::vector<double> local(static_cast<size_t>(lr) * lc, 0.0);
+
+        if (nprocs_ == 1) {
+            assert(lr == m && lc == 1);
+            if (global.size() > 0)
+                std::copy_n(global.data(), static_cast<size_t>(m),
+                            local.data());
+            return local;
+        }
+
+        Eigen::VectorXd replicated =
+            is_root() ? global : Eigen::VectorXd::Zero(m);
+        if (replicated.size() != m) replicated.resize(m);
+        MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+
+        if (lc == 0 || mycol_ != 0) return local;
+
+        for (int i = 0; i < m; ++i) {
+            const int owner_row = (i / mb_) % nprow_;
+            if (owner_row != myrow_) continue;
+            const int local_i =
+                local_index_for_global(i, mb_, myrow_, nprow_);
+            local[static_cast<size_t>(local_i)] = replicated(i);
+        }
+        return local;
+    }
+
     // Gather a distributed buffer back into a global EigenMatrix.
     // By default the gathered matrix is broadcast to all ranks for callers
     // that still need replicated results; large square intermediates can stay
@@ -197,6 +233,48 @@ public:
             MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
         } else if (!is_root()) {
             global.resize(0, 0);
+        }
+        return global;
+    }
+
+    // Gather a distributed (m x 1) ScaLAPACK vector back to root using a
+    // scalar reduction on the replicated global vector. This is cheaper than
+    // a general matrix redistribution for the frequent training RHS solves.
+    Eigen::VectorXd gather_colvector_root(const double* local, const int* desc,
+                                          int m,
+                                          bool broadcast_result = true) const
+    {
+        (void)desc;
+        if (nprocs_ == 1) {
+            Eigen::VectorXd global(m);
+            std::copy_n(local, static_cast<size_t>(m), global.data());
+            return global;
+        }
+
+        Eigen::VectorXd local_full = Eigen::VectorXd::Zero(m);
+        if (mycol_ == 0 && local_cols(1) > 0) {
+            for (int i = 0; i < m; ++i) {
+                const int owner_row = (i / mb_) % nprow_;
+                if (owner_row != myrow_) continue;
+                const int local_i =
+                    local_index_for_global(i, mb_, myrow_, nprow_);
+                local_full(i) = local[static_cast<size_t>(local_i)];
+            }
+        }
+
+        Eigen::VectorXd global =
+            (broadcast_result || is_root()) ? Eigen::VectorXd::Zero(m)
+                                            : Eigen::VectorXd();
+        double* recvbuf = (broadcast_result || is_root()) ? global.data()
+                                                          : nullptr;
+        MPI_Reduce(local_full.data(), recvbuf, m, MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
+
+        if (broadcast_result) {
+            if (!is_root()) global.resize(m);
+            MPI_Bcast(global.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else if (!is_root()) {
+            global.resize(0);
         }
         return global;
     }

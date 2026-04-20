@@ -234,12 +234,23 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
 #ifdef GPR_LINALG_SCALAPACK
     const bool root_has_dense =
         gpr::linalg::ScalapackState::instance().is_root();
+    gpr::EigenMatrix L_dense = gpr::linalg::ScalapackState::instance().gather(
+        gpr::linalg::ScalapackState::instance().cached_L(),
+        gpr::linalg::ScalapackState::instance().cached_L_desc(),
+        gpr::linalg::ScalapackState::instance().cached_n(),
+        gpr::linalg::ScalapackState::instance().cached_n(), false);
+    if (L_dense.size() != 0) {
+        for (int j = 1; j < L_dense.cols(); ++j)
+            for (int i = 0; i < j; ++i)
+                L_dense(i, j) = 0.0;
+    }
 #else
     const bool root_has_dense = true;
+    gpr::EigenMatrix& L_dense = L;
 #endif
 
     if (root_has_dense) {
-        gpr::EigenMatrix LLT = L * L.transpose();
+        gpr::EigenMatrix LLT = L_dense * L_dense.transpose();
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < n; ++j)
                 EXPECT_NEAR(LLT(i, j), C(i, j), 1e-10);
@@ -251,7 +262,7 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
     Eigen::VectorXd b = Eigen::VectorXd::LinSpaced(n, 1.0, 7.0);
     Eigen::VectorXd x = gpr::linalg::forward_solve(L, b);
     if (root_has_dense) {
-        Eigen::VectorXd Lx = L * x;
+        Eigen::VectorXd Lx = L_dense * x;
         for (int i = 0; i < n; ++i)
             EXPECT_NEAR(Lx(i), b(i), 1e-10);
     } else {
@@ -261,7 +272,7 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
     // Verify back_solve: L^T * x = b
     x = gpr::linalg::back_solve(L, b);
     if (root_has_dense) {
-        Eigen::VectorXd LTx = L.transpose() * x;
+        Eigen::VectorXd LTx = L_dense.transpose() * x;
         for (int i = 0; i < n; ++i)
             EXPECT_NEAR(LTx(i), b(i), 1e-10);
     } else {
@@ -270,21 +281,17 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
 
     // Verify cholesky_inverse: Cinv * C = I
     gpr::EigenMatrix Cinv = gpr::linalg::cholesky_inverse(L);
-    if (root_has_dense) {
-        gpr::EigenMatrix I = Cinv * C;
-        for (int i = 0; i < n; ++i)
-            for (int j = 0; j < n; ++j)
-                EXPECT_NEAR(I(i, j), (i == j) ? 1.0 : 0.0, 1e-10);
-    } else {
-        EXPECT_EQ(Cinv.size(), 0);
-    }
+    gpr::EigenMatrix I = Cinv * C;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            EXPECT_NEAR(I(i, j), (i == j) ? 1.0 : 0.0, 1e-10);
 
     // Verify log_det_cholesky
     double ld = gpr::linalg::log_det_cholesky(L);
     double ld_ref = 0.0;
     if (root_has_dense) {
         for (int i = 0; i < n; ++i)
-            ld_ref += std::log(L(i, i));
+            ld_ref += std::log(L_dense(i, i));
     }
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Bcast(&ld_ref, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
