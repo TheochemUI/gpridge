@@ -96,6 +96,15 @@ public:
         assert(info == 0);
     }
 
+    void make_root_desc(int m, int n, int* desc) const
+    {
+        int lld = std::max(1, m);
+        int info = 0;
+        int zero = 0;
+        descinit_(desc, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld, &info);
+        assert(info == 0);
+    }
+
     // Local row count for global dimension m on this rank.
     int local_rows(int m) const
     {
