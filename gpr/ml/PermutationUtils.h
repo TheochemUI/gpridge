@@ -47,6 +47,31 @@ inline StructuredPermutation buildStructuredPermutation(
     return p;
 }
 
+inline StructuredPermutation buildObservationTiledPermutation(
+    const Eigen::VectorXd& ind_Ddim)
+{
+    StructuredPermutation p;
+    const Index_t n = static_cast<Index_t>(ind_Ddim.size());
+    p.perm.reserve(n);
+    p.inv_perm.resize(n, -1);
+
+    if (n == 0) return p;
+
+    const Index_t n_blocks = static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
+    const Index_t block_rows = n / n_blocks;
+
+    for (Index_t row = 0; row < block_rows; ++row) {
+        for (Index_t block = 0; block < n_blocks; ++block) {
+            p.perm.push_back(block * block_rows + row);
+        }
+    }
+
+    for (Index_t i = 0; i < n; ++i)
+        p.inv_perm[p.perm[i]] = i;
+
+    return p;
+}
+
 inline Eigen::VectorXd permuteVector(const Eigen::VectorXd& input,
                                      const StructuredPermutation& p)
 {
@@ -62,6 +87,24 @@ inline Eigen::VectorXd unpermuteVector(const Eigen::VectorXd& input,
     Eigen::VectorXd output(input.size());
     for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i)
         output(p.perm[i]) = input(i);
+    return output;
+}
+
+inline EigenMatrix permuteMatrixRows(const EigenMatrix& input,
+                                     const StructuredPermutation& p)
+{
+    EigenMatrix output(input.rows(), input.cols());
+    for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i)
+        output.row(i) = input.row(p.perm[i]);
+    return output;
+}
+
+inline EigenMatrix unpermuteMatrixRows(const EigenMatrix& input,
+                                       const StructuredPermutation& p)
+{
+    EigenMatrix output(input.rows(), input.cols());
+    for (Index_t i = 0; i < static_cast<Index_t>(p.perm.size()); ++i)
+        output.row(p.perm[i]) = input.row(i);
     return output;
 }
 

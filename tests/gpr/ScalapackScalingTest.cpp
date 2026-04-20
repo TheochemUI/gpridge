@@ -88,8 +88,18 @@ protected:
 
 class ExposedGaussianProcessRegression : public gpr::GaussianProcessRegression {
 public:
+    using gpr::GaussianProcessRegression::calculateMeanPrediction;
+    using gpr::GaussianProcessRegression::calculatePotential;
+    using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateGradient;
+
+    void setTrainingData(const gpr::EigenMatrix& x,
+                         const Eigen::VectorXd& x_ind)
+    {
+        R_matrix = x;
+        R_indices = x_ind;
+    }
 };
 
 TEST_F(ScalapackScalingTest, OptimizeTimingScales)
@@ -227,6 +237,87 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     EXPECT_EQ(gpr::linalg::ScalapackState::instance().nprocs(), mpi_size);
 #endif
+}
+
+TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
+{
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    gpr::EigenMatrix dense_C;
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
+    dense_C.diagonal().array() += params.jitter_sigma2.value;
+
+    Eigen::LLT<gpr::EigenMatrix> llt(dense_C);
+    ASSERT_EQ(llt.info(), Eigen::Success);
+
+    const Eigen::VectorXd dense_b = llt.matrixL().solve(y);
+    const Eigen::VectorXd dense_alpha = llt.matrixU().solve(dense_b);
+    const double zc = llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
+    const double eprior =
+        -gpr_model.getConstantCovarianceFunction().calculateLogPrior() -
+        gpr_model.getSexpAtCovarianceFunction().calculateLogPrior() -
+        gpr_model.getLikGaussian().evaluateLogPrior();
+    const double energy_ref =
+        0.5 * x.rows() * std::log(2.0 * M_PI) + zc + 0.5 * dense_b.dot(dense_b) +
+        eprior;
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    EXPECT_NEAR(energy, energy_ref, 1e-7);
+
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::Observation probe;
+    probe.R = obs_.R.topRows(2);
+    gpr_model.calculatePotential(probe);
+
+    gpr::EigenMatrix probe_x;
+    Eigen::VectorXd probe_ind;
+    aux.assembleMatrixOfRepetitiveCoordinates(probe.R, probe_x, probe_ind);
+    gpr::EigenMatrix KK;
+    gpr_model.evaluateCovarianceMatrix(x, probe_x, x_ind, probe_ind, KK);
+    const Eigen::VectorXd eg_ref = KK.transpose() * dense_alpha;
+
+    const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(), probe.R.rows());
+    EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-8));
+
+    const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::ColMajor>>
+        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
+    EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-8));
 }
 
 TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
