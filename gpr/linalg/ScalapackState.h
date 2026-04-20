@@ -57,6 +57,23 @@ public:
         return inst;
     }
 
+    static int recommended_block_size(int requested_block, int nprocs)
+    {
+        if (requested_block <= 0) return 64;
+        if (nprocs == 1) return requested_block * 2;
+        if (nprocs >= 16) return requested_block * 2;
+        return requested_block;
+    }
+
+    static int recommended_nprow(int nprocs, int block_size)
+    {
+        int nprow = static_cast<int>(std::sqrt(static_cast<double>(nprocs)));
+        if (nprocs == 2 && block_size <= 16) nprow = 2;
+        if (nprow < 1) nprow = 1;
+        while (nprocs % nprow != 0) --nprow;
+        return nprow;
+    }
+
     // Idempotent initialization. Call before any ScaLAPACK operation.
     void initialize(int block_size = 64)
     {
@@ -76,20 +93,18 @@ public:
         if (const char* env_block = std::getenv("GPR_SCALAPACK_BLOCK_SIZE")) {
             const int parsed = std::atoi(env_block);
             if (parsed > 0) block_size = parsed;
+        } else {
+            block_size = recommended_block_size(block_size, nprocs_);
         }
         mb_ = block_size;
 
         // Create BLACS process grid (as close to square as possible)
         Cblacs_get(-1, 0, &ictxt_);
-        nprow_ = static_cast<int>(std::sqrt(static_cast<double>(nprocs_)));
+        nprow_ = recommended_nprow(nprocs_, mb_);
         if (const char* env_nprow = std::getenv("GPR_SCALAPACK_NPROW")) {
             const int parsed = std::atoi(env_nprow);
             if (parsed > 0 && nprocs_ % parsed == 0) nprow_ = parsed;
-        } else if (nprocs_ == 2 && mb_ <= 16) {
-            nprow_ = 2;
         }
-        if (nprow_ < 1) nprow_ = 1;
-        while (nprocs_ % nprow_ != 0) --nprow_;
         npcol_ = nprocs_ / nprow_;
         Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
         Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);

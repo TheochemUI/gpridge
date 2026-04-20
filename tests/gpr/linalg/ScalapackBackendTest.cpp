@@ -220,3 +220,20 @@ TEST(ScalapackBackendTest, LogDetCholesky)
     EXPECT_NEAR(gpr::linalg::log_det_cholesky(L), expected, 1e-15);
 #endif
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, RecommendedBlockSizeMatchesRankHeuristic)
+{
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 1), 14);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 2), 7);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 8), 7);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 16), 14);
+}
+
+TEST(ScalapackBackendTest, RecommendedProcessGridFavorsTallTwoRankSplit)
+{
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 7), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 7), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 4);
+}
+#endif
