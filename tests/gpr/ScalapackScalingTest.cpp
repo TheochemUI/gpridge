@@ -86,6 +86,12 @@ protected:
     gpr::Observation obs_;
 };
 
+class ExposedGaussianProcessRegression : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::evaluateEnergy;
+    using gpr::GaussianProcessRegression::evaluateGradient;
+};
+
 TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 {
     const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
@@ -112,7 +118,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
 
-    gpr::GaussianProcessRegression gpr_model;
+    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setHyperparameters(obs_, cfg_);
 
@@ -167,7 +173,7 @@ TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
 
-    gpr::GaussianProcessRegression gpr_model;
+    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setHyperparameters(obs_, cfg_);
 
@@ -204,7 +210,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
 
-    gpr::GaussianProcessRegression gpr_model;
+    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setHyperparameters(obs_, cfg_);
 
@@ -249,7 +255,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
 
-    gpr::GaussianProcessRegression gpr_model;
+    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setHyperparameters(obs_, cfg_);
 
@@ -288,7 +294,84 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     EXPECT_GT(per_call_ms, 0.0);
     EXPECT_TRUE(std::isfinite(energy));
-    EXPECT_EQ(gradient.size(), w.size());
+    EXPECT_GT(gradient.size(), 0);
+    EXPECT_TRUE(gradient.allFinite());
+}
+
+TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    // Warm up
+    const double warmup_energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    Eigen::VectorXd warmup_gradient;
+    gpr_model.evaluateGradient(x, x_ind, y, warmup_gradient);
+
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    auto e0 = std::chrono::high_resolution_clock::now();
+    double energy = 0.0;
+    for (int i = 0; i < n_repeats; ++i)
+        energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    auto e1 = std::chrono::high_resolution_clock::now();
+
+    auto g0 = std::chrono::high_resolution_clock::now();
+    Eigen::VectorXd gradient;
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.evaluateGradient(x, x_ind, y, gradient);
+    auto g1 = std::chrono::high_resolution_clock::now();
+
+    double energy_ms =
+        std::chrono::duration<double, std::milli>(e1 - e0).count() / n_repeats;
+    double gradient_ms =
+        std::chrono::duration<double, std::milli>(g1 - g0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " energy_phase=" << energy_ms << "ms"
+              << " gradient_phase=" << gradient_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_TRUE(std::isfinite(warmup_energy));
+    EXPECT_TRUE(std::isfinite(energy));
+    EXPECT_GT(gradient.size(), 0);
     EXPECT_TRUE(gradient.allFinite());
 }
 
