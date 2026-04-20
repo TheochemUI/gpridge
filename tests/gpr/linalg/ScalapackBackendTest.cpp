@@ -157,35 +157,6 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
     EXPECT_NEAR(solve_trace, dense_trace, 1e-12);
 }
 
-TEST(ScalapackBackendTest, AssignRootBlockToDistributedMatchesDensePlacement)
-{
-    auto& st = gpr::linalg::ScalapackState::instance();
-    st.initialize();
-
-    constexpr int n = 5;
-    gpr::EigenMatrix global = gpr::EigenMatrix::Zero(n, n);
-    gpr::EigenMatrix block(2, 2);
-    if (st.is_root()) {
-        block << 1.5, 2.5,
-                 3.5, 4.5;
-    }
-
-    int desc[9];
-    auto local = st.scatter(global, n, n, desc);
-    gpr::linalg::assign_root_block_to_distributed(block, 1, 2,
-                                                  local.data(), desc);
-    gpr::EigenMatrix placed = st.gather(local.data(), desc, n, n, true);
-
-    if (st.is_root()) {
-        global.block(1, 2, 2, 2) = block;
-        for (int i = 0; i < n; ++i) {
-            for (int j = 0; j < n; ++j) {
-                EXPECT_NEAR(placed(i, j), global(i, j), 1e-12);
-            }
-        }
-    }
-}
-
 TEST(ScalapackBackendTest, LogDetCholesky)
 {
     gpr::EigenMatrix L = gpr::EigenMatrix::Zero(3, 3);

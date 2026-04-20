@@ -157,49 +157,6 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
     return global_trace;
 }
 
-inline void assign_root_block_to_distributed(const EigenMatrix& root_block,
-                                             int global_row, int global_col,
-                                             double* dest_local,
-                                             const int* dest_desc)
-{
-    auto& st = ScalapackState::instance();
-    st.initialize();
-
-    const int m = static_cast<int>(root_block.rows());
-    const int n = static_cast<int>(root_block.cols());
-    if (m == 0 || n == 0) return;
-
-    int src_desc[9];
-    st.make_root_desc(m, n, src_desc);
-
-    static const double dummy = 0.0;
-    const double* src = st.is_root() ? root_block.data() : &dummy;
-    Cpdgemr2d(m, n, src, 1, 1, src_desc,
-              dest_local, global_row + 1, global_col + 1, dest_desc,
-              st.context());
-}
-
-inline void cache_cholesky_inverse(const EigenMatrix& L)
-{
-    auto& st = ScalapackState::instance();
-    const int n = (L.rows() > 0) ? static_cast<int>(L.rows()) : st.cached_n();
-
-    std::vector<double> work;
-    int desc[9];
-    if (st.has_cached_L() && st.cached_n() == n) {
-        int lr = st.local_rows(n), lc = st.local_cols(n);
-        work.assign(st.cached_L(),
-                    st.cached_L() + static_cast<size_t>(lr) * lc);
-        std::copy_n(st.cached_L_desc(), 9, desc);
-    } else {
-        work = st.scatter(L, n, n, desc);
-    }
-
-    int info = 0, one = 1;
-    pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
-    st.cache_inv(std::move(work), desc, n);
-}
-
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
