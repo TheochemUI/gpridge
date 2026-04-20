@@ -306,20 +306,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
     if (DKffa.size() != 0) {
         gdata.resize(1, (Index_t)DKffa.size());
-        const Index_t n_hp = static_cast<Index_t>(DKffa.size());
 
 #ifdef GPR_LINALG_SCALAPACK
         auto& _mpi_st = linalg::ScalapackState::instance();
         _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
         int _mpi_blk = 0;
-        const int _mpi_n = _mpi_st.cached_inv_n();
-        const int _mpi_lr = _mpi_st.local_rows(_mpi_n);
-        const int _mpi_bs = _mpi_st.block_size();
-        const double* _mpi_inv = _mpi_st.cached_inv();
+        int _mpi_tag = 7000;
 #else
 #endif
 
+        const Index_t n_hp = static_cast<Index_t>(DKffa.size());
         std::vector<double> Cdl(n_hp, 0.0);
         std::vector<double> Bdl(n_hp, 0.0);
 
@@ -354,86 +351,50 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #ifdef GPR_LINALG_SCALAPACK
         auto next_owner = [&]() { return _mpi_blk++ % _mpi_np; };
 
-        auto accumulate_trace_local_owned =
-            [&](const Index_t row_val, const Index_t col_val,
-                const EigenMatrix& block, double& trace_accum) {
-                const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
-                const Index_t num_rep =
-                    Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
-                const Index_t i_start = row_val * num_rep;
-                const Index_t j_start = col_val * num_rep;
-
-                for (Index_t i = 0; i < num_rep; ++i) {
-                    const int global_i = static_cast<int>(i_start + i);
-                    const int owner_row =
-                        (global_i / _mpi_bs) % _mpi_st.nprow();
-                    if (owner_row != _mpi_st.myrow()) continue;
-
-                    const int local_i = _mpi_st.local_index_for_global(
-                        global_i, _mpi_bs, _mpi_st.myrow(), _mpi_st.nprow());
-
-                    for (Index_t j = 0; j < num_rep; ++j) {
-                        const int global_j = static_cast<int>(j_start + j);
-                        const int owner_col =
-                            (global_j / _mpi_bs) % _mpi_st.npcol();
-                        if (owner_col != _mpi_st.mycol()) continue;
-
-                        const int local_j = _mpi_st.local_index_for_global(
-                            global_j, _mpi_bs, _mpi_st.mycol(),
-                            _mpi_st.npcol());
-                        trace_accum +=
-                            _mpi_inv[static_cast<std::size_t>(local_i) +
-                                     static_cast<std::size_t>(local_j) *
-                                         _mpi_lr] *
-                            block(i, j);
-                    }
-                }
-            };
-
-        auto accumulate_owned_block = [&](const int owner, const Index_t row_val,
-                                          const Index_t col_val,
-                                          const std::vector<FieldMatrixd>& fields,
-                                          const bool transpose_field = false) {
+        auto acquire_inv_block = [&](const Index_t row_val,
+                                     const Index_t col_val,
+                                     const int owner) {
             const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
             const Index_t num_rep =
                 Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+            const Index_t i_start = row_val * num_rep;
+            const Index_t j_start = col_val * num_rep;
+            EigenMatrix inv_block;
 
-            for (Index_t elt = 0; elt < n_hp; ++elt) {
-                EigenMatrix root_block(num_rep, num_rep);
-                if (_mpi_rank == owner) {
-                    if (!transpose_field) {
-                        root_block =
-                            fields[elt].block(0, 0, num_rep, num_rep);
-                    } else {
-                        root_block = fields[elt]
-                                         .block(0, 0, num_rep, num_rep)
-                                         .transpose();
-                    }
-                }
-
-                if (_mpi_np > 1) {
-                    MPI_Bcast(root_block.data(),
-                              static_cast<int>(num_rep * num_rep),
-                              MPI_DOUBLE, owner, MPI_COMM_WORLD);
-                }
-                accumulate_trace_local_owned(row_val, col_val, root_block,
-                                             Cdl[elt]);
+            if (_mpi_np == 1) {
+                inv_block = invC.block(i_start, j_start, num_rep, num_rep);
+                return std::pair<int, EigenMatrix>(owner, std::move(inv_block));
             }
+
+            if (_mpi_rank == 0) {
+                EigenMatrix root_block =
+                    invC.block(i_start, j_start, num_rep, num_rep);
+                if (owner == 0) {
+                    inv_block = std::move(root_block);
+                } else {
+                    MPI_Send(root_block.data(), static_cast<int>(num_rep * num_rep),
+                             MPI_DOUBLE, owner, _mpi_tag, MPI_COMM_WORLD);
+                }
+            } else if (_mpi_rank == owner) {
+                inv_block.resize(num_rep, num_rep);
+                MPI_Recv(inv_block.data(), static_cast<int>(num_rep * num_rep),
+                         MPI_DOUBLE, 0, _mpi_tag, MPI_COMM_WORLD,
+                         MPI_STATUS_IGNORE);
+            }
+            ++_mpi_tag;
+            return std::pair<int, EigenMatrix>(owner, std::move(inv_block));
         };
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
         const int owner00 = next_owner();
+        auto [owner00_recv, inv00] = acquire_inv_block(0, 0, owner00);
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-            if (owner00 == _mpi_rank) {
-                const EigenMatrix inv00 =
-                    EigenMatrix::Zero(number_of_rep_indices,
-                                      number_of_rep_indices);
+            if (owner00_recv == _mpi_rank) {
                 accumulate_local_block(0, 0, DKffa[elt], inv00, Cdl[elt],
                                        Bdl[elt]);
             }
         }
-        accumulate_owned_block(owner00, 0, 0, DKffa);
 #else
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             if (true) {
@@ -458,38 +419,35 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
 #ifdef GPR_LINALG_SCALAPACK
             const int owner_kdf = next_owner();
+            auto [owner10, inv10] =
+                acquire_inv_block(uDdim[n], 0, owner_kdf);
+            auto [owner01, inv01] =
+                acquire_inv_block(0, uDdim[n], owner_kdf);
             const int owner_diag = next_owner();
+            auto [owner11, inv11] =
+                acquire_inv_block(uDdim[n], uDdim[n], owner_diag);
 
-            if (owner_kdf == _mpi_rank) {
+            if (owner10 == _mpi_rank) {
                 cov_func.calculateGradOfCovMatrixWithDerivatives(
                     x_loc_1, x_loc_0, dims1, Kdf);
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    const EigenMatrix inv10 =
-                        EigenMatrix::Zero(number_of_rep_indices,
-                                          number_of_rep_indices);
                     accumulate_local_block(uDdim[n], 0, Kdf[elt], inv10,
                                            Cdl[elt], Bdl[elt]);
-                    accumulate_local_block(0, uDdim[n], Kdf[elt], inv10,
+                    accumulate_local_block(0, uDdim[n], Kdf[elt], inv01,
                                            Cdl[elt], Bdl[elt], true);
                 }
             }
-            accumulate_owned_block(owner_kdf, uDdim[n], 0, Kdf);
-            accumulate_owned_block(owner_kdf, 0, uDdim[n], Kdf, true);
 
-            if (owner_diag == _mpi_rank) {
+            if (owner11 == _mpi_rank) {
                 cov_func.calculateGradOfCovMatrixWithDerivatives2(
                     x_loc_1, x_loc_1, dims1, dims1, D);
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    const EigenMatrix inv11 =
-                        EigenMatrix::Zero(number_of_rep_indices,
-                                          number_of_rep_indices);
                     accumulate_local_block(uDdim[n], uDdim[n], D[elt], inv11,
                                            Cdl[elt], Bdl[elt]);
                 }
             }
-            accumulate_owned_block(owner_diag, uDdim[n], uDdim[n], D);
 #else
             if (true) {
                 cov_func.calculateGradOfCovMatrixWithDerivatives(
@@ -514,26 +472,24 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
 #ifdef GPR_LINALG_SCALAPACK
                 const int owner_pair = next_owner();
-                if (owner_pair == _mpi_rank) {
+                auto [owner_nm, inv_nm] =
+                    acquire_inv_block(uDdim[n], uDdim[m], owner_pair);
+                auto [owner_mn, inv_mn] =
+                    acquire_inv_block(uDdim[m], uDdim[n], owner_pair);
+                if (owner_nm == _mpi_rank) {
                     dims2(0, 0) = uDdim[m];
                     extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
                         x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                        const EigenMatrix inv_nm =
-                            EigenMatrix::Zero(number_of_rep_indices,
-                                              number_of_rep_indices);
                         accumulate_local_block(uDdim[n], uDdim[m], Kdf2[elt],
                                                inv_nm, Cdl[elt], Bdl[elt]);
                         accumulate_local_block(uDdim[m], uDdim[n], Kdf2[elt],
-                                               inv_nm, Cdl[elt], Bdl[elt],
+                                               inv_mn, Cdl[elt], Bdl[elt],
                                                true);
                     }
                 }
-                accumulate_owned_block(owner_pair, uDdim[n], uDdim[m], Kdf2);
-                accumulate_owned_block(owner_pair, uDdim[m], uDdim[n], Kdf2,
-                                       true);
 #else
                 if (true) {
                     dims2(0, 0) = uDdim[m];

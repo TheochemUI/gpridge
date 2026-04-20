@@ -515,8 +515,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     alpha = linalg::back_solve(L, b);
 
 #ifdef GPR_LINALG_SCALAPACK
-    linalg::cache_cholesky_inverse(L);
-    invC.resize(0, 0);
+    invC = linalg::cholesky_inverse_root(L);
 #else
     invC = linalg::cholesky_inverse(L);
 #endif
