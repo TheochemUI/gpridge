@@ -345,6 +345,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 
     Index_t block_idx = 0;
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
+        block_cols[static_cast<size_t>(block_idx)] = 0;
         if (owns_block(block_idx)) {
             cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
             assign_block_contrib(0, 0, C_temp, block_idx);
@@ -355,6 +356,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if ((ind_Ddim_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim2.size(); ++i, ++block_idx) {
             const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
+            block_cols[static_cast<size_t>(block_idx)] = pred_block;
             if (!owns_block(block_idx)) continue;
 
             dims2(0, 0) = pred_block;
@@ -372,6 +374,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     if ((ind_Ddim2_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim.size(); ++i, ++block_idx) {
             const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+            block_cols[static_cast<size_t>(block_idx)] = 0;
             if (!owns_block(block_idx)) continue;
 
             dims1(0, 0) = obs_block;
@@ -395,6 +398,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
         for (Index_t j = 0; j < uDdim2.size(); ++j, ++block_idx) {
             const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
+            block_cols[static_cast<size_t>(block_idx)] = pred_block;
             if (!owns_block(block_idx)) continue;
 
             dims2(0, 0) = pred_block;
