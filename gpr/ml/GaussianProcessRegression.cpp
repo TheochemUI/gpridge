@@ -1290,6 +1290,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
     auto opt_settings = opt_alg_settings;
+    const double max_log_magnsigma2 = std::log(2.0);
+
+    if (parameters_cf.size() > 0) {
+        parameters_cf(0) = std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
+    }
 
     unit_lengthscale.setConstant(1.0);
     distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
