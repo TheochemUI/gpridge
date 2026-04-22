@@ -34,14 +34,26 @@ fi
 if [[ -z "${PETMAD_POS}" && -f "${ROOT}/d016_pos.con" ]]; then
     PETMAD_POS="${ROOT}/d016_pos.con"
 fi
+if [[ -z "${PETMAD_POS}" && -f "${HOME}/gpr_optim_scalapack/d016_pos.con" ]]; then
+    PETMAD_POS="${HOME}/gpr_optim_scalapack/d016_pos.con"
+fi
 if [[ -z "${PETMAD_ORIENT}" && -f "${ROOT}/d016_direction.dat" ]]; then
     PETMAD_ORIENT="${ROOT}/d016_direction.dat"
+fi
+if [[ -z "${PETMAD_ORIENT}" && -f "${HOME}/gpr_optim_scalapack/d016_direction.dat" ]]; then
+    PETMAD_ORIENT="${HOME}/gpr_optim_scalapack/d016_direction.dat"
 fi
 if [[ -z "${PETMAD_CONFIG}" && -f "${ROOT}/d016_params.bin" ]]; then
     PETMAD_CONFIG="${ROOT}/d016_params.bin"
 fi
+if [[ -z "${PETMAD_CONFIG}" && -f "${HOME}/gpr_optim_scalapack/d016_params.bin" ]]; then
+    PETMAD_CONFIG="${HOME}/gpr_optim_scalapack/d016_params.bin"
+fi
 if [[ -z "${PETMAD_MODEL}" && -f "${ROOT}/pet-mad.pt" ]]; then
     PETMAD_MODEL="${ROOT}/pet-mad.pt"
+fi
+if [[ -z "${PETMAD_MODEL}" && -f "${HOME}/gpr_optim_scalapack/pet-mad.pt" ]]; then
+    PETMAD_MODEL="${HOME}/gpr_optim_scalapack/pet-mad.pt"
 fi
 
 mkdir -p "${OUT_DIR}"
