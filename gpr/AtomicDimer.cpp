@@ -528,7 +528,7 @@ void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
         if (R_latest_conv.size() != 0) {
             middle_point.R = R_latest_conv;
             orient = orient_latest_conv;
-            log_man << "Started relaxation phase from the latest converged "
+            log_man << "Started relaxation phase from the latest accepted "
                        "dimer.\n";
         } else {
             middle_point.R = middle_point_init.R;
@@ -1178,6 +1178,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             outer_iter);
 
         evaluateAccurateEnergyAndForce(middle_point, potential);
+        // Anchor the next outer phase on the last accurately evaluated state.
+        // Otherwise one rank can keep restarting from a stale GP-internal
+        // "converged" geometry while another exits via the distance guard,
+        // which amplifies tiny GP differences into different outer-loop paths.
+        R_latest_conv = middle_point.R;
+        orient_latest_conv = orient;
 
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
             log_man << "Final convergence obtained after " << outer_iter + 1
