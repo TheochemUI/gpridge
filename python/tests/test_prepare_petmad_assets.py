@@ -51,8 +51,8 @@ def test_write_capnp_params_from_toml(tmp_path):
 
     assert message.problem.actdistFro == 30.3
     assert message.problem.dimerSep == 0.01
-    assert message.problem.relaxation.warmupFromInitialLocation == 1
-    assert message.problem.relaxation.warmupFromInitHyperparameters == 2
+    assert message.problem.relaxation.warmupFromInitialLocation == 0
+    assert message.problem.relaxation.warmupFromInitHyperparameters == 1
     assert message.gpr.gpSigma2 == 1.0e-5
     assert message.optimizer.maxIter == 400
 

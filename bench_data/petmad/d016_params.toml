@@ -30,8 +30,8 @@ convergenceAngle = 0.0873
 maxOuterIterations = 300
 maxInnerIterations = 200
 maxRotationIterations = 10
-num_bigiter_initloc = 1
-num_bigiter_initparam = 2
+num_bigiter_initloc = 0
+num_bigiter_initparam = 1
 assumeManyIterations = true
 useGprForInitialTranslation = true
 
