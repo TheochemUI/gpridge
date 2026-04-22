@@ -18,6 +18,13 @@ PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-}"
 
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-2}"
 
+# readcon-core expects cbindgen during configure. On shared hosts it is
+# often installed with cargo into ~/.cargo/bin without being on PATH in
+# non-interactive pixi sessions.
+if ! command -v cbindgen >/dev/null 2>&1 && [[ -x "${HOME}/.cargo/bin/cbindgen" ]]; then
+    export PATH="${HOME}/.cargo/bin:${PATH}"
+fi
+
 if [[ -z "${PETMAD_POS}" && -f "${ROOT}/d016_pos.con" ]]; then
     PETMAD_POS="${ROOT}/d016_pos.con"
 fi
