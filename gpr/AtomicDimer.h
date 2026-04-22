@@ -459,7 +459,7 @@ private:
 
     /**
      * Number of outer iterations started from the initial location before
-     * switching to the latest accepted dimer.
+     * switching to the latest converged dimer.
      */
     gpr::Index_t num_bigiter_initloc;
 
