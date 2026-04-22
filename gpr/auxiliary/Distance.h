@@ -215,6 +215,10 @@ public:
                      const gpr::AtomsConfiguration& conf_info,
                      const gpr::FieldMatrixd& lengthscale,
                      std::vector<gpr::FieldMatrixd>& dist);
+    void dist_at_vec_cached(const gpr::Coord& x1, const gpr::Coord& x2,
+                            const gpr::AtomsConfiguration& conf_info,
+                            const gpr::FieldMatrixd& lengthscale,
+                            std::vector<gpr::FieldMatrixd>& dist);
 
     /**
      * @brief Give the distance from each moving atom to its nearest neighbour
