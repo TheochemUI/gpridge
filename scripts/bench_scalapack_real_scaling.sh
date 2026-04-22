@@ -134,6 +134,7 @@ configure_build() {
     if (( ${#_lib_dirs[@]} > 0 )); then
         library_path_add="$(IFS=:; printf '%s' "${_lib_dirs[*]}")"
         meson_args+=(--native-file "${native_file}")
+        export LD_LIBRARY_PATH="${library_path_add}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
     fi
 
     if [[ -n "${library_path_add}" ]]; then
