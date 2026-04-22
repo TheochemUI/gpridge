@@ -24,6 +24,7 @@
 #include "rgpot/XTBPot/XTBPot.hpp"
 #endif
 #ifdef RGPOT_HAS_METATOMIC
+#include <ATen/Parallel.h>
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
 
@@ -43,6 +44,25 @@
 
 #ifdef USE_READCON
 #include "readcon-core.h"
+#endif
+
+#ifdef RGPOT_HAS_METATOMIC
+namespace {
+
+void configureMetatomicTorchThreads()
+{
+    int intra_threads = 1;
+    if (const char* env = std::getenv("OMP_NUM_THREADS"); env != nullptr) {
+        const int parsed = std::atoi(env);
+        if (parsed > 0) intra_threads = parsed;
+    }
+
+    // Align libtorch pools with the per-process thread budget under MPI.
+    at::set_num_threads(intra_threads);
+    at::set_num_interop_threads(1);
+}
+
+}  // namespace
 #endif
 
 // ---------------------------------------------------------------------------
@@ -340,6 +360,7 @@ int main(int argc, char** argv)
                 std::cerr << "Error: --model required for metatomic potential\n";
                 return 1;
             }
+            configureMetatomicTorchThreads();
             rgpot::MetatomicConfig mcfg;
             mcfg.model_path = cli.model_path;
             mcfg.device = "cpu";
