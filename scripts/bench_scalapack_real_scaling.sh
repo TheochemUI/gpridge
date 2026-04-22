@@ -127,12 +127,11 @@ configure_build() {
         return
     fi
 
-    local native_file="${BUILD_DIR}/torch_native.ini"
+    local native_file="${ROOT}/.bench-scalapack-real-native.ini"
     local library_path_add=""
     local meson_args=()
     local lib_dir_output=""
     local -a _lib_dirs=()
-    mkdir -p "${BUILD_DIR}"
     lib_dir_output="$(write_torch_native_file "${native_file}")"
     if [[ -n "${lib_dir_output}" ]]; then
         mapfile -t _lib_dirs <<< "${lib_dir_output}"
