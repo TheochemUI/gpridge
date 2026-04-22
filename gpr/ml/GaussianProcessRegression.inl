@@ -474,7 +474,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
 #ifdef GPR_LINALG_SCALAPACK
-    if (!using_local_dense_linalg_ && hasTrainingPermutation()) {
+    if (hasTrainingPermutation()) {
         FieldMatrixd x_loc_probe_1(1, (Index_t)x.cols() + 1);
         FieldMatrixd x_loc_probe_2(1, (Index_t)x.cols() + 1);
         x_loc_probe_1.setZero();
@@ -535,7 +535,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-        if (!using_local_dense_linalg_ && hasTrainingPermutation()) {
+        if (hasTrainingPermutation()) {
             const Index_t tile_size =
                 static_cast<Index_t>(_mpi_st.block_size());
             const Index_t expected_tile_size =
@@ -657,7 +657,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
             }
-        } else if (!using_local_dense_linalg_) {
+        } else {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
                     const FieldMatrixd& field, std::vector<double>& dk_local,
@@ -741,64 +741,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
 
-        if (!using_local_dense_linalg_) {
-            for (Index_t elt = 0; elt < n_hp; ++elt)
-                Cdl[elt] = linalg::trace_cholesky_solve_scalapack_distributed(
-                    L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
-        } else {
-            for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                accumulateBlockContribution(ind_Ddim, ind_Ddim, 0, 0,
-                                            DKffa[elt], invC, b, Cdl[elt],
-                                            Bdl[elt]);
-            }
-            std::vector<FieldMatrixd> Kdf;
-            std::vector<FieldMatrixd> Kdf2;
-            std::vector<FieldMatrixd> D;
-
-            for (Index_t n = 0; n < uDdim.size(); ++n) {
-                Kdf.clear();
-                Kdf2.clear();
-                D.clear();
-
-                dims1(0, 0) = uDdim[n];
-                extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
-
-                cov_func.calculateGradOfCovMatrixWithDerivatives(
-                    x_loc_1, x_loc_0, dims1, Kdf);
-                cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                    x_loc_1, x_loc_1, dims1, dims1, D);
-
-                for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    accumulateBlockContribution(ind_Ddim, ind_Ddim, uDdim[n],
-                                                0, Kdf[elt], invC, b,
-                                                Cdl[elt], Bdl[elt]);
-                    accumulateBlockContribution(ind_Ddim, ind_Ddim, 0,
-                                                uDdim[n], Kdf[elt], invC, b,
-                                                Cdl[elt], Bdl[elt], true);
-                    accumulateBlockContribution(ind_Ddim, ind_Ddim, uDdim[n],
-                                                uDdim[n], D[elt], invC, b,
-                                                Cdl[elt], Bdl[elt]);
-                }
-
-                for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                    dims2(0, 0) = uDdim[m];
-                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
-                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                        x_loc_1, x_loc_2, dims1, dims2, Kdf2);
-
-                    for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                        accumulateBlockContribution(ind_Ddim, ind_Ddim,
-                                                    uDdim[n], uDdim[m],
-                                                    Kdf2[elt], invC, b,
-                                                    Cdl[elt], Bdl[elt]);
-                        accumulateBlockContribution(ind_Ddim, ind_Ddim,
-                                                    uDdim[m], uDdim[n],
-                                                    Kdf2[elt], invC, b,
-                                                    Cdl[elt], Bdl[elt], true);
-                    }
-                }
-            }
-        }
+        for (Index_t elt = 0; elt < n_hp; ++elt)
+            Cdl[elt] = linalg::trace_cholesky_solve_scalapack_distributed(
+                L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
 #else
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             if (true) {
@@ -863,7 +808,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         // Evaluate the gradient with respect to covariance function parameters.
         {
 #ifdef GPR_LINALG_SCALAPACK
-            if (!using_local_dense_linalg_ && _mpi_np > 1 && n_hp > 0) {
+            if (_mpi_np > 1 && n_hp > 0) {
                 linalg::ordered_sum_bcast(Bdl.data(),
                                           static_cast<int>(n_hp));
             }

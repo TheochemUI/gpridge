@@ -23,7 +23,6 @@
 #endif
 
 #define EIGEN_NO_DEBUG
-#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
 #include <cfloat>
@@ -38,44 +37,6 @@
 
 namespace gpr {
 
-namespace {
-
-bool denseCholesky(const EigenMatrix& C, EigenMatrix& L)
-{
-    Eigen::LLT<EigenMatrix> llt;
-    llt.compute(C);
-    if (llt.info() == Eigen::NumericalIssue) return false;
-    L = llt.matrixL();
-    return true;
-}
-
-Eigen::VectorXd denseForwardSolve(const EigenMatrix& L,
-                                  const Eigen::VectorXd& b)
-{
-    return L.triangularView<Eigen::Lower>().solve(b);
-}
-
-Eigen::VectorXd denseBackSolve(const EigenMatrix& L, const Eigen::VectorXd& b)
-{
-    return L.transpose().triangularView<Eigen::Upper>().solve(b);
-}
-
-EigenMatrix denseCholeskyInverse(const EigenMatrix& L)
-{
-    EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
-        EigenMatrix::Identity(L.rows(), L.cols()));
-    EigenMatrix invC;
-    invC.noalias() = L_inv.transpose() * L_inv;
-    return invC;
-}
-
-double denseLogDetCholesky(const EigenMatrix& L)
-{
-    return L.diagonal().array().log().sum();
-}
-
-}  // namespace
-
 GaussianProcessRegression::GaussianProcessRegression()
 {
     sigma2 = 1e-7;
@@ -88,8 +49,6 @@ GaussianProcessRegression::GaussianProcessRegression()
 
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
-    using_local_dense_linalg_ = false;
-
     num_of_potential_calls = 0;
     failedOptimizer = false;
     fps_options.history = 5;
@@ -117,28 +76,6 @@ bool GaussianProcessRegression::hasTrainingPermutation() const
 {
     return has_training_permutation_;
 }
-
-#ifdef GPR_LINALG_SCALAPACK
-bool GaussianProcessRegression::shouldUseDenseSubsetLinalg(
-    const Eigen::VectorXd& x_ind, const Eigen::Index n_rows) const
-{
-    if (n_rows <= 0 || x_ind.size() == 0) return false;
-
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (!mpi_up) return false;
-
-    int nprocs = 1;
-    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    if (nprocs == 1) return false;
-
-    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
-    if (tile_size <= 0 || n_rows % tile_size != 0) return false;
-
-    const int n_obs = static_cast<int>(n_rows) / tile_size;
-    return n_obs <= dense_subset_max_observations_;
-}
-#endif
 
 EigenMatrix GaussianProcessRegression::permuteTrainingRows(
     const EigenMatrix& input) const
@@ -660,8 +597,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     } else {
         calculateMeanPrediction(y);
 
-        zc = using_local_dense_linalg_ ? denseLogDetCholesky(L)
-                                       : linalg::log_det_cholesky(L);
+        zc = linalg::log_det_cholesky(L);
         edata = 0.5 * n * log(2 * M_PI) + zc +
                 0.5 * b.dot(b);  // Line 7, zc should be negative
 
@@ -747,15 +683,12 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
     const auto alpha_start = std::chrono::steady_clock::now();
-    alpha = using_local_dense_linalg_ ? denseBackSolve(L, b)
-                                      : linalg::back_solve(L, b);
+    alpha = linalg::back_solve(L, b);
     const double alpha_seconds =
         profile_gradient_split ? reduce_max_seconds(elapsed_seconds(alpha_start))
                                : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (using_local_dense_linalg_)
-        invC = denseCholeskyInverse(L);
     const double inverse_seconds = 0.0;
 #else
     invC = linalg::cholesky_inverse(L);
@@ -1016,67 +949,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 {
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
-    if (shouldUseDenseSubsetLinalg(x_ind, x.rows())) {
-        using_local_dense_linalg_ = true;
-        evaluateTrainingCovarianceMatrix(x, x_ind, C);
-
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) {
-            int nprocs = 1;
-            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-            if (nprocs > 1) {
-                MPI_Bcast(C.data(), static_cast<int>(C.size()), MPI_DOUBLE, 0,
-                          MPI_COMM_WORLD);
-            }
-        }
-
-        if (hasTrainingPermutation())
-            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-        if (jitter_sigma2 > 0.) {
-            C.diagonal().array() += jitter_sigma2;
-        }
-
-        if (use_correction_) {
-            double K_sum = C.diagonal().sum();
-            Eigen::Index n = C.rows();
-            double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
-            if (std::abs(denom) > 1e-30) {
-                double corr = K_sum * K_sum / denom;
-                C.diagonal().array() += corr;
-            }
-        }
-
-        if (denseCholesky(C, L)) {
-            return true;
-        }
-
-        double rescue_jitter = std::max(jitter_sigma2, 1e-10);
-        for (int attempt = 0; attempt < 5; ++attempt) {
-            evaluateTrainingCovarianceMatrix(x, x_ind, C);
-            if (mpi_up) {
-                int nprocs = 1;
-                MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-                if (nprocs > 1) {
-                    MPI_Bcast(C.data(), static_cast<int>(C.size()), MPI_DOUBLE,
-                              0, MPI_COMM_WORLD);
-                }
-            }
-            if (hasTrainingPermutation())
-                C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-            C.diagonal().array() += rescue_jitter;
-            if (denseCholesky(C, L)) {
-                return true;
-            }
-            rescue_jitter *= 10.0;
-        }
-        return false;
-    }
-
-    using_local_dense_linalg_ = false;
     return decomposeCovarianceMatrixScalapack(x, x_ind);
 #else
-    using_local_dense_linalg_ = false;
     prepareTrainingPermutation(x_ind);
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
     if (hasTrainingPermutation())
@@ -1123,8 +997,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
-    a = using_local_dense_linalg_ ? denseBackSolve(L, b)
-                                  : linalg::back_solve(L, b);
+    a = linalg::back_solve(L, b);
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(
@@ -1132,9 +1005,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
 {
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
-    b = using_local_dense_linalg_
-            ? denseForwardSolve(L, permuteTrainingVector(y))
-            : linalg::forward_solve(L, permuteTrainingVector(y));
+    b = linalg::forward_solve(L, permuteTrainingVector(y));
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
