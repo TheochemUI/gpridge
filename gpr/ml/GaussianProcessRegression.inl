@@ -446,7 +446,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
         auto assemble_gradient_tile =
             [&](const EigenMatrix& x1_tile, const EigenMatrix& x2_tile,
-                std::vector<FieldMatrixd>& tile_grads) {
+                std::vector<EigenMatrix>& tile_grads) {
                 tile_grads.clear();
 
                 FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
@@ -545,7 +545,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 }
             };
 
-        std::vector<FieldMatrixd> first_tile_grads;
+        std::vector<EigenMatrix> first_tile_grads;
         assemble_gradient_tile(x_tiled.middleRows(0, tile_size),
                                x_tiled.middleRows(0, tile_size),
                                first_tile_grads);
@@ -558,7 +558,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
             auto accumulate_tile =
                 [&](const Index_t obs_i, const Index_t obs_j,
-                    const std::vector<FieldMatrixd>& tile_grads) {
+                    const std::vector<EigenMatrix>& tile_grads) {
                     const Index_t row_start = obs_i * tile_size;
                     const Index_t col_start = obs_j * tile_size;
                     const bool diagonal_tile = (obs_i == obs_j);
@@ -608,7 +608,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     const EigenMatrix x_j =
                         x_tiled.middleRows(obs_j * tile_size, tile_size);
-                    std::vector<FieldMatrixd> tile_grads;
+                    std::vector<EigenMatrix> tile_grads;
                     assemble_gradient_tile(x_i, x_j, tile_grads);
                     accumulate_tile(obs_i, obs_j, tile_grads);
                 }
