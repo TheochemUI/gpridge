@@ -59,9 +59,8 @@ public:
 
     static int recommended_block_size(int requested_block, int nprocs)
     {
+        (void)nprocs;
         if (requested_block <= 0) return 64;
-        if (nprocs == 1) return requested_block * 2;
-        if (nprocs >= 16) return requested_block * 2;
         return requested_block;
     }
 
