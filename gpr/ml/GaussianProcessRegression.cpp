@@ -210,7 +210,10 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix cov_matrix, KK;
+    EigenMatrix cov_matrix;
+#ifndef GPR_LINALG_SCALAPACK
+    EigenMatrix KK;
+#endif
     Eigen::VectorXd V;
     Eigen::VectorXd VarEG_R;
     aux::AuxiliaryFunctionality aux_func;
@@ -218,19 +221,50 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
+#ifndef GPR_LINALG_SCALAPACK
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
     KK = permuteTrainingRows(KK);
+#endif
 
     // Cov = gp_trcov(gp,R2);
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs > 1) {
+            MPI_Bcast(cov_matrix.data(), static_cast<int>(cov_matrix.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        }
+    }
+#endif
 
     // V = diag(Cov);
     V = cov_matrix.diagonal();
 
     // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
+#ifdef GPR_LINALG_SCALAPACK
+    EigenMatrix R_train =
+        hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
+    Eigen::VectorXd R_train_ind =
+        hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                 : R_indices;
+    int desc_kk[9];
+    std::vector<double> KK_dist;
+    assembleCrossCovarianceDistributed(R_train, R_mod, R_train_ind, R_mod_ind,
+                                       KK_dist, desc_kk);
+    VarEG_R =
+        V - linalg::forward_solve_mat_colwise_squared_norm_distributed(
+                L, std::move(KK_dist), desc_kk, static_cast<int>(R_train.rows()),
+                static_cast<int>(R_mod.rows()));
+#else
     VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+#endif
 
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
@@ -344,6 +378,76 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
                                  *const_cov_fun, Ktemp);
     C.noalias() += Ktemp;
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+void GaussianProcessRegression::assembleCrossCovarianceDistributed(
+    const EigenMatrix& x1, const EigenMatrix& x2,
+    const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+    std::vector<double>& cov_dist, int* desc)
+{
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize(static_cast<int>(x1_ind.maxCoeff()) + 1);
+
+    const int m = static_cast<int>(x1.rows());
+    const int n = static_cast<int>(x2.rows());
+    const Index_t tile_size = static_cast<Index_t>(st.block_size());
+    gpr::assertMsg(tile_size > 0 && m % tile_size == 0 && n % tile_size == 0,
+                   "ScaLAPACK cross-covariance assembly requires aligned blocks");
+
+    st.make_desc(m, n, desc);
+    const int local_rows = st.local_rows(m);
+    cov_dist.assign(static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
+
+    const Index_t n_obs1 = static_cast<Index_t>(m) / tile_size;
+    const Index_t n_obs2 = static_cast<Index_t>(n) / tile_size;
+    const Eigen::VectorXd tile_ind1 = x1_ind.head(tile_size);
+    const Eigen::VectorXd tile_ind2 = x2_ind.head(tile_size);
+    Eigen::VectorXd tile_uDdim1, tile_uDdim2;
+    extractUniqueIndices(tile_ind1, tile_uDdim1);
+    extractUniqueIndices(tile_ind2, tile_uDdim2);
+
+    EigenMatrix tile_cov;
+    EigenMatrix tile_temp;
+    for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
+        const int row_start = static_cast<int>(obs_i * tile_size);
+        const EigenMatrix x_tile_i = x1.middleRows(row_start, tile_size);
+
+        for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
+            const int col_start = static_cast<int>(obs_j * tile_size);
+            if (!st.owns_global_entry(row_start, col_start)) continue;
+
+            const EigenMatrix x_tile_j = x2.middleRows(col_start, tile_size);
+            tile_cov.resize(tile_size, tile_size);
+            tile_cov.setZero();
+
+            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
+                                         tile_uDdim1, tile_ind2, tile_uDdim2,
+                                         *sexpat_cov_func, tile_temp, false);
+            tile_cov.noalias() += tile_temp;
+            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
+                                         tile_uDdim1, tile_ind2, tile_uDdim2,
+                                         *const_cov_fun, tile_temp, false);
+            tile_cov.noalias() += tile_temp;
+
+            const int local_row_start =
+                st.local_index_for_global(row_start, st.block_size(),
+                                          st.myrow(), st.nprow());
+            const int local_col_start =
+                st.local_index_for_global(col_start, st.block_size(),
+                                          st.mycol(), st.npcol());
+            for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
+                const size_t col_offset =
+                    static_cast<size_t>(local_col_start + local_j) *
+                    local_rows;
+                for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
+                    cov_dist[static_cast<size_t>(local_row_start + local_i) +
+                             col_offset] = tile_cov(local_i, local_j);
+                }
+            }
+        }
+    }
+}
+#endif
 
 void GaussianProcessRegression::assignBlockToMatrix(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,

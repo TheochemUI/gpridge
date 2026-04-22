@@ -832,4 +832,68 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
         EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
 }
 
+TEST_F(ScalapackScalingTest, VariancePredictionIsRankStable)
+{
+    buildProblem(24);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(2, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.05;
+    test_pt.R(1, 5) = 3.15;
+    test_pt.E.resize(1, 2);
+    test_pt.E.setZero();
+    test_pt.G.resize(2, 6);
+    test_pt.G.setZero();
+
+    gpr_model.calculateVariance(test_pt);
+
+#ifdef GPR_LINALG_SCALAPACK
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+
+    Eigen::VectorXd local(
+        static_cast<Eigen::Index>(test_pt.E.size() + test_pt.G.size()));
+    std::copy_n(test_pt.E.data(), test_pt.E.size(), local.data());
+    std::copy_n(test_pt.G.data(), test_pt.G.size(),
+                local.data() + test_pt.E.size());
+
+    Eigen::VectorXd root = local;
+    MPI_Bcast(root.data(), static_cast<int>(root.size()), MPI_DOUBLE, 0,
+              MPI_COMM_WORLD);
+
+    EXPECT_TRUE(local.isApprox(root, 1e-10));
+#else
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 1)));
+#endif
+}
+
 }  // anonymous namespace
