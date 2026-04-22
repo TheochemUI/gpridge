@@ -636,6 +636,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // )
         if (inner_iter > 0) {
             if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+                if (!assume_many_iterations) {
+                    R_previous = middle_point.R;
+                    orient_previous = orient;
+                }
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
