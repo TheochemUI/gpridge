@@ -327,7 +327,11 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     Eigen::VectorXd dense_alpha = Eigen::VectorXd::Zero(y.size());
 
 #ifdef GPR_LINALG_SCALAPACK
-    const int rank = gpr::linalg::ScalapackState::instance().myrank();
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) MPI_Init(nullptr, nullptr);
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     if (rank == 0) {
 #endif
         gpr::EigenMatrix dense_C;
