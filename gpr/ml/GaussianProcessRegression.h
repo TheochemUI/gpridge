@@ -330,6 +330,22 @@ private:
                                       const Eigen::VectorXd& uDdim2,
                                       CovFunc& cov_func, EigenMatrix& Ktemp);
 
+    /**
+     * @brief Accumulate local K(x1, x2)^T * weights contributions without
+     * materializing the full cross-covariance matrix.
+     *
+     * This follows the same block ownership scheme as
+     * applyCrossCovarianceFunction() but contracts each owned block directly
+     * against the relevant segment of \e weights.
+     */
+    template <typename CovFunc>
+    void accumulateCrossCovarianceMatVecLocal(
+        const EigenMatrix& x1, const EigenMatrix& x2,
+        const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+        const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
+        CovFunc& cov_func, const Eigen::VectorXd& weights,
+        Eigen::VectorXd& output);
+
 public:
     bool failedOptimizer;
     /**

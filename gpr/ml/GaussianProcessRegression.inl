@@ -274,6 +274,126 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 }
 
 template <typename CovFunc>
+void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
+    const EigenMatrix& x1, const EigenMatrix& x2,
+    const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+    const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
+    CovFunc& cov_func, const Eigen::VectorXd& weights,
+    Eigen::VectorXd& output)
+{
+    FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
+    FieldMatrixd C_temp;
+    FieldMatrixIdx dims1, dims2;
+    std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
+
+    const Index_t num_rep1 = getNumberOfRepetitiveIndices(ind_Ddim);
+    const Index_t num_rep2 = getNumberOfRepetitiveIndices(ind_Ddim2);
+
+    auto accumulate_block = [&](const Index_t row_val, const Index_t col_val,
+                                const FieldMatrixd& field,
+                                const bool transpose_field = false) {
+        const Index_t row_start = row_val * num_rep1;
+        const Index_t col_start = col_val * num_rep2;
+        const Eigen::Map<const Eigen::VectorXd> weight_block(
+            weights.data() + row_start, num_rep1);
+
+        const auto matrix_block = !transpose_field ? field : field.transpose();
+        output.segment(col_start, num_rep2).noalias() +=
+            matrix_block.transpose() * weight_block;
+    };
+
+    output.resize(x2.rows());
+    output.setZero();
+    dims1.resize(1, 1);
+    dims2.resize(1, 1);
+
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(),
+                                                   ind_Ddim.size());
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim2_copy(ind_Ddim2.data(),
+                                                    ind_Ddim2.size());
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& _mpi_st = linalg::ScalapackState::instance();
+    _mpi_st.initialize();
+    int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
+    int _mpi_blk = 0;
+#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#else
+#define GPR_OWN_BLOCK() true
+#endif
+
+    x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
+                    (Index_t)x1.cols() + 1);
+    x1_loc_0.setZero();
+    x2_loc_0.resize((Index_t)(ind_Ddim2_copy == 0).count(),
+                    (Index_t)x2.cols() + 1);
+    x2_loc_0.setZero();
+
+    extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
+    extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
+
+    if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
+        if (GPR_OWN_BLOCK()) {
+            cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
+            accumulate_block(0, 0, C_temp);
+        }
+    }
+
+    if ((ind_Ddim_copy == 0).count() > 0) {
+        for (Index_t i = 0; i < uDdim2.size(); ++i) {
+            if (GPR_OWN_BLOCK()) {
+                dims2(0, 0) = uDdim2[i];
+                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[i]).count(),
+                                (Index_t)x2.cols() + 1);
+                x2_loc_1.setZero();
+                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+                cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
+                accumulate_block(0, uDdim2[i], Kdf[0], true);
+            }
+        }
+    }
+
+    if ((ind_Ddim2_copy == 0).count() > 0) {
+        for (Index_t i = 0; i < uDdim.size(); ++i) {
+            if (GPR_OWN_BLOCK()) {
+                dims1(0, 0) = uDdim[i];
+                x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
+                                (Index_t)x1.cols() + 1);
+                x1_loc_1.setZero();
+                extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+                cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
+                accumulate_block(uDdim[i], 0, Kdf[0]);
+            }
+        }
+    }
+
+    for (Index_t i = 0; i < uDdim.size(); ++i) {
+        dims1(0, 0) = uDdim[i];
+        x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
+                        (Index_t)x1.cols() + 1);
+        x1_loc_1.setZero();
+        extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+        for (Index_t j = 0; j < uDdim2.size(); ++j) {
+            if (GPR_OWN_BLOCK()) {
+                dims2(0, 0) = uDdim2[j];
+                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
+                                (Index_t)x2.cols() + 1);
+                x2_loc_1.setZero();
+                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[j], x2_loc_1);
+                if (uDdim[i] == uDdim2[j]) {
+                    cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
+                } else {
+                    cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
+                }
+                accumulate_block(uDdim[i], uDdim2[j], Kdf2[0]);
+            }
+        }
+    }
+
+#undef GPR_OWN_BLOCK
+}
+
+template <typename CovFunc>
 void GaussianProcessRegression::calculateGradientWithCovFunc(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,

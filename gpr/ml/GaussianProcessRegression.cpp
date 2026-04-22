@@ -684,20 +684,13 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
-    // KK =
-    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
-    KK = permuteTrainingRows(KK);
-
     // When the most recent Cholesky rescue in decomposeCovarianceMatrix fails,
     // `a` keeps whatever size it had before (stale from a previous iteration
-    // with a differently-sized training set). KK is sized from the CURRENT
-    // R_matrix, so KK.transpose() * a would be an invalid matrix product
-    // (asserts at Eigen/src/Core/Product.h:96 in debug builds, silent UB in
-    // release). Emit NaN for energy/gradient so the caller's existing
-    // "Energy is not finite" path handles the failure cleanly; the path is
-    // already wired into the SCG/dimer outer loops as a retry signal.
-    if (KK.rows() != a.size()) {
+    // with a differently-sized training set). Emit NaN for energy/gradient so
+    // the caller's existing "Energy is not finite" path handles the failure
+    // cleanly; the path is already wired into the SCG/dimer outer loops as a
+    // retry signal.
+    if (R_matrix.rows() != a.size()) {
         const double nan = std::numeric_limits<double>::quiet_NaN();
         image1.E.resize(1, N_im);
         image1.G.resize(N_im, D);
@@ -708,8 +701,46 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         return;
     }
 
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd a_unpermuted =
+        hasTrainingPermutation() ? gpr::unpermuteVector(a, training_permutation_)
+                                 : a;
+    Eigen::VectorXd EG_R_local = Eigen::VectorXd::Zero(R_mod.rows());
+    Eigen::VectorXd uDdim, uDdim2;
+    extractUniqueIndices(R_indices, uDdim);
+    extractUniqueIndices(R_mod_ind, uDdim2);
+
+    accumulateCrossCovarianceMatVecLocal(
+        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+        *const_cov_fun, a_unpermuted, EG_R_local);
+    {
+        Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
+        accumulateCrossCovarianceMatVecLocal(
+            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+            *sexpat_cov_func, a_unpermuted, tmp);
+        EG_R_local += tmp;
+    }
+
+    EG_R = EG_R_local;
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, EG_R.data(), static_cast<int>(EG_R.size()),
+                          MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        }
+    }
+#else
+    // KK =
+    // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    KK = permuteTrainingRows(KK);
+
     // EG_R = KK'*a;
     EG_R.noalias() = KK.transpose() * a;
+#endif
 
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);

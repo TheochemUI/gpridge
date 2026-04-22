@@ -338,6 +338,24 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
                   MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
     EXPECT_TRUE(grad_min.isApprox(grad_max, 1e-12));
 
+    Eigen::VectorXd probe_energy_min =
+        Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size());
+    Eigen::VectorXd probe_energy_max = probe_energy_min;
+    MPI_Allreduce(MPI_IN_PLACE, probe_energy_min.data(), probe_energy_min.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, probe_energy_max.data(), probe_energy_max.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_energy_min.isApprox(probe_energy_max, 1e-12));
+
+    Eigen::VectorXd probe_grad_min =
+        Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size());
+    Eigen::VectorXd probe_grad_max = probe_grad_min;
+    MPI_Allreduce(MPI_IN_PLACE, probe_grad_min.data(), probe_grad_min.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, probe_grad_max.data(), probe_grad_max.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_grad_min.isApprox(probe_grad_max, 1e-12));
+
     double energy_min = analytical.energy;
     double energy_max = analytical.energy;
     MPI_Allreduce(MPI_IN_PLACE, &energy_min, 1, MPI_DOUBLE, MPI_MIN,
