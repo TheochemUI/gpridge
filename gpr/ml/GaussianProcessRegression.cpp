@@ -560,8 +560,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 #endif
 
     if (hasTrainingPermutation()) {
-        alpha = gpr::unpermuteVector(alpha, training_permutation_);
 #ifndef GPR_LINALG_SCALAPACK
+        alpha = gpr::unpermuteVector(alpha, training_permutation_);
         invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
 #endif
     }
