@@ -44,6 +44,9 @@ fi
 if [[ -n "${GPR_SCALAPACK_NPROW:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_SCALAPACK_NPROW)
 fi
+if [[ -n "${GPR_PROFILE_DIMER_TIMES:-}" ]]; then
+    MPI_ENV_ARGS+=(-x GPR_PROFILE_DIMER_TIMES)
+fi
 
 sha256_file() {
     local path="$1"
