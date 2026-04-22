@@ -327,8 +327,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     Eigen::VectorXd dense_alpha = Eigen::VectorXd::Zero(y.size());
 
 #ifdef GPR_LINALG_SCALAPACK
-    int rank = 0;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    const int rank = gpr::linalg::ScalapackState::instance().myrank();
     if (rank == 0) {
 #endif
         gpr::EigenMatrix dense_C;
@@ -356,29 +355,22 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 #endif
 
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
-    std::cerr << "[permtest] energy done\n";
     EXPECT_NEAR(energy, energy_ref, 1e-7);
 
     gpr_model.calculateMeanPrediction(y);
-    std::cerr << "[permtest] mean done\n";
     gpr_model.calculatePosteriorMeanPrediction();
-    std::cerr << "[permtest] posterior done\n";
     gpr_model.setTrainingData(x, x_ind);
-    std::cerr << "[permtest] training data set\n";
 
     gpr::Observation probe;
     probe.R = obs_.R.topRows(2);
     gpr_model.calculatePotential(probe);
-    std::cerr << "[permtest] potential done\n";
 
     gpr::EigenMatrix probe_x;
     Eigen::VectorXd probe_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(probe.R, probe_x, probe_ind);
     gpr::EigenMatrix KK;
     gpr_model.evaluateCovarianceMatrix(x, probe_x, x_ind, probe_ind, KK);
-    std::cerr << "[permtest] cov done\n";
     const Eigen::VectorXd eg_ref = KK.transpose() * dense_alpha;
-    std::cerr << "[permtest] eg ref done\n";
 
     const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(), probe.R.rows());
     EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-8));
@@ -394,7 +386,6 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     Eigen::VectorXd eg_gradient;
     gpr::EnergyAndGradient analytical(eg_energy, eg_gradient);
     gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, analytical);
-    std::cerr << "[permtest] energy+grad done\n";
     EXPECT_TRUE(std::isfinite(analytical.energy));
     EXPECT_EQ(analytical.gradient.size(), w.size());
     EXPECT_TRUE(analytical.gradient.allFinite());
