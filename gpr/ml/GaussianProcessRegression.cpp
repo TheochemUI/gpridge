@@ -1307,15 +1307,13 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
         // 2. Iteratively select the remaining FPS points.
         for (int i = 0; i < num_fps_points_to_select; ++i) {
-            double max_min_dist = -1.0;
-            int farthest_point_idx = -1;
-
+            std::vector<std::pair<int, double>> candidate_distances;
+            candidate_distances.reserve(min_dists_map.size());
             for (auto const& [idx, dist]: min_dists_map) {
-                if (dist > max_min_dist) {
-                    max_min_dist = dist;
-                    farthest_point_idx = idx;
-                }
+                candidate_distances.emplace_back(idx, dist);
             }
+            const int farthest_point_idx =
+                chooseFarthestPointDeterministic(candidate_distances);
 
             if (farthest_point_idx != -1) {
                 selected_indices.push_back(farthest_point_idx);
@@ -1348,6 +1346,29 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     }
 
     return optimization_observation;
+}
+
+int GaussianProcessRegression::chooseFarthestPointDeterministic(
+    const std::vector<std::pair<int, double>>& candidate_distances,
+    double tolerance)
+{
+    double max_min_dist = -std::numeric_limits<double>::infinity();
+    int farthest_point_idx = -1;
+
+    for (const auto& [idx, dist]: candidate_distances) {
+        if (dist > max_min_dist + tolerance) {
+            max_min_dist = dist;
+            farthest_point_idx = idx;
+            continue;
+        }
+
+        if (std::abs(dist - max_min_dist) <= tolerance &&
+            (farthest_point_idx == -1 || idx < farthest_point_idx)) {
+            farthest_point_idx = idx;
+        }
+    }
+
+    return farthest_point_idx;
 }
 
 /**
