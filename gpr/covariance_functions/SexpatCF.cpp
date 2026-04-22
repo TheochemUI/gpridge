@@ -188,7 +188,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     std::vector<FieldMatrixd>& DKff)
 {
-    std::vector<FieldMatrixd> Cdm;
     aux::Gradient grad_calculator;
     FieldMatrixd dist;
     std::vector<FieldMatrixd> dist_pt;
@@ -203,11 +202,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 
     if (x2.size() == 0) x2 = x1;
 
-    ginput4(x1, x2, dims, Cdm);
-
-    for (Index_t n = 0; n < Cdm.size(); ++n)
-        DKff.push_back(Cdm[n]);
-
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
@@ -217,6 +211,11 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
 
     // dist already stores squared distances here.
     auto expdist = (-0.5 * dist.array()).exp().eval();
+
+    for (Eigen::Index n = 0; n < dims.size(); ++n) {
+        DK = (-0.5 * magnSigma2 * expdist * derivatives.D1[n].array()).matrix();
+        DKff.push_back(DK);
+    }
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
