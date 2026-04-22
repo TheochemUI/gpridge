@@ -63,6 +63,12 @@ fi
 if [[ -n "${GPR_PROFILE_DIMER_TIMES:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_PROFILE_DIMER_TIMES)
 fi
+if [[ -n "${GPR_MPI_LD_PRELOAD:-}" ]]; then
+    MPI_ENV_ARGS+=(-x "LD_PRELOAD=${GPR_MPI_LD_PRELOAD}")
+fi
+if [[ -n "${GPR_MPIP:-}" ]]; then
+    MPI_ENV_ARGS+=(-x "MPIP=${GPR_MPIP}")
+fi
 
 MPI_LAUNCH_ARGS=()
 if [[ -n "${GPR_SCALAPACK_MPI_BIND_TO:-}" ]]; then
