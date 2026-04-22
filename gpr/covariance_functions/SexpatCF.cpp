@@ -159,10 +159,7 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
                "be the same.\n";
     }
 
-    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
-
-    // Square the distances (dist_at returns sqrt)
-    dist.array() *= dist.array();
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
     // K = magnSigma2 * exp(-0.5 * dist²), truncated
     K = (magnSigma2 * (-0.5 * dist.array()).exp()).matrix();
@@ -211,15 +208,15 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     for (Index_t n = 0; n < Cdm.size(); ++n)
         DKff.push_back(Cdm[n]);
 
-    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Pre-compute exp(-0.5 * dist²)
-    auto expdist = (-0.5 * dist.array().square()).exp().eval();
+    // dist already stores squared distances here.
+    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
@@ -265,15 +262,15 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 
     DKff.push_back(DKdd[0]);
 
-    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
     grad_calculator.calculateDerivativesDiffDim(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::x, derivatives, derivatives_pt);
 
-    // Pre-compute exp(-0.5 * dist²)
-    auto expdist = (-0.5 * dist.array().square()).exp().eval();
+    // dist already stores squared distances here.
+    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
