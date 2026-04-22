@@ -146,6 +146,7 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
     std::vector<Index_t> i1;
 
     DKff.clear();
+    DKff.reserve(1 + static_cast<size_t>(conf_info.n_pt));
 
     if (x2.size() == 0) x2 = x1;
 
@@ -200,6 +201,10 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
 
     DKff.clear();
+    DKff.reserve(static_cast<size_t>(dims.size()) +
+                 static_cast<size_t>(conf_info.n_pt));
+    DK_pt.reserve(static_cast<size_t>(dims.size()) *
+                  static_cast<size_t>(conf_info.n_pt));
 
     if (x2.size() == 0) x2 = x1;
 
@@ -252,6 +257,7 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
         OptionsForGradCalculation::D2_pt | OptionsForGradCalculation::D12_pt;
 
     DKff.clear();
+    DKff.reserve(1 + static_cast<size_t>(conf_info.n_pt));
 
     if (x2.size() == 0) x2 = x1;
 
@@ -302,6 +308,7 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                            OptionsForGradCalculation::D12;
 
     DKff.clear();
+    DKff.reserve(dims.size());
 
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
@@ -334,6 +341,8 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                            OptionsForGradCalculation::D12;
 
     DKff.clear();
+    DKff.reserve(static_cast<size_t>(dims1.size()) *
+                 static_cast<size_t>(dims2.size()));
 
     dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
@@ -369,6 +378,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     uint8_t calc_options = OptionsForGradCalculation::D1;
 
     DKff.clear();
+    DKff.reserve(dims.size());
 
     if (x2.size() == 0) x2 = x1;
 
