@@ -1020,6 +1020,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
+    const Eigen::VectorXd fallback_parameters =
+        sexpat_cov_func->combineParameters();
 
     while (retry_count <= max_retries) {
         // 1. Select a subset of data for efficient optimization based on the
@@ -1089,6 +1091,15 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // 5. Update the model's internal state using the full dataset and the last
     // successful set of hyperparameters.
     updateModelWithFullData(observation);
+
+    if (!is_decomposed_succesfully) {
+        if (report_level >= 1) {
+            log_man << "Reverting to the last feasible hyperparameters after "
+                       "full-dataset factorization failed.\n";
+        }
+        setParameters(fallback_parameters);
+        updateModelWithFullData(observation);
+    }
 }
 
 /**
