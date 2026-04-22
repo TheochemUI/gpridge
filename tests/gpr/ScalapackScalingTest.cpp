@@ -102,6 +102,14 @@ public:
         R_indices = x_ind;
     }
 
+    Eigen::VectorXd posteriorMeanVectorForPrediction() const
+    {
+        const Eigen::VectorXd alpha = gpr::linalg::back_solve(L, b);
+        return hasTrainingPermutation()
+                   ? gpr::unpermuteVector(alpha, training_permutation_)
+                   : alpha;
+    }
+
     Eigen::Index trainingCovarianceRows() const { return C.rows(); }
 };
 
@@ -607,6 +615,93 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
 
 #ifdef GPR_LINALG_SCALAPACK
     EXPECT_FALSE(gpr::linalg::ScalapackState::instance().has_cached_inv());
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       PermutedScalapackPredictionMatchesDenseBaselineAtLargerProbeBatch)
+{
+    buildProblem(18);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    ASSERT_TRUE(std::isfinite(energy));
+
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::Observation probe;
+    probe.R.resize(6, 6);
+    probe.R.setZero();
+    for (int i = 0; i < probe.R.rows(); ++i)
+        probe.R(i, 5) = 2.7 + 0.08 * i;
+
+    gpr_model.calculatePotential(probe);
+
+    gpr::EigenMatrix probe_x;
+    Eigen::VectorXd probe_ind;
+    aux.assembleMatrixOfRepetitiveCoordinates(probe.R, probe_x, probe_ind);
+    gpr::EigenMatrix KK;
+    gpr_model.evaluateCovarianceMatrix(x, probe_x, x_ind, probe_ind, KK);
+    const Eigen::VectorXd dense_alpha =
+        gpr_model.posteriorMeanVectorForPrediction();
+    const Eigen::VectorXd eg_ref = KK.transpose() * dense_alpha;
+
+    const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(),
+                                                          probe.R.rows());
+    EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-9));
+
+    const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::ColMajor>>
+        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
+    EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-9));
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd probe_energy =
+        Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size());
+    Eigen::VectorXd probe_energy_ref = probe_energy;
+    MPI_Bcast(probe_energy_ref.data(), static_cast<int>(probe_energy_ref.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_energy.isApprox(probe_energy_ref, 1e-12));
+
+    Eigen::VectorXd probe_grad =
+        Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size());
+    Eigen::VectorXd probe_grad_ref = probe_grad;
+    MPI_Bcast(probe_grad_ref.data(), static_cast<int>(probe_grad_ref.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_grad.isApprox(probe_grad_ref, 1e-12));
 #endif
 }
 

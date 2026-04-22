@@ -316,10 +316,13 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     auto& _mpi_st = linalg::ScalapackState::instance();
     _mpi_st.initialize();
     int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
-    int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+    const Index_t mpi_rank = static_cast<Index_t>(_mpi_rank);
+    const Index_t mpi_np = static_cast<Index_t>(_mpi_np);
+    const auto owns_prediction_block = [&](const Index_t pred_block) {
+        return pred_block % mpi_np == mpi_rank;
+    };
 #else
-#define GPR_OWN_BLOCK() true
+    const auto owns_prediction_block = [&](const Index_t) { return true; };
 #endif
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
@@ -333,7 +336,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
 
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
-        if (GPR_OWN_BLOCK()) {
+        if (owns_prediction_block(0)) {
             cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
             accumulate_block(0, 0, C_temp);
         }
@@ -341,51 +344,55 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 
     if ((ind_Ddim_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim2.size(); ++i) {
-            if (GPR_OWN_BLOCK()) {
-                dims2(0, 0) = uDdim2[i];
-                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[i]).count(),
+            const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
+            if (owns_prediction_block(pred_block)) {
+                dims2(0, 0) = pred_block;
+                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
                                 (Index_t)x2.cols() + 1);
                 x2_loc_1.setZero();
-                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+                extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
                 cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
-                accumulate_block(0, uDdim2[i], Kdf[0], true);
+                accumulate_block(0, pred_block, Kdf[0], true);
             }
         }
     }
 
     if ((ind_Ddim2_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim.size(); ++i) {
-            if (GPR_OWN_BLOCK()) {
-                dims1(0, 0) = uDdim[i];
-                x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
+            const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+            if (owns_prediction_block(0)) {
+                dims1(0, 0) = obs_block;
+                x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
                                 (Index_t)x1.cols() + 1);
                 x1_loc_1.setZero();
-                extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+                extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
                 cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
-                accumulate_block(uDdim[i], 0, Kdf[0]);
+                accumulate_block(obs_block, 0, Kdf[0]);
             }
         }
     }
 
     for (Index_t i = 0; i < uDdim.size(); ++i) {
-        dims1(0, 0) = uDdim[i];
-        x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
+        const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+        dims1(0, 0) = obs_block;
+        x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
                         (Index_t)x1.cols() + 1);
         x1_loc_1.setZero();
-        extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
+        extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
         for (Index_t j = 0; j < uDdim2.size(); ++j) {
-            if (GPR_OWN_BLOCK()) {
-                dims2(0, 0) = uDdim2[j];
-                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
+            const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
+            if (owns_prediction_block(pred_block)) {
+                dims2(0, 0) = pred_block;
+                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
                                 (Index_t)x2.cols() + 1);
                 x2_loc_1.setZero();
-                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[j], x2_loc_1);
-                if (uDdim[i] == uDdim2[j]) {
+                extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
+                if (obs_block == pred_block) {
                     cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
                 } else {
                     cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
                 }
-                accumulate_block(uDdim[i], uDdim2[j], Kdf2[0]);
+                accumulate_block(obs_block, pred_block, Kdf2[0]);
             }
         }
     }
