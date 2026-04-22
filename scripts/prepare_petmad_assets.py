@@ -59,6 +59,12 @@ def _populate_problem_group(cfg, problem) -> None:
         relax.useGprForInitialTranslation = relax_cfg.get(
             "useGprForInitialTranslation", True
         )
+        relax.warmupFromInitialLocation = relax_cfg.get(
+            "num_bigiter_initloc", relax_cfg.get("numBigiterInitloc", 0)
+        )
+        relax.warmupFromInitHyperparameters = relax_cfg.get(
+            "num_bigiter_initparam", relax_cfg.get("numBigiterInitparam", 0)
+        )
         if "convergence" in relax_cfg:
             conv = relax_cfg["convergence"]
             relax.convergence.force = conv.get("force", 0.0)
