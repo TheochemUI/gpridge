@@ -76,7 +76,7 @@ torch_mm = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
 
 cmake_prefixes = [sp / "torch" / "share" / "cmake", sp / "metatensor" / "lib" / "cmake"]
 include_dirs = [sp / "metatensor" / "include", sp / "vesin" / "include"]
-library_dirs = [sp / "vesin" / "lib"]
+library_dirs = [sp / "torch" / "lib", sp / "metatensor" / "lib", sp / "vesin" / "lib"]
 
 for package in ("metatensor", "metatomic"):
     base = sp / package / "torch"
@@ -88,10 +88,13 @@ for package in ("metatensor", "metatomic"):
         continue
     cmake_dir = chosen / "lib" / "cmake"
     include_dir = chosen / "include"
+    lib_dir = chosen / "lib"
     if cmake_dir.exists():
         cmake_prefixes.append(cmake_dir)
     if include_dir.exists():
         include_dirs.append(include_dir)
+    if lib_dir.exists():
+        library_dirs.append(lib_dir)
 
 cmake_prefixes = [p for p in cmake_prefixes if p.exists()]
 include_dirs = [p for p in include_dirs if p.exists()]
@@ -127,7 +130,13 @@ configure_build() {
     local native_file="${BUILD_DIR}/torch_native.ini"
     local library_path_add=""
     local meson_args=()
-    mapfile -t _lib_dirs < <(write_torch_native_file "${native_file}")
+    local lib_dir_output=""
+    local -a _lib_dirs=()
+    mkdir -p "${BUILD_DIR}"
+    lib_dir_output="$(write_torch_native_file "${native_file}")"
+    if [[ -n "${lib_dir_output}" ]]; then
+        mapfile -t _lib_dirs <<< "${lib_dir_output}"
+    fi
     if (( ${#_lib_dirs[@]} > 0 )); then
         library_path_add="$(IFS=:; printf '%s' "${_lib_dirs[*]}")"
         meson_args+=(--native-file "${native_file}")
