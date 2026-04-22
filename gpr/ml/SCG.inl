@@ -14,9 +14,6 @@
 
 #include <cfloat>
 #include <cmath>
-#ifdef GPR_LINALG_SCALAPACK
-#include <mpi.h>
-#endif
 
 namespace funcmin {
 
@@ -51,35 +48,18 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    int mpi_rank = 0;
-    int mpi_size = 1;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-    }
-    const bool use_collective_driver = mpi_up && mpi_size > 1;
-#else
-    constexpr bool use_collective_driver = false;
-    constexpr int mpi_rank = 0;
-#endif
-    const bool is_optimizer_root = !use_collective_driver || mpi_rank == 0;
-
     // --- Lambda wrapper for adaptive barriers ---
     const double max_log_magnSigma2 = std::log(2.0);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    if (is_optimizer_root && settings.report_level >= 1)
+    if (settings.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
-    if (is_optimizer_root && settings.report_level >= 1)
+    if (settings.report_level >= 1)
         log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
     // This lambda calls the original objective function and applies the barrier
     // penalty.
-    auto evaluate_penalized_local =
-        [&](const Eigen::VectorXd& w_current, double& energy,
-            Eigen::VectorXd& gradient) {
+    auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
+                                  double& energy, Eigen::VectorXd& gradient) {
         // 1. Call the original function to get the base energy and gradient
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
@@ -87,8 +67,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         grad_count++;
 
         if (gradient.size() != w_current.size()) {
-            if (is_optimizer_root && settings.report_level >= 1 &&
-                std::isfinite(energy)) {
+            if (settings.report_level >= 1 && std::isfinite(energy)) {
                 log_man << " Warning! Objective returned a gradient of size "
                         << gradient.size() << " for " << w_current.size()
                         << " parameters; treating the step as invalid.\n";
@@ -138,64 +117,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     };
 
-    auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
-                                  double& energy, Eigen::VectorXd& gradient) {
-#ifdef GPR_LINALG_SCALAPACK
-        if (use_collective_driver) {
-            enum : int { kStop = 0, kEvaluate = 1 };
-            int command = kEvaluate;
-            Eigen::VectorXd w_eval = w_current;
-            MPI_Bcast(&command, 1, MPI_INT, 0, MPI_COMM_WORLD);
-            MPI_Bcast(w_eval.data(), static_cast<int>(w_eval.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
-            evaluate_penalized_local(w_eval, energy, gradient);
-            return;
-        }
-#endif
-        evaluate_penalized_local(w_current, energy, gradient);
-    };
-
-#ifdef GPR_LINALG_SCALAPACK
-    auto broadcast_collective_stop = [&](const Eigen::VectorXd& final_w) {
-        if (!use_collective_driver) return;
-
-        enum : int { kStop = 0, kEvaluate = 1 };
-        int command = kStop;
-        int failed_flag = this->failedOptim ? 1 : 0;
-        MPI_Bcast(&command, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        MPI_Bcast(&failed_flag, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        MPI_Bcast(const_cast<double*>(final_w.data()),
-                  static_cast<int>(final_w.size()), MPI_DOUBLE, 0,
-                  MPI_COMM_WORLD);
-    };
-
-    if (use_collective_driver && !is_optimizer_root) {
-        Eigen::VectorXd worker_w = Eigen::VectorXd::Zero(w.rows());
-        while (true) {
-            enum : int { kStop = 0, kEvaluate = 1 };
-            int command = kStop;
-            MPI_Bcast(&command, 1, MPI_INT, 0, MPI_COMM_WORLD);
-            if (command == kStop) {
-                int failed_flag = 0;
-                MPI_Bcast(&failed_flag, 1, MPI_INT, 0, MPI_COMM_WORLD);
-                MPI_Bcast(worker_w.data(), static_cast<int>(worker_w.size()),
-                          MPI_DOUBLE, 0, MPI_COMM_WORLD);
-                w = worker_w;
-                this->failedOptim = failed_flag != 0;
-                return;
-            }
-
-            MPI_Bcast(worker_w.data(), static_cast<int>(worker_w.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
-            double worker_energy = 0.0;
-            Eigen::VectorXd worker_gradient;
-            evaluate_penalized_local(worker_w, worker_energy, worker_gradient);
-        }
-    }
-#endif
-
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
-        if (!is_optimizer_root || settings.report_level < 1) return;
+        if (settings.report_level < 1) return;
 
         if (trial(0) >= max_log_magnSigma2 - 1e-9) {
             log_man << " Warning! Proposed SCG step crossed the "
@@ -226,11 +149,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     r = r_old;
     p = -r;
 
-    if (is_optimizer_root && settings.report_level >= 1) log_man << "\n";
+    if (settings.report_level >= 1) log_man << "\n";
 
     // Main optimization loop
     while (iter_counter < settings.max_iter) {
-        if (is_optimizer_root && settings.report_level >= 1)
+        if (settings.report_level >= 1)
             log_man << " SCG iteration: " << iter_counter << "\n";
 
         // Step 2
@@ -244,7 +167,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             kappa = p.dot(p);
 
             if (kappa < DBL_EPSILON) {
-                if (is_optimizer_root && settings.report_level >= 2) {
+                if (settings.report_level >= 2) {
                     log_man << " Gradient smaller than machine precission"
                             << "\n";
                 }
@@ -298,7 +221,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ++grad_count;
             fail_count++;
             if (fail_count > 100) {
-                if (is_optimizer_root && settings.report_level >= 1)
+                if (settings.report_level >= 1)
                     log_man << " Critical! Too many failures\n";
                 this->failedOptim = true;
                 break;
@@ -356,7 +279,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (settings.lambda >= settings.lambda_limit) {
             this->failedOptim = true;
             exit_code = 0;
-            if (is_optimizer_root && settings.report_level >= 1) {
+            if (settings.report_level >= 1) {
                 log_man << " Warning: Optimization stopped because lambda "
                            "parameter reached limit. Check that the analytic "
                            "gradients are correct!"
@@ -383,22 +306,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // If we get here, then we haven't terminated in the given number of
     // iterations.
     exit_code = 0;
-    if (is_optimizer_root && settings.report_level >= 1 &&
-        iter_counter == settings.max_iter) {
+    if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
         this->failedOptim = true;
         log_man << " Maximum number of iterations has been exceeded."
                 << "\n";
     }
 
-    if (is_optimizer_root && settings.report_level >= 2) {
+    if (settings.report_level >= 2) {
         log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
                 << "."
                 << "\n";
     }
-
-#ifdef GPR_LINALG_SCALAPACK
-    broadcast_collective_stop(w);
-#endif
 
     if (settings.report_level >= 1) log_man << "\n";
 }
