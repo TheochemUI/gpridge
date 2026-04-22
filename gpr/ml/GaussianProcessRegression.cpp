@@ -258,7 +258,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
 #ifdef GPR_LINALG_SCALAPACK
     // Fused path: compute both kernels without reduction, accumulate into
-    // cov_matrix, then do a SINGLE Iallreduce overlapped with noise addition.
+    // cov_matrix, then reduce only to the root rank which hands the matrix to
+    // ScaLAPACK for factorization. This avoids replicating the dense training
+    // covariance on every rank before immediately redistributing it.
     {
         auto& _st = linalg::ScalapackState::instance();
         _st.initialize();
@@ -268,26 +270,31 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
                                 false /* no reduce */);
 
-        // Accumulate both partial results into cov_matrix
+        // Accumulate both partial results into the rank-local dense buffer.
         cov_matrix.noalias() += Ktemp_const;
         cov_matrix.noalias() += Ktemp;
 
-        // Start non-blocking Allreduce
-        MPI_Request req = MPI_REQUEST_NULL;
-        if (_st.nprocs() > 1)
-            MPI_Iallreduce(MPI_IN_PLACE, cov_matrix.data(),
-                           static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
-                           MPI_SUM, MPI_COMM_WORLD, &req);
+        if (_st.nprocs() > 1) {
+            EigenMatrix root_cov =
+                _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
+            MPI_Reduce(cov_matrix.data(),
+                       _st.is_root() ? root_cov.data() : nullptr,
+                       static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
+                       MPI_SUM, 0, MPI_COMM_WORLD);
 
-        // Overlap: compute noise term while Allreduce is in flight
-        FieldMatrixd C_lik;
-        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-
-        // Wait for Allreduce to complete
-        if (_st.nprocs() > 1)
-            MPI_Wait(&req, MPI_STATUS_IGNORE);
-
-        cov_matrix += C_lik;
+            if (_st.is_root()) {
+                FieldMatrixd C_lik;
+                lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+                root_cov += C_lik;
+                cov_matrix = std::move(root_cov);
+            } else {
+                cov_matrix.resize(0, 0);
+            }
+        } else {
+            FieldMatrixd C_lik;
+            lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+            cov_matrix += C_lik;
+        }
     }
 #else
     // Non-MPI path: sequential, same as before
@@ -613,16 +620,24 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    auto& _st = linalg::ScalapackState::instance();
+    _st.initialize();
+    const bool has_root_covariance = _st.is_root() || _st.nprocs() == 1;
+#else
+    const bool has_root_covariance = true;
+#endif
+
     prepareTrainingPermutation(x_ind);
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
-    if (hasTrainingPermutation())
+    if (has_root_covariance && hasTrainingPermutation())
         C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-    if (jitter_sigma2 > 0.) {
+    if (has_root_covariance && jitter_sigma2 > 0.) {
         C.diagonal().array() += jitter_sigma2;
     }
 
     // Catlearn-style corrected noise regularization
-    if (use_correction_) {
+    if (has_root_covariance && use_correction_) {
         double K_sum = C.diagonal().sum();
         Eigen::Index n = C.rows();
         double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
@@ -643,9 +658,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
-        if (hasTrainingPermutation())
+        if (has_root_covariance && hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-        C.diagonal().array() += rescue_jitter;
+        if (has_root_covariance) C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
             return true;
         }
