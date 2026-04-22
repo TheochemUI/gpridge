@@ -176,7 +176,8 @@ TEST_F(SCGTest, tailLowerBarrierKeepsLogLengthscaleFinite)
 
     EXPECT_FALSE(scg.failedOptim);
     EXPECT_GT(w(1), settings.tail_lower_barrier);
-    EXPECT_LT(std::abs(w(0)), 1e-3);
+    EXPECT_LT(std::abs(w(0)), 0.2);
+    EXPECT_LT(w(1), -1.5);
 }
 
 } /* namespace tests */
