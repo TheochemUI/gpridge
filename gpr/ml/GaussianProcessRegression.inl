@@ -289,23 +289,32 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     const Index_t num_rep1 = getNumberOfRepetitiveIndices(ind_Ddim);
     const Index_t num_rep2 = getNumberOfRepetitiveIndices(ind_Ddim2);
 
-    auto accumulate_block = [&](const Index_t row_val, const Index_t col_val,
-                                const FieldMatrixd& field,
-                                const bool transpose_field = false) {
-        const Index_t row_start = row_val * num_rep1;
-        const Index_t col_start = col_val * num_rep2;
-        const Eigen::Map<const Eigen::VectorXd> weight_block(
-            weights.data() + row_start, num_rep1);
-
-        const auto matrix_block = !transpose_field ? field : field.transpose();
-        output.segment(col_start, num_rep2).noalias() +=
-            matrix_block.transpose() * weight_block;
-    };
-
     output.resize(x2.rows());
     output.setZero();
     dims1.resize(1, 1);
     dims2.resize(1, 1);
+
+    const Index_t total_blocks =
+        1 + static_cast<Index_t>(uDdim2.size()) + static_cast<Index_t>(uDdim.size()) +
+        static_cast<Index_t>(uDdim.size() * uDdim2.size());
+    Eigen::MatrixXd block_contribs =
+        Eigen::MatrixXd::Zero(total_blocks, num_rep2);
+    std::vector<Index_t> block_cols(static_cast<size_t>(total_blocks), 0);
+
+    auto assign_block_contrib =
+        [&](const Index_t row_val, const Index_t col_val,
+            const FieldMatrixd& field, const Index_t block_idx,
+            const bool transpose_field = false) {
+            const Index_t row_start = row_val * num_rep1;
+            const Eigen::Map<const Eigen::VectorXd> weight_block(
+                weights.data() + row_start, num_rep1);
+
+            const auto matrix_block =
+                !transpose_field ? field : field.transpose();
+            block_contribs.row(block_idx).noalias() =
+                (matrix_block.transpose() * weight_block).transpose();
+            block_cols[static_cast<size_t>(block_idx)] = col_val;
+        };
 
     Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(),
                                                    ind_Ddim.size());
@@ -315,14 +324,13 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 #ifdef GPR_LINALG_SCALAPACK
     auto& _mpi_st = linalg::ScalapackState::instance();
     _mpi_st.initialize();
-    int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
-    const Index_t mpi_rank = static_cast<Index_t>(_mpi_rank);
-    const Index_t mpi_np = static_cast<Index_t>(_mpi_np);
-    const auto owns_prediction_block = [&](const Index_t pred_block) {
-        return pred_block % mpi_np == mpi_rank;
+    const Index_t mpi_rank = static_cast<Index_t>(_mpi_st.myrank());
+    const Index_t mpi_np = static_cast<Index_t>(_mpi_st.nprocs());
+    const auto owns_block = [&](const Index_t block_idx) {
+        return block_idx % mpi_np == mpi_rank;
     };
 #else
-    const auto owns_prediction_block = [&](const Index_t) { return true; };
+    const auto owns_block = [&](const Index_t) { return true; };
 #endif
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
@@ -335,41 +343,47 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     extractCoordinatesByIndex(x1, ind_Ddim, 0, x1_loc_0);
     extractCoordinatesByIndex(x2, ind_Ddim2, 0, x2_loc_0);
 
+    Index_t block_idx = 0;
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
-        if (owns_prediction_block(0)) {
+        if (owns_block(block_idx)) {
             cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
-            accumulate_block(0, 0, C_temp);
+            assign_block_contrib(0, 0, C_temp, block_idx);
         }
     }
+    ++block_idx;
 
     if ((ind_Ddim_copy == 0).count() > 0) {
-        for (Index_t i = 0; i < uDdim2.size(); ++i) {
+        for (Index_t i = 0; i < uDdim2.size(); ++i, ++block_idx) {
             const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
-            if (owns_prediction_block(pred_block)) {
-                dims2(0, 0) = pred_block;
-                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
-                                (Index_t)x2.cols() + 1);
-                x2_loc_1.setZero();
-                extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
-                cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
-                accumulate_block(0, pred_block, Kdf[0], true);
-            }
+            if (!owns_block(block_idx)) continue;
+
+            dims2(0, 0) = pred_block;
+            x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
+                            (Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
+            extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
+            cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
+            assign_block_contrib(0, pred_block, Kdf[0], block_idx, true);
         }
+    } else {
+        block_idx += static_cast<Index_t>(uDdim2.size());
     }
 
     if ((ind_Ddim2_copy == 0).count() > 0) {
-        for (Index_t i = 0; i < uDdim.size(); ++i) {
+        for (Index_t i = 0; i < uDdim.size(); ++i, ++block_idx) {
             const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
-            if (owns_prediction_block(0)) {
-                dims1(0, 0) = obs_block;
-                x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
-                                (Index_t)x1.cols() + 1);
-                x1_loc_1.setZero();
-                extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
-                cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
-                accumulate_block(obs_block, 0, Kdf[0]);
-            }
+            if (!owns_block(block_idx)) continue;
+
+            dims1(0, 0) = obs_block;
+            x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
+                            (Index_t)x1.cols() + 1);
+            x1_loc_1.setZero();
+            extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
+            cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
+            assign_block_contrib(obs_block, 0, Kdf[0], block_idx);
         }
+    } else {
+        block_idx += static_cast<Index_t>(uDdim.size());
     }
 
     for (Index_t i = 0; i < uDdim.size(); ++i) {
@@ -379,25 +393,51 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                         (Index_t)x1.cols() + 1);
         x1_loc_1.setZero();
         extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
-        for (Index_t j = 0; j < uDdim2.size(); ++j) {
+        for (Index_t j = 0; j < uDdim2.size(); ++j, ++block_idx) {
             const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
-            if (owns_prediction_block(pred_block)) {
-                dims2(0, 0) = pred_block;
-                x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
-                                (Index_t)x2.cols() + 1);
-                x2_loc_1.setZero();
-                extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
-                if (obs_block == pred_block) {
-                    cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
-                } else {
-                    cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
-                }
-                accumulate_block(obs_block, pred_block, Kdf2[0]);
+            if (!owns_block(block_idx)) continue;
+
+            dims2(0, 0) = pred_block;
+            x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
+                            (Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
+            extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
+            if (obs_block == pred_block) {
+                cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
+            } else {
+                cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
             }
+            assign_block_contrib(obs_block, pred_block, Kdf2[0], block_idx);
         }
     }
 
-#undef GPR_OWN_BLOCK
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_np > 1) {
+        Eigen::MatrixXd reduced = Eigen::MatrixXd::Zero(total_blocks, num_rep2);
+        MPI_Reduce(block_contribs.data(), reduced.data(),
+                   static_cast<int>(reduced.size()), MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
+        if (mpi_rank == 0) block_contribs.swap(reduced);
+    }
+
+    if (mpi_rank == 0) {
+#else
+    {
+#endif
+        for (Index_t idx = 0; idx < total_blocks; ++idx) {
+            const Index_t col_start =
+                block_cols[static_cast<size_t>(idx)] * num_rep2;
+            output.segment(col_start, num_rep2).noalias() +=
+                block_contribs.row(idx).transpose();
+        }
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_np > 1) {
+        MPI_Bcast(output.data(), static_cast<int>(output.size()), MPI_DOUBLE, 0,
+                  MPI_COMM_WORLD);
+    }
+#endif
 }
 
 template <typename CovFunc>
