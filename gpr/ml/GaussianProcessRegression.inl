@@ -424,213 +424,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     gprior_cf = cov_func.calculateLogPriorGradient();
     gprior_cf *= -1.;
 
-#ifdef GPR_LINALG_SCALAPACK
-    if (hasTrainingPermutation()) {
-        auto& st = linalg::ScalapackState::instance();
-        st.initialize();
-
-        const Index_t tile_size = static_cast<Index_t>(st.block_size());
-        const Index_t n_rows = static_cast<Index_t>(x.rows());
-        gpr::assertMsg(tile_size > 0 && n_rows % tile_size == 0,
-                       "ScaLAPACK gradient path requires aligned observation tiles");
-        gpr::assertMsg(st.has_cached_inv(),
-                       "ScaLAPACK gradient path requires cached inverse");
-        gpr::assertMsg(static_cast<Index_t>(st.cached_inv_n()) == n_rows,
-                       "Cached inverse dimension mismatch in gradient path");
-
-        const EigenMatrix x_tiled = permuteTrainingRows(x);
-        const Eigen::VectorXd ind_tiled = permuteTrainingVector(ind_Ddim);
-        const Eigen::VectorXd tile_ind = ind_tiled.head(tile_size);
-        Eigen::VectorXd tile_uDdim;
-        extractUniqueIndices(tile_ind, tile_uDdim);
-
-        auto assemble_gradient_tile =
-            [&](const EigenMatrix& x1_tile, const EigenMatrix& x2_tile,
-                std::vector<EigenMatrix>& tile_grads) {
-                tile_grads.clear();
-
-                FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
-                FieldMatrixIdx tile_dims1, tile_dims2;
-                std::vector<FieldMatrixd> dK00, dKdf, dKdf2, dD;
-
-                const Index_t tile_rep =
-                    getNumberOfRepetitiveIndices(tile_ind);
-                x1_loc_0.resize(tile_rep, static_cast<Index_t>(x1_tile.cols()) + 1);
-                x1_loc_0.setZero();
-                x2_loc_0.resize(tile_rep, static_cast<Index_t>(x2_tile.cols()) + 1);
-                x2_loc_0.setZero();
-                extractCoordinatesByIndex(x1_tile, tile_ind, 0, x1_loc_0);
-                extractCoordinatesByIndex(x2_tile, tile_ind, 0, x2_loc_0);
-
-                cov_func.calculateGradOfCovMatrix(x1_loc_0, x2_loc_0, dK00);
-                if (dK00.empty()) return;
-
-                tile_grads.resize(dK00.size());
-                for (auto& grad_tile : tile_grads) {
-                    grad_tile.resize(tile_size, tile_size);
-                    grad_tile.setZero();
-                }
-
-                for (Index_t elt = 0; elt < static_cast<Index_t>(dK00.size()); ++elt)
-                    assignBlockToMatrix(tile_ind, tile_ind, 0, 0, dK00[elt],
-                                        tile_grads[elt]);
-
-                tile_dims1.resize(1, 1);
-                tile_dims2.resize(1, 1);
-                x1_loc_1.resize(tile_rep, static_cast<Index_t>(x1_tile.cols()) + 1);
-                x1_loc_1.setZero();
-                x2_loc_1.resize(tile_rep, static_cast<Index_t>(x2_tile.cols()) + 1);
-                x2_loc_1.setZero();
-
-                if ((tile_ind.array() == 0).count() > 0) {
-                    for (Index_t i = 0; i < tile_uDdim.size(); ++i) {
-                        tile_dims2(0, 0) = tile_uDdim(i);
-                        x2_loc_1.setZero();
-                        extractCoordinatesByIndex(x2_tile, tile_ind,
-                                                  tile_uDdim(i), x2_loc_1);
-                        cov_func.calculateGradOfCovMatrixWithDerivatives(
-                            x2_loc_1, x1_loc_0, tile_dims2, dKdf);
-                        for (Index_t elt = 0;
-                             elt < static_cast<Index_t>(dKdf.size()); ++elt)
-                            assignBlockToMatrix(tile_ind, tile_ind, 0,
-                                                tile_uDdim(i), dKdf[elt],
-                                                tile_grads[elt], true);
-                    }
-                }
-
-                if ((tile_ind.array() == 0).count() > 0) {
-                    for (Index_t i = 0; i < tile_uDdim.size(); ++i) {
-                        tile_dims1(0, 0) = tile_uDdim(i);
-                        x1_loc_1.setZero();
-                        extractCoordinatesByIndex(x1_tile, tile_ind,
-                                                  tile_uDdim(i), x1_loc_1);
-                        cov_func.calculateGradOfCovMatrixWithDerivatives(
-                            x1_loc_1, x2_loc_0, tile_dims1, dKdf);
-                        for (Index_t elt = 0;
-                             elt < static_cast<Index_t>(dKdf.size()); ++elt)
-                            assignBlockToMatrix(tile_ind, tile_ind,
-                                                tile_uDdim(i), 0, dKdf[elt],
-                                                tile_grads[elt]);
-                    }
-                }
-
-                for (Index_t i = 0; i < tile_uDdim.size(); ++i) {
-                    tile_dims1(0, 0) = tile_uDdim(i);
-                    x1_loc_1.setZero();
-                    extractCoordinatesByIndex(x1_tile, tile_ind,
-                                              tile_uDdim(i), x1_loc_1);
-                    for (Index_t j = 0; j < tile_uDdim.size(); ++j) {
-                        tile_dims2(0, 0) = tile_uDdim(j);
-                        x2_loc_1.setZero();
-                        extractCoordinatesByIndex(x2_tile, tile_ind,
-                                                  tile_uDdim(j), x2_loc_1);
-                        if (tile_uDdim(i) == tile_uDdim(j)) {
-                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                x1_loc_1, x2_loc_1, tile_dims1, tile_dims1, dD);
-                            for (Index_t elt = 0;
-                                 elt < static_cast<Index_t>(dD.size()); ++elt)
-                                assignBlockToMatrix(tile_ind, tile_ind,
-                                                    tile_uDdim(i), tile_uDdim(j),
-                                                    dD[elt], tile_grads[elt]);
-                        } else {
-                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                x1_loc_1, x2_loc_1, tile_dims1, tile_dims2, dKdf2);
-                            for (Index_t elt = 0;
-                                 elt < static_cast<Index_t>(dKdf2.size()); ++elt)
-                                assignBlockToMatrix(tile_ind, tile_ind,
-                                                    tile_uDdim(i), tile_uDdim(j),
-                                                    dKdf2[elt], tile_grads[elt]);
-                        }
-                    }
-                }
-            };
-
-        std::vector<EigenMatrix> first_tile_grads;
-        assemble_gradient_tile(x_tiled.middleRows(0, tile_size),
-                               x_tiled.middleRows(0, tile_size),
-                               first_tile_grads);
-        if (!first_tile_grads.empty()) {
-            const Index_t n_hp = static_cast<Index_t>(first_tile_grads.size());
-            gdata.resize(1, n_hp);
-            std::vector<double> Cdl(n_hp, 0.0);
-            std::vector<double> Bdl(n_hp, 0.0);
-            const Index_t n_obs = n_rows / tile_size;
-
-            auto accumulate_tile =
-                [&](const Index_t obs_i, const Index_t obs_j,
-                    const std::vector<EigenMatrix>& tile_grads) {
-                    const Index_t row_start = obs_i * tile_size;
-                    const Index_t col_start = obs_j * tile_size;
-                    const bool diagonal_tile = (obs_i == obs_j);
-
-                    for (Index_t elt = 0; elt < n_hp; ++elt) {
-                        const auto& grad_tile = tile_grads[elt];
-                        for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                            const Index_t global_i = row_start + local_i;
-                            const double alpha_i = b(global_i);
-
-                            const Index_t j_limit =
-                                diagonal_tile ? (local_i + 1) : tile_size;
-                            for (Index_t local_j = 0; local_j < j_limit; ++local_j) {
-                                const Index_t global_j = col_start + local_j;
-                                const double alpha_j = b(global_j);
-                                const double inv_value =
-                                    st.cached_inv_local_entry(
-                                        static_cast<int>(global_i),
-                                        static_cast<int>(global_j));
-                                const double field_value =
-                                    grad_tile(local_i, local_j);
-
-                                double weight = 2.0;
-                                if (diagonal_tile && local_i == local_j)
-                                    weight = 1.0;
-
-                                Cdl[elt] += weight * inv_value * field_value;
-                                Bdl[elt] +=
-                                    weight * alpha_i * field_value * alpha_j;
-                            }
-                        }
-                    }
-                };
-
-            if (st.owns_global_entry(0, 0))
-                accumulate_tile(0, 0, first_tile_grads);
-
-            for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
-                const EigenMatrix x_i =
-                    x_tiled.middleRows(obs_i * tile_size, tile_size);
-                const Index_t j_stop = (obs_i == 0) ? 0 : (obs_i + 1);
-                for (Index_t obs_j = 0; obs_j < j_stop; ++obs_j) {
-                    if (obs_i == 0 && obs_j == 0) continue;
-                    const int row_start = static_cast<int>(obs_i * tile_size);
-                    const int col_start = static_cast<int>(obs_j * tile_size);
-                    if (!st.owns_global_entry(row_start, col_start)) continue;
-
-                    const EigenMatrix x_j =
-                        x_tiled.middleRows(obs_j * tile_size, tile_size);
-                    std::vector<EigenMatrix> tile_grads;
-                    assemble_gradient_tile(x_i, x_j, tile_grads);
-                    accumulate_tile(obs_i, obs_j, tile_grads);
-                }
-            }
-
-            if (st.nprocs() > 1 && n_hp > 0) {
-                MPI_Allreduce(MPI_IN_PLACE, Cdl.data(),
-                              static_cast<int>(n_hp), MPI_DOUBLE, MPI_SUM,
-                              MPI_COMM_WORLD);
-                MPI_Allreduce(MPI_IN_PLACE, Bdl.data(),
-                              static_cast<int>(n_hp), MPI_DOUBLE, MPI_SUM,
-                              MPI_COMM_WORLD);
-            }
-
-            for (Index_t elt = 0; elt < n_hp; ++elt)
-                *(gdata.data() + elt) = 0.5 * (Cdl[elt] - Bdl[elt]);
-        }
-        gpr::field::appendRows(gprior, gprior_cf);
-        return;
-    }
-#endif
-
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
     cov_func.calculateGradOfCovMatrix(x_loc_0, x_loc_0, DKffa);
 
@@ -688,6 +481,67 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             [&](const Index_t row_val, const Index_t col_val,
                 const FieldMatrixd& field, double& trace_accum,
                 double& quad_accum, const bool transpose_field = false) {
+                if (hasTrainingPermutation()) {
+                    const Index_t tile_size =
+                        static_cast<Index_t>(_mpi_st.block_size());
+                    const Index_t expected_tile_size =
+                        static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
+                    gpr::assertMsg(tile_size == expected_tile_size,
+                                   "ScaLAPACK gradient path requires tile-sized observation blocks");
+
+                    auto field_entry = [&](const Index_t obs_i,
+                                           const Index_t obs_j) {
+                        return !transpose_field ? field(obs_i, obs_j)
+                                                : field(obs_j, obs_i);
+                    };
+
+                    for (Index_t obs_i = _mpi_st.myrow(); obs_i < num_rep;
+                         obs_i += _mpi_st.nprow()) {
+                        const Index_t global_row_i = obs_i * tile_size + row_val;
+                        const Index_t global_col_i = obs_i * tile_size + col_val;
+                        const double alpha_row_i = b(global_row_i);
+                        const double alpha_col_i = b(global_col_i);
+
+                        for (Index_t obs_j = _mpi_st.mycol(); obs_j < obs_i;
+                             obs_j += _mpi_st.npcol()) {
+                            const Index_t global_row_j =
+                                obs_j * tile_size + row_val;
+                            const Index_t global_col_j =
+                                obs_j * tile_size + col_val;
+                            const double inv_value =
+                                _mpi_st.cached_inv_local_entry(
+                                    static_cast<int>(global_row_i),
+                                    static_cast<int>(global_col_j));
+                            const double lower_value =
+                                field_entry(obs_i, obs_j);
+                            const double upper_value =
+                                field_entry(obs_j, obs_i);
+                            trace_accum +=
+                                inv_value * (lower_value + upper_value);
+                            quad_accum +=
+                                alpha_row_i * lower_value * b(global_col_j) +
+                                b(global_row_j) * upper_value * alpha_col_i;
+                        }
+
+                        const int diag_row =
+                            static_cast<int>(std::max(global_row_i,
+                                                      global_col_i));
+                        const int diag_col =
+                            static_cast<int>(std::min(global_row_i,
+                                                      global_col_i));
+                        if (_mpi_st.owns_global_entry(diag_row, diag_col)) {
+                            const double inv_value =
+                                _mpi_st.cached_inv_local_entry(diag_row,
+                                                               diag_col);
+                            const double diag_value = field_entry(obs_i, obs_i);
+                            trace_accum += inv_value * diag_value;
+                            quad_accum +=
+                                alpha_row_i * diag_value * alpha_col_i;
+                        }
+                    }
+                    return;
+                }
+
                 const Index_t i_start = row_val * num_rep;
                 const Index_t j_start = col_val * num_rep;
 
@@ -703,10 +557,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         int perm_i = static_cast<int>(global_i);
                         int perm_j = static_cast<int>(global_j);
                         if (hasTrainingPermutation()) {
-                            perm_i =
-                                static_cast<int>(training_permutation_.inv_perm[global_i]);
-                            perm_j =
-                                static_cast<int>(training_permutation_.inv_perm[global_j]);
+                            perm_i = static_cast<int>(
+                                training_permutation_.inv_perm[global_i]);
+                            perm_j = static_cast<int>(
+                                training_permutation_.inv_perm[global_j]);
                         }
 
                         if (perm_i < perm_j) std::swap(perm_i, perm_j);

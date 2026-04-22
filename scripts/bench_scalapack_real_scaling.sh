@@ -65,11 +65,11 @@ if [[ -n "${GPR_PROFILE_DIMER_TIMES:-}" ]]; then
 fi
 
 MPI_LAUNCH_ARGS=()
-if [[ -n "${GPR_SCALAPACK_MPI_BIND_TO:-core}" ]]; then
-    MPI_LAUNCH_ARGS+=(--bind-to "${GPR_SCALAPACK_MPI_BIND_TO:-core}")
+if [[ -n "${GPR_SCALAPACK_MPI_BIND_TO:-}" ]]; then
+    MPI_LAUNCH_ARGS+=(--bind-to "${GPR_SCALAPACK_MPI_BIND_TO}")
 fi
-if [[ -n "${GPR_SCALAPACK_MPI_MAP_BY:-core}" ]]; then
-    MPI_LAUNCH_ARGS+=(--map-by "${GPR_SCALAPACK_MPI_MAP_BY:-core}")
+if [[ -n "${GPR_SCALAPACK_MPI_MAP_BY:-}" ]]; then
+    MPI_LAUNCH_ARGS+=(--map-by "${GPR_SCALAPACK_MPI_MAP_BY}")
 fi
 
 sha256_file() {

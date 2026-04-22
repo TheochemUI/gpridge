@@ -434,6 +434,96 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 #endif
 }
 
+TEST_F(ScalapackScalingTest, PermutedScalapackGradientMatchesFiniteDifferenceAtLargerObsCount)
+{
+    buildProblem(12);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double analytical_energy = 0.0;
+    Eigen::VectorXd analytical_gradient;
+    gpr::EnergyAndGradient analytical(analytical_energy, analytical_gradient);
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, analytical);
+
+    ASSERT_TRUE(std::isfinite(analytical.energy));
+    ASSERT_EQ(analytical.gradient.size(), w.size());
+    ASSERT_TRUE(analytical.gradient.allFinite());
+
+    const double eps = 1e-6;
+    Eigen::VectorXd numerical = Eigen::VectorXd::Zero(w.size());
+    for (int k = 0; k < w.size(); ++k) {
+        Eigen::VectorXd w_plus = w;
+        Eigen::VectorXd w_minus = w;
+        w_plus(k) += eps;
+        w_minus(k) -= eps;
+
+        double energy_plus = 0.0;
+        Eigen::VectorXd gradient_plus;
+        gpr::EnergyAndGradient plus_eval(energy_plus, gradient_plus);
+        gpr_model.evaluateEnergyAndGradient(w_plus, x, x_ind, y, plus_eval);
+
+        double energy_minus = 0.0;
+        Eigen::VectorXd gradient_minus;
+        gpr::EnergyAndGradient minus_eval(energy_minus, gradient_minus);
+        gpr_model.evaluateEnergyAndGradient(w_minus, x, x_ind, y, minus_eval);
+
+        numerical(k) = (energy_plus - energy_minus) / (2.0 * eps);
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd grad_min = analytical.gradient;
+    Eigen::VectorXd grad_max = analytical.gradient;
+    MPI_Allreduce(MPI_IN_PLACE, grad_min.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, grad_max.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(grad_min.isApprox(grad_max, 1e-12));
+
+    Eigen::VectorXd num_min = numerical;
+    Eigen::VectorXd num_max = numerical;
+    MPI_Allreduce(MPI_IN_PLACE, num_min.data(), numerical.size(), MPI_DOUBLE,
+                  MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, num_max.data(), numerical.size(), MPI_DOUBLE,
+                  MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(num_min.isApprox(num_max, 1e-10));
+#endif
+
+    for (int k = 0; k < analytical.gradient.size(); ++k)
+        EXPECT_NEAR(analytical.gradient(k), numerical(k), 2e-4);
+}
+
 TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 {
     const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
