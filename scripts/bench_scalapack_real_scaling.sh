@@ -74,6 +74,9 @@ native_file = pathlib.Path(sys.argv[1])
 sp = pathlib.Path(site.getsitepackages()[0])
 torch_mm = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
 
+def fmt_list(paths):
+    return "[" + ", ".join(f"'{path}'" for path in paths) + "]"
+
 cmake_prefixes = [sp / "torch" / "share" / "cmake", sp / "metatensor" / "lib" / "cmake"]
 include_dirs = [sp / "metatensor" / "include", sp / "vesin" / "include"]
 library_dirs = [sp / "torch" / "lib", sp / "metatensor" / "lib", sp / "vesin" / "lib"]
@@ -102,18 +105,10 @@ library_dirs = [p for p in library_dirs if p.exists()]
 
 native_file.write_text(
     "[built-in options]\n"
-    + "cmake_prefix_path = [\n"
-    + "".join(f"    '{path}',\n" for path in cmake_prefixes)
-    + "]\n"
-    + "cpp_args = [\n"
-    + "".join(f"    '-I{path}',\n" for path in include_dirs)
-    + "]\n"
-    + "c_link_args = [\n"
-    + "".join(f"    '-L{path}',\n" for path in library_dirs)
-    + "]\n"
-    + "cpp_link_args = [\n"
-    + "".join(f"    '-L{path}',\n" for path in library_dirs)
-    + "]\n",
+    + f"cmake_prefix_path = {fmt_list(cmake_prefixes)}\n"
+    + f"cpp_args = {fmt_list([f'-I{path}' for path in include_dirs])}\n"
+    + f"c_link_args = {fmt_list([f'-L{path}' for path in library_dirs])}\n"
+    + f"cpp_link_args = {fmt_list([f'-L{path}' for path in library_dirs])}\n",
     encoding="utf-8",
 )
 
