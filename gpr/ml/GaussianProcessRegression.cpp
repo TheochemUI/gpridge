@@ -1151,8 +1151,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 log_man << "Numerical optimization failed. Aborting "
                            "optimization attempts.\n";
             }
-            setParameters(
-                optimized_parameters);  // Set the (likely poor) parameters
+            setParameters(fallback_parameters);
             break;
         }
 
