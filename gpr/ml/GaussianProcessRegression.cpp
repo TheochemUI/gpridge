@@ -1383,6 +1383,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd opt_energy_and_gradient;
     FieldMatrixd dist;
     FieldMatrixd unit_lengthscale(1, 1);
+    constexpr double kLogMagnSigma2InteriorMargin = 5e-2;
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -1394,9 +1395,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     Eigen::VectorXd old_parameters_cf = parameters_cf;
     auto opt_settings = opt_alg_settings;
     const double max_log_magnsigma2 = std::log(2.0);
+    const double feasible_log_magnsigma2 =
+        max_log_magnsigma2 - kLogMagnSigma2InteriorMargin;
 
     if (parameters_cf.size() > 0) {
-        parameters_cf(0) = std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
+        parameters_cf(0) =
+            std::min(parameters_cf(0), feasible_log_magnsigma2);
     }
 
     unit_lengthscale.setConstant(1.0);
@@ -1446,6 +1450,20 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 _popt.failedOptim;  // Set member flag based on result
         },
         popt);
+
+    // Keep the next outer-loop restart away from the strict barriers.
+    if (parameters_cf.size() > 0) {
+        parameters_cf(0) =
+            std::min(parameters_cf(0), feasible_log_magnsigma2);
+    }
+    if (parameters_cf.size() > 1) {
+        const double feasible_tail_start =
+            std::log(min_lengthscale * 1.05);
+        parameters_cf.tail(parameters_cf.size() - 1) =
+            parameters_cf.tail(parameters_cf.size() - 1)
+                .array()
+                .max(feasible_tail_start);
+    }
 
     if (this->report_level >= 2) {
         auto elp_time = (std::chrono::steady_clock::now() - start);
