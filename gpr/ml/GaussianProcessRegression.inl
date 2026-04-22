@@ -312,7 +312,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
         int _mpi_blk = 0;
-        int _mpi_tag = 7000;
 #else
 #endif
 
@@ -351,46 +350,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #ifdef GPR_LINALG_SCALAPACK
         auto next_owner = [&]() { return _mpi_blk++ % _mpi_np; };
 
-        auto acquire_inv_block = [&](const Index_t row_val,
-                                     const Index_t col_val,
-                                     const int owner) {
+        const int owner00 = next_owner();
+        if (owner00 == _mpi_rank) {
             const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
             const Index_t num_rep =
                 Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
-            const Index_t i_start = row_val * num_rep;
-            const Index_t j_start = col_val * num_rep;
-            EigenMatrix inv_block;
-
-            if (_mpi_np == 1) {
-                inv_block = invC.block(i_start, j_start, num_rep, num_rep);
-                return std::pair<int, EigenMatrix>(owner, std::move(inv_block));
-            }
-
-            if (_mpi_rank == 0) {
-                EigenMatrix root_block =
-                    invC.block(i_start, j_start, num_rep, num_rep);
-                if (owner == 0) {
-                    inv_block = std::move(root_block);
-                } else {
-                    MPI_Send(root_block.data(), static_cast<int>(num_rep * num_rep),
-                             MPI_DOUBLE, owner, _mpi_tag, MPI_COMM_WORLD);
-                }
-            } else if (_mpi_rank == owner) {
-                inv_block.resize(num_rep, num_rep);
-                MPI_Recv(inv_block.data(), static_cast<int>(num_rep * num_rep),
-                         MPI_DOUBLE, 0, _mpi_tag, MPI_COMM_WORLD,
-                         MPI_STATUS_IGNORE);
-            }
-            ++_mpi_tag;
-            return std::pair<int, EigenMatrix>(owner, std::move(inv_block));
-        };
-#endif
-
-#ifdef GPR_LINALG_SCALAPACK
-        const int owner00 = next_owner();
-        auto [owner00_recv, inv00] = acquire_inv_block(0, 0, owner00);
-        for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-            if (owner00_recv == _mpi_rank) {
+            const auto inv00 = invC.block(0, 0, num_rep, num_rep);
+            for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 accumulate_local_block(0, 0, DKffa[elt], inv00, Cdl[elt],
                                        Bdl[elt]);
             }
@@ -419,15 +385,16 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
 #ifdef GPR_LINALG_SCALAPACK
             const int owner_kdf = next_owner();
-            auto [owner10, inv10] =
-                acquire_inv_block(uDdim[n], 0, owner_kdf);
-            auto [owner01, inv01] =
-                acquire_inv_block(0, uDdim[n], owner_kdf);
             const int owner_diag = next_owner();
-            auto [owner11, inv11] =
-                acquire_inv_block(uDdim[n], uDdim[n], owner_diag);
 
-            if (owner10 == _mpi_rank) {
+            if (owner_kdf == _mpi_rank) {
+                const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
+                const Index_t num_rep =
+                    Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+                const auto inv10 = invC.block(uDdim[n] * num_rep, 0, num_rep,
+                                              num_rep);
+                const auto inv01 = invC.block(0, uDdim[n] * num_rep, num_rep,
+                                              num_rep);
                 cov_func.calculateGradOfCovMatrixWithDerivatives(
                     x_loc_1, x_loc_0, dims1, Kdf);
 
@@ -439,7 +406,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 }
             }
 
-            if (owner11 == _mpi_rank) {
+            if (owner_diag == _mpi_rank) {
+                const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
+                const Index_t num_rep =
+                    Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+                const auto inv11 =
+                    invC.block(uDdim[n] * num_rep, uDdim[n] * num_rep, num_rep,
+                               num_rep);
                 cov_func.calculateGradOfCovMatrixWithDerivatives2(
                     x_loc_1, x_loc_1, dims1, dims1, D);
 
@@ -471,14 +444,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
 #ifdef GPR_LINALG_SCALAPACK
+                dims2(0, 0) = uDdim[m];
+                extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
                 const int owner_pair = next_owner();
-                auto [owner_nm, inv_nm] =
-                    acquire_inv_block(uDdim[n], uDdim[m], owner_pair);
-                auto [owner_mn, inv_mn] =
-                    acquire_inv_block(uDdim[m], uDdim[n], owner_pair);
-                if (owner_nm == _mpi_rank) {
-                    dims2(0, 0) = uDdim[m];
-                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                if (owner_pair == _mpi_rank) {
+                    const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
+                    const Index_t num_rep =
+                        Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+                    const auto inv_nm =
+                        invC.block(uDdim[n] * num_rep, uDdim[m] * num_rep,
+                                   num_rep, num_rep);
+                    const auto inv_mn =
+                        invC.block(uDdim[m] * num_rep, uDdim[n] * num_rep,
+                                   num_rep, num_rep);
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
                         x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
