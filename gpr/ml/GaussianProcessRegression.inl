@@ -417,11 +417,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (mpi_np > 1) {
-        Eigen::MatrixXd reduced = Eigen::MatrixXd::Zero(total_blocks, num_rep2);
-        MPI_Reduce(block_contribs.data(), reduced.data(),
-                   static_cast<int>(reduced.size()), MPI_DOUBLE, MPI_SUM, 0,
-                   MPI_COMM_WORLD);
-        if (mpi_rank == 0) block_contribs.swap(reduced);
+        linalg::ordered_sum_bcast(
+            block_contribs.data(), static_cast<int>(block_contribs.size()));
     }
 
     if (mpi_rank == 0) {
