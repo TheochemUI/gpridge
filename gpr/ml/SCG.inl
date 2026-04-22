@@ -101,6 +101,32 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
     };
 
+    auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
+        if (settings.report_level < 1) return;
+
+        if (trial(0) >= max_log_magnSigma2 - 1e-9) {
+            log_man << " Warning! Proposed SCG step crossed the "
+                       "log(magnSigma2) barrier; increasing lambda and "
+                       "retrying\n";
+            return;
+        }
+
+        if (settings.use_tail_lower_barrier && trial.size() > 1) {
+            for (Eigen::Index i = 1; i < trial.size(); ++i) {
+                if (trial(i) <= settings.tail_lower_barrier + 1e-9) {
+                    log_man << " Warning! Proposed SCG step crossed the "
+                               "log-lengthscale floor; increasing lambda and "
+                               "retrying\n";
+                    return;
+                }
+            }
+        }
+
+        log_man << " Warning! Proposed SCG step produced a non-finite GP "
+                   "objective (likely non-PD covariance); increasing lambda "
+                   "and retrying\n";
+    };
+
     // Initial function value and gradient
     evaluate_penalized(w, f_old, r_old);
 
@@ -164,10 +190,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         evaluate_penalized(x_new, f_new, r_new);
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
-            if (settings.report_level >= 1) {
-                log_man << " Warning! Function value at xnew not finite "
-                           "or a number\n";
-            }
+            log_nonfinite_step_reason(x_new);
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
             delta = gamma + settings.lambda * kappa;
