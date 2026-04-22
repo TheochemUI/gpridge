@@ -241,7 +241,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
 #endif
 }
 
-TEST_F(ScalapackScalingTest, TrainingCovarianceCanStayRootLocalForScalapack)
+TEST_F(ScalapackScalingTest, TrainingCovarianceDoesNotStayDenseAfterScalapackFactorization)
 {
     buildProblem(8);
 
@@ -281,12 +281,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceCanStayRootLocalForScalapack)
     EXPECT_TRUE(std::isfinite(energy));
 
 #ifdef GPR_LINALG_SCALAPACK
-    int rank = 0;
-    int mpi_size = 1;
-    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-    const Eigen::Index expected_rows = (rank == 0 || mpi_size == 1) ? x.rows() : 0;
-    EXPECT_EQ(gpr_model.trainingCovarianceRows(), expected_rows);
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
 #else
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
 #endif

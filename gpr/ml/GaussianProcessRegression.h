@@ -328,7 +328,13 @@ private:
                                       const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& ind_Ddim2,
                                       const Eigen::VectorXd& uDdim2,
-                                      CovFunc& cov_func, EigenMatrix& Ktemp);
+                                      CovFunc& cov_func, EigenMatrix& Ktemp,
+                                      bool do_reduce = true);
+
+#ifdef GPR_LINALG_SCALAPACK
+    bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
+                                            const Eigen::VectorXd& x_ind);
+#endif
 
     /**
      * @brief Accumulate local K(x1, x2)^T * weights contributions without

@@ -155,7 +155,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     const EigenMatrix& x1, const EigenMatrix& x2,
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
-    CovFunc& cov_func, EigenMatrix& Ktemp)
+    CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce)
 {
     // PERF: For both sexpat and const functions the same matrices x1/x2 and
     // vectors ind_Ddim/ind_Ddim2 are passed. The coordinate extraction is
@@ -184,7 +184,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     _mpi_st.initialize();
     int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
     int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#define GPR_OWN_BLOCK() (do_reduce ? (_mpi_blk++ % _mpi_np == _mpi_rank) : true)
 #else
 #define GPR_OWN_BLOCK() true
 #endif
@@ -265,7 +265,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (_mpi_np > 1)
+    if (do_reduce && _mpi_np > 1)
         MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
                       static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
                       MPI_COMM_WORLD);
