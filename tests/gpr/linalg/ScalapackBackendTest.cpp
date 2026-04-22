@@ -309,6 +309,8 @@ TEST(ScalapackBackendTest, RecommendedProcessGridFavorsTallTwoRankSplit)
 {
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 7), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 4);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 7), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 64), 4);
 }
 #endif

@@ -67,7 +67,17 @@ public:
     static int recommended_nprow(int nprocs, int block_size)
     {
         int nprow = static_cast<int>(std::sqrt(static_cast<double>(nprocs)));
-        if (nprocs == 2 && block_size <= 16) nprow = 2;
+        // The dimer/derivative kernels use tiny observation tiles (for example
+        // block_size=7). A square BLACS grid then over-fragments the local
+        // panels and makes >=16-rank training slower than 8 ranks. Keep the
+        // process-row count small for these tiny tiles.
+        if (block_size <= 16) {
+            if (nprocs == 2) {
+                nprow = 2;
+            } else if (nprocs > 4) {
+                nprow = 2;
+            }
+        }
         if (nprow < 1) nprow = 1;
         while (nprocs % nprow != 0) --nprow;
         return nprow;
