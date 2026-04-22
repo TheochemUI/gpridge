@@ -99,6 +99,7 @@ void AtomicDimer::clear()
     ratio_at_limit = 0;
     actdist_fro = 0.;
     num_bigiter_initparam = 0;
+    num_bigiter_initloc = 0;
 
     curvature_final = 0.;
 
@@ -519,11 +520,19 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
 void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
                                   const gpr::Coord& orient_latest_conv,
                                   const gpr::Coord& orient_init_gpr,
+                                  const gpr::Index_t outer_iter_idx,
                                   gpr::Coord& R_previous,
                                   gpr::Coord& orient_previous,
                                   gpr::Observation& middle_point,
                                   gpr::Coord& orient)
 {
+    if (outer_iter_idx < num_bigiter_initloc) {
+        middle_point.R = middle_point_init.R;
+        orient = orient_init_gpr;
+        log_man << "Started relaxation phase from the initial location.\n";
+        return;
+    }
+
     if (assume_many_iterations || R_previous.size() == 0) {
         if (R_latest_conv.size() != 0) {
             middle_point.R = R_latest_conv;
@@ -1174,7 +1183,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         orient = orient_init_gpr;
 
         defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
-                        R_previous, orient_previous, middle_point, orient);
+                        outer_iter, R_previous, orient_previous, middle_point,
+                        orient);
 
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,

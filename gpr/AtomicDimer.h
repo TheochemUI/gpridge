@@ -298,6 +298,7 @@ private:
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
                          const gpr::Coord& orient_init_gpr,
+                         const gpr::Index_t outer_iter_idx,
                          gpr::Coord& R_previous, gpr::Coord& orient_previous,
                          gpr::Observation& middle_point, gpr::Coord& orient);
 
@@ -447,6 +448,12 @@ private:
      * round)
      */
     gpr::Index_t num_bigiter_initparam;
+
+    /**
+     * Number of outer iterations started from the initial location before
+     * switching to the latest accepted dimer.
+     */
+    gpr::Index_t num_bigiter_initloc;
 
     /**
      * Type of the rotation method
