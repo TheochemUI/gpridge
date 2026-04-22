@@ -605,68 +605,6 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
     //    }
 }
 
-void Distance::dist_at_vec_cached(const gpr::Coord& x1, const gpr::Coord& x2,
-                                  const gpr::AtomsConfiguration& conf_info,
-                                  const gpr::FieldMatrixd& lengthscale,
-                                  std::vector<gpr::FieldMatrixd>& dist)
-{
-    if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
-        dist_at_vec(x1, x2, conf_info, lengthscale, dist);
-        return;
-    }
-
-    const Eigen::Index n1 = cache_.n1;
-    const Eigen::Index n2 = cache_.n2;
-    Eigen::Index size_s2 = lengthscale.size();
-    gpr::FieldMatrixd s2;
-
-    dist.resize(conf_info.n_pt);
-    for (gpr::Index_t n = 0; n < static_cast<gpr::Index_t>(dist.size()); ++n) {
-        dist[n].resize(n1, n2);
-        dist[n].setZero();
-    }
-
-    s2.resize(1, size_s2);
-    for (Eigen::Index n = 0; n < size_s2; ++n)
-        s2(0, n) = 1. / (lengthscale(0, n) * lengthscale(0, n));
-
-    if (size_s2 == 1) {
-        const double ref_s2 = s2(0, 0);
-        size_s2 = conf_info.n_pt;
-        s2.resize(1, size_s2);
-        for (Eigen::Index n = 0; n < size_s2; ++n) {
-            s2(0, n) = ref_s2;
-        }
-    }
-
-    for (size_t p = 0; p < cache_.pair_types.size(); ++p) {
-        const gpr::Index_t pt = cache_.pair_types[p];
-        const double two_s2 = 2.0 * s2(0, pt);
-        const double* ir1 = cache_.invr_x1[p].data();
-        const double* ir2 = cache_.invr_x2[p].data();
-
-#ifdef USE_OPENMP
-        #pragma omp parallel for schedule(static)
-#endif
-        for (Eigen::Index n = 0; n < n1; ++n) {
-            const double invr_ij_1 = ir1[n];
-#ifdef USE_HIGHWAY
-            if (n2 >= 8) {
-                gpr::hwy_kernels::accumulate_invr_diff_sq(
-                    dist[pt].data() + n * n2, ir2, invr_ij_1, -two_s2, n2);
-            } else {
-#endif
-                for (Eigen::Index m = 0; m < n2; ++m) {
-                    const double invr_diff = invr_ij_1 - ir2[m];
-                    dist[pt](n, m) -= two_s2 * invr_diff * invr_diff;
-                }
-#ifdef USE_HIGHWAY
-            }
-#endif
-        }
-    }
-}
-
 void Distance::mindist_interatomic(const gpr::Coord& x,
                                    const gpr::AtomsConfiguration& conf_info,
                                    gpr::FieldMatrixd& dist)
