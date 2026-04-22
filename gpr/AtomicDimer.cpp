@@ -1280,9 +1280,9 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
     logPhaseTimingSummary(elp_time.count());
 
-    std::cout << middle_point.R << '\n';
-    std::cout << middle_point.E << '\n';
-    std::cout << middle_point.G << '\n';
+    log_man << middle_point.R << '\n';
+    log_man << middle_point.E << '\n';
+    log_man << middle_point.G << '\n';
 }
 
 } /* namespace atmd */
