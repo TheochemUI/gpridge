@@ -303,14 +303,14 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     DKff.clear();
 
-    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Pre-compute exp(-0.5 * dist²)
-    auto expdist = (-0.5 * dist.array().square()).exp().eval();
+    // dist already stores squared distances here.
+    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         DK = (magnSigma2 * expdist *
@@ -335,14 +335,14 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 
     DKff.clear();
 
-    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
     grad_calculator.calculateDerivativesDiffDim(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::y, derivatives, derivatives_pt);
 
-    // Pre-compute exp(-0.5 * dist²)
-    auto expdist = (-0.5 * dist.array().square()).exp().eval();
+    // dist already stores squared distances here.
+    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     Index_t n = 0;
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
@@ -372,10 +372,7 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 
     if (x2.size() == 0) x2 = x1;
 
-    dist_calculator_.dist_at_cached(x1, x2, conf_info, lengthScale, dist);
-
-    // Square the distances
-    dist.array() *= dist.array();
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
 
     grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
                                                 dims, calc_options, derivatives,
