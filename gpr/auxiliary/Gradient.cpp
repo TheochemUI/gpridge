@@ -67,7 +67,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
     const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
     uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+    std::vector<double>& invr2, std::vector<double>& deriv2)
 {
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
@@ -79,7 +80,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         1. / (*(lengthScale.data() + pt) * *(lengthScale.data() + pt));
 
     // Pre-compute x2-dependent quantities outside the n-loop
-    std::vector<double> invr2(n2), deriv2(n2);
+    invr2.resize(n2);
+    deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
         double r_ij_2 =
             (gpr::coord::at(x2, m, ind.j) - gpr::coord::at(x2, m, ind.i))
@@ -126,7 +128,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
     const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
     uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+    std::vector<double>& invr2, std::vector<double>& deriv2)
 {
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
@@ -144,7 +147,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
     double coord_x2 = froz_active_pos(direction_x2);
 
     // Pre-compute x2-dependent quantities outside the n-loop
-    std::vector<double> invr2(n2), deriv2(n2);
+    invr2.resize(n2);
+    deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
         Eigen::Vector3d x2_vec = gpr::coord::at(x2, m, ind.i);
         double r_ij_2 = (x2_vec - froz_active_pos).norm();
@@ -193,6 +197,8 @@ void Gradient::calculateDerivativesSameDim(
     gpr::FieldMatrixd D1;
     gpr::FieldMatrixd D2;
     gpr::FieldMatrixd D12;
+    std::vector<double> invr2_scratch;
+    std::vector<double> deriv2_scratch;
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
@@ -220,7 +226,8 @@ void Gradient::calculateDerivativesSameDim(
                 if (i != j) {
                     calculateGradientBetweenMovingAtoms(
                         x1, x2, conf_info, lengthScale, xyz, xyz, {i, j},
-                        calc_options, {&D1, &D2, &D12}, derivatives_pt);
+                        calc_options, {&D1, &D2, &D12}, derivatives_pt,
+                        invr2_scratch, deriv2_scratch);
                 }
             }
         }
@@ -230,7 +237,8 @@ void Gradient::calculateDerivativesSameDim(
             for (Eigen::Index j = 0; j < N_fro; ++j) {
                 calculateGradientBetweenMovingAndFrozenAtoms(
                     x1, x2, conf_info, lengthScale, xyz, xyz, {i, j},
-                    calc_options, {&D1, &D2, &D12}, derivatives_pt);
+                    calc_options, {&D1, &D2, &D12}, derivatives_pt,
+                    invr2_scratch, deriv2_scratch);
             }
         }
 
@@ -258,6 +266,8 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::FieldMatrixd D2;
     gpr::FieldMatrixd D12;
     gpr::FieldMatrixd s2;
+    std::vector<double> invr2_scratch;
+    std::vector<double> deriv2_scratch;
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
@@ -310,7 +320,8 @@ void Gradient::calculateDerivativesDiffDim(
                                 calc_options &
                                     (OptionsForGradCalculation::D1 |
                                      OptionsForGradCalculation::D1_pt),
-                                {&D1, &D2, &D12}, derivatives_pt);
+                                {&D1, &D2, &D12}, derivatives_pt,
+                                invr2_scratch, deriv2_scratch);
                         }
                     }
                 }
@@ -322,7 +333,8 @@ void Gradient::calculateDerivativesDiffDim(
                             {i, j},
                             calc_options & (OptionsForGradCalculation::D1 |
                                             OptionsForGradCalculation::D1_pt),
-                            {&D1, &D2, &D12}, derivatives_pt);
+                            {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                            deriv2_scratch);
                     }
                 }
 
@@ -336,7 +348,8 @@ void Gradient::calculateDerivativesDiffDim(
                                 calc_options &
                                     (OptionsForGradCalculation::D2 |
                                      OptionsForGradCalculation::D2_pt),
-                                {&D1, &D2, &D12}, derivatives_pt);
+                                {&D1, &D2, &D12}, derivatives_pt,
+                                invr2_scratch, deriv2_scratch);
                         }
                     }
                 }
@@ -348,7 +361,8 @@ void Gradient::calculateDerivativesDiffDim(
                             {i, j},
                             calc_options & (OptionsForGradCalculation::D2 |
                                             OptionsForGradCalculation::D2_pt),
-                            {&D1, &D2, &D12}, derivatives_pt);
+                            {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                            deriv2_scratch);
                     }
                 }
 
@@ -356,7 +370,8 @@ void Gradient::calculateDerivativesDiffDim(
                     x1, x2, conf_info, lengthScale, xyz_1, xyz_2, {i_1, i_2},
                     calc_options & (OptionsForGradCalculation::D12 |
                                     OptionsForGradCalculation::D12_pt),
-                    {&D1, &D2, &D12}, derivatives_pt);
+                    {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                    deriv2_scratch);
 
                 // We need to multiply D12 and D12_pt by -1, because
                 // calculateGradientBetweenMovingAndFrozenAtoms function
@@ -383,7 +398,8 @@ void Gradient::calculateDerivativesDiffDim(
                             calculateGradientBetweenMovingAtoms(
                                 x1, x2, conf_info, lengthScale, xyz_1, xyz_2,
                                 {i, j}, calc_options, {&D1, &D2, &D12},
-                                derivatives_pt);
+                                derivatives_pt, invr2_scratch,
+                                deriv2_scratch);
                         }
                     }
                 }
@@ -393,7 +409,7 @@ void Gradient::calculateDerivativesDiffDim(
                         calculateGradientBetweenMovingAndFrozenAtoms(
                             x1, x2, conf_info, lengthScale, xyz_1, xyz_2,
                             {i, j}, calc_options, {&D1, &D2, &D12},
-                            derivatives_pt);
+                            derivatives_pt, invr2_scratch, deriv2_scratch);
                     }
                 }
             }
