@@ -66,6 +66,20 @@ AtomicDimerTest::AtomicDimerTest()
 
 AtomicDimerTest::~AtomicDimerTest() { }
 
+void AtomicDimerTest::defineStartPath(const gpr::Coord& R_latest_conv,
+                                      const gpr::Coord& orient_latest_conv,
+                                      const gpr::Coord& orient_init_gpr,
+                                      const gpr::Index_t outer_iter_idx,
+                                      gpr::Coord& R_previous,
+                                      gpr::Coord& orient_previous,
+                                      gpr::Observation& middle_point,
+                                      gpr::Coord& orient)
+{
+    dimer.defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
+                          outer_iter_idx, R_previous, orient_previous,
+                          middle_point, orient);
+}
+
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
 {
     gpr::Observation middle_point;
@@ -216,8 +230,8 @@ TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
     initializeDimerForStartPathTest(dimer, 2, middle_point_init,
                                     orient_init_gpr);
 
-    dimer.defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 0,
-                          R_previous, orient_previous, middle_point, orient);
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 0,
+                    R_previous, orient_previous, middle_point, orient);
 
     EXPECT_TRUE(middle_point.R.isApprox(middle_point_init.R));
     EXPECT_TRUE(orient.isApprox(orient_init_gpr));
@@ -242,8 +256,8 @@ TEST_F(AtomicDimerTest, DefineStartPathUsesLatestAcceptedDimerAfterWarmup)
     initializeDimerForStartPathTest(dimer, 1, middle_point_init,
                                     orient_init_gpr);
 
-    dimer.defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 1,
-                          R_previous, orient_previous, middle_point, orient);
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 1,
+                    R_previous, orient_previous, middle_point, orient);
 
     EXPECT_TRUE(middle_point.R.isApprox(R_latest_conv));
     EXPECT_TRUE(orient.isApprox(orient_latest_conv));
@@ -264,17 +278,19 @@ TEST_F(AtomicDimerTest, DefineStartPathResumesPreviousStopPoint)
     orient_init_gpr << 1.0, 0.0, 0.0;
     R_previous << 4.0, 5.0, 6.0;
     orient_previous << 0.0, 0.0, 1.0;
+    const gpr::Coord expected_R_previous = R_previous;
+    const gpr::Coord expected_orient_previous = orient_previous;
     gpr::Observation middle_point_init;
     middle_point_init.R.resize(1, 3);
     middle_point_init.R << 7.0, 8.0, 9.0;
     initializeDimerForStartPathTest(dimer, 0, middle_point_init,
                                     orient_init_gpr);
 
-    dimer.defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
-                          R_previous, orient_previous, middle_point, orient);
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
+                    R_previous, orient_previous, middle_point, orient);
 
-    EXPECT_TRUE(middle_point.R.isApprox(R_previous));
-    EXPECT_TRUE(orient.isApprox(orient_previous));
+    EXPECT_TRUE(middle_point.R.isApprox(expected_R_previous));
+    EXPECT_TRUE(orient.isApprox(expected_orient_previous));
     EXPECT_EQ(R_previous.size(), 0);
     EXPECT_EQ(orient_previous.size(), 0);
 }
