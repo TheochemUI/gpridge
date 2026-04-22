@@ -149,7 +149,9 @@ private:
         const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
         const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
         uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+        std::vector<double>& invr2_scratch,
+        std::vector<double>& deriv2_scratch);
 
     /**
      * @brief Calculate gradient between moving and frozen atoms
@@ -175,7 +177,9 @@ private:
         const gpr::FieldMatrixd& lengthScale, const gpr::Index_t direction_x1,
         const gpr::Index_t direction_x2, const gpr::Indices2D& ind,
         uint8_t calc_options, gpr::Derivatives<gpr::FieldMatrixd*> derivatives,
-        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt);
+        gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt,
+        std::vector<double>& invr2_scratch,
+        std::vector<double>& deriv2_scratch);
 
     /**
      * @brief Resize derivative field and filed of pairtype derivatives.
