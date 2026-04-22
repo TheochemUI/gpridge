@@ -547,6 +547,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             std::vector<Index_t> owned_obs_rows;
             std::vector<Index_t> owned_obs_cols;
             std::vector<FieldMatrixd> pair_lower;
+            std::vector<FieldMatrixd> pair_upper;
             const Index_t proc_rows = static_cast<Index_t>(_mpi_st.nprow());
             const Index_t proc_cols = static_cast<Index_t>(_mpi_st.npcol());
             const Index_t my_row = static_cast<Index_t>(_mpi_st.myrow());
@@ -604,6 +605,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 };
 
+            auto transpose_fields =
+                [&](const std::vector<FieldMatrixd>& src,
+                    std::vector<FieldMatrixd>& dst) {
+                    dst.resize(src.size());
+                    for (size_t elt = 0; elt < src.size(); ++elt)
+                        dst[elt] = src[elt].transpose();
+                };
+
             if (!owned_obs_rows.empty() && !owned_obs_cols.empty()) {
                 FieldMatrixd ff_rows, ff_cols;
                 FieldMatrixd df_rows, df_cols;
@@ -626,10 +635,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         df_rows, ff_cols, pair_dims1, pair_lower);
                     accumulate_owned_subset(uDdim[n], 0, pair_lower);
 
-                    pair_lower.clear();
-                    cov_func.calculateGradOfCovMatrixWithDerivatives(
-                        df_cols, ff_rows, pair_dims1, pair_lower);
-                    accumulate_owned_subset(0, uDdim[n], pair_lower, true);
+                    transpose_fields(pair_lower, pair_upper);
+                    accumulate_owned_subset(0, uDdim[n], pair_upper);
 
                     pair_lower.clear();
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
@@ -649,11 +656,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             pair_lower);
                         accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower);
 
-                        pair_lower.clear();
-                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                            dg_rows, df_cols, pair_dims2, pair_dims1,
-                            pair_lower);
-                        accumulate_owned_subset(uDdim[m], uDdim[n], pair_lower);
+                        transpose_fields(pair_lower, pair_upper);
+                        accumulate_owned_subset(uDdim[m], uDdim[n], pair_upper);
                     }
                 }
             }
