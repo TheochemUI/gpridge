@@ -14,7 +14,9 @@ SYNTHETIC_DEFAULTS = {
 CUH2_DEFAULT = pathlib.Path("bench_data/scalapack_scaling/raw/cuh2.log")
 PETMAD_DEFAULT = pathlib.Path("bench_data/scalapack_scaling/raw/petmad.log")
 
-SYNTHETIC_ROW = re.compile(r"^\s*(\d+)\s+([0-9.]+)\s+([0-9.]+)\s*$")
+SYNTHETIC_ROW = re.compile(
+    r"^\s*(\d+)\s+([0-9.]+)\s+([0-9.]+)(?:\s+([0-9.]+))?\s*$"
+)
 NP_ROW = re.compile(r"^np=(\d+)\s*$")
 WALL_ROW = re.compile(r"^WALL\s+([0-9.]+)s?\s*$")
 
@@ -88,6 +90,18 @@ def parse_synthetic(label: str, path: pathlib.Path) -> list[dict[str, str | int 
                 "source": str(path),
             }
         )
+        variance_ms = match.group(4)
+        if variance_ms is not None:
+            rows.append(
+                {
+                    "benchmark": label,
+                    "metric": "variance_ms",
+                    "ranks": ranks,
+                    "value": float(variance_ms),
+                    "unit": "ms",
+                    "source": str(path),
+                }
+            )
     return rows
 
 

@@ -81,6 +81,19 @@ Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b);
 EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B);
 
 /**
+ * @brief Forward triangular solve followed by columnwise squared norms.
+ *
+ * Solves @f$ L\,X = B @f$ where @p L is lower-triangular and returns the
+ * vector with entries @f$ \sum_i X_{ij}^2 @f$.
+ *
+ * @param[in] L  Lower-triangular matrix.
+ * @param[in] B  Right-hand side matrix.
+ * @return Columnwise squared norms of @f$ X = L^{-1} B @f$.
+ */
+Eigen::VectorXd forward_solve_mat_colwise_squared_norm(const EigenMatrix& L,
+                                                       const EigenMatrix& B);
+
+/**
  * @brief Symmetric inverse from Cholesky factor (LAPACK equivalent: dpotri).
  *
  * Computes @f$ C^{-1} = L^{-T} L^{-1} @f$ given the lower-triangular

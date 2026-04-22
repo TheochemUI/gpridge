@@ -96,13 +96,15 @@ run_case() {
         mpirun_args+=(-x "MPIP=${MPI_PROFILE_OPTS}")
     fi
     mpirun_args+=(-x PATH)
-    mpirun_args+=(-x LD_LIBRARY_PATH)
+    if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
+        mpirun_args+=(-x LD_LIBRARY_PATH)
+    fi
     GPR_SCALAPACK_SCALING_NOBS="${NOBS}" \
     GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
     mpirun "${mpirun_args[@]}" -np "${rank}" --oversubscribe \
         "${build_dir}/tests/test_scalapack_scaling" \
-        --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales"
+        --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales"
 }
 
 extract_metric() {
@@ -112,20 +114,22 @@ extract_metric() {
 }
 
 if [[ "${MODE}" == "--self" ]]; then
-    printf "\n%-6s %-14s %-14s\n" \
-        "Ranks" "Train (ms)" "Pred (ms)"
+    printf "\n%-6s %-14s %-14s %-14s\n" \
+        "Ranks" "Train (ms)" "Pred (ms)" "Var (ms)"
     for rank in 1 ${RANKS}; do
         echo ">>> Running np=${rank} on head" >&2
         head_out="$(run_case "${HEAD_BUILD}" "${rank}")"
         head_opt="$(extract_metric "${head_out}" "trainstep")"
         head_pred="$(extract_metric "${head_out}" "predict")"
-        printf "%-6s %-14s %-14s\n" \
-            "${rank}" "${head_opt}" "${head_pred}"
+        head_var="$(extract_metric "${head_out}" "variance")"
+        printf "%-6s %-14s %-14s %-14s\n" \
+            "${rank}" "${head_opt}" "${head_pred}" "${head_var}"
     done
 else
-    printf "\n%-6s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
+    printf "\n%-6s %-14s %-14s %-10s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
         "Ranks" "Base train (ms)" "Head train (ms)" "Ratio" \
-        "Base pred (ms)" "Head pred (ms)" "Ratio"
+        "Base pred (ms)" "Head pred (ms)" "Ratio" \
+        "Base var (ms)" "Head var (ms)" "Ratio"
 
     for rank in ${RANKS}; do
         echo ">>> Running np=${rank} on ${BASE_REF}" >&2
@@ -137,6 +141,8 @@ else
         head_opt="$(extract_metric "${head_out}" "trainstep")"
         base_pred="$(extract_metric "${base_out}" "predict")"
         head_pred="$(extract_metric "${head_out}" "predict")"
+        base_var="$(extract_metric "${base_out}" "variance")"
+        head_var="$(extract_metric "${head_out}" "variance")"
 
         opt_ratio="$(python - <<PY
 base=${base_opt}
@@ -150,9 +156,16 @@ head=${head_pred}
 print(f"{head/base:.3f}")
 PY
 )"
+        var_ratio="$(python - <<PY
+base=${base_var}
+head=${head_var}
+print(f"{head/base:.3f}")
+PY
+)"
 
-        printf "%-6s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
+        printf "%-6s %-14s %-14s %-10s %-14s %-14s %-10s %-14s %-14s %-10s\n" \
             "${rank}" "${base_opt}" "${head_opt}" "${opt_ratio}" \
-            "${base_pred}" "${head_pred}" "${pred_ratio}"
+            "${base_pred}" "${head_pred}" "${pred_ratio}" \
+            "${base_var}" "${head_var}" "${var_ratio}"
     done
 fi

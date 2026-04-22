@@ -602,6 +602,103 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
     }
 }
 
+TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
+{
+    gpr::Observation observation_image1;
+    gpr::Observation observation_all;
+    aux::AuxiliaryFunctionality aux_func;
+
+    observation_all.R.resize(2, 6);
+    observation_all.E.resize(1, 2);
+    observation_all.G.resize(2, 6);
+
+    observation_image1.R.resize(2, 6);
+    observation_image1.E.resize(0, 0);
+    observation_image1.G.resize(0, 0);
+
+    observation_all.R(0, 0) = 8.98237316483057e+000;
+    observation_all.R(0, 1) = 9.93723083577204e+000;
+    observation_all.R(0, 2) = 7.89441632385049e+000;
+    observation_all.R(0, 3) = 7.65248322727496e+000;
+    observation_all.R(0, 4) = 9.95590549457398e+000;
+    observation_all.R(0, 5) = 7.87787958998366e+000;
+
+    observation_all.R(1, 0) = 8.97856277303058e+000;
+    observation_all.R(1, 1) = 9.93211628067229e+000;
+    observation_all.R(1, 2) = 7.89882761414426e+000;
+    observation_all.R(1, 3) = 7.64888749663556e+000;
+    observation_all.R(1, 4) = 9.95517051512886e+000;
+    observation_all.R(1, 5) = 7.87274215046670e+000;
+
+    observation_all.E(0, 0) = 0.00000000000000e+000;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    observation_image1.R = observation_all.R;
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->setJitterSigma2(0.);
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        observation_all.R, this->R_matrix, this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation_all,
+                                                 this->energy_and_gradient);
+    this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    gpr::EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    gpr::EigenMatrix query_cov;
+    gpr::EigenMatrix KK;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation_image1.R, R_mod,
+                                                   R_mod_ind);
+    this->evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, query_cov);
+    this->evaluateCovarianceMatrix(this->R_matrix, R_mod, this->R_indices,
+                                   R_mod_ind, KK);
+    KK = permuteTrainingRows(KK);
+    const gpr::EigenMatrix solved = gpr::linalg::forward_solve_mat(this->L, KK);
+    const Eigen::VectorXd expected_var =
+        query_cov.diagonal() - solved.colwise().squaredNorm().transpose();
+
+    this->calculateVariance(observation_image1);
+
+    ASSERT_EQ(observation_image1.E.cols(), observation_all.R.rows());
+    ASSERT_EQ(observation_image1.G.rows(), observation_all.R.rows());
+    ASSERT_EQ(observation_image1.G.cols(), observation_all.R.cols());
+
+    const Eigen::Map<const Eigen::RowVectorXd> expected_energy(
+        expected_var.data(), observation_all.R.rows());
+    const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::ColMajor>>
+        expected_gradient(expected_var.data() + observation_all.R.rows(),
+                          observation_all.R.rows(), observation_all.R.cols());
+
+    EXPECT_TRUE(observation_image1.E.isApprox(expected_energy, 1e-10));
+    EXPECT_TRUE(observation_image1.G.isApprox(expected_gradient, 1e-10));
+}
+
 TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 {
     gpr::FieldMatrixd tmp;

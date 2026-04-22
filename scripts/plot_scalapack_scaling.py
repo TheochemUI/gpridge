@@ -11,8 +11,10 @@ import matplotlib.pyplot as plt
 TITLE_MAP = {
     ("synthetic_n40", "train_ms"): "Synthetic train (n_obs=40)",
     ("synthetic_n40", "predict_ms"): "Synthetic predict (n_obs=40)",
+    ("synthetic_n40", "variance_ms"): "Synthetic variance (n_obs=40)",
     ("synthetic_n200", "train_ms"): "Synthetic train (n_obs=200)",
     ("synthetic_n200", "predict_ms"): "Synthetic predict (n_obs=200)",
+    ("synthetic_n200", "variance_ms"): "Synthetic variance (n_obs=200)",
     ("cuh2", "wall_s"): "Real CuH2 wall time",
     ("petmad", "wall_s"): "Real PET-MAD wall time",
 }
