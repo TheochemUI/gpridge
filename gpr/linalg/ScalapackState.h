@@ -76,8 +76,6 @@ public:
     // Idempotent initialization. Call before any ScaLAPACK operation.
     void initialize(int block_size = 64)
     {
-        if (initialized_) return;
-
         // Ensure MPI is up (BLACS piggybacks on MPI)
         int mpi_up = 0;
         MPI_Initialized(&mpi_up);
@@ -86,25 +84,51 @@ public:
             owns_mpi_ = true;
         }
 
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs_);
-        MPI_Comm_rank(MPI_COMM_WORLD, &myrank_);
+        int next_nprocs = 1;
+        int next_myrank = 0;
+        MPI_Comm_size(MPI_COMM_WORLD, &next_nprocs);
+        MPI_Comm_rank(MPI_COMM_WORLD, &next_myrank);
 
         if (const char* env_block = std::getenv("GPR_SCALAPACK_BLOCK_SIZE")) {
             const int parsed = std::atoi(env_block);
             if (parsed > 0) block_size = parsed;
         } else {
-            block_size = recommended_block_size(block_size, nprocs_);
+            block_size = recommended_block_size(block_size, next_nprocs);
         }
-        mb_ = block_size;
 
         // Create BLACS process grid (as close to square as possible)
-        Cblacs_get(-1, 0, &ictxt_);
-        nprow_ = recommended_nprow(nprocs_, mb_);
+        int next_nprow = recommended_nprow(next_nprocs, block_size);
         if (const char* env_nprow = std::getenv("GPR_SCALAPACK_NPROW")) {
             const int parsed = std::atoi(env_nprow);
-            if (parsed > 0 && nprocs_ % parsed == 0) nprow_ = parsed;
+            if (parsed > 0 && next_nprocs % parsed == 0) next_nprow = parsed;
         }
-        npcol_ = nprocs_ / nprow_;
+        const int next_npcol = next_nprocs / next_nprow;
+
+        if (initialized_) {
+            const bool same_grid =
+                mb_ == block_size && nprocs_ == next_nprocs &&
+                myrank_ == next_myrank && nprow_ == next_nprow &&
+                npcol_ == next_npcol;
+            if (same_grid) return;
+
+            Cblacs_gridexit(ictxt_);
+            ictxt_ = -1;
+            has_L_ = false;
+            has_inv_ = false;
+            L_cache_.clear();
+            Inv_cache_.clear();
+            L_n_ = 0;
+            Inv_n_ = 0;
+            initialized_ = false;
+        }
+
+        nprocs_ = next_nprocs;
+        myrank_ = next_myrank;
+        mb_ = block_size;
+        nprow_ = next_nprow;
+        npcol_ = next_npcol;
+
+        Cblacs_get(-1, 0, &ictxt_);
         Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
         Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
 
