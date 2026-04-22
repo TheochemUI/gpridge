@@ -1062,17 +1062,10 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         EG_R_local += tmp;
     }
 
+    // accumulateCrossCovarianceMatVecLocal() already returns the assembled
+    // prediction vector on every rank. Reducing again here scales the final
+    // prediction by nprocs and breaks multi-rank correctness.
     EG_R = EG_R_local;
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        if (nprocs > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, EG_R.data(), static_cast<int>(EG_R.size()),
-                          MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        }
-    }
 #else
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
