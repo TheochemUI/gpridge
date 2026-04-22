@@ -490,9 +490,8 @@ inline double log_det_cholesky(const EigenMatrix& L)
 
     if (st.nprocs() == 1) return local_sum;
 
-    double global_sum = 0.0;
-    MPI_Allreduce(&local_sum, &global_sum, 1, MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
+    double global_sum = local_sum;
+    ordered_sum_bcast(&global_sum, 1);
     return global_sum;
 }
 
