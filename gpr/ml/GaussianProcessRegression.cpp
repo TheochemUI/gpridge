@@ -1263,9 +1263,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
     aux::AuxiliaryFunctionality aux_func;
+    aux::Distance distance;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
+    FieldMatrixd dist;
+    FieldMatrixd unit_lengthscale(1, 1);
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -1275,13 +1278,29 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
+    auto opt_settings = opt_alg_settings;
 
-    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_alg_settings); },
+    unit_lengthscale.setConstant(1.0);
+    distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
+                     unit_lengthscale, dist);
+    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
+    const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
+    if (parameters_cf.size() > 1) {
+        opt_settings.use_tail_lower_barrier = true;
+        opt_settings.tail_lower_barrier = std::log(min_lengthscale);
+    }
+
+    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_settings); },
                popt);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()
                 << " data points.\n";
+        if (opt_settings.use_tail_lower_barrier) {
+            log_man << "Lengthscale lower barrier at exp("
+                    << opt_settings.tail_lower_barrier << ") = "
+                    << std::exp(opt_settings.tail_lower_barrier) << "\n";
+        }
     }
 
     double initial_strength = 1e-4;

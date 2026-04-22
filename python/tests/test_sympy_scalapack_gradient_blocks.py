@@ -69,6 +69,21 @@ def test_trace_block_contraction_matches_dense_formula_symbolically():
     assert sp.simplify(dense - blockwise) == 0
 
 
+def test_trace_cholesky_operator_matches_inverse_trace_symbolically():
+    """The trace term can be written with solves, without materializing C^-1."""
+    l11, l21, l22 = sp.symbols("l11 l21 l22", nonzero=True)
+    d00, d01, d11 = sp.symbols("d00 d01 d11")
+
+    L = sp.Matrix([[l11, 0], [l21, l22]])
+    C = L * L.T
+    D = sp.Matrix([[d00, d01], [d01, d11]])
+
+    inverse_trace = sp.simplify(sp.trace(C.inv() * D))
+    solve_trace = sp.simplify(sp.trace(L.inv() * D * L.T.inv()))
+
+    assert sp.simplify(inverse_trace - solve_trace) == 0
+
+
 def test_quadratic_block_contraction_matches_dense_formula_symbolically():
     """Sum of block vector contractions equals b^T dK b exactly."""
     p = sp.Matrix([[sp.Symbol("p00"), sp.Symbol("p01")],
