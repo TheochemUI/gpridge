@@ -61,12 +61,82 @@ write_header() {
 EOF
 }
 
+write_torch_native_file() {
+    local native_file="$1"
+    python - "${native_file}" <<'PY'
+import pathlib
+import site
+import sys
+
+import torch
+
+native_file = pathlib.Path(sys.argv[1])
+sp = pathlib.Path(site.getsitepackages()[0])
+torch_mm = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
+
+cmake_prefixes = [sp / "torch" / "share" / "cmake", sp / "metatensor" / "lib" / "cmake"]
+include_dirs = [sp / "metatensor" / "include", sp / "vesin" / "include"]
+library_dirs = [sp / "vesin" / "lib"]
+
+for package in ("metatensor", "metatomic"):
+    base = sp / package / "torch"
+    candidates = [base / f"torch-{torch_mm}"]
+    if base.exists():
+        candidates.extend(sorted(p for p in base.glob("torch-*") if p.is_dir()))
+    chosen = next((candidate for candidate in candidates if candidate.exists()), None)
+    if chosen is None:
+        continue
+    cmake_dir = chosen / "lib" / "cmake"
+    include_dir = chosen / "include"
+    if cmake_dir.exists():
+        cmake_prefixes.append(cmake_dir)
+    if include_dir.exists():
+        include_dirs.append(include_dir)
+
+cmake_prefixes = [p for p in cmake_prefixes if p.exists()]
+include_dirs = [p for p in include_dirs if p.exists()]
+library_dirs = [p for p in library_dirs if p.exists()]
+
+native_file.write_text(
+    "[built-in options]\n"
+    + "cmake_prefix_path = [\n"
+    + "".join(f"    '{path}',\n" for path in cmake_prefixes)
+    + "]\n"
+    + "cpp_args = [\n"
+    + "".join(f"    '-I{path}',\n" for path in include_dirs)
+    + "]\n"
+    + "c_link_args = [\n"
+    + "".join(f"    '-L{path}',\n" for path in library_dirs)
+    + "]\n"
+    + "cpp_link_args = [\n"
+    + "".join(f"    '-L{path}',\n" for path in library_dirs)
+    + "]\n",
+    encoding="utf-8",
+)
+
+for path in library_dirs:
+    print(path)
+PY
+}
+
 configure_build() {
     if [[ "${GPR_SCALAPACK_SKIP_BUILD:-0}" == "1" ]]; then
         return
     fi
 
-    meson setup "${BUILD_DIR}" \
+    local native_file="${BUILD_DIR}/torch_native.ini"
+    local library_path_add=""
+    local meson_args=()
+    mapfile -t _lib_dirs < <(write_torch_native_file "${native_file}")
+    if (( ${#_lib_dirs[@]} > 0 )); then
+        library_path_add="$(IFS=:; printf '%s' "${_lib_dirs[*]}")"
+        meson_args+=(--native-file "${native_file}")
+    fi
+
+    if [[ -n "${library_path_add}" ]]; then
+        LIBRARY_PATH="${library_path_add}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
+        meson setup "${BUILD_DIR}" \
+        "${meson_args[@]}" \
         -Dlinalg_backend=scalapack \
         -Dwith_tests=true \
         -Duse_hdf5=false \
@@ -77,7 +147,26 @@ configure_build() {
         --buildtype=release \
         --wipe \
         "${ROOT}"
-    ninja -C "${BUILD_DIR}"
+    else
+        meson setup "${BUILD_DIR}" \
+        -Dlinalg_backend=scalapack \
+        -Dwith_tests=true \
+        -Duse_hdf5=false \
+        -Duse_capnp=true \
+        -Duse_readcon=true \
+        -Dwith_python=false \
+        -Ddo_install=false \
+        --buildtype=release \
+        --wipe \
+        "${ROOT}"
+    fi
+
+    if [[ -n "${library_path_add}" ]]; then
+        LIBRARY_PATH="${library_path_add}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
+        ninja -C "${BUILD_DIR}"
+    else
+        ninja -C "${BUILD_DIR}"
+    fi
 }
 
 extract_metric() {
