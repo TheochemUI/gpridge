@@ -474,7 +474,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
 #ifdef GPR_LINALG_SCALAPACK
-    if (hasTrainingPermutation()) {
+    if (!using_local_dense_linalg_ && hasTrainingPermutation()) {
         FieldMatrixd x_loc_probe_1(1, (Index_t)x.cols() + 1);
         FieldMatrixd x_loc_probe_2(1, (Index_t)x.cols() + 1);
         x_loc_probe_1.setZero();
