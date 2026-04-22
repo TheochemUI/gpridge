@@ -548,14 +548,16 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     alpha = linalg::back_solve(L, b);
 
 #ifdef GPR_LINALG_SCALAPACK
-    invC = linalg::cholesky_inverse(L);
+    linalg::cache_cholesky_inverse(L);
 #else
     invC = linalg::cholesky_inverse(L);
 #endif
 
     if (hasTrainingPermutation()) {
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
+#ifndef GPR_LINALG_SCALAPACK
         invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+#endif
     }
 
     // Gradient with respect to covariance function parameters

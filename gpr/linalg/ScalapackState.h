@@ -344,6 +344,27 @@ public:
     int cached_inv_n() const { return Inv_n_; }
     void invalidate_inv() { has_inv_ = false; }
 
+    bool owns_global_entry(int global_row, int global_col) const
+    {
+        const int owner_row = (global_row / mb_) % nprow_;
+        const int owner_col = (global_col / mb_) % npcol_;
+        return owner_row == myrow_ && owner_col == mycol_;
+    }
+
+    double cached_inv_local_entry(int global_row, int global_col) const
+    {
+        assert(has_inv_);
+        assert(owns_global_entry(global_row, global_col));
+
+        const int local_i =
+            local_index_for_global(global_row, mb_, myrow_, nprow_);
+        const int local_j =
+            local_index_for_global(global_col, mb_, mycol_, npcol_);
+        const int local_rows_cached = local_rows(Inv_n_);
+        return Inv_cache_[static_cast<size_t>(local_i) +
+                          static_cast<size_t>(local_j) * local_rows_cached];
+    }
+
     // Accessors
     int context() const { return ictxt_; }
     int nprocs() const { return nprocs_; }

@@ -118,3 +118,52 @@ def test_blockwise_numeric_accumulation_matches_dense_reference():
 
     assert block_trace == pytest.approx(dense_trace, rel=1e-12, abs=1e-12)
     assert block_quad == pytest.approx(dense_quad, rel=1e-12, abs=1e-12)
+
+
+def test_permuted_lower_triangle_cached_inverse_matches_unpermuted_trace():
+    """Permutation-mapped lower-triangular inverse gives the same trace sum."""
+    rng = np.random.default_rng(17)
+    n_obs = 3
+    n_blocks = 3
+    n = n_obs * n_blocks
+
+    raw = rng.normal(size=(n, n))
+    inv_c = raw.T @ raw + np.eye(n)
+
+    # Observation-tiled permutation used by the ScaLAPACK path.
+    perm = []
+    for row in range(n_obs):
+        for block in range(n_blocks):
+            perm.append(block * n_obs + row)
+    inv_perm = np.empty(n, dtype=int)
+    for idx, original in enumerate(perm):
+        inv_perm[original] = idx
+
+    inv_c_perm = inv_c[np.ix_(perm, perm)]
+    inv_c_cached = np.tril(inv_c_perm)
+
+    row_block = 0
+    col_block = 2
+    row = slice(row_block * n_obs, (row_block + 1) * n_obs)
+    col = slice(col_block * n_obs, (col_block + 1) * n_obs)
+
+    dk_block = rng.normal(size=(n_obs, n_obs))
+    dense = float(np.sum(inv_c[row, col] * dk_block))
+
+    mapped = 0.0
+    for local_i in range(n_obs):
+        for local_j in range(n_obs):
+            global_i = row.start + local_i
+            global_j = col.start + local_j
+            perm_i = int(inv_perm[global_i])
+            perm_j = int(inv_perm[global_j])
+
+            if perm_i >= perm_j:
+                cached_value = inv_c_cached[perm_i, perm_j]
+                field_value = dk_block[local_i, local_j]
+            else:
+                cached_value = inv_c_cached[perm_j, perm_i]
+                field_value = dk_block[local_i, local_j]
+            mapped += float(cached_value * field_value)
+
+    assert mapped == pytest.approx(dense, rel=1e-12, abs=1e-12)
