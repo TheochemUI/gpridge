@@ -334,6 +334,13 @@ private:
 #ifdef GPR_LINALG_SCALAPACK
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);
+
+    void assembleCrossCovarianceDistributed(const EigenMatrix& x1,
+                                            const EigenMatrix& x2,
+                                            const Eigen::VectorXd& x1_ind,
+                                            const Eigen::VectorXd& x2_ind,
+                                            std::vector<double>& cov_dist,
+                                            int* desc);
 #endif
 
     /**

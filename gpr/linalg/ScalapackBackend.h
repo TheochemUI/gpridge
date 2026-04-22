@@ -135,6 +135,52 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return global_sq;
 }
 
+inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
+    const EigenMatrix& L, std::vector<double> b_buf,
+    const int* desc_b, int m, int ncols)
+{
+    auto& st = ScalapackState::instance();
+
+    if (!st.has_cached_L() || st.cached_n() != m) {
+        int desc[9];
+        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+        st.cache_L(std::move(Lbuf), desc, m);
+    }
+
+    int one = 1;
+    double alpha = 1.0;
+    int local_desc_b[9];
+    std::copy_n(desc_b, 9, local_desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            b_buf.data(), &one, &one, local_desc_b);
+
+    const int local_rows = st.local_rows(m);
+    const int local_cols = st.local_cols(ncols);
+    Eigen::VectorXd local_sq = Eigen::VectorXd::Zero(ncols);
+    for (int local_j = 0; local_j < local_cols; ++local_j) {
+        const int global_j = st.global_index_for_local(
+            local_j, st.block_size(), st.mycol(), st.npcol());
+        if (global_j >= ncols) continue;
+
+        double accum = 0.0;
+        const size_t col_offset =
+            static_cast<size_t>(local_j) * static_cast<size_t>(local_rows);
+        for (int local_i = 0; local_i < local_rows; ++local_i) {
+            const double value = b_buf[col_offset + static_cast<size_t>(local_i)];
+            accum += value * value;
+        }
+        local_sq(global_j) = accum;
+    }
+
+    if (st.nprocs() == 1) return local_sq;
+
+    Eigen::VectorXd global_sq = Eigen::VectorXd::Zero(ncols);
+    MPI_Allreduce(local_sq.data(), global_sq.data(), ncols, MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    return global_sq;
+}
+
 inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
                                      const Eigen::VectorXd& b)
 {

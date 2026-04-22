@@ -162,6 +162,39 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNorm)
         EXPECT_NEAR(actual(i), expected(i), 1e-12);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix L_dense = gather_cached_L_root();
+    if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+
+    gpr::EigenMatrix B(3, 2);
+    B << 1, 4,
+         2, 5,
+         3, 6;
+
+    auto& st = gpr::linalg::ScalapackState::instance();
+    int desc_b[9];
+    std::vector<double> b_buf = st.scatter(B, 3, 2, desc_b);
+
+    const gpr::EigenMatrix X_dense =
+        L_dense.triangularView<Eigen::Lower>().solve(B);
+    const Eigen::VectorXd expected =
+        X_dense.colwise().squaredNorm().transpose();
+    const Eigen::VectorXd actual =
+        gpr::linalg::forward_solve_mat_colwise_squared_norm_distributed(
+            L, std::move(b_buf), desc_b, 3, 2);
+
+    ASSERT_EQ(actual.size(), expected.size());
+    for (int i = 0; i < actual.size(); ++i)
+        EXPECT_NEAR(actual(i), expected(i), 1e-12);
+}
+#endif
+
 TEST(ScalapackBackendTest, CholeskyInverse)
 {
     gpr::EigenMatrix C = make_spd_3x3();
