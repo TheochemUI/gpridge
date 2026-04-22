@@ -21,6 +21,13 @@ public:
     AtomicDimerTest();
     virtual ~AtomicDimerTest();
 
+    void defineStartPath(const gpr::Coord& R_latest_conv,
+                         const gpr::Coord& orient_latest_conv,
+                         const gpr::Coord& orient_init_gpr,
+                         const gpr::Index_t outer_iter_idx,
+                         gpr::Coord& R_previous, gpr::Coord& orient_previous,
+                         gpr::Observation& middle_point, gpr::Coord& orient);
+
     atmd::AtomicDimer dimer;
 
     double threshold;  // Epsilon for comparison operators.

@@ -28,6 +28,12 @@
 #include "ml/GaussianProcessRegression.h"
 #include "potentials/PotentialWrapper.h"
 
+namespace gpr {
+namespace tests {
+class AtomicDimerTest;
+}
+}  // namespace gpr
+
 namespace atmd {
 
 /**
@@ -40,6 +46,8 @@ public:
      */
     AtomicDimer();
     virtual ~AtomicDimer();
+
+    friend class gpr::tests::AtomicDimerTest;
 
     /* *********************************** */
     /* *** Initializers and executers **** */
