@@ -252,7 +252,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
                 x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
                                 (Index_t)x2.cols() + 1);
                 x2_loc_1.setZero();
-                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[i], x2_loc_1);
+                extractCoordinatesByIndex(x2, ind_Ddim2, uDdim2[j], x2_loc_1);
                 if (uDdim[i] == uDdim2[j]) {
                     cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
                 } else {

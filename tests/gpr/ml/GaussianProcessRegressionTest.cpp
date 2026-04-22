@@ -19,6 +19,101 @@ namespace tests {
 
 namespace {
 
+template <typename CovFunc>
+gpr::EigenMatrix assembleCrossCovarianceReference(
+    gpr::tests::GaussianProcessRegressionTest& gpr_model,
+    const gpr::EigenMatrix& x1, const gpr::EigenMatrix& x2,
+    const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+    CovFunc& cov_func)
+{
+    gpr::EigenMatrix Ktemp;
+    gpr::FieldMatrixd x1_loc_0, x1_loc_1, x2_loc_0, x2_loc_1, C_temp;
+    gpr::FieldMatrixIdx dims1, dims2;
+    std::vector<gpr::FieldMatrixd> Kdf, Kdf2;
+    Eigen::VectorXd uDdim, uDdim2;
+    const Eigen::Map<const Eigen::VectorXd> ind_Ddim_copy(x1_ind.data(),
+                                                          x1_ind.size());
+    const Eigen::Map<const Eigen::VectorXd> ind_Ddim2_copy(x2_ind.data(),
+                                                           x2_ind.size());
+
+    Ktemp.resize(x1.rows(), x2.rows());
+    Ktemp.setZero();
+    gpr_model.extractUniqueIndices(x1_ind, uDdim);
+    gpr_model.extractUniqueIndices(x2_ind, uDdim2);
+
+    dims1.resize(1, 1);
+    dims2.resize(1, 1);
+
+    x1_loc_0.resize((gpr::Index_t)(ind_Ddim_copy.array() == 0).count(),
+                    (gpr::Index_t)x1.cols() + 1);
+    x1_loc_0.setZero();
+    x2_loc_0.resize((gpr::Index_t)(ind_Ddim2_copy.array() == 0).count(),
+                    (gpr::Index_t)x2.cols() + 1);
+    x2_loc_0.setZero();
+
+    gpr_model.extractCoordinatesByIndex(x1, x1_ind, 0, x1_loc_0);
+    gpr_model.extractCoordinatesByIndex(x2, x2_ind, 0, x2_loc_0);
+
+    if ((ind_Ddim_copy.array() == 0).count() > 0 &&
+        (ind_Ddim2_copy.array() == 0).count() > 0) {
+        cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
+        gpr_model.assignBlockToMatrix(x1_ind, x2_ind, 0, 0, C_temp, Ktemp);
+    }
+
+    if ((ind_Ddim_copy.array() == 0).count() > 0) {
+        for (gpr::Index_t i = 0; i < uDdim2.size(); ++i) {
+            dims2(0, 0) = uDdim2[i];
+            x2_loc_1.resize(
+                (gpr::Index_t)(ind_Ddim2_copy.array() == uDdim2[i]).count(),
+                            (gpr::Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
+            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[i], x2_loc_1);
+            cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
+            gpr_model.assignBlockToMatrix(x1_ind, x2_ind, 0, uDdim2[i], Kdf[0],
+                                          Ktemp, true);
+        }
+    }
+
+    if ((ind_Ddim2_copy.array() == 0).count() > 0) {
+        for (gpr::Index_t i = 0; i < uDdim.size(); ++i) {
+            dims1(0, 0) = uDdim[i];
+            x1_loc_1.resize(
+                (gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
+                            (gpr::Index_t)x1.cols() + 1);
+            x1_loc_1.setZero();
+            gpr_model.extractCoordinatesByIndex(x1, x1_ind, uDdim[i], x1_loc_1);
+            cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
+            gpr_model.assignBlockToMatrix(x1_ind, x2_ind, uDdim[i], 0, Kdf[0],
+                                          Ktemp);
+        }
+    }
+
+    for (gpr::Index_t i = 0; i < uDdim.size(); ++i) {
+        dims1(0, 0) = uDdim[i];
+        x1_loc_1.resize((gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
+                        (gpr::Index_t)x1.cols() + 1);
+        x1_loc_1.setZero();
+        gpr_model.extractCoordinatesByIndex(x1, x1_ind, uDdim[i], x1_loc_1);
+        for (gpr::Index_t j = 0; j < uDdim2.size(); ++j) {
+            dims2(0, 0) = uDdim2[j];
+            x2_loc_1.resize(
+                (gpr::Index_t)(ind_Ddim2_copy.array() == uDdim2[j]).count(),
+                (gpr::Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
+            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[j], x2_loc_1);
+            if (uDdim[i] == uDdim2[j]) {
+                cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
+            } else {
+                cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
+            }
+            gpr_model.assignBlockToMatrix(x1_ind, x2_ind, uDdim[i], uDdim2[j],
+                                          Kdf2[0], Ktemp);
+        }
+    }
+
+    return Ktemp;
+}
+
 class NonFiniteEnergyRegression : public gpr::GaussianProcessRegression {
 public:
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradient;
@@ -192,6 +287,69 @@ TEST_F(GaussianProcessRegressionTest, evaluateCovarianceMatrix)
                 << "Element (" << i << ", " << j
                 << ") of the result matrix "
                    "are not equal to the expected ones.";
+        }
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       evaluateCovarianceMatrixUsesPredictionDerivativeBlockIndex)
+{
+    gpr::EigenMatrix x1_local(6, x1.cols());
+    gpr::EigenMatrix x2_local(6, x2.cols());
+    gpr::EigenMatrix actual;
+    gpr::EigenMatrix expected;
+    Eigen::VectorXd x1_ind_local(6);
+    Eigen::VectorXd x2_ind_local(6);
+    gpr::GPRSetup gpr_parameters;
+
+    x1_local.row(0) = x1.row(0);
+    x1_local.row(1) = x1.row(1);
+    x1_local.row(2) = x1.row(2);
+    x1_local.row(3) = x1.row(3);
+    x1_local.row(4) = x1.row(4);
+    x1_local.row(5) = x1.row(5);
+
+    x2_local.row(0) = x2.row(0);
+    x2_local.row(1) = x2.row(1);
+    x2_local.row(2) = x2.row(2);
+    x2_local.row(3) = x2.row(3);
+    x2_local.row(4) = x2.row(5);
+    x2_local.row(5) = x2.row(6);
+    x2_local.block(4, 0, 2, x2_local.cols()).array() += 5.0;
+
+    x1_ind_local << 0, 0, 0, 1, 1, 1;
+    x2_ind_local << 0, 0, 1, 1, 2, 2;
+
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    expected = assembleCrossCovarianceReference(
+        *this, x1_local, x2_local, x1_ind_local, x2_ind_local,
+        this->getSexpAtCovarianceFunction());
+    expected.noalias() += assembleCrossCovarianceReference(
+        *this, x1_local, x2_local, x1_ind_local, x2_ind_local,
+        this->getConstantCovarianceFunction());
+
+    this->evaluateCovarianceMatrix(x1_local, x2_local, x1_ind_local,
+                                   x2_ind_local, actual);
+
+    EXPECT_EQ(actual.rows(), expected.rows());
+    EXPECT_EQ(actual.cols(), expected.cols());
+
+    for (gpr::Index_t i = 0; i < actual.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < actual.cols(); ++j) {
+            EXPECT_LE(std::fabs(actual(i, j) - expected(i, j)), threshold)
+                << "Mismatch at (" << i << ", " << j
+                << ") when the prediction-side derivative indices differ.";
         }
     }
 }
