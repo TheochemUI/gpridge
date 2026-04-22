@@ -64,6 +64,14 @@ if [[ -n "${GPR_PROFILE_DIMER_TIMES:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_PROFILE_DIMER_TIMES)
 fi
 
+MPI_LAUNCH_ARGS=()
+if [[ -n "${GPR_SCALAPACK_MPI_BIND_TO:-core}" ]]; then
+    MPI_LAUNCH_ARGS+=(--bind-to "${GPR_SCALAPACK_MPI_BIND_TO:-core}")
+fi
+if [[ -n "${GPR_SCALAPACK_MPI_MAP_BY:-core}" ]]; then
+    MPI_LAUNCH_ARGS+=(--map-by "${GPR_SCALAPACK_MPI_MAP_BY:-core}")
+fi
+
 sha256_file() {
     local path="$1"
     sha256sum "${path}" | awk '{print $1}'
@@ -240,7 +248,7 @@ run_synthetic_case() {
             GPR_SCALAPACK_SCALING_NOBS="${nobs}" \
             GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
             GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
-            mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+            mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" \
             "${BUILD_DIR}/tests/test_scalapack_scaling" \
             --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales" \
             2>&1
@@ -264,7 +272,7 @@ run_real_case() {
 
     printf 'np=%s\n' "${rank}" >> "${log_path}"
     /usr/bin/time -f 'WALL %e' \
-        mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" "$@" \
+        mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" "$@" \
         >> "${log_path}" 2>&1
 }
 
