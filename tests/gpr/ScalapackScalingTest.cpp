@@ -1075,4 +1075,73 @@ TEST_F(ScalapackScalingTest, VariancePredictionIsRankStable)
 #endif
 }
 
+TEST_F(ScalapackScalingTest, OptimizedModelIsRankStable)
+{
+    buildProblem(24);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 10;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    Eigen::VectorXd local_params =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(2, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.0;
+    test_pt.R(1, 5) = 3.2;
+    test_pt.E.resize(1, 2);
+    test_pt.E.setZero();
+    test_pt.G.resize(2, 6);
+    test_pt.G.setZero();
+    gpr_model.calculatePotential(test_pt);
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd root_params = local_params;
+    MPI_Bcast(root_params.data(), static_cast<int>(root_params.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(local_params.isApprox(root_params, 1e-10));
+
+    Eigen::VectorXd local_pred(
+        static_cast<Eigen::Index>(test_pt.E.size() + test_pt.G.size()));
+    std::copy_n(test_pt.E.data(), test_pt.E.size(), local_pred.data());
+    std::copy_n(test_pt.G.data(), test_pt.G.size(),
+                local_pred.data() + test_pt.E.size());
+
+    Eigen::VectorXd root_pred = local_pred;
+    MPI_Bcast(root_pred.data(), static_cast<int>(root_pred.size()), MPI_DOUBLE,
+              0, MPI_COMM_WORLD);
+    EXPECT_TRUE(local_pred.isApprox(root_pred, 1e-10));
+#else
+    EXPECT_GT(local_params.size(), 0);
+    EXPECT_TRUE(local_params.allFinite());
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 1)));
+#endif
+}
+
 }  // anonymous namespace
