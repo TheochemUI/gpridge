@@ -328,6 +328,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 
     double energy_ref = 0.0;
     Eigen::VectorXd dense_alpha = Eigen::VectorXd::Zero(y.size());
+    gpr::EigenMatrix dense_C;
 
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_up = 0;
@@ -335,10 +336,11 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     if (!mpi_up) MPI_Init(nullptr, nullptr);
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+#endif
+        gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
+#ifdef GPR_LINALG_SCALAPACK
     if (rank == 0) {
 #endif
-        gpr::EigenMatrix dense_C;
-        gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
         dense_C.diagonal().array() += params.jitter_sigma2.value;
 
         Eigen::LLT<gpr::EigenMatrix> llt(dense_C);
