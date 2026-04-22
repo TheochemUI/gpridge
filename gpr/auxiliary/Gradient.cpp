@@ -30,9 +30,9 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
 {
     D.resize(x1.rows(), x2.rows());
     D.setZero();
-    D_pt.clear();
     if (calc_options & field_type) {
-        D_pt.resize(conf_info.n_pt, D);
+        for (gpr::Index_t pt = 0; pt < conf_info.n_pt; ++pt)
+            D_pt.push_back(D);
     }
 }
 
@@ -202,16 +202,6 @@ void Gradient::calculateDerivativesSameDim(
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
-    derivatives.D1.clear();
-    derivatives.D2.clear();
-    derivatives.D12.clear();
-    if (calc_options & OptionsForGradCalculation::D1)
-        derivatives.D1.reserve(dims.size());
-    if (calc_options & OptionsForGradCalculation::D2)
-        derivatives.D2.reserve(dims.size());
-    if (calc_options & OptionsForGradCalculation::D12)
-        derivatives.D12.reserve(dims.size());
-
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
                            derivatives_pt.D1);
@@ -275,13 +265,13 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::FieldMatrixd D1;
     gpr::FieldMatrixd D2;
     gpr::FieldMatrixd D12;
+    gpr::FieldMatrixd s2;
     std::vector<double> invr2_scratch;
     std::vector<double> deriv2_scratch;
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
-    const Eigen::Index n_cross_terms = dims1.size() * dims2.size();
 
     D1.resize(n1, n2);
     D1.setZero();
@@ -289,16 +279,7 @@ void Gradient::calculateDerivativesDiffDim(
     D2.setZero();
     D12.resize(n1, n2);
     D12.setZero();
-
-    derivatives.D1.clear();
-    derivatives.D2.clear();
-    derivatives.D12.clear();
-    if (calc_options & OptionsForGradCalculation::D1)
-        derivatives.D1.reserve(n_cross_terms);
-    if (calc_options & OptionsForGradCalculation::D2)
-        derivatives.D2.reserve(n_cross_terms);
-    if (calc_options & OptionsForGradCalculation::D12)
-        derivatives.D12.reserve(n_cross_terms);
+    s2.resize(1, lengthScale.size());
 
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D1_pt, D1,
@@ -311,6 +292,10 @@ void Gradient::calculateDerivativesDiffDim(
     resizeDerivativeFields(x1, x2, conf_info, calc_options,
                            OptionsForGradCalculation::D12_pt, D12,
                            derivatives_pt.D12);
+
+    for (Eigen::Index n = 0; n < s2.size(); ++n)
+        *(s2.data() + n) =
+            1. / (*(lengthScale.data() + n) * *(lengthScale.data() + n));
 
     for (Eigen::Index dim_counter_1 = 0; dim_counter_1 < dims1.size();
          ++dim_counter_1) {
