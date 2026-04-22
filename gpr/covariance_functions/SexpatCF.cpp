@@ -218,23 +218,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // dist already stores squared distances here.
     auto expdist = (-0.5 * dist.array()).exp().eval();
 
-    // The PET-MAD training path requests one directional block at a time.
-    // Fast-path that case to avoid building an extra temporary vector.
-    if (dims.size() == 1) {
-        DKff.reserve(Cdm.size() + conf_info.n_pt);
-        DKff.push_back(Cdm[0]);
-
-        const auto& d1 = derivatives.D1[0];
-        for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
-            DKff.push_back(
-                (magnSigma2 * expdist *
-                 (-derivatives_pt.D1[pt].array() +
-                  0.5 * d1.array() * dist_pt[pt].array()))
-                    .matrix());
-        }
-        return;
-    }
-
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
             DK = (magnSigma2 * expdist *
@@ -288,26 +271,6 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
 
     // dist already stores squared distances here.
     auto expdist = (-0.5 * dist.array()).exp().eval();
-
-    if (dims1.size() == 1 && dims2.size() == 1) {
-        DKff.reserve(1 + conf_info.n_pt);
-        DKff.push_back(DKdd[0]);
-
-        const auto& d1 = derivatives.D1[0];
-        const auto& d2 = derivatives.D2[0];
-        const auto& d12 = derivatives.D12[0];
-        for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
-            DKff.push_back(
-                (magnSigma2 * expdist *
-                 (-derivatives_pt.D12[pt].array() -
-                  0.25 * d1.array() * d2.array() * dist_pt[pt].array() +
-                  0.5 * (d1.array() * derivatives_pt.D2[pt].array() +
-                         d2.array() * derivatives_pt.D1[pt].array() +
-                         dist_pt[pt].array() * d12.array())))
-                    .matrix());
-        }
-        return;
-    }
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
