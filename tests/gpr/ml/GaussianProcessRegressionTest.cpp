@@ -483,10 +483,15 @@ TEST_F(GaussianProcessRegressionTest,
     reg.getLikGaussian().setSigma2(1.0e-8);
 
     observation.R = x1.topRows(2);
-    observation.E.resize(2, 1);
+    observation.E.resize(1, 2);
     observation.G.resize(2, x1.cols());
     observation.E << 0.0, 370.498489473903e-006;
-    observation.G.setZero();
+    observation.G.row(0) << 22.2174753484639e-003, -22.2402530044595e-003,
+        18.5353722102027e-003, -33.1231900862804e-003,
+        28.3157675762483e-003, -15.8030003032378e-003;
+    observation.G.row(1) << 21.4452456338877e-003, 18.5353722102027e-003,
+        -17.3837548235882e-003, 20.8628464314946e-003,
+        -38.3251019392285e-003, 21.9137885404279e-003;
 
     initial_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
