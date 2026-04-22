@@ -36,6 +36,31 @@ struct NonFiniteEnergyWithoutGradient {
     }
 };
 
+struct ExactCurvatureQuadratic {
+    mutable int evaluate_calls = 0;
+    mutable int curvature_calls = 0;
+
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& eg) const
+    {
+        ++evaluate_calls;
+        eg.energy = 0.5 * w.squaredNorm();
+        eg.gradient = w;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature) const
+    {
+        ++curvature_calls;
+        curvature = direction.squaredNorm();
+        return true;
+    }
+};
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -221,6 +246,37 @@ TEST_F(SCGTest, nonFiniteObjectiveWithoutGradientFailsGracefully)
     EXPECT_TRUE(scg.failedOptim);
     EXPECT_TRUE(std::isfinite(w(0)));
     EXPECT_TRUE(std::isfinite(w(1)));
+}
+
+TEST_F(SCGTest, usesExactDirectionalCurvatureWhenAvailable)
+{
+    ExactCurvatureQuadratic objective;
+    Eigen::VectorXd w(2);
+    gpr::EigenMatrix x(1, 1);
+    Eigen::VectorXd x_ind(1);
+    Eigen::VectorXd y(1);
+    gpr::OptimizationAlgorithmSettings settings;
+
+    x.setZero();
+    x_ind.setZero();
+    y.setZero();
+    w << 0.5, -0.25;
+
+    settings.check_derivative = false;
+    settings.lambda_limit = 1e20;
+    settings.max_iter = 20;
+    settings.tolerance_func = 1e-8;
+    settings.tolerance_sol = 1e-8;
+    settings.report_level = 0;
+
+    scg.setAlgorithmSettings(settings);
+
+    scg.optimize(x, x_ind, y, w, &ExactCurvatureQuadratic::evaluate, objective,
+                 /*current barrier strength*/ 0.0);
+
+    EXPECT_FALSE(scg.failedOptim);
+    EXPECT_GT(objective.curvature_calls, 0);
+    EXPECT_LT(w.norm(), 1e-6);
 }
 
 } /* namespace tests */
