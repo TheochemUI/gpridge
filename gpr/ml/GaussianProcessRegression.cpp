@@ -582,11 +582,43 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+    const bool profile_energy_split =
+        std::getenv("GPR_PROFILE_ENERGY_SPLIT") != nullptr;
+    auto reduce_max_seconds = [&](const double local_seconds) {
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) return local_seconds;
+
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs == 1) return local_seconds;
+
+        const double send_seconds = local_seconds;
+        double global_seconds = 0.0;
+        MPI_Allreduce(&send_seconds, &global_seconds, 1,
+                      MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+        return global_seconds;
+#else
+        return local_seconds;
+#endif
+    };
+    auto elapsed_seconds =
+        [&](const std::chrono::steady_clock::time_point& start) {
+            return std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - start)
+                .count();
+        };
+
     Index_t n = (Index_t)x.rows();
     double zc = 0., edata = 0., eprior = 0.;
     double energy = 0.;
 
+    const auto decompose_start = std::chrono::steady_clock::now();
     is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
+    const double decompose_seconds =
+        profile_energy_split ? reduce_max_seconds(elapsed_seconds(decompose_start))
+                             : 0.0;
 
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
@@ -595,6 +627,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         energy = std::numeric_limits<double>::quiet_NaN();
         ;
     } else {
+        const auto posterior_start = std::chrono::steady_clock::now();
         calculateMeanPrediction(y);
 
         zc = linalg::log_det_cholesky(L);
@@ -618,6 +651,30 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         eprior -= lik_gaussian->evaluateLogPrior();
 
         energy = edata + eprior;
+        const double posterior_seconds =
+            profile_energy_split
+                ? reduce_max_seconds(elapsed_seconds(posterior_start))
+                : 0.0;
+        if (profile_energy_split) {
+#ifdef GPR_LINALG_SCALAPACK
+            if (linalg::ScalapackState::instance().is_root())
+#endif
+            {
+                log_man << "Energy phase split: decompose="
+                        << decompose_seconds << "s posterior="
+                        << posterior_seconds << "s\n";
+            }
+        }
+    }
+
+    if (profile_energy_split && !is_decomposed_succesfully) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (linalg::ScalapackState::instance().is_root())
+#endif
+        {
+            log_man << "Energy phase split: decompose=" << decompose_seconds
+                    << "s posterior=skipped\n";
+        }
     }
     //    std::cout << "\n in evaluateEnergy(): \n" << y << "\n\n";
     return energy;
