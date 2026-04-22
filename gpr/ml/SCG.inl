@@ -66,6 +66,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         func_count++;
         grad_count++;
 
+        if (gradient.size() != w_current.size()) {
+            if (settings.report_level >= 1 && std::isfinite(energy)) {
+                log_man << " Warning! Objective returned a gradient of size "
+                        << gradient.size() << " for " << w_current.size()
+                        << " parameters; treating the step as invalid.\n";
+            }
+            gradient = Eigen::VectorXd::Zero(w_current.size());
+            energy = std::numeric_limits<double>::infinity();
+            return;
+        }
+
+        if (!std::isfinite(energy)) {
+            gradient.setZero();
+            return;
+        }
+
         // 2. Apply the barrier penalty
         const double boundary_gap = max_log_magnSigma2 - w_current(0);
 
