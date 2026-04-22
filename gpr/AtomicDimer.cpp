@@ -280,7 +280,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             checkRotationalConvergence(orient, orient_old, stop_criteria);
     } else {
         terminate_loop = true;
-        log_man << "Terminated due to R_obs is empty\n";
+        log_man << "Dimer rotation converged (omega < T_anglerot); "
+                   "skipping image-1 update\n";
     }
 
     return terminate_loop;
