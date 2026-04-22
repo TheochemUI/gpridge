@@ -336,6 +336,9 @@ private:
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);
 
+    [[nodiscard]] bool shouldUseDenseSubsetLinalg(
+        const Eigen::VectorXd& x_ind, Eigen::Index n_rows) const;
+
     void assembleCrossCovarianceDistributed(const EigenMatrix& x1,
                                             const EigenMatrix& x2,
                                             const Eigen::VectorXd& x1_ind,
@@ -471,6 +474,7 @@ private:
 protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
+    bool using_local_dense_linalg_ = false;
     static int chooseFarthestPointDeterministic(
         const std::vector<std::pair<int, double>>& candidate_distances,
         double tolerance = 1e-12);
@@ -516,6 +520,9 @@ protected:
     const int history_increment_ = 2;
     // A sane upper limit to prevent performance issues.
     const int max_history_ = 30;
+    // Small optimization subsets are more stable and faster on a replicated
+    // dense path than on a fully distributed ScaLAPACK factorization.
+    const int dense_subset_max_observations_ = 128;
     Observation selectOptimizationSubset(
         const Observation& full_observation) const;
     Eigen::VectorXd performHyperparameterOptimization(
