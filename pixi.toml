@@ -28,6 +28,7 @@ benchmark = ">=1.9.5,<2"
 [environments]
 analysis = {features = ["analysis"]}
 docs = {features = ["docs"]}
+petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
 scalapack = {features = ["scalapack"], solve-group = "default"}
@@ -37,9 +38,11 @@ symbolic = {features = ["sympy_derivation"]}
 python = ">=3.10,<3.11"
 ase = ">=3.27.0,<4"
 h5py = ">=3.15.1,<4"
-pycapnp = ">=1.1.0,<2"
 ipython = ">=8.37.0,<9"
 matplotlib-base = ">=3.10,<4"
+
+[feature.analysis.pypi-dependencies]
+pycapnp = "==2.1.0"
 
 [feature.analysis.tasks]
 parse-scalapack-scaling = { cmd = "python scripts/parse_scalapack_scaling_logs.py --output bench_data/scalapack_scaling/summary.csv" }
@@ -94,6 +97,22 @@ pytest = ">=9.0.2,<10"
 ase = ">=3.27.0,<4"
 nim = ">=2.2.6,<3"
 sympy = ">=1.13,<2"
+
+[feature.python.pypi-dependencies]
+pycapnp = "==2.1.0"
+
+[feature.petmad_assets.dependencies]
+python = ">=3.11,<3.13"
+pytest = ">=9.0.2,<10"
+
+[feature.petmad_assets.pypi-dependencies]
+pycapnp = "==2.1.0"
+upet = "==0.2.1"
+
+[feature.petmad_assets.tasks]
+prepare-petmad-config = { cmd = "python scripts/prepare_petmad_assets.py --skip-model" }
+prepare-petmad-model = { cmd = "python scripts/prepare_petmad_assets.py --skip-config" }
+prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
@@ -151,7 +170,7 @@ vesin = ">=0.3.7, <0.4"
 install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }
 bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
 bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
-bench-mpi-scaling-real = { cmd = "bash scripts/bench_scalapack_real_scaling.sh" }
+bench-mpi-scaling-real = { cmd = "pixi run -e petmad-assets prepare-petmad-assets && bash scripts/bench_scalapack_real_scaling.sh" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
 

@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 OUT_DIR="${GPR_SCALAPACK_REAL_OUT_DIR:-${ROOT}/bench_data/scalapack_scaling/raw}"
 BUILD_DIR="${GPR_SCALAPACK_REAL_BUILD_DIR:-${ROOT}/build-scalapack-real}"
+PETMAD_DIR="${GPR_SCALAPACK_PETMAD_DIR:-${ROOT}/bench_data/petmad}"
 SYNTH_RANKS="${GPR_SCALAPACK_SYNTH_RANKS:-1 2 3}"
 CUH2_RANKS="${GPR_SCALAPACK_CUH2_RANKS:-1 2 3}"
 PETMAD_RANKS="${GPR_SCALAPACK_PETMAD_RANKS:-8 16}"
@@ -12,10 +13,10 @@ OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
-PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-}"
-PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-}"
-PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-}"
-PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-}"
+PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
+PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-${PETMAD_DIR}/d016_direction.dat}"
+PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-${PETMAD_DIR}/d016_params.bin}"
+PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-${PETMAD_DIR}/pet-mad-s-v1.5.0.pt}"
 
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
@@ -31,31 +32,6 @@ if ! command -v cbindgen >/dev/null 2>&1 && [[ -x "${HOME}/.cargo/bin/cbindgen" 
     export PATH="${HOME}/.cargo/bin:${PATH}"
 fi
 
-if [[ -z "${PETMAD_POS}" && -f "${ROOT}/d016_pos.con" ]]; then
-    PETMAD_POS="${ROOT}/d016_pos.con"
-fi
-if [[ -z "${PETMAD_POS}" && -f "${HOME}/gpr_optim_scalapack/d016_pos.con" ]]; then
-    PETMAD_POS="${HOME}/gpr_optim_scalapack/d016_pos.con"
-fi
-if [[ -z "${PETMAD_ORIENT}" && -f "${ROOT}/d016_direction.dat" ]]; then
-    PETMAD_ORIENT="${ROOT}/d016_direction.dat"
-fi
-if [[ -z "${PETMAD_ORIENT}" && -f "${HOME}/gpr_optim_scalapack/d016_direction.dat" ]]; then
-    PETMAD_ORIENT="${HOME}/gpr_optim_scalapack/d016_direction.dat"
-fi
-if [[ -z "${PETMAD_CONFIG}" && -f "${ROOT}/d016_params.bin" ]]; then
-    PETMAD_CONFIG="${ROOT}/d016_params.bin"
-fi
-if [[ -z "${PETMAD_CONFIG}" && -f "${HOME}/gpr_optim_scalapack/d016_params.bin" ]]; then
-    PETMAD_CONFIG="${HOME}/gpr_optim_scalapack/d016_params.bin"
-fi
-if [[ -z "${PETMAD_MODEL}" && -f "${ROOT}/pet-mad.pt" ]]; then
-    PETMAD_MODEL="${ROOT}/pet-mad.pt"
-fi
-if [[ -z "${PETMAD_MODEL}" && -f "${HOME}/gpr_optim_scalapack/pet-mad.pt" ]]; then
-    PETMAD_MODEL="${HOME}/gpr_optim_scalapack/pet-mad.pt"
-fi
-
 mkdir -p "${OUT_DIR}"
 mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
@@ -68,6 +44,11 @@ fi
 if [[ -n "${GPR_SCALAPACK_NPROW:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_SCALAPACK_NPROW)
 fi
+
+sha256_file() {
+    local path="$1"
+    sha256sum "${path}" | awk '{print $1}'
+}
 
 write_header() {
     local log_path="$1"
@@ -82,6 +63,19 @@ write_header() {
 # openblas_threads ${OPENBLAS_NUM_THREADS}
 # mkl_threads ${MKL_NUM_THREADS}
 EOF
+    if [[ "${label}" == "petmad" ]]; then
+        cat >> "${log_path}" <<EOF
+# petmad_dir ${PETMAD_DIR}
+# petmad_pos ${PETMAD_POS}
+# petmad_orient ${PETMAD_ORIENT}
+# petmad_config ${PETMAD_CONFIG}
+# petmad_model ${PETMAD_MODEL}
+# petmad_pos_sha256 $(sha256_file "${PETMAD_POS}")
+# petmad_orient_sha256 $(sha256_file "${PETMAD_ORIENT}")
+# petmad_config_sha256 $(sha256_file "${PETMAD_CONFIG}")
+# petmad_model_sha256 $(sha256_file "${PETMAD_MODEL}")
+EOF
+    fi
 }
 
 write_torch_native_file() {
