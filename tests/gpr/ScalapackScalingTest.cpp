@@ -19,6 +19,7 @@
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
+#include "../../gpr/auxiliary/Distance.h"
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -195,6 +196,55 @@ TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
 
     EXPECT_TRUE(stderr_output.empty()) << stderr_output;
     EXPECT_FALSE(gpr_model.failedOptimizer);
+}
+
+TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+        1e-8);
+
+    gpr::aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    gpr::FieldMatrixd unit_lengthscale(1, 1);
+    unit_lengthscale.setConstant(1.0);
+    distance.dist_at(obs_.R, obs_.R, cfg_, unit_lengthscale, dist);
+    const double min_lengthscale =
+        std::max(1e-6, dist.maxCoeff() * 1e-3);
+
+    gpr_model.optimize(obs_);
+
+    const auto packed =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    for (Eigen::Index i = 1; i < packed.size(); ++i) {
+        EXPECT_GT(packed(i), std::log(min_lengthscale));
+    }
 }
 
 TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)

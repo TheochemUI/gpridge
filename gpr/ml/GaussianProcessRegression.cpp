@@ -1288,6 +1288,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     if (parameters_cf.size() > 1) {
         opt_settings.use_tail_lower_barrier = true;
         opt_settings.tail_lower_barrier = std::log(min_lengthscale);
+        const double feasible_tail_start =
+            std::log(min_lengthscale * 1.05);
+        parameters_cf.tail(parameters_cf.size() - 1) =
+            parameters_cf.tail(parameters_cf.size() - 1)
+                .array()
+                .max(feasible_tail_start);
     }
 
     std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_settings); },
