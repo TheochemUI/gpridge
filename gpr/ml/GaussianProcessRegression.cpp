@@ -690,12 +690,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    const auto inverse_start = std::chrono::steady_clock::now();
-    linalg::cache_cholesky_inverse(L);
-    const double inverse_seconds =
-        profile_gradient_split
-            ? reduce_max_seconds(elapsed_seconds(inverse_start))
-            : 0.0;
+    const double inverse_seconds = 0.0;
 #else
     invC = linalg::cholesky_inverse(L);
     const double inverse_seconds = 0.0;

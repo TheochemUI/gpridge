@@ -272,6 +272,55 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
     return global_trace;
 }
 
+inline double trace_cholesky_solve_scalapack_distributed(
+    const EigenMatrix& L, const double* B_dist, const int* desc_b,
+    int m, int ncols)
+{
+    auto& st = ScalapackState::instance();
+
+    if (!st.has_cached_L() || st.cached_n() != m) {
+        int desc[9];
+        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+        st.cache_L(std::move(Lbuf), desc, m);
+    }
+
+    const int local_rows = st.local_rows(m);
+    const int local_cols = st.local_cols(ncols);
+    std::vector<double> work(B_dist,
+                             B_dist + static_cast<size_t>(local_rows) * local_cols);
+
+    int one = 1;
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            work.data(), &one, &one, desc_b);
+
+    const int diag_n = std::min(m, ncols);
+    double local_trace = 0.0;
+    for (int i = 0; i < diag_n; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(i, st.block_size(),
+                                                      st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(i, st.block_size(),
+                                                      st.mycol(), st.npcol());
+        local_trace += work[static_cast<size_t>(local_i) +
+                            static_cast<size_t>(local_j) * local_rows];
+    }
+
+    if (st.nprocs() == 1) return local_trace;
+
+    double global_trace = 0.0;
+    MPI_Allreduce(&local_trace, &global_trace, 1, MPI_DOUBLE, MPI_SUM,
+                  MPI_COMM_WORLD);
+    return global_trace;
+}
+
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
