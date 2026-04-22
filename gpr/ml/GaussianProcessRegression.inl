@@ -508,29 +508,33 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #ifdef GPR_LINALG_SCALAPACK
         const int dk_n = static_cast<int>(Ddim_rows);
         const int dk_local_rows = _mpi_st.local_rows(dk_n);
-        const int dk_local_cols = _mpi_st.local_cols(dk_n);
-        int dk_desc[9];
-        _mpi_st.make_desc(dk_n, dk_n, dk_desc);
-        std::vector<std::vector<double>> DKdist(
-            n_hp, std::vector<double>(static_cast<size_t>(dk_local_rows) *
-                                          static_cast<size_t>(dk_local_cols),
-                                      0.0));
+        const int dk_batched_cols = static_cast<int>(dk_n * n_hp);
+        const int dk_batched_local_cols = _mpi_st.local_cols(dk_batched_cols);
+        int dk_batch_desc[9];
+        _mpi_st.make_desc(dk_n, dk_batched_cols, dk_batch_desc);
+        std::vector<double> DKdist_batched(
+            static_cast<size_t>(dk_local_rows) *
+                static_cast<size_t>(dk_batched_local_cols),
+            0.0);
 
         auto assign_owned_entry =
-            [&](std::vector<double>& dk_local, const Index_t global_row,
+            [&](const Index_t hp_idx, const Index_t global_row,
                 const Index_t global_col, const double value) {
+                const int batched_col =
+                    static_cast<int>(hp_idx * dk_n + global_col);
                 if (!_mpi_st.owns_global_entry(static_cast<int>(global_row),
-                                               static_cast<int>(global_col)))
+                                               batched_col))
                     return;
 
                 const int local_i = _mpi_st.local_index_for_global(
                     static_cast<int>(global_row), _mpi_st.block_size(),
                     _mpi_st.myrow(), _mpi_st.nprow());
                 const int local_j = _mpi_st.local_index_for_global(
-                    static_cast<int>(global_col), _mpi_st.block_size(),
+                    batched_col, _mpi_st.block_size(),
                     _mpi_st.mycol(), _mpi_st.npcol());
-                dk_local[static_cast<size_t>(local_i) +
-                         static_cast<size_t>(local_j) * dk_local_rows] += value;
+                DKdist_batched[static_cast<size_t>(local_i) +
+                               static_cast<size_t>(local_j) * dk_local_rows] +=
+                    value;
             };
 #endif
 
@@ -595,8 +599,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     !transpose_field
                                         ? fields[elt](local_i, local_j)
                                         : fields[elt](local_j, local_i);
-                                assign_owned_entry(DKdist[elt], row_i_idx,
-                                                   col_j_idx, value);
+                                assign_owned_entry(elt, row_i_idx, col_j_idx,
+                                                   value);
                                 Bdl[elt] +=
                                     b(row_i_idx) * value * b(col_j_idx);
                             }
@@ -660,7 +664,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         } else {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
-                    const FieldMatrixd& field, std::vector<double>& dk_local,
+                    const FieldMatrixd& field, const Index_t hp_idx,
                     double& quad_accum, const bool transpose_field = false) {
                     const Index_t i_start = row_val * num_rep;
                     const Index_t j_start = col_val * num_rep;
@@ -686,17 +690,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             if (!_mpi_st.owns_global_entry(perm_i, perm_j))
                                 continue;
 
-                            assign_owned_entry(
-                                dk_local, static_cast<Index_t>(perm_i),
-                                static_cast<Index_t>(perm_j), field_value);
+                            assign_owned_entry(hp_idx,
+                                               static_cast<Index_t>(perm_i),
+                                               static_cast<Index_t>(perm_j),
+                                               field_value);
                             quad_accum += alpha_i * field_value * b(global_j);
                         }
                     }
                 };
 
             for (Index_t elt = 0; elt < DKffa.size(); ++elt)
-                accumulate_distributed_block(0, 0, DKffa[elt], DKdist[elt],
-                                             Bdl[elt]);
+                accumulate_distributed_block(0, 0, DKffa[elt], elt, Bdl[elt]);
 
             std::vector<FieldMatrixd> Kdf;
             std::vector<FieldMatrixd> Kdf2;
@@ -715,12 +719,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     x_loc_1, x_loc_1, dims1, dims1, D);
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    accumulate_distributed_block(uDdim[n], 0, Kdf[elt],
-                                                 DKdist[elt], Bdl[elt]);
-                    accumulate_distributed_block(0, uDdim[n], Kdf[elt],
-                                                 DKdist[elt], Bdl[elt], true);
+                    accumulate_distributed_block(uDdim[n], 0, Kdf[elt], elt,
+                                                 Bdl[elt]);
+                    accumulate_distributed_block(0, uDdim[n], Kdf[elt], elt,
+                                                 Bdl[elt], true);
                     accumulate_distributed_block(uDdim[n], uDdim[n], D[elt],
-                                                 DKdist[elt], Bdl[elt]);
+                                                 elt, Bdl[elt]);
                 }
 
                 for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -731,19 +735,22 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                         accumulate_distributed_block(uDdim[n], uDdim[m],
-                                                     Kdf2[elt], DKdist[elt],
+                                                     Kdf2[elt], elt,
                                                      Bdl[elt]);
                         accumulate_distributed_block(uDdim[m], uDdim[n],
-                                                     Kdf2[elt], DKdist[elt],
+                                                     Kdf2[elt], elt,
                                                      Bdl[elt], true);
                     }
                 }
             }
         }
 
+        const Eigen::VectorXd Cdl_vec =
+            linalg::trace_cholesky_solve_scalapack_distributed_batched(
+                L, DKdist_batched.data(), dk_batch_desc, dk_n, dk_n,
+                static_cast<int>(n_hp));
         for (Index_t elt = 0; elt < n_hp; ++elt)
-            Cdl[elt] = linalg::trace_cholesky_solve_scalapack_distributed(
-                L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+            Cdl[elt] = Cdl_vec(elt);
 #else
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             if (true) {
