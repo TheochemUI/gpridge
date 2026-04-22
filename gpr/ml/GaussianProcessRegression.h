@@ -301,7 +301,7 @@ private:
                                       const Eigen::VectorXd& ind_Ddim,
                                       const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& b,
-                                      const EigenMatrix& invC,
+                                      [[maybe_unused]] const EigenMatrix& invC,
                                       CovFunc& cov_func, FieldMatrixd& gdata,
                                       FieldMatrixd& gprior);
 

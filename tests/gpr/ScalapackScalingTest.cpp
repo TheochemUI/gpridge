@@ -328,6 +328,24 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     EXPECT_TRUE(std::isfinite(analytical.energy));
     EXPECT_EQ(analytical.gradient.size(), w.size());
     EXPECT_TRUE(analytical.gradient.allFinite());
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd grad_min = analytical.gradient;
+    Eigen::VectorXd grad_max = analytical.gradient;
+    MPI_Allreduce(MPI_IN_PLACE, grad_min.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, grad_max.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(grad_min.isApprox(grad_max, 1e-12));
+
+    double energy_min = analytical.energy;
+    double energy_max = analytical.energy;
+    MPI_Allreduce(MPI_IN_PLACE, &energy_min, 1, MPI_DOUBLE, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &energy_max, 1, MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_NEAR(energy_min, energy_max, 1e-12);
+#endif
 }
 
 TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
