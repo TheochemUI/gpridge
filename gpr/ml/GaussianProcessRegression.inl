@@ -839,9 +839,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         {
 #ifdef GPR_LINALG_SCALAPACK
             if (_mpi_np > 1 && n_hp > 0) {
-                MPI_Allreduce(MPI_IN_PLACE, Bdl.data(),
-                              static_cast<int>(n_hp), MPI_DOUBLE, MPI_SUM,
-                              MPI_COMM_WORLD);
+                linalg::ordered_sum_bcast(Bdl.data(),
+                                          static_cast<int>(n_hp));
             }
 #endif
 

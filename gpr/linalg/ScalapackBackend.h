@@ -31,6 +31,36 @@ void pdtrsm_(const char* side, const char* uplo, const char* trans,
 namespace gpr {
 namespace linalg {
 
+inline void ordered_sum_bcast(double* data, int count)
+{
+    if (count <= 0) return;
+
+    auto& st = ScalapackState::instance();
+    if (st.nprocs() == 1) return;
+
+    std::vector<double> gathered;
+    if (st.is_root())
+        gathered.resize(static_cast<size_t>(count) *
+                        static_cast<size_t>(st.nprocs()));
+
+    MPI_Gather(data, count, MPI_DOUBLE,
+               st.is_root() ? gathered.data() : nullptr, count, MPI_DOUBLE, 0,
+               MPI_COMM_WORLD);
+
+    if (st.is_root()) {
+        for (int i = 0; i < count; ++i) {
+            long double accum = 0.0L;
+            for (int rank = 0; rank < st.nprocs(); ++rank) {
+                accum += static_cast<long double>(
+                    gathered[static_cast<size_t>(rank) * count + i]);
+            }
+            data[i] = static_cast<double>(accum);
+        }
+    }
+
+    MPI_Bcast(data, count, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+}
+
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
@@ -266,9 +296,8 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
 
     if (st.nprocs() == 1) return local_trace;
 
-    double global_trace = 0.0;
-    MPI_Allreduce(&local_trace, &global_trace, 1, MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
+    double global_trace = local_trace;
+    ordered_sum_bcast(&global_trace, 1);
     return global_trace;
 }
 
@@ -315,9 +344,8 @@ inline double trace_cholesky_solve_scalapack_distributed(
 
     if (st.nprocs() == 1) return local_trace;
 
-    double global_trace = 0.0;
-    MPI_Allreduce(&local_trace, &global_trace, 1, MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
+    double global_trace = local_trace;
+    ordered_sum_bcast(&global_trace, 1);
     return global_trace;
 }
 
