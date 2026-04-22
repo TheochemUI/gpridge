@@ -627,9 +627,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 accumulate_owned_subset(0, 0, pair_lower);
 
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
-                    const FieldMatrixd& df_rows =
+                    FieldMatrixd& df_rows =
                         dim_rows[static_cast<size_t>(n)];
-                    const FieldMatrixd& df_cols =
+                    FieldMatrixd& df_cols =
                         dim_cols[static_cast<size_t>(n)];
                     pair_dims1(0, 0) = uDdim[n];
 
@@ -649,9 +649,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower);
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                        const FieldMatrixd& dg_rows =
+                        FieldMatrixd& dg_rows =
                             dim_rows[static_cast<size_t>(m)];
-                        const FieldMatrixd& dg_cols =
+                        FieldMatrixd& dg_cols =
                             dim_cols[static_cast<size_t>(m)];
                         pair_dims2(0, 0) = uDdim[m];
 
