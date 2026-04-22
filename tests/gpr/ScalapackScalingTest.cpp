@@ -323,23 +323,37 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
-    gpr::EigenMatrix dense_C;
-    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
-    dense_C.diagonal().array() += params.jitter_sigma2.value;
+    double energy_ref = 0.0;
+    Eigen::VectorXd dense_alpha = Eigen::VectorXd::Zero(y.size());
 
-    Eigen::LLT<gpr::EigenMatrix> llt(dense_C);
-    ASSERT_EQ(llt.info(), Eigen::Success);
+#ifdef GPR_LINALG_SCALAPACK
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    if (rank == 0) {
+#endif
+        gpr::EigenMatrix dense_C;
+        gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
+        dense_C.diagonal().array() += params.jitter_sigma2.value;
 
-    const Eigen::VectorXd dense_b = llt.matrixL().solve(y);
-    const Eigen::VectorXd dense_alpha = llt.matrixU().solve(dense_b);
-    const double zc = llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
-    const double eprior =
-        -gpr_model.getConstantCovarianceFunction().calculateLogPrior() -
-        gpr_model.getSexpAtCovarianceFunction().calculateLogPrior() -
-        gpr_model.getLikGaussian().evaluateLogPrior();
-    const double energy_ref =
-        0.5 * x.rows() * std::log(2.0 * M_PI) + zc + 0.5 * dense_b.dot(dense_b) +
-        eprior;
+        Eigen::LLT<gpr::EigenMatrix> llt(dense_C);
+        ASSERT_EQ(llt.info(), Eigen::Success);
+
+        const Eigen::VectorXd dense_b = llt.matrixL().solve(y);
+        dense_alpha = llt.matrixU().solve(dense_b);
+        const double zc =
+            llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
+        const double eprior =
+            -gpr_model.getConstantCovarianceFunction().calculateLogPrior() -
+            gpr_model.getSexpAtCovarianceFunction().calculateLogPrior() -
+            gpr_model.getLikGaussian().evaluateLogPrior();
+        energy_ref = 0.5 * x.rows() * std::log(2.0 * M_PI) + zc +
+                     0.5 * dense_b.dot(dense_b) + eprior;
+#ifdef GPR_LINALG_SCALAPACK
+    }
+    MPI_Bcast(&energy_ref, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(dense_alpha.data(), static_cast<int>(dense_alpha.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
 
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
     EXPECT_NEAR(energy, energy_ref, 1e-7);
