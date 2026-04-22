@@ -460,6 +460,52 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
     EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(1), 0.0);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       optimizeKeepsLastFeasibleParametersWhenSubsetSolveFails)
+{
+    NonFiniteEnergyRegression reg;
+    gpr::Observation observation;
+    gpr::GPRSetup gpr_parameters;
+    Eigen::VectorXd initial_parameters;
+    Eigen::VectorXd final_parameters;
+
+    gpr_parameters.jitter_sigma2 = 0.;
+    reg.setParameters(gpr_parameters);
+
+    reg.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    reg.getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    reg.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    reg.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    reg.getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    reg.getConstantCovarianceFunction().setConstSigma2(1.);
+    reg.getLikGaussian().setSigma2(1.0e-8);
+
+    observation.R = x1.topRows(2);
+    observation.E.resize(1, 2);
+    observation.G.resize(2, x1.cols());
+    observation.E << 0.0, 370.498489473903e-006;
+    observation.G.row(0) << 22.2174753484639e-003, -22.2402530044595e-003,
+        18.5353722102027e-003, -33.1231900862804e-003,
+        28.3157675762483e-003, -15.8030003032378e-003;
+    observation.G.row(1) << 21.4452456338877e-003, 18.5353722102027e-003,
+        -17.3837548235882e-003, 20.8628464314946e-003,
+        -38.3251019392285e-003, 21.9137885404279e-003;
+
+    initial_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
+
+    reg.optimize(observation);
+
+    final_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
+
+    EXPECT_TRUE(reg.failedOptimizer);
+    ASSERT_EQ(initial_parameters.size(), final_parameters.size());
+    for (Eigen::Index i = 0; i < initial_parameters.size(); ++i) {
+        EXPECT_DOUBLE_EQ(initial_parameters(i), final_parameters(i));
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, calculatePotential)
 {
     gpr::Observation observation_image1;
