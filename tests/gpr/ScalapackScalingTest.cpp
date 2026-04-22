@@ -230,7 +230,7 @@ TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
     gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
         1e-8);
 
-    gpr::aux::Distance distance;
+    aux::Distance distance;
     gpr::FieldMatrixd dist;
     gpr::FieldMatrixd unit_lengthscale(1, 1);
     unit_lengthscale.setConstant(1.0);
