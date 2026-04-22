@@ -239,6 +239,10 @@ private:
     void evaluateAccurateEnergyAndForce(
         gpr::Observation& obs, pot::PotentialWrapper& general_potential);
 
+    void optimizeGPRModel();
+    void calculateApproximatePotential(gpr::Observation& obs);
+    void logPhaseTimingSummary(double elapsed_seconds) const;
+
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
 
@@ -527,6 +531,14 @@ private:
 
     gpr::Index_t num_of_gen_potential_calls;
     // GPR surrogate call count is read from gpr_model->getNumberOfPotentialCalls()
+
+    bool profile_phase_timing_ = false;
+    double accurate_potential_seconds_ = 0.0;
+    double gp_optimize_seconds_ = 0.0;
+    double gp_predict_seconds_ = 0.0;
+    gpr::Index_t accurate_potential_calls_ = 0;
+    gpr::Index_t gp_optimize_calls_ = 0;
+    gpr::Index_t gp_predict_calls_ = 0;
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
