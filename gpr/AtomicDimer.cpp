@@ -77,9 +77,9 @@ AtomicDimer::~AtomicDimer()
 void AtomicDimer::clear()
 {
     atoms_config.clear();
-    cell_dimensions[0] = {};
-    cell_dimensions[1] = {};
-    cell_dimensions[2] = {};
+    cell_dimensions[0].setZero();
+    cell_dimensions[1].setZero();
+    cell_dimensions[2].setZero();
     orient_init.resize(0, 0);
 
     middle_point_init.clear();
