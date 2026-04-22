@@ -63,6 +63,7 @@ configure_build() {
         -Duse_readcon=false \
         -Dwith_python=false \
         -Ddo_install=false \
+        --buildtype=release \
         --wipe \
         "${repo_dir}" >/dev/null; then
         echo "Meson setup failed for ${repo_dir}" >&2
