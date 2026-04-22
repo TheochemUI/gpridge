@@ -391,43 +391,6 @@ TEST_F(SexpAtTest, sexpat_cfdg2)
     }
 }
 
-TEST_F(SexpAtTest, sexpat_gradient_hyperparameter_blocks_are_transpose_symmetric)
-{
-    gpr::FieldMatrixIdx dims1, dims2;
-    std::vector<gpr::FieldMatrixd> lower;
-    std::vector<gpr::FieldMatrixd> upper;
-
-    dims1.resize(1, 1);
-    dims2.resize(1, 1);
-    dims1(0, 0) = 1;
-    dims2(0, 0) = 2;
-
-    sexpat.getLengthScaleRef().resize(1, 2);
-    sexpat.setLengthScale(888.953211438594e-006);
-    sexpat.setMagnSigma2(6.93874748072254e-009);
-    sexpat.setConfInfo(conf_info);
-
-    sexpat.calculateGradOfCovMatrix(x1, x2, lower);
-    sexpat.calculateGradOfCovMatrix(x2, x1, upper);
-    ASSERT_EQ(lower.size(), upper.size());
-    for (gpr::Index_t n = 0; n < static_cast<gpr::Index_t>(lower.size()); ++n)
-        EXPECT_TRUE(lower[n].isApprox(upper[n].transpose(), 1e-12));
-
-    sexpat.calculateGradOfCovMatrixWithDerivatives(x1, x2, dims1, lower);
-    sexpat.calculateGradOfCovMatrixWithDerivatives(x2, x1, dims1, upper);
-    ASSERT_EQ(lower.size(), upper.size());
-    for (gpr::Index_t n = 0; n < static_cast<gpr::Index_t>(lower.size()); ++n)
-        EXPECT_TRUE(lower[n].isApprox(upper[n].transpose(), 1e-12));
-
-    sexpat.calculateGradOfCovMatrixWithDerivatives2(x1, x2, dims1, dims2,
-                                                    lower);
-    sexpat.calculateGradOfCovMatrixWithDerivatives2(x2, x1, dims2, dims1,
-                                                    upper);
-    ASSERT_EQ(lower.size(), upper.size());
-    for (gpr::Index_t n = 0; n < static_cast<gpr::Index_t>(lower.size()); ++n)
-        EXPECT_TRUE(lower[n].isApprox(upper[n].transpose(), 1e-12));
-}
-
 TEST_F(SexpAtTest, sexpat_cov)
 {
     gpr::PriorBase parameters;

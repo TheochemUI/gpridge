@@ -502,6 +502,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             std::vector<Index_t> owned_obs_rows;
             std::vector<Index_t> owned_obs_cols;
             std::vector<FieldMatrixd> pair_lower;
+            std::vector<FieldMatrixd> pair_upper;
             for (Index_t obs = 0; obs < num_rep; ++obs) {
                 if (obs % _mpi_st.nprow() == _mpi_st.myrow())
                     owned_obs_rows.push_back(obs);
@@ -524,7 +525,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
             auto accumulate_owned_subset =
                 [&](const Index_t row_val, const Index_t col_val,
-                    const std::vector<FieldMatrixd>& lower_fields) {
+                    const std::vector<FieldMatrixd>& lower_fields,
+                    const std::vector<FieldMatrixd>* upper_fields) {
                     for (size_t local_i = 0; local_i < owned_obs_rows.size();
                          ++local_i) {
                         const Index_t obs_i = owned_obs_rows[local_i];
@@ -562,11 +564,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                                 if (single_entry) continue;
 
-                                // The derivative of a symmetric covariance
-                                // matrix is symmetric as well, so the mirrored
-                                // observation block equals the transpose of
-                                // the lower block already computed above.
-                                const double upper_value = lower_value;
+                                gpr::assertMsg(
+                                    upper_fields != nullptr,
+                                    "Upper observation-block contribution is missing");
+                                const double upper_value =
+                                    (*upper_fields)[elt](local_j, local_i);
                                 Cdl[elt] += inv_value * upper_value;
                                 Bdl[elt] += b(row_j_idx) * upper_value *
                                             b(col_i_idx);
@@ -584,8 +586,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 build_observation_subset(0, owned_obs_cols, ff_cols);
 
                 pair_lower.clear();
+                pair_upper.clear();
                 cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols, pair_lower);
-                accumulate_owned_subset(0, 0, pair_lower);
+                cov_func.calculateGradOfCovMatrix(ff_cols, ff_rows, pair_upper);
+                accumulate_owned_subset(0, 0, pair_lower, &pair_upper);
 
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
                     pair_dims1(0, 0) = uDdim[n];
@@ -593,14 +597,22 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
 
                     pair_lower.clear();
+                    pair_upper.clear();
                     cov_func.calculateGradOfCovMatrixWithDerivatives(
                         df_rows, ff_cols, pair_dims1, pair_lower);
-                    accumulate_owned_subset(uDdim[n], 0, pair_lower);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives(
+                        df_cols, ff_rows, pair_dims1, pair_upper);
+                    accumulate_owned_subset(uDdim[n], 0, pair_lower,
+                                            &pair_upper);
 
                     pair_lower.clear();
+                    pair_upper.clear();
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
                         df_rows, df_cols, pair_dims1, pair_dims1, pair_lower);
-                    accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                        df_cols, df_rows, pair_dims1, pair_dims1, pair_upper);
+                    accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower,
+                                            &pair_upper);
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                         pair_dims2(0, 0) = uDdim[m];
@@ -610,10 +622,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                  dg_cols);
 
                         pair_lower.clear();
+                        pair_upper.clear();
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
                             df_rows, dg_cols, pair_dims1, pair_dims2,
                             pair_lower);
-                        accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower);
+                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                            df_cols, dg_rows, pair_dims1, pair_dims2,
+                            pair_upper);
+                        accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower,
+                                                &pair_upper);
                     }
                 }
             }
