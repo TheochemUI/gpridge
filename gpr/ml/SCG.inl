@@ -17,34 +17,6 @@
 
 namespace funcmin {
 
-namespace detail {
-
-template <typename Holder>
-auto tryEvaluateDirectionalCurvature(Holder& holder,
-                                     const Eigen::VectorXd& x_ind,
-                                     const gpr::EigenMatrix& x,
-                                     const Eigen::VectorXd& y,
-                                     const Eigen::VectorXd& direction,
-                                     double& curvature, int)
-    -> decltype(holder.evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                                    curvature),
-                bool())
-{
-    return holder.evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                               curvature);
-}
-
-template <typename Holder>
-bool tryEvaluateDirectionalCurvature(Holder&, const Eigen::VectorXd&,
-                                     const gpr::EigenMatrix&,
-                                     const Eigen::VectorXd&,
-                                     const Eigen::VectorXd&, double&, long)
-{
-    return false;
-}
-
-}  // namespace detail
-
 template <typename ClassName, typename FuncName>
 void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                    const Eigen::VectorXd& y, Eigen::VectorXd& w,
@@ -204,31 +176,18 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
 
-            const double boundary_gap = max_log_magnSigma2 - w(0);
-            const double barrier_curvature =
-                boundary_gap > 1e-9 ? barrier_strength * p(0) * p(0) /
-                                          (boundary_gap * boundary_gap)
-                                    : std::numeric_limits<double>::infinity();
-
-            double exact_curvature = std::numeric_limits<double>::quiet_NaN();
-            if (detail::tryEvaluateDirectionalCurvature(
-                    holder, x_ind, x, y, p, exact_curvature, 0) &&
-                std::isfinite(exact_curvature)) {
-                gamma = exact_curvature + barrier_curvature;
-            } else {
-                sigma = sigma0 / sqrt(kappa);
+            sigma = sigma0 / sqrt(kappa);
+            x_plus = w + sigma * p;
+            evaluate_penalized(x_plus, tmp, r_new);
+            while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
+                   !std::isnan(f_old)) {
+                sigma = 2. * sigma;
+                kappa = 0.25 * kappa;
                 x_plus = w + sigma * p;
+                // [tmp,gplus] = fun(xplus);
                 evaluate_penalized(x_plus, tmp, r_new);
-                while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
-                       !std::isnan(f_old)) {
-                    sigma = 2. * sigma;
-                    kappa = 0.25 * kappa;
-                    x_plus = w + sigma * p;
-                    // [tmp,gplus] = fun(xplus);
-                    evaluate_penalized(x_plus, tmp, r_new);
-                }
-                gamma = (p.dot(r_new - r)) / sigma;
             }
+            gamma = (p.dot(r_new - r)) / sigma;
         }
 
         // Increase effective curvature and evaluate step size alpha
