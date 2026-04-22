@@ -153,28 +153,40 @@ for path in library_dirs:
 PY
 }
 
+TORCH_NATIVE_FILE="${ROOT}/.bench-scalapack-real-native.ini"
+TORCH_LIBRARY_PATH_ADD=""
+
+prepare_torch_runtime_env() {
+    local lib_dir_output=""
+    local -a _lib_dirs=()
+    lib_dir_output="$(write_torch_native_file "${TORCH_NATIVE_FILE}")"
+    if [[ -n "${lib_dir_output}" ]]; then
+        mapfile -t _lib_dirs <<< "${lib_dir_output}"
+    fi
+    if (( ${#_lib_dirs[@]} == 0 )); then
+        TORCH_LIBRARY_PATH_ADD=""
+        return
+    fi
+
+    TORCH_LIBRARY_PATH_ADD="$(IFS=:; printf '%s' "${_lib_dirs[*]}")"
+    export LD_LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+    export LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LIBRARY_PATH:+:${LIBRARY_PATH}}"
+}
+
 configure_build() {
+    prepare_torch_runtime_env
+
     if [[ "${GPR_SCALAPACK_SKIP_BUILD:-0}" == "1" ]]; then
         return
     fi
 
-    local native_file="${ROOT}/.bench-scalapack-real-native.ini"
-    local library_path_add=""
     local meson_args=()
-    local lib_dir_output=""
-    local -a _lib_dirs=()
-    lib_dir_output="$(write_torch_native_file "${native_file}")"
-    if [[ -n "${lib_dir_output}" ]]; then
-        mapfile -t _lib_dirs <<< "${lib_dir_output}"
-    fi
-    if (( ${#_lib_dirs[@]} > 0 )); then
-        library_path_add="$(IFS=:; printf '%s' "${_lib_dirs[*]}")"
-        meson_args+=(--native-file "${native_file}")
-        export LD_LIBRARY_PATH="${library_path_add}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+    if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
+        meson_args+=(--native-file "${TORCH_NATIVE_FILE}")
     fi
 
-    if [[ -n "${library_path_add}" ]]; then
-        LIBRARY_PATH="${library_path_add}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
+    if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
+        LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
         meson setup "${BUILD_DIR}" \
         "${meson_args[@]}" \
         -Dlinalg_backend=scalapack \
@@ -201,8 +213,8 @@ configure_build() {
         "${ROOT}"
     fi
 
-    if [[ -n "${library_path_add}" ]]; then
-        LIBRARY_PATH="${library_path_add}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
+    if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
+        LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
         ninja -C "${BUILD_DIR}"
     else
         ninja -C "${BUILD_DIR}"
