@@ -287,8 +287,6 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
                 lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
                 root_cov += C_lik;
                 cov_matrix = std::move(root_cov);
-            } else {
-                cov_matrix.resize(0, 0);
             }
         } else {
             FieldMatrixd C_lik;
@@ -648,6 +646,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
 
     if (linalg::cholesky(C, L)) {
+        if (!has_root_covariance) C.resize(0, 0);
         return true;
     }
 
@@ -662,10 +661,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         if (has_root_covariance) C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
+            if (!has_root_covariance) C.resize(0, 0);
             return true;
         }
         rescue_jitter *= 10.0;
     }
+    if (!has_root_covariance) C.resize(0, 0);
     return false;
 }
 
