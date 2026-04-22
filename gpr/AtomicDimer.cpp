@@ -1160,15 +1160,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         pruneObservedData();
 
-        bool update_sexpat_param = false;
-        if (outer_iter < 1 ||
+        const bool reinitialize_hyperparameters =
+            outer_iter < num_bigiter_initparam ||
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
-                                    .cols()) {
-            update_sexpat_param = true;
-        }
-        gpr_model->setHyperparameters(all_obs, atoms_config,
-                                      update_sexpat_param);
+                                    .cols();
+        gpr_model->setHyperparameters(
+            all_obs, atoms_config, reinitialize_hyperparameters,
+            reinitialize_hyperparameters, reinitialize_hyperparameters);
         optimizeGPRModel();
 
         if (divisor_stop_criteria_gpr > 0) {

@@ -1,0 +1,36 @@
+{
+  "config_toml": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_params.toml",
+  "schema": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/schema/gprd_params.capnp",
+  "model": {
+    "name": "pet-mad",
+    "size": "s",
+    "version": "1.5.0",
+    "file": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/pet-mad-s-v1.5.0.pt"
+  },
+  "assets": {
+    "pos": {
+      "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_pos.con",
+      "exists": true,
+      "sha256": "187586e76e9a77142e113c695af63a4bb33d6fa6c27c7b25ce80ee58693a6da3",
+      "size_bytes": 1277
+    },
+    "orient": {
+      "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_direction.dat",
+      "exists": true,
+      "sha256": "8f8f040bd655d9edfb6e7feb2c81648a4c69f596e989123851bee37dc80bde6e",
+      "size_bytes": 264
+    },
+    "config": {
+      "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_params.bin",
+      "exists": true,
+      "sha256": "3f99842ed549c84cfb0ec34c8fbf274a6d65cc614fdc90b987ab3d053d8e1fcf",
+      "size_bytes": 704
+    },
+    "model": {
+      "path": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/pet-mad-s-v1.5.0.pt",
+      "exists": false,
+      "sha256": null,
+      "size_bytes": null
+    }
+  }
+}

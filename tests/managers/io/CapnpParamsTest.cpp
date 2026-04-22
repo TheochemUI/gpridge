@@ -45,6 +45,10 @@ TEST(ParameterLoading, LegacyVsCapnp)
               params_capnp.num_iter_rot_gp.value);
     EXPECT_EQ(params_legacy.num_bigiter.value, params_capnp.num_bigiter.value);
     EXPECT_EQ(params_legacy.num_iter.value, params_capnp.num_iter.value);
+    EXPECT_EQ(params_legacy.num_bigiter_initloc.value,
+              params_capnp.num_bigiter_initloc.value);
+    EXPECT_EQ(params_legacy.num_bigiter_initparam.value,
+              params_capnp.num_bigiter_initparam.value);
     EXPECT_EQ(params_legacy.islarge_num_iter.value,
               params_capnp.islarge_num_iter.value);
     EXPECT_EQ(params_legacy.max_iter.value, params_capnp.max_iter.value);
