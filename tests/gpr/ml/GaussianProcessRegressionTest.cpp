@@ -501,6 +501,15 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       chooseFarthestPointDeterministicBreaksTiesByLowestIndex)
+{
+    const std::vector<std::pair<int, double>> candidate_distances = {
+        {9, 0.25}, {4, 0.5}, {7, 0.5}, {2, 0.5}, {5, 0.49}};
+
+    EXPECT_EQ(chooseFarthestPointDeterministic(candidate_distances), 2);
+}
+
 TEST_F(GaussianProcessRegressionTest, calculatePotential)
 {
     gpr::Observation observation_image1;

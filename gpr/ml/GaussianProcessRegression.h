@@ -17,6 +17,7 @@
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <utility>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
@@ -470,6 +471,9 @@ private:
 protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
+    static int chooseFarthestPointDeterministic(
+        const std::vector<std::pair<int, double>>& candidate_distances,
+        double tolerance = 1e-12);
 
 private:
 
