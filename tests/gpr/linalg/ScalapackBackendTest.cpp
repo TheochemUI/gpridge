@@ -198,6 +198,23 @@ TEST(ScalapackBackendTest, TraceProduct)
     EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+
+    const int initial_block = st.block_size();
+    const int requested_block = (initial_block == 7) ? 8 : 7;
+
+    st.initialize(requested_block);
+    EXPECT_EQ(st.block_size(), requested_block);
+
+    st.initialize(initial_block);
+    EXPECT_EQ(st.block_size(), initial_block);
+}
+#endif
+
 TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
 {
     gpr::EigenMatrix C = make_spd_3x3();

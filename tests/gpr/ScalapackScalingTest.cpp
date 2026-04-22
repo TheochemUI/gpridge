@@ -323,6 +323,9 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    std::cerr << "[permtest] energy done\n";
+
     double energy_ref = 0.0;
     Eigen::VectorXd dense_alpha = Eigen::VectorXd::Zero(y.size());
 
@@ -358,8 +361,6 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
               MPI_DOUBLE, 0, MPI_COMM_WORLD);
 #endif
 
-    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
-    std::cerr << "[permtest] energy done\n";
     EXPECT_NEAR(energy, energy_ref, 1e-7);
 
     gpr_model.calculateMeanPrediction(y);
