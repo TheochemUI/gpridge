@@ -74,7 +74,7 @@ public:
     }
 
     // Idempotent initialization. Call before any ScaLAPACK operation.
-    void initialize(int block_size = 64)
+    void initialize(int block_size = 0)
     {
         // Ensure MPI is up (BLACS piggybacks on MPI)
         int mpi_up = 0;
@@ -92,6 +92,8 @@ public:
         if (const char* env_block = std::getenv("GPR_SCALAPACK_BLOCK_SIZE")) {
             const int parsed = std::atoi(env_block);
             if (parsed > 0) block_size = parsed;
+        } else if (block_size <= 0) {
+            block_size = initialized_ ? mb_ : recommended_block_size(64, next_nprocs);
         } else {
             block_size = recommended_block_size(block_size, next_nprocs);
         }

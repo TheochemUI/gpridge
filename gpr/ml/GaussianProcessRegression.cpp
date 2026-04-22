@@ -263,7 +263,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     // covariance on every rank before immediately redistributing it.
     {
         auto& _st = linalg::ScalapackState::instance();
-        _st.initialize();
+        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        _st.initialize(tile_size);
         EigenMatrix Ktemp_const;
         applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
                                 false /* no reduce */);
@@ -620,7 +621,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     auto& st = linalg::ScalapackState::instance();
-    st.initialize();
+    st.initialize(static_cast<int>(x_ind.maxCoeff()) + 1);
 
     const int n = static_cast<int>(x.rows());
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
