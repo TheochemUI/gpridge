@@ -681,12 +681,36 @@ TEST_F(ScalapackScalingTest,
 
     const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(),
                                                           probe.R.rows());
-    EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-9));
+    const Eigen::VectorXd energy_diff =
+        Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size()) -
+        Eigen::Map<const Eigen::VectorXd>(energy_map.data(), energy_map.size());
+    EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-9))
+        << "max |E diff| = " << energy_diff.cwiseAbs().maxCoeff()
+#ifdef GPR_LINALG_SCALAPACK
+        << " rank=" << ([] {
+               int rank = 0;
+               MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+               return rank;
+           })()
+#endif
+        ;
 
     const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::ColMajor>>
         grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
-    EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-9));
+    const Eigen::VectorXd grad_diff =
+        Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size()) -
+        Eigen::Map<const Eigen::VectorXd>(grad_map.data(), grad_map.size());
+    EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-9))
+        << "max |G diff| = " << grad_diff.cwiseAbs().maxCoeff()
+#ifdef GPR_LINALG_SCALAPACK
+        << " rank=" << ([] {
+               int rank = 0;
+               MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+               return rank;
+           })()
+#endif
+        ;
 
 #ifdef GPR_LINALG_SCALAPACK
     Eigen::VectorXd probe_energy =
