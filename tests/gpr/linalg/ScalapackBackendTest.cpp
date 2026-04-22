@@ -271,49 +271,6 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
     EXPECT_NEAR(solve_trace, dense_trace, 1e-12);
 }
 
-#ifdef GPR_LINALG_SCALAPACK
-TEST(ScalapackBackendTest, BatchedTraceCholeskySolveMatchesPerBlock)
-{
-    gpr::EigenMatrix C = make_spd_3x3();
-    gpr::EigenMatrix L;
-    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
-
-    gpr::EigenMatrix L_dense = gather_cached_L_root();
-    if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
-
-    gpr::EigenMatrix B1(3, 3);
-    B1 << 2, 1, 0,
-          1, 3, 1,
-          0, 1, 4;
-
-    gpr::EigenMatrix B2(3, 3);
-    B2 << 5, 0, 1,
-          0, 2, 1,
-          1, 1, 3;
-
-    gpr::EigenMatrix Bbatched(3, 6);
-    Bbatched.block(0, 0, 3, 3) = B1;
-    Bbatched.block(0, 3, 3, 3) = B2;
-
-    auto& st = gpr::linalg::ScalapackState::instance();
-    int desc_batched[9];
-    std::vector<double> b_batched = st.scatter(Bbatched, 3, 6, desc_batched);
-
-    const Eigen::VectorXd traces =
-        gpr::linalg::trace_cholesky_solve_scalapack_distributed_batched(
-            L, b_batched.data(), desc_batched, 3, 3, 2);
-
-    const double expected_1 =
-        gpr::linalg::trace_cholesky_solve_scalapack(L, B1);
-    const double expected_2 =
-        gpr::linalg::trace_cholesky_solve_scalapack(L, B2);
-
-    ASSERT_EQ(traces.size(), 2);
-    EXPECT_NEAR(traces(0), expected_1, 1e-12);
-    EXPECT_NEAR(traces(1), expected_2, 1e-12);
-}
-#endif
-
 TEST(ScalapackBackendTest, LogDetCholesky)
 {
 #ifdef GPR_LINALG_SCALAPACK

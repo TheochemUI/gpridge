@@ -349,59 +349,6 @@ inline double trace_cholesky_solve_scalapack_distributed(
     return global_trace;
 }
 
-inline Eigen::VectorXd trace_cholesky_solve_scalapack_distributed_batched(
-    const EigenMatrix& L, const double* B_dist, const int* desc_b,
-    int m, int block_cols, int block_count)
-{
-    auto& st = ScalapackState::instance();
-    const int total_cols = block_cols * block_count;
-
-    if (!st.has_cached_L() || st.cached_n() != m) {
-        int desc[9];
-        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
-        st.cache_L(std::move(Lbuf), desc, m);
-    }
-
-    const int local_rows = st.local_rows(m);
-    const int local_cols = st.local_cols(total_cols);
-    std::vector<double> work(
-        B_dist,
-        B_dist + static_cast<size_t>(local_rows) * static_cast<size_t>(local_cols));
-
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &total_cols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &m, &total_cols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            work.data(), &one, &one, desc_b);
-
-    Eigen::VectorXd local_trace = Eigen::VectorXd::Zero(block_count);
-    const int diag_n = std::min(m, block_cols);
-    for (int block = 0; block < block_count; ++block) {
-        for (int i = 0; i < diag_n; ++i) {
-            const int global_col = block * block_cols + i;
-            const int owner_row = (i / st.block_size()) % st.nprow();
-            const int owner_col = (global_col / st.block_size()) % st.npcol();
-            if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
-
-            const int local_i = st.local_index_for_global(
-                i, st.block_size(), st.myrow(), st.nprow());
-            const int local_j = st.local_index_for_global(
-                global_col, st.block_size(), st.mycol(), st.npcol());
-            local_trace(block) +=
-                work[static_cast<size_t>(local_i) +
-                     static_cast<size_t>(local_j) * local_rows];
-        }
-    }
-
-    if (st.nprocs() == 1) return local_trace;
-
-    ordered_sum_bcast(local_trace.data(), block_count);
-    return local_trace;
-}
-
 inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
