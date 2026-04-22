@@ -35,6 +35,10 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     max_iter_init_rot.outer = parameters.num_iter_initrot.value;
     max_iter_init_rot.inner = parameters.num_iter.value;
+    // The current implementation only supports GP-driven initial rotations.
+    // When the input explicitly disables GP here, skip the phase instead of
+    // silently running the GP path anyway.
+    if (parameters.initrot_nogp.value != 0) max_iter_init_rot.outer = 0;
 
     max_iter_new_pairs.outer = parameters.num_bigiter.value;
     max_iter_new_pairs.inner = parameters.num_iter.value;
