@@ -606,20 +606,32 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
             if (!owned_obs_rows.empty() && !owned_obs_cols.empty()) {
                 FieldMatrixd ff_rows, ff_cols;
-                FieldMatrixd df_rows, df_cols;
-                FieldMatrixd dg_rows, dg_cols;
+                std::vector<FieldMatrixd> dim_rows(
+                    static_cast<size_t>(uDdim.size()));
+                std::vector<FieldMatrixd> dim_cols(
+                    static_cast<size_t>(uDdim.size()));
 
                 build_observation_subset(0, owned_obs_rows, ff_rows);
                 build_observation_subset(0, owned_obs_cols, ff_cols);
+                for (Index_t dim_idx = 0; dim_idx < uDdim.size(); ++dim_idx) {
+                    build_observation_subset(
+                        uDdim[dim_idx], owned_obs_rows,
+                        dim_rows[static_cast<size_t>(dim_idx)]);
+                    build_observation_subset(
+                        uDdim[dim_idx], owned_obs_cols,
+                        dim_cols[static_cast<size_t>(dim_idx)]);
+                }
 
                 pair_lower.clear();
                 cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols, pair_lower);
                 accumulate_owned_subset(0, 0, pair_lower);
 
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
+                    const FieldMatrixd& df_rows =
+                        dim_rows[static_cast<size_t>(n)];
+                    const FieldMatrixd& df_cols =
+                        dim_cols[static_cast<size_t>(n)];
                     pair_dims1(0, 0) = uDdim[n];
-                    build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
-                    build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
 
                     pair_lower.clear();
                     cov_func.calculateGradOfCovMatrixWithDerivatives(
@@ -637,11 +649,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower);
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
+                        const FieldMatrixd& dg_rows =
+                            dim_rows[static_cast<size_t>(m)];
+                        const FieldMatrixd& dg_cols =
+                            dim_cols[static_cast<size_t>(m)];
                         pair_dims2(0, 0) = uDdim[m];
-                        build_observation_subset(uDdim[m], owned_obs_rows,
-                                                 dg_rows);
-                        build_observation_subset(uDdim[m], owned_obs_cols,
-                                                 dg_cols);
 
                         pair_lower.clear();
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
@@ -701,6 +713,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             std::vector<FieldMatrixd> Kdf;
             std::vector<FieldMatrixd> Kdf2;
             std::vector<FieldMatrixd> D;
+            std::vector<FieldMatrixd> dim_coords(
+                static_cast<size_t>(uDdim.size()));
+
+            for (Index_t dim_idx = 0; dim_idx < uDdim.size(); ++dim_idx)
+                extractCoordinatesByIndex(
+                    x, ind_Ddim, uDdim[dim_idx],
+                    dim_coords[static_cast<size_t>(dim_idx)]);
 
             for (Index_t n = 0; n < uDdim.size(); ++n) {
                 Kdf.clear();
@@ -708,7 +727,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 D.clear();
 
                 dims1(0, 0) = uDdim[n];
-                extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
+                x_loc_1 = dim_coords[static_cast<size_t>(n)];
                 cov_func.calculateGradOfCovMatrixWithDerivatives(
                     x_loc_1, x_loc_0, dims1, Kdf);
                 cov_func.calculateGradOfCovMatrixWithDerivatives2(
@@ -725,7 +744,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                 for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                     dims2(0, 0) = uDdim[m];
-                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                    x_loc_2 = dim_coords[static_cast<size_t>(m)];
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
                         x_loc_1, x_loc_2, dims1, dims2, Kdf2);
 
