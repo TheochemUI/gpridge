@@ -31,4 +31,4 @@ PIXI_BIN="$(resolve_pixi)"
 export PIXI_EXE="${PIXI_BIN}"
 
 "${PIXI_BIN}" run -e petmad-assets prepare-petmad-assets
-bash "${ROOT}/scripts/bench_scalapack_real_scaling.sh"
+"${PIXI_BIN}" run -e scalapack bash "${ROOT}/scripts/bench_scalapack_real_scaling.sh"
