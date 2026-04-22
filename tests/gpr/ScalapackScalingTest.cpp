@@ -546,4 +546,70 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
         EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
 }
 
+TEST_F(ScalapackScalingTest, VarianceTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(1, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.1;
+    test_pt.E.resize(1, 1);
+    test_pt.E.setZero();
+    test_pt.G.resize(1, 6);
+    test_pt.G.setZero();
+
+    gpr_model.calculateVariance(test_pt);
+
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.calculateVariance(test_pt);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " variance=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    for (int i = 0; i < 6; ++i)
+        EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
+}
+
 }  // anonymous namespace

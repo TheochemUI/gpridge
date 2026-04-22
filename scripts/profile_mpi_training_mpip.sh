@@ -21,6 +21,10 @@ fi
 
 mkdir -p "${OUT_DIR}"
 
+if [[ -z "${LD_LIBRARY_PATH:-}" && -d "${ROOT}/.pixi/envs/scalapack/lib" ]]; then
+    export LD_LIBRARY_PATH="${ROOT}/.pixi/envs/scalapack/lib"
+fi
+
 export GPR_MPI_LD_PRELOAD="${LIB}"
 export GPR_MPIP="-f ${OUT_DIR} -k 10"
 

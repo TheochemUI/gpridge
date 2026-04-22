@@ -146,6 +146,15 @@ public:
         return local_block * block_size + intra;
     }
 
+    int global_index_for_local(int local_index, int block_size,
+                               int proc_coord, int nprocs_dim) const
+    {
+        const int local_block = local_index / block_size;
+        const int intra = local_index % block_size;
+        const int global_block = local_block * nprocs_dim + proc_coord;
+        return global_block * block_size + intra;
+    }
+
     // Scatter a global ColMajor matrix (meaningful on rank 0) into a
     // block-cyclic distributed buffer. Returns local buffer; fills desc.
     std::vector<double> scatter(const EigenMatrix& global,

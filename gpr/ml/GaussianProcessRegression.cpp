@@ -212,7 +212,6 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     Eigen::VectorXd R_mod_ind;
     EigenMatrix cov_matrix, KK;
     Eigen::VectorXd V;
-    EigenMatrix v;
     Eigen::VectorXd VarEG_R;
     aux::AuxiliaryFunctionality aux_func;
 
@@ -230,11 +229,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // V = diag(Cov);
     V = cov_matrix.diagonal();
 
-    // v = L\KK;
-    v = linalg::forward_solve_mat(L, KK);
-
-    // VarEG_R = V - sum(v'.*v',2);
-    VarEG_R = V - v.colwise().squaredNorm().transpose();
+    // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
+    VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
 
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
