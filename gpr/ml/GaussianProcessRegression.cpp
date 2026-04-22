@@ -525,6 +525,34 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
+    const bool profile_gradient_split =
+        std::getenv("GPR_PROFILE_GRADIENT_SPLIT") != nullptr;
+    auto reduce_max_seconds = [&](const double local_seconds) {
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) return local_seconds;
+
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs == 1) return local_seconds;
+
+        const double send_seconds = local_seconds;
+        double global_seconds = 0.0;
+        MPI_Allreduce(&send_seconds, &global_seconds, 1,
+                      MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+        return global_seconds;
+#else
+        return local_seconds;
+#endif
+    };
+    auto elapsed_seconds =
+        [&](const std::chrono::steady_clock::time_point& start) {
+            return std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - start)
+                .count();
+        };
+
     EigenMatrix invC;
     Eigen::VectorXd alpha;
     Eigen::VectorXd uDdim;
@@ -551,12 +579,22 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
+    const auto alpha_start = std::chrono::steady_clock::now();
     alpha = linalg::back_solve(L, b);
+    const double alpha_seconds =
+        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(alpha_start))
+                               : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
+    const auto inverse_start = std::chrono::steady_clock::now();
     linalg::cache_cholesky_inverse(L);
+    const double inverse_seconds =
+        profile_gradient_split
+            ? reduce_max_seconds(elapsed_seconds(inverse_start))
+            : 0.0;
 #else
     invC = linalg::cholesky_inverse(L);
+    const double inverse_seconds = 0.0;
 #endif
 
     if (hasTrainingPermutation()) {
@@ -569,11 +607,20 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
+    const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior);
+    const double const_seconds =
+        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(const_start))
+                               : 0.0;
 
+    const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
                                  *sexpat_cov_func, gdata, gprior);
+    const double sexpat_seconds =
+        profile_gradient_split
+            ? reduce_max_seconds(elapsed_seconds(sexpat_start))
+            : 0.0;
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
@@ -595,6 +642,18 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         gradient =
             Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
+    }
+
+    if (profile_gradient_split) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (linalg::ScalapackState::instance().is_root())
+#endif
+        {
+            log_man << "Gradient phase split: alpha_solve=" << alpha_seconds
+                    << "s inverse_cache=" << inverse_seconds
+                    << "s const_cf=" << const_seconds
+                    << "s sexpat_cf=" << sexpat_seconds << "s\n";
+        }
     }
 }
 
