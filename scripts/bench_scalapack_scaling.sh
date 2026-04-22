@@ -9,6 +9,14 @@ OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
 MPI_PRELOAD="${GPR_MPI_LD_PRELOAD:-}"
 MPI_PROFILE_OPTS="${GPR_MPIP:-}"
+LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
+
+export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
+export BLIS_NUM_THREADS="${BLIS_NUM_THREADS:-1}"
+export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
+export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
 
 if git rev-parse --show-toplevel >/dev/null 2>&1; then
     ROOT="$(git rev-parse --show-toplevel)"
@@ -22,6 +30,10 @@ fi
 HEAD_BUILD="${ROOT}/.bench-scalapack-head"
 BASE_WORKTREE="${ROOT}/.bench-scalapack-${BASE_REF}"
 BASE_BUILD="${BASE_WORKTREE}/build-scalapack"
+
+mkdir -p "$(dirname "${LOCK_PATH}")"
+exec 9>"${LOCK_PATH}"
+flock 9
 
 cleanup() {
     if [[ "${GPR_SCALAPACK_BENCH_KEEP_WORKTREE:-0}" == "1" ]]; then
@@ -99,6 +111,7 @@ run_case() {
     if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
         mpirun_args+=(-x LD_LIBRARY_PATH)
     fi
+    mpirun_args+=(-x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS)
     GPR_SCALAPACK_SCALING_NOBS="${NOBS}" \
     GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
