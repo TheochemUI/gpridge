@@ -49,6 +49,24 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     return true;
 }
 
+inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
+                                 int n, EigenMatrix& L)
+{
+    auto& st = ScalapackState::instance();
+    st.initialize();
+
+    int info = 0;
+    int one = 1;
+    int local_desc[9];
+    std::copy_n(desc, 9, local_desc);
+    pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
+    if (info != 0) return false;
+
+    st.cache_L(std::move(C_dist), local_desc, n);
+    L.resize(0, 0);
+    return true;
+}
+
 inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
                                      const EigenMatrix& B)
 {
