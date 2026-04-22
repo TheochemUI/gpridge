@@ -550,6 +550,66 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientStaysRankStableAtLargerObs
 #endif
 }
 
+TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
+{
+    buildProblem(12);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    st.invalidate_inv();
+#endif
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    ASSERT_TRUE(std::isfinite(energy));
+
+#ifdef GPR_LINALG_SCALAPACK
+    st.invalidate_inv();
+#endif
+
+    Eigen::VectorXd gradient;
+    gpr_model.evaluateGradient(x, x_ind, y, gradient);
+
+    ASSERT_GT(gradient.size(), 0);
+    ASSERT_TRUE(gradient.allFinite());
+
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_FALSE(gpr::linalg::ScalapackState::instance().has_cached_inv());
+#endif
+}
+
 TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 {
     const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
