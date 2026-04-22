@@ -83,6 +83,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             //     log_man << "Barrier contribution (-e,g) " << energy << ", "
             //             << gradient(0) << "\n";
         }
+
+        if (!std::isfinite(energy)) return;
+
+        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
+            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+                const double gap =
+                    w_current(i) - settings.tail_lower_barrier;
+                if (gap <= 1e-9) {
+                    energy = std::numeric_limits<double>::infinity();
+                    gradient.setZero();
+                    return;
+                }
+                energy -= barrier_strength * std::log(gap);
+                gradient(i) -= barrier_strength / gap;
+            }
+        }
     };
 
     // Initial function value and gradient
