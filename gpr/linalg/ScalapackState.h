@@ -182,9 +182,16 @@ public:
         descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &ictxt_, &lld_g, &info);
         assert(info == 0);
 
-        // Redistribute: rank-0 global -> distributed block-cyclic
+        // Redistribute: rank-0 global -> distributed block-cyclic. Non-root
+        // ranks may keep the dense matrix empty when the caller only
+        // materializes the assembled covariance on the root rank.
+        double dummy = 0.0;
+        const double* global_data =
+            (is_root() && global.size() == static_cast<Eigen::Index>(m) * n)
+                ? global.data()
+                : &dummy;
         Cpdgemr2d(m, n,
-                  global.data(), 1, 1, desc_g,
+                  global_data, 1, 1, desc_g,
                   local.data(), 1, 1, desc,
                   ictxt_);
         return local;

@@ -100,6 +100,8 @@ public:
         R_matrix = x;
         R_indices = x_ind;
     }
+
+    Eigen::Index trainingCovarianceRows() const { return C.rows(); }
 };
 
 TEST_F(ScalapackScalingTest, OptimizeTimingScales)
@@ -236,6 +238,57 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     EXPECT_EQ(gpr::linalg::ScalapackState::instance().nprocs(), mpi_size);
+#endif
+}
+
+TEST_F(ScalapackScalingTest, TrainingCovarianceCanStayRootLocalForScalapack)
+{
+    buildProblem(8);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    EXPECT_TRUE(std::isfinite(energy));
+
+#ifdef GPR_LINALG_SCALAPACK
+    int rank = 0;
+    int mpi_size = 1;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    const Eigen::Index expected_rows = (rank == 0 || mpi_size == 1) ? x.rows() : 0;
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), expected_rows);
+#else
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
 #endif
 }
 
