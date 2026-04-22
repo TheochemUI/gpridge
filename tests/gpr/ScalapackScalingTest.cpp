@@ -318,6 +318,16 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
                                          Eigen::ColMajor>>
         grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
     EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-8));
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double eg_energy = 0.0;
+    Eigen::VectorXd eg_gradient;
+    gpr::EnergyAndGradient analytical(eg_energy, eg_gradient);
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, analytical);
+    EXPECT_TRUE(std::isfinite(analytical.energy));
+    EXPECT_EQ(analytical.gradient.size(), w.size());
+    EXPECT_TRUE(analytical.gradient.allFinite());
 }
 
 TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
