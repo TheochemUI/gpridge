@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+OUT_DIR="${GPR_SCALAPACK_REAL_OUT_DIR:-${ROOT}/bench_data/scalapack_scaling/raw}"
+BUILD_DIR="${GPR_SCALAPACK_REAL_BUILD_DIR:-${ROOT}/build-scalapack-real}"
+SYNTH_RANKS="${GPR_SCALAPACK_SYNTH_RANKS:-1 2 3}"
+CUH2_RANKS="${GPR_SCALAPACK_CUH2_RANKS:-1 2 3}"
+PETMAD_RANKS="${GPR_SCALAPACK_PETMAD_RANKS:-8 16}"
+SYNTH_NOBS_LIST="${GPR_SCALAPACK_SYNTH_NOBS_LIST:-40 200}"
+OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
+PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
+
+PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-}"
+PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-}"
+PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-}"
+PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-}"
+
+export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-2}"
+
+if [[ -z "${PETMAD_POS}" && -f "${ROOT}/d016_pos.con" ]]; then
+    PETMAD_POS="${ROOT}/d016_pos.con"
+fi
+if [[ -z "${PETMAD_ORIENT}" && -f "${ROOT}/d016_direction.dat" ]]; then
+    PETMAD_ORIENT="${ROOT}/d016_direction.dat"
+fi
+if [[ -z "${PETMAD_CONFIG}" && -f "${ROOT}/d016_params.bin" ]]; then
+    PETMAD_CONFIG="${ROOT}/d016_params.bin"
+fi
+if [[ -z "${PETMAD_MODEL}" && -f "${ROOT}/pet-mad.pt" ]]; then
+    PETMAD_MODEL="${ROOT}/pet-mad.pt"
+fi
+
+mkdir -p "${OUT_DIR}"
+
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS)
+if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
+    MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
+fi
+if [[ -n "${GPR_SCALAPACK_NPROW:-}" ]]; then
+    MPI_ENV_ARGS+=(-x GPR_SCALAPACK_NPROW)
+fi
+
+write_header() {
+    local log_path="$1"
+    local label="$2"
+    cat > "${log_path}" <<EOF
+# benchmark ${label}
+# host $(hostname)
+# commit $(git rev-parse HEAD)
+# block_size ${GPR_SCALAPACK_BLOCK_SIZE:-auto}
+# nprow ${GPR_SCALAPACK_NPROW:-auto}
+# omp_threads ${OMP_NUM_THREADS}
+EOF
+}
+
+configure_build() {
+    if [[ "${GPR_SCALAPACK_SKIP_BUILD:-0}" == "1" ]]; then
+        return
+    fi
+
+    meson setup "${BUILD_DIR}" \
+        -Dlinalg_backend=scalapack \
+        -Dwith_tests=true \
+        -Duse_hdf5=false \
+        -Duse_capnp=true \
+        -Duse_readcon=true \
+        -Dwith_python=false \
+        -Ddo_install=false \
+        --buildtype=release \
+        --wipe \
+        "${ROOT}"
+    ninja -C "${BUILD_DIR}"
+}
+
+extract_metric() {
+    local output="$1"
+    local metric="$2"
+    printf '%s\n' "${output}" | sed -n "s/.*${metric}=\([0-9.][0-9.]*\)ms.*/\1/p" | tail -1
+}
+
+run_synthetic_case() {
+    local nobs="$1"
+    local log_path="${OUT_DIR}/synth_n${nobs}.log"
+    write_header "${log_path}" "synthetic_n${nobs}"
+    printf '# ranks train_ms predict_ms\n' >> "${log_path}"
+
+    for rank in ${SYNTH_RANKS}; do
+        echo ">>> synthetic n_obs=${nobs} np=${rank}" >&2
+        local output
+        output="$(
+            GPR_SCALAPACK_SCALING_NOBS="${nobs}" \
+            GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
+            GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
+            mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+            "${BUILD_DIR}/tests/test_scalapack_scaling" \
+            --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales" \
+            2>&1
+        )"
+        while IFS= read -r line; do
+            printf '# %s\n' "${line}" >> "${log_path}"
+        done <<< "${output}"
+        printf '%s %s %s\n' \
+            "${rank}" \
+            "$(extract_metric "${output}" "trainstep")" \
+            "$(extract_metric "${output}" "predict")" \
+            >> "${log_path}"
+    done
+}
+
+run_real_case() {
+    local log_path="$1"
+    local rank="$2"
+    shift 2
+
+    printf 'np=%s\n' "${rank}" >> "${log_path}"
+    /usr/bin/time -f 'WALL %e' \
+        mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" "$@" \
+        >> "${log_path}" 2>&1
+}
+
+run_cuh2_cases() {
+    local log_path="${OUT_DIR}/cuh2.log"
+    write_header "${log_path}" "cuh2"
+    for rank in ${CUH2_RANKS}; do
+        echo ">>> cuh2 np=${rank}" >&2
+        run_real_case "${log_path}" "${rank}" \
+            "${BUILD_DIR}/gprd" \
+            --potential cuh2
+    done
+}
+
+require_petmad_input() {
+    local name="$1"
+    local value="$2"
+    if [[ -z "${value}" ]]; then
+        echo "Missing PET-MAD input: ${name}" >&2
+        exit 1
+    fi
+}
+
+run_petmad_cases() {
+    local log_path="${OUT_DIR}/petmad.log"
+    if [[ -z "${PETMAD_RANKS// }" ]]; then
+        return
+    fi
+
+    require_petmad_input "GPR_SCALAPACK_PETMAD_POS" "${PETMAD_POS}"
+    require_petmad_input "GPR_SCALAPACK_PETMAD_ORIENT" "${PETMAD_ORIENT}"
+    require_petmad_input "GPR_SCALAPACK_PETMAD_CONFIG" "${PETMAD_CONFIG}"
+    require_petmad_input "GPR_SCALAPACK_PETMAD_MODEL" "${PETMAD_MODEL}"
+
+    write_header "${log_path}" "petmad"
+    for rank in ${PETMAD_RANKS}; do
+        echo ">>> petmad np=${rank}" >&2
+        run_real_case "${log_path}" "${rank}" \
+            "${BUILD_DIR}/gprd" \
+            --pos "${PETMAD_POS}" \
+            --orient "${PETMAD_ORIENT}" \
+            --config "${PETMAD_CONFIG}" \
+            --potential metatomic \
+            --model "${PETMAD_MODEL}"
+    done
+}
+
+configure_build
+
+if [[ ! -x "${BUILD_DIR}/tests/test_scalapack_scaling" ]]; then
+    echo "Missing synthetic benchmark executable: ${BUILD_DIR}/tests/test_scalapack_scaling" >&2
+    exit 1
+fi
+if [[ ! -x "${BUILD_DIR}/gprd" ]]; then
+    echo "Missing gprd executable: ${BUILD_DIR}/gprd" >&2
+    exit 1
+fi
+
+for nobs in ${SYNTH_NOBS_LIST}; do
+    run_synthetic_case "${nobs}"
+done
+run_cuh2_cases
+run_petmad_cases

@@ -121,6 +121,10 @@ def parse_np_wall(
 def parse_petmad(
     path: pathlib.Path, ranks: Iterable[int]
 ) -> list[dict[str, str | int | float]]:
+    tagged_rows = parse_np_wall("petmad", path)
+    if tagged_rows:
+        return tagged_rows
+
     wall_values = []
     for line in read_lines(path):
         wall_match = WALL_ROW.match(line)
