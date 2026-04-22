@@ -241,7 +241,7 @@ private:
 
     void optimizeGPRModel();
     void calculateApproximatePotential(gpr::Observation& obs);
-    void logPhaseTimingSummary(double elapsed_seconds) const;
+    void logPhaseTimingSummary(double elapsed_seconds);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);

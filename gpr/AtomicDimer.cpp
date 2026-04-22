@@ -135,7 +135,7 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
     ++gp_predict_calls_;
 }
 
-void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds) const
+void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
 {
     if (!profile_phase_timing_) return;
 
