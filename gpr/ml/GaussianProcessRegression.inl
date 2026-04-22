@@ -499,137 +499,139 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                            "ScaLAPACK gradient path requires tile-sized observation blocks");
 
             FieldMatrixIdx pair_dims1(1, 1), pair_dims2(1, 1);
-            FieldMatrixd ff_i(1, (Index_t)x.cols() + 1);
-            FieldMatrixd ff_j(1, (Index_t)x.cols() + 1);
-            FieldMatrixd df_i(1, (Index_t)x.cols() + 1);
-            FieldMatrixd df_j(1, (Index_t)x.cols() + 1);
-            FieldMatrixd dg_i(1, (Index_t)x.cols() + 1);
-            FieldMatrixd dg_j(1, (Index_t)x.cols() + 1);
+            std::vector<Index_t> owned_obs_rows;
+            std::vector<Index_t> owned_obs_cols;
             std::vector<FieldMatrixd> pair_lower;
             std::vector<FieldMatrixd> pair_upper;
 
-            auto extract_single_observation =
-                [&](const Index_t dim_ind, const Index_t obs_ind,
-                    FieldMatrixd& x_loc_single) {
-                    x_loc_single.setZero();
-                    x_loc_single.block(0, 0, 1, x.cols()) =
-                        x.block(dim_ind * num_rep + obs_ind, 0, 1, x.cols());
-                };
+            for (Index_t obs = 0; obs < num_rep; ++obs) {
+                if (obs % _mpi_st.nprow() == _mpi_st.myrow())
+                    owned_obs_rows.push_back(obs);
+                if (obs % _mpi_st.npcol() == _mpi_st.mycol())
+                    owned_obs_cols.push_back(obs);
+            }
 
-            auto accumulate_owned_pair =
-                [&](const Index_t row_val, const Index_t col_val,
-                    const Index_t obs_i, const Index_t obs_j,
-                    const std::vector<FieldMatrixd>& lower_fields,
-                    const std::vector<FieldMatrixd>* upper_fields) {
-                    const Index_t row_i_idx = obs_i * tile_size + row_val;
-                    const Index_t col_i_idx = obs_i * tile_size + col_val;
-                    const Index_t row_j_idx = obs_j * tile_size + row_val;
-                    const Index_t col_j_idx = obs_j * tile_size + col_val;
-                    const int lower_row =
-                        static_cast<int>(std::max(row_i_idx, col_j_idx));
-                    const int lower_col =
-                        static_cast<int>(std::min(row_i_idx, col_j_idx));
-
-                    if (!_mpi_st.owns_global_entry(lower_row, lower_col)) return;
-
-                    const double inv_value =
-                        _mpi_st.cached_inv_local_entry(lower_row, lower_col);
-                    const bool single_entry = (row_i_idx == col_j_idx);
-
-                    for (Index_t elt = 0; elt < n_hp; ++elt) {
-                        const double lower_value = lower_fields[elt](0, 0);
-                        Cdl[elt] += inv_value * lower_value;
-                        Bdl[elt] +=
-                            b(row_i_idx) * lower_value * b(col_j_idx);
-
-                        if (single_entry) continue;
-
-                        gpr::assertMsg(upper_fields != nullptr,
-                                       "Upper observation-pair contribution is missing");
-                        const double upper_value = (*upper_fields)[elt](0, 0);
-                        Cdl[elt] += inv_value * upper_value;
-                        Bdl[elt] +=
-                            b(row_j_idx) * upper_value * b(col_i_idx);
+            auto build_observation_subset =
+                [&](const Index_t dim_ind, const std::vector<Index_t>& obs_inds,
+                    FieldMatrixd& x_loc_subset) {
+                    x_loc_subset.resize(obs_inds.size(), (Index_t)x.cols() + 1);
+                    x_loc_subset.setZero();
+                    for (size_t local_idx = 0; local_idx < obs_inds.size();
+                         ++local_idx) {
+                        x_loc_subset.block(local_idx, 0, 1, x.cols()) =
+                            x.block(dim_ind * num_rep + obs_inds[local_idx], 0,
+                                    1, x.cols());
                     }
                 };
 
-            for (Index_t obs_i = 0; obs_i < num_rep; ++obs_i) {
-                extract_single_observation(0, obs_i, ff_i);
+            auto accumulate_owned_subset =
+                [&](const Index_t row_val, const Index_t col_val,
+                    const std::vector<FieldMatrixd>& lower_fields,
+                    const std::vector<FieldMatrixd>* upper_fields) {
+                    for (size_t local_i = 0; local_i < owned_obs_rows.size();
+                         ++local_i) {
+                        const Index_t obs_i = owned_obs_rows[local_i];
+                        const Index_t row_i_idx = obs_i * tile_size + row_val;
+                        const Index_t col_i_idx = obs_i * tile_size + col_val;
 
-                for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
-                    extract_single_observation(0, obs_j, ff_j);
+                        for (size_t local_j = 0; local_j < owned_obs_cols.size();
+                             ++local_j) {
+                            const Index_t obs_j = owned_obs_cols[local_j];
+                            if (obs_j > obs_i) continue;
+
+                            const Index_t row_j_idx =
+                                obs_j * tile_size + row_val;
+                            const Index_t col_j_idx =
+                                obs_j * tile_size + col_val;
+                            const int lower_row = static_cast<int>(
+                                std::max(row_i_idx, col_j_idx));
+                            const int lower_col = static_cast<int>(
+                                std::min(row_i_idx, col_j_idx));
+                            if (!_mpi_st.owns_global_entry(lower_row,
+                                                           lower_col))
+                                continue;
+
+                            const double inv_value =
+                                _mpi_st.cached_inv_local_entry(lower_row,
+                                                               lower_col);
+                            const bool single_entry = (row_i_idx == col_j_idx);
+
+                            for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                const double lower_value =
+                                    lower_fields[elt](local_i, local_j);
+                                Cdl[elt] += inv_value * lower_value;
+                                Bdl[elt] +=
+                                    b(row_i_idx) * lower_value * b(col_j_idx);
+
+                                if (single_entry) continue;
+
+                                gpr::assertMsg(
+                                    upper_fields != nullptr,
+                                    "Upper observation-block contribution is missing");
+                                const double upper_value =
+                                    (*upper_fields)[elt](local_j, local_i);
+                                Cdl[elt] += inv_value * upper_value;
+                                Bdl[elt] += b(row_j_idx) * upper_value *
+                                            b(col_i_idx);
+                            }
+                        }
+                    }
+                };
+
+            if (!owned_obs_rows.empty() && !owned_obs_cols.empty()) {
+                FieldMatrixd ff_rows, ff_cols;
+                FieldMatrixd df_rows, df_cols;
+                FieldMatrixd dg_rows, dg_cols;
+
+                build_observation_subset(0, owned_obs_rows, ff_rows);
+                build_observation_subset(0, owned_obs_cols, ff_cols);
+
+                pair_lower.clear();
+                pair_upper.clear();
+                cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols, pair_lower);
+                cov_func.calculateGradOfCovMatrix(ff_cols, ff_rows, pair_upper);
+                accumulate_owned_subset(0, 0, pair_lower, &pair_upper);
+
+                for (Index_t n = 0; n < uDdim.size(); ++n) {
+                    pair_dims1(0, 0) = uDdim[n];
+                    build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
+                    build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
 
                     pair_lower.clear();
                     pair_upper.clear();
-                    cov_func.calculateGradOfCovMatrix(ff_i, ff_j, pair_lower);
-                    if (obs_i != obs_j)
-                        cov_func.calculateGradOfCovMatrix(ff_j, ff_i,
-                                                          pair_upper);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives(
+                        df_rows, ff_cols, pair_dims1, pair_lower);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives(
+                        df_cols, ff_rows, pair_dims1, pair_upper);
+                    accumulate_owned_subset(uDdim[n], 0, pair_lower,
+                                            &pair_upper);
 
-                    accumulate_owned_pair(0, 0, obs_i, obs_j, pair_lower,
-                                          obs_i != obs_j ? &pair_upper
-                                                         : nullptr);
-                }
-            }
+                    pair_lower.clear();
+                    pair_upper.clear();
+                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                        df_rows, df_cols, pair_dims1, pair_dims1, pair_lower);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                        df_cols, df_rows, pair_dims1, pair_dims1, pair_upper);
+                    accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower,
+                                            &pair_upper);
 
-            for (Index_t n = 0; n < uDdim.size(); ++n) {
-                pair_dims1(0, 0) = uDdim[n];
-
-                for (Index_t obs_i = 0; obs_i < num_rep; ++obs_i) {
-                    extract_single_observation(0, obs_i, ff_i);
-                    extract_single_observation(uDdim[n], obs_i, df_i);
-
-                    for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
-                        extract_single_observation(0, obs_j, ff_j);
-                        extract_single_observation(uDdim[n], obs_j, df_j);
-
-                        pair_lower.clear();
-                        pair_upper.clear();
-                        cov_func.calculateGradOfCovMatrixWithDerivatives(
-                            df_i, ff_j, pair_dims1, pair_lower);
-                        cov_func.calculateGradOfCovMatrixWithDerivatives(
-                            df_j, ff_i, pair_dims1, pair_upper);
-                        accumulate_owned_pair(uDdim[n], 0, obs_i, obs_j,
-                                              pair_lower, &pair_upper);
+                    for (Index_t m = n + 1; m < uDdim.size(); ++m) {
+                        pair_dims2(0, 0) = uDdim[m];
+                        build_observation_subset(uDdim[m], owned_obs_rows,
+                                                 dg_rows);
+                        build_observation_subset(uDdim[m], owned_obs_cols,
+                                                 dg_cols);
 
                         pair_lower.clear();
                         pair_upper.clear();
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                            df_i, df_j, pair_dims1, pair_dims1, pair_lower);
-                        if (obs_i != obs_j)
-                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                df_j, df_i, pair_dims1, pair_dims1,
-                                pair_upper);
-                        accumulate_owned_pair(uDdim[n], uDdim[n], obs_i, obs_j,
-                                              pair_lower,
-                                              obs_i != obs_j ? &pair_upper
-                                                             : nullptr);
-                    }
-                }
-
-                for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                    pair_dims2(0, 0) = uDdim[m];
-
-                    for (Index_t obs_i = 0; obs_i < num_rep; ++obs_i) {
-                        extract_single_observation(uDdim[n], obs_i, df_i);
-                        extract_single_observation(uDdim[m], obs_i, dg_i);
-
-                        for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
-                            extract_single_observation(uDdim[n], obs_j, df_j);
-                            extract_single_observation(uDdim[m], obs_j, dg_j);
-
-                            pair_lower.clear();
-                            pair_upper.clear();
-                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                df_i, dg_j, pair_dims1, pair_dims2,
-                                pair_lower);
-                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                df_j, dg_i, pair_dims1, pair_dims2,
-                                pair_upper);
-                            accumulate_owned_pair(uDdim[n], uDdim[m], obs_i,
-                                                  obs_j, pair_lower,
-                                                  &pair_upper);
-                        }
+                            df_rows, dg_cols, pair_dims1, pair_dims2,
+                            pair_lower);
+                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                            df_cols, dg_rows, pair_dims1, pair_dims2,
+                            pair_upper);
+                        accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower,
+                                                &pair_upper);
                     }
                 }
             }
