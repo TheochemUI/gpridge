@@ -34,10 +34,16 @@ scalapack = {features = ["scalapack"], solve-group = "default"}
 symbolic = {features = ["sympy_derivation"]}
 
 [feature.analysis.dependencies]
+python = ">=3.11,<3.13"
 ase = ">=3.27.0,<4"
 h5py = ">=3.15.1,<4"
 pycapnp = ">=1.1.0,<2"
 ipython = ">=8.37.0,<9"
+matplotlib-base = ">=3.10,<4"
+
+[feature.analysis.tasks]
+parse-scalapack-scaling = { cmd = "python scripts/parse_scalapack_scaling_logs.py --output bench_data/scalapack_scaling/summary.csv" }
+plot-scalapack-scaling = { cmd = "python scripts/plot_scalapack_scaling.py --input bench_data/scalapack_scaling/summary.csv --output-dir bench_data/scalapack_scaling/figures", depends-on = ["parse-scalapack-scaling"] }
 
 [feature.docs.dependencies]
 doxygen = ">=1.13.2,<2"
