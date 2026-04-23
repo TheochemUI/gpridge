@@ -741,9 +741,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
 
+        // Per-DK PDTRSM math is unchanged (so the bit-reduction-order drift
+        // from the rejected e47e89b2 cannot recur), but the per-elt
+        // ordered_sum_bcast(1 double) collectives are coalesced into one
+        // ordered_sum_bcast(n_hp doubles) call.
         for (Index_t elt = 0; elt < n_hp; ++elt)
-            Cdl[elt] = linalg::trace_cholesky_solve_scalapack_distributed(
-                L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+            Cdl[elt] =
+                linalg::trace_cholesky_solve_scalapack_distributed_local(
+                    L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+        if (_mpi_np > 1) {
+            linalg::ordered_sum_bcast(Cdl.data(), static_cast<int>(n_hp));
+        }
 #else
         for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
             if (true) {
