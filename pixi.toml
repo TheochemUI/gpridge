@@ -174,6 +174,7 @@ bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self
 bench-mpi-scaling-real = { cmd = "bash scripts/run_scalapack_real_scaling_task.sh" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
+profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
