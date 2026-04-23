@@ -19,7 +19,7 @@ OUT_DIR="${GPR_CACHEGRIND_OUT_DIR:-${ROOT}/.pixi/profilers/reports/cachegrind}"
 NOBS="${GPR_SCALAPACK_SCALING_NOBS:-200}"
 OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-1}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-3}"
-GTEST_FILTER="${GPR_CACHEGRIND_FILTER:-ScalapackScalingTest.TrainingPredictionScales}"
+GTEST_FILTER="${GPR_CACHEGRIND_FILTER:-ScalapackScalingTest.TrainingStepTimingScales}"
 
 if ! command -v valgrind >/dev/null 2>&1; then
     echo "valgrind not on PATH" >&2
