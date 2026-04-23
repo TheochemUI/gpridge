@@ -230,21 +230,30 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     // Cov = gp_trcov(gp,R2);
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
 
+    // V = diag(Cov); only the diagonal is used downstream in the variance
+    // subtraction, so the ScaLAPACK path broadcasts n doubles instead of n^2.
 #ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
+    {
+        int mpi_up = 0;
         int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        int myrank = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+            MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
+        }
+        const int n_mod = static_cast<int>(R_mod.rows());
+        V.resize(n_mod);
         if (nprocs > 1) {
-            MPI_Bcast(cov_matrix.data(), static_cast<int>(cov_matrix.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            if (myrank == 0) V = cov_matrix.diagonal();
+            MPI_Bcast(V.data(), n_mod, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else {
+            V = cov_matrix.diagonal();
         }
     }
-#endif
-
-    // V = diag(Cov);
+#else
     V = cov_matrix.diagonal();
+#endif
 
     // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
 #ifdef GPR_LINALG_SCALAPACK
