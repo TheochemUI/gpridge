@@ -575,21 +575,27 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field = false) {
-                    for (size_t local_i = 0; local_i < owned_obs_rows.size();
-                         ++local_i) {
-                        const Index_t obs_i = owned_obs_rows[local_i];
-                        const Index_t row_i_idx = obs_i * tile_size + row_val;
+                    // Pass 1: DKdist writes in column-major-contiguous order
+                    // (local_j outer, local_i inner) so successive
+                    // assign_owned_entry calls walk the dk_local buffer with
+                    // stride 1 instead of stride dk_local_rows. At synthetic
+                    // n_obs=200 each DKdist[elt] is ~320 KB; the original
+                    // i-outer pattern was the source of the 36.5 % LL miss
+                    // hotspot cachegrind attributed to this lambda.
+                    for (size_t local_j = 0; local_j < owned_obs_cols.size();
+                         ++local_j) {
+                        const Index_t obs_j = owned_obs_cols[local_j];
+                        const Index_t col_j_idx = obs_j * tile_size + col_val;
 
-                        for (size_t local_j = 0; local_j < owned_obs_cols.size();
-                             ++local_j) {
-                            const Index_t obs_j = owned_obs_cols[local_j];
-                            const Index_t col_j_idx =
-                                obs_j * tile_size + col_val;
+                        for (size_t local_i = 0;
+                             local_i < owned_obs_rows.size(); ++local_i) {
+                            const Index_t obs_i = owned_obs_rows[local_i];
+                            const Index_t row_i_idx =
+                                obs_i * tile_size + row_val;
                             if (!_mpi_st.owns_global_entry(
                                     static_cast<int>(row_i_idx),
                                     static_cast<int>(col_j_idx)))
                                 continue;
-
                             for (Index_t elt = 0; elt < n_hp; ++elt) {
                                 const double value =
                                     !transpose_field
@@ -597,6 +603,33 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         : fields[elt](local_j, local_i);
                                 assign_owned_entry(DKdist[elt], row_i_idx,
                                                    col_j_idx, value);
+                            }
+                        }
+                    }
+                    // Pass 2: Bdl accumulates in the original (local_i outer,
+                    // local_j inner, elt innermost) order so the floating-point
+                    // sum order is byte-for-byte identical to the previous
+                    // implementation. The reduction-order sensitivity that
+                    // sank the rejected e47e89b2 batched PDTRSM is preserved
+                    // here precisely so SCG trajectory does not drift.
+                    for (size_t local_i = 0; local_i < owned_obs_rows.size();
+                         ++local_i) {
+                        const Index_t obs_i = owned_obs_rows[local_i];
+                        const Index_t row_i_idx = obs_i * tile_size + row_val;
+                        for (size_t local_j = 0;
+                             local_j < owned_obs_cols.size(); ++local_j) {
+                            const Index_t obs_j = owned_obs_cols[local_j];
+                            const Index_t col_j_idx =
+                                obs_j * tile_size + col_val;
+                            if (!_mpi_st.owns_global_entry(
+                                    static_cast<int>(row_i_idx),
+                                    static_cast<int>(col_j_idx)))
+                                continue;
+                            for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                const double value =
+                                    !transpose_field
+                                        ? fields[elt](local_i, local_j)
+                                        : fields[elt](local_j, local_i);
                                 Bdl[elt] +=
                                     b(row_i_idx) * value * b(col_j_idx);
                             }
