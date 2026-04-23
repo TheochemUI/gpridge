@@ -121,9 +121,6 @@ void StudentTProcessRegression::evaluateGradient(
             x_loc_2.resize(nrep, static_cast<Index_t>(x.cols()) + 1);
             x_loc_2.setZero();
             std::vector<FieldMatrixd> Kdf, Kdf2, D;
-            Kdf.reserve(DKffa.size());
-            Kdf2.reserve(DKffa.size());
-            D.reserve(DKffa.size());
 
             for (Index_t ni = 0; ni < uDdim.size(); ++ni) {
                 Kdf.clear(); Kdf2.clear(); D.clear();
