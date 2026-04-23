@@ -301,7 +301,14 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
     return global_trace;
 }
 
-inline double trace_cholesky_solve_scalapack_distributed(
+// Compute the rank-local contribution to trace(C^{-1} B) using the cached
+// distributed Cholesky factor; no MPI reduction is performed. Callers that
+// evaluate several B matrices in a row should accumulate the per-call local
+// values into a vector and reduce them with a single ordered_sum_bcast, which
+// trades 2 * n_calls MPI collectives for 2 without altering the per-call
+// PDTRSM math (so the reduction-order sensitivity that sank e47e89b2 cannot
+// reappear here).
+inline double trace_cholesky_solve_scalapack_distributed_local(
     const EigenMatrix& L, const double* B_dist, const int* desc_b,
     int m, int ncols)
 {
@@ -342,8 +349,18 @@ inline double trace_cholesky_solve_scalapack_distributed(
                             static_cast<size_t>(local_j) * local_rows];
     }
 
-    if (st.nprocs() == 1) return local_trace;
+    return local_trace;
+}
 
+inline double trace_cholesky_solve_scalapack_distributed(
+    const EigenMatrix& L, const double* B_dist, const int* desc_b,
+    int m, int ncols)
+{
+    double local_trace =
+        trace_cholesky_solve_scalapack_distributed_local(L, B_dist, desc_b,
+                                                         m, ncols);
+    auto& st = ScalapackState::instance();
+    if (st.nprocs() == 1) return local_trace;
     double global_trace = local_trace;
     ordered_sum_bcast(&global_trace, 1);
     return global_trace;
