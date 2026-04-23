@@ -86,6 +86,16 @@ public:
     // Idempotent initialization. Call before any ScaLAPACK operation.
     void initialize(int block_size = 0)
     {
+        // Hot-path fast exit: when callers pass block_size=0 (the no-override
+        // default used by every per-iter site such as
+        // applyCrossCovarianceFunction and accumulateCrossCovarianceMatVecLocal),
+        // and we are already initialized, the requested grid cannot change.
+        // Skip all of MPI_Initialized + MPI_Comm_size + MPI_Comm_rank + the
+        // two getenv calls + the recommended-block / recommended-nprow math.
+        // Cachegrind on synthetic n_obs=200 attributed ~113M instructions to
+        // glibc getenv alone before this fast exit.
+        if (initialized_ && block_size == 0) return;
+
         // Ensure MPI is up (BLACS piggybacks on MPI)
         int mpi_up = 0;
         MPI_Initialized(&mpi_up);
