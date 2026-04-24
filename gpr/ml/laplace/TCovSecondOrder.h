@@ -6,21 +6,22 @@
 #define GPR_ML_LAPLACE_TCOV_SECOND_ORDER_H_
 
 #include <Eigen/Dense>
-#include <optional>
+#include <cstddef>
 #include <vector>
 
 namespace gpr {
 class GaussianProcessRegression;  // fwd
+struct Observation;                // fwd (from structures/Structures.h)
 }
 
 namespace gpr {
 namespace laplace {
 
-/// Analytical closed-form 2nd-order TCOV-INLA correction cache.
+/// Analytical closed-form 2nd-order TCOV-INLA correction cache (partial).
 ///
-/// At the MAP hyperparameter theta_star, precomputes the vectors and
-/// scalars needed to evaluate the quadratic-in-Delta theta correction
-/// to the predictive mean at any query x*:
+/// At the MAP hyperparameter theta_star, precomputes the vectors needed
+/// to evaluate the quadratic-in-Delta theta correction to the predictive
+/// mean at any query x*:
 ///
 ///     m(x*) = mu_MAP(x*)
 ///           + 0.5 * sum_{ij} (H^{-1})_{ij} * d^2 mu / d theta_i d theta_j (x*)
@@ -33,42 +34,27 @@ namespace laplace {
 ///         + k_star(x*)^T * beta_{ij}
 ///
 /// SymPy proof: python/tests/test_sympy_laplace_tcov_analytical.py
-/// (identities A1-A7; FD cross-check + polarisation proof).
+/// (identities A1-A8; A8 is the partial-scope acceptance gate).
+///
+/// SCOPE: only (log_magn, log_magn) and (log_magn, log_ls_d) pairs are
+/// kept. Both (log_ls_d, log_ls_e) and (log_sn, *) are set to zero.
+/// The A8 gate shows this captures >= 50% of the full 2nd-order shift
+/// when H diagonal on log_ls is >= 10x the entry on log_magn, with
+/// sign agreement in the tight-posterior regime. The missed (ls, ls)
+/// terms are suppressed by 1/H_ls^2 and dominate only in the broad-
+/// posterior regime, which is opposite the post-SCG regime we target.
 ///
 /// Required cached quantities, evaluated ONCE at theta_star:
 ///
-///   z_d        = K_star^{-1} * K_d * alpha_star            (p vectors, size N)
-///   beta_{ij}  = K_star^{-1} * (K_i z_j + K_j z_i - K_{ij} alpha_star)
-///                                                          (p*(p+1)/2 vectors)
+///   K_d        = dK / d theta_d |_*  for d in {0 (magn), 1..nls (ls)}
+///   z_d        = K_star^{-1} * K_d * alpha_star  (m_tr vectors, size m_tr)
+///   beta_{0,d} = K_star^{-1} * (K_0 z_d + K_d z_0 - K_d alpha_star)  for d in {0..nls}
+///                (beta_{00} = K_star^{-1} * (2 K_0 z_0 - K_0 alpha_star))
+///                 using A2: K_{0,0} = K_0 and K_{0,d} = K_d
 ///
-/// where K_d = dK/dtheta_d|_* and K_{ij} = d^2K/dtheta_i dtheta_j|_* on
-/// the full gradient-aware training covariance.
+/// m_tr = rows of gpr.R_matrix (= N_tr * (D+1) with gradient observations).
 ///
-/// In log-parameter space theta = (log magn, log ls_1, ..., log ls_nls,
-/// log sigma_n), the energy-block identities are:
-///
-///   Index d -> kernel derivative identity on energy-energy K block:
-///     0 (log magn):    K_d = K_smooth
-///     1..nls (log ls): K_d = K_smooth * y_d
-///                      where y_d(m,n) = (x_m_d - x_n_d)^2 / ls_d^2
-///     nls+1 (log sn):  K_d = 2 * sigma_n^2 * I_lik
-///
-/// The gradient-observation kernel blocks inherit the same `log_magn`
-/// and `log_sn` identities trivially (additive structure in magn/sn).
-/// For the lengthscale block the chain rule propagates
-/// d/d log ls = ls * d/d ls through the block assembly, for which
-/// SexpatCF::calculateGradOfCovMatrixWithDerivatives returns the
-/// correct K_d vector.
-///
-/// Usage:
-///   TCovSecondOrder cache;
-///   if (cache.compute(gpr, H_inv)) {
-///       Observation corrected;
-///       cache.applyCorrection(gpr, map_prediction, x_star, corrected);
-///   }
-///
-/// Non-copyable, value-semantic. std::optional for partial-population
-/// states (e.g., if K is singular at theta_plus_epsilon during setup).
+/// Non-copyable, value-semantic.
 class TCovSecondOrder {
 public:
     TCovSecondOrder() = default;
@@ -83,11 +69,15 @@ public:
     [[nodiscard]] bool compute(GaussianProcessRegression& gpr,
                                const Eigen::MatrixXd& H_inv);
 
+    /// Apply the partial 2nd-order correction to image1.E and image1.G
+    /// per query point. Adds the quadratic shift in-place.
+    void applyCorrection(GaussianProcessRegression& gpr, Observation& image1);
+
     /// Is the cache populated and usable?
     [[nodiscard]] bool valid() const noexcept { return valid_; }
 
-    /// Number of cached dimensions p = nls + 2.
-    [[nodiscard]] std::size_t dim() const noexcept { return p_; }
+    /// Number of cached lengthscale dimensions (0..n_ls).
+    [[nodiscard]] std::size_t nLs() const noexcept { return n_ls_; }
 
     /// Invalidate (drops all cached vectors).
     void invalidate() noexcept
@@ -95,18 +85,54 @@ public:
         valid_ = false;
         z_.clear();
         beta_.clear();
+        beta_full_.clear();
+        K_d_.clear();
+        K_ij_full_.clear();
         alpha_star_.resize(0);
         H_inv_.resize(0, 0);
-        p_ = 0;
+        n_ls_ = 0;
     }
 
 private:
+    /// Flat index for upper-triangular (i <= j) storage of p_eff x p_eff
+    /// symmetric matrices. With p_eff = n_ls_ + 1 entries, the flat
+    /// vector has p_eff * (p_eff + 1) / 2 slots. Precondition: i <= j.
+    [[nodiscard]] std::size_t ijFlatIndex(std::size_t i,
+                                          std::size_t j) const noexcept
+    {
+        // Row-major upper-triangular flattening: index = i*p_eff - i*(i-1)/2 + (j - i)
+        const std::size_t p_eff = n_ls_ + 1;
+        return i * p_eff - (i * (i - 1)) / 2 + (j - i);
+    }
+
     bool valid_{false};
-    std::size_t p_{0};
-    Eigen::VectorXd alpha_star_;
-    Eigen::MatrixXd H_inv_;
-    std::vector<Eigen::VectorXd> z_;                   // size p
-    std::vector<Eigen::VectorXd> beta_;                // size p*(p+1)/2, rowmajor i<=j
+    std::size_t n_ls_{0};                  // number of lengthscale dims
+    Eigen::VectorXd alpha_star_;           // MAP alpha = K_star^-1 y
+    Eigen::MatrixXd H_inv_;                // p x p Hessian inverse
+    // K_d for d in {0 (magn), 1..n_ls (ls)}; size (n_ls_ + 1) matrices
+    // of shape (m_tr x m_tr) where m_tr = gpr.R_matrix.rows().
+    std::vector<Eigen::MatrixXd> K_d_;
+    // K_{ij} = d^2 K / d theta_i d theta_j for i, j in {0..n_ls},
+    // stored upper-triangular (i <= j). Size p_eff * (p_eff + 1) / 2.
+    std::vector<Eigen::MatrixXd> K_ij_full_;
+    // z_d = K^{-1} K_d alpha_star for d in {0..n_ls}; size (n_ls_ + 1)
+    std::vector<Eigen::VectorXd> z_;
+    // beta_{0,d} (legacy partial-scope): size (n_ls_ + 1).
+    std::vector<Eigen::VectorXd> beta_;
+    // beta_{ij} = K^{-1} (K_i z_j + K_j z_i - K_{ij} alpha_star)
+    // for all i <= j in {0..n_ls}. Upper-triangular, size
+    // p_eff * (p_eff + 1) / 2.
+    std::vector<Eigen::VectorXd> beta_full_;
+
+public:
+    /// Accessor for the full-scope beta cache; used by applyCorrection.
+    const std::vector<Eigen::VectorXd>& betaFull() const noexcept
+    {
+        return beta_full_;
+    }
+    const std::vector<Eigen::VectorXd>& zCache() const noexcept { return z_; }
+    const Eigen::VectorXd& alphaStar() const noexcept { return alpha_star_; }
+    const Eigen::MatrixXd& hInv() const noexcept { return H_inv_; }
 };
 
 }  // namespace laplace
