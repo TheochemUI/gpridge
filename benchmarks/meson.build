@@ -15,3 +15,11 @@ executable(
     cpp_args: gpr_optim_args,
     install: false,
 )
+
+executable(
+    'bench_scg_curvature',
+    'bench_scg_curvature.cpp',
+    dependencies: [gbench_dep, gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    install: false,
+)

@@ -24,6 +24,14 @@ struct TailBarrierQuadratic {
         eg.gradient(0) = 2.0 * w(0);
         eg.gradient(1) = 2.0 * (w(1) + 10.0);
     }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        return false;  // forces SCG to use the finite-difference probe
+    }
 };
 
 struct NonFiniteEnergyWithoutGradient {
@@ -33,6 +41,14 @@ struct NonFiniteEnergyWithoutGradient {
     {
         eg.energy = std::numeric_limits<double>::infinity();
         eg.gradient.resize(0);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        return false;
     }
 };
 
@@ -143,6 +159,10 @@ TEST_F(SCGTest, optimization)
     settings.common.tolerance_func = 1e-4;
     settings.common.tolerance_sol = 1e-4;
     settings.common.report_level = 0;
+    // Reference w_ref was generated against the original FD curvature
+    // probe; pin this regression to that path so the analytic oracle
+    // does not silently change the convergence trajectory.
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
 
     scg.setAlgorithmSettings(settings);
 

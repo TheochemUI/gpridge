@@ -602,6 +602,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
                 log_man << "Energy field is empty!\n";
             }
         }
+        // When energy is non-finite, fall back to a sized zero gradient.
+        // setConstant(NaN) cascades through SCG's evaluate_penalized retry
+        // loop and corrupts the next iteration's gamma = (p.dot(r_new - r))
+        // / sigma step (per source-branch fix 352edc83).
+        energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
@@ -862,6 +867,13 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
+    // alpha = back_solve(L, b) = K_perm^{-1} (P y) lives in the same permuted
+    // frame as L. The directional derivatives below are assembled in the
+    // original (un-permuted) atom order, so we permute them to match L before
+    // doing the trace algebra. All traces here are basis-invariant under the
+    // symmetric similarity P (·) P^T, so the final scalar curvature is
+    // unaffected by which frame we operate in - what matters is that alpha,
+    // first, second, and L all agree.
     Eigen::VectorXd alpha = linalg::back_solve(L, b);
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
@@ -871,6 +883,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
                                              second);
 
     if (first.size() == 0 || second.size() == 0) return false;
+
+    if (hasTrainingPermutation()) {
+        first = gpr::permuteSymmetricMatrix(first, training_permutation_);
+        second = gpr::permuteSymmetricMatrix(second, training_permutation_);
+    }
 
     EigenMatrix solve_first =
         linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));

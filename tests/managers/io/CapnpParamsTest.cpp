@@ -104,6 +104,8 @@ TEST(ParameterLoading, LegacyVsCapnp)
                  params_capnp.optimization_alg.value.c_str());
     EXPECT_STREQ(params_legacy.check_derivative.value.c_str(),
                  params_capnp.check_derivative.value.c_str());
+    EXPECT_STREQ(params_legacy.curvature_mode.value.c_str(),
+                 params_capnp.curvature_mode.value.c_str());
     EXPECT_STREQ(params_legacy.debug_output_dir.value.c_str(),
                  params_capnp.debug_output_dir.value.c_str());
 
