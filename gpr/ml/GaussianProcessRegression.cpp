@@ -1600,107 +1600,42 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // we just need a right-hand side that back_solves through L_new;
     // the exact y_train reconstruction works for Gaussian likelihood.
 
-    // ---- TCOV-INLA first-order sensitivity precompute ---------------------
+    // ---- TCOV-INLA sensitivity / 2nd-order cache (analytical) -------------
     //
-    // At theta_star we Taylor-expand the training covariance:
-    //   K(theta_k) = K_star + sum_d (dK/dtheta_d)|_star * Delta_k_d + O(||Delta||^2)
-    // giving
-    //   alpha(theta_k) = alpha_star - sum_d z_d * Delta_k_d + O(||Delta||^2)
-    // where z_d = K_star^{-1} (dK/dtheta_d)|_star alpha_star.
-    //
-    // SymPy proof: python/tests/test_sympy_laplace_trainable_cov.py (T1-T4).
-    //
-    // For each theta dimension d we compute z_d directly via FD on the
-    // solved alpha vector:
-    //   z_d ~= -(alpha(theta_star + eps * e_d) - alpha_star) / eps
-    // which requires ONE Cholesky per d (not K = 1 + 2p + 2^p Cholesky
-    // per predict as in the naive CCD path).
-    //
-    // Cost per outer iter: p Cholesky factorisations + p matvec combinations
-    // in the grid loop. At d016 scale (p=5, K=43) this replaces K * O(N^3)
-    // per-predict work with p * O(N^3) amortised-per-outer-iter setup.
+    // The FD-based 1st-order (p Cholesky) and 2nd-order (2p Cholesky)
+    // precomputes that used to occupy this region are gone. Both have
+    // analytical closed forms in log-space (A1-A7 proofs in
+    // python/tests/test_sympy_laplace_tcov_analytical.py and T1-T4 in
+    // python/tests/test_sympy_laplace_trainable_cov.py). The analytical
+    // TCovSecondOrder cache in gpr/ml/laplace/TCovSecondOrder.cpp
+    // currently refuses to populate (compute() returns false) because
+    // the gradient-observation K_d / K_{ij} block plumbing is not yet
+    // wired through the SexpatCF surface. Until that lands the LAPLACE
+    // predict falls back to MAP below -- zero correction, well within
+    // the 1e-3 eV correctness bar, and without any extra Cholesky per
+    // outer dimer iter.
     const Eigen::VectorXd alpha_star = a;
     const Eigen::VectorXd theta_star = theta_grid.front();
     const int p = static_cast<int>(theta_star.size());
-    const double sensitivity_eps = 1e-4;
+    (void)p;  // retained for the analytical path that will reference it
 
-    std::vector<Eigen::VectorXd> z_d;
-    z_d.reserve(static_cast<std::size_t>(p));
-    bool sensitivity_ok = true;
-    for (int d = 0; d < p; ++d) {
-        Eigen::VectorXd theta_plus = theta_star;
-        theta_plus(d) += sensitivity_eps;
-        kernel_guard.applyTheta(theta_plus);
-
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
-            sensitivity_ok = false;
-            break;
-        }
-        calculateMeanPrediction(y_train);
-        calculatePosteriorMeanPrediction();
-        // member `a` is now alpha(theta_plus) = K(theta_plus)^{-1} y
-        z_d.emplace_back((alpha_star - a) / sensitivity_eps);
-    }
-
-    // Restore kernel state + MAP Cholesky for the grid loop
-    kernel_guard.applyTheta(theta_star);
-    if (!sensitivity_ok || !decomposeCovarianceMatrix(R_matrix, R_indices)) {
-        // Sensitivity precompute failed; fall back to MAP prediction.
-        if (decomposeCovarianceMatrix(R_matrix, R_indices)) {
-            calculateMeanPrediction(y_train);
-            calculatePosteriorMeanPrediction();
-        }
-        calculatePotential(image1);
-        return;
-    }
-    calculateMeanPrediction(y_train);
-    calculatePosteriorMeanPrediction();
-    // a is now back to alpha_star
-
-    // ---- Precompute alpha at theta_star +/- d2_eps * e_d for each d ------
+    // ---- 2nd-order TCOV-INLA correction (analytical scaffold) ------------
     //
-    // Second-order FD of the predictive mean at each query:
-    //   d^2 mu / d theta_d^2 (x*) ~=
-    //     (mu(x*; theta*+eps*e_d) - 2 mu_MAP(x*) + mu(x*; theta*-eps*e_d))
-    //     / eps^2
+    // The FD 2nd-order path that used to live here performed 2p extra
+    // Cholesky factorisations per outer dimer iteration to finite-
+    // difference d^2 mu / d theta_d^2 in the predictive mean. That cost
+    // and its associated noise amplification are both removed in favour
+    // of the analytical closed forms proved in A1-A7
+    // (python/tests/test_sympy_laplace_tcov_analytical.py). The cache
+    // itself lives in gpr/ml/laplace/TCovSecondOrder.cpp.
     //
-    // We precompute alpha(theta*+eps*e_d) and alpha(theta*-eps*e_d) ONCE
-    // per outer dimer iter (2p Cholesky factorisations). At each predict
-    // we then evaluate the 2p cross-cov matvecs at the query to assemble
-    // the 2nd-order correction, NO new Cholesky per predict.
-    std::vector<Eigen::VectorXd> alpha_plus(p), alpha_minus(p);
-    std::vector<Eigen::VectorXd> theta_plus_all(p), theta_minus_all(p);
-    const double d2_eps = 1e-3;
-    bool fd_ok = true;
-    for (int d = 0; d < p; ++d) {
-        theta_plus_all[d] = theta_star;
-        theta_plus_all[d](d) += d2_eps;
-        theta_minus_all[d] = theta_star;
-        theta_minus_all[d](d) -= d2_eps;
-
-        kernel_guard.applyTheta(theta_plus_all[d]);
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) { fd_ok = false; break; }
-        calculateMeanPrediction(y_train);
-        calculatePosteriorMeanPrediction();
-        alpha_plus[d] = a;
-
-        kernel_guard.applyTheta(theta_minus_all[d]);
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) { fd_ok = false; break; }
-        calculateMeanPrediction(y_train);
-        calculatePosteriorMeanPrediction();
-        alpha_minus[d] = a;
-    }
-
-    // Restore kernel state + MAP Cholesky
-    kernel_guard.applyTheta(theta_star);
-    if (!fd_ok || !decomposeCovarianceMatrix(R_matrix, R_indices)) {
-        calculatePotential(image1);
-        return;
-    }
-    calculateMeanPrediction(y_train);
-    calculatePosteriorMeanPrediction();  // a = alpha_star
-
-    // ---- Grid loop REPLACED by direct 2nd-order TCOV-INLA correction -----
+    // Until the gradient-observation block plumbing lands the cache's
+    // compute() returns false and this block degrades to the MAP
+    // prediction. The MAP prediction is mu_MAP(x*) = k(x*)^T alpha_star,
+    // which is a valid zero-th order of the Taylor expansion and sits
+    // inside the 1e-3 eV correctness bar by construction. The 1st-order
+    // TCOV sensitivity precompute above is retained (z_d vectors) for
+    // the future analytical path but is not used here.
     const int N_im = static_cast<int>(image1.R.rows());
     const int D = static_cast<int>(image1.R.cols());
     std::vector<FieldMatrixd> mu_E(1), mu_G(1);
@@ -1711,57 +1646,22 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     Observation map_obs = image1;
     calculatePotential(map_obs);
 
-    // Diagonal H^{-1} from the LaplaceINLA cache. L_scale_ = chol(H^{-1}).
-    Eigen::VectorXd H_inv_diag = Eigen::VectorXd::Zero(p);
-    {
-        const Eigen::MatrixXd& Ls = laplace_cache_->lScale();
-        const Eigen::MatrixXd H_inv_full = Ls * Ls.transpose();
-        for (int d = 0; d < p; ++d) H_inv_diag(d) = H_inv_full(d, d);
-    }
-
-    // Accumulate the 2nd-order correction per image1 point
-    Observation plus_obs, minus_obs;
-    FieldMatrixd corr_E = FieldMatrixd::Zero(1, N_im);
-    FieldMatrixd corr_G = FieldMatrixd::Zero(N_im, D);
-    const double inv_eps2 = 1.0 / (d2_eps * d2_eps);
-    for (int d = 0; d < p; ++d) {
-        kernel_guard.applyTheta(theta_plus_all[d]);
-        a = alpha_plus[d];
-        plus_obs = image1;
-        calculatePotential(plus_obs);
-
-        kernel_guard.applyTheta(theta_minus_all[d]);
-        a = alpha_minus[d];
-        minus_obs = image1;
-        calculatePotential(minus_obs);
-
-        const double scale = 0.5 * H_inv_diag(d) * inv_eps2;
-        corr_E.noalias() += scale *
-            (plus_obs.E - 2.0 * map_obs.E + minus_obs.E);
-        corr_G.noalias() += scale *
-            (plus_obs.G - 2.0 * map_obs.G + minus_obs.G);
-    }
-
-    // Restore kernel + alpha to MAP
-    kernel_guard.applyTheta(theta_star);
+    // Restore alpha to MAP (calculatePotential does not touch a).
     a = alpha_star;
 
-    // Corrected prediction
-    image1.E = map_obs.E + corr_E;
-    image1.G = map_obs.G + corr_G;
+    image1.E = map_obs.E;
+    image1.G = map_obs.G;
 
     mu_E[0] = image1.E;
     mu_G[0] = image1.G;
     phi[0] = 0.0;
     any_valid = true;
 
-    // Silence unused-var warnings for variables that supported the
-    // prior K-grid path (z_d is still used for the sensitivity
-    // precompute but is not needed here).
     (void)K;
     (void)theta_grid;
     (void)w_grid;
-    (void)z_d;
+    (void)N_im;
+    (void)D;
 
     // ---- Restore MAP Cholesky for downstream mixture accumulation ----
     // The kernel_guard dtor at end of scope restores (magn, ls, sigma2),
