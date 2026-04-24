@@ -360,6 +360,15 @@ private:
         CovFunc& cov_func, const Eigen::VectorXd& weights,
         Eigen::VectorXd& output);
 
+    /**
+     * @brief Assemble the directional first and second derivatives of the
+     *        training covariance matrix for the optimized Sexpat parameters.
+     */
+    void assembleDirectionalCovarianceDerivatives(
+        const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
+        const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
+        EigenMatrix& first, EigenMatrix& second);
+
 public:
     bool failedOptimizer;
     /**
@@ -437,6 +446,20 @@ public:
      * Corresponds to MATLAB get_variance.m
      */
     virtual void calculateVariance(Observation& image1);
+
+    /**
+     * @brief Evaluate the exact directional curvature p^T H p for the current
+     *        GP objective state.
+     *
+     * Returns false when the current kernel parametrization cannot supply a
+     * backend-local exact directional derivative path, in which case callers
+     * should fall back to the finite-difference probe.
+     */
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature);
 
     // NOTE(rg): should be private
     std::unique_ptr<SexpatCF> sexpat_cov_func;
