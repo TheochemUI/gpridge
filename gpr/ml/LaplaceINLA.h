@@ -171,13 +171,6 @@ public:
     /// GaussianProcessRegression::calculatePotentialLaplace.
     const Eigen::MatrixXd& lScale() const { return L_scale_; }
 
-    /// Assemble H^{-1} = L_scale * L_scale^T from the cached eigenvectors.
-    /// Equivalent to U * Lambda^{-1} * U^T on the posterior Hessian.
-    Eigen::MatrixXd hessianInverse() const
-    {
-        return L_scale_ * L_scale_.transpose();
-    }
-
     /// p x p inverse of the observed-information Hessian at theta*.
     /// Assembled as L_scale * L_scale^T from the cached eigendecomposition
     /// of H; cheaper than calling H_.inverse() and numerically stable
