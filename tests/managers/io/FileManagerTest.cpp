@@ -58,6 +58,9 @@ TEST_F(FileManagerTest, ReadInputFile)
     EXPECT_EQ(parameters.prune_threshold.value, 0.3)
         << "Parameter 'prune_threshold' from the input file was not read "
            "correctly.";
+
+    EXPECT_EQ(parameters.curvature_mode.value, "exact")
+        << "Parameter 'curvature_mode' default was not set correctly.";
 }
 
 TEST_F(FileManagerTest, ReadDataFile)

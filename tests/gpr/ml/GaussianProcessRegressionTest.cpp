@@ -442,10 +442,20 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
            "to the expected one.";
 }
 
+TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
+{
+    gpr::InputParameters params;
+
+    params.curvature_mode.value = "bogus_mode";
+
+    EXPECT_THROW(this->initialize(params, conf_info), std::invalid_argument);
+}
+
 TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 {
     NonFiniteEnergyRegression reg;
-    Eigen::VectorXd w;
+    Eigen::VectorXd w(2);
+    w.setZero();
     Eigen::VectorXd y;
     double energy = 0.0;
     Eigen::VectorXd gradient(2);
@@ -456,6 +466,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 
     EXPECT_FALSE(std::isfinite(energy_and_gradient.energy));
     ASSERT_EQ(energy_and_gradient.gradient.size(), 2);
+    // Gradient is set to zero (safe fallback for the SCG retry loop, which
+    // would otherwise propagate NaN through the next iteration's gamma step).
     EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(0), 0.0);
     EXPECT_DOUBLE_EQ(energy_and_gradient.gradient(1), 0.0);
 }
