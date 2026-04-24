@@ -92,6 +92,7 @@ def convert(ini_path: str, con_path: str | None = None) -> str:
     lines.append("[optimizer.scg]")
     lines.append(f'lambdaLimit = {g.get("scg_lambda_limit", "1e16")}')
     lines.append(f'lambda = {g.get("scg_lambda_init", "100")}')
+    lines.append('curvatureMode = "exact"')
     lines.append("")
     lines.append("[early_stopping]")
     lines.append(f'dist_metric = "{g.get("es_dist_metric", "emd")}"')
