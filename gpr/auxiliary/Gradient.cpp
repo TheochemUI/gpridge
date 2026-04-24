@@ -14,11 +14,9 @@
 
 namespace aux {
 
-double Gradient::calculateDerivative(const double lengtScale2_rec,
-                                     const double val1, const double val2)
-{
-    return -4. * lengtScale2_rec * val1 * val2;
-}
+// calculateDerivative and evaluateValueInDerivativeField were moved to the
+// header as static inline so the gradient hot path can elide cross-TU calls;
+// see commit message and Gradient.h for details.
 
 void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
                                       const gpr::Coord& x2,
@@ -33,23 +31,6 @@ void Gradient::resizeDerivativeFields(const gpr::Coord& x1,
     if (calc_options & field_type) {
         for (gpr::Index_t pt = 0; pt < conf_info.n_pt; ++pt)
             D_pt.push_back(D);
-    }
-}
-
-void Gradient::evaluateValueInDerivativeField(
-    const gpr::Pair<Eigen::Index>& at, const uint8_t calc_options,
-    const uint8_t field_type, const double lengtScale2_rec,
-    const gpr::Index_t pt, const double val1, const double val2,
-    gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd>& D_pt)
-{
-    if (calc_options & field_type) {
-        double deriv_ij = calculateDerivative(lengtScale2_rec, val1, val2);
-        D(at.first, at.second) += deriv_ij;
-
-        // Shift field type by 4 bits to the left to see if X_pt field
-        // should be allocated
-        if (calc_options & (field_type << 4))
-            D_pt[pt](at.first, at.second) -= deriv_ij;
     }
 }
 
