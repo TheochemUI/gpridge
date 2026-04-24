@@ -107,36 +107,25 @@ struct GPRSetup {
 };
 
 /**
- * @brief Settings for the optimization algorithm.
+ * @brief Selects how SCG computes the directional curvature term.
+ *
+ * EXACT uses the closed-form analytic curvature derived from the squared
+ * exponential covariance + Cholesky factor. FINITE_DIFFERENCE keeps the
+ * historical sigma-perturbation probe.
  */
-struct OptimizationAlgorithmSettings {
+enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
+
+/**
+ * @brief Settings shared by every hyperparameter optimizer.
+ */
+struct OptimizerCommonSettings {
     bool check_derivative;
     uint8_t report_level;
     Index_t max_iter;
     double tolerance_func;
     double tolerance_sol;
-    // SCG parameters
-    double lambda_limit;
-    double lambda;
-    bool use_tail_lower_barrier;
-    double tail_lower_barrier;
-    // ADAM-specific parameters
-    double learning_rate;
-    double learning_rate_decay;
-    double beta1;
-    double beta2;
-    double epsilon;
-    double weight_decay;
-    bool amsgrad;
-    OptimizationAlgorithmSettings()
-    {
-        setDefault();
-    }
 
-    ~OptimizationAlgorithmSettings()
-    {
-        setDefault();
-    }
+    OptimizerCommonSettings() { setDefault(); }
 
     void setDefault()
     {
@@ -145,11 +134,52 @@ struct OptimizationAlgorithmSettings {
         max_iter = 400;
         tolerance_func = 1e-4;
         tolerance_sol = 1e-4;
+    }
+};
+
+/**
+ * @brief SCG-specific settings (trust-region scale, log-magnSigma2 barriers,
+ *        curvature mode).
+ */
+struct ScgOptimizationSettings {
+    OptimizerCommonSettings common;
+    double lambda_limit;
+    double lambda;
+    bool use_tail_lower_barrier;
+    double tail_lower_barrier;
+    ScgCurvatureMode curvature_mode;
+
+    ScgOptimizationSettings() { setDefault(); }
+
+    void setDefault()
+    {
+        common.setDefault();
         lambda_limit = 1e20;
         lambda = 10.;
         use_tail_lower_barrier = false;
         tail_lower_barrier = -std::numeric_limits<double>::infinity();
-        // ADAM-specific parameters
+        curvature_mode = ScgCurvatureMode::EXACT;
+    }
+};
+
+/**
+ * @brief ADAM-specific settings (learning rate, decay, momentum, AMSGrad).
+ */
+struct AdamOptimizationSettings {
+    OptimizerCommonSettings common;
+    double learning_rate;
+    double learning_rate_decay;
+    double beta1;
+    double beta2;
+    double epsilon;
+    double weight_decay;
+    bool amsgrad;
+
+    AdamOptimizationSettings() { setDefault(); }
+
+    void setDefault()
+    {
+        common.setDefault();
         // NOTE(rg): Generally a high learning rate here is fine, just need to
         // reach a low value, fast
         learning_rate = 1e-1;  // from PyTorch
@@ -160,6 +190,15 @@ struct OptimizationAlgorithmSettings {
         weight_decay = 0.1;
         amsgrad = true;
     }
+};
+
+/**
+ * @brief Ceres-specific settings (currently only the common fields).
+ */
+struct CeresOptimizationSettings {
+    OptimizerCommonSettings common;
+
+    CeresOptimizationSettings() { common.setDefault(); }
 };
 
 /**

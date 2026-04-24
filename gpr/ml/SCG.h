@@ -56,7 +56,7 @@ public:
      * @brief Set parameters of the optimization algorithm.
      */
     inline void setAlgorithmSettings(
-        const gpr::OptimizationAlgorithmSettings& _settings);
+        const gpr::ScgOptimizationSettings& _settings);
 
 private:
     /**
@@ -75,7 +75,7 @@ private:
     inline bool isInfCoeff(const Eigen::VectorXd& vec);
 
 private:
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::ScgOptimizationSettings settings;
 };
 
 } /* namespace funcmin */

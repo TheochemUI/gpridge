@@ -50,10 +50,10 @@ public:
      * For ADAM, this includes learning_rate, beta1, beta2, epsilon, etc.
      */
     inline void setAlgorithmSettings(
-        const gpr::OptimizationAlgorithmSettings& _settings);
+        const gpr::AdamOptimizationSettings& _settings);
 
 private:
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::AdamOptimizationSettings settings;
 };
 
 } /* namespace funcmin */

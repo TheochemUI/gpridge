@@ -62,7 +62,7 @@ TEST_F(SCGTest, optimization)
     gpr::AtomsConfiguration conf_info;
     gpr::PriorBase parameters;
     gpr::GPRSetup gpr_parameters;
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::ScgOptimizationSettings settings;
     io::FileManager io_manager;
 
     gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
@@ -137,12 +137,12 @@ TEST_F(SCGTest, optimization)
     gpr_model.setParameters(gpr_parameters);
 
     // Set up solver
-    settings.check_derivative = false;
+    settings.common.check_derivative = false;
     settings.lambda_limit = 1e20;
-    settings.max_iter = 400;
-    settings.tolerance_func = 1e-4;
-    settings.tolerance_sol = 1e-4;
-    settings.report_level = 0;
+    settings.common.max_iter = 400;
+    settings.common.tolerance_func = 1e-4;
+    settings.common.tolerance_sol = 1e-4;
+    settings.common.report_level = 0;
 
     scg.setAlgorithmSettings(settings);
 
@@ -151,7 +151,7 @@ TEST_F(SCGTest, optimization)
                  gpr_model, /*current barrier strength*/ 0);
 
     for (gpr::Index_t n = 0; n < w_ref.rows(); ++n)
-        EXPECT_LE(std::fabs(w(0) - w_ref(0)), settings.tolerance_func)
+        EXPECT_LE(std::fabs(w(0) - w_ref(0)), settings.common.tolerance_func)
             << "Components of the result vector are not "
                "equal to the expected ones.";
 }
@@ -163,19 +163,19 @@ TEST_F(SCGTest, tailLowerBarrierKeepsLogLengthscaleFinite)
     gpr::EigenMatrix x(1, 1);
     Eigen::VectorXd x_ind(1);
     Eigen::VectorXd y(1);
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::ScgOptimizationSettings settings;
 
     x.setZero();
     x_ind.setZero();
     y.setZero();
     w << 0.5, -0.2;
 
-    settings.check_derivative = false;
+    settings.common.check_derivative = false;
     settings.lambda_limit = 1e20;
-    settings.max_iter = 100;
-    settings.tolerance_func = 1e-6;
-    settings.tolerance_sol = 1e-6;
-    settings.report_level = 0;
+    settings.common.max_iter = 100;
+    settings.common.tolerance_func = 1e-6;
+    settings.common.tolerance_sol = 1e-6;
+    settings.common.report_level = 0;
     settings.use_tail_lower_barrier = true;
     settings.tail_lower_barrier = -2.0;
 
@@ -197,19 +197,19 @@ TEST_F(SCGTest, nonFiniteObjectiveWithoutGradientFailsGracefully)
     gpr::EigenMatrix x(1, 1);
     Eigen::VectorXd x_ind(1);
     Eigen::VectorXd y(1);
-    gpr::OptimizationAlgorithmSettings settings;
+    gpr::ScgOptimizationSettings settings;
 
     x.setZero();
     x_ind.setZero();
     y.setZero();
     w << 0.2, 0.0;
 
-    settings.check_derivative = false;
+    settings.common.check_derivative = false;
     settings.lambda_limit = 1e20;
-    settings.max_iter = 5;
-    settings.tolerance_func = 1e-6;
-    settings.tolerance_sol = 1e-6;
-    settings.report_level = 0;
+    settings.common.max_iter = 5;
+    settings.common.tolerance_func = 1e-6;
+    settings.common.tolerance_sol = 1e-6;
+    settings.common.report_level = 0;
     settings.use_tail_lower_barrier = true;
     settings.tail_lower_barrier = -2.0;
 
