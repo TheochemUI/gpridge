@@ -1059,13 +1059,21 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             break;
         }
 
-        // Under LAPLACE uncertainty mode: skip the re-fit once the initial
-        // optimize() has run. The Laplace CCD mixture integrates out the
-        // hyperparameter posterior around the first MAP, so subsequent
-        // dimer iterations reuse that mixture instead of paying ~15
-        // Cholesky factorisations per SCG to reconverge a point estimate.
-        // MAP mode preserves the original behaviour (re-fit every outer
-        // iteration) for bit-identical comparability.
+        // Under LAPLACE uncertainty mode: skip the SCG hyperparameter
+        // re-fit once the initial optimize() has run. The Laplace CCD
+        // mixture integrates out the hyperparameter posterior around the
+        // first MAP, so subsequent dimer iterations reuse that mixture
+        // instead of paying ~15 Cholesky factorisations per SCG to
+        // reconverge a point estimate. We MUST still refresh the
+        // training-data state (R_matrix, R_indices, energy_and_gradient,
+        // L, b, a) because all_obs grew since the last call -- otherwise
+        // calculatePotentialLaplace would predict against a frozen GP
+        // that knows nothing about the new observations and the dimer
+        // wanders into the wrong basin. invalidateLaplaceFit() forces
+        // ensureLaplaceFit() to rebuild the CCD grid and Hessian from the
+        // updated training set on the next predict.
+        // MAP mode preserves the original behaviour (full SCG re-fit
+        // every outer iteration) for bit-identical comparability.
         const bool laplace_skip_refit =
             gpr_model->getUncertaintyMode() ==
                 gpr::UncertaintyMode::LAPLACE &&
@@ -1073,6 +1081,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         if (!laplace_skip_refit) {
             gpr_model->setHyperparameters(all_obs, atoms_config);
             optimizeGPRModel();
+        } else {
+            gpr_model->updateModelWithFullData(all_obs);
+            gpr_model->invalidateLaplaceFit();
         }
 
         orient_old = orient;
@@ -1173,7 +1184,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // Same skip-rule as the outer rotation loop: under LAPLACE keep
         // the initial hyperparameter fit + rely on the CCD mixture to
         // marginalise remaining posterior uncertainty as the training
-        // set grows. See the comment at the sibling call site above.
+        // set grows. See the comment at the sibling call site above for
+        // why we still need updateModelWithFullData + invalidateLaplaceFit
+        // (the GP training-data state and the CCD grid Hessian are both
+        // a function of all_obs, which grew since the last call).
         const bool laplace_skip_refit_relax =
             gpr_model->getUncertaintyMode() ==
                 gpr::UncertaintyMode::LAPLACE &&
@@ -1183,6 +1197,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 all_obs, atoms_config, reinitialize_hyperparameters,
                 reinitialize_hyperparameters, reinitialize_hyperparameters);
             optimizeGPRModel();
+        } else {
+            gpr_model->updateModelWithFullData(all_obs);
+            gpr_model->invalidateLaplaceFit();
         }
 
         if (divisor_stop_criteria_gpr > 0) {
