@@ -1,0 +1,203 @@
+# In-tree pixi overlay for gpr_optim dev on top of EESSI.
+#
+# This manifest is a SUBDIRECTORY overlay, not a replacement for the
+# top-level pixi.toml. The top-level file is a portable conda-forge
+# environment; this one delegates the toolchain to /cvmfs/software.eessi.io
+# via `module load foss/2025a`.
+#
+# Reproducibility model:
+#   - /cvmfs/software.eessi.io is the fixed point (version-pinned below).
+#   - EESSI archdetect picks x86_64/intel/haswell, x86_64/amd/zen2,
+#     aarch64/neoverse_n1, ... at init based on /proc/cpuinfo. Same
+#     manifest, different CPU = different microarch subtree, same foss/2025a
+#     toolchain generation.
+#   - [dependencies] pins only what EESSI does NOT ship in 2025.06. Everything
+#     else (GCC, gfortran, OpenBLAS, Eigen, meson, ninja, pkgconf, CMake,
+#     OpenMPI, FFTW, ScaLAPACK, HDF5) comes from `module load` and is
+#     microarch-tuned, not a generic x86_64-v3 conda binary.
+#
+# Usage:
+#   cd eessi
+#   pixi run bootstrap-eessi        # one-shot: cvmfsexec setup (Arch laptop)
+#   ~/cvmfsexec/cvmfsexec -N software.eessi.io -- bash -l
+#   # now inside cvmfsexec shell:
+#   cd ~/Git/Github/TheochemUI/gpr_optim/eessi
+#   pixi shell -e dev               # activate
+#   pixi run probe                  # verify EESSI resolved correctly
+#   pixi run build                  # meson setup + compile
+#
+# Env vars (see [activation.env] below for defaults):
+#   EESSI_VERSION        default 2025.06
+#   EESSI_TOOLCHAIN      default foss/2025a
+#   GPR_SRC              default $PIXI_PROJECT_ROOT/.. (repo root)
+#   GPR_BUILDDIR         default $PIXI_PROJECT_ROOT/build
+#   GPR_PREFIX           default $PIXI_PROJECT_ROOT/install
+
+[workspace]
+name = "gpr_optim-eessi"
+version = "0.2.0"
+description = "EESSI-backed in-tree pixi overlay for gpr_optim. EESSI supplies the HPC toolchain; this pixi carries only what EESSI does not ship yet."
+authors = ["Rohit Goswami <rog32@hi.is>"]
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[activation.env]
+EESSI_VERSION   = "2025.06"
+EESSI_TOOLCHAIN = "foss/2025a"
+GPR_SRC         = "$PIXI_PROJECT_ROOT/.."
+GPR_BUILDDIR    = "$PIXI_PROJECT_ROOT/build"
+GPR_PREFIX      = "$PIXI_PROJECT_ROOT/install"
+
+# ----------------------------------------------------------------------
+# Dependencies
+#
+# This list is deliberately a shame list: if it grows, EESSI 2025.06
+# foss/2025a coverage has a gap for this project. Each entry is annotated
+# with WHY it is still conda-forge rather than EESSI.
+# ----------------------------------------------------------------------
+[dependencies]
+# (HighFive removed: its CMake config was SONAME-pinned to the conda HDF5
+# it was built against, shadowing EESSI HDF5 at link time. managers/io/H5Dump
+# uses the raw HDF5 C API directly -- covered by the EESSI HDF5 module.)
+
+# Rust: for cbindgen in Rust subprojects (readcon/gpulite). Not wired into
+# EESSI 2025a's foss bundle.
+rust      = ">=1.88"
+
+# Google Highway (libhwy): SIMD abstractions used by the Highway-accelerated
+# distance/covariance kernels (meson -Duse_highway=true). Not in EESSI.
+libhwy    = ">=1.3.0,<2"
+
+# Google Benchmark: microbench harness for benchmarks/. Not in EESSI.
+benchmark = ">=1.9.5,<2"
+
+# GoogleTest: unit test framework. EESSI 2025a uses gtest internally to
+# build other packages but does not expose a consumable module.
+gtest     = ">=1.17.0,<2"
+
+# CapnProto: optional parameter I/O (-Duse_capnp=true). Not in EESSI.
+capnproto = ">=1.3.0,<2"
+
+# chemfiles: optional molecular file I/O (-Duse_chemfiles=true). Not in EESSI.
+chemfiles = ">=0.10.4,<0.11"
+
+# hyperfine: used by any scripts/bench_*.sh harness.
+hyperfine = ">=1.18,<2"
+
+# ----------------------------------------------------------------------
+# Things notably NOT pinned here (they come from EESSI `module load`):
+#   gcc / gfortran / g++   foss/2025a -> GCC 14.2.0 (microarch-tuned)
+#   cmake                  CMake/3.31.3-GCCcore-14.2.0
+#   meson / ninja / pkgconf foss/2025a toolchain
+#   eigen                  Eigen/3.4.0-GCCcore-14.2.0
+#   openblas               OpenBLAS/0.3.29-GCC-14.2.0 (microarch-tuned)
+#   hdf5                   HDF5/1.14.6-gompi-2025a
+#   openmpi                foss/2025a
+#   fftw                   foss/2025a
+#   scalapack              foss/2025a
+# ----------------------------------------------------------------------
+
+[feature.lint.dependencies]
+pre-commit   = "*"
+ruff         = "*"
+cppcheck     = "*"
+cpplint      = "*"
+clang-format = "*"
+
+[environments]
+dev = { features = ["lint"] }
+
+# ----------------------------------------------------------------------
+# Tasks -- pixi is a thin task runner; env.sh + meson do the real work
+# ----------------------------------------------------------------------
+
+[tasks.bootstrap-eessi]
+description = "One-shot: clone cvmfsexec, inject el9 libfuse3, install EESSI key + S1 URLs (Arch-laptop fixes)."
+cmd = "bash $PIXI_PROJECT_ROOT/scripts/bootstrap_eessi.sh"
+
+[tasks.probe]
+description = "Print what EESSI resolved for this host (CPU target, GCC, BLAS, Eigen, HDF5, MPI)."
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  echo "EESSI subdir:   $EESSI_SOFTWARE_SUBDIR" && \
+  echo "gcc:            $(gcc --version | head -1)" && \
+  echo "gfortran:       $(gfortran --version | head -1)" && \
+  echo "meson:          $(meson --version)" && \
+  echo "ninja:          $(ninja --version)" && \
+  echo "cmake:          $(cmake --version | head -1)" && \
+  echo "openblas:       $(pkg-config --modversion openblas 2>/dev/null || echo \"not via pkg-config\")" && \
+  echo "eigen3:         $(pkg-config --modversion eigen3)" && \
+  echo "hdf5:           $(h5cc -showconfig 2>/dev/null | grep -m1 Version | awk \"{print \\$NF}\" || echo \"n/a\")" && \
+  echo "mpi:            $(mpicxx --version | head -1)"'
+"""
+
+[tasks.setup]
+description = "meson setup against EESSI into $GPR_BUILDDIR (Eigen + OpenBLAS + HDF5 + Highway + OpenMP + tests)."
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  meson setup "$GPR_BUILDDIR" "$GPR_SRC" --reconfigure \
+    --prefix="$GPR_PREFIX" --libdir=lib \
+    --buildtype=debugoptimized \
+    --native-file "$PIXI_PROJECT_ROOT/nativeFiles/eessi.ini" \
+    -Duse_openblas=true \
+    -Duse_hdf5=true \
+    -Duse_highway=true \
+    -Duse_openmp=true \
+    -Dwith_tests=true'
+"""
+
+[tasks.setup-scalapack]
+description = "Alternative setup: scalapack backend (foss/2025a bundles OpenMPI + ScaLAPACK, so no extra deps)."
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  meson setup "${GPR_BUILDDIR}-scalapack" "$GPR_SRC" --reconfigure \
+    --prefix="$GPR_PREFIX" --libdir=lib \
+    --buildtype=debugoptimized \
+    --native-file "$PIXI_PROJECT_ROOT/nativeFiles/eessi.ini" \
+    -Duse_openblas=true \
+    -Duse_hdf5=true \
+    -Duse_openmp=true \
+    -Dlinalg_backend=scalapack \
+    -Dwith_tests=true'
+"""
+
+[tasks.build]
+description = "Compile via EESSI modules."
+depends-on = ["setup"]
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  meson compile -C "$GPR_BUILDDIR"'
+"""
+
+[tasks.test]
+description = "Run the meson test suite."
+depends-on = ["build"]
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  meson test -C "$GPR_BUILDDIR" --print-errorlogs'
+"""
+
+[tasks.install]
+description = "Install into $GPR_PREFIX."
+depends-on = ["build"]
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  meson install -C "$GPR_BUILDDIR"'
+"""
+
+[tasks.clean]
+description = "Drop the EESSI build and install trees (does not touch the top-level pixi build)."
+cmd = "rm -rf $GPR_BUILDDIR ${GPR_BUILDDIR}-scalapack $GPR_PREFIX"
+
+[tasks.shell]
+description = "Drop into a subshell with EESSI modules loaded (stays inside cvmfsexec if invoked there)."
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && exec bash -i'
+"""
+
+[tasks.bench-compare]
+description = "Side-by-side bench_distance: EESSI (this overlay) vs. default pixi. Expects both release builds present; see scripts/bench_compare.sh for env overrides."
+cmd = """
+bash -c 'source "$PIXI_PROJECT_ROOT/env.sh" && \
+  bash "$PIXI_PROJECT_ROOT/scripts/bench_compare.sh"'
+"""
