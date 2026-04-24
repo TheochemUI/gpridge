@@ -1663,27 +1663,11 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     std::vector<double> phi{0.0};
     bool any_valid = true;
 
-    // ---- Restore MAP Cholesky for downstream mixture accumulation ----
-    // The kernel_guard dtor at end of scope restores (magn, ls, sigma2),
-    // but we need the MAP-state Cholesky re-computed NOW so the final
-    // mixture-mean assignment into image1 is consistent. Apply theta*
-    // explicitly via the guard helper (which mirrors the dtor's action)
-    // so this block reads as a single pre-restore operation.
-    kernel_guard.applyTheta(theta_grid.empty() ? Eigen::VectorXd{} : theta_grid.front());
-    // theta_grid[0] is the CCD centre (z=0), which equals theta* by
-    // construction (see LaplaceINLA::buildGrid).
-    if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
-        // Unrecoverable; emit NaN and return.
-        image1.E.resize(1, N_im);
-        image1.G.resize(N_im, D);
-        image1.E.setConstant(std::numeric_limits<double>::quiet_NaN());
-        image1.G.setConstant(std::numeric_limits<double>::quiet_NaN());
-        ++num_of_potential_calls;
-        return;
-    }
-    calculateMeanPrediction(y_train);
-    calculatePosteriorMeanPrediction();
-
+    // For the analytical TCOV path K_eff = 1: mu_E[0] / mu_G[0] already
+    // hold the MAP + 2nd-order-correction prediction captured above. No
+    // redundant Cholesky / mean-prediction recomputation is needed; the
+    // kernel_guard dtor restores (magn, ls, sigma2) at end of scope so
+    // subsequent MAP-path callers see the original kernel state.
     if (!any_valid) {
         calculatePotential(image1);
         return;
