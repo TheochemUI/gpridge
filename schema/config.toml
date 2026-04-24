@@ -64,6 +64,7 @@ tolSol = 1.0e-4
 [optimizer.scg]
 lambdaLimit = 1.0e20
 lambda = 10.0
+curvatureMode = "exact"
 
 # Example if Adam is used
 # [optimizer.adam]

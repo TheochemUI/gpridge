@@ -476,6 +476,7 @@ struct InputParameters {
     KeyValuePair<double> tolerance_sol = {"tolerance_sol", 1e-4};
     KeyValuePair<double> lambda_limit = {"lambda_limit", 1e20};
     KeyValuePair<double> lambda = {"lambda", 10.};
+    KeyValuePair<std::string> curvature_mode = {"curvature_mode", "exact"};
     KeyValuePair<double> learning_rate = {"learning_rate", 0.8};
     KeyValuePair<double> learning_rate_decay = {"learning_rate_decay", 0.999};
     KeyValuePair<double> beta1 = {"beta1", 0.9};
@@ -565,6 +566,8 @@ struct InputParameters {
         log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
+        log_man << curvature_mode.key << " : " << curvature_mode.value
+                << "\n";
 
         log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";

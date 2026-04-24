@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
 #include <unordered_set>
 
@@ -37,6 +38,19 @@
 #include "../auxiliary/Distance.h"
 
 namespace gpr {
+
+namespace {
+
+ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
+{
+    if (value == "exact") return ScgCurvatureMode::EXACT;
+    if (value == "finite_difference")
+        return ScgCurvatureMode::FINITE_DIFFERENCE;
+
+    throw std::invalid_argument("Unknown SCG curvature_mode: " + value);
+}
+
+}  // namespace
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
@@ -140,6 +154,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
     scg_opt_settings.lambda_limit = parameters.lambda_limit.value;
     scg_opt_settings.lambda = parameters.lambda.value;
+    scg_opt_settings.curvature_mode =
+        parseScgCurvatureMode(parameters.curvature_mode.value);
 
     ceres_opt_settings.common.check_derivative = check_derivative;
     ceres_opt_settings.common.report_level = parameters.report_level.value;
