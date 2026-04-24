@@ -1563,10 +1563,6 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         return;
     }
 
-    const auto& theta_star = laplace_cache_->gridPoints().empty()
-                                 ? Eigen::VectorXd{}
-                                 : Eigen::VectorXd{};  // unused; cache stores grid
-    (void)theta_star;
     const std::vector<Eigen::VectorXd>& theta_grid = laplace_cache_->gridPoints();
     const Eigen::VectorXd& w_grid = laplace_cache_->gridWeights();
     const int K = static_cast<int>(theta_grid.size());
