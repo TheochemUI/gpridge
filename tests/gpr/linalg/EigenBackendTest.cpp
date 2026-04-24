@@ -106,6 +106,27 @@ TEST(EigenBackendTest, ForwardSolveMat)
     }
 }
 
+TEST(EigenBackendTest, ForwardSolveMatColumnSquaredNorm)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix B(3, 2);
+    B << 1, 4,
+         2, 5,
+         3, 6;
+
+    const gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
+    const Eigen::VectorXd expected = X.colwise().squaredNorm().transpose();
+    const Eigen::VectorXd actual =
+        gpr::linalg::forward_solve_mat_colwise_squared_norm(L, B);
+
+    ASSERT_EQ(actual.size(), expected.size());
+    for (int i = 0; i < actual.size(); ++i)
+        EXPECT_NEAR(actual(i), expected(i), 1e-12);
+}
+
 TEST(EigenBackendTest, CholeskyInverse)
 {
     gpr::EigenMatrix C = make_spd_3x3();

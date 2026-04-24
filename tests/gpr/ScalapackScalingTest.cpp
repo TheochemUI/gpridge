@@ -1,0 +1,1220 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// MPI scaling test: verify that GP operations get faster with more ranks.
+// Runs optimize() on a synthetic GP problem with enough observations to
+// make kernel assembly + Cholesky measurable.
+//
+// Run at different rank counts and compare the [Timing] output:
+//   mpirun -np 1 ./test_scalapack_scaling
+//   mpirun -np 4 ./test_scalapack_scaling
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <string>
+
+#include "../../gpr/ml/GaussianProcessRegression.h"
+#include "../../gpr/auxiliary/AdditionalFunctionality.h"
+#include "../../gpr/auxiliary/Distance.h"
+#include "../../structures/Structures.h"
+
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
+
+namespace {
+
+int readEnvInt(const char* name, int fallback)
+{
+    const char* raw = std::getenv(name);
+    if (raw == nullptr || *raw == '\0') return fallback;
+
+    char* end = nullptr;
+    long value = std::strtol(raw, &end, 10);
+    if (end == raw || *end != '\0' || value <= 0) return fallback;
+    return static_cast<int>(value);
+}
+
+class ScalapackScalingTest : public ::testing::Test {
+protected:
+    // Build a synthetic GP problem with n_obs observations.
+    // 2 moving atoms, D=3 spatial dims -> block_size=7, matrix dim = 7*n_obs.
+    void buildProblem(int n_obs) {
+        n_obs_ = n_obs;
+
+        cfg_.positions.resize(1, 6);
+        cfg_.positions.setZero();
+        cfg_.positions(0, 5) = 3.0;
+        cfg_.is_frozen.resize(1, 2);
+        cfg_.is_frozen.setConstant(MOVING_ATOM);
+        cfg_.id.resize(1, 2);
+        cfg_.id(0, 0) = 0; cfg_.id(0, 1) = 1;
+        cfg_.atomicNrs.resize(1, 2);
+        cfg_.atomicNrs.setConstant(1);
+        cfg_.type.resize(1, 2);
+        cfg_.type.setZero();
+        cfg_.atoms_mov.resize(2);
+        cfg_.atoms_mov.type.resize(1, 2);
+        cfg_.atoms_mov.type.setZero();
+        for (gpr::Index_t i = 0; i < 2; ++i)
+            gpr::coord::set(cfg_.atoms_mov.positions, 0, i,
+                            gpr::coord::at(cfg_.positions, i));
+        cfg_.pairtype.resize(1, 1);
+        cfg_.pairtype(0, 0) = 0;
+        cfg_.n_pt = 1;
+
+        obs_.R.resize(n_obs, 6);
+        obs_.E.resize(n_obs, 1);
+        obs_.G.resize(n_obs, 6);
+        for (int i = 0; i < n_obs; ++i) {
+            double t = 2.5 + 0.05 * i;
+            obs_.R(i, 0) = 0.0; obs_.R(i, 1) = 0.0; obs_.R(i, 2) = 0.0;
+            obs_.R(i, 3) = 0.0; obs_.R(i, 4) = 0.0; obs_.R(i, 5) = t;
+            double dr = t - 2.9;
+            obs_.E(i, 0) = 0.5 * dr * dr;
+            double f = dr / std::max(t, 1e-10);
+            obs_.G(i, 0) = 0.0; obs_.G(i, 1) = 0.0; obs_.G(i, 2) = -f;
+            obs_.G(i, 3) = 0.0; obs_.G(i, 4) = 0.0; obs_.G(i, 5) = f;
+        }
+    }
+
+    int n_obs_ = 0;
+    gpr::AtomsConfiguration cfg_;
+    gpr::Observation obs_;
+};
+
+class ExposedGaussianProcessRegression : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::calculateMeanPrediction;
+    using gpr::GaussianProcessRegression::calculatePotential;
+    using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
+    using gpr::GaussianProcessRegression::evaluateEnergy;
+    using gpr::GaussianProcessRegression::evaluateGradient;
+
+    void setTrainingData(const gpr::EigenMatrix& x,
+                         const Eigen::VectorXd& x_ind)
+    {
+        R_matrix = x;
+        R_indices = x_ind;
+    }
+
+    Eigen::VectorXd posteriorMeanVectorForPrediction() const
+    {
+        const Eigen::VectorXd alpha = gpr::linalg::back_solve(L, b);
+        return hasTrainingPermutation()
+                   ? gpr::unpermuteVector(alpha, training_permutation_)
+                   : alpha;
+    }
+
+    Eigen::Index trainingCovarianceRows() const { return C.rows(); }
+};
+
+TEST_F(ScalapackScalingTest, OptimizeTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    // Warm up (BLACS init)
+    gpr_model.optimize(obs_);
+
+    // Timed run
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.optimize(obs_);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    // Print timing (visible in meson test -v output)
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " optimize=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_GT(per_call_ms, 0.0);
+}
+
+TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
+{
+    buildProblem(20);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    testing::internal::CaptureStderr();
+    gpr_model.optimize(obs_);
+    const std::string stderr_output = testing::internal::GetCapturedStderr();
+
+    EXPECT_TRUE(stderr_output.empty()) << stderr_output;
+    EXPECT_FALSE(gpr_model.failedOptimizer);
+}
+
+TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().setConstant(
+        1e-8);
+
+    aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    gpr::FieldMatrixd unit_lengthscale(1, 1);
+    unit_lengthscale.setConstant(1.0);
+    distance.dist_at(obs_.R, obs_.R, cfg_, unit_lengthscale, dist);
+    const double min_lengthscale =
+        std::max(1e-6, dist.maxCoeff() * 1e-3);
+
+    gpr_model.optimize(obs_);
+
+    const auto packed =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    for (Eigen::Index i = 1; i < packed.size(); ++i) {
+        EXPECT_GT(packed(i), std::log(min_lengthscale));
+    }
+}
+
+TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
+{
+    buildProblem(4);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+
+    gpr::EigenMatrix cov_matrix;
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, cov_matrix);
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    EXPECT_EQ(gpr::linalg::ScalapackState::instance().nprocs(), mpi_size);
+#endif
+}
+
+TEST_F(ScalapackScalingTest, TrainingCovarianceDoesNotStayDenseAfterScalapackFactorization)
+{
+    buildProblem(8);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    EXPECT_TRUE(std::isfinite(energy));
+
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
+#else
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
+#endif
+}
+
+TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
+{
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+
+    double energy_ref = 0.0;
+    Eigen::VectorXd dense_alpha = Eigen::VectorXd::Zero(y.size());
+    gpr::EigenMatrix dense_C;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) MPI_Init(nullptr, nullptr);
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+#endif
+        gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
+#ifdef GPR_LINALG_SCALAPACK
+    if (rank == 0) {
+#endif
+        dense_C.diagonal().array() += params.jitter_sigma2.value;
+
+        Eigen::LLT<gpr::EigenMatrix> llt(dense_C);
+        ASSERT_EQ(llt.info(), Eigen::Success);
+
+        const Eigen::VectorXd dense_b = llt.matrixL().solve(y);
+        dense_alpha = llt.matrixU().solve(dense_b);
+        const double zc =
+            llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
+        const double eprior =
+            -gpr_model.getConstantCovarianceFunction().calculateLogPrior() -
+            gpr_model.getSexpAtCovarianceFunction().calculateLogPrior() -
+            gpr_model.getLikGaussian().evaluateLogPrior();
+        energy_ref = 0.5 * x.rows() * std::log(2.0 * M_PI) + zc +
+                     0.5 * dense_b.dot(dense_b) + eprior;
+#ifdef GPR_LINALG_SCALAPACK
+    }
+    MPI_Bcast(&energy_ref, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(dense_alpha.data(), static_cast<int>(dense_alpha.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+#endif
+
+    EXPECT_NEAR(energy, energy_ref, 1e-7);
+
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::Observation probe;
+    probe.R = obs_.R.topRows(2);
+    gpr_model.calculatePotential(probe);
+
+    gpr::EigenMatrix probe_x;
+    Eigen::VectorXd probe_ind;
+    aux.assembleMatrixOfRepetitiveCoordinates(probe.R, probe_x, probe_ind);
+    gpr::EigenMatrix KK;
+    gpr_model.evaluateCovarianceMatrix(x, probe_x, x_ind, probe_ind, KK);
+    const Eigen::VectorXd eg_ref = KK.transpose() * dense_alpha;
+
+    const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(), probe.R.rows());
+    EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-8));
+
+    const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::ColMajor>>
+        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
+    EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-8));
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double eg_energy = 0.0;
+    Eigen::VectorXd eg_gradient;
+    gpr::EnergyAndGradient analytical(eg_energy, eg_gradient);
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, analytical);
+    EXPECT_TRUE(std::isfinite(analytical.energy));
+    EXPECT_EQ(analytical.gradient.size(), w.size());
+    EXPECT_TRUE(analytical.gradient.allFinite());
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd grad_min = analytical.gradient;
+    Eigen::VectorXd grad_max = analytical.gradient;
+    MPI_Allreduce(MPI_IN_PLACE, grad_min.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, grad_max.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(grad_min.isApprox(grad_max, 1e-12));
+
+    Eigen::VectorXd probe_energy_min =
+        Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size());
+    Eigen::VectorXd probe_energy_max = probe_energy_min;
+    MPI_Allreduce(MPI_IN_PLACE, probe_energy_min.data(), probe_energy_min.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, probe_energy_max.data(), probe_energy_max.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_energy_min.isApprox(probe_energy_max, 1e-12));
+
+    Eigen::VectorXd probe_grad_min =
+        Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size());
+    Eigen::VectorXd probe_grad_max = probe_grad_min;
+    MPI_Allreduce(MPI_IN_PLACE, probe_grad_min.data(), probe_grad_min.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, probe_grad_max.data(), probe_grad_max.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_grad_min.isApprox(probe_grad_max, 1e-12));
+
+    double energy_min = analytical.energy;
+    double energy_max = analytical.energy;
+    MPI_Allreduce(MPI_IN_PLACE, &energy_min, 1, MPI_DOUBLE, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &energy_max, 1, MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_NEAR(energy_min, energy_max, 1e-12);
+#endif
+}
+
+TEST_F(ScalapackScalingTest, PermutedScalapackGradientStaysRankStableAtLargerObsCount)
+{
+    buildProblem(12);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double analytical_energy = 0.0;
+    Eigen::VectorXd analytical_gradient;
+    gpr::EnergyAndGradient analytical(analytical_energy, analytical_gradient);
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, analytical);
+
+    ASSERT_TRUE(std::isfinite(analytical.energy));
+    ASSERT_EQ(analytical.gradient.size(), w.size());
+    ASSERT_TRUE(analytical.gradient.allFinite());
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd grad_min = analytical.gradient;
+    Eigen::VectorXd grad_max = analytical.gradient;
+    MPI_Allreduce(MPI_IN_PLACE, grad_min.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, grad_max.data(), analytical.gradient.size(),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_TRUE(grad_min.isApprox(grad_max, 1e-12));
+
+    double energy_min = analytical.energy;
+    double energy_max = analytical.energy;
+    MPI_Allreduce(MPI_IN_PLACE, &energy_min, 1, MPI_DOUBLE, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &energy_max, 1, MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_NEAR(energy_min, energy_max, 1e-12);
+#endif
+}
+
+TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
+{
+    buildProblem(12);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    st.invalidate_inv();
+#endif
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    ASSERT_TRUE(std::isfinite(energy));
+
+#ifdef GPR_LINALG_SCALAPACK
+    st.invalidate_inv();
+#endif
+
+    Eigen::VectorXd gradient;
+    gpr_model.evaluateGradient(x, x_ind, y, gradient);
+
+    ASSERT_GT(gradient.size(), 0);
+    ASSERT_TRUE(gradient.allFinite());
+
+#ifdef GPR_LINALG_SCALAPACK
+    EXPECT_FALSE(gpr::linalg::ScalapackState::instance().has_cached_inv());
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       PermutedScalapackPredictionMatchesDenseBaselineAtLargerProbeBatch)
+{
+    buildProblem(18);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    ASSERT_TRUE(std::isfinite(energy));
+
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::Observation probe;
+    probe.R.resize(6, 6);
+    probe.R.setZero();
+    for (int i = 0; i < probe.R.rows(); ++i)
+        probe.R(i, 5) = 2.7 + 0.08 * i;
+
+    gpr_model.calculatePotential(probe);
+
+    gpr::EigenMatrix probe_x;
+    Eigen::VectorXd probe_ind;
+    aux.assembleMatrixOfRepetitiveCoordinates(probe.R, probe_x, probe_ind);
+    gpr::EigenMatrix KK;
+    gpr_model.evaluateCovarianceMatrix(x, probe_x, x_ind, probe_ind, KK);
+    const Eigen::VectorXd dense_alpha =
+        gpr_model.posteriorMeanVectorForPrediction();
+    const Eigen::VectorXd eg_ref = KK.transpose() * dense_alpha;
+
+    const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(),
+                                                          probe.R.rows());
+    const Eigen::VectorXd energy_diff =
+        Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size()) -
+        Eigen::Map<const Eigen::VectorXd>(energy_map.data(), energy_map.size());
+    EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-9))
+        << "max |E diff| = " << energy_diff.cwiseAbs().maxCoeff()
+#ifdef GPR_LINALG_SCALAPACK
+        << " rank=" << ([] {
+               int rank = 0;
+               MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+               return rank;
+           })()
+#endif
+        ;
+
+    const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::ColMajor>>
+        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
+    const Eigen::VectorXd grad_diff =
+        Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size()) -
+        Eigen::Map<const Eigen::VectorXd>(grad_map.data(), grad_map.size());
+    EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-9))
+        << "max |G diff| = " << grad_diff.cwiseAbs().maxCoeff()
+#ifdef GPR_LINALG_SCALAPACK
+        << " rank=" << ([] {
+               int rank = 0;
+               MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+               return rank;
+           })()
+#endif
+        ;
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd probe_energy =
+        Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size());
+    Eigen::VectorXd probe_energy_ref = probe_energy;
+    MPI_Bcast(probe_energy_ref.data(), static_cast<int>(probe_energy_ref.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_energy.isApprox(probe_energy_ref, 1e-12));
+
+    Eigen::VectorXd probe_grad =
+        Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size());
+    Eigen::VectorXd probe_grad_ref = probe_grad;
+    MPI_Bcast(probe_grad_ref.data(), static_cast<int>(probe_grad_ref.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(probe_grad.isApprox(probe_grad_ref, 1e-12));
+#endif
+}
+
+TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " trainstep=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_GT(per_call_ms, 0.0);
+    EXPECT_TRUE(std::isfinite(energy));
+    EXPECT_GT(gradient.size(), 0);
+    EXPECT_TRUE(gradient.allFinite());
+}
+
+TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    // Warm up
+    const double warmup_energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    Eigen::VectorXd warmup_gradient;
+    gpr_model.evaluateGradient(x, x_ind, y, warmup_gradient);
+
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    auto e0 = std::chrono::high_resolution_clock::now();
+    double energy = 0.0;
+    for (int i = 0; i < n_repeats; ++i)
+        energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    auto e1 = std::chrono::high_resolution_clock::now();
+
+    auto g0 = std::chrono::high_resolution_clock::now();
+    Eigen::VectorXd gradient;
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.evaluateGradient(x, x_ind, y, gradient);
+    auto g1 = std::chrono::high_resolution_clock::now();
+
+    double energy_ms =
+        std::chrono::duration<double, std::milli>(e1 - e0).count() / n_repeats;
+    double gradient_ms =
+        std::chrono::duration<double, std::milli>(g1 - g0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " energy_phase=" << energy_ms << "ms"
+              << " gradient_phase=" << gradient_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_TRUE(std::isfinite(warmup_energy));
+    EXPECT_TRUE(std::isfinite(energy));
+    EXPECT_GT(gradient.size(), 0);
+    EXPECT_TRUE(gradient.allFinite());
+}
+
+TEST_F(ScalapackScalingTest, PredictionTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    // Build a test point for prediction
+    gpr::Observation test_pt;
+    test_pt.R.resize(1, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.1;
+    test_pt.E.resize(1, 1);
+    test_pt.E.setZero();
+    test_pt.G.resize(1, 6);
+    test_pt.G.setZero();
+
+    // Warm up
+    gpr_model.calculatePotential(test_pt);
+
+    // Timed run
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.calculatePotential(test_pt);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " predict=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    // Prediction must produce finite values
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    for (int i = 0; i < 6; ++i)
+        EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
+}
+
+TEST_F(ScalapackScalingTest, VarianceTimingScales)
+{
+    const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
+    buildProblem(n_obs);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(1, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.1;
+    test_pt.E.resize(1, 1);
+    test_pt.E.setZero();
+    test_pt.G.resize(1, 6);
+    test_pt.G.setZero();
+
+    gpr_model.calculateVariance(test_pt);
+
+    const int n_repeats =
+        readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
+    auto t0 = std::chrono::high_resolution_clock::now();
+    for (int i = 0; i < n_repeats; ++i)
+        gpr_model.calculateVariance(test_pt);
+    auto t1 = std::chrono::high_resolution_clock::now();
+    double per_call_ms =
+        std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
+
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+#endif
+
+    std::cout << "  [Scaling] nprocs=" << nprocs
+              << " variance=" << per_call_ms << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    for (int i = 0; i < 6; ++i)
+        EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
+}
+
+TEST_F(ScalapackScalingTest, VariancePredictionIsRankStable)
+{
+    buildProblem(24);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(2, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.05;
+    test_pt.R(1, 5) = 3.15;
+    test_pt.E.resize(1, 2);
+    test_pt.E.setZero();
+    test_pt.G.resize(2, 6);
+    test_pt.G.setZero();
+
+    gpr_model.calculateVariance(test_pt);
+
+#ifdef GPR_LINALG_SCALAPACK
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+
+    Eigen::VectorXd local(
+        static_cast<Eigen::Index>(test_pt.E.size() + test_pt.G.size()));
+    std::copy_n(test_pt.E.data(), test_pt.E.size(), local.data());
+    std::copy_n(test_pt.G.data(), test_pt.G.size(),
+                local.data() + test_pt.E.size());
+
+    Eigen::VectorXd root = local;
+    MPI_Bcast(root.data(), static_cast<int>(root.size()), MPI_DOUBLE, 0,
+              MPI_COMM_WORLD);
+
+    EXPECT_TRUE(local.isApprox(root, 1e-10));
+#else
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 1)));
+#endif
+}
+
+TEST_F(ScalapackScalingTest, OptimizedModelIsRankStable)
+{
+    buildProblem(24);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 10;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    Eigen::VectorXd local_params =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(2, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 3.0;
+    test_pt.R(1, 5) = 3.2;
+    test_pt.E.resize(1, 2);
+    test_pt.E.setZero();
+    test_pt.G.resize(2, 6);
+    test_pt.G.setZero();
+    gpr_model.calculatePotential(test_pt);
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd root_params = local_params;
+    MPI_Bcast(root_params.data(), static_cast<int>(root_params.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(local_params.isApprox(root_params, 1e-10));
+
+    Eigen::VectorXd local_pred(
+        static_cast<Eigen::Index>(test_pt.E.size() + test_pt.G.size()));
+    std::copy_n(test_pt.E.data(), test_pt.E.size(), local_pred.data());
+    std::copy_n(test_pt.G.data(), test_pt.G.size(),
+                local_pred.data() + test_pt.E.size());
+
+    Eigen::VectorXd root_pred = local_pred;
+    MPI_Bcast(root_pred.data(), static_cast<int>(root_pred.size()), MPI_DOUBLE,
+              0, MPI_COMM_WORLD);
+    EXPECT_TRUE(local_pred.isApprox(root_pred, 1e-10));
+#else
+    EXPECT_GT(local_params.size(), 0);
+    EXPECT_TRUE(local_params.allFinite());
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 1)));
+#endif
+}
+
+TEST_F(ScalapackScalingTest, OptimizedLargerModelIsRankStable)
+{
+    buildProblem(readEnvInt("GPR_SCALAPACK_RANK_STABLE_NOBS", 86));
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 12;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    Eigen::VectorXd local_params =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+
+    gpr::Observation test_pt;
+    test_pt.R.resize(4, 6);
+    test_pt.R.setZero();
+    test_pt.R(0, 5) = 2.95;
+    test_pt.R(1, 5) = 3.05;
+    test_pt.R(2, 5) = 3.15;
+    test_pt.R(3, 5) = 3.25;
+    test_pt.E.resize(1, 4);
+    test_pt.E.setZero();
+    test_pt.G.resize(4, 6);
+    test_pt.G.setZero();
+    gpr_model.calculatePotential(test_pt);
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd root_params = local_params;
+    MPI_Bcast(root_params.data(), static_cast<int>(root_params.size()),
+              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    EXPECT_TRUE(local_params.isApprox(root_params, 1e-10));
+
+    Eigen::VectorXd local_pred(
+        static_cast<Eigen::Index>(test_pt.E.size() + test_pt.G.size()));
+    std::copy_n(test_pt.E.data(), test_pt.E.size(), local_pred.data());
+    std::copy_n(test_pt.G.data(), test_pt.G.size(),
+                local_pred.data() + test_pt.E.size());
+
+    Eigen::VectorXd root_pred = local_pred;
+    MPI_Bcast(root_pred.data(), static_cast<int>(root_pred.size()), MPI_DOUBLE,
+              0, MPI_COMM_WORLD);
+    EXPECT_TRUE(local_pred.isApprox(root_pred, 1e-10));
+#else
+    EXPECT_GT(local_params.size(), 0);
+    EXPECT_TRUE(local_params.allFinite());
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 1)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 2)));
+    EXPECT_TRUE(std::isfinite(test_pt.E(0, 3)));
+#endif
+}
+
+}  // anonymous namespace

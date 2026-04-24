@@ -13,6 +13,7 @@
 #include "Dimer.h"
 
 #include "../../managers/io/ErrorManager.h"
+#include "../../managers/io/LogManager.h"
 #include "../optimization/LBFGS.h"
 
 namespace dimer {
@@ -276,6 +277,7 @@ void Dimer::optimizeRotationAngle(
     double omega_est = 0.;  // Estimated rotational angle
 
     calculateOrientedRotationalForce(orient, r, F_rot, G01, F_rot_oriented);
+    gpr::io::LogManager log_man;
 
     F_0 = F_rot_oriented.norm();
     C_0 = calculateCurvature(G01, orient);
@@ -290,7 +292,8 @@ void Dimer::optimizeRotationAngle(
         image1.R.resize(0, 0);
         image1.E.resize(0, 0);
         image1.G.resize(0, 0);
-        std::cout << "Emptying R_obs\n";
+        log_man << "Dimer rotation converged (omega < T_anglerot); "
+                << "skipping image-1 update\n";
     } else {
         gpr::Coord orient_rot;
         gpr::Coord orient_est;

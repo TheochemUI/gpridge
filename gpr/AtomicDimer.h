@@ -28,6 +28,12 @@
 #include "ml/GaussianProcessRegression.h"
 #include "potentials/PotentialWrapper.h"
 
+namespace gpr {
+namespace tests {
+class AtomicDimerTest;
+}
+}  // namespace gpr
+
 namespace atmd {
 
 /**
@@ -40,6 +46,8 @@ public:
      */
     AtomicDimer();
     virtual ~AtomicDimer();
+
+    friend class gpr::tests::AtomicDimerTest;
 
     /* *********************************** */
     /* *** Initializers and executers **** */
@@ -239,6 +247,10 @@ private:
     void evaluateAccurateEnergyAndForce(
         gpr::Observation& obs, pot::PotentialWrapper& general_potential);
 
+    void optimizeGPRModel();
+    void calculateApproximatePotential(gpr::Observation& obs);
+    void logPhaseTimingSummary(double elapsed_seconds);
+
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
                         gpr::Coord& new_point);
 
@@ -294,6 +306,7 @@ private:
     void defineStartPath(const gpr::Coord& R_latest_conv,
                          const gpr::Coord& orient_latest_conv,
                          const gpr::Coord& orient_init_gpr,
+                         const gpr::Index_t outer_iter_idx,
                          gpr::Coord& R_previous, gpr::Coord& orient_previous,
                          gpr::Observation& middle_point, gpr::Coord& orient);
 
@@ -445,6 +458,12 @@ private:
     gpr::Index_t num_bigiter_initparam;
 
     /**
+     * Number of outer iterations started from the initial location before
+     * switching to the latest converged dimer.
+     */
+    gpr::Index_t num_bigiter_initloc;
+
+    /**
      * Type of the rotation method
      */
     uint8_t method_rot;
@@ -527,6 +546,14 @@ private:
 
     gpr::Index_t num_of_gen_potential_calls;
     // GPR surrogate call count is read from gpr_model->getNumberOfPotentialCalls()
+
+    bool profile_phase_timing_ = false;
+    double accurate_potential_seconds_ = 0.0;
+    double gp_optimize_seconds_ = 0.0;
+    double gp_predict_seconds_ = 0.0;
+    gpr::Index_t accurate_potential_calls_ = 0;
+    gpr::Index_t gp_optimize_calls_ = 0;
+    gpr::Index_t gp_predict_calls_ = 0;
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;

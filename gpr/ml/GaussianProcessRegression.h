@@ -17,6 +17,7 @@
 #include <cmath>
 #include <deque>
 #include <memory>
+#include <utility>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
@@ -26,6 +27,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "gpr/Enums.h"
 #include "gpr/ml/ParamOpt.h"
+#include "gpr/ml/PermutationUtils.h"
 
 namespace gpr {
 
@@ -231,6 +233,13 @@ protected:
                                   const Eigen::VectorXd& y,
                                   Eigen::VectorXd& gradient);
 
+    void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
+    [[nodiscard]] bool hasTrainingPermutation() const;
+    [[nodiscard]] EigenMatrix permuteTrainingRows(
+        const EigenMatrix& input) const;
+    [[nodiscard]] Eigen::VectorXd permuteTrainingVector(
+        const Eigen::VectorXd& input) const;
+
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal
      * posterior)
@@ -293,7 +302,7 @@ private:
                                       const Eigen::VectorXd& ind_Ddim,
                                       const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& b,
-                                      const EigenMatrix& invC,
+                                      [[maybe_unused]] const EigenMatrix& invC,
                                       CovFunc& cov_func, FieldMatrixd& gdata,
                                       FieldMatrixd& gprior);
 
@@ -304,7 +313,8 @@ private:
     void applyCovarianceFunction(const EigenMatrix& x,
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
-                                 CovFunc& sexpat_cov_func, EigenMatrix& Ktemp);
+                                 CovFunc& sexpat_cov_func, EigenMatrix& Ktemp,
+                                 bool do_reduce = true);
 
     /**
      * @brief Apply cross-covariance function between two sets of inputs.
@@ -319,7 +329,36 @@ private:
                                       const Eigen::VectorXd& uDdim,
                                       const Eigen::VectorXd& ind_Ddim2,
                                       const Eigen::VectorXd& uDdim2,
-                                      CovFunc& cov_func, EigenMatrix& Ktemp);
+                                      CovFunc& cov_func, EigenMatrix& Ktemp,
+                                      bool do_reduce = true);
+
+#ifdef GPR_LINALG_SCALAPACK
+    bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
+                                            const Eigen::VectorXd& x_ind);
+
+    void assembleCrossCovarianceDistributed(const EigenMatrix& x1,
+                                            const EigenMatrix& x2,
+                                            const Eigen::VectorXd& x1_ind,
+                                            const Eigen::VectorXd& x2_ind,
+                                            std::vector<double>& cov_dist,
+                                            int* desc);
+#endif
+
+    /**
+     * @brief Accumulate local K(x1, x2)^T * weights contributions without
+     * materializing the full cross-covariance matrix.
+     *
+     * This follows the same block ownership scheme as
+     * applyCrossCovarianceFunction() but contracts each owned block directly
+     * against the relevant segment of \e weights.
+     */
+    template <typename CovFunc>
+    void accumulateCrossCovarianceMatVecLocal(
+        const EigenMatrix& x1, const EigenMatrix& x2,
+        const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+        const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
+        CovFunc& cov_func, const Eigen::VectorXd& weights,
+        Eigen::VectorXd& output);
 
 public:
     bool failedOptimizer;
@@ -358,6 +397,27 @@ public:
                              const Index_t row_val, const Index_t col_val,
                              const FieldMatrixd& field, EigenMatrix& matrix,
                              bool transpose_field = false);
+
+    /**
+     * @brief Accumulate trace and quadratic-form contributions from one block.
+     *
+     * Adds the contribution of the logical block
+     *   matrix(ind_Ddim1 == row_val, ind_Ddim2 == col_val) = field
+     * to
+     *   trace_accum += tr(invC * dK_block)
+     *   quad_accum  += b^T dK_block b
+     * without materializing the full dK matrix.
+     */
+    void accumulateBlockContribution(const Eigen::VectorXd& ind_Ddim1,
+                                     const Eigen::VectorXd& ind_Ddim2,
+                                     const Index_t row_val,
+                                     const Index_t col_val,
+                                     const FieldMatrixd& field,
+                                     const EigenMatrix& invC,
+                                     const Eigen::VectorXd& b,
+                                     double& trace_accum,
+                                     double& quad_accum,
+                                     bool transpose_field = false);
 
     /**
      * @brief Remove column from the dense matrix.
@@ -411,6 +471,9 @@ private:
 protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
+    static int chooseFarthestPointDeterministic(
+        const std::vector<std::pair<int, double>>& candidate_distances,
+        double tolerance = 1e-12);
 
 private:
 
@@ -436,6 +499,8 @@ protected:
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
     Eigen::VectorXd R_indices;  // Vector of indices that correspond to
                                 // repetitive rows in R_matrix
+    StructuredPermutation training_permutation_;
+    bool has_training_permutation_ = false;
     Eigen::VectorXd
         energy_and_gradient;  // Vector of combined energy and gradients
     // --- Members for Dynamic History Sizing ---

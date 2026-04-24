@@ -1,0 +1,377 @@
+#+TITLE: Exact SCG Curvature for Distributed GP Training
+#+OPTIONS: toc:nil num:t
+
+* Purpose
+
+This note records the mathematical redesign needed to make scaled
+conjugate gradient (SCG) fit the ScaLAPACK backend cleanly. It is an
+/internal/ implementation note, but it is written at paper level because
+the same argument can support the optimizer discussion in the JCIM
+manuscript in =~/Git/Github/TeX/gpr_optim_jcim=.
+
+The core point is simple:
+
+- The present SCG implementation estimates curvature by probing the model at
+  $\theta + \sigma p$.
+- That is mathematically unnecessary for the GP objective.
+- For a Gaussian process, the directional curvature $p^\top H p$ can be
+  computed exactly from the current Cholesky factor, triangular solves, and
+  directional kernel derivatives.
+- Those are exactly the operations that the ScaLAPACK backend already handles
+  well.
+
+This note therefore defines the exact curvature oracle that should replace the
+finite-difference probe in SCG.
+
+* Current SCG Bottleneck
+
+The current implementation in
+[[/home/rgoswami/Git/Github/TheochemUI/gpr_optim/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+computes
+
+#+BEGIN_EXPORT latex
+\[
+\gamma_k \approx \frac{p_k^\top \bigl(g(\theta_k + \sigma_k p_k) - g(\theta_k)\bigr)}{\sigma_k},
+\]
+#+END_EXPORT
+
+which is a finite-difference Hessian-vector estimate of $p^\top H p$.
+
+For the dense Eigen backend this is merely extra work. For ScaLAPACK it is
+structurally bad:
+
+- Every probe point requires a fresh distributed covariance assembly.
+- Every probe point requires a fresh Cholesky factorization.
+- Probe failures are optimizer artifacts, not model requirements.
+- The retry loop amplifies MPI synchronization and non-PD failure handling.
+
+This is why the current optimizer path is a poor match for distributed linear
+algebra even after the backend bugs were removed.
+
+* GP Objective Along a Search Direction
+
+Let the negative log marginal likelihood be
+
+#+BEGIN_EXPORT latex
+\[
+f(\theta) =
+\frac{1}{2}\left(\log \det C(\theta) + y^\top C(\theta)^{-1} y\right)
++ f_{\mathrm{prior}}(\theta).
+\]
+#+END_EXPORT
+
+Fix an optimizer search direction $p$ in hyperparameter space and define the
+one-dimensional path
+
+#+BEGIN_EXPORT latex
+\[
+\theta(t) = \theta + t p.
+\]
+#+END_EXPORT
+
+Write the covariance matrix expansion along that path as
+
+#+BEGIN_EXPORT latex
+\[
+C(t) = C + t D + \frac{t^2}{2} E,
+\]
+#+END_EXPORT
+
+where
+
+#+BEGIN_EXPORT latex
+\[
+D = \frac{dC}{dt}\Big|_{t=0}
+= \sum_i p_i \frac{\partial C}{\partial \theta_i},
+\qquad
+E = \frac{d^2C}{dt^2}\Big|_{t=0}
+= \sum_{i,j} p_i p_j \frac{\partial^2 C}{\partial \theta_i \partial \theta_j}.
+\]
+#+END_EXPORT
+
+Define
+
+#+BEGIN_EXPORT latex
+\[
+A = C^{-1},
+\qquad
+\alpha = A y.
+\]
+#+END_EXPORT
+
+The exact directional first derivative is
+
+#+BEGIN_EXPORT latex
+\[
+\frac{d f}{dt}\Big|_{t=0}
+=
+\frac{1}{2}\left(\operatorname{tr}(A D) - \alpha^\top D \alpha\right)
++ \frac{d f_{\mathrm{prior}}}{dt}\Big|_{t=0}.
+\]
+#+END_EXPORT
+
+The exact directional second derivative is
+
+#+BEGIN_EXPORT latex
+\[
+\frac{d^2 f}{dt^2}\Big|_{t=0}
+=
+\frac{1}{2}\Bigl(
+- \operatorname{tr}(A D A D)
++ \operatorname{tr}(A E)
++ 2 \alpha^\top D A D \alpha
+- \alpha^\top E \alpha
+\Bigr)
++ \frac{d^2 f_{\mathrm{prior}}}{dt^2}\Big|_{t=0}.
+\]
+#+END_EXPORT
+
+This scalar is exactly the SCG curvature quantity $p^\top H p$.
+
+* Equivalent Inverse-Covariance Form
+
+For some derivations it is cleaner to work with the inverse covariance
+
+#+BEGIN_EXPORT latex
+\[
+A = C^{-1}.
+\]
+#+END_EXPORT
+
+Then the same objective becomes
+
+#+BEGIN_EXPORT latex
+\[
+f(\theta) =
+\frac{1}{2}\left(- \log \det A(\theta) + y^\top A(\theta) y\right)
++ f_{\mathrm{prior}}(\theta).
+\]
+#+END_EXPORT
+
+Define the directional inverse-covariance derivatives
+
+#+BEGIN_EXPORT latex
+\[
+A' = \frac{dA}{dt}\Big|_{t=0},
+\qquad
+A'' = \frac{d^2A}{dt^2}\Big|_{t=0}.
+\]
+#+END_EXPORT
+
+The exact directional derivatives can then be written as
+
+#+BEGIN_EXPORT latex
+\[
+\frac{d f}{dt}\Big|_{t=0}
+=
+\frac{1}{2}\left(
+- \operatorname{tr}(C A') + y^\top A' y
+\right)
++ \frac{d f_{\mathrm{prior}}}{dt}\Big|_{t=0},
+\]
+
+\[
+\frac{d^2 f}{dt^2}\Big|_{t=0}
+=
+\frac{1}{2}\left(
+\operatorname{tr}(C A' C A')
+- \operatorname{tr}(C A'')
++ y^\top A'' y
+\right)
++ \frac{d^2 f_{\mathrm{prior}}}{dt^2}\Big|_{t=0}.
+\]
+#+END_EXPORT
+
+The covariance and inverse-covariance forms are equivalent through
+
+#+BEGIN_EXPORT latex
+\[
+A' = - A D A,
+\qquad
+A'' = 2 A D A D A - A E A.
+\]
+#+END_EXPORT
+
+This representation matters because some optimizer discussions are easier in
+inverse form, while the implementation is still best written using Cholesky
+solves against $C$.
+
+* Symbolic Verification
+
+The derivation is checked offline in
+[[/home/rgoswami/Git/Github/TheochemUI/gpr_optim/python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]].
+
+That test proves three things with SymPy:
+
+- the exact directional first derivative formula,
+- the exact directional second derivative formula,
+- the special case $E = 0$ that reduces to the first-order-only kernel path.
+- the exact equivalence between the covariance and inverse-covariance forms.
+
+The dedicated environment and task are:
+
+- environment: =symbolic=
+- task: =pixi run -e symbolic derive-scg=
+
+This keeps the symbolic machinery entirely offline. No SymPy code belongs in
+the production runtime.
+
+* Why This Matches ScaLAPACK
+
+The formula above can be evaluated entirely with the operations that the
+distributed backend already supports well.
+
+** Terms that are already available
+
+- $\alpha = A y$ from two triangular solves with the Cholesky factor
+- $\log \det C$ from the Cholesky diagonal
+- $\operatorname{tr}(A D)$ from a solve-based trace
+
+** Terms needed for exact curvature
+
+The new exact-curvature oracle needs:
+
+- $D = dC[p]$
+- $E = d^2 C[p,p]$
+- $\operatorname{tr}(A D A D)$
+- $\operatorname{tr}(A E)$
+- $\alpha^\top D A D \alpha$
+- $\alpha^\top E \alpha$
+
+All of these can be written using the current factor $L$:
+
+#+BEGIN_EXPORT latex
+\[
+C = L L^\top.
+\]
+#+END_EXPORT
+
+For example:
+
+- solve $C X = D$ with matrix right-hand side, then
+  $\operatorname{tr}(A D A D) = \operatorname{tr}(X D)$
+- let $v = D \alpha$, solve $C z = v$, then
+  $\alpha^\top D A D \alpha = v^\top z$
+- solve $C X_E = E$, then
+  $\operatorname{tr}(A E) = \operatorname{tr}(X_E)$
+
+This avoids:
+
+- explicit inverse materialization in the optimizer hot path
+- probe-point factorizations
+- optimizer-generated non-PD excursions just to estimate curvature
+
+* Required C++ Design
+
+The runtime implementation should stay pure C++ and split into three layers.
+
+** 1. Covariance directional derivatives
+
+The kernel layer needs backend-independent directional APIs:
+
+- first directional derivative: $D = dC[p]$
+- second directional derivative: $E = d^2 C[p,p]$
+
+This should be exposed as directional matrix builders rather than forcing the
+optimizer to assemble them from many parameterwise matrices.
+
+For the current kernels:
+
+- =ConstantCF=: trivial in value space; in log-parameter space the first and
+  second directional derivatives are both proportional to the constant kernel
+  matrix.
+- =SexpatCF=: requires mixed second derivatives with respect to
+  $\log \sigma^2$ and the log-lengthscale parameters. This is the main
+  implementation work.
+- =LikGaussian=: diagonal contribution; simple in both first and second
+  directional form.
+
+** 2. GP model exact-curvature hook
+
+The GP model should expose something structurally like
+
+#+BEGIN_SRC cpp
+struct DirectionalCurvatureData {
+    double first_directional;
+    double second_directional;
+};
+
+DirectionalCurvatureData evaluateDirectionalDerivatives(
+    const Eigen::VectorXd& theta,
+    const Eigen::VectorXd& direction,
+    const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y);
+#+END_SRC
+
+The implementation must:
+
+- reuse the current Cholesky factorization at $\theta$
+- compute $\alpha$
+- build $D$ and $E$
+- evaluate the exact scalar derivatives from solve-based formulas
+
+** 3. SCG curvature oracle replacement
+
+The SCG step in
+[[/home/rgoswami/Git/Github/TheochemUI/gpr_optim/gpr/ml/SCG.inl][gpr/ml/SCG.inl]]
+should replace the probe-point block
+
+- build $x_+ = \theta + \sigma p$
+- evaluate $g(\theta + \sigma p)$
+- form finite-difference $\gamma$
+
+with
+
+- request exact directional curvature from the model
+- set $\gamma = p^\top H p$ directly
+
+Then the surrounding SCG trust-parameter logic can remain recognizable.
+
+* Why This Is Mathematically Equivalent
+
+This is /not/ a new optimizer. It is a new curvature oracle for the same
+second-order model.
+
+The present SCG uses a finite-difference estimate of $p^\top H p$.
+The proposed version computes the same scalar exactly from the current
+factorization and directional derivatives.
+
+Therefore:
+
+- the local quadratic model is the same object,
+- the implementation is more numerically stable,
+- the distributed backend stops paying for probe-point factorizations.
+
+* Paper Integration Notes
+
+The current manuscript draft in
+[[/home/rgoswami/Git/Github/TeX/gpr_optim_jcim/src/rg_main.org][src/rg_main.org]]
+describes SCG as estimating curvature by finite differences. The relevant
+implementation discussion is around the lines that say:
+
+- SCG computes a search direction,
+- estimates curvature via a finite-difference Hessian-vector product,
+- retries when the Cholesky factorization fails.
+
+If the exact-curvature redesign is implemented, the paper section should be
+updated to say:
+
+- the optimizer uses exact directional curvature of the GP negative log
+  marginal likelihood,
+- the curvature is evaluated from the current Cholesky factor and directional
+  kernel derivatives,
+- the distributed implementation therefore uses only factorization, solves, and
+  trace reductions on the critical path.
+
+That is a stronger and cleaner algorithmic statement than the current
+finite-difference description.
+
+* Immediate Next Steps
+
+1. Add directional first- and second-derivative APIs to the covariance
+   functions.
+2. Implement the exact-curvature oracle in the GP model.
+3. Replace the SCG probe-point curvature estimate with the exact scalar.
+4. Benchmark again on ScaLAPACK once optimizer iterations no longer spend
+   most of their time in finite-difference retry logic.

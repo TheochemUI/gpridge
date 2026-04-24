@@ -12,6 +12,32 @@
 namespace gpr {
 namespace tests {
 
+namespace {
+
+struct TailBarrierQuadratic {
+    void evaluate(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = w(0) * w(0) + (w(1) + 10.0) * (w(1) + 10.0);
+        eg.gradient.resize(2);
+        eg.gradient(0) = 2.0 * w(0);
+        eg.gradient(1) = 2.0 * (w(1) + 10.0);
+    }
+};
+
+struct NonFiniteEnergyWithoutGradient {
+    void evaluate(const Eigen::VectorXd&, const gpr::EigenMatrix&,
+                  const Eigen::VectorXd&, const Eigen::VectorXd&,
+                  gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = std::numeric_limits<double>::infinity();
+        eg.gradient.resize(0);
+    }
+};
+
+}  // namespace
+
 SCGTest::SCGTest()
 {
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
@@ -128,6 +154,73 @@ TEST_F(SCGTest, optimization)
         EXPECT_LE(std::fabs(w(0) - w_ref(0)), settings.tolerance_func)
             << "Components of the result vector are not "
                "equal to the expected ones.";
+}
+
+TEST_F(SCGTest, tailLowerBarrierKeepsLogLengthscaleFinite)
+{
+    TailBarrierQuadratic objective;
+    Eigen::VectorXd w(2);
+    gpr::EigenMatrix x(1, 1);
+    Eigen::VectorXd x_ind(1);
+    Eigen::VectorXd y(1);
+    gpr::OptimizationAlgorithmSettings settings;
+
+    x.setZero();
+    x_ind.setZero();
+    y.setZero();
+    w << 0.5, -0.2;
+
+    settings.check_derivative = false;
+    settings.lambda_limit = 1e20;
+    settings.max_iter = 100;
+    settings.tolerance_func = 1e-6;
+    settings.tolerance_sol = 1e-6;
+    settings.report_level = 0;
+    settings.use_tail_lower_barrier = true;
+    settings.tail_lower_barrier = -2.0;
+
+    scg.setAlgorithmSettings(settings);
+
+    scg.optimize(x, x_ind, y, w, &TailBarrierQuadratic::evaluate, objective,
+                 /*current barrier strength*/ 0.2);
+
+    EXPECT_FALSE(scg.failedOptim);
+    EXPECT_GT(w(1), settings.tail_lower_barrier);
+    EXPECT_LT(std::abs(w(0)), 0.2);
+    EXPECT_LT(w(1), -1.5);
+}
+
+TEST_F(SCGTest, nonFiniteObjectiveWithoutGradientFailsGracefully)
+{
+    NonFiniteEnergyWithoutGradient objective;
+    Eigen::VectorXd w(2);
+    gpr::EigenMatrix x(1, 1);
+    Eigen::VectorXd x_ind(1);
+    Eigen::VectorXd y(1);
+    gpr::OptimizationAlgorithmSettings settings;
+
+    x.setZero();
+    x_ind.setZero();
+    y.setZero();
+    w << 0.2, 0.0;
+
+    settings.check_derivative = false;
+    settings.lambda_limit = 1e20;
+    settings.max_iter = 5;
+    settings.tolerance_func = 1e-6;
+    settings.tolerance_sol = 1e-6;
+    settings.report_level = 0;
+    settings.use_tail_lower_barrier = true;
+    settings.tail_lower_barrier = -2.0;
+
+    scg.setAlgorithmSettings(settings);
+
+    scg.optimize(x, x_ind, y, w, &NonFiniteEnergyWithoutGradient::evaluate,
+                 objective, /*current barrier strength*/ 0.2);
+
+    EXPECT_TRUE(scg.failedOptim);
+    EXPECT_TRUE(std::isfinite(w(0)));
+    EXPECT_TRUE(std::isfinite(w(1)));
 }
 
 } /* namespace tests */

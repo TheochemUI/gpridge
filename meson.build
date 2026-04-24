@@ -1,6 +1,6 @@
 project(
     'gpr_optim',
-    'cpp',
+    'cpp', 'c',
     version: '0.2.0',
     default_options: ['warning_level=3', 'cpp_std=c++17'],
 )
@@ -62,6 +62,15 @@ elif linalg_backend == 'stdpar'
         gpr_optim_deps += cc.find_library('cblas', required: true)
     endif
     gpr_optim_deps += dependency('tbb', required: true)
+elif linalg_backend == 'scalapack'
+    gpr_optim_args += ['-DGPR_LINALG_SCALAPACK']
+    gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+    if not scalapack_dep.found()
+        c_compiler = meson.get_compiler('cpp')
+        scalapack_dep = c_compiler.find_library('scalapack', required: true)
+    endif
+    gpr_optim_deps += scalapack_dep
 endif
 
 gpr_optim_sources = files(
@@ -98,6 +107,7 @@ gpr_optim_sources = files(
     'gpr/prior/PriorT.cpp',
     'gpr/prior/PriorUnif.cpp',
     'managers/io/FileManager.cpp',
+    'managers/io/ReadConLoader.cpp',
 )
 
 if get_option('use_highway')
@@ -223,15 +233,23 @@ if get_option('use_chemfiles')
     endif
 endif
 
-rgpot_proj = subproject(
-    'rgpot',
-    default_options: [
-        'pure_lib=true',
-        'with_eigen=true',
-        'with_tests=false',
-        'with_examples=false',
-    ],
-)
+if get_option('use_readcon')
+    gpr_optim_args += ['-DUSE_READCON']
+    readcon_proj = subproject('readcon-core')
+    readcon_dep = readcon_proj.get_variable('readcon_dep')
+    gpr_optim_deps += readcon_dep
+endif
+
+_rgpot_opts = [
+    'pure_lib=true',
+    'with_eigen=true',
+    'with_tests=false',
+    'with_examples=false',
+]
+if get_option('use_readcon')
+    _rgpot_opts += ['with_xtb=true', 'with_metatomic=true']
+endif
+rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
 gpr_optim_deps += rgpot_dep
 
@@ -285,29 +303,23 @@ endif
 if get_option('with_tests')
     subdir('tests')
 
+    gprd_extra_deps = []
+    gprd_link_with = []
     if get_option('use_capnp')
-        executable(
-            'gprd',
-            'main.cpp',
-            dependencies: [
-                test_deps,
-                gpr_optim_deps,
-                gpr_optim_dep,
-                capnp_rpc_dep,
-            ],
-            link_with: capnp_fileloader,
-            cpp_args: gpr_optim_args,
-            install: true,
-        )
-    else
-        executable(
-            'gprd',
-            'main.cpp',
-            dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep],
-            cpp_args: gpr_optim_args,
-            install: true,
-        )
+        gprd_extra_deps += [capnp_rpc_dep]
+        gprd_link_with += [capnp_fileloader]
     endif
+    if get_option('use_readcon')
+        gprd_extra_deps += [readcon_dep]
+    endif
+    executable(
+        'gprd',
+        'main.cpp',
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
 
     run_command(
         'bash',
