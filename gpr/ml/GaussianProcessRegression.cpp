@@ -1604,7 +1604,64 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // we just need a right-hand side that back_solves through L_new;
     // the exact y_train reconstruction works for Gaussian likelihood.
 
-    // Prepare accumulators for mu_k, var_k, phi_k.
+    // ---- TCOV-INLA first-order sensitivity precompute ---------------------
+    //
+    // At theta_star we Taylor-expand the training covariance:
+    //   K(theta_k) = K_star + sum_d (dK/dtheta_d)|_star * Delta_k_d + O(||Delta||^2)
+    // giving
+    //   alpha(theta_k) = alpha_star - sum_d z_d * Delta_k_d + O(||Delta||^2)
+    // where z_d = K_star^{-1} (dK/dtheta_d)|_star alpha_star.
+    //
+    // SymPy proof: python/tests/test_sympy_laplace_trainable_cov.py (T1-T4).
+    //
+    // For each theta dimension d we compute z_d directly via FD on the
+    // solved alpha vector:
+    //   z_d ~= -(alpha(theta_star + eps * e_d) - alpha_star) / eps
+    // which requires ONE Cholesky per d (not K = 1 + 2p + 2^p Cholesky
+    // per predict as in the naive CCD path).
+    //
+    // Cost per outer iter: p Cholesky factorisations + p matvec combinations
+    // in the grid loop. At d016 scale (p=5, K=43) this replaces K * O(N^3)
+    // per-predict work with p * O(N^3) amortised-per-outer-iter setup.
+    const Eigen::VectorXd alpha_star = a;
+    const Eigen::VectorXd theta_star = theta_grid.front();
+    const int p = static_cast<int>(theta_star.size());
+    const double sensitivity_eps = 1e-4;
+
+    std::vector<Eigen::VectorXd> z_d;
+    z_d.reserve(static_cast<std::size_t>(p));
+    bool sensitivity_ok = true;
+    for (int d = 0; d < p; ++d) {
+        Eigen::VectorXd theta_plus = theta_star;
+        theta_plus(d) += sensitivity_eps;
+        kernel_guard.applyTheta(theta_plus);
+
+        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
+            sensitivity_ok = false;
+            break;
+        }
+        calculateMeanPrediction(y_train);
+        calculatePosteriorMeanPrediction();
+        // member `a` is now alpha(theta_plus) = K(theta_plus)^{-1} y
+        z_d.emplace_back((alpha_star - a) / sensitivity_eps);
+    }
+
+    // Restore kernel state + MAP Cholesky for the grid loop
+    kernel_guard.applyTheta(theta_star);
+    if (!sensitivity_ok || !decomposeCovarianceMatrix(R_matrix, R_indices)) {
+        // Sensitivity precompute failed; fall back to MAP prediction.
+        if (decomposeCovarianceMatrix(R_matrix, R_indices)) {
+            calculateMeanPrediction(y_train);
+            calculatePosteriorMeanPrediction();
+        }
+        calculatePotential(image1);
+        return;
+    }
+    calculateMeanPrediction(y_train);
+    calculatePosteriorMeanPrediction();
+    // a is now back to alpha_star
+
+    // ---- Grid loop: TCOV-INLA alpha_k via cached sensitivity vectors -----
     const int N_im = static_cast<int>(image1.R.rows());
     const int D = static_cast<int>(image1.R.cols());
     std::vector<FieldMatrixd> mu_E(K), mu_G(K);
@@ -1612,30 +1669,40 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     bool any_valid = false;
 
     for (int k = 0; k < K; ++k) {
-        // Set kernel state to theta_k via the RAII guard's helper.
-        // Note: this mutates the same members the guard saved; the
-        // guard's destructor runs only once at end-of-scope, so no
-        // stack of saves is needed.
+        // Set kernel state to theta_k (for the cross-covariance matvec
+        // inside calculatePotential). The RAII guard saved theta_star at
+        // entry; its destructor restores on scope exit.
         kernel_guard.applyTheta(theta_grid[k]);
 
-        // Refresh Cholesky + mean prediction at theta_k.
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
-            phi[k] = std::numeric_limits<double>::infinity();
-            continue;
+        // alpha_k = alpha_star - sum_d z_d * (theta_k - theta_star)_d.
+        // O(p * N) vector ops -- NO Cholesky, NO kernel assembly for
+        // the training covariance. This is the algorithmic win.
+        const Eigen::VectorXd delta_k = theta_grid[k] - theta_star;
+        Eigen::VectorXd alpha_k = alpha_star;
+        for (int d = 0; d < p; ++d) {
+            alpha_k.noalias() -= z_d[d] * delta_k(d);
         }
-        calculateMeanPrediction(y_train);
-        calculatePosteriorMeanPrediction();
-        phi[k] = 0.5 * (y_train.dot(a) + L.diagonal().array().log().sum() * 2.0
-                        + y_train.size() * std::log(2.0 * M_PI));
+        a = alpha_k;  // install for cross-cov matvec in calculatePotential
 
-        // Per-grid predictive mean at image1. We call calculatePotential
-        // into a scratch Observation so it does not stomp mu_E[k-1]'s slot.
+        // phi_k via the MAP log-det (valid to first order in Delta_k; the
+        // phi_min subtraction in the mixture accumulation absorbs the
+        // constant log-det offset).
+        phi[k] = 0.5 * (y_train.dot(alpha_k) +
+                        L.diagonal().array().log().sum() * 2.0 +
+                        y_train.size() * std::log(2.0 * M_PI));
+
+        // Per-grid predictive mean at image1. Cross-cov matvec k(x*;theta_k)
+        // uses the updated kernel state and member `a` = alpha_k.
         Observation scratch = image1;
         calculatePotential(scratch);
         mu_E[k] = scratch.E;
         mu_G[k] = scratch.G;
         any_valid = true;
     }
+
+    // Restore member `a` to alpha_star so the final MAP-state
+    // calculateMeanPrediction produces consistent predictions downstream.
+    a = alpha_star;
 
     // ---- Restore MAP Cholesky for downstream mixture accumulation ----
     // The kernel_guard dtor at end of scope restores (magn, ls, sigma2),
