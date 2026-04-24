@@ -31,10 +31,19 @@
 
 namespace gpr {
 
+namespace laplace {
+class TCovSecondOrder;  // fwd
+}
+
 /**
  * @brief Gaussian Process Regression algorithm.
  */
 class GaussianProcessRegression {
+    // TCovSecondOrder needs access to L, a, R_matrix, R_indices, sexpat_cov_func,
+    // sigma2, lik_gaussian to assemble analytical K_d / K_{ij} blocks and the
+    // cross-cov derivative blocks at the MAP.
+    friend class laplace::TCovSecondOrder;
+
 public:
     GaussianProcessRegression();
     virtual ~GaussianProcessRegression();
