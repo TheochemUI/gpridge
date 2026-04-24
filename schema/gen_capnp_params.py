@@ -121,6 +121,7 @@ def _populate_optimizer(cfg: Dict[str, Any], optimizer: schema.HyperparameterOpt
         scg_opts = optimizer.init("scg")
         scg_opts.lambdaLimit = cfg["scg"].get("lambdaLimit", 1e20)
         setattr(scg_opts, "lambda", cfg["scg"].get("lambda", 0.0))
+        scg_opts.curvatureMode = cfg["scg"].get("curvatureMode", "exact")
     elif optimizer.algorithm == "adam" and "adam" in cfg:
         adam_opts = optimizer.init("adam")
         adam_cfg = cfg["adam"]

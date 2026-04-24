@@ -166,6 +166,14 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             auto scgReader = optimizerReader.getScg();
             parameters.lambda_limit.value = scgReader.getLambdaLimit();
             parameters.lambda.value = scgReader.getLambda();
+            switch (scgReader.getCurvatureMode()) {
+                case (::ScgCurvatureMode::EXACT):
+                    parameters.curvature_mode.value = "exact";
+                    break;
+                case (::ScgCurvatureMode::FINITE_DIFFERENCE):
+                    parameters.curvature_mode.value = "finite_difference";
+                    break;
+            }
             break;
         }
         case HyperparameterOptimizer::ADAM: {

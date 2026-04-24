@@ -122,12 +122,12 @@ void Ceres::optimize(const gpr::EigenMatrix& x_data,
     }
 
     ceres::Solver::Options options;
-    options.max_num_iterations = settings.max_iter;
-    options.function_tolerance = settings.tolerance_func;
-    options.gradient_tolerance = settings.tolerance_sol;
+    options.function_tolerance = settings.common.tolerance_func;
+    options.gradient_tolerance = settings.common.tolerance_sol;
     options.linear_solver_type = ceres::DENSE_QR;
     options.line_search_direction_type = ceres::LBFGS;
-    options.minimizer_progress_to_stdout = (settings.report_level >= 2);
+    options.max_num_iterations = settings.common.max_iter;
+    options.minimizer_progress_to_stdout = (settings.common.report_level >= 2);
 
     ceres::Solver::Summary summary;
     ceres::Solve(options, &problem, &summary);
@@ -138,7 +138,7 @@ void Ceres::optimize(const gpr::EigenMatrix& x_data,
 }
 
 inline void Ceres::setAlgorithmSettings(
-    const gpr::OptimizationAlgorithmSettings& _settings)
+    const gpr::CeresOptimizationSettings& _settings)
 {
     settings = _settings;
 }

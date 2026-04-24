@@ -159,6 +159,7 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.tolerance_sol);
     convertStringToValue(input_data, parameters.lambda_limit);
     convertStringToValue(input_data, parameters.lambda);
+    convertStringToString(input_data, parameters.curvature_mode);
 
     convertStringToValue(input_data, parameters.use_prune);
     convertStringToValue(input_data, parameters.start_prune_at);
