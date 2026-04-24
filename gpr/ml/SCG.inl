@@ -51,9 +51,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // --- Lambda wrapper for adaptive barriers ---
     const double max_log_magnSigma2 = std::log(2.0);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    if (settings.report_level >= 1)
+    if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
-    if (settings.report_level >= 1)
+    if (settings.common.report_level >= 1)
         log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
     // This lambda calls the original objective function and applies the barrier
@@ -67,7 +67,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         grad_count++;
 
         if (gradient.size() != w_current.size()) {
-            if (settings.report_level >= 1 && std::isfinite(energy)) {
+            if (settings.common.report_level >= 1 && std::isfinite(energy)) {
                 log_man << " Warning! Objective returned a gradient of size "
                         << gradient.size() << " for " << w_current.size()
                         << " parameters; treating the step as invalid.\n";
@@ -118,7 +118,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     };
 
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
-        if (settings.report_level < 1) return;
+        if (settings.common.report_level < 1) return;
 
         if (trial(0) >= max_log_magnSigma2 - 1e-9) {
             log_man << " Warning! Proposed SCG step crossed the "
@@ -149,11 +149,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     r = r_old;
     p = -r;
 
-    if (settings.report_level >= 1) log_man << "\n";
+    if (settings.common.report_level >= 1) log_man << "\n";
 
     // Main optimization loop
-    while (iter_counter < settings.max_iter) {
-        if (settings.report_level >= 1)
+    while (iter_counter < settings.common.max_iter) {
+        if (settings.common.report_level >= 1)
             log_man << " SCG iteration: " << iter_counter << "\n";
 
         // Step 2
@@ -167,7 +167,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             kappa = p.dot(p);
 
             if (kappa < DBL_EPSILON) {
-                if (settings.report_level >= 2) {
+                if (settings.common.report_level >= 2) {
                     log_man << " Gradient smaller than machine precission"
                             << "\n";
                 }
@@ -221,7 +221,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ++grad_count;
             fail_count++;
             if (fail_count > 100) {
-                if (settings.report_level >= 1)
+                if (settings.common.report_level >= 1)
                     log_man << " Critical! Too many failures\n";
                 this->failedOptim = true;
                 break;
@@ -242,11 +242,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         }
 
         if (success) {
-            if (findMaxAbsValue(p * alpha) < settings.tolerance_sol) {
+            if (findMaxAbsValue(p * alpha) < settings.common.tolerance_sol) {
                 exit_code = 2;
                 this->failedOptim = false;
                 break;
-            } else if (std::fabs(f_new - f_old) < settings.tolerance_func) {
+            } else if (std::fabs(f_new - f_old) <
+                       settings.common.tolerance_func) {
                 exit_code = 3;
                 this->failedOptim = false;
                 break;
@@ -279,7 +280,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (settings.lambda >= settings.lambda_limit) {
             this->failedOptim = true;
             exit_code = 0;
-            if (settings.report_level >= 1) {
+            if (settings.common.report_level >= 1) {
                 log_man << " Warning: Optimization stopped because lambda "
                            "parameter reached limit. Check that the analytic "
                            "gradients are correct!"
@@ -306,19 +307,20 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // If we get here, then we haven't terminated in the given number of
     // iterations.
     exit_code = 0;
-    if (settings.report_level >= 1 && iter_counter == settings.max_iter) {
+    if (settings.common.report_level >= 1 &&
+        iter_counter == settings.common.max_iter) {
         this->failedOptim = true;
         log_man << " Maximum number of iterations has been exceeded."
                 << "\n";
     }
 
-    if (settings.report_level >= 2) {
+    if (settings.common.report_level >= 2) {
         log_man << " Func-count " << func_count << ". Final f(x)=" << f_new
                 << "."
                 << "\n";
     }
 
-    if (settings.report_level >= 1) log_man << "\n";
+    if (settings.common.report_level >= 1) log_man << "\n";
 }
 
 inline double SCG::findMaxAbsValue(const Eigen::VectorXd& vec)
@@ -337,7 +339,7 @@ inline bool SCG::isInfCoeff(const Eigen::VectorXd& vec)
 }
 
 inline void SCG::setAlgorithmSettings(
-    const gpr::OptimizationAlgorithmSettings& _settings)
+    const gpr::ScgOptimizationSettings& _settings)
 {
     settings = _settings;
 }

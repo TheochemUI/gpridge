@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <type_traits>
 #include <unordered_set>
 
 #include "../../backend/DistributionFunctions.h"
@@ -131,16 +132,20 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     // Initialize constant covariance function
     const_cov_fun->setConstSigma2(parameters.constSigma2.value);
 
-    if (parameters.check_derivative.value == "true")
-        opt_alg_settings.check_derivative = true;
-    else
-        opt_alg_settings.check_derivative = false;
-    opt_alg_settings.report_level = parameters.report_level.value;
-    opt_alg_settings.max_iter = parameters.max_iter.value;
-    opt_alg_settings.tolerance_func = parameters.tolerance_func.value;
-    opt_alg_settings.tolerance_sol = parameters.tolerance_sol.value;
-    opt_alg_settings.lambda_limit = parameters.lambda_limit.value;
-    opt_alg_settings.lambda = parameters.lambda.value;
+    const bool check_derivative = parameters.check_derivative.value == "true";
+    scg_opt_settings.common.check_derivative = check_derivative;
+    scg_opt_settings.common.report_level = parameters.report_level.value;
+    scg_opt_settings.common.max_iter = parameters.max_iter.value;
+    scg_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
+    scg_opt_settings.lambda_limit = parameters.lambda_limit.value;
+    scg_opt_settings.lambda = parameters.lambda.value;
+
+    ceres_opt_settings.common.check_derivative = check_derivative;
+    ceres_opt_settings.common.report_level = parameters.report_level.value;
+    ceres_opt_settings.common.max_iter = parameters.max_iter.value;
+    ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 }
 
 // used to be update()
@@ -1465,7 +1470,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
-    auto opt_settings = opt_alg_settings;
     const double max_log_magnsigma2 = std::log(2.0);
 
     if (parameters_cf.size() > 0) {
@@ -1478,26 +1482,41 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
     const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
     if (parameters_cf.size() > 1) {
-        opt_settings.use_tail_lower_barrier = true;
-        opt_settings.tail_lower_barrier = std::log(min_lengthscale);
+        scg_opt_settings.use_tail_lower_barrier = true;
+        scg_opt_settings.tail_lower_barrier = std::log(min_lengthscale);
         const double feasible_tail_start =
             std::log(min_lengthscale * 1.05);
         parameters_cf.tail(parameters_cf.size() - 1) =
             parameters_cf.tail(parameters_cf.size() - 1)
                 .array()
                 .max(feasible_tail_start);
+    } else {
+        scg_opt_settings.use_tail_lower_barrier = false;
+        scg_opt_settings.tail_lower_barrier =
+            -std::numeric_limits<double>::infinity();
     }
 
-    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_settings); },
-               popt);
+    std::visit(
+        [&](auto& opt) {
+            using OptType = std::decay_t<decltype(opt)>;
+            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                opt.setAlgorithmSettings(scg_opt_settings);
+            }
+#ifdef USE_CERES
+            else if constexpr (std::is_same_v<OptType, funcmin::Ceres>) {
+                opt.setAlgorithmSettings(ceres_opt_settings);
+            }
+#endif
+        },
+        popt);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()
                 << " data points.\n";
-        if (opt_settings.use_tail_lower_barrier) {
+        if (scg_opt_settings.use_tail_lower_barrier) {
             log_man << "Lengthscale lower barrier at exp("
-                    << opt_settings.tail_lower_barrier << ") = "
-                    << std::exp(opt_settings.tail_lower_barrier) << "\n";
+                    << scg_opt_settings.tail_lower_barrier << ") = "
+                    << std::exp(scg_opt_settings.tail_lower_barrier) << "\n";
         }
     }
 

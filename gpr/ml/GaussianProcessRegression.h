@@ -467,7 +467,8 @@ private:
     io::LogManager log_man;
 
     funcmin::ParamOptimizer popt;
-    OptimizationAlgorithmSettings opt_alg_settings;
+    ScgOptimizationSettings scg_opt_settings;
+    CeresOptimizationSettings ceres_opt_settings;
 protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
