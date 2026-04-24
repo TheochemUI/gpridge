@@ -1167,6 +1167,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         const bool reinitialize_hyperparameters =
             outer_iter < num_bigiter_initparam ||
+            atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
+                                    .getLengthScaleRef()
                                     .cols();
         // Same skip-rule as the outer rotation loop: under LAPLACE keep
         // the initial hyperparameter fit + rely on the CCD mixture to
