@@ -49,8 +49,6 @@
 namespace gpr {
 namespace laplace {
 
-namespace {
-
 // Build a full cross-cov derivative matrix for the SexpatCF only along a
 // unit direction e_d (d in 0..n_ls). Mirrors the block layout of
 // GaussianProcessRegression::applyCrossCovarianceFunction but substitutes
@@ -75,12 +73,13 @@ namespace {
 // polarisation identity
 //   d^2 K / d theta_i d theta_j = 0.5 * (d^2 K/d(e_i+e_j)^2 - d^2 K/de_i^2 - d^2 K/de_j^2)
 // without a new SexpatCF method.
-void assembleCrossCovDirectional(GaussianProcessRegression& gpr,
-                                 const EigenMatrix& x_q,
-                                 const Eigen::VectorXd& q_ind,
-                                 const Eigen::VectorXd& dir,
-                                 EigenMatrix* K_first_out,
-                                 EigenMatrix* K_second_out)
+void TCovSecondOrder::assembleCrossCovDirectional(
+    GaussianProcessRegression& gpr,
+    const Eigen::MatrixXd& x_q,
+    const Eigen::VectorXd& q_ind,
+    const Eigen::VectorXd& dir,
+    Eigen::MatrixXd* K_first_out,
+    Eigen::MatrixXd* K_second_out)
 {
     const EigenMatrix& x1 = gpr.R_matrix;
     const Eigen::VectorXd& ind1 = gpr.R_indices;
@@ -210,20 +209,6 @@ void assembleCrossCovDirectional(GaussianProcessRegression& gpr,
         }
     }
 }
-
-// Back-compat wrapper: first-only extraction. The partial-scope path
-// in applyCorrection uses this form for per-predict cross-cov k_d
-// matrices when the 2nd directional output is not needed.
-void assembleCrossCovDirectionalFirst(GaussianProcessRegression& gpr,
-                                      const EigenMatrix& x_q,
-                                      const Eigen::VectorXd& q_ind,
-                                      const Eigen::VectorXd& dir,
-                                      EigenMatrix& K_out)
-{
-    assembleCrossCovDirectional(gpr, x_q, q_ind, dir, &K_out, nullptr);
-}
-
-}  // namespace
 
 bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
                               const Eigen::MatrixXd& H_inv)
@@ -429,7 +414,7 @@ void TCovSecondOrder::applyCorrection(GaussianProcessRegression& gpr,
         e_d(d) = 1.0;
         const std::size_t du = static_cast<std::size_t>(d);
         EigenMatrix diag_second;
-        assembleCrossCovDirectional(gpr, R_mod, R_mod_ind, e_d,
+        TCovSecondOrder::assembleCrossCovDirectional(gpr, R_mod, R_mod_ind, e_d,
                                     &dk_cross[du], &diag_second);
         dk2_cross[ijFlatIndex(du, du)] = std::move(diag_second);
     }
@@ -439,7 +424,7 @@ void TCovSecondOrder::applyCorrection(GaussianProcessRegression& gpr,
             sum_dir(i) = 1.0;
             sum_dir(j) = 1.0;
             EigenMatrix sum_second;
-            assembleCrossCovDirectional(gpr, R_mod, R_mod_ind, sum_dir,
+            TCovSecondOrder::assembleCrossCovDirectional(gpr, R_mod, R_mod_ind, sum_dir,
                                         nullptr, &sum_second);
             // k_{ij} = 0.5 * (sum_second - k_{ii} - k_{jj})
             const auto& k_ii = dk2_cross[ijFlatIndex(
