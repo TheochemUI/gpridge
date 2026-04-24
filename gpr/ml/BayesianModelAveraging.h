@@ -95,6 +95,9 @@ public:
 
     int totalModels() const { return static_cast<int>(weights_.size()); }
 
+    /** @brief Access posterior weights (for testing parallel correctness). */
+    const std::vector<double>& getWeights() const { return weights_; }
+
 private:
     // Grid specification
     std::vector<double> log_ls_grid_;
