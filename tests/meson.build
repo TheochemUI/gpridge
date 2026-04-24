@@ -39,6 +39,8 @@ test_array = [  #
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
     ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
+    ['test_tcov_second_order',
+        files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
     ['test_observation_lik',
         files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
