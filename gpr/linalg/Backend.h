@@ -81,6 +81,18 @@ Eigen::VectorXd back_solve(const EigenMatrix& L, const Eigen::VectorXd& b);
 EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B);
 
 /**
+ * @brief Back triangular solve with matrix RHS (BLAS equivalent: dtrsm with
+ *        side=L, uplo=L, trans=T).
+ *
+ * Solves @f$ L^T X = B @f$ where @p L is lower-triangular.
+ *
+ * @param[in] L  Lower-triangular matrix.
+ * @param[in] B  Right-hand side matrix.
+ * @return Solution matrix @f$ X = L^{-T} B @f$.
+ */
+EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B);
+
+/**
  * @brief Forward triangular solve followed by columnwise squared norms.
  *
  * Solves @f$ L\,X = B @f$ where @p L is lower-triangular and returns the
