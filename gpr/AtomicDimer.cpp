@@ -978,6 +978,37 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
 }
 
+bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
+{
+    // Returns true iff the GPR posterior variance at obs.R is below
+    // variance_accept_tau_. When this returns true, the caller replaces
+    // the accurate potential evaluation with the GPR mean prediction
+    // already (the probe variance call leaves obs.E / obs.G untouched).
+    //
+    // A zero/negative threshold disables the gate entirely.
+    if (variance_accept_tau_ <= 0.0) return false;
+    if (gpr_model == nullptr) return false;
+
+    // Probe variance at the query. calculateVarianceDispatched writes
+    // into obs.E (energy variance) and obs.G (gradient variance) in the
+    // MAP path and the LAPLACE-mixture variance otherwise. We only need
+    // the energy-variance max over the image(s); gradient variance is
+    // the higher-moment contribution and currently not used.
+    gpr::Observation probe;
+    probe.R = obs.R;
+    gpr_model->calculateVarianceDispatched(probe);
+    if (probe.E.size() == 0) return false;
+
+    const double var_max = probe.E.cwiseAbs().maxCoeff();
+    if (var_max >= variance_accept_tau_) return false;
+
+    // GP is confident; emit the GPR mean prediction into obs (instead
+    // of the true potential).
+    gpr_model->calculatePotentialDispatched(obs);
+    ++variance_skipped_accurate_calls_;
+    return true;
+}
+
 void AtomicDimer::evaluateAccurateEnergyAndForce(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
@@ -1145,7 +1176,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                 }
             }
             updateLocation(orient, middle_point.R, image1.R);
-            evaluateAccurateEnergyAndForce(image1, potential);
+            if (!maybeSkipAccurateViaVariance(image1)) {
+                evaluateAccurateEnergyAndForce(image1, potential);
+            }
         }
     }
     checkIfMaxIterReachedAndPrintWarning(outer_iter, max_iter_init_rot.outer,
@@ -1222,7 +1255,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
 
-        evaluateAccurateEnergyAndForce(middle_point, potential);
+        if (!maybeSkipAccurateViaVariance(middle_point)) {
+            evaluateAccurateEnergyAndForce(middle_point, potential);
+        }
 
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
             log_man << "Final convergence obtained after " << outer_iter + 1
