@@ -23,6 +23,16 @@ REPS="${GPR_PETMAD_UQ_REPS:-2}"
 
 mkdir -p "${OUT_DIR}"
 
+# Flock-gated against the shared scalapack-bench lock so parallel
+# invocations serialise on the scalapack build/run state (two
+# concurrent bench runs corrupt summary.txt and race the shared
+# build-scalapack-real binary). Shares the lock with
+# bench_scalapack_scaling.sh / bench_petmad_uncertainty.sh.
+LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
+mkdir -p "$(dirname "${LOCK_PATH}")"
+exec 9>"${LOCK_PATH}"
+flock 9
+
 write_lib_dirs() {
     python - <<'PY'
 import pathlib, sys
