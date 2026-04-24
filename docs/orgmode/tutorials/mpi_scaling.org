@@ -164,16 +164,24 @@ model).
 
 The GP pipeline distributes work across MPI ranks at three levels:
 
-1. *Kernel matrix assembly*: The covariance matrix =K= is built block-by-block,
-   where each block corresponds to a pair of derivative dimensions =(d1, d2)=.
-   Blocks are assigned round-robin to ranks, then combined via =MPI_Allreduce=.
+1. *Kernel matrix assembly*: The covariance matrix =K= is built tile by tile
+   directly into a 2D block-cyclic distributed buffer. Each rank walks the
+   lower-triangle of observation tile pairs and the BLACS ownership predicate
+   selects exactly one rank per tile; owned tiles are evaluated locally and
+   written into the rank's block-cyclic slice. No replicated full =K= is
+   materialized and no =MPI_Allreduce= fires on the assembled matrix. A
+   legacy round-robin + Allreduce assembly (=do_reduce=true=) remains for
+   non-ScaLAPACK callers and unit tests.
 
-2. *Cholesky factorization*: =K = L L^T= via ScaLAPACK =pdpotrf= over a 2D
-   block-cyclic BLACS process grid. Triangular solves (=pdtrsm=) and
-   inverse (=pdpotri=) are also distributed.
+2. *Cholesky factorization*: =K = L L^T= via ScaLAPACK =pdpotrf= over the
+   same 2D block-cyclic BLACS process grid that owns the assembled tiles --
+   no scatter step needed. Triangular solves (=pdtrsm=) and inverse
+   (=pdpotri=) are also distributed and reuse the cached factor.
 
-3. *Gradient matrices*: The =dK/d\theta= matrices for each hyperparameter follow
-   the same block distribution as the kernel.
+3. *Gradient matrices*: The =dK/d\theta= matrices for each hyperparameter
+   follow the same tile-based ownership pattern; the per-hyperparameter
+   trace term is computed locally per rank and a single
+   =ordered_sum_bcast= reduces all =n_hp= traces in one collective.
 
 The force evaluations (PET-MAD inference) are replicated on all ranks. For
 systems where force evaluation is cheap relative to GP operations (e.g. ML
@@ -240,8 +248,9 @@ Iteration   np=1     np=4
 #+end_example
 
 The slight differences between ranks (e.g. 8.99 vs 8.65 at iteration 1)
-are from =MPI_Allreduce= floating-point non-associativity. Both runs
-converge to the same saddle point within the force tolerance.
+are from floating-point non-associativity in the distributed reductions
+(=ordered_sum_bcast= and =MPI_Allreduce= inside the BLAS calls). Both
+runs converge to the same saddle point within the force tolerance.
 
 * Troubleshooting
 
