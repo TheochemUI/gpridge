@@ -420,25 +420,18 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         linalg::ordered_sum_bcast(
             block_contribs.data(), static_cast<int>(block_contribs.size()));
     }
-
-    if (mpi_rank == 0) {
-#else
-    {
+    // After ordered_sum_bcast, block_contribs is bit-identical on every rank.
+    // block_cols was populated unconditionally per-rank earlier in the loop
+    // (set before the owns_block check) so it is also identical. Output
+    // therefore assembles to the same value on every rank without needing the
+    // previous trailing MPI_Bcast(output) round-trip.
 #endif
-        for (Index_t idx = 0; idx < total_blocks; ++idx) {
-            const Index_t col_start =
-                block_cols[static_cast<size_t>(idx)] * num_rep2;
-            output.segment(col_start, num_rep2).noalias() +=
-                block_contribs.row(idx).transpose();
-        }
+    for (Index_t idx = 0; idx < total_blocks; ++idx) {
+        const Index_t col_start =
+            block_cols[static_cast<size_t>(idx)] * num_rep2;
+        output.segment(col_start, num_rep2).noalias() +=
+            block_contribs.row(idx).transpose();
     }
-
-#ifdef GPR_LINALG_SCALAPACK
-    if (mpi_np > 1) {
-        MPI_Bcast(output.data(), static_cast<int>(output.size()), MPI_DOUBLE, 0,
-                  MPI_COMM_WORLD);
-    }
-#endif
 }
 
 template <typename CovFunc>
