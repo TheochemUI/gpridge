@@ -1657,48 +1657,111 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     calculatePosteriorMeanPrediction();
     // a is now back to alpha_star
 
-    // ---- Grid loop: TCOV-INLA alpha_k via cached sensitivity vectors -----
-    const int N_im = static_cast<int>(image1.R.rows());
-    const int D = static_cast<int>(image1.R.cols());
-    std::vector<FieldMatrixd> mu_E(K), mu_G(K);
-    std::vector<double> phi(K);
-    bool any_valid = false;
+    // ---- Precompute alpha at theta_star +/- d2_eps * e_d for each d ------
+    //
+    // Second-order FD of the predictive mean at each query:
+    //   d^2 mu / d theta_d^2 (x*) ~=
+    //     (mu(x*; theta*+eps*e_d) - 2 mu_MAP(x*) + mu(x*; theta*-eps*e_d))
+    //     / eps^2
+    //
+    // We precompute alpha(theta*+eps*e_d) and alpha(theta*-eps*e_d) ONCE
+    // per outer dimer iter (2p Cholesky factorisations). At each predict
+    // we then evaluate the 2p cross-cov matvecs at the query to assemble
+    // the 2nd-order correction, NO new Cholesky per predict.
+    std::vector<Eigen::VectorXd> alpha_plus(p), alpha_minus(p);
+    std::vector<Eigen::VectorXd> theta_plus_all(p), theta_minus_all(p);
+    const double d2_eps = 1e-3;
+    bool fd_ok = true;
+    for (int d = 0; d < p; ++d) {
+        theta_plus_all[d] = theta_star;
+        theta_plus_all[d](d) += d2_eps;
+        theta_minus_all[d] = theta_star;
+        theta_minus_all[d](d) -= d2_eps;
 
-    for (int k = 0; k < K; ++k) {
-        // Set kernel state to theta_k (for the cross-covariance matvec
-        // inside calculatePotential). The RAII guard saved theta_star at
-        // entry; its destructor restores on scope exit.
-        kernel_guard.applyTheta(theta_grid[k]);
+        kernel_guard.applyTheta(theta_plus_all[d]);
+        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) { fd_ok = false; break; }
+        calculateMeanPrediction(y_train);
+        calculatePosteriorMeanPrediction();
+        alpha_plus[d] = a;
 
-        // alpha_k = alpha_star - sum_d z_d * (theta_k - theta_star)_d.
-        // O(p * N) vector ops -- NO Cholesky, NO kernel assembly for
-        // the training covariance. This is the algorithmic win.
-        const Eigen::VectorXd delta_k = theta_grid[k] - theta_star;
-        Eigen::VectorXd alpha_k = alpha_star;
-        for (int d = 0; d < p; ++d) {
-            alpha_k.noalias() -= z_d[d] * delta_k(d);
-        }
-        a = alpha_k;  // install for cross-cov matvec in calculatePotential
-
-        // phi_k via the MAP log-det (valid to first order in Delta_k; the
-        // phi_min subtraction in the mixture accumulation absorbs the
-        // constant log-det offset).
-        phi[k] = 0.5 * (y_train.dot(alpha_k) +
-                        L.diagonal().array().log().sum() * 2.0 +
-                        y_train.size() * std::log(2.0 * M_PI));
-
-        // Per-grid predictive mean at image1. Cross-cov matvec k(x*;theta_k)
-        // uses the updated kernel state and member `a` = alpha_k.
-        Observation scratch = image1;
-        calculatePotential(scratch);
-        mu_E[k] = scratch.E;
-        mu_G[k] = scratch.G;
-        any_valid = true;
+        kernel_guard.applyTheta(theta_minus_all[d]);
+        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) { fd_ok = false; break; }
+        calculateMeanPrediction(y_train);
+        calculatePosteriorMeanPrediction();
+        alpha_minus[d] = a;
     }
 
-    // Restore member `a` to alpha_star so the final MAP-state
-    // calculateMeanPrediction produces consistent predictions downstream.
+    // Restore kernel state + MAP Cholesky
+    kernel_guard.applyTheta(theta_star);
+    if (!fd_ok || !decomposeCovarianceMatrix(R_matrix, R_indices)) {
+        calculatePotential(image1);
+        return;
+    }
+    calculateMeanPrediction(y_train);
+    calculatePosteriorMeanPrediction();  // a = alpha_star
+
+    // ---- Grid loop REPLACED by direct 2nd-order TCOV-INLA correction -----
+    const int N_im = static_cast<int>(image1.R.rows());
+    const int D = static_cast<int>(image1.R.cols());
+    std::vector<FieldMatrixd> mu_E(1), mu_G(1);
+    std::vector<double> phi(1, 0.0);
+    bool any_valid = false;
+
+    // MAP prediction at theta* (base of the Taylor expansion)
+    Observation map_obs = image1;
+    calculatePotential(map_obs);
+
+    // Diagonal H^{-1} from the LaplaceINLA cache. L_scale_ = chol(H^{-1}).
+    Eigen::VectorXd H_inv_diag = Eigen::VectorXd::Zero(p);
+    {
+        const Eigen::MatrixXd& Ls = laplace_cache_->lScale();
+        const Eigen::MatrixXd H_inv_full = Ls * Ls.transpose();
+        for (int d = 0; d < p; ++d) H_inv_diag(d) = H_inv_full(d, d);
+    }
+
+    // Accumulate the 2nd-order correction per image1 point
+    Observation plus_obs, minus_obs;
+    FieldMatrixd corr_E = FieldMatrixd::Zero(1, N_im);
+    FieldMatrixd corr_G = FieldMatrixd::Zero(N_im, D);
+    const double inv_eps2 = 1.0 / (d2_eps * d2_eps);
+    for (int d = 0; d < p; ++d) {
+        kernel_guard.applyTheta(theta_plus_all[d]);
+        a = alpha_plus[d];
+        plus_obs = image1;
+        calculatePotential(plus_obs);
+
+        kernel_guard.applyTheta(theta_minus_all[d]);
+        a = alpha_minus[d];
+        minus_obs = image1;
+        calculatePotential(minus_obs);
+
+        const double scale = 0.5 * H_inv_diag(d) * inv_eps2;
+        corr_E.noalias() += scale *
+            (plus_obs.E - 2.0 * map_obs.E + minus_obs.E);
+        corr_G.noalias() += scale *
+            (plus_obs.G - 2.0 * map_obs.G + minus_obs.G);
+    }
+
+    // Restore kernel + alpha to MAP
+    kernel_guard.applyTheta(theta_star);
     a = alpha_star;
+
+    // Corrected prediction
+    image1.E = map_obs.E + corr_E;
+    image1.G = map_obs.G + corr_G;
+
+    mu_E[0] = image1.E;
+    mu_G[0] = image1.G;
+    phi[0] = 0.0;
+    any_valid = true;
+
+    // Silence unused-var warnings for variables that supported the
+    // prior K-grid path (z_d is still used for the sensitivity
+    // precompute but is not needed here).
+    (void)K;
+    (void)theta_grid;
+    (void)w_grid;
+    (void)z_d;
 
     // ---- Restore MAP Cholesky for downstream mixture accumulation ----
     // The kernel_guard dtor at end of scope restores (magn, ls, sigma2),

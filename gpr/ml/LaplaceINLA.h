@@ -165,6 +165,12 @@ public:
     int p() const { return static_cast<int>(theta_star_.size()); }
     int nGridPoints() const { return static_cast<int>(theta_k_.size()); }
 
+    /// Posterior-covariance square root L_scale = U * Lambda^{-1/2} in
+    /// z-space. The posterior covariance is H^{-1} = L_scale * L_scale^T.
+    /// Used by the 2nd-order TCOV correction in
+    /// GaussianProcessRegression::calculatePotentialLaplace.
+    const Eigen::MatrixXd& lScale() const { return L_scale_; }
+
 private:
     double evaluateNLMLAtTheta(const Eigen::VectorXd& y,
                                KernelBuilder kb,
