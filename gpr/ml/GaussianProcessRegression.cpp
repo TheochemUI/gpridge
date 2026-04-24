@@ -1601,23 +1601,29 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // we just need a right-hand side that back_solves through L_new;
     // the exact y_train reconstruction works for Gaussian likelihood.
 
-    // ---- TCOV-INLA 2nd-order analytical correction (partial scope) --------
+    // ---- TCOV-INLA 2nd-order analytical correction (full scope) ----------
     //
-    // Partial scope = (log_magn, log_magn) + (log_magn, log_ls_d) pairs;
-    // (log_ls, log_ls) and (log_sn, *) pairs are set to zero. A8 in
-    // python/tests/test_sympy_laplace_tcov_analytical.py gates this:
-    // when H_ls / H_magn >= 10 the partial captures >= 50 % of the full
-    // shift with sign agreement in the tight-posterior regime.
+    // Applies the analytical closed-form shift
     //
-    // compute() builds (n_ls + 1) full K_d matrices via
-    // assembleDirectionalCovarianceDerivatives and solves (n_ls + 1) +
-    // (n_ls + 1) Cholesky systems for z_d and beta_{0, d}. That cost is
-    // paid ONCE per outer dimer iteration. applyCorrection() builds the
-    // (n_ls + 1) cross-cov directional derivatives against the query
-    // R_mod and applies the scalar Taylor shift per query point.
+    //   m(x*) = mu_MAP(x*) + 0.5 * sum_{i<=j} H_inv(i,j) * d^2 mu / d theta_i d theta_j (x*)
     //
-    // If compute() refuses (e.g. n_ls <= 1 on a single-pairtype system,
-    // or Scalapack permutation is active) we fall back to MAP below.
+    // over all p(p+1)/2 upper-triangular (i, j) pairs in the SexpatCF
+    // direction space (log_magn, log_ls_1..log_ls_nls). Log_sn pairs are
+    // analytically zero on the cross-cov (A3 in
+    // python/tests/test_sympy_laplace_tcov_analytical.py).
+    //
+    // TCovSecondOrder::compute() uses the SexpatCF directional API to
+    // build K_d (first directional derivative) and K_{dd} (second
+    // directional derivative) in a single probe per d, then polarisation
+    // (A7) to recover K_{ij} for i < j from sum-direction probes. It
+    // solves (n_ls + 1) + (n_ls + 1)(n_ls + 2)/2 triangular systems for
+    // z_d and beta_{ij} on the MAP Cholesky, amortised across all
+    // predict calls in the outer dimer iteration.
+    //
+    // applyCorrection() builds the same directional cross-cov derivatives
+    // at the query R_mod and assembles the scalar Taylor shift per
+    // query point. If compute() refuses (n_ls <= 1 on a single-pairtype
+    // system, or Scalapack permutation is active) we fall back to MAP.
     const Eigen::VectorXd alpha_star = a;
     const Eigen::VectorXd theta_star = theta_grid.front();
 
