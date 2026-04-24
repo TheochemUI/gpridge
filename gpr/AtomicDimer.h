@@ -564,29 +564,51 @@ private:
     gpr::Index_t gp_predict_calls_ = 0;
 
     // Variance-gated acquisition: when GPR posterior variance at the
-    // query point drops below `variance_accept_tau_`, skip the accurate
-    // potential evaluation and trust the GP prediction. Zero or negative
-    // value disables the gate (preserves the MAP default behaviour).
-    // LAPLACE mode provides a calibrated posterior variance that
-    // accounts for hyperparameter uncertainty; MAP mode provides the
-    // point-estimate variance. The counter tracks how many accurate
-    // evaluations we skipped in the current run.
-    double variance_accept_tau_ = 0.0;
-    gpr::Index_t variance_skipped_accurate_calls_ = 0;
-
+    // query point drops below `config_.accept_tau`, skip the accurate
+    // potential evaluation and trust the GP prediction. A zero or
+    // negative `accept_tau` disables the gate entirely (preserves the
+    // MAP default behaviour). The LAPLACE path provides a calibrated
+    // posterior variance that accounts for hyperparameter uncertainty;
+    // MAP provides the point-estimate variance.
 public:
-    /// Enable variance-gated acquisition with the given acceptance
-    /// threshold. Setting `tau` <= 0 disables the gate.
-    void setVarianceAcceptTau(double tau) noexcept { variance_accept_tau_ = tau; }
+    struct VarianceGateConfig {
+        /// Threshold (in eV^2) below which the posterior variance at a
+        /// query triggers a GP-only prediction (skipping the accurate
+        /// potential call). <= 0 disables the gate.
+        double accept_tau = 0.0;
+    };
+
+    void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
+    {
+        variance_gate_ = cfg;
+    }
+    [[nodiscard]] const VarianceGateConfig& getVarianceGateConfig() const noexcept
+    {
+        return variance_gate_;
+    }
+
+    /// Convenience setter for the accept_tau threshold alone; the
+    /// default-constructed VarianceGateConfig is otherwise preserved.
+    void setVarianceAcceptTau(double tau) noexcept
+    {
+        variance_gate_.accept_tau = tau;
+    }
     [[nodiscard]] double getVarianceAcceptTau() const noexcept
     {
-        return variance_accept_tau_;
+        return variance_gate_.accept_tau;
     }
     [[nodiscard]] gpr::Index_t getVarianceSkippedAccurateCalls() const noexcept
     {
         return variance_skipped_accurate_calls_;
     }
 private:
+    VarianceGateConfig variance_gate_{};
+    gpr::Index_t variance_skipped_accurate_calls_ = 0;
+    // Reusable scratch observation for the variance probe inside
+    // maybeSkipAccurateViaVariance. Keeping it as a member avoids
+    // per-call heap allocations for the probe's R / E / G buffers on
+    // the hot dimer path.
+    gpr::Observation variance_probe_scratch_;
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;

@@ -16,6 +16,7 @@
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "laplace/ScopedKernelState.h"
+#include "laplace/TCovSecondOrder.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
@@ -1600,68 +1601,61 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // we just need a right-hand side that back_solves through L_new;
     // the exact y_train reconstruction works for Gaussian likelihood.
 
-    // ---- TCOV-INLA sensitivity / 2nd-order cache (analytical) -------------
+    // ---- TCOV-INLA 2nd-order analytical correction (partial scope) --------
     //
-    // The FD-based 1st-order (p Cholesky) and 2nd-order (2p Cholesky)
-    // precomputes that used to occupy this region are gone. Both have
-    // analytical closed forms in log-space (A1-A7 proofs in
-    // python/tests/test_sympy_laplace_tcov_analytical.py and T1-T4 in
-    // python/tests/test_sympy_laplace_trainable_cov.py). The analytical
-    // TCovSecondOrder cache in gpr/ml/laplace/TCovSecondOrder.cpp
-    // currently refuses to populate (compute() returns false) because
-    // the gradient-observation K_d / K_{ij} block plumbing is not yet
-    // wired through the SexpatCF surface. Until that lands the LAPLACE
-    // predict falls back to MAP below -- zero correction, well within
-    // the 1e-3 eV correctness bar, and without any extra Cholesky per
-    // outer dimer iter.
+    // Partial scope = (log_magn, log_magn) + (log_magn, log_ls_d) pairs;
+    // (log_ls, log_ls) and (log_sn, *) pairs are set to zero. A8 in
+    // python/tests/test_sympy_laplace_tcov_analytical.py gates this:
+    // when H_ls / H_magn >= 10 the partial captures >= 50 % of the full
+    // shift with sign agreement in the tight-posterior regime.
+    //
+    // compute() builds (n_ls + 1) full K_d matrices via
+    // assembleDirectionalCovarianceDerivatives and solves (n_ls + 1) +
+    // (n_ls + 1) Cholesky systems for z_d and beta_{0, d}. That cost is
+    // paid ONCE per outer dimer iteration. applyCorrection() builds the
+    // (n_ls + 1) cross-cov directional derivatives against the query
+    // R_mod and applies the scalar Taylor shift per query point.
+    //
+    // If compute() refuses (e.g. n_ls <= 1 on a single-pairtype system,
+    // or Scalapack permutation is active) we fall back to MAP below.
     const Eigen::VectorXd alpha_star = a;
     const Eigen::VectorXd theta_star = theta_grid.front();
-    const int p = static_cast<int>(theta_star.size());
-    (void)p;  // retained for the analytical path that will reference it
 
-    // ---- 2nd-order TCOV-INLA correction (analytical scaffold) ------------
-    //
-    // The FD 2nd-order path that used to live here performed 2p extra
-    // Cholesky factorisations per outer dimer iteration to finite-
-    // difference d^2 mu / d theta_d^2 in the predictive mean. That cost
-    // and its associated noise amplification are both removed in favour
-    // of the analytical closed forms proved in A1-A7
-    // (python/tests/test_sympy_laplace_tcov_analytical.py). The cache
-    // itself lives in gpr/ml/laplace/TCovSecondOrder.cpp.
-    //
-    // Until the gradient-observation block plumbing lands the cache's
-    // compute() returns false and this block degrades to the MAP
-    // prediction. The MAP prediction is mu_MAP(x*) = k(x*)^T alpha_star,
-    // which is a valid zero-th order of the Taylor expansion and sits
-    // inside the 1e-3 eV correctness bar by construction. The 1st-order
-    // TCOV sensitivity precompute above is retained (z_d vectors) for
-    // the future analytical path but is not used here.
-    const int N_im = static_cast<int>(image1.R.rows());
-    const int D = static_cast<int>(image1.R.cols());
-    std::vector<FieldMatrixd> mu_E(1), mu_G(1);
-    std::vector<double> phi(1, 0.0);
-    bool any_valid = false;
+    // Build the 2nd-order cache while the MAP Cholesky + alpha are still
+    // the current kernel state. H_inv is assembled from the cached
+    // eigendecomposition inside LaplaceINLA.
+    laplace::TCovSecondOrder cache2;
+    const Eigen::MatrixXd H_inv = laplace_cache_->hessianInverse();
+    const bool cache_ok = cache2.compute(*this, H_inv);
 
-    // MAP prediction at theta* (base of the Taylor expansion)
+    // MAP prediction at theta*. calculatePotential uses the current a,
+    // L, and sexpat kernel state (which ScopedKernelState guarantees is
+    // theta_star at this point). Writes MAP into map_obs.
     Observation map_obs = image1;
     calculatePotential(map_obs);
-
-    // Restore alpha to MAP (calculatePotential does not touch a).
-    a = alpha_star;
+    a = alpha_star;  // defensive: calculatePotential should not touch `a`
 
     image1.E = map_obs.E;
     image1.G = map_obs.G;
 
-    mu_E[0] = image1.E;
-    mu_G[0] = image1.G;
-    phi[0] = 0.0;
-    any_valid = true;
+    // Apply the analytical 2nd-order shift on top of the MAP prediction.
+    // Non-op if the cache refused to populate.
+    if (cache_ok) {
+        cache2.applyCorrection(*this, image1);
+    }
 
-    (void)K;
-    (void)theta_grid;
-    (void)w_grid;
-    (void)N_im;
-    (void)D;
+    // We produce a single effective mixture slot (MAP + analytical
+    // correction); the weight-normalisation path below uses K=1 with
+    // phi[0] = 0 -> w_final[0] = 1. The original K-grid variables
+    // remain in scope for the restore block and NaN-fallback branch;
+    // we consume them via N_im / D below without the unused-warning
+    // dance.
+    const int N_im = static_cast<int>(image1.R.rows());
+    const int D = static_cast<int>(image1.R.cols());
+    std::vector<FieldMatrixd> mu_E{image1.E};
+    std::vector<FieldMatrixd> mu_G{image1.G};
+    std::vector<double> phi{0.0};
+    bool any_valid = true;
 
     // ---- Restore MAP Cholesky for downstream mixture accumulation ----
     // The kernel_guard dtor at end of scope restores (magn, ls, sigma2),
@@ -1689,18 +1683,27 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         return;
     }
 
-    // Compute rho_k = exp(-Delta phi_k); Delta phi_k subtracts the
-    // quadratic Laplace surrogate. We do a max-shift for numerical
-    // stability (mirrors BMA and LaplaceINLA::fit).
+    // TCOV path collapses the K-point mixture into a single effective
+    // slot (MAP + analytical 2nd-order correction), so the weight
+    // normalisation iterates over `phi.size()` rather than the full
+    // CCD grid size K. For the analytical path this is 1; the
+    // max-shift + exp is a stable identity when phi[0] = 0 that keeps
+    // the downstream code path identical to the legacy grid-based
+    // mixture in structure.
+    const int K_eff = static_cast<int>(phi.size());
     double phi_min = std::numeric_limits<double>::infinity();
-    for (int k = 0; k < K; ++k)
+    for (int k = 0; k < K_eff; ++k) {
         if (std::isfinite(phi[k])) phi_min = std::min(phi_min, phi[k]);
-    Eigen::VectorXd w_final(K);
+    }
+    Eigen::VectorXd w_final(K_eff);
     double Z = 0.0;
-    for (int k = 0; k < K; ++k) {
-        const double rho = std::isfinite(phi[k]) ? std::exp(-(phi[k] - phi_min))
-                                                 : 0.0;
-        w_final(k) = w_grid(k) * rho;
+    for (int k = 0; k < K_eff; ++k) {
+        const double rho = std::isfinite(phi[k])
+                               ? std::exp(-(phi[k] - phi_min))
+                               : 0.0;
+        const double w_grid_k =
+            (k < static_cast<int>(w_grid.size())) ? w_grid(k) : 1.0;
+        w_final(k) = w_grid_k * rho;
         Z += w_final(k);
     }
     if (!(Z > 0.0)) {
@@ -1709,16 +1712,22 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     }
     w_final /= Z;
 
-    // Accumulate mixture mean into image1.E / image1.G.
+    // Accumulate mixture mean into image1.E / image1.G. For the
+    // analytical TCOV path K_eff = 1 and this is a no-op relative to
+    // the prior MAP + correction write.
     image1.E.resize(1, N_im);
     image1.G.resize(N_im, D);
     image1.E.setZero();
     image1.G.setZero();
-    for (int k = 0; k < K; ++k) {
+    for (int k = 0; k < K_eff; ++k) {
         if (!(w_final(k) > 0.0) || mu_E[k].size() == 0) continue;
         image1.E += w_final(k) * mu_E[k];
         image1.G += w_final(k) * mu_G[k];
     }
+    // Suppress unused-variable warnings for the K-grid vars that the
+    // analytical TCOV path bypasses. These remain declared for the
+    // restore block and the non-TCOV fallback branch above.
+    (void)K;
     ++num_of_potential_calls;
 }
 

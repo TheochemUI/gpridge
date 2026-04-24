@@ -981,29 +981,36 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
 {
     // Returns true iff the GPR posterior variance at obs.R is below
-    // variance_accept_tau_. When this returns true, the caller replaces
-    // the accurate potential evaluation with the GPR mean prediction
-    // already (the probe variance call leaves obs.E / obs.G untouched).
+    // the configured acceptance threshold. On skip, the obs is filled
+    // with the GPR mean prediction (so the caller sees a valid
+    // middle_point / image1 Observation without having invoked the
+    // true potential). Non-skip preserves obs unchanged.
     //
     // A zero/negative threshold disables the gate entirely.
-    if (variance_accept_tau_ <= 0.0) return false;
+    const double tau = variance_gate_.accept_tau;
+    if (tau <= 0.0) return false;
     if (gpr_model == nullptr) return false;
 
     // Probe variance at the query. calculateVarianceDispatched writes
-    // into obs.E (energy variance) and obs.G (gradient variance) in the
-    // MAP path and the LAPLACE-mixture variance otherwise. We only need
-    // the energy-variance max over the image(s); gradient variance is
-    // the higher-moment contribution and currently not used.
-    gpr::Observation probe;
-    probe.R = obs.R;
-    gpr_model->calculateVarianceDispatched(probe);
-    if (probe.E.size() == 0) return false;
+    // variance (not mean) into the Observation's E / G fields -- MAP
+    // writes the point-estimate variance, LAPLACE writes the mixture
+    // variance (calibrated posterior including hyperparameter
+    // uncertainty). We only gate on the energy-variance max over the
+    // image(s); gradient variance is a higher-moment contribution and
+    // currently not consumed by the gate.
+    //
+    // Uses a reusable member scratch buffer (`variance_probe_scratch_`)
+    // to avoid per-call heap allocations for .R / .E / .G on the hot
+    // dimer path.
+    variance_probe_scratch_.R = obs.R;
+    gpr_model->calculateVarianceDispatched(variance_probe_scratch_);
+    if (variance_probe_scratch_.E.size() == 0) return false;
 
-    const double var_max = probe.E.cwiseAbs().maxCoeff();
-    if (var_max >= variance_accept_tau_) return false;
+    const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
+    if (var_max >= tau) return false;
 
-    // GP is confident; emit the GPR mean prediction into obs (instead
-    // of the true potential).
+    // GP is confident; install the GPR mean prediction into obs (in
+    // place of the true potential call).
     gpr_model->calculatePotentialDispatched(obs);
     ++variance_skipped_accurate_calls_;
     return true;

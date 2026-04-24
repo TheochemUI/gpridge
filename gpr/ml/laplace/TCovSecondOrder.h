@@ -126,22 +126,13 @@ private:
     std::vector<Eigen::MatrixXd> K_ij_full_;
     // z_d = K^{-1} K_d alpha_star for d in {0..n_ls}; size (n_ls_ + 1)
     std::vector<Eigen::VectorXd> z_;
-    // beta_{0,d} (legacy partial-scope): size (n_ls_ + 1).
+    // beta_{0,d} (legacy partial-scope): size (n_ls_ + 1). Kept for
+    // API stability; applyCorrection uses beta_full_.
     std::vector<Eigen::VectorXd> beta_;
     // beta_{ij} = K^{-1} (K_i z_j + K_j z_i - K_{ij} alpha_star)
     // for all i <= j in {0..n_ls}. Upper-triangular, size
     // p_eff * (p_eff + 1) / 2.
     std::vector<Eigen::VectorXd> beta_full_;
-
-public:
-    /// Accessor for the full-scope beta cache; used by applyCorrection.
-    const std::vector<Eigen::VectorXd>& betaFull() const noexcept
-    {
-        return beta_full_;
-    }
-    const std::vector<Eigen::VectorXd>& zCache() const noexcept { return z_; }
-    const Eigen::VectorXd& alphaStar() const noexcept { return alpha_star_; }
-    const Eigen::MatrixXd& hInv() const noexcept { return H_inv_; }
 };
 
 }  // namespace laplace
