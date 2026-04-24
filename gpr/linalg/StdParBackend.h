@@ -86,6 +86,17 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return X;
 }
 
+inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
+    EigenMatrix X = B;
+    const int m = static_cast<int>(L.rows());
+    const int n = static_cast<int>(B.cols());
+    // Solve L^T X = B  (Left, Lower, Trans, NonUnit)
+    cblas_dtrsm(CblasColMajor, CblasLeft, CblasLower, CblasTrans,
+                CblasNonUnit, m, n, 1.0, L.data(), m, X.data(), m);
+    return X;
+}
+
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& L, const EigenMatrix& B)
 {

@@ -46,6 +46,11 @@ inline FieldMatrixd& SexpatCF::getLengthScaleRef()
     return lengthScale;
 }
 
+inline const FieldMatrixd& SexpatCF::getLengthScaleRef() const
+{
+    return lengthScale;
+}
+
 inline void SexpatCF::clear()
 {
     initialized = false;

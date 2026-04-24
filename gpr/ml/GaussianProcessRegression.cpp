@@ -29,6 +29,8 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <type_traits>
 #include <unordered_set>
 
 #include "../../backend/DistributionFunctions.h"
@@ -36,6 +38,19 @@
 #include "../auxiliary/Distance.h"
 
 namespace gpr {
+
+namespace {
+
+ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
+{
+    if (value == "exact") return ScgCurvatureMode::EXACT;
+    if (value == "finite_difference")
+        return ScgCurvatureMode::FINITE_DIFFERENCE;
+
+    throw std::invalid_argument("Unknown SCG curvature_mode: " + value);
+}
+
+}  // namespace
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
@@ -131,16 +146,22 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     // Initialize constant covariance function
     const_cov_fun->setConstSigma2(parameters.constSigma2.value);
 
-    if (parameters.check_derivative.value == "true")
-        opt_alg_settings.check_derivative = true;
-    else
-        opt_alg_settings.check_derivative = false;
-    opt_alg_settings.report_level = parameters.report_level.value;
-    opt_alg_settings.max_iter = parameters.max_iter.value;
-    opt_alg_settings.tolerance_func = parameters.tolerance_func.value;
-    opt_alg_settings.tolerance_sol = parameters.tolerance_sol.value;
-    opt_alg_settings.lambda_limit = parameters.lambda_limit.value;
-    opt_alg_settings.lambda = parameters.lambda.value;
+    const bool check_derivative = parameters.check_derivative.value == "true";
+    scg_opt_settings.common.check_derivative = check_derivative;
+    scg_opt_settings.common.report_level = parameters.report_level.value;
+    scg_opt_settings.common.max_iter = parameters.max_iter.value;
+    scg_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
+    scg_opt_settings.lambda_limit = parameters.lambda_limit.value;
+    scg_opt_settings.lambda = parameters.lambda.value;
+    scg_opt_settings.curvature_mode =
+        parseScgCurvatureMode(parameters.curvature_mode.value);
+
+    ceres_opt_settings.common.check_derivative = check_derivative;
+    ceres_opt_settings.common.report_level = parameters.report_level.value;
+    ceres_opt_settings.common.max_iter = parameters.max_iter.value;
+    ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 }
 
 // used to be update()
@@ -581,6 +602,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
                 log_man << "Energy field is empty!\n";
             }
         }
+        // When energy is non-finite, fall back to a sized zero gradient.
+        // setConstant(NaN) cascades through SCG's evaluate_penalized retry
+        // loop and corrupts the next iteration's gamma = (p.dot(r_new - r))
+        // / sigma step (per source-branch fix 352edc83).
+        energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
@@ -819,6 +845,82 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                     << "s sexpat_cf=" << sexpat_seconds << "s\n";
         }
     }
+}
+
+bool GaussianProcessRegression::evaluateDirectionalCurvature(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+    double& curvature)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+
+    if (!is_decomposed_succesfully || direction.size() == 0) return false;
+    if (sexpat_cov_func == nullptr) return false;
+    // Note: previously guarded on getLengthScaleRef().size() <= 1, which
+    // silently disabled the analytic oracle on single-pair-type systems
+    // and made the SCG step fall back to the finite-difference probe
+    // without warning. The closed-form derivation
+    // (Williams-Rasmussen 5.9: -(1/2) tr(ADAD) + (1/2) tr(AE)
+    //  + alpha^T DAD alpha - (1/2) alpha^T E alpha) is well-defined for
+    // any n_ls >= 0; assembleDirectionalCovarianceDerivatives + the
+    // SexpatCF kernels handle n_ls=1 correctly.
+
+    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+
+    // alpha = back_solve(L, b) = K_perm^{-1} (P y) lives in the same permuted
+    // frame as L. The directional derivatives below are assembled in the
+    // original (un-permuted) atom order, so we permute them to match L before
+    // doing the trace algebra. All traces here are basis-invariant under the
+    // symmetric similarity P (·) P^T, so the final scalar curvature is
+    // unaffected by which frame we operate in - what matters is that alpha,
+    // first, second, and L all agree.
+    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    EigenMatrix first, second;
+    assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction, first,
+                                             second);
+
+    if (first.size() == 0 || second.size() == 0) return false;
+
+    if (hasTrainingPermutation()) {
+        first = gpr::permuteSymmetricMatrix(first, training_permutation_);
+        second = gpr::permuteSymmetricMatrix(second, training_permutation_);
+    }
+
+    EigenMatrix solve_first =
+        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+    const double trace_adad =
+        linalg::trace_product(solve_first, solve_first.transpose());
+    const Eigen::VectorXd v = first * alpha;
+    const Eigen::VectorXd z = linalg::back_solve(L, linalg::forward_solve(L, v));
+
+#ifdef GPR_LINALG_SCALAPACK
+    const bool use_solve_based_trace =
+        linalg::ScalapackState::instance().nprocs() > 1;
+#else
+    const bool use_solve_based_trace = false;
+#endif
+
+    double trace_ae = 0.0;
+    if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+        trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+#endif
+    } else {
+        EigenMatrix invC = linalg::cholesky_inverse(L);
+        trace_ae = linalg::trace_product(invC, second);
+    }
+
+    const double quad = v.dot(z);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+    const double prior_curvature =
+        -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+    curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+                prior_curvature;
+    return std::isfinite(curvature);
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
@@ -1465,7 +1567,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
-    auto opt_settings = opt_alg_settings;
     const double max_log_magnsigma2 = std::log(2.0);
 
     if (parameters_cf.size() > 0) {
@@ -1478,26 +1579,41 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
     const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
     if (parameters_cf.size() > 1) {
-        opt_settings.use_tail_lower_barrier = true;
-        opt_settings.tail_lower_barrier = std::log(min_lengthscale);
+        scg_opt_settings.use_tail_lower_barrier = true;
+        scg_opt_settings.tail_lower_barrier = std::log(min_lengthscale);
         const double feasible_tail_start =
             std::log(min_lengthscale * 1.05);
         parameters_cf.tail(parameters_cf.size() - 1) =
             parameters_cf.tail(parameters_cf.size() - 1)
                 .array()
                 .max(feasible_tail_start);
+    } else {
+        scg_opt_settings.use_tail_lower_barrier = false;
+        scg_opt_settings.tail_lower_barrier =
+            -std::numeric_limits<double>::infinity();
     }
 
-    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_settings); },
-               popt);
+    std::visit(
+        [&](auto& opt) {
+            using OptType = std::decay_t<decltype(opt)>;
+            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                opt.setAlgorithmSettings(scg_opt_settings);
+            }
+#ifdef USE_CERES
+            else if constexpr (std::is_same_v<OptType, funcmin::Ceres>) {
+                opt.setAlgorithmSettings(ceres_opt_settings);
+            }
+#endif
+        },
+        popt);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()
                 << " data points.\n";
-        if (opt_settings.use_tail_lower_barrier) {
+        if (scg_opt_settings.use_tail_lower_barrier) {
             log_man << "Lengthscale lower barrier at exp("
-                    << opt_settings.tail_lower_barrier << ") = "
-                    << std::exp(opt_settings.tail_lower_barrier) << "\n";
+                    << scg_opt_settings.tail_lower_barrier << ") = "
+                    << std::exp(scg_opt_settings.tail_lower_barrier) << "\n";
         }
     }
 

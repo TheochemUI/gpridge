@@ -1,0 +1,60 @@
+#+TITLE: TLA+ Model for SCG Curvature-Mode Policy
+
+This note captures the control-flow policy for choosing the SCG curvature
+oracle. It is intentionally narrow: it models configuration parsing and the
+exact-versus-finite-difference selection rule, not the numerical optimizer.
+
+Files:
+
+- [[file:scg_curvature_mode.tla][scg_curvature_mode.tla]]
+- [[file:scg_curvature_mode.cfg][scg_curvature_mode.cfg]]
+
+The model encodes these rules:
+
+- missing config defaults to =exact=
+- =finite_difference= is only requested by explicit opt-in
+- unknown values are invalid and must error
+- requested =exact= may fall back to =finite_difference= only when the
+  kernel/backend cannot provide the exact oracle
+
+This matches the intended branch policy:
+
+- cut over to exact by default
+- retain finite differences as an explicit compatibility mode
+- reject unknown =curvature_mode= values instead of silently choosing exact
+
+What the model does not cover:
+
+- correctness of the exact-curvature algebra itself
+- floating-point behavior
+- performance claims
+- full SCG convergence
+
+Those are covered elsewhere:
+
+- symbolic derivation and tests in
+  [[file:../../python/tests/test_sympy_scg_exact_curvature.py][python/tests/test_sympy_scg_exact_curvature.py]]
+- implementation note in
+  [[file:scg_exact_curvature.org][scg_exact_curvature.org]]
+
+The model was checked locally with Apalache 0.56.1 using Java 26 and deadlock
+checking disabled for the terminal =done= states.
+
+Repository task:
+
+#+begin_src bash
+pixi run apalache-scg-curvature
+#+end_src
+
+Equivalent direct invocation:
+
+#+begin_src bash
+/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC \
+  -jar /usr/share/java/apalache/apalache.jar \
+  check --no-deadlock \
+  --config=docs/verification/scg_curvature_mode.cfg \
+  docs/verification/scg_curvature_mode.tla
+#+end_src
+
+Apalache currently ignores the fairness annotation in the spec, so the useful
+checked results here are the typed model plus the listed safety invariants.

@@ -48,6 +48,11 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return L.triangularView<Eigen::Lower>().solve(B);
 }
 
+inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
+{
+    return L.transpose().triangularView<Eigen::Upper>().solve(B);
+}
+
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const EigenMatrix& L, const EigenMatrix& B)
 {

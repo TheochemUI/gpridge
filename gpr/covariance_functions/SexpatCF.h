@@ -160,6 +160,35 @@ public:
         const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
         FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff);
 
+    /**
+     * @brief Evaluate the directional first and second derivatives of the
+     *        covariance matrix along a parameter-space direction.
+     *
+     * The direction is expressed in the packed log-parameter coordinates
+     * returned by combineParameters().
+     */
+    void calculateDirectionalCovarianceMatrix(
+        const Coord& x1, Coord& x2, const Eigen::VectorXd& direction,
+        FieldMatrixd& first, FieldMatrixd& second);
+
+    /**
+     * @brief Evaluate directional first and second derivatives of the
+     *        derivative-vs-value covariance block.
+     */
+    void calculateDirectionalCovarianceMatrixWithDerivatives(
+        const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
+        const Eigen::VectorXd& direction, FieldMatrixd& first,
+        FieldMatrixd& second);
+
+    /**
+     * @brief Evaluate directional first and second derivatives of the
+     *        derivative-vs-derivative covariance block.
+     */
+    void calculateDirectionalCovarianceMatrixWithDerivatives2(
+        const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
+        FieldMatrixIdx& dims2, const Eigen::VectorXd& direction,
+        FieldMatrixd& first, FieldMatrixd& second);
+
     // NOTE: ginput2/3/4 share logic; merging tracked as future cleanup
     /**
      * @brief Calculates covariances between the derivatives
@@ -226,6 +255,7 @@ public:
     inline double getMagnSigma2();
 
     inline FieldMatrixd& getLengthScaleRef();
+    inline const FieldMatrixd& getLengthScaleRef() const;
 
     inline void clear();
 
@@ -242,6 +272,13 @@ public:
      * vector.
      */
     inline Eigen::VectorXd combineParameters();
+
+    /**
+     * @brief Evaluate the second directional derivative of log p(theta)
+     *        along the packed log-parameter direction.
+     */
+    double calculateDirectionalLogPriorCurvature(
+        const Eigen::VectorXd& direction) const;
 
     /**
      * @brief Pre-compute and cache inverse distances for the given positions.
