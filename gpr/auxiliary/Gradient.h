@@ -99,8 +99,17 @@ private:
      * @param val2 Second value
      * @return
      */
-    double calculateDerivative(const double lengtScale2_rec, const double val1,
-                               const double val2);
+    // Inlined here so the gradient hot path (called billions of times per
+    // PET-MAD optimize via evaluateValueInDerivativeField below) can elide
+    // the cross-translation-unit function call. Cachegrind on synthetic
+    // n_obs=200 attributed 0.4% Ir + ~120M instructions to this trivial
+    // 4-multiply expression alone.
+    static inline double calculateDerivative(const double lengtScale2_rec,
+                                             const double val1,
+                                             const double val2)
+    {
+        return -4. * lengtScale2_rec * val1 * val2;
+    }
 
     /**
      * @brief Evaluates the derivative between two values.
@@ -118,11 +127,29 @@ private:
      * @param D Field of derivatives
      * @param D_pt Field of pairtype derivatives
      */
-    void evaluateValueInDerivativeField(
+    // Inlined here: cachegrind attributed 4.7% Ir to this function with
+    // 1.3 billion calls during a single-rank synthetic n_obs=200 train.
+    // Out-of-line in Gradient.cpp the compiler could not inline across the
+    // translation-unit boundary; bringing the body into the header lets
+    // every callsite (the inner (n,m) accumulation loop in
+    // calculateGradientBetweenMovingAtoms / MovingAndFrozen) elide the
+    // function-call overhead and constant-fold the calc_options branch.
+    static inline void evaluateValueInDerivativeField(
         const gpr::Pair<Eigen::Index>& at, const uint8_t calc_options,
         const uint8_t field_type, const double lengtScale2_rec,
         const gpr::Index_t pt, const double val1, const double val2,
-        gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd>& D_pt);
+        gpr::FieldMatrixd& D, std::vector<gpr::FieldMatrixd>& D_pt)
+    {
+        if (calc_options & field_type) {
+            const double deriv_ij =
+                calculateDerivative(lengtScale2_rec, val1, val2);
+            D(at.first, at.second) += deriv_ij;
+            // The _pt field is allocated when the corresponding bit shifted
+            // four positions to the left is set in calc_options.
+            if (calc_options & (field_type << 4))
+                D_pt[pt](at.first, at.second) -= deriv_ij;
+        }
+    }
 
     /**
      * @brief Calculate gradient between moving atoms
