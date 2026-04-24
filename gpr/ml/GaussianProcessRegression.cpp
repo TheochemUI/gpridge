@@ -15,6 +15,7 @@
 #include "FactorizedLikelihood.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
+#include "laplace/ScopedKernelState.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
@@ -1574,10 +1575,12 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         return;
     }
 
-    // ---- Save the current kernel state so grid iteration can reset it ----
-    const double saved_magn = sexpat_cov_func->getMagnSigma2();
-    FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
-    const double saved_sigma2 = sigma2;
+    // RAII guard: saves (magn, ls, sigma2) now; destructor restores on
+    // every exit path so the grid-point kernel mutations cannot leak to
+    // downstream callers. See gpr/ml/laplace/ScopedKernelState.h for
+    // rationale (pre-guard, this function had 80+ lines of manual
+    // save/restore with multiple state-leak-prone early returns).
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
 
     // Targets needed by evaluateEnergy + calculateMeanPrediction.
     // Reassemble from the current training data (R_matrix holds the
@@ -1590,9 +1593,7 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
         : Eigen::VectorXd{};
     if (y_train.size() == 0) {
-        sexpat_cov_func->setMagnSigma2(saved_magn);
-        sexpat_cov_func->getLengthScaleRef() = saved_ls;
-        sigma2 = saved_sigma2;
+        // kernel_guard destructor restores state on return.
         calculatePotential(image1);
         return;
     }
@@ -1611,14 +1612,11 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     bool any_valid = false;
 
     for (int k = 0; k < K; ++k) {
-        const Eigen::VectorXd& th = theta_grid[k];
-        // theta = (log magn, log ls..., log noise); apply to the kernel state.
-        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
-        const int n_ls = static_cast<int>(saved_ls.size());
-        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
-            sexpat_cov_func->getLengthScaleRef()(0, i) = std::exp(th(1 + i));
-        }
-        sigma2 = std::exp(th(th.size() - 1));
+        // Set kernel state to theta_k via the RAII guard's helper.
+        // Note: this mutates the same members the guard saved; the
+        // guard's destructor runs only once at end-of-scope, so no
+        // stack of saves is needed.
+        kernel_guard.applyTheta(theta_grid[k]);
 
         // Refresh Cholesky + mean prediction at theta_k.
         if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
@@ -1639,10 +1637,15 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         any_valid = true;
     }
 
-    // ---- Restore original state and cached MAP Cholesky ----
-    sexpat_cov_func->setMagnSigma2(saved_magn);
-    sexpat_cov_func->getLengthScaleRef() = saved_ls;
-    sigma2 = saved_sigma2;
+    // ---- Restore MAP Cholesky for downstream mixture accumulation ----
+    // The kernel_guard dtor at end of scope restores (magn, ls, sigma2),
+    // but we need the MAP-state Cholesky re-computed NOW so the final
+    // mixture-mean assignment into image1 is consistent. Apply theta*
+    // explicitly via the guard helper (which mirrors the dtor's action)
+    // so this block reads as a single pre-restore operation.
+    kernel_guard.applyTheta(theta_grid.empty() ? Eigen::VectorXd{} : theta_grid.front());
+    // theta_grid[0] is the CCD centre (z=0), which equals theta* by
+    // construction (see LaplaceINLA::buildGrid).
     if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
         // Unrecoverable; emit NaN and return.
         image1.E.resize(1, N_im);
