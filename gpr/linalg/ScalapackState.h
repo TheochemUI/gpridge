@@ -141,6 +141,7 @@ public:
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
+            desc_cache_.clear();
             initialized_ = false;
         }
 
@@ -158,13 +159,31 @@ public:
     }
 
     // Fill a 9-element ScaLAPACK descriptor for an (m x n) distributed matrix.
+    // The descriptor depends only on (m, n, mb_, ictxt_); since mb_ and ictxt_
+    // are stable between initialize() reconfigurations and a small number of
+    // distinct (m, n) shapes are reused per gradient call (training NxN cov,
+    // Nx1 RHS, derivative blocks), cache the BLACS descinit_ output so repeat
+    // shapes skip the Fortran call. The cache invalidates whenever
+    // initialize() actually reconfigures the grid (see desc_cache_.clear()
+    // call there).
     void make_desc(int m, int n, int* desc) const
     {
+        for (const auto& entry : desc_cache_) {
+            if (entry.m == m && entry.n == n) {
+                std::copy_n(entry.desc, 9, desc);
+                return;
+            }
+        }
         int lld = std::max(1, local_rows(m));
         int info = 0;
         int zero = 0;
         descinit_(desc, &m, &n, &mb_, &mb_, &zero, &zero, &ictxt_, &lld, &info);
         assert(info == 0);
+        DescCacheEntry entry;
+        entry.m = m;
+        entry.n = n;
+        std::copy_n(desc, 9, entry.desc);
+        desc_cache_.push_back(entry);
     }
 
     // Local row count for global dimension m on this rank.
@@ -531,6 +550,18 @@ private:
     int Inv_desc_[9] = {};
     int Inv_n_ = 0;
     bool has_inv_ = false;
+
+    // Cached BLACS descriptors keyed on (m, n). descinit_ depends only on
+    // (m, n, mb_, ictxt_) which are stable between initialize()
+    // reconfigurations, so a few-entry linear-search cache eliminates the
+    // per-call descinit_ overhead for the small set of repeat shapes
+    // (training NxN cov, Nx1 RHS, derivative NxN, etc.).
+    struct DescCacheEntry {
+        int m;
+        int n;
+        int desc[9];
+    };
+    mutable std::vector<DescCacheEntry> desc_cache_;
 };
 
 }  // namespace linalg
