@@ -105,6 +105,15 @@ private:
         return i * p_eff - (i * (i - 1)) / 2 + (j - i);
     }
 
+    /// Assemble first and/or second directional derivative of the
+    /// cross-covariance K(R_matrix, x_q) along `dir`. Either output
+    /// may be nullptr to skip that assembly. Private so it inherits
+    /// the friendship of TCovSecondOrder with GaussianProcessRegression.
+    static void assembleCrossCovDirectional(
+        GaussianProcessRegression& gpr, const Eigen::MatrixXd& x_q,
+        const Eigen::VectorXd& q_ind, const Eigen::VectorXd& dir,
+        Eigen::MatrixXd* K_first_out, Eigen::MatrixXd* K_second_out);
+
     bool valid_{false};
     std::size_t n_ls_{0};                  // number of lengthscale dims
     Eigen::VectorXd alpha_star_;           // MAP alpha = K_star^-1 y
