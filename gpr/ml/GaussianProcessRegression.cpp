@@ -826,6 +826,70 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     }
 }
 
+bool GaussianProcessRegression::evaluateDirectionalCurvature(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+    double& curvature)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+
+    if (!is_decomposed_succesfully || direction.size() == 0) return false;
+    if (sexpat_cov_func == nullptr) return false;
+    // Note: previously guarded on getLengthScaleRef().size() <= 1, which
+    // silently disabled the analytic oracle on single-pair-type systems
+    // and made the SCG step fall back to the finite-difference probe
+    // without warning. The closed-form derivation
+    // (Williams-Rasmussen 5.9: -(1/2) tr(ADAD) + (1/2) tr(AE)
+    //  + alpha^T DAD alpha - (1/2) alpha^T E alpha) is well-defined for
+    // any n_ls >= 0; assembleDirectionalCovarianceDerivatives + the
+    // SexpatCF kernels handle n_ls=1 correctly.
+
+    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+
+    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    EigenMatrix first, second;
+    assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction, first,
+                                             second);
+
+    if (first.size() == 0 || second.size() == 0) return false;
+
+    EigenMatrix solve_first =
+        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+    const double trace_adad =
+        linalg::trace_product(solve_first, solve_first.transpose());
+    const Eigen::VectorXd v = first * alpha;
+    const Eigen::VectorXd z = linalg::back_solve(L, linalg::forward_solve(L, v));
+
+#ifdef GPR_LINALG_SCALAPACK
+    const bool use_solve_based_trace =
+        linalg::ScalapackState::instance().nprocs() > 1;
+#else
+    const bool use_solve_based_trace = false;
+#endif
+
+    double trace_ae = 0.0;
+    if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+        trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+#endif
+    } else {
+        EigenMatrix invC = linalg::cholesky_inverse(L);
+        trace_ae = linalg::trace_product(invC, second);
+    }
+
+    const double quad = v.dot(z);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+    const double prior_curvature =
+        -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+    curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+                prior_curvature;
+    return std::isfinite(curvature);
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
