@@ -179,6 +179,7 @@ bench-omp-scaling = { cmd = "bash scripts/bench_omp_scaling.sh" }
 bench-petmad-uncertainty = { cmd = "bash scripts/bench_petmad_uncertainty.sh" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
+profile-petmad-laplace = { cmd = "bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }
 profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 
 [feature.docs.tasks]

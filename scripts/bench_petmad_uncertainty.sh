@@ -77,6 +77,14 @@ SUMMARY="${OUT_DIR}/petmad_uncertainty_summary.txt"
 : > "${SUMMARY}"
 
 MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS)
+# Profiler wiring (mpiP / TAU / similar): propagate LD_PRELOAD and MPIP
+# tunables into each rank. Used by scripts/profile_petmad_uncertainty_mpip.sh.
+if [[ -n "${GPR_MPI_LD_PRELOAD:-}" ]]; then
+    MPI_ENV_ARGS+=(-x "LD_PRELOAD=${GPR_MPI_LD_PRELOAD}")
+fi
+if [[ -n "${GPR_MPIP:-}" ]]; then
+    MPI_ENV_ARGS+=(-x "MPIP=${GPR_MPIP}")
+fi
 
 echo "=== PetMAD MAP-vs-LAPLACE bench ==="
 echo "  modes : ${MODES}"
