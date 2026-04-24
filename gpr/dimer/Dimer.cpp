@@ -410,7 +410,7 @@ void Dimer::calculatePotential(const uint8_t potential,
         case POTENTIAL_GP:
             gpr::assertMsg(gpr_model != nullptr,
                            "Error! NULL pointer is passed!");
-            gpr_model->calculatePotentialDispatched(image1);
+            gpr_model->calculatePotential(image1);
             break;
 
         // This case is used in unit tests
