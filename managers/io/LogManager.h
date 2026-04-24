@@ -15,6 +15,10 @@
 
 #include <iostream>
 
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
+
 namespace gpr {
 namespace io {
 
@@ -34,7 +38,13 @@ public:
     template <typename T>
     inline LogManager& operator<<(const T& data)
     {
-        // NOTE: file logging not yet implemented; currently writes to clog
+#ifdef GPR_LINALG_SCALAPACK
+        int rank = 0;
+        int init = 0;
+        MPI_Initialized(&init);
+        if (init) MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        if (rank != 0) return *this;
+#endif
         std::clog << data;
         return *this;
     }

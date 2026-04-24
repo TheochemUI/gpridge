@@ -13,7 +13,11 @@
 #include "AtomicDimer.h"
 
 #include <cmath>
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <limits>
 
@@ -56,6 +60,7 @@ AtomicDimer::AtomicDimer()
     gpr_model = std::make_unique<gpr::GaussianProcessRegression>();
 
     num_of_gen_potential_calls = 0;
+    profile_phase_timing_ = std::getenv("GPR_PROFILE_DIMER_TIMES") != nullptr;
     early_params._threshold = 0.4;
     early_params._use_adaptive_threshold = true;
     early_params._adaptive_A = 1.3;
@@ -72,9 +77,9 @@ AtomicDimer::~AtomicDimer()
 void AtomicDimer::clear()
 {
     atoms_config.clear();
-    cell_dimensions[0] = {};
-    cell_dimensions[1] = {};
-    cell_dimensions[2] = {};
+    cell_dimensions[0].setZero();
+    cell_dimensions[1].setZero();
+    cell_dimensions[2].setZero();
     orient_init.resize(0, 0);
 
     middle_point_init.clear();
@@ -94,10 +99,59 @@ void AtomicDimer::clear()
     ratio_at_limit = 0;
     actdist_fro = 0.;
     num_bigiter_initparam = 0;
+    num_bigiter_initloc = 0;
 
     curvature_final = 0.;
 
     gpr_model.reset();
+    accurate_potential_seconds_ = 0.0;
+    gp_optimize_seconds_ = 0.0;
+    gp_predict_seconds_ = 0.0;
+    accurate_potential_calls_ = 0;
+    gp_optimize_calls_ = 0;
+    gp_predict_calls_ = 0;
+}
+
+void AtomicDimer::optimizeGPRModel()
+{
+    const auto start = std::chrono::steady_clock::now();
+    gpr_model->optimize(all_obs);
+    if (!profile_phase_timing_) return;
+
+    gp_optimize_seconds_ +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    ++gp_optimize_calls_;
+}
+
+void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
+{
+    const auto start = std::chrono::steady_clock::now();
+    gpr_model->calculatePotential(obs);
+    if (!profile_phase_timing_) return;
+
+    gp_predict_seconds_ +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    ++gp_predict_calls_;
+}
+
+void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
+{
+    if (!profile_phase_timing_) return;
+
+    const double other_seconds = std::max(
+        0.0, elapsed_seconds - accurate_potential_seconds_ -
+                 gp_optimize_seconds_ - gp_predict_seconds_);
+
+    log_man << "Phase timing summary:\n";
+    log_man << " Accurate potential: " << accurate_potential_seconds_ << "s"
+            << " across " << accurate_potential_calls_ << " calls\n";
+    log_man << " GP optimize: " << gp_optimize_seconds_ << "s"
+            << " across " << gp_optimize_calls_ << " calls\n";
+    log_man << " GP predict: " << gp_predict_seconds_ << "s"
+            << " across " << gp_predict_calls_ << " calls\n";
+    log_man << " Other/control: " << other_seconds << "s\n";
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -215,7 +269,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         reduced_obs.E.resize(1, 1);
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
 
-        gpr_model->calculatePotential(reduced_obs);
+        calculateApproximatePotential(reduced_obs);
 
         for (gpr::Index_t j = 0; j < approx_obs.R.cols(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
@@ -227,7 +281,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             checkRotationalConvergence(orient, orient_old, stop_criteria);
     } else {
         terminate_loop = true;
-        log_man << "Terminated due to R_obs is empty\n";
+        log_man << "Dimer rotation converged (omega < T_anglerot); "
+                   "skipping image-1 update\n";
     }
 
     return terminate_loop;
@@ -465,11 +520,19 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
 void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
                                   const gpr::Coord& orient_latest_conv,
                                   const gpr::Coord& orient_init_gpr,
+                                  const gpr::Index_t outer_iter_idx,
                                   gpr::Coord& R_previous,
                                   gpr::Coord& orient_previous,
                                   gpr::Observation& middle_point,
                                   gpr::Coord& orient)
 {
+    if (outer_iter_idx < num_bigiter_initloc) {
+        middle_point.R = middle_point_init.R;
+        orient = orient_init_gpr;
+        log_man << "Started relaxation phase from the initial location.\n";
+        return;
+    }
+
     if (assume_many_iterations || R_previous.size() == 0) {
         if (R_latest_conv.size() != 0) {
             middle_point.R = R_latest_conv;
@@ -522,7 +585,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         gpr::field::appendRows(approx_obs.R, temp);
-        gpr_model->calculatePotential(approx_obs);
+        calculateApproximatePotential(approx_obs);
 
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
@@ -560,7 +623,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // 'atoms_config'
         if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
             log_man << "updateActiveFrozenAtoms\n";
-            gpr_model->optimize(all_obs);
+            optimizeGPRModel();
         }
 
         // Limit the move if any atom-wise step length is larger than
@@ -582,6 +645,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // )
         if (inner_iter > 0) {
             if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+                if (!assume_many_iterations) {
+                    R_previous = middle_point.R;
+                    orient_previous = orient;
+                }
                 log_man
                     << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
@@ -678,7 +745,7 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
             current_coord(2) = orig_coord(2) + k * debug_output_info.dz;
             gpr::coord::set(tmp_obs.R, 0, 0, current_coord);
 
-            gpr_model->calculatePotential(tmp_obs);
+            calculateApproximatePotential(tmp_obs);
 
             loc_R.row(counter) = Eigen::Map<Eigen::RowVectorXd>(
                 tmp_obs.R.data(), tmp_obs.R.size());
@@ -838,11 +905,50 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 {
     aux::ProblemSetUp problem_setup;
 
+    // Helper: call potential on rank 0 only, broadcast result
+    auto callPotentialBcast = [&](gpr::Observation& obs) {
+#ifdef GPR_LINALG_SCALAPACK
+        int rank = 0, nprocs = 1;
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        }
+        if (mpi_up && nprocs > 1) {
+            if (rank == 0) {
+                problem_setup.calculateGeneralPotential(
+                    atoms_config, cell_dimensions, obs, general_potential,
+                    num_of_gen_potential_calls);
+            } else {
+                Eigen::Index nr = obs.R.rows(), nc = obs.R.cols();
+                obs.E.resize(nr, 1);
+                obs.G.resize(nr, nc);
+                ++num_of_gen_potential_calls;
+            }
+            MPI_Bcast(obs.E.data(), static_cast<int>(obs.E.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(obs.G.data(), static_cast<int>(obs.G.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else
+#endif
+        {
+            problem_setup.calculateGeneralPotential(
+                atoms_config, cell_dimensions, obs, general_potential,
+                num_of_gen_potential_calls);
+        }
+    };
+
     if (middle_point_init.E.size() == 0) {
-        // Calculate energy and gradient at the middle point of the dimer
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential,
-                                                num_of_gen_potential_calls);
+        const auto start = std::chrono::steady_clock::now();
+        callPotentialBcast(middle_point);
+        if (profile_phase_timing_) {
+            accurate_potential_seconds_ +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start)
+                    .count();
+            ++accurate_potential_calls_;
+        }
 
         // Set zero level of biased potential to the energy of the middle point
         // of the initial dimer
@@ -855,9 +961,15 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     } else {
         E_zero_level = middle_point_init.E;
 
-        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
-                                                middle_point, general_potential,
-                                                num_of_gen_potential_calls);
+        const auto start = std::chrono::steady_clock::now();
+        callPotentialBcast(middle_point);
+        if (profile_phase_timing_) {
+            accurate_potential_seconds_ +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                              start)
+                    .count();
+            ++accurate_potential_calls_;
+        }
 
         middle_point.E = middle_point_init.E;
         middle_point.G = middle_point_init.G;
@@ -875,12 +987,50 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(
 {
     aux::ProblemSetUp problem_setup;
 
-    problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions, obs,
-                                            general_potential,
-                                            num_of_gen_potential_calls);
+    // Force eval: rank 0 only, broadcast to all ranks
+    auto callPotBcast = [&](gpr::Observation& o) {
+#ifdef GPR_LINALG_SCALAPACK
+        int rank = 0, nprocs = 1;
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        }
+        if (mpi_up && nprocs > 1) {
+            if (rank == 0) {
+                problem_setup.calculateGeneralPotential(
+                    atoms_config, cell_dimensions, o, general_potential,
+                    num_of_gen_potential_calls);
+            } else {
+                Eigen::Index nr = o.R.rows(), nc = o.R.cols();
+                o.E.resize(nr, 1);
+                o.G.resize(nr, nc);
+                ++num_of_gen_potential_calls;
+            }
+            MPI_Bcast(o.E.data(), static_cast<int>(o.E.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(o.G.data(), static_cast<int>(o.G.size()),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else
+#endif
+        {
+            problem_setup.calculateGeneralPotential(
+                atoms_config, cell_dimensions, o, general_potential,
+                num_of_gen_potential_calls);
+        }
+    };
 
+    const auto start = std::chrono::steady_clock::now();
+    callPotBcast(obs);
+    if (profile_phase_timing_) {
+        accurate_potential_seconds_ +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          start)
+                .count();
+        ++accurate_potential_calls_;
+    }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
-
     all_obs.append(obs);
 }
 
@@ -913,7 +1063,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         }
 
         gpr_model->setHyperparameters(all_obs, atoms_config);
-        gpr_model->optimize(all_obs);
+        optimizeGPRModel();
 
         orient_old = orient;
         orient = orient_init;
@@ -921,7 +1071,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         gpr::field::appendRows(approx_obs.R, temp);
-        gpr_model->calculatePotential(approx_obs);
+        calculateApproximatePotential(approx_obs);
 #ifdef WITH_HDF5
         H5Easy::dump(
             file,
@@ -1010,16 +1160,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         pruneObservedData();
 
-        bool update_sexpat_param = false;
-        if (outer_iter < 1 ||
+        const bool reinitialize_hyperparameters =
+            outer_iter < num_bigiter_initparam ||
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
-                                    .cols()) {
-            update_sexpat_param = true;
-        }
-        gpr_model->setHyperparameters(all_obs, atoms_config,
-                                      update_sexpat_param);
-        gpr_model->optimize(all_obs);
+                                    .cols();
+        gpr_model->setHyperparameters(
+            all_obs, atoms_config, reinitialize_hyperparameters,
+            reinitialize_hyperparameters, reinitialize_hyperparameters);
+        optimizeGPRModel();
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
@@ -1033,7 +1182,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         orient = orient_init_gpr;
 
         defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
-                        R_previous, orient_previous, middle_point, orient);
+                        outer_iter, R_previous, orient_previous, middle_point,
+                        orient);
 
         curvature = performRotationAndTranslationWithGPR(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
@@ -1090,6 +1240,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         eigen_data.first = 0;
         eigen_data.second = orient_init;
         assignFinalResults(middle_point, eigen_data);
+        const double elapsed_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          start)
+                .count();
+        logPhaseTimingSummary(elapsed_seconds);
         return;
     }
 
@@ -1123,10 +1278,11 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     elp_time = std::chrono::steady_clock::now() - start;
     log_man << "Elapsed time: " << elp_time.count() << "s\n";
+    logPhaseTimingSummary(elp_time.count());
 
-    std::cout << middle_point.R << '\n';
-    std::cout << middle_point.E << '\n';
-    std::cout << middle_point.G << '\n';
+    log_man << middle_point.R << '\n';
+    log_man << middle_point.E << '\n';
+    log_man << middle_point.G << '\n';
 }
 
 } /* namespace atmd */

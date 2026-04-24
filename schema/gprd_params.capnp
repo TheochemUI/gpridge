@@ -60,6 +60,8 @@ struct RelaxationControl {
   convergence @3 :ConvergenceCriteria; # Holds T_anglerot_gp and the force criterion for the GP surface
   assumeManyIterations @4 :Bool; # Maps to islarge_num_iter
   useGprForInitialTranslation @5 :Bool = true; # Maps to inittrans_nogp (inverted)
+  warmupFromInitialLocation @6 :UInt64; # Maps to num_bigiter_initloc
+  warmupFromInitHyperparameters @7 :UInt64; # Maps to num_bigiter_initparam
 }
 
 

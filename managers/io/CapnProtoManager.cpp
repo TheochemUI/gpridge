@@ -89,6 +89,10 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.num_iter.value = relaxationReader.getMaxInnerIterations();
     parameters.num_iter_rot_gp.value =
         relaxationReader.getMaxRotationIterations();
+    parameters.num_bigiter_initloc.value =
+        relaxationReader.getWarmupFromInitialLocation();
+    parameters.num_bigiter_initparam.value =
+        relaxationReader.getWarmupFromInitHyperparameters();
     parameters.islarge_num_iter.value =
         relaxationReader.getAssumeManyIterations() ? 1 : 0;
     // Note: 'inittrans_nogp' is not present in the legacy struct, but if it

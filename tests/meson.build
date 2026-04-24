@@ -56,9 +56,61 @@ test_array = [  #
     # test_dimer_integration registered separately below with extended timeout
     ['test_distfuncs', files('backend/DistributionFunctionsTest.cpp')],
     ['test_managers_io', files('managers/io/FileManagerTest.cpp')],
+    ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
 ]
+
+if linalg_backend == 'scalapack'
+    mpiexec = find_program('mpiexec', 'mpirun', required: true)
+    scalapack_test_exe = executable(
+        'test_scalapackbackend',
+        sources: files('gpr/linalg/ScalapackBackendTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_scalapackbackend', mpiexec,
+         args: ['-np', '1', '--oversubscribe', scalapack_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+
+    mpi_consistency_exe = executable(
+        'test_scalapack_mpi_consistency',
+        sources: files('gpr/ScalapackMPIConsistencyTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_mpi_consistency_np1', mpiexec,
+         args: ['-np', '1', '--oversubscribe', mpi_consistency_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+    test('test_mpi_consistency_np4', mpiexec,
+         args: ['-np', '4', '--oversubscribe', mpi_consistency_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+
+    scaling_test_exe = executable(
+        'test_scalapack_scaling',
+        sources: files('gpr/ScalapackScalingTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_scaling_np1', mpiexec,
+         args: ['-np', '1', '--oversubscribe', scaling_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 120)
+    test('test_scaling_np4', mpiexec,
+         args: ['-np', '4', '--oversubscribe', scaling_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 120)
+endif
 
 foreach test : test_array
     test(

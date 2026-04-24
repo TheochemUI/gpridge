@@ -1,0 +1,81 @@
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "prepare_petmad_assets.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("prepare_petmad_assets", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_default_petmad_assets_are_repo_local():
+    module = load_module()
+
+    assets = module.default_petmad_assets(ROOT)
+
+    assert assets["pos"] == ROOT / "bench_data" / "petmad" / "d016_pos.con"
+    assert assets["orient"] == ROOT / "bench_data" / "petmad" / "d016_direction.dat"
+    assert assets["config"] == ROOT / "bench_data" / "petmad" / "d016_params.bin"
+    assert assets["model"] == ROOT / "bench_data" / "petmad" / "pet-mad-s-v1.5.0.pt"
+    for path in assets.values():
+        assert str(path).startswith(str(ROOT))
+
+
+def test_write_capnp_params_from_toml(tmp_path):
+    capnp = pytest.importorskip("capnp")
+    module = load_module()
+    output = tmp_path / "d016_params.bin"
+
+    module.write_capnp_params(
+        config_toml=ROOT / "bench_data" / "petmad" / "d016_params.toml",
+        schema_path=ROOT / "schema" / "gprd_params.capnp",
+        output_path=output,
+    )
+
+    assert output.exists()
+    assert output.stat().st_size > 0
+
+    schema = capnp.load(str(ROOT / "schema" / "gprd_params.capnp"))
+    with output.open("rb") as handle:
+        message = schema.InputParameters.read(handle)
+
+    assert message.problem.actdistFro == 30.3
+    assert message.problem.dimerSep == 0.01
+    assert message.problem.relaxation.warmupFromInitialLocation == 0
+    assert message.problem.relaxation.warmupFromInitHyperparameters == 1
+    assert message.gpr.gpSigma2 == 1.0e-5
+    assert message.optimizer.maxIter == 400
+
+
+def test_export_upet_model_uses_pinned_petmad_release(tmp_path, monkeypatch):
+    module = load_module()
+    calls = []
+
+    class FakeUpet:
+        @staticmethod
+        def save_upet(**kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setitem(sys.modules, "upet", FakeUpet)
+
+    output = tmp_path / "pet-mad-s-v1.5.0.pt"
+    module.export_upet_model(output)
+
+    assert calls == [
+        {
+            "model": "pet-mad",
+            "size": "s",
+            "version": "1.5.0",
+            "output": str(output),
+        }
+    ]

@@ -66,6 +66,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         func_count++;
         grad_count++;
 
+        if (gradient.size() != w_current.size()) {
+            if (settings.report_level >= 1 && std::isfinite(energy)) {
+                log_man << " Warning! Objective returned a gradient of size "
+                        << gradient.size() << " for " << w_current.size()
+                        << " parameters; treating the step as invalid.\n";
+            }
+            gradient = Eigen::VectorXd::Zero(w_current.size());
+            energy = std::numeric_limits<double>::infinity();
+            return;
+        }
+
+        if (!std::isfinite(energy)) {
+            gradient.setZero();
+            return;
+        }
+
         // 2. Apply the barrier penalty
         const double boundary_gap = max_log_magnSigma2 - w_current(0);
 
@@ -83,6 +99,48 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             //     log_man << "Barrier contribution (-e,g) " << energy << ", "
             //             << gradient(0) << "\n";
         }
+
+        if (!std::isfinite(energy)) return;
+
+        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
+            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+                const double gap =
+                    w_current(i) - settings.tail_lower_barrier;
+                if (gap <= 1e-9) {
+                    energy = std::numeric_limits<double>::infinity();
+                    gradient.setZero();
+                    return;
+                }
+                energy -= barrier_strength * std::log(gap);
+                gradient(i) -= barrier_strength / gap;
+            }
+        }
+    };
+
+    auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
+        if (settings.report_level < 1) return;
+
+        if (trial(0) >= max_log_magnSigma2 - 1e-9) {
+            log_man << " Warning! Proposed SCG step crossed the "
+                       "log(magnSigma2) barrier; increasing lambda and "
+                       "retrying\n";
+            return;
+        }
+
+        if (settings.use_tail_lower_barrier && trial.size() > 1) {
+            for (Eigen::Index i = 1; i < trial.size(); ++i) {
+                if (trial(i) <= settings.tail_lower_barrier + 1e-9) {
+                    log_man << " Warning! Proposed SCG step crossed the "
+                               "log-lengthscale floor; increasing lambda and "
+                               "retrying\n";
+                    return;
+                }
+            }
+        }
+
+        log_man << " Warning! Proposed SCG step produced a non-finite GP "
+                   "objective (likely non-PD covariance); increasing lambda "
+                   "and retrying\n";
     };
 
     // Initial function value and gradient
@@ -148,9 +206,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         evaluate_penalized(x_new, f_new, r_new);
 
         while (std::isinf(f_new) || std::isnan(f_new)) {
-            log_man << " Warning! Function value at xnew not finite "
-                       "or a number"
-                    << "\n";
+            log_nonfinite_step_reason(x_new);
 
             settings.lambda = std::min(4. * settings.lambda, lambdamax);
             delta = gamma + settings.lambda * kappa;
@@ -165,8 +221,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             ++grad_count;
             fail_count++;
             if (fail_count > 100) {
-                log_man << " Critical! Too many failures"
-                        << "\n";
+                if (settings.report_level >= 1)
+                    log_man << " Critical! Too many failures\n";
                 this->failedOptim = true;
                 break;
             }

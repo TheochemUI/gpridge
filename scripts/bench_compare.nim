@@ -72,6 +72,19 @@ proc createVenv(path, python: string) =
 proc venvPython(venvPath: string): string =
   venvPath / "bin" / "python"
 
+proc purelibDir(python: string): string =
+  runOrDie(&"""{python} -c "import sysconfig; print(sysconfig.get_paths()['purelib'])" """)
+
+proc syncPythonSources(repoDir, python: string) =
+  let pkgDir = purelibDir(python) / "gpr_optim"
+  for relPath in [
+    "python/gpr_optim/__init__.py",
+    "python/gpr_optim/_api.py",
+    "python/gpr_optim/_adapters.py",
+    "python/gpr_optim/_calculator.py",
+  ]:
+    copyFile(repoDir / relPath, pkgDir / splitPath(relPath).tail)
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -117,9 +130,9 @@ proc main() =
 
   # Install bench deps into both venvs (ASV, spyglass, pypotlib)
   banner("Installing benchmark dependencies ...")
-  const spyglass = "git+https://github.com/airspeed-velocity/asv_spyglass.git@cleanerDesign"
-  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv \"{spyglass}\"")
-  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv \"{spyglass}\"")
+  const spyglass = "asv-spyglass==0.1.0"
+  discard runOrDie(&"uv pip install --python {basePython} pypotlib asv {spyglass}")
+  discard runOrDie(&"uv pip install --python {prPython} pypotlib asv {spyglass}")
   discard run("asv machine --yes")
 
   # Wipe stale ASV results to avoid picking up old files during comparison.
@@ -151,7 +164,7 @@ proc main() =
       "/bin/bash", args = ["-c",
         &"""cd {worktreeDir} && \
            rm -rf build/cp* && \
-           uv pip install --python {basePython} -e . 2>&1"""],
+           uv pip install --python {basePython} . 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
@@ -159,7 +172,7 @@ proc main() =
       "/bin/bash", args = ["-c",
         &"""cd {repo} && \
            rm -rf build/cp* && \
-           uv pip install --python {prPython} -e . 2>&1"""],
+           uv pip install --python {prPython} . 2>&1"""],
       options = {poUsePath, poStdErrToStdOut}
     )
 
@@ -177,6 +190,9 @@ proc main() =
     if prBuildCode != 0:
       stderr.writeLine &"\nPR branch build failed:\n{prBuildOut}"
       quit 1
+
+    syncPythonSources(worktreeDir, basePython)
+    syncPythonSources(repo, prPython)
 
     # -- Phase 2: benchmark sequentially (no CPU contention) ---------------
     banner(&"Benchmarking {baseBranch} ...")
@@ -263,7 +279,6 @@ proc main() =
     echo ""
     discard execCmd(
       &"""{spyglassBin} compare --sort ratio """ &
-      &"""--label-before "{baseBranch}" --label-after "{prRef}" """ &
       &""""{beforeFile}" "{afterFile}" "{benchJson}" """)
 
     echo &"\nCompleted in {elapsed:.1f}s. Results in {AsvResultsDir}/"

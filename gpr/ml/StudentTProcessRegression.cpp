@@ -87,9 +87,8 @@ void StudentTProcessRegression::evaluateGradient(
     double correction_factor = (1.0 - tp_scale) * 0.5;
 
     if (std::abs(correction_factor) > 1e-30) {
-        EigenMatrix invC = linalg::cholesky_inverse(L);
         Eigen::VectorXd alpha;
-        alpha.noalias() = invC * y;
+        alpha = linalg::back_solve(L, b);
 
         Eigen::VectorXd uDdim;
         extractUniqueIndices(x_ind, uDdim);

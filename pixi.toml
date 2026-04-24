@@ -6,6 +6,9 @@ authors = ["Rohit Goswami <rog32@hi.is>", "Maxim Masterov", "Satish Kamath"]
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
+[pypi-options]
+extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
+
 [tasks]
 
 [dependencies]
@@ -25,14 +28,25 @@ benchmark = ">=1.9.5,<2"
 [environments]
 analysis = {features = ["analysis"]}
 docs = {features = ["docs"]}
+petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
 proofs = {features = ["proofs"]}
+scalapack = {features = ["scalapack"], solve-group = "default"}
+symbolic = {features = ["sympy_derivation"]}
 
 [feature.analysis.dependencies]
+python = ">=3.10,<3.11"
 ase = ">=3.27.0,<4"
 h5py = ">=3.15.1,<4"
-pycapnp = ">=1.1.0,<2"
 ipython = ">=8.37.0,<9"
+matplotlib-base = ">=3.10,<4"
+
+[feature.analysis.pypi-dependencies]
+pycapnp = "==2.1.0"
+
+[feature.analysis.tasks]
+parse-scalapack-scaling = { cmd = "python scripts/parse_scalapack_scaling_logs.py --output bench_data/scalapack_scaling/summary.csv" }
+plot-scalapack-scaling = { cmd = "python scripts/plot_scalapack_scaling.py --input bench_data/scalapack_scaling/summary.csv --output-dir bench_data/scalapack_scaling/figures", depends-on = ["parse-scalapack-scaling"] }
 
 [feature.docs.dependencies]
 doxygen = ">=1.13.2,<2"
@@ -84,10 +98,36 @@ ase = ">=3.27.0,<4"
 nim = ">=2.2.6,<3"
 sympy = ">=1.13,<2"
 
+[feature.python.pypi-dependencies]
+pycapnp = "==2.1.0"
+
+[feature.petmad_assets.dependencies]
+python = ">=3.11,<3.13"
+pytest = ">=9.0.2,<10"
+
+[feature.petmad_assets.pypi-dependencies]
+pycapnp = "==2.1.0"
+upet = "==0.2.1"
+
+[feature.petmad_assets.tasks]
+prepare-petmad-config = { cmd = "python scripts/prepare_petmad_assets.py --skip-model" }
+prepare-petmad-model = { cmd = "python scripts/prepare_petmad_assets.py --skip-config" }
+prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
+
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
+
+[feature.sympy_derivation.dependencies]
+python = ">=3.11,<3.13"
+sympy = ">=1.13,<2"
+pytest = ">=9.0.2,<10"
+
+[feature.sympy_derivation.tasks]
+derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curvature.py -v" }
+derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v" }
+derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_feasible_start_projection.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
@@ -104,6 +144,37 @@ coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs Gpr
 coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
 coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
 coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-approx", "coq-dimer", "coq-neb"] }
+
+[feature.scalapack]
+platforms = ["linux-64"]
+
+[feature.scalapack.dependencies]
+openmpi = ">=5.0,<6"
+scalapack = ">=2.2,<3"
+ninja = ">=1.13,<2"
+rust = ">=1.88"
+xtb = ">=6.7,<7"
+python = ">=3.11,<3.13"
+curl = ">=8.14,<9"
+make = ">=4.4,<5"
+libunwind = ">=1.8,<2"
+
+[feature.scalapack.pypi-dependencies]
+torch = ">=2.7.1, <3"
+metatomic-torch = ">=0.1.2, <0.2"
+metatensor-torch = ">=0.8.4, <0.9"
+metatensor = ">=0.2.0, <0.3"
+vesin-torch = ">=0.3.7, <0.4"
+vesin = ">=0.3.7, <0.4"
+
+[feature.scalapack.tasks]
+install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }
+bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
+bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
+bench-mpi-scaling-real = { cmd = "bash scripts/run_scalapack_real_scaling_task.sh" }
+install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
+profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
+profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}

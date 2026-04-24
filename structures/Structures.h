@@ -11,6 +11,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <limits>
 #include <string>
 
 #include "../data_types/Coord.h"
@@ -117,6 +118,8 @@ struct OptimizationAlgorithmSettings {
     // SCG parameters
     double lambda_limit;
     double lambda;
+    bool use_tail_lower_barrier;
+    double tail_lower_barrier;
     // ADAM-specific parameters
     double learning_rate;
     double learning_rate_decay;
@@ -144,6 +147,8 @@ struct OptimizationAlgorithmSettings {
         tolerance_sol = 1e-4;
         lambda_limit = 1e20;
         lambda = 10.;
+        use_tail_lower_barrier = false;
+        tail_lower_barrier = -std::numeric_limits<double>::infinity();
         // ADAM-specific parameters
         // NOTE(rg): Generally a high learning rate here is fine, just need to
         // reach a low value, fast

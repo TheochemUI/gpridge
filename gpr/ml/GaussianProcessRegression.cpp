@@ -17,6 +17,10 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#include "gpr/linalg/ScalapackState.h"
+#endif
 
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
@@ -45,7 +49,6 @@ GaussianProcessRegression::GaussianProcessRegression()
 
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
-
     num_of_potential_calls = 0;
     failedOptimizer = false;
     fps_options.history = 5;
@@ -54,6 +57,39 @@ GaussianProcessRegression::GaussianProcessRegression()
 }
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
+
+void GaussianProcessRegression::prepareTrainingPermutation(
+    const Eigen::VectorXd& x_ind)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+    linalg::ScalapackState::instance().initialize(tile_size);
+    training_permutation_ = buildObservationTiledPermutation(x_ind);
+    has_training_permutation_ = true;
+#else
+    (void)x_ind;
+    has_training_permutation_ = false;
+#endif
+}
+
+bool GaussianProcessRegression::hasTrainingPermutation() const
+{
+    return has_training_permutation_;
+}
+
+EigenMatrix GaussianProcessRegression::permuteTrainingRows(
+    const EigenMatrix& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteMatrixRows(input, training_permutation_);
+}
+
+Eigen::VectorXd GaussianProcessRegression::permuteTrainingVector(
+    const Eigen::VectorXd& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteVector(input, training_permutation_);
+}
 
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
@@ -173,30 +209,70 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix cov_matrix, KK;
+    EigenMatrix cov_matrix;
+#ifndef GPR_LINALG_SCALAPACK
+    EigenMatrix KK;
+#endif
     Eigen::VectorXd V;
-    EigenMatrix v;
     Eigen::VectorXd VarEG_R;
     aux::AuxiliaryFunctionality aux_func;
 
     // R2 = [repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)];
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
+#ifndef GPR_LINALG_SCALAPACK
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,n,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    KK = permuteTrainingRows(KK);
+#endif
 
     // Cov = gp_trcov(gp,R2);
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
 
-    // V = diag(Cov);
+    // V = diag(Cov); only the diagonal is used downstream in the variance
+    // subtraction, so the ScaLAPACK path broadcasts n doubles instead of n^2.
+#ifdef GPR_LINALG_SCALAPACK
+    {
+        int mpi_up = 0;
+        int nprocs = 1;
+        int myrank = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+            MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
+        }
+        const int n_mod = static_cast<int>(R_mod.rows());
+        V.resize(n_mod);
+        if (nprocs > 1) {
+            if (myrank == 0) V = cov_matrix.diagonal();
+            MPI_Bcast(V.data(), n_mod, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        } else {
+            V = cov_matrix.diagonal();
+        }
+    }
+#else
     V = cov_matrix.diagonal();
+#endif
 
-    // v = L\KK;
-    v = linalg::forward_solve_mat(L, KK);
-
-    // VarEG_R = V - sum(v'.*v',2);
-    VarEG_R = V - v.colwise().squaredNorm().transpose();
+    // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
+#ifdef GPR_LINALG_SCALAPACK
+    EigenMatrix R_train =
+        hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
+    Eigen::VectorXd R_train_ind =
+        hasTrainingPermutation() ? permuteTrainingVector(R_indices)
+                                 : R_indices;
+    int desc_kk[9];
+    std::vector<double> KK_dist;
+    assembleCrossCovarianceDistributed(R_train, R_mod, R_train_ind, R_mod_ind,
+                                       KK_dist, desc_kk);
+    VarEG_R =
+        V - linalg::forward_solve_mat_colwise_squared_norm_distributed(
+                L, std::move(KK_dist), desc_kk, static_cast<int>(R_train.rows()),
+                static_cast<int>(R_mod.rows()));
+#else
+    VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+#endif
 
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);
@@ -222,28 +298,63 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
     extractUniqueIndices(x_ind, uDdim);
 
-    // Apply all covariance functions
+#ifdef GPR_LINALG_SCALAPACK
+    // Fused path: compute both kernels without reduction, accumulate into
+    // cov_matrix, then reduce only to the root rank which hands the matrix to
+    // ScaLAPACK for factorization. This avoids replicating the dense training
+    // covariance on every rank before immediately redistributing it.
+    {
+        auto& _st = linalg::ScalapackState::instance();
+        const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+        _st.initialize(tile_size);
+        EigenMatrix Ktemp_const;
+        applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
+                                false /* no reduce */);
+        applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
+                                false /* no reduce */);
+
+        // Accumulate both partial results into the rank-local dense buffer.
+        cov_matrix.noalias() += Ktemp_const;
+        cov_matrix.noalias() += Ktemp;
+
+        if (_st.nprocs() > 1) {
+            EigenMatrix root_cov =
+                _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
+            MPI_Reduce(cov_matrix.data(),
+                       _st.is_root() ? root_cov.data() : nullptr,
+                       static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
+                       MPI_SUM, 0, MPI_COMM_WORLD);
+
+            if (_st.is_root()) {
+                FieldMatrixd C_lik;
+                lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+                root_cov += C_lik;
+                cov_matrix = std::move(root_cov);
+            }
+        } else {
+            FieldMatrixd C_lik;
+            lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+            cov_matrix += C_lik;
+        }
+    }
+#else
+    // Non-MPI path: sequential, same as before
     applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp);
     cov_matrix.noalias() += Ktemp;
 
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
     cov_matrix.noalias() += Ktemp;
 
-    // NOTE: MATLAB's trcov adds jitterSigma2 to the diagonal here.
-    // In this C++ implementation, jitter is added separately in
-    // decomposeCovarianceMatrix() instead — both approaches are equivalent.
-
-    //    C = C + gp.lik.fh.trcov(gp.lik, x1);
     FieldMatrixd C_lik;
-    FieldMatrixd x_coord = x;
 
 #ifndef NDEBUG
     gpr::assertMsg(lik_gaussian != nullptr,
                    "Object of Gausian likelihood is not allocated!");
 #endif
-    lik_gaussian->evaluateTrainingCovarianceMatrix(x_coord, C_lik);
+    lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
 
     cov_matrix += C_lik;
+#endif
 
     // log_man << "Training covariance matrix is " << cov_matrix.size() << "
     // over ( " << cov_matrix.rows() << ", " << cov_matrix.cols() << " )" <<
@@ -263,8 +374,6 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     C.resize(n, n1);
 
     C.setZero();
-    Ktemp.setZero();
-
     extractUniqueIndices(x1_ind, uDdim);
     extractUniqueIndices(x2_ind, uDdim2);
 
@@ -277,6 +386,76 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
                                  *const_cov_fun, Ktemp);
     C.noalias() += Ktemp;
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+void GaussianProcessRegression::assembleCrossCovarianceDistributed(
+    const EigenMatrix& x1, const EigenMatrix& x2,
+    const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+    std::vector<double>& cov_dist, int* desc)
+{
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize(static_cast<int>(x1_ind.maxCoeff()) + 1);
+
+    const int m = static_cast<int>(x1.rows());
+    const int n = static_cast<int>(x2.rows());
+    const Index_t tile_size = static_cast<Index_t>(st.block_size());
+    gpr::assertMsg(tile_size > 0 && m % tile_size == 0 && n % tile_size == 0,
+                   "ScaLAPACK cross-covariance assembly requires aligned blocks");
+
+    st.make_desc(m, n, desc);
+    const int local_rows = st.local_rows(m);
+    cov_dist.assign(static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
+
+    const Index_t n_obs1 = static_cast<Index_t>(m) / tile_size;
+    const Index_t n_obs2 = static_cast<Index_t>(n) / tile_size;
+    const Eigen::VectorXd tile_ind1 = x1_ind.head(tile_size);
+    const Eigen::VectorXd tile_ind2 = x2_ind.head(tile_size);
+    Eigen::VectorXd tile_uDdim1, tile_uDdim2;
+    extractUniqueIndices(tile_ind1, tile_uDdim1);
+    extractUniqueIndices(tile_ind2, tile_uDdim2);
+
+    EigenMatrix tile_cov;
+    EigenMatrix tile_temp;
+    for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
+        const int row_start = static_cast<int>(obs_i * tile_size);
+        const EigenMatrix x_tile_i = x1.middleRows(row_start, tile_size);
+
+        for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
+            const int col_start = static_cast<int>(obs_j * tile_size);
+            if (!st.owns_global_entry(row_start, col_start)) continue;
+
+            const EigenMatrix x_tile_j = x2.middleRows(col_start, tile_size);
+            tile_cov.resize(tile_size, tile_size);
+            tile_cov.setZero();
+
+            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
+                                         tile_uDdim1, tile_ind2, tile_uDdim2,
+                                         *sexpat_cov_func, tile_temp, false);
+            tile_cov.noalias() += tile_temp;
+            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
+                                         tile_uDdim1, tile_ind2, tile_uDdim2,
+                                         *const_cov_fun, tile_temp, false);
+            tile_cov.noalias() += tile_temp;
+
+            const int local_row_start =
+                st.local_index_for_global(row_start, st.block_size(),
+                                          st.myrow(), st.nprow());
+            const int local_col_start =
+                st.local_index_for_global(col_start, st.block_size(),
+                                          st.mycol(), st.npcol());
+            for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
+                const size_t col_offset =
+                    static_cast<size_t>(local_col_start + local_j) *
+                    local_rows;
+                for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
+                    cov_dist[static_cast<size_t>(local_row_start + local_i) +
+                             col_offset] = tile_cov(local_i, local_j);
+                }
+            }
+        }
+    }
+}
+#endif
 
 void GaussianProcessRegression::assignBlockToMatrix(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
@@ -299,6 +478,39 @@ void GaussianProcessRegression::assignBlockToMatrix(
     } else {
         matrix.block(i_start, j_start, block_rows, block_cols) =
             field.block(0, 0, block_cols, block_rows).transpose();
+    }
+}
+
+void GaussianProcessRegression::accumulateBlockContribution(
+    const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
+    const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
+    const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
+    double& quad_accum, bool transpose_field)
+{
+    Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
+    Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
+    Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
+    Index_t num_rep_Ddim2 = Ddim2_rows / (ind_Ddim2(Ddim2_rows - 1) + 1);
+
+    Index_t i_start = row_val * num_rep_Ddim1;
+    Index_t j_start = col_val * num_rep_Ddim2;
+    Index_t block_rows = num_rep_Ddim1;
+    Index_t block_cols = num_rep_Ddim2;
+
+    const auto b_row = b.segment(i_start, block_rows);
+    const auto b_col = b.segment(j_start, block_cols);
+
+    const auto inv_block = invC.block(i_start, j_start, block_rows, block_cols);
+
+    if (!transpose_field) {
+        const auto field_block = field.block(0, 0, block_rows, block_cols);
+        trace_accum += (inv_block.array() * field_block.array()).sum();
+        quad_accum += b_row.dot(field_block * b_col);
+    } else {
+        const EigenMatrix field_block =
+            field.block(0, 0, block_cols, block_rows).transpose();
+        trace_accum += (inv_block.array() * field_block.array()).sum();
+        quad_accum += b_row.dot(field_block * b_col);
     }
 }
 
@@ -359,10 +571,16 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
 
     energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
 
-    if (fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
-        io::ErrorManager err;
-        err << "Energy field is empty!"
-            << "\n";
+    if (!std::isfinite(energy_and_gradient.energy) ||
+        fabs(energy_and_gradient.energy) <= DBL_EPSILON) {
+        if (report_level >= 1) {
+            if (!std::isfinite(energy_and_gradient.energy)) {
+                log_man << "Energy is not finite; skipping gradient "
+                           "evaluation.\n";
+            } else {
+                log_man << "Energy field is empty!\n";
+            }
+        }
         energy_and_gradient.gradient.setZero();
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
@@ -373,19 +591,52 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+    const bool profile_energy_split =
+        std::getenv("GPR_PROFILE_ENERGY_SPLIT") != nullptr;
+    auto reduce_max_seconds = [&](const double local_seconds) {
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) return local_seconds;
+
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs == 1) return local_seconds;
+
+        const double send_seconds = local_seconds;
+        double global_seconds = 0.0;
+        MPI_Allreduce(&send_seconds, &global_seconds, 1,
+                      MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+        return global_seconds;
+#else
+        return local_seconds;
+#endif
+    };
+    auto elapsed_seconds =
+        [&](const std::chrono::steady_clock::time_point& start) {
+            return std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - start)
+                .count();
+        };
+
     Index_t n = (Index_t)x.rows();
     double zc = 0., edata = 0., eprior = 0.;
     double energy = 0.;
 
+    const auto decompose_start = std::chrono::steady_clock::now();
     is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
+    const double decompose_seconds =
+        profile_energy_split ? reduce_max_seconds(elapsed_seconds(decompose_start))
+                             : 0.0;
 
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite"
-                << "\n";
+        if (report_level >= 1)
+            log_man << "Warning! Matrix L is not positive definite\n";
         energy = std::numeric_limits<double>::quiet_NaN();
         ;
     } else {
+        const auto posterior_start = std::chrono::steady_clock::now();
         calculateMeanPrediction(y);
 
         zc = linalg::log_det_cholesky(L);
@@ -409,6 +660,30 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
         eprior -= lik_gaussian->evaluateLogPrior();
 
         energy = edata + eprior;
+        const double posterior_seconds =
+            profile_energy_split
+                ? reduce_max_seconds(elapsed_seconds(posterior_start))
+                : 0.0;
+        if (profile_energy_split) {
+#ifdef GPR_LINALG_SCALAPACK
+            if (linalg::ScalapackState::instance().is_root())
+#endif
+            {
+                log_man << "Energy phase split: decompose="
+                        << decompose_seconds << "s posterior="
+                        << posterior_seconds << "s\n";
+            }
+        }
+    }
+
+    if (profile_energy_split && !is_decomposed_succesfully) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (linalg::ScalapackState::instance().is_root())
+#endif
+        {
+            log_man << "Energy phase split: decompose=" << decompose_seconds
+                    << "s posterior=skipped\n";
+        }
     }
     //    std::cout << "\n in evaluateEnergy(): \n" << y << "\n\n";
     return energy;
@@ -419,6 +694,34 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
+    const bool profile_gradient_split =
+        std::getenv("GPR_PROFILE_GRADIENT_SPLIT") != nullptr;
+    auto reduce_max_seconds = [&](const double local_seconds) {
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) return local_seconds;
+
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs == 1) return local_seconds;
+
+        const double send_seconds = local_seconds;
+        double global_seconds = 0.0;
+        MPI_Allreduce(&send_seconds, &global_seconds, 1,
+                      MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+        return global_seconds;
+#else
+        return local_seconds;
+#endif
+    };
+    auto elapsed_seconds =
+        [&](const std::chrono::steady_clock::time_point& start) {
+            return std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - start)
+                .count();
+        };
+
     EigenMatrix invC;
     Eigen::VectorXd alpha;
     Eigen::VectorXd uDdim;
@@ -433,24 +736,55 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // if-statement for sake of unit tests. Otherwise, the matrix C will not be
     // allocated.
     if (!is_training_cov_matrix_evaluated) {
+        prepareTrainingPermutation(x_ind);
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     }
 
-    // Compute C⁻¹ via the already-available Cholesky factor L:
-    // L⁻¹ via forward substitution, then C⁻¹ = L⁻ᵀ L⁻¹
-    invC = linalg::cholesky_inverse(L);
+    if (b.rows() != y.rows()) {
+        calculateMeanPrediction(y);
+    }
 
-    // alpha = C⁻¹y, computed consistently from invC
-    alpha.noalias() = invC * y;
+    // Keep the SCG algebra in terms of the Cholesky factor and solves:
+    // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
+    const auto alpha_start = std::chrono::steady_clock::now();
+    alpha = linalg::back_solve(L, b);
+    const double alpha_seconds =
+        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(alpha_start))
+                               : 0.0;
+
+#ifdef GPR_LINALG_SCALAPACK
+    const double inverse_seconds = 0.0;
+#else
+    invC = linalg::cholesky_inverse(L);
+    const double inverse_seconds = 0.0;
+#endif
+
+    if (hasTrainingPermutation()) {
+#ifndef GPR_LINALG_SCALAPACK
+        alpha = gpr::unpermuteVector(alpha, training_permutation_);
+        invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+#endif
+    }
 
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
+    const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior);
+    const double const_seconds =
+        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(const_start))
+                               : 0.0;
 
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
-                                 gdata, gprior);
+    const auto sexpat_start = std::chrono::steady_clock::now();
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
+                                 *sexpat_cov_func, gdata, gprior);
+    const double sexpat_seconds =
+        profile_gradient_split
+            ? reduce_max_seconds(elapsed_seconds(sexpat_start))
+            : 0.0;
 
     // Gradient with respect to Gaussian likelihood function parameters
     // Evaluate the gradient from Gaussian likelihood
@@ -473,6 +807,18 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
             Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
             Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
     }
+
+    if (profile_gradient_split) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (linalg::ScalapackState::instance().is_root())
+#endif
+        {
+            log_man << "Gradient phase split: alpha_solve=" << alpha_seconds
+                    << "s inverse_cache=" << inverse_seconds
+                    << "s const_cf=" << const_seconds
+                    << "s sexpat_cf=" << sexpat_seconds << "s\n";
+        }
+    }
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
@@ -493,10 +839,188 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     lik_gaussian->setParameters(w);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize(static_cast<int>(x_ind.maxCoeff()) + 1);
+
+    const int n = static_cast<int>(x.rows());
+    const Index_t tile_size = static_cast<Index_t>(st.block_size());
+    gpr::assertMsg(tile_size > 0 && n % tile_size == 0,
+                   "ScaLAPACK tiled covariance assembly requires aligned blocks");
+
+    const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
+    const int local_rows = st.local_rows(n);
+    const EigenMatrix x_tiled = permuteTrainingRows(x);
+    const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
+    const Eigen::VectorXd tile_ind = x_ind_tiled.head(tile_size);
+    Eigen::VectorXd tile_uDdim;
+    extractUniqueIndices(tile_ind, tile_uDdim);
+
+    int desc[9];
+    st.make_desc(n, n, desc);
+
+    auto add_diagonal_shift = [&](std::vector<double>& cov_dist,
+                                  const double shift) {
+        if (shift == 0.0) return;
+        for (Index_t obs = 0; obs < n_obs; ++obs) {
+            const int start = static_cast<int>(obs * tile_size);
+            if (!st.owns_global_entry(start, start)) continue;
+
+            const int local_row_start =
+                st.local_index_for_global(start, st.block_size(), st.myrow(),
+                                          st.nprow());
+            const int local_col_start =
+                st.local_index_for_global(start, st.block_size(), st.mycol(),
+                                          st.npcol());
+
+            for (Index_t d = 0; d < tile_size; ++d) {
+                cov_dist[static_cast<size_t>(local_row_start + d) +
+                         static_cast<size_t>(local_col_start + d) * local_rows] +=
+                    shift;
+            }
+        }
+    };
+
+    auto diagonal_sum = [&](const std::vector<double>& cov_dist) {
+        double local_sum = 0.0;
+        for (Index_t obs = 0; obs < n_obs; ++obs) {
+            const int start = static_cast<int>(obs * tile_size);
+            if (!st.owns_global_entry(start, start)) continue;
+
+            const int local_row_start =
+                st.local_index_for_global(start, st.block_size(), st.myrow(),
+                                          st.nprow());
+            const int local_col_start =
+                st.local_index_for_global(start, st.block_size(), st.mycol(),
+                                          st.npcol());
+
+            for (Index_t d = 0; d < tile_size; ++d) {
+                local_sum += cov_dist[static_cast<size_t>(local_row_start + d) +
+                                      static_cast<size_t>(local_col_start + d) *
+                                          local_rows];
+            }
+        }
+
+        if (st.nprocs() == 1) return local_sum;
+
+        double global_sum = local_sum;
+        linalg::ordered_sum_bcast(&global_sum, 1);
+        return global_sum;
+    };
+
+    auto build_distributed_covariance = [&]() {
+        std::vector<double> cov_dist(static_cast<size_t>(local_rows) *
+                                         st.local_cols(n),
+                                     0.0);
+        EigenMatrix tile_cov;
+        EigenMatrix tile_temp;
+        FieldMatrixd C_lik;
+
+        for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
+            const int row_start = static_cast<int>(obs_i * tile_size);
+            const EigenMatrix x_tile_i =
+                x_tiled.middleRows(row_start, tile_size);
+
+            for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
+                const int col_start = static_cast<int>(obs_j * tile_size);
+                if (!st.owns_global_entry(row_start, col_start)) continue;
+
+                const EigenMatrix x_tile_j =
+                    x_tiled.middleRows(col_start, tile_size);
+                tile_cov.resize(tile_size, tile_size);
+                tile_cov.setZero();
+
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *sexpat_cov_func, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *const_cov_fun, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+
+                if (obs_i == obs_j) {
+                    lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
+                                                                   C_lik);
+                    tile_cov += C_lik;
+                }
+
+                const int local_row_start =
+                    st.local_index_for_global(row_start, st.block_size(),
+                                              st.myrow(), st.nprow());
+                const int local_col_start =
+                    st.local_index_for_global(col_start, st.block_size(),
+                                              st.mycol(), st.npcol());
+                for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
+                    const size_t col_offset =
+                        static_cast<size_t>(local_col_start + local_j) *
+                        local_rows;
+                    for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
+                        cov_dist[static_cast<size_t>(local_row_start + local_i) +
+                                 col_offset] = tile_cov(local_i, local_j);
+                    }
+                }
+            }
+        }
+
+        return cov_dist;
+    };
+
+    const std::vector<double> base_covariance = build_distributed_covariance();
+
+    auto attempt_factorization = [&](const double extra_jitter) {
+        std::vector<double> trial = base_covariance;
+        add_diagonal_shift(trial, jitter_sigma2 + extra_jitter);
+
+        if (use_correction_) {
+            const double K_sum = diagonal_sum(trial);
+            const double denom =
+                1.0 / correction_eps_ - static_cast<double>(n) * n;
+            if (std::abs(denom) > 1e-30) {
+                const double corr = K_sum * K_sum / denom;
+                add_diagonal_shift(trial, corr);
+            }
+        }
+
+        return linalg::cholesky_distributed(std::move(trial), desc, n, L);
+    };
+
+    if (attempt_factorization(0.0)) {
+        C.resize(0, 0);
+        is_training_cov_matrix_evaluated = true;
+        return true;
+    }
+
+    double rescue_jitter = std::max(jitter_sigma2, 1e-10);
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (attempt_factorization(rescue_jitter)) {
+            C.resize(0, 0);
+            is_training_cov_matrix_evaluated = true;
+            return true;
+        }
+        rescue_jitter *= 10.0;
+    }
+
+    C.resize(0, 0);
+    is_training_cov_matrix_evaluated = true;
+    return false;
+}
+#endif
+
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    prepareTrainingPermutation(x_ind);
+    return decomposeCovarianceMatrixScalapack(x, x_ind);
+#else
+    prepareTrainingPermutation(x_ind);
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
+    if (hasTrainingPermutation())
+        C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     if (jitter_sigma2 > 0.) {
         C.diagonal().array() += jitter_sigma2;
     }
@@ -523,6 +1047,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
         evaluateTrainingCovarianceMatrix(x, x_ind, C);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
             return true;
@@ -530,6 +1056,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         rescue_jitter *= 10.0;
     }
     return false;
+#endif
 }
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
@@ -544,7 +1071,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
 {
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
-    b = linalg::forward_solve(L, y);
+    b = linalg::forward_solve(L, permuteTrainingVector(y));
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
@@ -552,6 +1079,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // NOTE: C is a truncated covariance!
 
     Index_t N_im = image1.R.rows();
+    Index_t D = image1.R.cols();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
     EigenMatrix KK;
@@ -561,14 +1089,56 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // [repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
+    // When the most recent Cholesky rescue in decomposeCovarianceMatrix fails,
+    // `a` keeps whatever size it had before (stale from a previous iteration
+    // with a differently-sized training set). Emit NaN for energy/gradient so
+    // the caller's existing "Energy is not finite" path handles the failure
+    // cleanly; the path is already wired into the SCG/dimer outer loops as a
+    // retry signal.
+    if (R_matrix.rows() != a.size()) {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        image1.E.resize(1, N_im);
+        image1.G.resize(N_im, D);
+        for (Index_t i = 0; i < N_im; ++i) image1.E(0, i) = nan;
+        for (Index_t i = 0; i < N_im; ++i)
+            for (Index_t j = 0; j < D; ++j) image1.G(i, j) = nan;
+        ++num_of_potential_calls;
+        return;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd a_unpermuted =
+        hasTrainingPermutation() ? gpr::unpermuteVector(a, training_permutation_)
+                                 : a;
+    Eigen::VectorXd EG_R_local = Eigen::VectorXd::Zero(R_mod.rows());
+    Eigen::VectorXd uDdim, uDdim2;
+    extractUniqueIndices(R_indices, uDdim);
+    extractUniqueIndices(R_mod_ind, uDdim2);
+
+    accumulateCrossCovarianceMatVecLocal(
+        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+        *const_cov_fun, a_unpermuted, EG_R_local);
+    {
+        Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
+        accumulateCrossCovarianceMatVecLocal(
+            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+            *sexpat_cov_func, a_unpermuted, tmp);
+        EG_R_local += tmp;
+    }
+
+    // accumulateCrossCovarianceMatVecLocal() already returns the assembled
+    // prediction vector on every rank. Reducing again here scales the final
+    // prediction by nprocs and breaks multi-rank correctness.
+    EG_R = EG_R_local;
+#else
     // KK =
     // gp_cov(gp,R_all2,[repmat(R,D+1,1),reshape(repmat(0:D,N_im,1),[],1)]);
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
-    // log_man << "KK is " << KK.size() << " over ( " << KK.rows() << ", " <<
-    // KK.cols() << " )" << "\n";
+    KK = permuteTrainingRows(KK);
 
     // EG_R = KK'*a;
     EG_R.noalias() = KK.transpose() * a;
+#endif
 
     // E_R = EG_R(1:N_im,1);
     image1.E.resize(1, N_im);
@@ -577,7 +1147,6 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
     // EG_R stores gradient columns contiguously (col-major order in the
     // original loop), so we use a ColMajor map and assign to RowMajor G.
-    Index_t D = image1.R.cols();
     image1.G.resize(N_im, D);
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
@@ -607,6 +1176,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 {
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
+    const Eigen::VectorXd fallback_parameters =
+        sexpat_cov_func->combineParameters();
 
     while (retry_count <= max_retries) {
         // 1. Select a subset of data for efficient optimization based on the
@@ -628,10 +1199,11 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // is unlikely to help. We break the loop and proceed with the failed
         // state.
         if (failedOptimizer) {
-            log_man << "Numerical optimization failed. Aborting optimization "
-                       "attempts.\n";
-            setParameters(
-                optimized_parameters);  // Set the (likely poor) parameters
+            if (report_level >= 1) {
+                log_man << "Numerical optimization failed. Aborting "
+                           "optimization attempts.\n";
+            }
+            setParameters(fallback_parameters);
             break;
         }
 
@@ -645,14 +1217,17 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
             if (should_retry) {
                 retry_count++;
-                log_man
-                    << "Instability detected. Re-running optimization with an "
-                       "increased dataset. Attempt "
-                    << retry_count << "/" << max_retries << ".\n";
+                if (report_level >= 1) {
+                    log_man << "Instability detected. Re-running optimization "
+                               "with an increased dataset. Attempt "
+                            << retry_count << "/" << max_retries << ".\n";
+                }
             } else {
                 // Stability is acceptable, optimization is complete.
-                log_man << "Hyperparameters appear stable. Finalizing "
-                           "optimization.\n";
+                if (report_level >= 1) {
+                    log_man << "Hyperparameters appear stable. Finalizing "
+                               "optimization.\n";
+                }
                 break;  // Exit the while loop
             }
         } else {
@@ -662,13 +1237,24 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     }
 
     if (retry_count > max_retries) {
-        log_man << "Warning: Reached max retries for optimization due to "
-                   "persistent instability.\n";
+        if (report_level >= 1) {
+            log_man << "Warning: Reached max retries for optimization due to "
+                       "persistent instability.\n";
+        }
     }
 
     // 5. Update the model's internal state using the full dataset and the last
     // successful set of hyperparameters.
     updateModelWithFullData(observation);
+
+    if (!is_decomposed_succesfully) {
+        if (report_level >= 1) {
+            log_man << "Reverting to the last feasible hyperparameters after "
+                       "full-dataset factorization failed.\n";
+        }
+        setParameters(fallback_parameters);
+        updateModelWithFullData(observation);
+    }
 }
 
 /**
@@ -786,15 +1372,13 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
         // 2. Iteratively select the remaining FPS points.
         for (int i = 0; i < num_fps_points_to_select; ++i) {
-            double max_min_dist = -1.0;
-            int farthest_point_idx = -1;
-
+            std::vector<std::pair<int, double>> candidate_distances;
+            candidate_distances.reserve(min_dists_map.size());
             for (auto const& [idx, dist]: min_dists_map) {
-                if (dist > max_min_dist) {
-                    max_min_dist = dist;
-                    farthest_point_idx = idx;
-                }
+                candidate_distances.emplace_back(idx, dist);
             }
+            const int farthest_point_idx =
+                chooseFarthestPointDeterministic(candidate_distances);
 
             if (farthest_point_idx != -1) {
                 selected_indices.push_back(farthest_point_idx);
@@ -829,6 +1413,29 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     return optimization_observation;
 }
 
+int GaussianProcessRegression::chooseFarthestPointDeterministic(
+    const std::vector<std::pair<int, double>>& candidate_distances,
+    double tolerance)
+{
+    double max_min_dist = -std::numeric_limits<double>::infinity();
+    int farthest_point_idx = -1;
+
+    for (const auto& [idx, dist]: candidate_distances) {
+        if (dist > max_min_dist + tolerance) {
+            max_min_dist = dist;
+            farthest_point_idx = idx;
+            continue;
+        }
+
+        if (std::abs(dist - max_min_dist) <= tolerance &&
+            (farthest_point_idx == -1 || idx < farthest_point_idx)) {
+            farthest_point_idx = idx;
+        }
+    }
+
+    return farthest_point_idx;
+}
+
 /**
  * @brief Performs the numerical optimization of hyperparameters.
  *
@@ -843,9 +1450,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
     aux::AuxiliaryFunctionality aux_func;
+    aux::Distance distance;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
+    FieldMatrixd dist;
+    FieldMatrixd unit_lengthscale(1, 1);
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -855,13 +1465,40 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
+    auto opt_settings = opt_alg_settings;
+    const double max_log_magnsigma2 = std::log(2.0);
 
-    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_alg_settings); },
+    if (parameters_cf.size() > 0) {
+        parameters_cf(0) = std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
+    }
+
+    unit_lengthscale.setConstant(1.0);
+    distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
+                     unit_lengthscale, dist);
+    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
+    const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
+    if (parameters_cf.size() > 1) {
+        opt_settings.use_tail_lower_barrier = true;
+        opt_settings.tail_lower_barrier = std::log(min_lengthscale);
+        const double feasible_tail_start =
+            std::log(min_lengthscale * 1.05);
+        parameters_cf.tail(parameters_cf.size() - 1) =
+            parameters_cf.tail(parameters_cf.size() - 1)
+                .array()
+                .max(feasible_tail_start);
+    }
+
+    std::visit([&](auto& opt) { opt.setAlgorithmSettings(opt_settings); },
                popt);
 
     if (this->report_level >= 2) {
         log_man << "Starting optimization with " << opt_R_matrix.rows()
                 << " data points.\n";
+        if (opt_settings.use_tail_lower_barrier) {
+            log_man << "Lengthscale lower barrier at exp("
+                    << opt_settings.tail_lower_barrier << ") = "
+                    << std::exp(opt_settings.tail_lower_barrier) << "\n";
+        }
     }
 
     double initial_strength = 1e-4;
@@ -954,15 +1591,19 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     // retry.
     double flip_ratio = static_cast<double>(sign_flips) / total_possible_flips;
     if (flip_ratio > flip_threshold_) {
-        log_man << "Hyperparameter instability detected! Flip ratio: "
-                << flip_ratio << " > " << flip_threshold_ << "\n";
+        if (report_level >= 1) {
+            log_man << "Hyperparameter instability detected! Flip ratio: "
+                    << flip_ratio << " > " << flip_threshold_ << "\n";
+        }
 
         int old_history = fps_options.history;
         fps_options.history =
             std::min(old_history + history_increment_, max_history_);
 
-        log_man << "Increasing FPS history size from " << old_history << " to "
-                << fps_options.history << "\n";
+        if (report_level >= 1) {
+            log_man << "Increasing FPS history size from " << old_history
+                    << " to " << fps_options.history << "\n";
+        }
 
         // Clear history after adjustment to start fresh monitoring on the next
         // attempt.
@@ -998,8 +1639,10 @@ void GaussianProcessRegression::updateModelWithFullData(
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
 
     if (!is_decomposed_succesfully) {
-        log_man << "Warning! Matrix L is not positive definite after "
-                   "re-evaluation with full dataset.\n";
+        if (report_level >= 1) {
+            log_man << "Warning! Matrix L is not positive definite after "
+                       "re-evaluation with full dataset.\n";
+        }
     } else {
         calculateMeanPrediction(energy_and_gradient);
         calculatePosteriorMeanPrediction();
