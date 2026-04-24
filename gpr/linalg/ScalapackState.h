@@ -414,20 +414,24 @@ public:
             }
         }
 
+        // When the caller wants the result replicated everywhere (the hot
+        // path: forward_solve / back_solve return), MPI_Allreduce sums and
+        // distributes in one collective. The previous Reduce + Bcast pair
+        // was a single-rank latency serialization point that mattered for
+        // the small training-vector solves on PET-MAD (m ~= 68). For the
+        // root-only case we keep MPI_Reduce, which avoids broadcasting to
+        // every rank when the caller does not need the global.
+        if (broadcast_result) {
+            MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+            return local_full;
+        }
+
         Eigen::VectorXd global =
-            (broadcast_result || is_root()) ? Eigen::VectorXd::Zero(m)
-                                            : Eigen::VectorXd();
-        double* recvbuf = (broadcast_result || is_root()) ? global.data()
-                                                          : nullptr;
+            is_root() ? Eigen::VectorXd::Zero(m) : Eigen::VectorXd();
+        double* recvbuf = is_root() ? global.data() : nullptr;
         MPI_Reduce(local_full.data(), recvbuf, m, MPI_DOUBLE, MPI_SUM, 0,
                    MPI_COMM_WORLD);
-
-        if (broadcast_result) {
-            if (!is_root()) global.resize(m);
-            MPI_Bcast(global.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-        } else if (!is_root()) {
-            global.resize(0);
-        }
         return global;
     }
 
