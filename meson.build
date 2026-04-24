@@ -121,6 +121,25 @@ if get_option('use_highway')
 endif
 
 if get_option('use_openmp')
+    # OpenMP is incompatible with the ScaLAPACK backend at the project level:
+    # the post-PR-168 tile-based assembly already saturates cores via MPI ranks,
+    # and the threaded BLAS used by pdpotrf / pdtrsm contends with our own
+    # `#pragma omp parallel for` regions in the gradient kernels. Empirically
+    # this oversubscribes the host (np * OMP_NUM_THREADS easily exceeds the
+    # core count) and regresses the cuh2 single-rank wall by ~2x even at
+    # OMP_NUM_THREADS=1 because the per-region team setup dominates over the
+    # tiny inner loops. OpenMP is intended for the eigen / stdpar backends
+    # where MPI is not in play.
+    if linalg_backend == 'scalapack'
+        error(
+            'use_openmp=true is incompatible with linalg_backend=scalapack. '
+            + 'Pick one: ScaLAPACK already parallelises the hot path via MPI '
+            + 'ranks (use bench-mpi-scaling), and OpenMP threading on top '
+            + 'oversubscribes the host. For OpenMP scaling benchmarks, build '
+            + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use '
+            + 'bench-omp-scaling.',
+        )
+    endif
     gpr_optim_args += ['-DUSE_OPENMP']
     omp_dep = dependency('openmp', language: 'cpp', required: true)
     gpr_optim_deps += omp_dep

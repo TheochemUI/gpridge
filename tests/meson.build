@@ -38,6 +38,7 @@ test_array = [  #
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
+    ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
     # test_gpminimizer registered separately below with extended timeout
@@ -134,6 +135,7 @@ foreach slow_test : [
     ['test_scg', files('gpr/ml/SCGTest.cpp')],
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
+    ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
 ]
     test(
         slow_test.get(0),
