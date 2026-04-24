@@ -239,6 +239,7 @@ struct CliArgs {
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace
+    double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -259,6 +260,9 @@ CliArgs parseCli(int argc, char** argv)
             args.curvature_mode = argv[++i];
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
             args.uncertainty_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--variance-accept-tau") == 0 &&
+                 i + 1 < argc)
+            args.variance_accept_tau = std::atof(argv[++i]);
     }
     return args;
 }
@@ -290,6 +294,15 @@ int main(int argc, char** argv)
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::MAP);
         }
+    }
+
+    // Variance-gated acquisition threshold. When the GPR posterior
+    // variance at the query point drops below this value, the dimer
+    // skips the accurate potential evaluation and trusts the GP mean.
+    // Zero or negative disables the gate (default MAP-equivalent
+    // behaviour). The LAPLACE path provides the calibrated variance.
+    if (cli.variance_accept_tau > 0.0) {
+        atomic_dimer.setVarianceAcceptTau(cli.variance_accept_tau);
     }
 
     if (cli.pos_file) {

@@ -247,6 +247,14 @@ private:
     void evaluateAccurateEnergyAndForce(
         gpr::Observation& obs, pot::PotentialWrapper& general_potential);
 
+    /// Variance-gated acquisition helper: checks whether the GPR
+    /// posterior variance at obs.R is below variance_accept_tau_, and
+    /// if so installs the GPR mean prediction into obs (skipping the
+    /// accurate potential evaluation). Returns true on skip, false
+    /// otherwise. The caller is responsible for invoking the accurate
+    /// potential when this returns false.
+    bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+
     void optimizeGPRModel();
     void calculateApproximatePotential(gpr::Observation& obs);
     void logPhaseTimingSummary(double elapsed_seconds);
@@ -554,6 +562,31 @@ private:
     gpr::Index_t accurate_potential_calls_ = 0;
     gpr::Index_t gp_optimize_calls_ = 0;
     gpr::Index_t gp_predict_calls_ = 0;
+
+    // Variance-gated acquisition: when GPR posterior variance at the
+    // query point drops below `variance_accept_tau_`, skip the accurate
+    // potential evaluation and trust the GP prediction. Zero or negative
+    // value disables the gate (preserves the MAP default behaviour).
+    // LAPLACE mode provides a calibrated posterior variance that
+    // accounts for hyperparameter uncertainty; MAP mode provides the
+    // point-estimate variance. The counter tracks how many accurate
+    // evaluations we skipped in the current run.
+    double variance_accept_tau_ = 0.0;
+    gpr::Index_t variance_skipped_accurate_calls_ = 0;
+
+public:
+    /// Enable variance-gated acquisition with the given acceptance
+    /// threshold. Setting `tau` <= 0 disables the gate.
+    void setVarianceAcceptTau(double tau) noexcept { variance_accept_tau_ = tau; }
+    [[nodiscard]] double getVarianceAcceptTau() const noexcept
+    {
+        return variance_accept_tau_;
+    }
+    [[nodiscard]] gpr::Index_t getVarianceSkippedAccurateCalls() const noexcept
+    {
+        return variance_skipped_accurate_calls_;
+    }
+private:
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
