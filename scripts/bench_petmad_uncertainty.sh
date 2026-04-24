@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# PET-MAD MAP-vs-LAPLACE end-to-end timing on the d016 fixture.
+#
+# Reuses the build dir + torch runtime env from bench_scalapack_real_scaling.sh
+# (build-scalapack-real/gprd) but sweeps --uncertainty-mode={map,laplace}
+# instead of just running MAP. Times the full saddle search per mode.
+#
+# Tunables (env):
+#   GPR_PETMAD_UQ_MODES   - mode list (default "map laplace")
+#   GPR_PETMAD_UQ_REPS    - repetitions per mode (default 3)
+#   GPR_PETMAD_UQ_RANKS   - mpirun -np values (default "8")
+#   GPR_PETMAD_UQ_OUT     - results dir (default bench_data/petmad_uncertainty)
+#
+# Assumes build-scalapack-real exists (run bench-mpi-scaling-real first).
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+BUILD_DIR="${GPR_PETMAD_UQ_BUILD_DIR:-${ROOT}/build-scalapack-real}"
+PETMAD_DIR="${GPR_SCALAPACK_PETMAD_DIR:-${ROOT}/bench_data/petmad}"
+OUT_DIR="${GPR_PETMAD_UQ_OUT:-${ROOT}/bench_data/petmad_uncertainty}"
+MODES="${GPR_PETMAD_UQ_MODES:-map laplace}"
+REPS="${GPR_PETMAD_UQ_REPS:-3}"
+RANKS="${GPR_PETMAD_UQ_RANKS:-8}"
+LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
+
+PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
+PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-${PETMAD_DIR}/d016_direction.dat}"
+PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-${PETMAD_DIR}/d016_params.bin}"
+PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-${PETMAD_DIR}/pet-mad-s-v1.5.0.pt}"
+
+export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
+
+if [[ ! -x "${BUILD_DIR}/gprd" ]]; then
+    echo "Build missing: ${BUILD_DIR}/gprd. Run 'pixi run bench-mpi-scaling-real' first." >&2
+    exit 1
+fi
+
+# Pull torch/metatensor/metatomic library paths the same way
+# bench_scalapack_real_scaling.sh does, then propagate via -x LD_LIBRARY_PATH.
+write_lib_dirs() {
+    python - <<'PY'
+import os, pathlib, sys
+sp = pathlib.Path(sys.prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+import torch
+tv = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
+dirs = [sp / "torch" / "lib", sp / "metatensor" / "lib", sp / "vesin" / "lib"]
+for pkg in ("metatensor", "metatomic"):
+    base = sp / pkg / "torch"
+    cand = base / f"torch-{tv}"
+    if cand.exists():
+        dirs.append(cand / "lib")
+    elif base.exists():
+        for c in sorted(base.glob("torch-*")):
+            if c.is_dir():
+                dirs.append(c / "lib")
+for d in dirs:
+    if d.exists():
+        print(d)
+PY
+}
+
+LIB_DIRS="$(write_lib_dirs | paste -sd: -)"
+if [[ -n "${LIB_DIRS}" ]]; then
+    export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+fi
+
+mkdir -p "${OUT_DIR}"
+mkdir -p "$(dirname "${LOCK_PATH}")"
+exec 9>"${LOCK_PATH}"
+flock 9
+
+LOG="${OUT_DIR}/petmad_uncertainty.log"
+SUMMARY="${OUT_DIR}/petmad_uncertainty_summary.txt"
+: > "${LOG}"
+: > "${SUMMARY}"
+
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS)
+
+echo "=== PetMAD MAP-vs-LAPLACE bench ==="
+echo "  modes : ${MODES}"
+echo "  reps  : ${REPS}"
+echo "  ranks : ${RANKS}"
+echo "  build : ${BUILD_DIR}"
+
+printf '%-10s %-6s %-6s %-12s %-12s %-12s\n' \
+    "mode" "ranks" "rep" "elapsed_s" "wall_s" "endpoint_eV" \
+    | tee -a "${SUMMARY}"
+
+for rank in ${RANKS}; do
+    for mode in ${MODES}; do
+        for rep in $(seq 1 "${REPS}"); do
+            echo ">>> mode=${mode} ranks=${rank} rep=${rep}" >&2
+            tag="${mode}_np${rank}_rep${rep}"
+            run_log="${OUT_DIR}/run_${tag}.log"
+
+            start_ns=$(date +%s%N)
+            mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+                "${BUILD_DIR}/gprd" \
+                --pos "${PETMAD_POS}" \
+                --orient "${PETMAD_ORIENT}" \
+                --config "${PETMAD_CONFIG}" \
+                --potential metatomic \
+                --model "${PETMAD_MODEL}" \
+                --uncertainty-mode "${mode}" \
+                > "${run_log}" 2>&1 || true
+            end_ns=$(date +%s%N)
+
+            wall_s=$(awk -v s="${start_ns}" -v e="${end_ns}" 'BEGIN{printf "%.3f", (e-s)/1e9}')
+            elapsed_s=$(grep -oE "Elapsed time:\s*[0-9.]+s" "${run_log}" | tail -1 | grep -oE "[0-9.]+" || echo "NA")
+            endpoint=$(grep -oE "^-7\.[0-9]+|^-8\.[0-9]+" "${run_log}" | head -1 || echo "NA")
+
+            printf '%-10s %-6s %-6s %-12s %-12s %-12s\n' \
+                "${mode}" "${rank}" "${rep}" "${elapsed_s}" "${wall_s}" "${endpoint}" \
+                | tee -a "${SUMMARY}"
+
+            {
+                echo "=== mode=${mode} ranks=${rank} rep=${rep} wall=${wall_s}s ==="
+                cat "${run_log}"
+                echo
+            } >> "${LOG}"
+        done
+    done
+done
+
+echo
+echo "Summary: ${SUMMARY}"
+echo "Full log: ${LOG}"
