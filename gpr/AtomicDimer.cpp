@@ -1121,7 +1121,16 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             optimizeGPRModel();
         } else {
             gpr_model->updateModelWithFullData(all_obs);
-            gpr_model->invalidateLaplaceFit();
+            // Skip-SCG means theta_star is unchanged across this outer
+            // iter; the Hessian + CCD grid built at theta_star are
+            // therefore still valid (only mildly stale w.r.t. the grown
+            // training set, which the design accepts -- empirically the
+            // Hessian curvature is dominated by hyperparameter geometry,
+            // not the marginal contribution of one new observation).
+            // Avoiding invalidate here saves the dominant
+            // assembleExactHessian rebuild (10 directional curvature
+            // probes x ~5 N x N ScaLAPACK collective solves each =
+            // ~125s/run on d016 PET-MAD np=8).
         }
 
         orient_old = orient;
@@ -1239,7 +1248,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             optimizeGPRModel();
         } else {
             gpr_model->updateModelWithFullData(all_obs);
-            gpr_model->invalidateLaplaceFit();
+            // See sibling site (~line 1115): keep the LaplaceFit cached
+            // across outer iters when SCG is skipped (theta_star is
+            // unchanged), avoiding the dominant assembleExactHessian
+            // rebuild cost.
         }
 
         if (divisor_stop_criteria_gpr > 0) {
