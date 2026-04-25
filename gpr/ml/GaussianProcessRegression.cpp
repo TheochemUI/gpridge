@@ -112,6 +112,13 @@ Eigen::VectorXd GaussianProcessRegression::permuteTrainingVector(
     return gpr::permuteVector(input, training_permutation_);
 }
 
+Eigen::VectorXd GaussianProcessRegression::unpermuteTrainingVector(
+    const Eigen::VectorXd& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::unpermuteVector(input, training_permutation_);
+}
+
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
@@ -284,19 +291,27 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 
     // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
 #ifdef GPR_LINALG_SCALAPACK
-    EigenMatrix R_train =
-        hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
-    Eigen::VectorXd R_train_ind =
-        hasTrainingPermutation() ? permuteTrainingVector(R_indices)
-                                 : R_indices;
-    int desc_kk[9];
-    std::vector<double> KK_dist;
-    assembleCrossCovarianceDistributed(R_train, R_mod, R_train_ind, R_mod_ind,
-                                       KK_dist, desc_kk);
-    VarEG_R =
-        V - linalg::forward_solve_mat_colwise_squared_norm_distributed(
-                L, std::move(KK_dist), desc_kk, static_cast<int>(R_train.rows()),
-                static_cast<int>(R_mod.rows()));
+    // assembleCrossCovarianceDistributed assumes both x1_ind and x2_ind
+    // come in observation-major (each block-cyclic tile = one
+    // observation, repeating index pattern [0..D]). Training side is
+    // permuted into that layout by prepareTrainingPermutation, but R_mod
+    // is built by assembleMatrixOfRepetitiveCoordinates which produces a
+    // dim-major layout (N_im copies of dim 0, then dim 1, ...), so the
+    // tiled assembly silently gets the wrong derivative orders for
+    // tile_j > 0 and KK_dist comes out junk -- the variance subtraction
+    // collapses to zero and image1.E reports the full prior.
+    //
+    // Until the distributed cross-cov path learns to slice indices per
+    // tile, route variance through the dense cross-covariance assembly +
+    // distributed forward solve. assembleCrossCovarianceFunction handles
+    // dim-major layouts correctly (it loops over uDdim2 explicitly), and
+    // the per-iter cost is dominated by the Cholesky already done in
+    // decomposeCovarianceMatrix; the gather here is small (n_query rows,
+    // not the full distributed train block).
+    EigenMatrix KK_dense;
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK_dense);
+    KK_dense = permuteTrainingRows(KK_dense);
+    VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK_dense);
 #else
     VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
 #endif
@@ -1792,8 +1807,10 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // with a differently-sized training set). Emit NaN for energy/gradient so
     // the caller's existing "Energy is not finite" path handles the failure
     // cleanly; the path is already wired into the SCG/dimer outer loops as a
-    // retry signal.
-    if (R_matrix.rows() != a.size()) {
+    // retry signal. Same NaN-fallback when the model has no training data
+    // at all (R_matrix empty): the per-tile cross-cov assembly downstream
+    // would otherwise dereference weights[0] on a zero-size alpha.
+    if (R_matrix.rows() == 0 || a.size() == 0 || R_matrix.rows() != a.size()) {
         const double nan = std::numeric_limits<double>::quiet_NaN();
         image1.E.resize(1, N_im);
         image1.G.resize(N_im, D);

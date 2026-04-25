@@ -619,6 +619,27 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         curvature = performRotationAndTranslationPure(
             middle_point, approx_obs, orient, R_new, rot_info, trans_info);
 
+        // Bail out cleanly on degenerate GP states. A non-finite curvature
+        // (e.g. harmonic-no-saddle test fixtures, or a near-singular GP
+        // Hessian on tiny training sets) cascades into NaN R_new via the
+        // LBFGS rotor/translator, which then hangs the Hungarian-algorithm
+        // EMD solve in isInterAtomicDistanceTooBig (std::abs(NaN) < 1e-9
+        // is false, so the Kuhn-Munkres `match` lambda never returns true
+        // and `delta = min(delta, NaN)` stays NaN forever). Treat as if
+        // the relaxation phase reached its iteration cap.
+        if (!std::isfinite(curvature) || !R_new.allFinite()) {
+            log_man << "Stopped relaxation phase: non-finite curvature ("
+                    << curvature << ") or non-finite step from the GP "
+                       "surrogate after "
+                    << inner_iter + 1 << " inner iterations.\n";
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
+            ++num_esmax;
+            break;
+        }
+
         // Check if new active frozen atoms and update 'atoms_config' and
         // 'atoms_config'
         if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {

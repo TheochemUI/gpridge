@@ -267,13 +267,36 @@ TEST_F(SCGTest, calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLi
     setupScgFixture(data);
 
     // Evaluate energy+gradient at the reference hyperparameters so the
-    // internal L, alpha, R_matrix cache is populated (the dimer/NEB
-    // convention before calling calculatePotential).
+    // hyperparameter state is consistent with `data.w`. `evaluateEnergyAnd-
+    // Gradient` does not populate the GP's training-set members
+    // (`R_matrix`, `R_indices`, `energy_and_gradient`, `L`, `alpha`); the
+    // dimer/NEB convention is to follow it with `updateModelWithFullData`
+    // (or `optimize()`) before calling `calculatePotential`. The latter
+    // dereferences `R_matrix.rows()` to size its predict buffers and would
+    // crash on an empty model state.
     Eigen::VectorXd grad(data.w.size());
     double energy = 0.0;
     gpr::EnergyAndGradient eg(energy, grad);
     data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
                                          eg);
+
+    // Build the training observation that backs the predict path. data.x
+    // has 14 rows = 2 observations * (1 energy + 6 gradient) per the
+    // assembleMatrixOfRepetitiveCoordinates layout. data.y mirrors the
+    // same layout: data.y(0..1) are the energies, data.y(2..13) are the
+    // 12 gradient components in column-major (per-dim contiguous) order.
+    gpr::Observation obs_train;
+    obs_train.R.resize(2, 6);
+    obs_train.E.resize(1, 2);
+    obs_train.G.resize(2, 6);
+    obs_train.R = data.x.topRows(2);
+    obs_train.E(0, 0) = data.y(0);
+    obs_train.E(0, 1) = data.y(1);
+    for (int dim = 0; dim < 6; ++dim) {
+        obs_train.G(0, dim) = data.y(2 + 2 * dim);
+        obs_train.G(1, dim) = data.y(3 + 2 * dim);
+    }
+    data.model.updateModelWithFullData(obs_train);
 
     // Use a handful of training points as the "prediction" target so
     // calculatePotential has something meaningful to predict against.

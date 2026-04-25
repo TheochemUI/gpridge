@@ -339,6 +339,12 @@ protected:
         const EigenMatrix& input) const;
     [[nodiscard]] Eigen::VectorXd permuteTrainingVector(
         const Eigen::VectorXd& input) const;
+    /// Inverse of permuteTrainingVector: returns @p input mapped back to
+    /// the original training-row order. Identity when no permutation is
+    /// active. Used by tests and by mixture-mean predict paths that need
+    /// posterior alpha in the caller's index space.
+    [[nodiscard]] Eigen::VectorXd unpermuteTrainingVector(
+        const Eigen::VectorXd& input) const;
 
     /**
      * @brief Evaluate the energy function (un-normalized negative log marginal

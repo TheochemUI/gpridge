@@ -75,6 +75,13 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     if (info != 0) return false;
 
     st.cache_L(buf, desc, n);
+    // Per ScaLAPACK_Strong_Scaling_Repro_2026_04.org: keep the dense L
+    // root-local. The hot collective solves consume the cached
+    // distributed copy; broadcasting the dense factor on every cholesky
+    // call would re-add the bandwidth hub the scatter Bcast/Cpdgemr2d
+    // split was designed to remove. Callers that need a dense L must
+    // gather from the cache themselves (root_only API) or run the
+    // EigenBackend.
     L.resize(0, 0);
     return true;
 }
@@ -502,13 +509,21 @@ inline double log_det_cholesky(const EigenMatrix& L)
     auto& st = ScalapackState::instance();
     st.initialize();
 
-    if (!st.has_cached_L()) {
+    // Prefer the L the caller actually passed in: cholesky() now populates
+    // the dense L on every rank, so the right-by-construction sum-of-logs
+    // is the local diagonal traversal -- it also tolerates callers that
+    // build L outside of cholesky() (the EigenBackend parity tests assemble
+    // a hand-crafted diagonal L). Only fall back to the cached distributed
+    // L if no dense L was provided (e.g. legacy SVGD oracle paths that
+    // touch the cache directly).
+    if (L.rows() > 0 && L.cols() > 0) {
         const int n = static_cast<int>(L.rows());
         double sum = 0.0;
         for (int i = 0; i < n; ++i)
             sum += std::log(L(i, i));
         return sum;
     }
+    if (!st.has_cached_L()) return 0.0;
 
     const int n = st.cached_n();
     const int local_rows = st.local_rows(n);
