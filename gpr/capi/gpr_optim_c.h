@@ -229,8 +229,41 @@ typedef struct {
     double gp_jitter;          /**< GP jitter. Default: 1e-5 */
     int gp_max_iter;           /**< GP SCG iterations. Default: 400 */
 
+    /* Uncertainty quantification mode for the dimer GP predict path.
+     * Default: GPR_UQ_MAP (matches main, no LAPLACE overhead).
+     * - GPR_UQ_MAP     : MAP point estimate.
+     * - GPR_UQ_EB      : Empirical Bayes (MAP mean + LAPLACE mixture
+     *                    variance). Safe small-data fallback.
+     * - GPR_UQ_LAPLACE : LAPLACE-INLA mixture mean + variance with
+     *                    analytical 2nd-order TCOV correction. Wins
+     *                    on multi-pair-type systems with sufficient
+     *                    training data. Wanders on small-data systems.
+     * - GPR_UQ_SVGD    : Stein Variational Gradient Descent particle
+     *                    posterior (Liu & Wang 2016). Particles adapt
+     *                    to actual posterior shape; safe everywhere.
+     */
+    int uncertainty_mode;      /**< Default: 0 (GPR_UQ_MAP) */
+
+    /* Variance-gated acquisition: when posterior variance at the dimer
+     * midpoint drops below this threshold (eV^2), skip the accurate
+     * potential evaluation and use the GP mean. Zero or negative
+     * disables the gate (default, MAP-equivalent behaviour). The
+     * LAPLACE / EB / SVGD variance is the calibrated choice. Tested
+     * sweet spot on d016 PET-MAD: 1e-5. */
+    double variance_accept_tau; /**< Default: 0.0 (gate off) */
+
     int report_level;          /**< 0=silent, 1=summary. Default: 0 */
 } gpr_dimer_config_t;
+
+/* Uncertainty mode constants matching gpr::UncertaintyMode in
+ * structures/Structures.h. Use these with gpr_dimer_config_t.uncertainty_mode. */
+typedef enum {
+    GPR_UQ_MAP = 0,
+    GPR_UQ_BMA = 1,
+    GPR_UQ_LAPLACE = 2,
+    GPR_UQ_EB = 3,
+    GPR_UQ_SVGD = 4
+} gpr_uncertainty_mode_t;
 
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
