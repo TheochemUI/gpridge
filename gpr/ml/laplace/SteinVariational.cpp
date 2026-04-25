@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "SteinVariational.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <stdexcept>
+#include <vector>
+
+namespace gpr {
+namespace laplace {
+
+namespace {
+
+// CCD point set in z-space (Rue, Martino, Chopin 2009 Section 4.1).
+// 1 centre + 2p axis points + 2^p factorial corners. Same generator as
+// LaplaceINLA::buildGrid; duplicated locally for SVGD initialisation
+// to avoid coupling header dependencies.
+std::vector<Eigen::VectorXd> ccdSet(int p, double f0)
+{
+    if (p <= 0 || f0 <= 0.0) return {};
+    std::vector<Eigen::VectorXd> out;
+    // Origin
+    out.emplace_back(Eigen::VectorXd::Zero(p));
+    // Axis points
+    for (int d = 0; d < p; ++d) {
+        Eigen::VectorXd z = Eigen::VectorXd::Zero(p);
+        z(d) = f0;
+        out.push_back(z);
+        z(d) = -f0;
+        out.push_back(z);
+    }
+    // Factorial corners
+    const int n_corner = 1 << p;
+    for (int mask = 0; mask < n_corner; ++mask) {
+        Eigen::VectorXd z = Eigen::VectorXd::Zero(p);
+        for (int d = 0; d < p; ++d) {
+            const double sign = ((mask >> d) & 1) ? +1.0 : -1.0;
+            z(d) = sign * f0;
+        }
+        out.push_back(z);
+    }
+    return out;
+}
+
+double ruesDefaultF0(int p)
+{
+    // Liu & Wang 2016 don't prescribe an initial spread; we reuse the
+    // Rue 2009 default which gives reasonable particle separation in
+    // z-space for p<=5.
+    if (p <= 0) return 0.0;
+    return std::sqrt(static_cast<double>(p));
+}
+
+}  // namespace
+
+void SteinVariational::initFromCCD(const Eigen::VectorXd& theta_star,
+                                   const Eigen::MatrixXd& L, double f0)
+{
+    invalidate();
+    const int p = static_cast<int>(theta_star.size());
+    if (p <= 0) {
+        throw std::invalid_argument(
+            "SteinVariational::initFromCCD: empty theta_star");
+    }
+    if (L.rows() != p || L.cols() != p) {
+        throw std::invalid_argument(
+            "SteinVariational::initFromCCD: L dimension mismatch");
+    }
+    if (f0 <= 0.0) f0 = ruesDefaultF0(p);
+
+    const auto z_pts = ccdSet(p, f0);
+    particles_.clear();
+    particles_.reserve(z_pts.size());
+    for (const auto& z : z_pts) {
+        particles_.emplace_back(theta_star + L * z);
+    }
+}
+
+Eigen::MatrixXd SteinVariational::rbfKernel(double* h_out) const
+{
+    const std::size_t K = particles_.size();
+    if (K == 0) {
+        if (h_out) *h_out = 0.0;
+        return {};
+    }
+    // Pairwise squared distances + median heuristic for bandwidth.
+    Eigen::MatrixXd dist_sq(K, K);
+    std::vector<double> all_dist;
+    all_dist.reserve(K * (K - 1) / 2);
+    for (std::size_t i = 0; i < K; ++i) {
+        dist_sq(i, i) = 0.0;
+        for (std::size_t j = i + 1; j < K; ++j) {
+            const double d2 = (particles_[i] - particles_[j]).squaredNorm();
+            dist_sq(i, j) = d2;
+            dist_sq(j, i) = d2;
+            all_dist.push_back(d2);
+        }
+    }
+    // Median of pairwise squared distances; h = sqrt(median / log K)
+    // is the Liu & Wang 2016 heuristic.
+    double h = 1.0;
+    if (!all_dist.empty()) {
+        const auto mid = all_dist.size() / 2;
+        std::nth_element(all_dist.begin(), all_dist.begin() + mid,
+                         all_dist.end());
+        const double median_sq = all_dist[mid];
+        const double log_K = std::log(std::max<double>(K, 2.0));
+        h = std::sqrt(std::max(median_sq, 1e-12) / log_K);
+    }
+    if (h_out) *h_out = h;
+    const double inv_2h2 = 1.0 / (2.0 * h * h);
+    Eigen::MatrixXd K_mat(K, K);
+    for (std::size_t i = 0; i < K; ++i) {
+        for (std::size_t j = 0; j < K; ++j) {
+            K_mat(i, j) = std::exp(-dist_sq(i, j) * inv_2h2);
+        }
+    }
+    return K_mat;
+}
+
+int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
+                          double conv_tol)
+{
+    if (particles_.empty()) {
+        throw std::runtime_error(
+            "SteinVariational::fit: call initFromCCD first");
+    }
+    if (T <= 0) {
+        fitted_ = true;
+        return 0;
+    }
+
+    const std::size_t K = particles_.size();
+    const int p = static_cast<int>(particles_.front().size());
+
+    // SVGD iteration loop. Convergence: max particle update norm
+    // falls below conv_tol relative to median pairwise distance.
+    int t_done = 0;
+    for (int t = 0; t < T; ++t) {
+        // Compute log-posterior gradients at each particle.
+        std::vector<Eigen::VectorXd> grads(K);
+        bool any_nan = false;
+        for (std::size_t k = 0; k < K; ++k) {
+            grads[k] = grad_oracle(particles_[k]);
+            if (grads[k].size() != p || !grads[k].allFinite()) {
+                any_nan = true;
+                break;
+            }
+        }
+        if (any_nan) {
+            std::fprintf(stderr,
+                "[SteinVariational] non-finite gradient at iter %d; "
+                "stopping early with %lu particles in current state.\n",
+                t, K);
+            break;
+        }
+
+        // RBF kernel + bandwidth.
+        double h = 1.0;
+        const Eigen::MatrixXd K_mat = rbfKernel(&h);
+        const double inv_h2 = 1.0 / (h * h);
+
+        // SVGD update direction phi*(theta_k):
+        //   phi*(theta_k) = (1/K) sum_j [k(theta_j, theta_k) * grad_j
+        //                                + grad_{theta_j} k(theta_j, theta_k)]
+        //
+        // For RBF kernel k(x, y) = exp(-||x-y||^2 / 2h^2):
+        //   grad_y k(x, y) = -(y - x) / h^2 * k(x, y)
+        // and we want grad_{theta_j} k(theta_j, theta_k) =
+        //   -(theta_j - theta_k) / h^2 * k(theta_j, theta_k)
+        // = (theta_k - theta_j) / h^2 * k(theta_j, theta_k)
+        std::vector<Eigen::VectorXd> phi(K, Eigen::VectorXd::Zero(p));
+        for (std::size_t k = 0; k < K; ++k) {
+            for (std::size_t j = 0; j < K; ++j) {
+                const double k_jk = K_mat(j, k);
+                phi[k] += k_jk * grads[j];
+                phi[k] +=
+                    inv_h2 * k_jk * (particles_[k] - particles_[j]);
+            }
+            phi[k] /= static_cast<double>(K);
+        }
+
+        // Apply update + check convergence (max particle move).
+        double max_move = 0.0;
+        for (std::size_t k = 0; k < K; ++k) {
+            const Eigen::VectorXd step = eps * phi[k];
+            particles_[k] += step;
+            max_move = std::max(max_move, step.norm());
+        }
+        ++t_done;
+        if (max_move < conv_tol) break;
+    }
+
+    fitted_ = true;
+    return t_done;
+}
+
+Eigen::VectorXd SteinVariational::uniformWeights() const
+{
+    const std::size_t K = particles_.size();
+    if (K == 0) return {};
+    return Eigen::VectorXd::Constant(K, 1.0 / static_cast<double>(K));
+}
+
+}  // namespace laplace
+}  // namespace gpr
