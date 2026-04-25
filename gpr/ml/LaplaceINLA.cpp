@@ -75,61 +75,65 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
         throw std::runtime_error(
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
-    // Profile-Laplace / reduced-rank Laplace approximation.
+    // Precision-form regularization of the marginal-likelihood Hessian.
     //
-    // Standard INLA technique (Rue, Martino, Chopin 2009 ``Approximate
-    // Bayesian inference for latent Gaussian models'' Section 4.2;
-    // Martins, Simpson, Lindgren, Rue 2013 ``Bayesian computing with
-    // INLA: new features''): when the marginal-likelihood Hessian H
-    // has flat directions (small eigenvalues), the posterior over
-    // theta is degenerate in those directions. Naive CCD grid in the
-    // full p-dim z-space would stretch arbitrarily along the flat
-    // axes, producing meaningless mixture-mean predictions.
+    // When H has flat directions (small / negative eigenvalues from a
+    // not-fully-converged SCG or genuinely uninformed hyperparameters
+    // with passenger pair types), naive CCD grid construction in the
+    // full p-dim z-space stretches arbitrarily along the flat axes
+    // (1/sqrt(lambda) blows up), producing meaningless mixture-mean
+    // predictions and dimer wandering.
     //
-    // The principled fix is to PROFILE OUT the non-informative
-    // directions: build the CCD grid only on the informative subspace
-    // (lambda_i > tau * lambda_max for some tau), and fix theta at
-    // theta* in the profiled directions. Concretely this means setting
-    // L_scale_.col(i) = 0 for non-informative i, so any CCD z-vector
-    // produces zero perturbation along that eigenvector -- theta_k
-    // equals theta* in the profiled direction.
+    // Standard Bayesian fix: add a Gaussian prior on theta with
+    // precision tau * lambda_max * I. This is the precision-form
+    // ridge / Tikhonov regularization that R-INLA applies via
+    // `prior.theta` for ill-conditioned models (Martins, Simpson,
+    // Lindgren, Rue 2013 "Bayesian computing with INLA: new features"
+    // Section 3.4). The posterior precision becomes
+    //   Q_eff = H + tau * lambda_max * I
+    // and via the Woodbury identity, every eigenvalue gets shifted
+    // up by tau * lambda_max:
+    //   Lambda_eff(i) = Lambda(i) + tau * lambda_max
+    // No information is lost; previously-flat directions get a
+    // bounded but non-zero precision, the CCD grid stays finite,
+    // and the prior pull is symmetric around theta*.
     //
-    // This is the Bayesian analogue of profile likelihood: integrate
-    // only over the directions the data informs.
+    // This is more principled than profile-Laplace (Rue 2009 §4.2,
+    // which fixes theta at theta* in flat directions and loses any
+    // posterior breadth there). Precision-form keeps the Bayesian
+    // mixture intact across all directions.
     //
-    // tau = 1e-2: directions with eigenvalue below 1% of lambda_max
-    // are treated as profiled. On d016 PET-MAD the noise direction
-    // hits this threshold (lambda ~ 0 vs lambda_max ~ 200), so we
-    // build a 4-dim CCD grid over (magn, ls_1, ls_2, ls_3) with
-    // log_sn fixed at theta*. On CuH2 with passenger Cu-Cu pair
-    // (constant distances across training data), that lengthscale
-    // direction is also profiled.
-    constexpr double kRelFloor = 1e-2;
-    int n_profiled = 0;
-    Eigen::VectorXd lambda_inv_sqrt(lambda_.size());
+    // tau = 1e-2: equivalent to a prior that the hyperparameter
+    // could plausibly vary by 1/sqrt(0.01 * lambda_max) ~ 10 sigma
+    // along previously-flat eigendirections. On d016 PET-MAD the
+    // noise direction (lambda ~ 0) becomes Lambda_eff ~ 0.01 * 200
+    // = 2, giving a finite ~0.7 stretch in z-space (vs unbounded
+    // before). On CuH2 the passenger Cu-Cu lengthscale direction
+    // gets the same prior pull, keeping the CCD grid coherent.
+    constexpr double kPrior = 1e-2;
+    const double prior_precision = kPrior * lambda_max;
+    int n_regularized = 0;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        if (lambda_(i) < kRelFloor * lambda_max) {
-            lambda_inv_sqrt(i) = 0.0;  // profile out this direction
-            ++n_profiled;
-        } else {
-            lambda_inv_sqrt(i) = 1.0 / std::sqrt(lambda_(i));
-        }
+        if (lambda_(i) < prior_precision) ++n_regularized;
+        lambda_(i) += prior_precision;
     }
-    if (n_profiled > 0) {
+    if (n_regularized > 0) {
         std::fprintf(stderr,
-            "[LaplaceINLA] profile-Laplace: %d/%d eigenvalues below "
-            "%.2e * lambda_max profiled out (theta fixed at theta* in "
-            "those directions); CCD grid built on %ld informative dims.\n",
-            n_profiled, static_cast<int>(lambda_.size()),
-            kRelFloor, lambda_.size() - n_profiled);
+            "[LaplaceINLA] precision-form regularization: %d/%d "
+            "eigenvalues below tau=%.2e * lambda_max=%.3g; added "
+            "tau*lambda_max=%.3g to all eigenvalues (Bayesian ridge / "
+            "Tikhonov on the hyperparameter posterior).\n",
+            n_regularized, static_cast<int>(lambda_.size()),
+            kPrior, lambda_max, prior_precision);
     }
 
-    // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda^{-1/2} z.
-    // Profiled columns are zero so z perturbations along them produce
-    // no theta change; the CCD grid effectively reduces dimensionality.
+    // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda_eff^{-1/2} z.
+    // Lambda_eff = Lambda + tau * lambda_max * I is well-conditioned
+    // by construction; cond(Lambda_eff) <= (lambda_max + prior) / prior
+    // = 1 + 1/tau = ~100 here, so the CCD grid is bounded.
     L_scale_ = U_;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        L_scale_.col(i) *= lambda_inv_sqrt(i);
+        L_scale_.col(i) *= 1.0 / std::sqrt(lambda_(i));
     }
 
     fitted_ = false;
