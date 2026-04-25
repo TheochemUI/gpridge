@@ -159,19 +159,40 @@ public:
                            KernelBuilder kernel_builder) const;
 
     /// Grid accessors (for testing).
-    const std::vector<Eigen::VectorXd>& gridPoints() const { return theta_k_; }
-    const Eigen::VectorXd& gridWeights() const { return w_grid_; }
-    const Eigen::VectorXd& finalWeights() const { return w_final_; }
-    int p() const { return static_cast<int>(theta_star_.size()); }
-    int nGridPoints() const { return static_cast<int>(theta_k_.size()); }
+    [[nodiscard]] const std::vector<Eigen::VectorXd>& gridPoints() const noexcept
+    {
+        return theta_k_;
+    }
+    [[nodiscard]] const Eigen::VectorXd& gridWeights() const noexcept
+    {
+        return w_grid_;
+    }
+    [[nodiscard]] const Eigen::VectorXd& finalWeights() const noexcept
+    {
+        return w_final_;
+    }
+    [[nodiscard]] int p() const noexcept
+    {
+        return static_cast<int>(theta_star_.size());
+    }
+    [[nodiscard]] int nGridPoints() const noexcept
+    {
+        return static_cast<int>(theta_k_.size());
+    }
     /// MAP hyperparameter point set by setTheta0. Used by SVGD initFromCCD.
-    const Eigen::VectorXd& theta0() const { return theta_star_; }
+    [[nodiscard]] const Eigen::VectorXd& theta0() const noexcept
+    {
+        return theta_star_;
+    }
 
     /// Posterior-covariance square root L_scale = U * Lambda^{-1/2} in
     /// z-space. The posterior covariance is H^{-1} = L_scale * L_scale^T.
     /// Used by the 2nd-order TCOV correction in
     /// GaussianProcessRegression::calculatePotentialLaplace.
-    const Eigen::MatrixXd& lScale() const { return L_scale_; }
+    [[nodiscard]] const Eigen::MatrixXd& lScale() const noexcept
+    {
+        return L_scale_;
+    }
 
     /// p x p inverse of the observed-information Hessian at theta*.
     /// Assembled as L_scale * L_scale^T from the cached eigendecomposition
