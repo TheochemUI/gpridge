@@ -619,6 +619,29 @@ private:
     std::unique_ptr<class laplace::TCovSecondOrder> tcov_cache_;
     bool tcov_cache_valid_ = false;
 
+    // Stein Variational Gradient Descent particle posterior cache.
+    // Populated lazily by ensureSVGDFit() when --uncertainty-mode=svgd
+    // selects the SVGD prediction path. Particles approximate samples
+    // from the marginal-likelihood posterior over hyperparameters
+    // (Liu & Wang 2016 NeurIPS). Cleared by invalidateLaplaceFit().
+    std::unique_ptr<class laplace::SteinVariational> svgd_cache_;
+    bool svgd_fit_valid_ = false;
+
+public:
+    /// SVGD particle posterior predict + variance. Routed via
+    /// calculatePotentialDispatched / calculateVarianceDispatched
+    /// when --uncertainty-mode=svgd.
+    void calculatePotentialSVGD(Observation& image1);
+    void calculateVarianceSVGD(Observation& image1);
+    /// Build SVGD particles by initialising from the LaplaceINLA CCD
+    /// stretch L and running T iterations of the Liu-Wang 2016 update
+    /// rule with the GP NLML gradient as the log-posterior gradient
+    /// oracle. Cached across predicts; invalidated by
+    /// invalidateLaplaceFit().
+    [[nodiscard]] bool ensureSVGDFit();
+
+private:
+
     // Local-only mean / variance prediction at a per-CCD-grid-point
     // (theta_k, L_local, alpha_local) state. Used by
     // calculateVarianceLaplace to compute per-grid-point contributions
