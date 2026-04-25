@@ -1136,6 +1136,8 @@ bool GaussianProcessRegression::assembleExactHessian(
 void GaussianProcessRegression::invalidateLaplaceFit()
 {
     laplace_fit_valid_ = false;
+    tcov_cache_valid_ = false;
+    if (tcov_cache_) tcov_cache_->invalidate();
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
@@ -1629,10 +1631,19 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 
     // Build the 2nd-order cache while the MAP Cholesky + alpha are still
     // the current kernel state. H_inv is assembled from the cached
-    // eigendecomposition inside LaplaceINLA.
-    laplace::TCovSecondOrder cache2;
-    const Eigen::MatrixXd H_inv = laplace_cache_->hessianInverse();
-    const bool cache_ok = cache2.compute(*this, H_inv);
+    // eigendecomposition inside LaplaceINLA. The cache only depends on
+    // (theta_star, training data, L_star, alpha_star) -- all stable for
+    // the entire outer iteration -- so we build once per outer iter and
+    // reuse across every predict; invalidation is hooked through
+    // invalidateLaplaceFit() (called on setParameters / optimize).
+    if (!tcov_cache_) {
+        tcov_cache_ = std::make_unique<laplace::TCovSecondOrder>();
+    }
+    if (!tcov_cache_valid_) {
+        const Eigen::MatrixXd H_inv = laplace_cache_->hessianInverse();
+        tcov_cache_valid_ = tcov_cache_->compute(*this, H_inv);
+    }
+    const bool cache_ok = tcov_cache_valid_;
 
     // MAP prediction at theta*. calculatePotential uses the current a,
     // L, and sexpat kernel state (which ScopedKernelState guarantees is
@@ -1647,7 +1658,7 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // Apply the analytical 2nd-order shift on top of the MAP prediction.
     // Non-op if the cache refused to populate.
     if (cache_ok) {
-        cache2.applyCorrection(*this, image1);
+        tcov_cache_->applyCorrection(*this, image1);
     }
 
     // We produce a single effective mixture slot (MAP + analytical

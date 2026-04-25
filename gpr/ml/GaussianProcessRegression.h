@@ -611,6 +611,13 @@ private:
     // header -- consumers that never touch Laplace don't pay the include.
     std::unique_ptr<class LaplaceINLA> laplace_cache_;
     bool laplace_fit_valid_ = false;
+    // Analytical 2nd-order TCOV correction cache. Built once per outer
+    // iter at the MAP state (theta_star + training data + L + alpha);
+    // reused across every calculatePotentialLaplace call until
+    // invalidateLaplaceFit() drops it. Forward-declared so the
+    // unique_ptr doesn't pull TCovSecondOrder.h into the header.
+    std::unique_ptr<class laplace::TCovSecondOrder> tcov_cache_;
+    bool tcov_cache_valid_ = false;
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
     bool has_been_optimized_ = false;
 
