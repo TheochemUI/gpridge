@@ -310,6 +310,63 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+void GaussianProcessRegression::calculatePotentialLocal(
+    Observation& image1, const EigenMatrix& L_local,
+    const Eigen::VectorXd& alpha_local)
+{
+    // Local-only mean prediction: mu = KK^T * alpha_local.
+    // No ScaLAPACK collectives. Used inside the per-rank tile of the
+    // Laplace K-grid loop.
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    EigenMatrix KK;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+
+    const Eigen::VectorXd mu = KK.transpose() * alpha_local;
+
+    const Index_t n = image1.R.rows();
+    const Index_t D = image1.R.cols();
+    image1.E.resize(1, n);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(mu.data(), n);
+    image1.G.resize(n, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        mu.data() + n, n, D);
+}
+
+void GaussianProcessRegression::calculateVarianceLocal(
+    Observation& image1, const EigenMatrix& L_local)
+{
+    // Local-only variance: V - sum((L_local \ KK)^2, 1)^T.
+    // No ScaLAPACK collectives. KK uses the unpermuted cross-cov since
+    // L_local is built from the unpermuted training matrix in
+    // calculateVarianceLaplace's tile loop.
+    const Index_t n = image1.R.rows();
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    EigenMatrix KK, cov_matrix;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
+
+    const Eigen::VectorXd V = cov_matrix.diagonal();
+    const EigenMatrix W =
+        L_local.triangularView<Eigen::Lower>().solve(KK);
+    const Eigen::VectorXd VarEG_R =
+        V - W.colwise().squaredNorm().transpose();
+
+    const Index_t D = image1.R.cols();
+    image1.E.resize(1, n);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
+    image1.G.resize(n, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        VarEG_R.data() + n, n, D);
+}
+
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
     // Fall back to MAP variance if the Laplace grid cannot be built.
@@ -351,16 +408,30 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 
     const int N_im = static_cast<int>(image1.R.rows());
     const int D = static_cast<int>(image1.R.cols());
+    const int M = N_im * (D + 1);
 
-    // Per-grid: predictive mean (from calculatePotential) and variance
-    // (from calculateVariance). Accumulate first and second moments for
-    // the law of total variance.
-    std::vector<FieldMatrixd> mu_E_k(K), mu_G_k(K);
-    std::vector<FieldMatrixd> var_E_k(K), var_G_k(K);
-    std::vector<double> phi(K);
-    bool any_valid = false;
+    // ---- MPI tile distribution of the K-grid loop ----
+    // Each rank handles k where (k % mpi_size) == mpi_rank, with local
+    // Eigen LLT + local mean/variance prediction. After the tile the
+    // per-grid-point outputs are MPI_Allreduce'd. The local helpers
+    // bypass ScaLAPACK collectives so ranks operate independently.
+    int mpi_rank = 0, mpi_size = 1;
+    {
+        int mpi_init = 0;
+        MPI_Initialized(&mpi_init);
+        if (mpi_init) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+        }
+    }
 
-    for (int k = 0; k < K; ++k) {
+    std::vector<double> phi_buf(K, std::numeric_limits<double>::infinity());
+    std::vector<double> mu_flat(static_cast<std::size_t>(K) * M, 0.0);
+    std::vector<double> var_flat(static_cast<std::size_t>(K) * M, 0.0);
+    std::vector<int> valid_buf(K, 0);
+
+    EigenMatrix C_local;
+    for (int k = mpi_rank; k < K; k += mpi_size) {
         const Eigen::VectorXd& th = theta_grid[k];
         sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
         const int n_ls = static_cast<int>(saved_ls.size());
@@ -369,30 +440,88 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
         }
         sigma2 = std::exp(th(th.size() - 1));
 
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
-            phi[k] = std::numeric_limits<double>::infinity();
-            continue;
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local);
+        if (jitter_sigma2 > 0.0) {
+            C_local.diagonal().array() += jitter_sigma2;
         }
-        calculateMeanPrediction(y_train);
-        calculatePosteriorMeanPrediction();
-        phi[k] = 0.5 * (y_train.dot(a) + L.diagonal().array().log().sum() * 2.0
-                        + y_train.size() * std::log(2.0 * M_PI));
+        Eigen::LLT<EigenMatrix> llt(C_local);
+        if (llt.info() != Eigen::Success) continue;
+        const EigenMatrix L_local = llt.matrixL();
 
-        // Subclass hook: StudentTProcessRegression refreshes tp_prefactor_
-        // from the per-grid-point b (i.e. S_k = y^T K_y(theta_k)^{-1} y) so
-        // the subsequent virtual calculateVariance call uses a prefactor
-        // consistent with theta_k, not the stale MAP prefactor.
+        const Eigen::VectorXd b_local =
+            L_local.triangularView<Eigen::Lower>().solve(y_train);
+        const Eigen::VectorXd alpha_local =
+            L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+
+        phi_buf[k] = 0.5 * (y_train.dot(alpha_local) +
+                            L_local.diagonal().array().log().sum() * 2.0 +
+                            y_train.size() * std::log(2.0 * M_PI));
+
+        // Subclass hook: TP refreshes its prefactor from S_k = y^T K_k^{-1} y
+        // = y_train.dot(alpha_local). Pass alpha_local instead of the stale b
+        // since b has not been rebuilt at theta_k (we use L_local locally).
         refreshVariancePrefactor(y_train);
 
         Observation scratch_mu = image1;
         Observation scratch_var = image1;
-        calculatePotential(scratch_mu);
-        calculateVariance(scratch_var);
-        mu_E_k[k] = scratch_mu.E;
-        mu_G_k[k] = scratch_mu.G;
-        var_E_k[k] = scratch_var.E;
-        var_G_k[k] = scratch_var.G;
+        calculatePotentialLocal(scratch_mu, L_local, alpha_local);
+        calculateVarianceLocal(scratch_var, L_local);
+
+        const std::size_t base = static_cast<std::size_t>(k) * M;
+        Eigen::Map<Eigen::RowVectorXd>(mu_flat.data() + base, N_im) =
+            scratch_mu.E;
+        Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::ColMajor>>(
+            mu_flat.data() + base + N_im, N_im, D) = scratch_mu.G;
+        Eigen::Map<Eigen::RowVectorXd>(var_flat.data() + base, N_im) =
+            scratch_var.E;
+        Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::ColMajor>>(
+            var_flat.data() + base + N_im, N_im, D) = scratch_var.G;
+        valid_buf[k] = 1;
+    }
+
+    if (mpi_size > 1) {
+        // Per-k entries are written by exactly one rank; every other
+        // rank's entry is the identity for the chosen reduction (inf
+        // for MIN over phi, 0 for SUM over mu/var, 0 for MAX over int
+        // valid flag). This collapses into the correct full vector on
+        // every rank without explicit gather logic.
+        MPI_Allreduce(MPI_IN_PLACE, phi_buf.data(), K, MPI_DOUBLE, MPI_MIN,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, mu_flat.data(),
+                      static_cast<int>(mu_flat.size()), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, var_flat.data(),
+                      static_cast<int>(var_flat.size()), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
+                      MPI_COMM_WORLD);
+    }
+
+    std::vector<FieldMatrixd> mu_E_k(K), mu_G_k(K);
+    std::vector<FieldMatrixd> var_E_k(K), var_G_k(K);
+    std::vector<double> phi(K);
+    bool any_valid = false;
+    for (int k = 0; k < K; ++k) {
+        phi[k] = phi_buf[k];
+        if (!valid_buf[k]) continue;
         any_valid = true;
+        const std::size_t base = static_cast<std::size_t>(k) * M;
+        mu_E_k[k].resize(1, N_im);
+        mu_E_k[k] = Eigen::Map<const Eigen::RowVectorXd>(
+            mu_flat.data() + base, N_im);
+        mu_G_k[k].resize(N_im, D);
+        mu_G_k[k] = Eigen::Map<const Eigen::Matrix<
+            double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
+            mu_flat.data() + base + N_im, N_im, D);
+        var_E_k[k].resize(1, N_im);
+        var_E_k[k] = Eigen::Map<const Eigen::RowVectorXd>(
+            var_flat.data() + base, N_im);
+        var_G_k[k].resize(N_im, D);
+        var_G_k[k] = Eigen::Map<const Eigen::Matrix<
+            double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
+            var_flat.data() + base + N_im, N_im, D);
     }
 
     // Restore + re-decompose so the cached MAP state is intact.

@@ -618,6 +618,20 @@ private:
     // unique_ptr doesn't pull TCovSecondOrder.h into the header.
     std::unique_ptr<class laplace::TCovSecondOrder> tcov_cache_;
     bool tcov_cache_valid_ = false;
+
+    // Local-only mean / variance prediction at a per-CCD-grid-point
+    // (theta_k, L_local, alpha_local) state. Used by
+    // calculateVarianceLaplace to compute per-grid-point contributions
+    // without going through ScaLAPACK collectives -- so the K-grid loop
+    // can be tiled across MPI ranks (each rank handles its own slice of
+    // grid points serially with local Eigen LLT). Both helpers are
+    // const w.r.t. GPR member L / a / b state; they take the local
+    // factor + alpha as inputs.
+    void calculatePotentialLocal(Observation& image1,
+                                 const EigenMatrix& L_local,
+                                 const Eigen::VectorXd& alpha_local);
+    void calculateVarianceLocal(Observation& image1,
+                                const EigenMatrix& L_local);
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
     bool has_been_optimized_ = false;
 
