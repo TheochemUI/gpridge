@@ -175,8 +175,16 @@ install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }
 bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
 bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
 bench-mpi-scaling-real = { cmd = "bash scripts/run_scalapack_real_scaling_task.sh" }
+bench-mpi-mim = { cmd = "bash scripts/bench_scalapack_mim.sh" }
+bench-mpi-mim-self = { cmd = "bash scripts/bench_scalapack_mim.sh --self" }
+bench-mpi-mim-real = { cmd = "bash scripts/bench_scalapack_real_mim.sh" }
+bench-mpi-omp = { cmd = "bash scripts/bench_scalapack_omp.sh" }
+bench-mpi-omp-self = { cmd = "bash scripts/bench_scalapack_omp.sh --self" }
+bench-mpi-omp-real = { cmd = "bash scripts/bench_scalapack_real_omp.sh" }
 bench-omp-scaling = { cmd = "bash scripts/bench_omp_scaling.sh" }
 bench-petmad-uncertainty = { cmd = "bash scripts/bench_petmad_uncertainty.sh" }
+bench-variance-gate = { cmd = "bash scripts/bench_variance_gate.sh" }
+bench-acceptance = { cmd = "bash scripts/bench_acceptance.sh" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
 profile-petmad-laplace = { cmd = "bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }
