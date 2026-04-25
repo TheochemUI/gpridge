@@ -255,6 +255,48 @@ typedef struct {
     int report_level;          /**< 0=silent, 1=summary. Default: 0 */
 } gpr_dimer_config_t;
 
+/**
+ * @name Build / runtime introspection
+ * @brief Query the linalg backend, MPI status, and OpenMP thread budget
+ *        without re-compiling the caller against gpr_optim_config.h.
+ *
+ * Binding callers (eOn, ASE wrappers, Python ctypes) need to know:
+ *  - which linalg backend was compiled in (ScaLAPACK requires MPI init,
+ *    Eigen does not, Kokkos / cuSolver have GPU prerequisites);
+ *  - whether MPI is initialised on this rank (and the rank/size if so);
+ *  - what OpenMP thread budget the GPR will use (driven by env vars
+ *    OMP_NUM_THREADS / OPENBLAS_NUM_THREADS at construction time).
+ * @{
+ */
+
+/** Returns a static C string naming the compiled linalg backend:
+ *  "scalapack", "eigen", "kokkos", "cusolver", or "unknown". Caller
+ *  must NOT free. */
+const char* gpr_backend_name(void);
+
+/** Returns 1 if the compiled linalg backend requires MPI to be
+ *  initialised before any GPR call (e.g. ScaLAPACK), 0 otherwise. */
+int gpr_backend_requires_mpi(void);
+
+/** Returns 1 if MPI_Init has been called on this process (queries
+ *  MPI_Initialized). Returns 0 if MPI is not compiled in OR not
+ *  initialised. Safe to call before any GPR construction. */
+int gpr_mpi_initialized(void);
+
+/** Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if
+ *  MPI is not initialised / not compiled in. */
+int gpr_mpi_world_rank(void);
+
+/** Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if
+ *  MPI is not initialised / not compiled in. */
+int gpr_mpi_world_size(void);
+
+/** Returns the OpenMP thread budget for this process (omp_get_max_threads).
+ *  Returns 1 if OpenMP is not compiled in. */
+int gpr_omp_max_threads(void);
+
+/** @} */
+
 /* Uncertainty mode constants matching gpr::UncertaintyMode in
  * structures/Structures.h. Use these with gpr_dimer_config_t.uncertainty_mode. */
 typedef enum {

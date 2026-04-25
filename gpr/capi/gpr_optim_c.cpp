@@ -10,6 +10,14 @@
 #include <string>
 #include <vector>
 
+#if defined(GPR_LINALG_SCALAPACK)
+#include <mpi.h>
+#endif
+
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
+
 #include "../AtomicDimer.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/StudentTProcessRegression.h"
@@ -243,6 +251,82 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.tp_hyperprior_a = 1e-20;
     c.tp_hyperprior_b = 1e-20;
     return c;
+}
+
+// ----- Build / runtime introspection ---------------------------------
+// Static info (linalg backend) is compile-time; MPI / OMP queries are
+// runtime. Implemented as straightforward forwards so binding callers
+// don't have to link MPI / OpenMP themselves to ask basic
+// "am I in a distributed context" questions.
+
+const char* gpr_backend_name(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    return "scalapack";
+#elif defined(GPR_LINALG_KOKKOS)
+    return "kokkos";
+#elif defined(GPR_LINALG_CUSOLVER)
+    return "cusolver";
+#else
+    return "eigen";
+#endif
+}
+
+int gpr_backend_requires_mpi(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int gpr_mpi_initialized(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    int flag = 0;
+    if (MPI_Initialized(&flag) == MPI_SUCCESS) return flag ? 1 : 0;
+    return 0;
+#else
+    return 0;
+#endif
+}
+
+int gpr_mpi_world_rank(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
+        return 0;
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    return rank;
+#else
+    return 0;
+#endif
+}
+
+int gpr_mpi_world_size(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
+        return 1;
+    int size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    return size;
+#else
+    return 1;
+#endif
+}
+
+int gpr_omp_max_threads(void)
+{
+#if defined(_OPENMP)
+    return omp_get_max_threads();
+#else
+    return 1;
+#endif
 }
 
 gpr_dimer_config_t gpr_dimer_config_defaults(void)
