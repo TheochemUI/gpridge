@@ -238,7 +238,7 @@ struct CliArgs {
     const char* model_path = nullptr;  // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
-    const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace
+    const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
 };
 
@@ -287,6 +287,11 @@ int main(int argc, char** argv)
         if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::LAPLACE);
+        } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
+            // Empirical Bayes: MAP mean (no Taylor risk on small data)
+            // + LAPLACE mixture variance (calibrated for the gate).
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::EB);
         } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::BMA);

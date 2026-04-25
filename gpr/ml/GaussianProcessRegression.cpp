@@ -592,6 +592,16 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
     switch (uncertainty_mode_) {
     case UncertaintyMode::LAPLACE:
+    case UncertaintyMode::EB:
+        // Empirical Bayes uses MAP for the mean (fast, no Taylor
+        // correction risk on small data) but the LAPLACE mixture
+        // for the variance, which is the calibrated Bayesian
+        // estimate including hyperparameter uncertainty. This is the
+        // standard EB approach (Carlin & Louis 2008; INLA's
+        // approx hyperpar.dist mode), and is the right default for
+        // small-data regimes where the TCOV correction on the mean
+        // is unreliable but the K-grid mixture variance is still
+        // informative.
         calculateVarianceLaplace(image1);
         return;
     case UncertaintyMode::BMA:
@@ -1611,6 +1621,14 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
     switch (uncertainty_mode_) {
     case UncertaintyMode::LAPLACE:
         calculatePotentialLaplace(image1);
+        return;
+    case UncertaintyMode::EB:
+        // Empirical Bayes: use the MAP point estimate for the mean
+        // (no Taylor correction risk on small data) but route the
+        // variance through the LAPLACE mixture for calibrated
+        // hyperparameter uncertainty. Carlin & Louis 2008 standard;
+        // R-INLA's approx hyperpar.dist mode does the same.
+        calculatePotential(image1);
         return;
     case UncertaintyMode::BMA:
         // BMA path not yet wired at this call site; delegate to MAP so
