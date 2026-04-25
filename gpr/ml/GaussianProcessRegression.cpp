@@ -12,6 +12,8 @@
 
 #include "GaussianProcessRegression.h"
 
+#include <cstdio>
+
 #include "FactorizedLikelihood.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
@@ -1628,7 +1630,23 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
 bool GaussianProcessRegression::ensureLaplaceFit()
 {
     // Fast path: already-valid cache for the current hyperparameters.
-    if (laplace_fit_valid_ && laplace_cache_) return true;
+    if (laplace_fit_valid_ && laplace_cache_) {
+        static int hits = 0;
+        ++hits;
+        if (hits % 100 == 0) {
+            int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+            if (rk == 0) std::fprintf(stderr,
+                "[LAPLACE-PERF] ensureLaplaceFit cache hits=%d\n", hits);
+        }
+        return true;
+    }
+    static int rebuilds = 0;
+    ++rebuilds;
+    {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] ensureLaplaceFit REBUILD #%d\n", rebuilds);
+    }
 
     // Extract theta* from the current kernel state. The Laplace mixture
     // over hyperparameters sits in LOG-space to match the SCG
@@ -1687,10 +1705,24 @@ bool GaussianProcessRegression::ensureLaplaceFit()
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
+    static int total_calls = 0;
+    static int fallback_to_map_no_grid = 0;
+    static int fallback_to_map_no_y_train = 0;
+    static int laplace_path_taken = 0;
+    ++total_calls;
+    if (total_calls % 200 == 0) {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] calculatePotentialLaplace total=%d fallback_no_grid=%d "
+            "fallback_no_y=%d laplace_taken=%d\n",
+            total_calls, fallback_to_map_no_grid,
+            fallback_to_map_no_y_train, laplace_path_taken);
+    }
     // Fall back to MAP if the Laplace grid cannot be built (non-PD
     // Hessian, directional oracle guard, etc.). Safe to call at any
     // point in the GPR lifetime.
     if (!ensureLaplaceFit() || !laplace_cache_) {
+        ++fallback_to_map_no_grid;
         calculatePotential(image1);
         return;
     }
@@ -1721,10 +1753,12 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
         : Eigen::VectorXd{};
     if (y_train.size() == 0) {
+        ++fallback_to_map_no_y_train;
         // kernel_guard destructor restores state on return.
         calculatePotential(image1);
         return;
     }
+    ++laplace_path_taken;
     // y_train here approximates the stacked [E; G] vector that the GPR
     // internally assembled; reusing b via L*alpha = L*(L'\b) = b is a
     // reconstruction of L * a = y (since a = L'\(L\y)). For our purpose
