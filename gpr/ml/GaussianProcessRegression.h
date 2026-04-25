@@ -220,8 +220,17 @@ public:
     bool ensureLaplaceFit();
 
     /// Invalidate the cached Laplace fit (call after any hyperparameter
-    /// change so the next calculatePotentialLaplace rebuilds).
+    /// change so the next calculatePotentialLaplace rebuilds). Does
+    /// NOT invalidate the SVGD particle cache -- see invalidateSVGDFit
+    /// for that and the rationale comment in the cpp.
     void invalidateLaplaceFit();
+    /// Invalidate the SVGD particle cache. Separate from
+    /// invalidateLaplaceFit because the SVGD fit oracle calls
+    /// setParameters() at every particle, and setParameters drives
+    /// invalidateLaplaceFit -- if we cleared the SVGD vector inside
+    /// that hook we'd corrupt the SVGD::fit loop reading particles_[k].
+    /// Call from the dimer outer-iter site when training data changes.
+    void invalidateSVGDFit();
 
     /// Select which predictive path consumers should use. Default MAP
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes

@@ -71,60 +71,52 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     // rejected) because the CCD grid still builds -- the grid just stretches
     // into implausible theta regions along the flat direction.
     const double lambda_max = lambda_.maxCoeff();
+    const double lambda_min = lambda_.minCoeff();
     if (!(lambda_max > 0.0)) {
         throw std::runtime_error(
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
-    // Precision-form regularization of the marginal-likelihood Hessian.
+    // Precision-form regularization, applied ONLY when needed. Rue,
+    // Martino, Chopin 2009; Martins, Simpson, Lindgren, Rue 2013
+    // "Bayesian computing with INLA: new features" Section 3.4.
     //
     // When H has flat directions (small / negative eigenvalues from a
     // not-fully-converged SCG or genuinely uninformed hyperparameters
     // with passenger pair types), naive CCD grid construction in the
     // full p-dim z-space stretches arbitrarily along the flat axes
-    // (1/sqrt(lambda) blows up), producing meaningless mixture-mean
-    // predictions and dimer wandering.
-    //
-    // Standard Bayesian fix: add a Gaussian prior on theta with
-    // precision tau * lambda_max * I. This is the precision-form
-    // ridge / Tikhonov regularization that R-INLA applies via
-    // `prior.theta` for ill-conditioned models (Martins, Simpson,
-    // Lindgren, Rue 2013 "Bayesian computing with INLA: new features"
-    // Section 3.4). The posterior precision becomes
+    // (1/sqrt(lambda) blows up). The Bayesian fix adds a Gaussian
+    // prior on theta with precision tau * lambda_max * I:
     //   Q_eff = H + tau * lambda_max * I
-    // and via the Woodbury identity, every eigenvalue gets shifted
-    // up by tau * lambda_max:
     //   Lambda_eff(i) = Lambda(i) + tau * lambda_max
-    // No information is lost; previously-flat directions get a
-    // bounded but non-zero precision, the CCD grid stays finite,
-    // and the prior pull is symmetric around theta*.
+    // bounded conditioning, no information lost, CCD grid finite.
     //
-    // This is more principled than profile-Laplace (Rue 2009 §4.2,
-    // which fixes theta at theta* in flat directions and loses any
-    // posterior breadth there). Precision-form keeps the Bayesian
-    // mixture intact across all directions.
+    // Conditional application is critical: the bump shifts the
+    // eigenvalues uniformly, which moves moments. On well-conditioned
+    // H (cond < 1/kPrior) the bump is unnecessary and produces a
+    // (1 + tau)-factor on the unit-Gaussian moment recovery test.
+    // Skip when lambda_min/lambda_max >= kPrior so the no-flat-
+    // direction case stays bit-identical to the un-regularized form.
     //
-    // tau = 1e-2: equivalent to a prior that the hyperparameter
-    // could plausibly vary by 1/sqrt(0.01 * lambda_max) ~ 10 sigma
-    // along previously-flat eigendirections. On d016 PET-MAD the
-    // noise direction (lambda ~ 0) becomes Lambda_eff ~ 0.01 * 200
-    // = 2, giving a finite ~0.7 stretch in z-space (vs unbounded
-    // before). On CuH2 the passenger Cu-Cu lengthscale direction
-    // gets the same prior pull, keeping the CCD grid coherent.
+    // Reject indefinite H: lambda_min must be positive after the
+    // prior bump. If lambda_min < -prior_precision, the regularized
+    // eigenvalue is still negative, sqrt() returns NaN, and the NaN
+    // propagates through L_scale into every prediction. Throw early
+    // so the caller can fall back to MAP cleanly.
     constexpr double kPrior = 1e-2;
     const double prior_precision = kPrior * lambda_max;
-    int n_regularized = 0;
-    for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        if (lambda_(i) < prior_precision) ++n_regularized;
-        lambda_(i) += prior_precision;
+    const bool needs_regularization = (lambda_min < prior_precision);
+    if (needs_regularization && (lambda_min + prior_precision <= 0.0)) {
+        throw std::runtime_error(
+            "LaplaceINLA::setHessian: H is indefinite even after "
+            "precision-form regularization (lambda_min = "
+            + std::to_string(lambda_min)
+            + ", prior_precision = " + std::to_string(prior_precision)
+            + "); SCG likely diverged. Caller should fall back to MAP.");
     }
-    if (n_regularized > 0) {
-        std::fprintf(stderr,
-            "[LaplaceINLA] precision-form regularization: %d/%d "
-            "eigenvalues below tau=%.2e * lambda_max=%.3g; added "
-            "tau*lambda_max=%.3g to all eigenvalues (Bayesian ridge / "
-            "Tikhonov on the hyperparameter posterior).\n",
-            n_regularized, static_cast<int>(lambda_.size()),
-            kPrior, lambda_max, prior_precision);
+    if (needs_regularization) {
+        for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
+            lambda_(i) += prior_precision;
+        }
     }
 
     // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda_eff^{-1/2} z.

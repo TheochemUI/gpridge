@@ -185,6 +185,7 @@ bench-omp-scaling = { cmd = "bash scripts/bench_omp_scaling.sh" }
 bench-petmad-uncertainty = { cmd = "bash scripts/bench_petmad_uncertainty.sh" }
 bench-variance-gate = { cmd = "bash scripts/bench_variance_gate.sh" }
 bench-acceptance = { cmd = "bash scripts/bench_acceptance.sh" }
+bench-modes = { cmd = "bash scripts/bench_modes.sh" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
 profile-petmad-laplace = { cmd = "bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }

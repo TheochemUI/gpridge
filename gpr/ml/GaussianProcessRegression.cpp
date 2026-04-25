@@ -1282,6 +1282,18 @@ void GaussianProcessRegression::invalidateLaplaceFit()
     laplace_fit_valid_ = false;
     tcov_cache_valid_ = false;
     if (tcov_cache_) tcov_cache_->invalidate();
+    // NOTE: do NOT invalidate svgd_cache_ here. The SVGD fit oracle
+    // intentionally calls evaluateEnergyAndGradient(theta) at each
+    // particle, which routes through setParameters() -> this hook.
+    // If we cleared the SVGD particle vector mid-fit, the SVGD::fit
+    // loop would read freed memory at particles_[k+1]. The SVGD cache
+    // is anchored at theta_star and is only structurally invalidated
+    // when training data changes (separate hook below); hyperparameter
+    // perturbation during the SVGD oracle is the WHOLE POINT of SVGD.
+}
+
+void GaussianProcessRegression::invalidateSVGDFit()
+{
     svgd_fit_valid_ = false;
     if (svgd_cache_) svgd_cache_->invalidate();
 }
