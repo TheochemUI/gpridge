@@ -699,7 +699,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
 void GaussianProcessRegression::evaluateCovarianceMatrix(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
-    const Eigen::VectorXd& x2_ind, EigenMatrix& C)
+    const Eigen::VectorXd& x2_ind, EigenMatrix& C) const
 {
     Index_t n = (Index_t)x1.rows();
     Index_t n1 = (Index_t)x2.rows();
@@ -795,7 +795,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
 void GaussianProcessRegression::assignBlockToMatrix(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
-    EigenMatrix& matrix, bool transpose_field)
+    EigenMatrix& matrix, bool transpose_field) const
 {
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
@@ -851,7 +851,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
 
 void GaussianProcessRegression::extractCoordinatesByIndex(
     const EigenMatrix& x, [[maybe_unused]] const Eigen::VectorXd& ind_Ddim,
-    const Index_t ind, FieldMatrixd& x_loc)
+    const Index_t ind, FieldMatrixd& x_loc) const
 {
     const Eigen::Index block_size = x_loc.rows();
     const Eigen::Index n_cols = x.cols();
@@ -874,7 +874,7 @@ void GaussianProcessRegression::removeColumn(const Index_t column_ind,
 }
 
 void GaussianProcessRegression::extractUniqueIndices(
-    const Eigen::VectorXd& input_ind, Eigen::VectorXd& output_ind)
+    const Eigen::VectorXd& input_ind, Eigen::VectorXd& output_ind) const
 {
     // NOTE: O(n log n) scan; fine for typical sizes (n < 1000)
     std::vector<double> unique_ind_loc;

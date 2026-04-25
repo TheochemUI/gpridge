@@ -75,12 +75,13 @@ public:
     /// @return true on success; false if K_star is singular or hypers
     ///         are invalid (fall back to MAP or to the 1st-order
     ///         TCOV-INLA path).
-    [[nodiscard]] bool compute(GaussianProcessRegression& gpr,
+    [[nodiscard]] bool compute(const GaussianProcessRegression& gpr,
                                const Eigen::MatrixXd& H_inv);
 
     /// Apply the partial 2nd-order correction to image1.E and image1.G
     /// per query point. Adds the quadratic shift in-place.
-    void applyCorrection(GaussianProcessRegression& gpr, Observation& image1);
+    void applyCorrection(const GaussianProcessRegression& gpr,
+                         Observation& image1);
 
     /// Is the cache populated and usable?
     [[nodiscard]] bool valid() const noexcept { return valid_; }
@@ -116,10 +117,13 @@ private:
 
     /// Assemble first and/or second directional derivative of the
     /// cross-covariance K(R_matrix, x_q) along `dir`. Either output
-    /// may be nullptr to skip that assembly. Private so it inherits
-    /// the friendship of TCovSecondOrder with GaussianProcessRegression.
+    /// may be nullptr to skip that assembly. Reads GPR via the public
+    /// const accessors (getRMatrix / getRIndices / sexpat_cov_func)
+    /// and the const helpers (extractUniqueIndices,
+    /// extractCoordinatesByIndex, assignBlockToMatrix), so no friend
+    /// access is required.
     static void assembleCrossCovDirectional(
-        GaussianProcessRegression& gpr, const Eigen::MatrixXd& x_q,
+        const GaussianProcessRegression& gpr, const Eigen::MatrixXd& x_q,
         const Eigen::VectorXd& q_ind, const Eigen::VectorXd& dir,
         Eigen::MatrixXd* K_first_out, Eigen::MatrixXd* K_second_out);
 

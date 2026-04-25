@@ -22,7 +22,7 @@
 namespace gpr {
 
 inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
-    const Eigen::VectorXd& ind_Ddim)
+    const Eigen::VectorXd& ind_Ddim) const
 {
     Index_t counter = 1;
     Index_t first_elt = ind_Ddim(0);
@@ -41,7 +41,7 @@ template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp,
-    bool do_reduce)
+    bool do_reduce) const
 {
     FieldMatrixd Kff;
     std::vector<FieldMatrixd> Kdf;
@@ -155,7 +155,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     const EigenMatrix& x1, const EigenMatrix& x2,
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
-    CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce)
+    CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce) const
 {
     // PERF: For both sexpat and const functions the same matrices x1/x2 and
     // vectors ind_Ddim/ind_Ddim2 are passed. The coordinate extraction is
@@ -279,7 +279,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, const Eigen::VectorXd& weights,
-    Eigen::VectorXd& output)
+    Eigen::VectorXd& output) const
 {
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
@@ -867,7 +867,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
-    EigenMatrix& first, EigenMatrix& second)
+    EigenMatrix& first, EigenMatrix& second) const
 {
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     FieldMatrixIdx dims1, dims2;

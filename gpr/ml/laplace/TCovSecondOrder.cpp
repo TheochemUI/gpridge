@@ -74,15 +74,15 @@ namespace laplace {
 //   d^2 K / d theta_i d theta_j = 0.5 * (d^2 K/d(e_i+e_j)^2 - d^2 K/de_i^2 - d^2 K/de_j^2)
 // without a new SexpatCF method.
 void TCovSecondOrder::assembleCrossCovDirectional(
-    GaussianProcessRegression& gpr,
+    const GaussianProcessRegression& gpr,
     const Eigen::MatrixXd& x_q,
     const Eigen::VectorXd& q_ind,
     const Eigen::VectorXd& dir,
     Eigen::MatrixXd* K_first_out,
     Eigen::MatrixXd* K_second_out)
 {
-    const EigenMatrix& x1 = gpr.R_matrix;
-    const Eigen::VectorXd& ind1 = gpr.R_indices;
+    const EigenMatrix& x1 = gpr.getRMatrix();
+    const Eigen::VectorXd& ind1 = gpr.getRIndices();
     SexpatCF& cov = *gpr.sexpat_cov_func;
 
     Eigen::VectorXd uDdim1, uDdim2;
@@ -210,15 +210,15 @@ void TCovSecondOrder::assembleCrossCovDirectional(
     }
 }
 
-bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
+bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
                               const Eigen::MatrixXd& H_inv)
 {
     invalidate();
 
     if (gpr.sexpat_cov_func == nullptr) return false;
-    if (gpr.R_matrix.size() == 0) return false;
-    if (gpr.a.size() == 0) return false;
-    if (gpr.L.rows() != gpr.R_matrix.rows()) return false;
+    if (gpr.getRMatrix().size() == 0) return false;
+    if (gpr.getAlpha().size() == 0) return false;
+    if (gpr.getL().rows() != gpr.getRMatrix().rows()) return false;
 
     // Partial scope: log_sn is not touched (A2 gives all (log_sn, *) pairs
     // zero, A3 gives cross-cov log_sn derivs zero). We only need K_d for
@@ -247,10 +247,10 @@ bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
     if (H_inv.cols() != p) return false;
 
     H_inv_ = H_inv;
-    alpha_star_ = gpr.a;
+    alpha_star_ = gpr.getAlpha();
 
     Eigen::VectorXd uDdim;
-    gpr.extractUniqueIndices(gpr.R_indices, uDdim);
+    gpr.extractUniqueIndices(gpr.getRIndices(), uDdim);
 
     // Build K_d (1st directional) AND K_{dd} (2nd directional) for
     // d = 0..n_ls in a single directional pass along e_d in the
@@ -268,7 +268,7 @@ bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
         first.resize(0, 0);
         second.resize(0, 0);
         gpr.assembleDirectionalCovarianceDerivatives(
-            gpr.R_matrix, gpr.R_indices, uDdim, e_d, first, second);
+            gpr.getRMatrix(), gpr.getRIndices(), uDdim, e_d, first, second);
         if (first.size() == 0 || second.size() == 0) {
             invalidate();
             return false;
@@ -302,7 +302,7 @@ bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
             first.resize(0, 0);
             second.resize(0, 0);
             gpr.assembleDirectionalCovarianceDerivatives(
-                gpr.R_matrix, gpr.R_indices, uDdim, sum_dir, first, second);
+                gpr.getRMatrix(), gpr.getRIndices(), uDdim, sum_dir, first, second);
             if (second.size() == 0) {
                 invalidate();
                 return false;
@@ -327,7 +327,7 @@ bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
     for (std::size_t d = 0; d < p_eff; ++d) {
         const Eigen::VectorXd Kd_alpha = K_d_[d] * alpha_star_;
         z_.push_back(linalg::back_solve(
-            gpr.L, linalg::forward_solve(gpr.L, Kd_alpha)));
+            gpr.getL(), linalg::forward_solve(gpr.getL(), Kd_alpha)));
     }
 
     // beta_{ij} = K^{-1} (K_i z_j + K_j z_i - K_{ij} alpha_star) for
@@ -344,7 +344,7 @@ bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
                 rhs = K_d_[i] * z_[j] + K_d_[j] * z_[i] - K_ij * alpha_star_;
             }
             beta_full_[ijFlatIndex(i, j)] = linalg::back_solve(
-                gpr.L, linalg::forward_solve(gpr.L, rhs));
+                gpr.getL(), linalg::forward_solve(gpr.getL(), rhs));
         }
     }
 
@@ -360,12 +360,12 @@ bool TCovSecondOrder::compute(GaussianProcessRegression& gpr,
     return true;
 }
 
-void TCovSecondOrder::applyCorrection(GaussianProcessRegression& gpr,
+void TCovSecondOrder::applyCorrection(const GaussianProcessRegression& gpr,
                                       Observation& image1)
 {
     if (!valid_) return;
     if (gpr.sexpat_cov_func == nullptr) return;
-    if (gpr.R_matrix.size() == 0) return;
+    if (gpr.getRMatrix().size() == 0) return;
 
     const Index_t N_im = static_cast<Index_t>(image1.R.rows());
     const Index_t D = static_cast<Index_t>(image1.R.cols());
@@ -390,14 +390,13 @@ void TCovSecondOrder::applyCorrection(GaussianProcessRegression& gpr,
 
     const Eigen::Index n_ls = static_cast<Eigen::Index>(n_ls_);
     const Eigen::Index p_sex = 1 + n_ls;
-    const Eigen::Index m_tr = gpr.R_matrix.rows();
     const Eigen::Index m_q = R_mod.rows();
 
     // Build cross-cov k_star(x*, X) between training and query (the
     // full sexpat+const kernel; same as calculatePotential's KK without
     // permutation). We reuse evaluateCovarianceMatrix for this.
     EigenMatrix k_star;
-    gpr.evaluateCovarianceMatrix(gpr.R_matrix, R_mod, gpr.R_indices, R_mod_ind,
+    gpr.evaluateCovarianceMatrix(gpr.getRMatrix(), R_mod, gpr.getRIndices(), R_mod_ind,
                                  k_star);
 
     // Build directional cross-cov derivatives at the query for each
