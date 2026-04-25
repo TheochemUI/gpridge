@@ -41,6 +41,8 @@ test_array = [  #
     ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
     ['test_tcov_second_order',
         files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
+    ['test_stein_variational',
+        files('gpr/ml/laplace/SteinVariationalTest.cpp')],
     ['test_observation_lik',
         files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
