@@ -32,7 +32,8 @@
 namespace gpr {
 
 namespace laplace {
-class TCovSecondOrder;  // fwd
+class TCovSecondOrder;    // fwd
+class SteinVariational;   // fwd
 }
 
 /**
