@@ -1279,9 +1279,8 @@ bool GaussianProcessRegression::assembleExactHessian(
 
 void GaussianProcessRegression::invalidateLaplaceFit()
 {
-    laplace_fit_valid_ = false;
-    tcov_cache_valid_ = false;
-    if (tcov_cache_) tcov_cache_->invalidate();
+    laplace_fit_valid_ = false;  // LaplaceINLA has no valid() flag itself
+    if (tcov_cache_) tcov_cache_->invalidate();  // TCovSecondOrder.valid()
     // NOTE: do NOT invalidate svgd_cache_ here. The SVGD fit oracle
     // intentionally calls evaluateEnergyAndGradient(theta) at each
     // particle, which routes through setParameters() -> this hook.
@@ -1294,13 +1293,15 @@ void GaussianProcessRegression::invalidateLaplaceFit()
 
 void GaussianProcessRegression::invalidateSVGDFit()
 {
-    svgd_fit_valid_ = false;
-    if (svgd_cache_) svgd_cache_->invalidate();
+    if (svgd_cache_) svgd_cache_->invalidate();  // SteinVariational.fitted()
 }
 
 bool GaussianProcessRegression::ensureSVGDFit()
 {
-    if (svgd_fit_valid_ && svgd_cache_) return true;
+    // Single source of truth: SteinVariational::fitted() is the cache's
+    // own validity flag. Avoid duplicating it as a GPR member bool that
+    // would need hand-syncing at every fit-success site.
+    if (svgd_cache_ && svgd_cache_->fitted()) return true;
     // Need a valid LaplaceINLA fit first to get theta_star + L scale
     // (the Hessian-eigendecomposition stretch matrix that initialises
     // SVGD particles in z-space).
@@ -1362,9 +1363,8 @@ bool GaussianProcessRegression::ensureSVGDFit()
     laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
     const int t_done = svgd_cache_->fit(grad_oracle, /*T=*/30,
                                         /*eps=*/0.05);
-    (void)t_done;
-    svgd_fit_valid_ = svgd_cache_->fitted();
-    return svgd_fit_valid_;
+    (void)t_done;  // TODO: surface via SteinVariationalConfig telemetry
+    return svgd_cache_->fitted();
 }
 
 void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
@@ -2015,11 +2015,13 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     if (!tcov_cache_) {
         tcov_cache_ = std::make_unique<laplace::TCovSecondOrder>();
     }
-    if (!tcov_cache_valid_) {
+    // Single source of truth: TCovSecondOrder::valid() is the cache's
+    // own state. compute() returns the same boolean it sets internally.
+    if (!tcov_cache_->valid()) {
         const Eigen::MatrixXd H_inv = laplace_cache_->hessianInverse();
-        tcov_cache_valid_ = tcov_cache_->compute(*this, H_inv);
+        (void)tcov_cache_->compute(*this, H_inv);
     }
-    const bool cache_ok = tcov_cache_valid_;
+    const bool cache_ok = tcov_cache_->valid();
 
     // MAP prediction at theta*. calculatePotential uses the current a,
     // L, and sexpat kernel state (which ScopedKernelState guarantees is

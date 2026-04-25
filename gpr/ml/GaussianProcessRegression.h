@@ -620,22 +620,28 @@ private:
     // declared so the unique_ptr doesn't pull LaplaceINLA.h into the
     // header -- consumers that never touch Laplace don't pay the include.
     std::unique_ptr<class LaplaceINLA> laplace_cache_;
+    // LaplaceINLA does not expose a single fitted() flag (its API
+    // separates setHessian/buildGrid/fit), so we track validity here
+    // until that's lifted into the LaplaceINLA class itself.
     bool laplace_fit_valid_ = false;
     // Analytical 2nd-order TCOV correction cache. Built once per outer
-    // iter at the MAP state (theta_star + training data + L + alpha);
-    // reused across every calculatePotentialLaplace call until
-    // invalidateLaplaceFit() drops it. Forward-declared so the
-    // unique_ptr doesn't pull TCovSecondOrder.h into the header.
+    // iter at the MAP state; reused across every calculatePotentialLaplace
+    // call until invalidateLaplaceFit() drops it. Validity is owned by
+    // TCovSecondOrder::valid() (single source of truth, no shadow bool).
+    // Forward-declared so the unique_ptr doesn't pull TCovSecondOrder.h
+    // into the header.
     std::unique_ptr<class laplace::TCovSecondOrder> tcov_cache_;
-    bool tcov_cache_valid_ = false;
 
     // Stein Variational Gradient Descent particle posterior cache.
     // Populated lazily by ensureSVGDFit() when --uncertainty-mode=svgd
     // selects the SVGD prediction path. Particles approximate samples
     // from the marginal-likelihood posterior over hyperparameters
-    // (Liu & Wang 2016 NeurIPS). Cleared by invalidateLaplaceFit().
+    // (Liu & Wang 2016 NeurIPS). Validity is owned by
+    // SteinVariational::fitted() (single source of truth, no shadow
+    // bool). Invalidation: invalidateSVGDFit() (NOT invalidateLaplaceFit;
+    // the SVGD oracle would clear its own particles mid-fit otherwise --
+    // see invalidateLaplaceFit comment in the cpp).
     std::unique_ptr<class laplace::SteinVariational> svgd_cache_;
-    bool svgd_fit_valid_ = false;
 
 public:
     /// SVGD particle posterior predict + variance. Routed via
