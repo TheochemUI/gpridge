@@ -1662,20 +1662,36 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     //
     // Convention from the scope-lockdown spec: theta = (log magnSigma2,
     // log lengthscales..., log noise). Last element = log noise.
-    if (sexpat_cov_func == nullptr) return false;
+    if (sexpat_cov_func == nullptr) {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] ensureLaplaceFit FAIL sexpat_cov_func==nullptr\n");
+        return false;
+    }
     const double magn_sigma2 = sexpat_cov_func->getMagnSigma2();
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
     const int n_ls = static_cast<int>(ls_ref.size());
     // Use GPR's own sigma2 member (initialized from
     // parameters.gp_sigma2.value in initialize(); tracked through setParameters).
     const double noise = sigma2;
-    if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) return false;
+    if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] ensureLaplaceFit FAIL magn=%g noise=%g\n",
+            magn_sigma2, noise);
+        return false;
+    }
 
     Eigen::VectorXd theta_star(1 + n_ls + 1);
     theta_star(0) = std::log(magn_sigma2);
     for (int i = 0; i < n_ls; ++i) {
         const double lsi = ls_ref(0, i);
-        if (!(lsi > 0.0)) return false;
+        if (!(lsi > 0.0)) {
+            int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+            if (rk == 0) std::fprintf(stderr,
+                "[LAPLACE-PERF] ensureLaplaceFit FAIL ls[%d]=%g\n", i, lsi);
+            return false;
+        }
         theta_star(1 + i) = std::log(lsi);
     }
     theta_star(theta_star.size() - 1) = std::log(noise);
