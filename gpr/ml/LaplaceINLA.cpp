@@ -75,69 +75,61 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
         throw std::runtime_error(
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
-    // Floor near-zero (or negative) eigenvalues at a small relative epsilon
-    // of lambda_max. SCG on real workloads (d016 PET-MAD: noise eigenvalue
-    // ~0 vs lambda_max ~200) leaves flat hyperparameter directions where
-    // the marginal likelihood is genuinely insensitive. Throwing here
-    // forces the LAPLACE path to fall back to MAP on every predict, which
-    // is both wrong and catastrophically slow.
+    // Profile-Laplace / reduced-rank Laplace approximation.
     //
-    // The floor sets the maximum z-space stretch along that direction:
-    // theta = theta* + U Lambda^{-1/2} z, so 1/sqrt(floor) bounds the
-    // stretch. With kRelFloor = 1e-2 the stretch is bounded at 10x in
-    // z-space, which keeps CCD-grid theta perturbations within a
-    // believable region (vs 1000x stretch at 1e-6 that produces
-    // near-noise mixture means and makes the dimer wander, as observed
-    // on CuH2 with degenerate Hessian: 129 outer iters vs MAP's 7).
+    // Standard INLA technique (Rue, Martino, Chopin 2009 ``Approximate
+    // Bayesian inference for latent Gaussian models'' Section 4.2;
+    // Martins, Simpson, Lindgren, Rue 2013 ``Bayesian computing with
+    // INLA: new features''): when the marginal-likelihood Hessian H
+    // has flat directions (small eigenvalues), the posterior over
+    // theta is degenerate in those directions. Naive CCD grid in the
+    // full p-dim z-space would stretch arbitrarily along the flat
+    // axes, producing meaningless mixture-mean predictions.
     //
-    // If too many eigenvalues need flooring (more than half), the
-    // Hessian is too degenerate for LAPLACE to be reliable; throw so
-    // ensureLaplaceFit's catch falls back to MAP cleanly. Per-call cost
-    // of the failed rebuild is now bounded because the throw happens
-    // BEFORE the expensive assembleExactHessian (which already ran
-    // upstream) -- the catch returns false and the cache stays
-    // invalidated, but the predict path falls back to MAP and we don't
-    // re-attempt assembleExactHessian until something invalidates it
-    // (which under skip-SCG only happens when SCG runs).
+    // The principled fix is to PROFILE OUT the non-informative
+    // directions: build the CCD grid only on the informative subspace
+    // (lambda_i > tau * lambda_max for some tau), and fix theta at
+    // theta* in the profiled directions. Concretely this means setting
+    // L_scale_.col(i) = 0 for non-informative i, so any CCD z-vector
+    // produces zero perturbation along that eigenvector -- theta_k
+    // equals theta* in the profiled direction.
+    //
+    // This is the Bayesian analogue of profile likelihood: integrate
+    // only over the directions the data informs.
+    //
+    // tau = 1e-2: directions with eigenvalue below 1% of lambda_max
+    // are treated as profiled. On d016 PET-MAD the noise direction
+    // hits this threshold (lambda ~ 0 vs lambda_max ~ 200), so we
+    // build a 4-dim CCD grid over (magn, ls_1, ls_2, ls_3) with
+    // log_sn fixed at theta*. On CuH2 with passenger Cu-Cu pair
+    // (constant distances across training data), that lengthscale
+    // direction is also profiled.
     constexpr double kRelFloor = 1e-2;
-    constexpr double kCondWarn = 1e8;
-    int n_floored = 0;
+    int n_profiled = 0;
+    Eigen::VectorXd lambda_inv_sqrt(lambda_.size());
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        const double floor = kRelFloor * lambda_max;
-        if (lambda_(i) < floor) {
-            lambda_(i) = floor;
-            ++n_floored;
+        if (lambda_(i) < kRelFloor * lambda_max) {
+            lambda_inv_sqrt(i) = 0.0;  // profile out this direction
+            ++n_profiled;
+        } else {
+            lambda_inv_sqrt(i) = 1.0 / std::sqrt(lambda_(i));
         }
     }
-    // Bail when any eigenvalue is degenerate enough to need flooring.
-    // Empirically this is the threshold that separates PET-MAD d016
-    // (no floor needed at kRelFloor=1e-2; LAPLACE actually integrates
-    // and saves wall) from CuH2 (2 of ~5 dims floored; LAPLACE
-    // produces near-noise mixture means and the dimer wanders for
-    // 150+ outer iters vs MAP's 7). Floor-AS-WARNING for very mild
-    // degeneracy is unreliable in practice; the safer rule is to
-    // refuse LAPLACE when the Hessian has any flat direction at our
-    // tolerance, and let the caller fall back to MAP.
-    if (n_floored > 0) {
-        throw std::runtime_error(
-            "LaplaceINLA::setHessian: " + std::to_string(n_floored) +
-            "/" + std::to_string(lambda_.size()) + " eigenvalues below "
-            + std::to_string(kRelFloor) + " * lambda_max; Hessian too "
-            "degenerate for reliable LAPLACE -- caller should fall back "
-            "to MAP");
-    }
-    const double cond_h = lambda_max / lambda_.minCoeff();
-    if (cond_h > kCondWarn || n_floored > 0) {
+    if (n_profiled > 0) {
         std::fprintf(stderr,
-            "[LaplaceINLA] cond(H) = %.2e; floored %d eigenvalues to "
-            "%.2e * lambda_max; CCD grid stretches in the flat "
-            "direction(s).\n", cond_h, n_floored, kRelFloor);
+            "[LaplaceINLA] profile-Laplace: %d/%d eigenvalues below "
+            "%.2e * lambda_max profiled out (theta fixed at theta* in "
+            "those directions); CCD grid built on %ld informative dims.\n",
+            n_profiled, static_cast<int>(lambda_.size()),
+            kRelFloor, lambda_.size() - n_profiled);
     }
 
     // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda^{-1/2} z.
+    // Profiled columns are zero so z perturbations along them produce
+    // no theta change; the CCD grid effectively reduces dimensionality.
     L_scale_ = U_;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        L_scale_.col(i) *= 1.0 / std::sqrt(lambda_(i));
+        L_scale_.col(i) *= lambda_inv_sqrt(i);
     }
 
     fitted_ = false;
