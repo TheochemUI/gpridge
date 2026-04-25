@@ -164,6 +164,8 @@ public:
     const Eigen::VectorXd& finalWeights() const { return w_final_; }
     int p() const { return static_cast<int>(theta_star_.size()); }
     int nGridPoints() const { return static_cast<int>(theta_k_.size()); }
+    /// MAP hyperparameter point set by setTheta0. Used by SVGD initFromCCD.
+    const Eigen::VectorXd& theta0() const { return theta_star_; }
 
     /// Posterior-covariance square root L_scale = U * Lambda^{-1/2} in
     /// z-space. The posterior covariance is H^{-1} = L_scale * L_scale^T.

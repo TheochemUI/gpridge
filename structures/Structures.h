@@ -121,7 +121,7 @@ enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
 /// routes through a Rue et al. 2009 CCD mixture over the hyperparameter
 /// posterior; BMA uses BayesianModelAveraging's uniform grid (for
 /// reference timing only -- rarely used in production).
-enum class UncertaintyMode { MAP = 0, BMA = 1, LAPLACE = 2, EB = 3 };
+enum class UncertaintyMode { MAP = 0, BMA = 1, LAPLACE = 2, EB = 3, SVGD = 4 };
 
 /**
  * @brief Settings shared by every hyperparameter optimizer.

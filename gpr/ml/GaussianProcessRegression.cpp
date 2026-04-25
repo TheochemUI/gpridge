@@ -18,6 +18,7 @@
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "laplace/ScopedKernelState.h"
+#include "laplace/SteinVariational.h"
 #include "laplace/TCovSecondOrder.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -591,6 +592,9 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
     switch (uncertainty_mode_) {
+    case UncertaintyMode::SVGD:
+        calculateVarianceSVGD(image1);
+        return;
     case UncertaintyMode::LAPLACE:
     case UncertaintyMode::EB:
         // Empirical Bayes uses MAP for the mean (fast, no Taylor
@@ -1278,6 +1282,215 @@ void GaussianProcessRegression::invalidateLaplaceFit()
     laplace_fit_valid_ = false;
     tcov_cache_valid_ = false;
     if (tcov_cache_) tcov_cache_->invalidate();
+    svgd_fit_valid_ = false;
+    if (svgd_cache_) svgd_cache_->invalidate();
+}
+
+bool GaussianProcessRegression::ensureSVGDFit()
+{
+    if (svgd_fit_valid_ && svgd_cache_) return true;
+    // Need a valid LaplaceINLA fit first to get theta_star + L scale
+    // (the Hessian-eigendecomposition stretch matrix that initialises
+    // SVGD particles in z-space).
+    if (!ensureLaplaceFit() || !laplace_cache_) return false;
+
+    if (!svgd_cache_) {
+        svgd_cache_ = std::make_unique<laplace::SteinVariational>();
+    }
+    const auto& theta_star = laplace_cache_->theta0();
+    const auto& L_scale = laplace_cache_->lScale();
+    if (theta_star.size() == 0 || L_scale.rows() == 0) return false;
+
+    // Initial particle set from CCD pattern in z-space then mapped
+    // through L_scale (same starting points as the LAPLACE-INLA grid).
+    try {
+        svgd_cache_->initFromCCD(theta_star, L_scale);
+    } catch (const std::exception&) {
+        return false;
+    }
+
+    // Capture training data + targets + n_hyperparameters for the
+    // gradient oracle. The SVGD oracle returns log-posterior gradient
+    // = -NLML gradient at the given theta. We snapshot R_matrix /
+    // R_indices / energy_and_gradient by const-ref at fit time; the
+    // caller is responsible for invalidating if training data changes.
+    const Eigen::VectorXd y_capture = energy_and_gradient;
+    const auto grad_oracle =
+        [this, &y_capture](const Eigen::VectorXd& theta)
+            -> Eigen::VectorXd {
+        EnergyAndGradient eg;
+        // evaluateEnergyAndGradient mutates kernel state via
+        // setParameters(theta); the LAPLACE outer-iter cache (which
+        // tracks (magn, ls, sigma2)) is stale after this. The
+        // SVGD-fit caller restores the MAP kernel state via
+        // ScopedKernelState before predicting.
+        evaluateEnergyAndGradient(theta, R_matrix, R_indices, y_capture,
+                                  eg);
+        if (!std::isfinite(eg.energy) ||
+            eg.gradient.size() != theta.size() ||
+            !eg.gradient.allFinite()) {
+            return Eigen::VectorXd::Zero(theta.size());
+        }
+        // log-posterior gradient = -NLML gradient (NLML is negative
+        // log marginal likelihood; minimising NLML = maximising
+        // log-posterior).
+        return Eigen::VectorXd(-eg.gradient);
+    };
+
+    // Snapshot + restore kernel state across the SVGD fit -- the
+    // gradient oracle mutates (magn, ls, sigma2) at each particle.
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    const int t_done = svgd_cache_->fit(grad_oracle, /*T=*/30,
+                                        /*eps=*/0.05);
+    (void)t_done;
+    svgd_fit_valid_ = svgd_cache_->fitted();
+    return svgd_fit_valid_;
+}
+
+void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
+{
+    // Predict using SVGD particles as the "grid" with uniform weights.
+    // For mean: m(x) = (1/K) sum_k mu(x | theta_k). Each per-particle
+    // mu uses local Eigen LLT (same path as calculateVarianceLaplace's
+    // tile loop) to avoid ScaLAPACK collectives diverging across
+    // particles. Falls back to MAP if SVGD fit fails.
+    if (!ensureSVGDFit() || !svgd_cache_) {
+        calculatePotential(image1);
+        return;
+    }
+    const auto& particles = svgd_cache_->particles();
+    if (particles.empty() || R_matrix.size() == 0 ||
+        energy_and_gradient.size() == 0) {
+        calculatePotential(image1);
+        return;
+    }
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    const Eigen::VectorXd y_train = energy_and_gradient;
+    const int N_im = static_cast<int>(image1.R.rows());
+    const int D = static_cast<int>(image1.R.cols());
+    const int K = static_cast<int>(particles.size());
+    const FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
+    const int n_ls = static_cast<int>(saved_ls.size());
+
+    Eigen::MatrixXd accum_E = Eigen::MatrixXd::Zero(1, N_im);
+    Eigen::MatrixXd accum_G = Eigen::MatrixXd::Zero(N_im, D);
+    int n_valid = 0;
+    EigenMatrix C_local;
+
+    for (int k = 0; k < K; ++k) {
+        const Eigen::VectorXd& th = particles[k];
+        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
+        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
+            sexpat_cov_func->getLengthScaleRef()(0, i) =
+                std::exp(th(1 + i));
+        }
+        sigma2 = std::exp(th(th.size() - 1));
+
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local);
+        if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+        Eigen::LLT<EigenMatrix> llt(C_local);
+        if (llt.info() != Eigen::Success) continue;
+        const EigenMatrix L_local = llt.matrixL();
+        const Eigen::VectorXd b_local =
+            L_local.triangularView<Eigen::Lower>().solve(y_train);
+        const Eigen::VectorXd alpha_local =
+            L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+
+        Observation scratch_mu = image1;
+        calculatePotentialLocal(scratch_mu, L_local, alpha_local);
+        accum_E += scratch_mu.E;
+        accum_G += scratch_mu.G;
+        ++n_valid;
+    }
+
+    if (n_valid == 0) {
+        calculatePotential(image1);
+        return;
+    }
+    const double inv = 1.0 / static_cast<double>(n_valid);
+    image1.E = accum_E * inv;
+    image1.G = accum_G * inv;
+    ++num_of_potential_calls;
+}
+
+void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
+{
+    // Variance via law of total variance over SVGD particles:
+    //   Var_SVGD(x) = (1/K) sum_k var(x | theta_k)
+    //               + (1/K) sum_k (mu(x | theta_k) - mu_bar)^2
+    // Falls back to MAP variance if SVGD fit fails.
+    if (!ensureSVGDFit() || !svgd_cache_) {
+        calculateVariance(image1);
+        return;
+    }
+    const auto& particles = svgd_cache_->particles();
+    if (particles.empty() || R_matrix.size() == 0 ||
+        energy_and_gradient.size() == 0) {
+        calculateVariance(image1);
+        return;
+    }
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    const Eigen::VectorXd y_train = energy_and_gradient;
+    const int N_im = static_cast<int>(image1.R.rows());
+    const int D = static_cast<int>(image1.R.cols());
+    const int K = static_cast<int>(particles.size());
+    const FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
+    const int n_ls = static_cast<int>(saved_ls.size());
+
+    std::vector<FieldMatrixd> mu_E_k(K), mu_G_k(K), var_E_k(K), var_G_k(K);
+    int n_valid = 0;
+    EigenMatrix C_local;
+    for (int k = 0; k < K; ++k) {
+        const Eigen::VectorXd& th = particles[k];
+        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
+        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
+            sexpat_cov_func->getLengthScaleRef()(0, i) =
+                std::exp(th(1 + i));
+        }
+        sigma2 = std::exp(th(th.size() - 1));
+
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local);
+        if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+        Eigen::LLT<EigenMatrix> llt(C_local);
+        if (llt.info() != Eigen::Success) continue;
+        const EigenMatrix L_local = llt.matrixL();
+        const Eigen::VectorXd b_local =
+            L_local.triangularView<Eigen::Lower>().solve(y_train);
+        const Eigen::VectorXd alpha_local =
+            L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+
+        Observation scratch_mu = image1, scratch_var = image1;
+        calculatePotentialLocal(scratch_mu, L_local, alpha_local);
+        calculateVarianceLocal(scratch_var, L_local);
+        mu_E_k[k] = scratch_mu.E;
+        mu_G_k[k] = scratch_mu.G;
+        var_E_k[k] = scratch_var.E;
+        var_G_k[k] = scratch_var.G;
+        ++n_valid;
+    }
+    if (n_valid == 0) {
+        calculateVariance(image1);
+        return;
+    }
+    const double inv = 1.0 / static_cast<double>(K);
+    FieldMatrixd mu_bar_E = FieldMatrixd::Zero(1, N_im);
+    FieldMatrixd mu_bar_G = FieldMatrixd::Zero(N_im, D);
+    for (int k = 0; k < K; ++k) {
+        if (mu_E_k[k].size() == 0) continue;
+        mu_bar_E += inv * mu_E_k[k];
+        mu_bar_G += inv * mu_G_k[k];
+    }
+    image1.E = FieldMatrixd::Zero(1, N_im);
+    image1.G = FieldMatrixd::Zero(N_im, D);
+    for (int k = 0; k < K; ++k) {
+        if (var_E_k[k].size() == 0) continue;
+        const FieldMatrixd dE = mu_E_k[k] - mu_bar_E;
+        const FieldMatrixd dG = mu_G_k[k] - mu_bar_G;
+        image1.E += inv * (var_E_k[k] + dE.cwiseProduct(dE));
+        image1.G += inv * (var_G_k[k] + dG.cwiseProduct(dG));
+    }
+    image1.E = image1.E.cwiseMax(0.0);
+    image1.G = image1.G.cwiseMax(0.0);
 }
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
@@ -1621,6 +1834,9 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
     switch (uncertainty_mode_) {
     case UncertaintyMode::LAPLACE:
         calculatePotentialLaplace(image1);
+        return;
+    case UncertaintyMode::SVGD:
+        calculatePotentialSVGD(image1);
         return;
     case UncertaintyMode::EB:
         // Empirical Bayes: use the MAP point estimate for the mean

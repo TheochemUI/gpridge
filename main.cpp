@@ -238,7 +238,7 @@ struct CliArgs {
     const char* model_path = nullptr;  // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
-    const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb
+    const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
 };
 
@@ -292,6 +292,15 @@ int main(int argc, char** argv)
             // + LAPLACE mixture variance (calibrated for the gate).
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::EB);
+        } else if (std::strcmp(cli.uncertainty_mode, "svgd") == 0) {
+            // Stein Variational Gradient Descent posterior particles
+            // (Liu & Wang 2016 NeurIPS). Particle locations adapt to
+            // the actual posterior shape; mixture mean = (1/K) sum
+            // mu(x | theta_k); mixture variance via law of total
+            // variance over particles. Best when CCD's symmetric
+            // grid over-integrates passenger directions.
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::SVGD);
         } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::BMA);
