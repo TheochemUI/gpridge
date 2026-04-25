@@ -1920,10 +1920,18 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     // has size > 1, training cov matrix evaluated, alpha cached). If any
     // precondition fails, fall back to the MAP path.
     const int p = static_cast<int>(theta_star.size());
+    // Pass the actual training targets (energy_and_gradient), not b
+    // = L^{-1} y. The downstream evaluateDirectionalCurvature needs y
+    // so its internal `if (b.rows() != y.rows()) calculateMeanPrediction(y)`
+    // guard fires correctly when b is stale (e.g. ensureLaplaceFit
+    // called before optimize). Previously this passed b -- the guard
+    // condition was always false (b.rows() == b.rows()) so the routine
+    // worked only by accident from a prior calculateMeanPrediction.
+    Eigen::VectorXd y_for_curv;
+    if (energy_and_gradient.size() > 0) y_for_curv = energy_and_gradient;
+    else if (b.size() > 0) y_for_curv = b;  // legacy fallback
     Eigen::MatrixXd H;
-    if (!assembleExactHessian(R_indices, R_matrix,
-                              b.size() > 0 ? b : Eigen::VectorXd(),
-                              p, H)) {
+    if (!assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H)) {
         return false;
     }
 
