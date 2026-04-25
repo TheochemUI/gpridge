@@ -2,11 +2,16 @@
     "version": 1,
     "project": "gpr_optim",
     "project_url": "https://github.com/TheochemUI/gpr_optim",
+    "show_commit_url": "https://github.com/TheochemUI/gpr_optim/commit/",
     "repo": ".",
-    "branches": ["main"],
+    "branches": ["main", "feat/laplace-approximation"],
     "environment_type": "existing",
     "benchmark_dir": "benchmarks",
     "env_dir": ".asv/env",
     "results_dir": ".asv/results",
-    "html_dir": ".asv/html"
+    "html_dir": ".asv/html",
+    "build_command": [],
+    "install_command": [],
+    "uninstall_command": [],
+    "matrix": {}
 }
