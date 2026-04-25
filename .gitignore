@@ -287,3 +287,18 @@ eessi/.pixi/
 # Side-by-side benchmark reference build (see eessi/scripts/bench_compare.sh)
 bench-pixi-release/
 repro-debug/
+
+# Bench output trees: raw logs, summary tables, fetched model fixtures.
+# Reproducible via scripts/bench_*.sh; never committed.
+bench_data/
+
+# Stray exploration artifacts.
+_apalache-out/
+gpr_trace.txt
+
+
+# uv-managed lockfile (pixi.lock is the source of truth).
+uv.lock
+
+# Stray build subtree some workflows drop here.
+/gpr_optim/
