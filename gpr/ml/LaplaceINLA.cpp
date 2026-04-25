@@ -76,17 +76,30 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
     // Floor near-zero (or negative) eigenvalues at a small relative epsilon
-    // of lambda_max instead of rejecting the Hessian outright. SCG on
-    // real workloads (d016 PET-MAD: noise eigenvalue ~ 0 vs lambda_max ~
-    // 200) leaves flat hyperparameter directions where the marginal
-    // likelihood is genuinely insensitive. Throwing here forces the
-    // entire LAPLACE path to fall back to MAP on every predict, which is
-    // both functionally wrong (no Laplace integration happens) and
-    // catastrophically slow (every predict re-attempts the rebuild).
-    // Flooring keeps the CCD grid bounded; the flat direction just gets
-    // a wider grid spacing along its axis, which is the correct Bayesian
-    // behavior (broad posterior in the flat direction).
-    constexpr double kRelFloor = 1e-6;
+    // of lambda_max. SCG on real workloads (d016 PET-MAD: noise eigenvalue
+    // ~0 vs lambda_max ~200) leaves flat hyperparameter directions where
+    // the marginal likelihood is genuinely insensitive. Throwing here
+    // forces the LAPLACE path to fall back to MAP on every predict, which
+    // is both wrong and catastrophically slow.
+    //
+    // The floor sets the maximum z-space stretch along that direction:
+    // theta = theta* + U Lambda^{-1/2} z, so 1/sqrt(floor) bounds the
+    // stretch. With kRelFloor = 1e-2 the stretch is bounded at 10x in
+    // z-space, which keeps CCD-grid theta perturbations within a
+    // believable region (vs 1000x stretch at 1e-6 that produces
+    // near-noise mixture means and makes the dimer wander, as observed
+    // on CuH2 with degenerate Hessian: 129 outer iters vs MAP's 7).
+    //
+    // If too many eigenvalues need flooring (more than half), the
+    // Hessian is too degenerate for LAPLACE to be reliable; throw so
+    // ensureLaplaceFit's catch falls back to MAP cleanly. Per-call cost
+    // of the failed rebuild is now bounded because the throw happens
+    // BEFORE the expensive assembleExactHessian (which already ran
+    // upstream) -- the catch returns false and the cache stays
+    // invalidated, but the predict path falls back to MAP and we don't
+    // re-attempt assembleExactHessian until something invalidates it
+    // (which under skip-SCG only happens when SCG runs).
+    constexpr double kRelFloor = 1e-2;
     constexpr double kCondWarn = 1e8;
     int n_floored = 0;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
@@ -95,6 +108,14 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
             lambda_(i) = floor;
             ++n_floored;
         }
+    }
+    if (2 * n_floored > lambda_.size()) {
+        throw std::runtime_error(
+            "LaplaceINLA::setHessian: " + std::to_string(n_floored) +
+            "/" + std::to_string(lambda_.size()) + " eigenvalues below "
+            + std::to_string(kRelFloor) + " * lambda_max; Hessian too "
+            "degenerate for reliable LAPLACE -- caller should fall back "
+            "to MAP");
     }
     const double cond_h = lambda_max / lambda_.minCoeff();
     if (cond_h > kCondWarn || n_floored > 0) {
