@@ -275,6 +275,8 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.gp_sigma2 = 1e-8;
     c.gp_jitter = 1e-5;
     c.gp_max_iter = 400;
+    c.uncertainty_mode = 0;        // GPR_UQ_MAP (matches main bit-identically)
+    c.variance_accept_tau = 0.0;   // gate off (no skipping accurate evals)
     c.report_level = 0;
     return c;
 }
@@ -504,7 +506,7 @@ int gpr_model_predict(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculatePotential(query);
+    model->model->calculatePotentialDispatched(query);
 
     *E_out = query.E(0, 0);
     std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
@@ -545,7 +547,7 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     // Predict mean
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculatePotential(query);
+    model->model->calculatePotentialDispatched(query);
 
     if (E_out) *E_out = query.E(0, 0);
     if (G_out) std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
@@ -580,7 +582,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
 
         gpr::Observation query;
         query.R = Eigen::Map<const gpr::FieldMatrixd>(rq, 1, n_coords);
-        model->model->calculatePotential(query);
+        model->model->calculatePotentialDispatched(query);
 
         E_out[q] = query.E(0, 0);
         std::memcpy(G_out + q * n_coords, query.G.data(),
@@ -896,6 +898,23 @@ int gpr_dimer_search(
     atmd::AtomicDimer dimer;
     dimer.initialize(params, init_obs, mid_obs, orient_coord,
                      atoms->config);
+
+    // Apply uncertainty-quantification mode + variance-gate config
+    // from the C-API caller. Both default to MAP / no-gate which is
+    // bit-identical to main; setting them is opt-in.
+    if (auto* gpr = dimer.getGPRModel()) {
+        switch (config->uncertainty_mode) {
+        case 1: gpr->setUncertaintyMode(gpr::UncertaintyMode::BMA); break;
+        case 2: gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE); break;
+        case 3: gpr->setUncertaintyMode(gpr::UncertaintyMode::EB); break;
+        case 4: gpr->setUncertaintyMode(gpr::UncertaintyMode::SVGD); break;
+        case 0: default: gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        }
+    }
+    if (config->variance_accept_tau > 0.0) {
+        dimer.setVarianceAcceptTau(config->variance_accept_tau);
+    }
+
     dimer.execute(wrapper);
 
     // Extract results
