@@ -33,7 +33,7 @@
 namespace gpr {
 
 namespace laplace {
-class TCovSecondOrder;    // fwd
+class TCovSecondOrder;    // fwd (held by unique_ptr; out-of-line dtor)
 class SteinVariational;   // fwd
 }
 
@@ -41,11 +41,6 @@ class SteinVariational;   // fwd
  * @brief Gaussian Process Regression algorithm.
  */
 class GaussianProcessRegression {
-    // TCovSecondOrder needs access to L, a, R_matrix, R_indices, sexpat_cov_func,
-    // sigma2, lik_gaussian to assemble analytical K_d / K_{ij} blocks and the
-    // cross-cov derivative blocks at the MAP.
-    friend class laplace::TCovSecondOrder;
-
 public:
     GaussianProcessRegression();
     virtual ~GaussianProcessRegression();
@@ -125,13 +120,13 @@ public:
     void evaluateCovarianceMatrix(const EigenMatrix& x1, const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
                                   const Eigen::VectorXd& x2_ind,
-                                  EigenMatrix& C);
+                                  EigenMatrix& C) const;
 
     /**
      * @brief Extract unique indices from the input vector.
      */
     void extractUniqueIndices(const Eigen::VectorXd& input_ind,
-                              Eigen::VectorXd& output_ind);
+                              Eigen::VectorXd& output_ind) const;
 
     /**
      * @brief Evaluate the energy function (un-normalized negative marginal log
@@ -287,6 +282,25 @@ public:
 
     [[nodiscard]] inline Index_t getNumberOfPotentialCalls() const;
 
+    /// Read-only accessors for training-state members. Used by
+    /// downstream Laplace / TCOV-INLA helpers that previously had to
+    /// `friend class` GaussianProcessRegression to reach the protected
+    /// L / a / R_matrix / R_indices fields.
+    [[nodiscard]] const EigenMatrix& getL() const noexcept { return L; }
+    [[nodiscard]] const Eigen::VectorXd& getAlpha() const noexcept
+    {
+        return a;
+    }
+    [[nodiscard]] const EigenMatrix& getRMatrix() const noexcept
+    {
+        return R_matrix;
+    }
+    [[nodiscard]] const Eigen::VectorXd& getRIndices() const noexcept
+    {
+        return R_indices;
+    }
+    [[nodiscard]] bool hasTrainingPermutation() const;
+
 protected:
     /**
      * @brief Calculate posterior mean prediction w.r.t energy.
@@ -321,7 +335,6 @@ protected:
                                   Eigen::VectorXd& gradient);
 
     void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
-    [[nodiscard]] bool hasTrainingPermutation() const;
     [[nodiscard]] EigenMatrix permuteTrainingRows(
         const EigenMatrix& input) const;
     [[nodiscard]] Eigen::VectorXd permuteTrainingVector(
@@ -401,7 +414,7 @@ private:
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func, EigenMatrix& Ktemp,
-                                 bool do_reduce = true);
+                                 bool do_reduce = true) const;
 
     /**
      * @brief Apply cross-covariance function between two sets of inputs.
@@ -417,7 +430,7 @@ private:
                                       const Eigen::VectorXd& ind_Ddim2,
                                       const Eigen::VectorXd& uDdim2,
                                       CovFunc& cov_func, EigenMatrix& Ktemp,
-                                      bool do_reduce = true);
+                                      bool do_reduce = true) const;
 
 #ifdef GPR_LINALG_SCALAPACK
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
@@ -445,16 +458,22 @@ private:
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, const Eigen::VectorXd& weights,
-        Eigen::VectorXd& output);
+        Eigen::VectorXd& output) const;
 
+public:
     /**
      * @brief Assemble the directional first and second derivatives of the
      *        training covariance matrix for the optimized Sexpat parameters.
+     *
+     * Public + const so that out-of-class callers (e.g.
+     * laplace::TCovSecondOrder) can request directional kernel
+     * derivatives without needing friend access; promoted from private
+     * for that purpose.
      */
     void assembleDirectionalCovarianceDerivatives(
         const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
         const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
-        EigenMatrix& first, EigenMatrix& second);
+        EigenMatrix& first, EigenMatrix& second) const;
 
 public:
     bool failedOptimizer;
@@ -469,7 +488,8 @@ public:
      */
     void extractCoordinatesByIndex(const EigenMatrix& x,
                                    const Eigen::VectorXd& ind_Ddim,
-                                   const Index_t ind, FieldMatrixd& x_loc);
+                                   const Index_t ind,
+                                   FieldMatrixd& x_loc) const;
 
     /**
      * @brief Assign \e field to \e matrix according to indices form \e
@@ -492,7 +512,7 @@ public:
                              const Eigen::VectorXd& ind_Ddim2,
                              const Index_t row_val, const Index_t col_val,
                              const FieldMatrixd& field, EigenMatrix& matrix,
-                             bool transpose_field = false);
+                             bool transpose_field = false) const;
 
     /**
      * @brief Accumulate trace and quadratic-form contributions from one block.
@@ -526,7 +546,7 @@ public:
      * @brief Count number of the first repetitive indices in \e ind_Ddim .
      */
     inline Index_t getNumberOfRepetitiveIndices(
-        const Eigen::VectorXd& ind_Ddim);
+        const Eigen::VectorXd& ind_Ddim) const;
 
     /**
      * @brief Compute predictive variance for energy and gradient.
