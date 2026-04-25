@@ -394,12 +394,11 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
     const double saved_sigma2 = sigma2;
 
-    // b = L^{-1} y (forward-solve convention in calculateMeanPrediction), so
-    // the training targets y are reconstructed via y = L * b, NOT
-    // back_solve(L, b) which would return a = L^{-T} b = K^{-1} y.
-    const Eigen::VectorXd y_train = b.size() > 0
-        ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
-        : Eigen::VectorXd{};
+    // Training targets: use the canonical stacked [E; G] vector that
+    // updateModelWithFullData / setHyperparameters set on the GPR.
+    // Reconstructing y = L * b crashes under SCALAPACK because the
+    // member L is empty after the distributed Cholesky.
+    const Eigen::VectorXd y_train = energy_and_gradient;
     if (y_train.size() == 0) {
         sexpat_cov_func->setMagnSigma2(saved_magn);
         sexpat_cov_func->getLengthScaleRef() = saved_ls;
@@ -1712,27 +1711,19 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // save/restore with multiple state-leak-prone early returns).
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
 
-    // Targets needed by evaluateEnergy + calculateMeanPrediction.
-    // Reassemble from the current training data (R_matrix holds the
-    // assembled-with-repetition R; b was set by the most-recent MAP
-    // decomposition and is the right-hand side for back_solve).
-    // b = L^{-1} y (forward-solve convention in calculateMeanPrediction), so
-    // the training targets y are reconstructed via y = L * b, NOT
-    // back_solve(L, b) which would return a = L^{-T} b = K^{-1} y.
-    const Eigen::VectorXd y_train = b.size() > 0
-        ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
-        : Eigen::VectorXd{};
+    // Targets needed by evaluateEnergy + calculateMeanPrediction. Use
+    // the canonical training target vector that was set during
+    // updateModelWithFullData / setHyperparameters; this avoids
+    // reconstructing y = L * b which crashes under SCALAPACK because
+    // the GPR member L is resized to (0, 0) after the distributed
+    // Cholesky (the cached factor lives inside ScalapackState, not
+    // here).
+    const Eigen::VectorXd y_train = energy_and_gradient;
     if (y_train.size() == 0) {
         // kernel_guard destructor restores state on return.
         calculatePotential(image1);
         return;
     }
-    // y_train here approximates the stacked [E; G] vector that the GPR
-    // internally assembled; reusing b via L*alpha = L*(L'\b) = b is a
-    // reconstruction of L * a = y (since a = L'\(L\y)). For our purpose
-    // of re-evaluating calculateMeanPrediction at new hyperparameters
-    // we just need a right-hand side that back_solves through L_new;
-    // the exact y_train reconstruction works for Gaussian likelihood.
 
     // ---- TCOV-INLA 2nd-order analytical correction (full scope) ----------
     //
