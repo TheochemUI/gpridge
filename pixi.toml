@@ -30,6 +30,7 @@ openblas = ">=0.3.32,<0.4"
 
 [environments]
 analysis = {features = ["analysis"]}
+bench = {features = ["bench", "scalapack"], solve-group = "default"}
 docs = {features = ["docs"]}
 petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
@@ -194,3 +195,34 @@ profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
 docdel = {cwd = "docs", cmd = "rm -rf build doctrees source/xml source/api source/contributing source/*.rst"}
+
+# ----------------------------------------------------------------------------
+# bench: paper-grade lifetime benchmarking via asv (airspeed velocity).
+# Composed with the scalapack feature so the benchmark drives the
+# distributed gprd binary; matplotlib pulls in the asv plotting deps.
+# ----------------------------------------------------------------------------
+[feature.bench]
+platforms = ["linux-64"]
+
+[feature.bench.dependencies]
+python = ">=3.11,<3.13"
+matplotlib-base = ">=3.10,<4"
+numpy = ">=2.0,<3"
+
+[feature.bench.pypi-dependencies]
+asv = ">=0.6.4,<0.7"
+asv-spyglass = ">=0.1,<0.2"
+virtualenv = ">=20"  # asv requires this even for environment_type=existing
+
+[feature.bench.tasks]
+asv-machine = { cmd = "asv machine --yes" }
+# Run the full benchmark suite for HEAD against the existing pixi env.
+# --record-samples lets asv-spyglass do statistical comparisons later.
+asv-run = { cmd = "asv run -E existing:python --record-samples --quick HEAD^!", depends-on = ["asv-machine"] }
+# Compare HEAD against the merge base on main. Useful for PR sanity checks.
+asv-compare-main = { cmd = "asv continuous -E existing:python -f 1.05 main HEAD" }
+asv-publish = { cmd = "asv publish" }
+asv-preview = { cmd = "asv preview" }
+# End-to-end mode comparison via the existing shell driver -- preserves
+# the bench_data/modes/summary.txt artefact alongside the asv timeseries.
+asv-modes = { cmd = "bash scripts/bench_modes.sh" }

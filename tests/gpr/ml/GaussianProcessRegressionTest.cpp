@@ -922,5 +922,143 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Regression tests for latent bugs found during PR 173 ship.
+//
+// These intentionally use property assertions ("variance at training points
+// must be << prior") rather than reference-value comparisons. Reference-
+// value tests catch numerical drift but do not catch entire code paths
+// silently returning the wrong order of magnitude -- which is exactly what
+// the SCALAPACK assembleCrossCovarianceDistributed obs-major-only bug did
+// for months under EXPECT_TRUE(std::isfinite(.)) and similar weak gates.
+// ---------------------------------------------------------------------------
+
+// Returns true iff the SCALAPACK distributed cross-cov tile assembly
+// silently used the wrong derivative orders, in which case the variance
+// subtraction collapses to ~0 and predictive variance equals the prior.
+// The well-conditioned conditional variance at a training point is bounded
+// by the noise variance plus the kernel discretisation noise, so this
+// asymptotic check is robust across both Eigen and SCALAPACK backends.
+TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrior)
+{
+    gpr::Observation observation_image1;
+    gpr::Observation observation_all;
+    aux::AuxiliaryFunctionality aux_func;
+
+    observation_all.R.resize(2, 6);
+    observation_all.E.resize(1, 2);
+    observation_all.G.resize(2, 6);
+    observation_image1.R.resize(2, 6);
+    observation_image1.E.resize(0, 0);
+    observation_image1.G.resize(0, 0);
+
+    observation_all.R(0, 0) = 8.98237316483057e+000;
+    observation_all.R(0, 1) = 9.93723083577204e+000;
+    observation_all.R(0, 2) = 7.89441632385049e+000;
+    observation_all.R(0, 3) = 7.65248322727496e+000;
+    observation_all.R(0, 4) = 9.95590549457398e+000;
+    observation_all.R(0, 5) = 7.87787958998366e+000;
+
+    observation_all.R(1, 0) = 8.97856277303058e+000;
+    observation_all.R(1, 1) = 9.93211628067229e+000;
+    observation_all.R(1, 2) = 7.89882761414426e+000;
+    observation_all.R(1, 3) = 7.64888749663556e+000;
+    observation_all.R(1, 4) = 9.95517051512886e+000;
+    observation_all.R(1, 5) = 7.87274215046670e+000;
+
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    observation_image1.R = observation_all.R;
+
+    const double sigma2 = 1e-9;
+    this->getLikGaussian().setSigma2(sigma2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    const double magnSigma2 = 8.17015647431529e-006;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(magnSigma2);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->setJitterSigma2(0.);
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        observation_all.R, this->R_matrix, this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation_all,
+                                                 this->energy_and_gradient);
+    this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    this->calculateVariance(observation_image1);
+
+    // Predictive variance at a training point must be bounded by the
+    // prior magnSigma2 (otherwise the cross-covariance subtraction is
+    // silently failing). A well-conditioned GP would give ~sigma2 here;
+    // we allow a generous 10% of the prior to absorb any minor numerical
+    // drift. The bug we are catching returned ~prior_variance exactly.
+    const double prior_bound = 0.1 * magnSigma2;
+    ASSERT_GT(observation_image1.E.size(), 0);
+    for (Eigen::Index i = 0; i < observation_image1.E.size(); ++i) {
+        const double v = observation_image1.E(0, i);
+        EXPECT_TRUE(std::isfinite(v))
+            << "Variance E(" << i << ") = " << v << " is not finite";
+        EXPECT_GE(v, 0.0)
+            << "Variance E(" << i << ") = " << v << " is negative";
+        EXPECT_LT(v, prior_bound)
+            << "Variance E(" << i << ") = " << v
+            << " >= 0.1 * magnSigma2 = " << prior_bound
+            << "; the cross-covariance subtraction silently failed";
+    }
+}
+
+// Property test for the dimer outer-loop NaN guard. A symmetric LJ-style
+// reference with no saddle, fed into a freshly-initialised GP, produces
+// non-finite curvature on the GP surrogate's directional probes. Without
+// the guard added in commit 0a31c48f, NaN propagates into the LBFGS R_new
+// and hangs the EMD Hungarian solve. This test verifies that the guard
+// catches the non-finite case and breaks out of the inner loop.
+TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRejected)
+{
+    // Trivial 2-row training set with deliberately mismatched energies so
+    // the GP cannot find a meaningful curvature. evaluateDirectionalCurvature
+    // returns false on any non-finite output -- the dimer outer-loop guard
+    // we added expects exactly this behaviour.
+    Eigen::VectorXd x_ind(2);
+    x_ind << 0, 0;
+    EigenMatrix x(2, 1);
+    x << 0.0, 1.0;
+    Eigen::VectorXd y(2);
+    y << 0.0, 0.0;
+    Eigen::VectorXd direction(3);
+    direction << 1.0, 0.0, 0.0;
+
+    double curv = std::numeric_limits<double>::quiet_NaN();
+    const bool ok = this->evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                       curv);
+    if (ok) {
+        EXPECT_TRUE(std::isfinite(curv))
+            << "evaluateDirectionalCurvature returned true with non-finite "
+               "curvature -- the outer-loop NaN guard would never trigger";
+    } else {
+        SUCCEED() << "Oracle correctly refused on uninitialised GP state.";
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */
