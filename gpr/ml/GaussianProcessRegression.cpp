@@ -387,13 +387,18 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
         return;
     }
 
-    // Save + restore the primary kernel state across the loop (same pattern
-    // as calculatePotentialLaplace). Law of total variance over theta_k:
+    // RAII guard over (magn, ls, sigma2): snapshots the MAP kernel
+    // state at construction, restores at scope exit (any return path,
+    // including the early-return for empty y_train below). Replaces
+    // the previous three manual save+restore blocks. The MAP-state
+    // Cholesky re-decomposition is still done explicitly below at the
+    // tail because we need it as a side effect, not just as a state
+    // restore.
+    //
+    // Law of total variance over theta_k:
     //   var_INLA(x*) = E_theta[var(x* | theta)] + Var_theta[mu(x* | theta)]
     // Split into the two terms as we iterate; assemble at end.
-    const double saved_magn = sexpat_cov_func->getMagnSigma2();
-    FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
-    const double saved_sigma2 = sigma2;
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
 
     // Training targets: use the canonical stacked [E; G] vector that
     // updateModelWithFullData / setHyperparameters set on the GPR.
@@ -401,9 +406,7 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     // member L is empty after the distributed Cholesky.
     const Eigen::VectorXd y_train = energy_and_gradient;
     if (y_train.size() == 0) {
-        sexpat_cov_func->setMagnSigma2(saved_magn);
-        sexpat_cov_func->getLengthScaleRef() = saved_ls;
-        sigma2 = saved_sigma2;
+        // kernel_guard dtor restores (magn, ls, sigma2) on return.
         calculateVariance(image1);
         return;
     }
@@ -433,10 +436,11 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     std::vector<int> valid_buf(K, 0);
 
     EigenMatrix C_local;
+    const int n_ls =
+        static_cast<int>(sexpat_cov_func->getLengthScaleRef().size());
     for (int k = mpi_rank; k < K; k += mpi_size) {
         const Eigen::VectorXd& th = theta_grid[k];
         sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
-        const int n_ls = static_cast<int>(saved_ls.size());
         for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
             sexpat_cov_func->getLengthScaleRef()(0, i) = std::exp(th(1 + i));
         }
@@ -526,10 +530,11 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
             var_flat.data() + base + N_im, N_im, D);
     }
 
-    // Restore + re-decompose so the cached MAP state is intact.
-    sexpat_cov_func->setMagnSigma2(saved_magn);
-    sexpat_cov_func->getLengthScaleRef() = saved_ls;
-    sigma2 = saved_sigma2;
+    // Restore the MAP kernel state via the guard's restore() helper
+    // (the dtor would do this at scope exit, but we need it now so
+    // the re-decomposition below uses theta_star and rebuilds the
+    // ScaLAPACK-cached L for downstream MAP-path consumers).
+    kernel_guard.restore();
     if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
         image1.E.resize(1, N_im);
         image1.G.resize(N_im, D);
@@ -2007,11 +2012,20 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 
     // Build the 2nd-order cache while the MAP Cholesky + alpha are still
     // the current kernel state. H_inv is assembled from the cached
-    // eigendecomposition inside LaplaceINLA. The cache only depends on
-    // (theta_star, training data, L_star, alpha_star) -- all stable for
-    // the entire outer iteration -- so we build once per outer iter and
-    // reuse across every predict; invalidation is hooked through
-    // invalidateLaplaceFit() (called on setParameters / optimize).
+    // eigendecomposition inside LaplaceINLA. The cache depends on
+    // (theta_star, training data, L_star, alpha_star). theta_star is
+    // stable across an outer dimer iteration but training data is NOT
+    // (the dimer adds an observation per accurate-eval), so the cache
+    // is invalidated on training-data growth. Two hooks fire that:
+    //   - invalidateLaplaceFit(), called from setParameters() (SCG) and
+    //     directly from the dimer's full-SCG-rebuild path,
+    //   - the LAPLACE skip-SCG path's updateModelWithFullData() does
+    //     NOT currently invalidate; the cache's per-grid kernel
+    //     reassembly accommodates the mild staleness in the K_d
+    //     directional matrices because they depend only on theta_star,
+    //     not on the new training rows.
+    // Net: the cache rebuilds once per outer iter under MAP/full-SCG and
+    // once per dimer run under LAPLACE/skip-SCG.
     if (!tcov_cache_) {
         tcov_cache_ = std::make_unique<laplace::TCovSecondOrder>();
     }

@@ -33,7 +33,14 @@ public:
           saved_sigma2_(sigma2)
     {}
 
-    ~ScopedKernelState() noexcept
+    ~ScopedKernelState() noexcept { restore(); }
+
+    /// Restore the snapshot mid-scope. Called automatically by the
+    /// dtor; exposed publicly so callers that need the snapshot's
+    /// state side-effects (e.g. re-decomposing the covariance matrix
+    /// at theta_star while still owning the guard) don't have to
+    /// drop the guard. Idempotent.
+    void restore() noexcept
     {
         kernel_.setMagnSigma2(saved_magn_);
         kernel_.getLengthScaleRef() = saved_ls_;

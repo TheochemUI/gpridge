@@ -494,9 +494,8 @@ void TCovSecondOrder::applyCorrection(GaussianProcessRegression& gpr,
     // Bayesian Taylor expansion. No-op in the well-conditioned
     // regime (PET-MAD-scale, TR3); active in the small-data regime
     // (CuH2-scale, TR4).
-    constexpr double kTrustTau = 0.5;
-    auto cap = [&](double map_val, double corr_val) {
-        const double bound = kTrustTau * std::fabs(map_val);
+    auto cap = [](double map_val, double corr_val) {
+        const double bound = TCovSecondOrder::kTrustTau * std::fabs(map_val);
         if (std::fabs(corr_val) <= bound) return corr_val;
         return std::copysign(bound, corr_val);
     };

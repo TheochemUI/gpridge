@@ -56,7 +56,7 @@
 #ifndef GPR_ML_LAPLACE_STEIN_VARIATIONAL_H_
 #define GPR_ML_LAPLACE_STEIN_VARIATIONAL_H_
 
-#include <Eigen/Dense>
+#include <Eigen/Core>
 #include <cstddef>
 #include <functional>
 #include <vector>

@@ -5,7 +5,7 @@
 #ifndef GPR_ML_LAPLACE_TCOV_SECOND_ORDER_H_
 #define GPR_ML_LAPLACE_TCOV_SECOND_ORDER_H_
 
-#include <Eigen/Dense>
+#include <Eigen/Core>
 #include <cstddef>
 #include <vector>
 
@@ -57,6 +57,15 @@ namespace laplace {
 /// Non-copyable, value-semantic.
 class TCovSecondOrder {
 public:
+    /// Trust-region cap on the per-component Taylor correction:
+    /// applyCorrection writes image1.{E,G} += sign(corr) *
+    /// min(|corr|, kTrustTau * |MAP|). With kTrustTau < 1 the
+    /// corrected gradient stays in the same hemisphere as MAP --
+    /// proven by sympy TR2 in
+    /// python/tests/test_sympy_laplace_trust_region.py. Exposed as a
+    /// class constant so tests can reference the same value.
+    static constexpr double kTrustTau = 0.5;
+
     TCovSecondOrder() = default;
 
     /// Populate the cache at the current GPR state (after
