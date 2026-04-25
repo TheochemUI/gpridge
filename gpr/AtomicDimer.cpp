@@ -1143,9 +1143,18 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         // BMA / MAP keep the full SCG re-fit because they don't have an
         // alternative anchoring strategy.
         const auto mode = gpr_model->getUncertaintyMode();
+        // Skip SCG re-fit only for modes that genuinely marginalise the
+        // hyperparameter posterior: LAPLACE (CCD mixture over theta_star)
+        // and SVGD (particle posterior). EB *predicts* with MAP -- it
+        // would freeze theta_star at iter-0 cold-start, which on small-
+        // data fixtures (CuH2 init n_obs=2) is far from converged and
+        // the predictive mean's gradient never reaches stop_dimer_gp ->
+        // dimer runs to num_bigiter=300, ~75x slower than MAP. EB stays
+        // on the full SCG path to keep theta_star refined; the only EB
+        // vs MAP delta on the predict path is the LAPLACE variance,
+        // which is gated off by default (variance_accept_tau=0).
         const bool nonmap_skip_refit =
             (mode == gpr::UncertaintyMode::LAPLACE ||
-             mode == gpr::UncertaintyMode::EB ||
              mode == gpr::UncertaintyMode::SVGD) &&
             gpr_model->hasBeenOptimized();
         const bool laplace_skip_refit = nonmap_skip_refit;
@@ -1270,14 +1279,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // why we still need updateModelWithFullData + invalidateLaplaceFit
         // (the GP training-data state and the CCD grid Hessian are both
         // a function of all_obs, which grew since the last call).
-        // Same widening as the sibling site at ~line 1115: skip the
-        // SCG re-fit for any non-MAP/non-BMA mode that anchors at
-        // theta_star (LAPLACE / EB / SVGD). MAP and BMA fall through
-        // to the full re-fit path.
+        // Skip SCG re-fit only for modes that genuinely marginalise the
+        // hyperparameter posterior (see sibling-site comment ~line 1145
+        // for why EB cannot ride this fast path). MAP / BMA / EB fall
+        // through to the full SCG re-fit; LAPLACE / SVGD reuse the
+        // theta_star anchor.
         const auto mode_relax = gpr_model->getUncertaintyMode();
         const bool laplace_skip_refit_relax =
             (mode_relax == gpr::UncertaintyMode::LAPLACE ||
-             mode_relax == gpr::UncertaintyMode::EB ||
              mode_relax == gpr::UncertaintyMode::SVGD) &&
             gpr_model->hasBeenOptimized();
         if (!laplace_skip_refit_relax) {
