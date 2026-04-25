@@ -484,19 +484,34 @@ void TCovSecondOrder::applyCorrection(GaussianProcessRegression& gpr,
         }
     }
 
+    // Trust-region cap on the Taylor correction (TR2 in
+    // python/tests/test_sympy_laplace_trust_region.py): if the
+    // correction exceeds tau * |MAP|, fall back to bare MAP for that
+    // component. tau < 1 guarantees the corrected gradient stays in
+    // the same hemisphere as MAP -- so dimer acquisition decisions
+    // don't flip sign even with the (capped) Bayesian correction.
+    // Conn-Gould-Toint 2000 trust-region technique applied to the
+    // Bayesian Taylor expansion. No-op in the well-conditioned
+    // regime (PET-MAD-scale, TR3); active in the small-data regime
+    // (CuH2-scale, TR4).
+    constexpr double kTrustTau = 0.5;
+    auto cap = [&](double map_val, double corr_val) {
+        const double bound = kTrustTau * std::fabs(map_val);
+        if (std::fabs(corr_val) <= bound) return corr_val;
+        return std::copysign(bound, corr_val);
+    };
     // corr is m_q = N_im * (D + 1) entries: first N_im are energy, next
     // N_im are gradient-dim-1, ..., last N_im are gradient-dim-D. Add
     // element-wise to image1.E (RowVector, size N_im) and image1.G
-    // (N_im x D).
-    // image1.E shape is (1, N_im) RowMajor. Add the first N_im entries.
+    // (N_im x D), with per-component trust-region cap.
     for (Index_t i = 0; i < N_im; ++i) {
-        image1.E(0, i) += corr(i);
+        image1.E(0, i) += cap(image1.E(0, i), corr(i));
     }
-    // image1.G shape is (N_im, D). Gradient column d in the corr vector
-    // occupies [d * N_im, (d+1) * N_im).
     for (Index_t d = 0; d < D; ++d) {
         for (Index_t i = 0; i < N_im; ++i) {
-            image1.G(i, d) += corr(static_cast<Eigen::Index>((d + 1) * N_im + i));
+            const double c = corr(
+                static_cast<Eigen::Index>((d + 1) * N_im + i));
+            image1.G(i, d) += cap(image1.G(i, d), c);
         }
     }
 }
