@@ -1323,19 +1323,27 @@ bool GaussianProcessRegression::ensureSVGDFit()
 
     // Capture training data + targets + n_hyperparameters for the
     // gradient oracle. The SVGD oracle returns log-posterior gradient
-    // = -NLML gradient at the given theta. We snapshot R_matrix /
-    // R_indices / energy_and_gradient by const-ref at fit time; the
-    // caller is responsible for invalidating if training data changes.
-    const Eigen::VectorXd y_capture = energy_and_gradient;
+    // = -NLML gradient at the given theta. y_capture is moved into the
+    // closure so the lambda owns its training-target snapshot for the
+    // duration of the SVGD fit -- avoids the future-async footgun of
+    // capturing a stack local by reference.
+    Eigen::VectorXd y_capture = energy_and_gradient;
     const auto grad_oracle =
-        [this, &y_capture](const Eigen::VectorXd& theta)
-            -> Eigen::VectorXd {
-        EnergyAndGradient eg;
+        [this, y_capture = std::move(y_capture)](
+            const Eigen::VectorXd& theta) -> Eigen::VectorXd {
+        // EnergyAndGradient binds reference members to caller-owned
+        // storage; default ctor doesn't exist. The caller pattern is
+        // (e_buf, g_buf, eg-binds-to-them, evaluate-fills-them).
+        double e_buf = 0.0;
+        Eigen::VectorXd g_buf;
+        EnergyAndGradient eg(e_buf, g_buf);
         // evaluateEnergyAndGradient mutates kernel state via
-        // setParameters(theta); the LAPLACE outer-iter cache (which
-        // tracks (magn, ls, sigma2)) is stale after this. The
-        // SVGD-fit caller restores the MAP kernel state via
-        // ScopedKernelState before predicting.
+        // setParameters(theta), which routes to invalidateLaplaceFit
+        // (LAPLACE + TCOV caches dropped). The SVGD cache is NOT
+        // invalidated via this hook -- see invalidateLaplaceFit
+        // comment for why. ScopedKernelState in ensureSVGDFit
+        // restores the MAP kernel state at scope exit so subsequent
+        // MAP-path callers see the original kernel state.
         evaluateEnergyAndGradient(theta, R_matrix, R_indices, y_capture,
                                   eg);
         if (!std::isfinite(eg.energy) ||
