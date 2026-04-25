@@ -1266,6 +1266,13 @@ bool GaussianProcessRegression::assembleExactHessian(
 
 void GaussianProcessRegression::invalidateLaplaceFit()
 {
+    static int invalidates = 0;
+    ++invalidates;
+    if (laplace_fit_valid_) {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] invalidateLaplaceFit #%d (was valid)\n", invalidates);
+    }
     laplace_fit_valid_ = false;
     tcov_cache_valid_ = false;
     if (tcov_cache_) tcov_cache_->invalidate();
@@ -1682,6 +1689,9 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     if (!assembleExactHessian(R_indices, R_matrix,
                               b.size() > 0 ? b : Eigen::VectorXd(),
                               p, H)) {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] ensureLaplaceFit FAIL assembleExactHessian\n");
         return false;
     }
 
@@ -1696,8 +1706,16 @@ bool GaussianProcessRegression::ensureLaplaceFit()
         // predict site so the closure captures the correct training data
         // at call time; mark the structural setup as valid.
         laplace_fit_valid_ = true;
+        {
+            int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+            if (rk == 0) std::fprintf(stderr,
+                "[LAPLACE-PERF] ensureLaplaceFit OK valid=true\n");
+        }
         return true;
-    } catch (const std::exception&) {
+    } catch (const std::exception& ex) {
+        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+        if (rk == 0) std::fprintf(stderr,
+            "[LAPLACE-PERF] ensureLaplaceFit EXCEPT: %s\n", ex.what());
         laplace_fit_valid_ = false;
         return false;
     }
