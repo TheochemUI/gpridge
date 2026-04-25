@@ -75,23 +75,33 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
         throw std::runtime_error(
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
-    constexpr double kRelFloor = 1e-10;
-    constexpr double kCondLimit = 1e8;
+    // Floor near-zero (or negative) eigenvalues at a small relative epsilon
+    // of lambda_max instead of rejecting the Hessian outright. SCG on
+    // real workloads (d016 PET-MAD: noise eigenvalue ~ 0 vs lambda_max ~
+    // 200) leaves flat hyperparameter directions where the marginal
+    // likelihood is genuinely insensitive. Throwing here forces the
+    // entire LAPLACE path to fall back to MAP on every predict, which is
+    // both functionally wrong (no Laplace integration happens) and
+    // catastrophically slow (every predict re-attempts the rebuild).
+    // Flooring keeps the CCD grid bounded; the flat direction just gets
+    // a wider grid spacing along its axis, which is the correct Bayesian
+    // behavior (broad posterior in the flat direction).
+    constexpr double kRelFloor = 1e-6;
+    constexpr double kCondWarn = 1e8;
+    int n_floored = 0;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
-        if (lambda_(i) <= kRelFloor * lambda_max) {
-            throw std::runtime_error(
-                "LaplaceINLA::setHessian: Hessian near-singular; eigenvalue "
-                + std::to_string(lambda_(i)) + " << lambda_max = "
-                + std::to_string(lambda_max)
-                + " (SCG may not have converged)");
+        const double floor = kRelFloor * lambda_max;
+        if (lambda_(i) < floor) {
+            lambda_(i) = floor;
+            ++n_floored;
         }
     }
     const double cond_h = lambda_max / lambda_.minCoeff();
-    if (cond_h > kCondLimit) {
+    if (cond_h > kCondWarn || n_floored > 0) {
         std::fprintf(stderr,
-            "[LaplaceINLA] warning: cond(H) = %.2e exceeds %.2e; "
-            "CCD grid may stretch into implausible theta regions.\n",
-            cond_h, kCondLimit);
+            "[LaplaceINLA] cond(H) = %.2e; floored %d eigenvalues to "
+            "%.2e * lambda_max; CCD grid stretches in the flat "
+            "direction(s).\n", cond_h, n_floored, kRelFloor);
     }
 
     // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda^{-1/2} z.

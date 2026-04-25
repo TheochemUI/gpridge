@@ -1266,13 +1266,6 @@ bool GaussianProcessRegression::assembleExactHessian(
 
 void GaussianProcessRegression::invalidateLaplaceFit()
 {
-    static int invalidates = 0;
-    ++invalidates;
-    if (laplace_fit_valid_) {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] invalidateLaplaceFit #%d (was valid)\n", invalidates);
-    }
     laplace_fit_valid_ = false;
     tcov_cache_valid_ = false;
     if (tcov_cache_) tcov_cache_->invalidate();
@@ -1637,23 +1630,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
 bool GaussianProcessRegression::ensureLaplaceFit()
 {
     // Fast path: already-valid cache for the current hyperparameters.
-    if (laplace_fit_valid_ && laplace_cache_) {
-        static int hits = 0;
-        ++hits;
-        if (hits % 100 == 0) {
-            int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-            if (rk == 0) std::fprintf(stderr,
-                "[LAPLACE-PERF] ensureLaplaceFit cache hits=%d\n", hits);
-        }
-        return true;
-    }
-    static int rebuilds = 0;
-    ++rebuilds;
-    {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] ensureLaplaceFit REBUILD #%d\n", rebuilds);
-    }
+    if (laplace_fit_valid_ && laplace_cache_) return true;
 
     // Extract theta* from the current kernel state. The Laplace mixture
     // over hyperparameters sits in LOG-space to match the SCG
@@ -1662,36 +1639,20 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     //
     // Convention from the scope-lockdown spec: theta = (log magnSigma2,
     // log lengthscales..., log noise). Last element = log noise.
-    if (sexpat_cov_func == nullptr) {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] ensureLaplaceFit FAIL sexpat_cov_func==nullptr\n");
-        return false;
-    }
+    if (sexpat_cov_func == nullptr) return false;
     const double magn_sigma2 = sexpat_cov_func->getMagnSigma2();
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
     const int n_ls = static_cast<int>(ls_ref.size());
     // Use GPR's own sigma2 member (initialized from
     // parameters.gp_sigma2.value in initialize(); tracked through setParameters).
     const double noise = sigma2;
-    if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] ensureLaplaceFit FAIL magn=%g noise=%g\n",
-            magn_sigma2, noise);
-        return false;
-    }
+    if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) return false;
 
     Eigen::VectorXd theta_star(1 + n_ls + 1);
     theta_star(0) = std::log(magn_sigma2);
     for (int i = 0; i < n_ls; ++i) {
         const double lsi = ls_ref(0, i);
-        if (!(lsi > 0.0)) {
-            int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-            if (rk == 0) std::fprintf(stderr,
-                "[LAPLACE-PERF] ensureLaplaceFit FAIL ls[%d]=%g\n", i, lsi);
-            return false;
-        }
+        if (!(lsi > 0.0)) return false;
         theta_star(1 + i) = std::log(lsi);
     }
     theta_star(theta_star.size() - 1) = std::log(noise);
@@ -1705,9 +1666,6 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     if (!assembleExactHessian(R_indices, R_matrix,
                               b.size() > 0 ? b : Eigen::VectorXd(),
                               p, H)) {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] ensureLaplaceFit FAIL assembleExactHessian\n");
         return false;
     }
 
@@ -1722,16 +1680,8 @@ bool GaussianProcessRegression::ensureLaplaceFit()
         // predict site so the closure captures the correct training data
         // at call time; mark the structural setup as valid.
         laplace_fit_valid_ = true;
-        {
-            int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-            if (rk == 0) std::fprintf(stderr,
-                "[LAPLACE-PERF] ensureLaplaceFit OK valid=true\n");
-        }
         return true;
-    } catch (const std::exception& ex) {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] ensureLaplaceFit EXCEPT: %s\n", ex.what());
+    } catch (const std::exception&) {
         laplace_fit_valid_ = false;
         return false;
     }
@@ -1739,24 +1689,10 @@ bool GaussianProcessRegression::ensureLaplaceFit()
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    static int total_calls = 0;
-    static int fallback_to_map_no_grid = 0;
-    static int fallback_to_map_no_y_train = 0;
-    static int laplace_path_taken = 0;
-    ++total_calls;
-    if (total_calls % 200 == 0) {
-        int rk = 0; MPI_Comm_rank(MPI_COMM_WORLD, &rk);
-        if (rk == 0) std::fprintf(stderr,
-            "[LAPLACE-PERF] calculatePotentialLaplace total=%d fallback_no_grid=%d "
-            "fallback_no_y=%d laplace_taken=%d\n",
-            total_calls, fallback_to_map_no_grid,
-            fallback_to_map_no_y_train, laplace_path_taken);
-    }
     // Fall back to MAP if the Laplace grid cannot be built (non-PD
     // Hessian, directional oracle guard, etc.). Safe to call at any
     // point in the GPR lifetime.
     if (!ensureLaplaceFit() || !laplace_cache_) {
-        ++fallback_to_map_no_grid;
         calculatePotential(image1);
         return;
     }
@@ -1787,12 +1723,10 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
         ? Eigen::VectorXd(L.triangularView<Eigen::Lower>() * b)
         : Eigen::VectorXd{};
     if (y_train.size() == 0) {
-        ++fallback_to_map_no_y_train;
         // kernel_guard destructor restores state on return.
         calculatePotential(image1);
         return;
     }
-    ++laplace_path_taken;
     // y_train here approximates the stacked [E; G] vector that the GPR
     // internally assembled; reusing b via L*alpha = L*(L'\b) = b is a
     // reconstruction of L * a = y (since a = L'\(L\y)). For our purpose
