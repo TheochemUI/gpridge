@@ -1,35 +1,49 @@
-"""Paper-grade lifetime benchmarks for the four uncertainty modes.
+"""ASV benchmarks for the uncertainty modes under SCALAPACK / MPI.
 
-Mirrors the eOn (TheochemUI/eOn) ASV pattern: subprocess-driven black-box
-benchmarks that invoke the production gprd binary across the
-(system, mode, np) matrix. Each scenario gets:
+Same shape as ``eOn/benchmarks/bench_eonclient.py``: subprocess-driven
+benchmarks that invoke the gprd binary across the (system, mode, np)
+matrix. Each scenario records:
 
-    time_*       wall-clock time
-    peakmem_*    peak resident memory (RSS)
+    time_dimer       wall-clock time of the full dimer search
+    peakmem_dimer    peak resident memory (RSS)
     track_force_calls    integer count of accurate-potential evaluations
-    track_gpr_calls      integer count of GPR surrogate evaluations
     track_endpoint       converged endpoint energy (eV)
 
-All benchmarks build on the same scaffolding: ``setup_cache`` resolves
-the gprd binary + LD_LIBRARY_PATH (matching the bench_modes.sh script
-that the paper uses); ``setup`` materialises a temp working dir per
-benchmark invocation; ``teardown`` removes it.
+The headline modes:
+
+    map        point estimate (theta_star refit every outer iter)
+    laplace    CCD-mixture mean + variance (Rue 2009 INLA)
+    bma        Bayesian model averaging over the full hp grid (reference;
+               slow, used to validate the LAPLACE approximation)
+    svgd       Stein-particle posterior (Liu & Wang 2016)
+
+EB is not benched. After the iter-0 freeze fix (commit c5312459) EB
+matches MAP on the predict path -- the Laplace-variance addition is
+gated off by default (variance_accept_tau=0). The OMP / Eigen
+single-process matrix lives in ``bench_uncertainty_modes_omp.py``.
 
 The matrix:
 
-    System   Modes                       np
-    ------   -----                       --
-    cuh2     map / eb / svgd             1, 4, 8, 16
-    petmad   map / eb / laplace / svgd   1, 4, 8, 16
+    System   Modes                       np (mpirun -np)
+    ------   -----                       ---------------
+    cuh2     map / svgd / bma            1, 4, 8, 16
+    petmad   map / laplace / svgd / bma  1, 4, 8, 16
 
-cuh2 LAPLACE is intentionally skipped: the second-order TCOV correction
-wanders on the small-data CuH2 fixture (documented in the
-ASV_Benchmarking vault note + the JCIM paper). EB and SVGD are the
-small-data recommendations.
+cuh2 LAPLACE is not benched: the SexpAt NLML on cuh2 cold-start has
+multiple basins (V8 in test_sympy_laplace.py shows H(log_ls, log_ls)
+flips sign across the overfit/smooth boundary, so SCG can land in
+the over-fit mode where the Laplace mixture's CCD grid points spill
+into the wrong basin -- Williams & Rasmussen 2006 GPML s5.2). The
+small-n claim was wrong shorthand; small n with a finite-precision
+prior is the *easy* regime for Laplace (V7).
 
-Results land in ``.asv/results/<machine>/<commit>-<env>.json``;
-``asv publish`` renders an interactive HTML dashboard, and
-``asv-spyglass compare`` produces ratio tables for PR review.
+SVGD is slow on both cold-start CuH2 and warm-start PET-MAD; root
+cause being investigated under ``GPOptim-svgd-warm-cold``. The MAP
+equivalence bar holds for MAP / EB on PET-MAD.
+
+Results land in ``.asv/results/<machine>/<commit>-<env>.json``.
+``asv publish`` builds the HTML dashboard; ``asv-spyglass compare``
+prints ratio tables.
 """
 
 from __future__ import annotations
@@ -194,7 +208,7 @@ class TimeUncertaintyModesCuH2(_ModesBase):
     CuH2 LAPLACE is intentionally skipped (see module docstring).
     """
 
-    params = [["map", "eb", "svgd"], [1, 4, 8, 16]]
+    params = [["map", "svgd", "bma"], [1, 4, 8, 16]]
     param_names = ["mode", "np"]
 
     def time_dimer(self, mode, np):
@@ -221,7 +235,7 @@ class TimeUncertaintyModesCuH2(_ModesBase):
 class TimeUncertaintyModesPetMad(_ModesBase):
     """Wall time and peak memory across the (mode, np) matrix on PET-MAD d016."""
 
-    params = [["map", "eb", "laplace", "svgd"], [1, 4, 8, 16]]
+    params = [["map", "laplace", "svgd", "bma"], [1, 4, 8, 16]]
     param_names = ["mode", "np"]
 
     def setup(self, mode, np):

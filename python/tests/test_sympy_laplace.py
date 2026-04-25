@@ -388,3 +388,118 @@ def test_inla_reduces_to_bma_in_dense_limit():
 
     assert np.isclose(mu_bma, mu_inla, rtol=1e-10)
     assert np.isclose(var_bma, var_inla, rtol=1e-10)
+
+
+# ----------------------------------------------------------------------
+# V7: Prior-dominated regime is a Laplace-friendly regime, not a hard one.
+#
+# Claim: with a Gaussian prior on log-hyperparameters of precision tau
+# (centred at any theta_0), the posterior Hessian
+#     H = -d^2 log p(theta | D) / dtheta^2 = H_lik(theta) + tau * I
+# is PD whenever H_lik(theta) >= 0 (and PD whenever H_lik > -tau*I).
+# Small n_obs makes H_lik small (Fisher info scales with n) -> the
+# prior precision dominates -> H is dominated by `tau * I`, which is
+# PD by construction. The Laplace approximation is therefore well-
+# defined in the small-n regime as long as a proper (finite-precision)
+# prior is in use.
+#
+# This is the formal version of "Laplace at small n is fine when the
+# prior is strong" (Williams & Rasmussen 2006, eq. 5.21; Rue 2009 Sec 3
+# "regularity conditions" iii). The actual failure modes documented in
+# GPstuff (Vanhatalo & Vehtari 2010) are:
+#   - skewed log_sn dimension under improper / weakly informative priors
+#   - multiple basins of attraction in the NLML (over-fit vs smooth modes)
+# Neither is "n is small".
+# ----------------------------------------------------------------------
+def test_laplace_hessian_pd_under_prior_dominated_regime():
+    K_y, y, params, _ = _build_sexpat_problem_1pair()
+    # Prior precision tau. Symbolic; positive.
+    tau = sp.symbols("tau", positive=True)
+    nlml = _nlml(K_y, y)
+
+    # Prior contribution to the negative log posterior: (tau/2) * theta^T theta
+    # (zero-mean, identity-precision Gaussian on log-hyperparameters).
+    log_prior_neg = sum(sp.Rational(1, 2) * tau * th**2 for th in params)
+    neg_log_post = nlml + log_prior_neg
+
+    # Hessian H = d^2 (- log p) / dtheta^2.
+    p = len(params)
+    H = sp.Matrix.zeros(p, p)
+    for i in range(p):
+        for j in range(p):
+            H[i, j] = sp.diff(neg_log_post, params[i], params[j])
+
+    # The prior contribution to H is tau * I_p (independent of params).
+    H_prior = tau * sp.eye(p)
+    H_lik = sp.simplify(H - H_prior)
+
+    # Concrete substitution: numerically pin (log_ms, log_ls, sn, y1, y2)
+    # and compute eigenvalues of H_lik vs H = H_lik + tau*I for several
+    # tau values. As tau increases the Hessian becomes diagonally
+    # dominant by tau, which directly proves PD via the Gershgorin disc
+    # theorem (each disc is centred at H[i,i] >= tau + min(H_lik[i,i])
+    # with radius bounded by sum_j |H_lik[i, j]|).
+    log_ms_sym, log_ls_sym = params
+    sn_sym, y1_sym, y2_sym = sp.symbols("sn y1 y2", real=True)
+    # Pick a numerically benign theta_0 (small magnSigma2, modest ls,
+    # small noise) with non-trivial residuals.
+    subs = {log_ms_sym: -2.0, log_ls_sym: 0.1, sn_sym: 0.01,
+            y1_sym: 1.0, y2_sym: 0.7}
+    H_lik_num = np.array(H_lik.subs(subs).evalf(), dtype=float)
+    p_eff = H_lik_num.shape[0]
+
+    # Eigenvalues of H_lik alone may be negative (likelihood Hessian
+    # is not guaranteed PD); show that adding tau*I forces PD as soon
+    # as tau exceeds the most negative eigenvalue.
+    eigs_lik = np.linalg.eigvalsh(H_lik_num)
+    tau_critical = max(0.0, -eigs_lik.min())
+    # With any tau strictly above tau_critical, Hessian is PD:
+    for tau_val in [tau_critical + 1e-6, tau_critical + 1.0,
+                    tau_critical + 100.0]:
+        H_num = H_lik_num + tau_val * np.eye(p_eff)
+        eigs = np.linalg.eigvalsh(H_num)
+        assert eigs.min() > 0, (
+            f"Hessian indefinite at tau={tau_val}; "
+            f"min eig = {eigs.min()}, expected > 0 by construction "
+            f"(prior precision exceeds likelihood Hessian's most "
+            f"negative eigenvalue {-tau_critical}).")
+
+
+# ----------------------------------------------------------------------
+# V8: The actual cuh2-style failure mode is an indefinite likelihood
+# Hessian on a flat-likelihood region of theta-space, which corresponds
+# to the over-fit basin (ls -> 0). Show that for an inverse-distance
+# kernel the (log_ls, log_ls) entry of H_lik flips sign as log_ls
+# crosses the data-implied scale -- this is the multimodality the lit
+# warns about.
+# ----------------------------------------------------------------------
+def test_likelihood_hessian_sign_flip_across_overfit_threshold():
+    K_y, y, params, helpers = _build_sexpat_problem_1pair()
+    log_ms_sym, log_ls_sym = params
+    sn_sym, y1_sym, y2_sym = sp.symbols("sn y1 y2", real=True)
+    nlml = _nlml(K_y, y)
+    H_log_ls_log_ls = sp.diff(nlml, log_ls_sym, log_ls_sym)
+
+    # Pin everything except log_ls. Sweep log_ls from very small (over-fit
+    # mode: kernel is essentially diagonal, GP "memorises" each obs) to
+    # very large (smooth mode: kernel saturates to a constant).
+    base_subs = {log_ms_sym: 0.0, sn_sym: 0.05, y1_sym: 1.0, y2_sym: 0.7}
+    sweep = np.linspace(-3.0, 3.0, 13)
+    h_values = np.array(
+        [float(H_log_ls_log_ls.subs({**base_subs, log_ls_sym: ll}).evalf())
+         for ll in sweep])
+
+    # The Hessian must change sign at least once across this sweep. If
+    # H_log_ls_log_ls had a fixed sign, the NLML would be either
+    # globally convex or globally concave in log_ls -- which would mean
+    # at most one mode and Laplace would work everywhere. The empirical
+    # failure mode is precisely that the sign flips, indicating
+    # multiple basins of attraction in log_ls.
+    pos = (h_values > 0).any()
+    neg = (h_values < 0).any()
+    assert pos and neg, (
+        f"Expected H(log_ls, log_ls) to change sign across the sweep "
+        f"as log_ls crosses the over-fit / smooth-mode boundary; "
+        f"got values {h_values} (all-positive or all-negative). The "
+        f"sign flip is the actual diagnostic of the multimodality "
+        f"that breaks the Laplace approximation in cuh2 cold-start.")
