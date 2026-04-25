@@ -1112,10 +1112,22 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         // updated training set on the next predict.
         // MAP mode preserves the original behaviour (full SCG re-fit
         // every outer iteration) for bit-identical comparability.
-        const bool laplace_skip_refit =
-            gpr_model->getUncertaintyMode() ==
-                gpr::UncertaintyMode::LAPLACE &&
+        // All non-MAP uncertainty modes anchor at theta_star and don't
+        // strictly need a per-outer-iter SCG re-fit:
+        //   - LAPLACE: CCD mixture integrates over a frozen theta_star
+        //   - EB: MAP point estimate at theta_star + LAPLACE variance
+        //   - SVGD: particles initialised at theta_star, evolved by
+        //     the SVGD oracle (which still uses the latest training data
+        //     via the grad oracle's R_matrix capture)
+        // BMA / MAP keep the full SCG re-fit because they don't have an
+        // alternative anchoring strategy.
+        const auto mode = gpr_model->getUncertaintyMode();
+        const bool nonmap_skip_refit =
+            (mode == gpr::UncertaintyMode::LAPLACE ||
+             mode == gpr::UncertaintyMode::EB ||
+             mode == gpr::UncertaintyMode::SVGD) &&
             gpr_model->hasBeenOptimized();
+        const bool laplace_skip_refit = nonmap_skip_refit;
         if (!laplace_skip_refit) {
             gpr_model->setHyperparameters(all_obs, atoms_config);
             optimizeGPRModel();
@@ -1237,9 +1249,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // why we still need updateModelWithFullData + invalidateLaplaceFit
         // (the GP training-data state and the CCD grid Hessian are both
         // a function of all_obs, which grew since the last call).
+        // Same widening as the sibling site at ~line 1115: skip the
+        // SCG re-fit for any non-MAP/non-BMA mode that anchors at
+        // theta_star (LAPLACE / EB / SVGD). MAP and BMA fall through
+        // to the full re-fit path.
+        const auto mode_relax = gpr_model->getUncertaintyMode();
         const bool laplace_skip_refit_relax =
-            gpr_model->getUncertaintyMode() ==
-                gpr::UncertaintyMode::LAPLACE &&
+            (mode_relax == gpr::UncertaintyMode::LAPLACE ||
+             mode_relax == gpr::UncertaintyMode::EB ||
+             mode_relax == gpr::UncertaintyMode::SVGD) &&
             gpr_model->hasBeenOptimized();
         if (!laplace_skip_refit_relax) {
             gpr_model->setHyperparameters(
