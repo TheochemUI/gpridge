@@ -109,14 +109,16 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
             ++n_floored;
         }
     }
-    // Bail when at-least-half the eigenvalues hit the floor: the safe
-    // (non-floored) subspace is too small for CCD integration to add
-    // meaningful posterior information over MAP. Observed on CuH2 with
-    // p=4 hyperparameters and 2 floored: the dimer wandered for 156+
-    // outer iterations vs MAP's 7. PET-MAD d016 with p=5 and 1 floored
-    // (only the noise dim hit the floor) keeps LAPLACE fully active
-    // because 4 dims worth of CCD integration carry useful information.
-    if (2 * n_floored >= lambda_.size()) {
+    // Bail when any eigenvalue is degenerate enough to need flooring.
+    // Empirically this is the threshold that separates PET-MAD d016
+    // (no floor needed at kRelFloor=1e-2; LAPLACE actually integrates
+    // and saves wall) from CuH2 (2 of ~5 dims floored; LAPLACE
+    // produces near-noise mixture means and the dimer wanders for
+    // 150+ outer iters vs MAP's 7). Floor-AS-WARNING for very mild
+    // degeneracy is unreliable in practice; the safer rule is to
+    // refuse LAPLACE when the Hessian has any flat direction at our
+    // tolerance, and let the caller fall back to MAP.
+    if (n_floored > 0) {
         throw std::runtime_error(
             "LaplaceINLA::setHessian: " + std::to_string(n_floored) +
             "/" + std::to_string(lambda_.size()) + " eigenvalues below "
