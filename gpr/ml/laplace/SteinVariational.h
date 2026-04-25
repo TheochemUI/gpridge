@@ -59,10 +59,24 @@
 #include <Eigen/Core>
 #include <cstddef>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace gpr {
 namespace laplace {
+
+/// Configuration knobs for SVGD::fit, mirroring the
+/// AtomicDimer::VarianceGateConfig pattern: a small named-field struct
+/// with all defaults visible in one place. Avoids hardcoded magic
+/// literals at the call site (T=30, eps=0.05) and lets bench / test
+/// code dial them without recompiling.
+struct SteinVariationalConfig {
+    int n_iterations = 30;       ///< T -- SVGD iterations per fit
+    double step_size = 0.05;     ///< eps -- gradient step (Liu-Wang 0.1
+                                 ///<        with AdaGrad; we use 0.05 fixed)
+    double conv_tol = 1e-3;      ///< early-stop on max particle move
+    double init_f0 = 0.0;        ///< CCD init radius; 0 = sqrt(p) Rue default
+};
 
 class SteinVariational {
 public:
@@ -94,6 +108,18 @@ public:
     [[nodiscard]] int fit(GradOracle grad_oracle, int T = 30,
                           double eps = 0.05,
                           double conv_tol = 1e-3);
+
+    /// Config-struct overload of fit. Forwards to the primitive
+    /// fit(oracle, T, eps, tol) above; new code should prefer this
+    /// form so the hardcoded literals don't proliferate at call
+    /// sites and so future knobs can be added without breaking the
+    /// caller API.
+    [[nodiscard]] int fit(GradOracle grad_oracle,
+                          const SteinVariationalConfig& cfg)
+    {
+        return fit(std::move(grad_oracle), cfg.n_iterations, cfg.step_size,
+                   cfg.conv_tol);
+    }
 
     /// Particle access (post-fit).
     [[nodiscard]] const std::vector<Eigen::VectorXd>& particles()

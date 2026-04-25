@@ -1366,9 +1366,8 @@ bool GaussianProcessRegression::ensureSVGDFit()
     // Snapshot + restore kernel state across the SVGD fit -- the
     // gradient oracle mutates (magn, ls, sigma2) at each particle.
     laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
-    const int t_done = svgd_cache_->fit(grad_oracle, /*T=*/30,
-                                        /*eps=*/0.05);
-    (void)t_done;  // TODO: surface via SteinVariationalConfig telemetry
+    const int t_done = svgd_cache_->fit(grad_oracle, svgd_config_);
+    (void)t_done;  // TODO: surface in telemetry struct alongside config
     return svgd_cache_->fitted();
 }
 

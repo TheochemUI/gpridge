@@ -26,6 +26,7 @@
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "gpr/Enums.h"
+#include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 #include "gpr/ml/ParamOpt.h"
 #include "gpr/ml/PermutationUtils.h"
 
@@ -642,6 +643,9 @@ private:
     // the SVGD oracle would clear its own particles mid-fit otherwise --
     // see invalidateLaplaceFit comment in the cpp).
     std::unique_ptr<class laplace::SteinVariational> svgd_cache_;
+    /// SVGD knobs (T, eps, conv_tol, init_f0). Default-constructed
+    /// matches the prior hardcoded literals (T=30, eps=0.05, ...).
+    laplace::SteinVariationalConfig svgd_config_{};
 
 public:
     /// SVGD particle posterior predict + variance. Routed via
@@ -653,8 +657,23 @@ public:
     /// stretch L and running T iterations of the Liu-Wang 2016 update
     /// rule with the GP NLML gradient as the log-posterior gradient
     /// oracle. Cached across predicts; invalidated by
-    /// invalidateLaplaceFit().
+    /// invalidateSVGDFit() (NOT invalidateLaplaceFit; see comment in
+    /// the cpp).
     [[nodiscard]] bool ensureSVGDFit();
+
+    /// SVGD config getters/setters. Default-constructed
+    /// SteinVariationalConfig matches the prior hardcoded literals
+    /// (T=30, eps=0.05, conv_tol=1e-3) so existing callers stay
+    /// bit-identical until they opt in.
+    void setSVGDConfig(const laplace::SteinVariationalConfig& cfg) noexcept
+    {
+        svgd_config_ = cfg;
+    }
+    [[nodiscard]] const laplace::SteinVariationalConfig&
+        getSVGDConfig() const noexcept
+    {
+        return svgd_config_;
+    }
 
 private:
 
