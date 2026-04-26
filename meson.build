@@ -125,15 +125,21 @@ if get_option('use_highway')
 endif
 
 if get_option('use_openmp')
-    # OpenMP is incompatible with the ScaLAPACK backend at the project level:
-    # the post-PR-168 tile-based assembly already saturates cores via MPI ranks,
-    # and the threaded BLAS used by pdpotrf / pdtrsm contends with our own
+    # Project-level OpenMP is incompatible with the ScaLAPACK backend:
+    # the post-PR-168 tile-based assembly already saturates cores via MPI
+    # ranks, and the threaded BLAS used by pdpotrf / pdtrsm contends with
     # `#pragma omp parallel for` regions in the gradient kernels. Empirically
     # this oversubscribes the host (np * OMP_NUM_THREADS easily exceeds the
     # core count) and regresses the cuh2 single-rank wall by ~2x even at
     # OMP_NUM_THREADS=1 because the per-region team setup dominates over the
-    # tiny inner loops. OpenMP is intended for the eigen / stdpar backends
-    # where MPI is not in play.
+    # tiny inner loops. Project-level OpenMP is intended for the eigen /
+    # stdpar backends where MPI is not in play.
+    #
+    # For the per-rank local-oracle path (serial_per_rank=true: the SVGD
+    # particle gradient on each rank, with no MPI collectives) use
+    # use_openmp_local_oracle instead. That carve-out activates only inside
+    # the local oracle regions, never inside any code that enters
+    # pdpotrf / pdtrsm / MPI_Allreduce.
     if linalg_backend == 'scalapack'
         error(
             'use_openmp=true is incompatible with linalg_backend=scalapack. '
@@ -141,12 +147,39 @@ if get_option('use_openmp')
             + 'ranks (use bench-mpi-scaling), and OpenMP threading on top '
             + 'oversubscribes the host. For OpenMP scaling benchmarks, build '
             + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use '
-            + 'bench-omp-scaling.',
+            + 'bench-omp-scaling. For per-rank gradient threading on top of '
+            + 'ScaLAPACK use -Duse_openmp_local_oracle=true.',
         )
     endif
     gpr_optim_args += ['-DUSE_OPENMP']
     omp_dep = dependency('openmp', language: 'cpp', required: true)
     gpr_optim_deps += omp_dep
+endif
+
+if get_option('use_openmp_local_oracle')
+    # Carve-out OpenMP for the local-oracle per-rank gradient path only.
+    #
+    # The serial_per_rank=true branches inside applyCovarianceFunction and
+    # calculateGradientWithCovFunc run entirely on the rank-local heap;
+    # they assemble K(theta_k) and the per-hyperparameter dK_k matrices
+    # without entering any MPI / ScaLAPACK collective (no pdpotrf, no
+    # pdtrsm, no MPI_Allreduce). An `#pragma omp parallel for` over the
+    # per-pairtype outer loop in those branches therefore cannot contend
+    # with the project-level MPI ranks: each MPI rank owns a different
+    # SVGD particle, the gradient compute is fully local, and the OMP
+    # team multiplies useful work per rank rather than adding contention.
+    #
+    # Enabling the carve-out without enabling project-level use_openmp
+    # ensures that the standard MAP / SCG path (which DOES enter pdpotrf /
+    # pdtrsm via the distributed assembly) keeps its single-threaded BLAS
+    # behaviour. Only the local oracle regions, gated by both
+    # GPR_OPENMP_LOCAL_ORACLE and _OPENMP, activate parallelism.
+    gpr_optim_args += ['-DGPR_OPENMP_LOCAL_ORACLE']
+    if not get_option('use_openmp')
+        omp_local_dep = dependency('openmp', language: 'cpp',
+                                   required: true)
+        gpr_optim_deps += omp_local_dep
+    endif
 endif
 
 if get_option('use_highs')

@@ -11,4 +11,5 @@ option('use_openblas', type: 'boolean', value: false, description: 'Link Eigen a
 option('linalg_backend', type: 'combo', choices: ['eigen', 'cusolver', 'kokkos', 'stdpar', 'scalapack'], value: 'eigen', description: 'Linear algebra backend for GPR hot-path operations')
 option('use_highway', type: 'boolean', value: false, description: 'Use Google Highway for SIMD-accelerated distance/covariance kernels')
 option('use_openmp', type: 'boolean', value: false, description: 'Use OpenMP for thread-level parallelism in distance/covariance loops')
+option('use_openmp_local_oracle', type: 'boolean', value: false, description: 'Carve-out: enable OpenMP only for the per-rank local-oracle gradient regions (serial_per_rank=true). Compatible with linalg_backend=scalapack: those regions never enter MPI/ScaLAPACK collectives, so the OMP team does not contend with pdpotrf/pdtrsm or oversubscribe MPI ranks.')
 option('use_readcon', type: 'boolean', value: false, description: 'Use readcon-core for .con file I/O in gprd')
