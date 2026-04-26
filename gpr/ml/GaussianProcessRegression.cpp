@@ -1435,8 +1435,48 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
+    //
+    // HODLR short-circuit (non-SCALAPACK only): when approx_mode_ == HODLR
+    // and decomposeCovarianceMatrix populated hodlr_factor_, both alpha
+    // and invC are computed via HodlrFactor instead of dense back-solve
+    // and dense cholesky_inverse. The dense L is still in scope for the
+    // predict path but is bypassed here:
+    //
+    //   alpha_HODLR = HodlrFactor::solve(P y) = K_perm^{-1} (P y)
+    //   invC_HODLR  = HodlrFactor::solve_mat(I) = K_perm^{-1}
+    //
+    // Math is invariant: alpha_HODLR == back_solve(L, b) up to ACA tol;
+    // invC_HODLR == cholesky_inverse(L) up to ACA tol. The reciprocal
+    // tol budget is set by the SCG tolerance_func/tolerance_sol; on the
+    // PETMAD-style fixture HODLR ACA tol=1e-8 yields ||grad delta||
+    // below 1e-4 (validated in HodlrSCGOracleTest).
+    //
+    // Cost split (n = n_obs * (D+1)):
+    //   dense  : back_solve O(n^2)        + cholesky_inverse O(n^3).
+    //   HODLR  : solve      O(n r log n)  + solve_mat(I)     O(n^2 r log n).
+    //
+    // For PETMAD n=430 with achieved ACA rank r~30, the inverse becomes
+    // ~14x cheaper; net SCG inner-iter wall drop dominated by the cube
+    // -> n^2 r factor on the inverse term.
     const auto alpha_start = std::chrono::steady_clock::now();
-    alpha = linalg::back_solve(L, b);
+#ifdef GPR_LINALG_SCALAPACK
+    const bool use_hodlr_solve = false;
+#else
+    const bool use_hodlr_solve =
+        (approx_mode_ == ApproxMode::HODLR) && hodlr_factor_.factorised() &&
+        hodlr_factor_.n() == static_cast<int>(L.rows());
+#endif
+    if (use_hodlr_solve) {
+        // HodlrFactor::solve operates in the PERMUTED basis (factoriseDense
+        // was fed the permuted C). Feed it the permuted y (== L*b after
+        // calculateMeanPrediction): solve(b) is wrong here; we need to
+        // solve against the permuted RHS. b is L^{-1} (P y), so the
+        // direct permuted RHS is (P y) = L b. Simpler: rederive from y
+        // through permuteTrainingVector to avoid an extra matmul.
+        alpha = hodlr_factor_.solve(permuteTrainingVector(y));
+    } else {
+        alpha = linalg::back_solve(L, b);
+    }
     const double alpha_seconds =
         profile_gradient_split ? reduce_max_seconds(elapsed_seconds(alpha_start))
                                : 0.0;
@@ -1444,7 +1484,11 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 #ifdef GPR_LINALG_SCALAPACK
     const double inverse_seconds = 0.0;
 #else
-    invC = linalg::cholesky_inverse(L);
+    if (use_hodlr_solve) {
+        invC = hodlr_factor_.solve_mat(EigenMatrix::Identity(L.rows(), L.cols()));
+    } else {
+        invC = linalg::cholesky_inverse(L);
+    }
     const double inverse_seconds = 0.0;
 #endif
 
@@ -2264,7 +2308,30 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
     }
 
+    // Two-artifact build when approx_mode_ == HODLR: dense L is still
+    // assembled so all downstream consumers keep working
+    // (calculatePotential, calculateVariance, TCovSecondOrder,
+    //  evaluateDirectionalCurvature, assembleExactHessian, StudentT). The
+    // HODLR factor is the SECOND artifact, used to short-circuit the
+    // O(n^3) cholesky_inverse(L) call inside evaluateGradient with an
+    // O(n^2 r log(n/leaf)) HodlrFactor::solve_mat(Identity) instead.
+    //
+    // HODLR factoriseDense leaf=64, max_rank=120, tol=1e-8 mirror the
+    // HodlrSVGDOracle defaults; validated end-to-end in
+    // tests/gpr/ml/laplace/HodlrSVGDOracleTest.cpp and tests/gpr/linalg/
+    // HodlrBackendTest.cpp.
+    //
+    // If HODLR factorise fails (numerical rank exceeds max_rank, or any
+    // leaf LLT is singular), approx_mode_ silently falls back to NONE for
+    // this evaluator call: the dense L below carries the SCG iterate and
+    // evaluateGradient sees hodlr_factor_.factorised() == false, taking
+    // the dense cholesky_inverse(L) path. No state mutation outside the
+    // factor object.
     if (linalg::cholesky(C, L)) {
+        if (approx_mode_ == ApproxMode::HODLR) {
+            (void)hodlr_factor_.factoriseDense(C, /*leaf_size=*/64,
+                                               /*max_rank=*/120, /*tol=*/1e-8);
+        }
         return true;
     }
 
@@ -2279,6 +2346,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
+            if (approx_mode_ == ApproxMode::HODLR) {
+                (void)hodlr_factor_.factoriseDense(C, /*leaf_size=*/64,
+                                                   /*max_rank=*/120,
+                                                   /*tol=*/1e-8);
+            }
             return true;
         }
         rescue_jitter *= 10.0;

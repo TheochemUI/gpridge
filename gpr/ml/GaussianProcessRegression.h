@@ -24,6 +24,7 @@
 #include "../../structures/Structures.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
+#include "../linalg/hodlr/HodlrFactor.h"
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
@@ -819,6 +820,15 @@ private:
 protected:
     EigenMatrix C;      // Auxiliary matrix
     EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
+    /// HODLR factorisation of C, populated by decomposeCovarianceMatrix when
+    /// approx_mode_ == HODLR. Lives alongside L: the dense L is still
+    /// assembled so the predict path (calculatePotential, calculateVariance,
+    /// TCovSecondOrder, evaluateDirectionalCurvature, assembleExactHessian)
+    /// keeps working unchanged. The HODLR factor short-circuits the
+    /// O(n^3) dense cholesky_inverse(L) call in evaluateGradient with an
+    /// O(n^2 r log(n/leaf)) HodlrFactor::solve_mat(I) instead. Stays in the
+    /// uninitialised state when approx_mode_ == NONE.
+    gpr::linalg::hodlr::HodlrFactor hodlr_factor_;
     Eigen::VectorXd b;  // Auxiliary vector
     Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
