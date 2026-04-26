@@ -389,6 +389,10 @@ if get_option('do_install')
             'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
             'KokkosBackend.h', 'CusolverBackend.h',
         ],
+        'gpr/linalg/hodlr': [
+            'HodlrFactor.h', 'HodlrFactorise.h', 'HodlrLogDet.h',
+            'HodlrSolve.h', 'HodlrTree.h',
+        ],
         'gpr/ml': [
             'Ceres.h', 'Ceres.inl', 'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl', 'ParamOpt.h', 'SCG.h', 'SCG.inl',
