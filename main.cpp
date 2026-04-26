@@ -240,7 +240,7 @@ struct CliArgs {
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
-    const char* approx_mode = nullptr;     // --approx-mode none|hodlr
+    const char* approx_mode = nullptr;     // --approx-mode none|hodlr|nystrom
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -316,11 +316,15 @@ int main(int argc, char** argv)
     // Apply --approx-mode to the kernel-Cholesky backend used by
     // the SVGD per-particle oracle (and any other caller of
     // evaluateEnergyAndGradientLocal). Default NONE preserves the
-    // exact dense path; HODLR routes through gpr/linalg/hodlr/.
+    // exact dense path; HODLR routes through gpr/linalg/hodlr/;
+    // NYSTROM routes through gpr/linalg/nystrom/.
     if (cli.approx_mode && atomic_dimer.getGPRModel()) {
         if (std::strcmp(cli.approx_mode, "hodlr") == 0) {
             atomic_dimer.getGPRModel()->setApproxMode(
                 gpr::ApproxMode::HODLR);
+        } else if (std::strcmp(cli.approx_mode, "nystrom") == 0) {
+            atomic_dimer.getGPRModel()->setApproxMode(
+                gpr::ApproxMode::NYSTROM);
         } else {
             atomic_dimer.getGPRModel()->setApproxMode(
                 gpr::ApproxMode::NONE);
