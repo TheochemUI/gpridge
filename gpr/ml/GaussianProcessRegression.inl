@@ -19,6 +19,17 @@
 #include "gpr/linalg/ScalapackState.h"
 #endif
 
+// Carve-out OpenMP for the local-oracle per-rank gradient regions only.
+// Activates inside applyCovarianceFunction(serial_per_rank=true) and
+// calculateGradientWithCovFunc(serial_per_rank=true) -- both branches do
+// no MPI / ScaLAPACK collective work. The carve-out is gated by the
+// build flag use_openmp_local_oracle which sets GPR_OPENMP_LOCAL_ORACLE
+// and links libgomp. Both GPR_OPENMP_LOCAL_ORACLE and the toolchain
+// macro _OPENMP must be live for the parallel regions to compile in.
+#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
+#include <omp.h>
+#endif
+
 namespace gpr {
 
 inline Index_t GaussianProcessRegression::getNumberOfRepetitiveIndices(
@@ -113,6 +124,21 @@ void GaussianProcessRegression::applyCovarianceFunction(
             Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
         }
 
+        // OpenMP carve-out for the local-oracle path (serial_per_rank=true).
+        // Parallelism is over the per-pairtype outer index n. Each (n, *)
+        // tuple writes to disjoint blocks of Ktemp via assignBlockToMatrix
+        // and reads only from cov_func's already-populated distance cache
+        // (no writes to dist_calculator_ during this phase). Per-iteration
+        // work buffers (x_loc_1, x_loc_2, Kdf, Kdf2, D, dims1, dims2) are
+        // declared firstprivate so each thread gets its own; the hoisted
+        // outer-scope copies stay valid for the non-OpenMP fallback.
+        // Disabled when serial_per_rank=false: the GPR_OWN_BLOCK macro
+        // side-effects _mpi_blk++, which is not race-free.
+#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
+#pragma omp parallel for schedule(dynamic) if (serial_per_rank)              \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)               \
+    shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0)
+#endif
         for (Index_t n = 0; n < uDdim.size(); ++n) {
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
@@ -804,55 +830,91 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (serial_per_rank)
 #endif
         {
+            // Diagonal n=0 contribution: single-shot, no useful parallelism.
             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 accumulateBlockContribution(ind_Ddim, ind_Ddim, 0, 0,
                                             DKffa[elt], invC, b, Cdl[elt],
                                             Bdl[elt]);
             }
-            std::vector<FieldMatrixd> Kdf;
-            std::vector<FieldMatrixd> Kdf2;
-            std::vector<FieldMatrixd> D;
 
-            for (Index_t n = 0; n < uDdim.size(); ++n) {
-                Kdf.clear();
-                Kdf2.clear();
-                D.clear();
+            // OpenMP carve-out for the serial_per_rank=true gradient path.
+            // Per-thread Cdl_thread / Bdl_thread length-n_hp accumulators are
+            // sum-reduced into the shared Cdl / Bdl in a critical section.
+            // Sum order across threads is non-deterministic; for the SVGD
+            // oracle that's accepted because dynamic scheduling is what
+            // gives the speedup and SVGD steps already carry stochastic
+            // noise on top (Liu-Wang 2016 Sec 3 + sympy A3, A7). The
+            // if-clause collapses the parallel region back to single-thread
+            // when serial_per_rank=false so the macro stays correct in the
+            // distributed (non-local-oracle) builds.
+#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
+#pragma omp parallel if (serial_per_rank)                                    \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                             \
+    shared(Cdl, Bdl, cov_func, invC, b, x, ind_Ddim, uDdim, x_loc_0,         \
+           DKffa, n_hp)
+#endif
+            {
+                std::vector<double> Cdl_thread(static_cast<size_t>(n_hp), 0.0);
+                std::vector<double> Bdl_thread(static_cast<size_t>(n_hp), 0.0);
+                std::vector<FieldMatrixd> Kdf;
+                std::vector<FieldMatrixd> Kdf2;
+                std::vector<FieldMatrixd> D;
 
-                dims1(0, 0) = uDdim[n];
-                extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
+#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
+#pragma omp for schedule(dynamic) nowait
+#endif
+                for (Index_t n = 0; n < uDdim.size(); ++n) {
+                    Kdf.clear();
+                    Kdf2.clear();
+                    D.clear();
 
-                cov_func.calculateGradOfCovMatrixWithDerivatives(
-                    x_loc_1, x_loc_0, dims1, Kdf);
-                cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                    x_loc_1, x_loc_1, dims1, dims1, D);
+                    dims1(0, 0) = uDdim[n];
+                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
-                for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                    accumulateBlockContribution(ind_Ddim, ind_Ddim, uDdim[n],
-                                                0, Kdf[elt], invC, b,
-                                                Cdl[elt], Bdl[elt]);
-                    accumulateBlockContribution(ind_Ddim, ind_Ddim, 0,
-                                                uDdim[n], Kdf[elt], invC, b,
-                                                Cdl[elt], Bdl[elt], true);
-                    accumulateBlockContribution(ind_Ddim, ind_Ddim, uDdim[n],
-                                                uDdim[n], D[elt], invC, b,
-                                                Cdl[elt], Bdl[elt]);
-                }
-
-                for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                    dims2(0, 0) = uDdim[m];
-                    extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                    cov_func.calculateGradOfCovMatrixWithDerivatives(
+                        x_loc_1, x_loc_0, dims1, Kdf);
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                        x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                        x_loc_1, x_loc_1, dims1, dims1, D);
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-                        accumulateBlockContribution(ind_Ddim, ind_Ddim,
-                                                    uDdim[n], uDdim[m],
-                                                    Kdf2[elt], invC, b,
-                                                    Cdl[elt], Bdl[elt]);
-                        accumulateBlockContribution(ind_Ddim, ind_Ddim,
-                                                    uDdim[m], uDdim[n],
-                                                    Kdf2[elt], invC, b,
-                                                    Cdl[elt], Bdl[elt], true);
+                        accumulateBlockContribution(
+                            ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC,
+                            b, Cdl_thread[elt], Bdl_thread[elt]);
+                        accumulateBlockContribution(
+                            ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC,
+                            b, Cdl_thread[elt], Bdl_thread[elt], true);
+                        accumulateBlockContribution(
+                            ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
+                            invC, b, Cdl_thread[elt], Bdl_thread[elt]);
+                    }
+
+                    for (Index_t m = n + 1; m < uDdim.size(); ++m) {
+                        dims2(0, 0) = uDdim[m];
+                        extractCoordinatesByIndex(x, ind_Ddim, uDdim[m],
+                                                  x_loc_2);
+                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                            x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+
+                        for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
+                            accumulateBlockContribution(
+                                ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
+                                Kdf2[elt], invC, b, Cdl_thread[elt],
+                                Bdl_thread[elt]);
+                            accumulateBlockContribution(
+                                ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
+                                Kdf2[elt], invC, b, Cdl_thread[elt],
+                                Bdl_thread[elt], true);
+                        }
+                    }
+                }
+
+#if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
+#pragma omp critical
+#endif
+                {
+                    for (Index_t elt = 0; elt < n_hp; ++elt) {
+                        Cdl[elt] += Cdl_thread[elt];
+                        Bdl[elt] += Bdl_thread[elt];
                     }
                 }
             }
