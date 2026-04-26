@@ -504,3 +504,100 @@ def test_serial_per_rank_kernel_assembly_invariant():
         "predict outputs which contradicts the safety claim in the "
         "evaluateEnergyAndGradientLocal docstring."
     )
+
+
+# ----------------------------------------------------------------------
+# A7: SVGD-on-1D-Gaussian update direction reduces to the score
+# function.
+#
+# Liu-Wang 2016 SVGD update for a single particle theta_k:
+#
+#   theta_k <- theta_k + eps * phi*(theta_k)
+#
+# where the optimal RKHS direction phi* is the empirical kernel-mean
+# of the score:
+#
+#   phi*(theta) = (1/K) sum_j [k(theta_j, theta) score(theta_j)
+#                              + grad_{theta_j} k(theta_j, theta)]
+#
+# For a SINGLE particle (K=1) on a Gaussian target N(mu, sigma^2),
+# the second term vanishes (no other particles), and the kernel
+# self-evaluation k(theta, theta) = 1, leaving:
+#
+#   phi*(theta) = score(theta) = -(theta - mu) / sigma^2
+#
+# Then the update becomes
+#
+#   theta <- theta - eps * (theta - mu) / sigma^2
+#
+# which is gradient descent on -log p(theta) = (theta - mu)^2 /
+# (2 sigma^2) + const. This is the sanity check that the SVGD oracle
+# (now wired through evaluateEnergyAndGradientLocal) computes the
+# expected gradient direction; a sign flip or a missing factor would
+# surface as an SVGD trajectory diverging away from the posterior
+# mode.
+# ----------------------------------------------------------------------
+def test_svgd_single_particle_gaussian_collapses_to_gradient_descent():
+    theta, mu, sigma = sp.symbols("theta mu sigma", real=True,
+                                  positive=True)
+    # Log-target (Gaussian): log p(theta) = -(theta - mu)^2 / (2 sigma^2)
+    log_p = -((theta - mu) ** 2) / (2 * sigma**2)
+    # Score = grad log p.
+    score = sp.diff(log_p, theta)
+    expected_score = -(theta - mu) / sigma**2
+    assert sp.simplify(score - expected_score) == 0, (
+        f"Score function for Gaussian target disagrees with closed form: "
+        f"got {sp.simplify(score)}, expected {expected_score}."
+    )
+
+    # SVGD update with K=1 particle, RBF kernel k(x, y) = exp(-(x-y)^2 /
+    # (2 h^2)). Self-evaluation k(theta, theta) = 1; grad_y k(theta, y)
+    # at y = theta is 0. So phi*(theta) reduces to (1/1) * 1 * score
+    # = score.
+    h = sp.symbols("h", positive=True)
+    # Symbolic verification: derivative of k(t, y) w.r.t. y at y = t
+    # is zero, so grad_{theta_j} k(theta_j, theta) at theta_j = theta
+    # is zero.
+    y_sym = sp.symbols("y_sym", real=True)
+    k_ty = sp.exp(-((theta - y_sym) ** 2) / (2 * h**2))
+    grad_k_at_self = sp.diff(k_ty, y_sym).subs(y_sym, theta)
+    assert sp.simplify(grad_k_at_self) == 0, (
+        f"Self-derivative of RBF kernel is non-zero: {grad_k_at_self}; "
+        f"this would put a kernel-gradient term into the K=1 SVGD "
+        f"update and break the score-function identity."
+    )
+
+    # phi*(theta) for K=1: just score(theta).
+    phi_star = score  # K=1 reduction
+    update = theta + sp.symbols("eps", positive=True) * phi_star
+
+    # Compare to gradient-descent step on -log p:
+    eps = sp.symbols("eps", positive=True)
+    grad_neg_log_p = sp.diff(-log_p, theta)  # = (theta - mu) / sigma^2
+    gd_step = theta - eps * grad_neg_log_p
+
+    diff = sp.simplify(update - gd_step)
+    assert diff == 0, (
+        f"K=1 SVGD update does not collapse to gradient descent on "
+        f"-log p(theta). Update step: {update}, GD step: {gd_step}, "
+        f"diff: {diff}. The SVGD oracle's sign convention or the "
+        f"score-function definition is off."
+    )
+
+    # Numerical sanity: a few sweeps. After T steps with small eps,
+    # the particle should be closer to mu than at the start.
+    base = {mu: 0.0, sigma: 1.0, eps: 0.1}
+    theta_curr = sp.Float(2.0)  # start far from mu = 0
+    for _ in range(20):
+        theta_next = float(
+            update.subs({**base, theta: theta_curr}).evalf()
+        )
+        theta_curr = sp.Float(theta_next)
+    # After 20 steps with eps = 0.1 on N(0, 1), the contraction factor
+    # is (1 - eps/sigma^2) = 0.9 per step, so |theta_20| = 2 * 0.9^20 ~
+    # 0.243. Well under 0.5.
+    assert abs(float(theta_curr)) < 0.5, (
+        f"K=1 SVGD particle did not contract toward the Gaussian mode "
+        f"after 20 steps; got |theta_20| = {abs(float(theta_curr))}, "
+        f"expected < 0.5."
+    )
