@@ -14,9 +14,26 @@
 #ifdef USE_HIGHWAY
 #include "SexpatCFHwy.h"
 #endif
-#ifdef USE_OPENMP
+#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
 #include <omp.h>
 #endif
+
+namespace gpr {
+
+// Thread-local switch indicating whether the current thread is inside
+// the local-oracle (serial_per_rank=true) gradient region, e.g. the
+// SVGD per-particle oracle. SCG / MAP path keeps this false; the SVGD
+// oracle wraps the grad_oracle lambda in a RAII guard that flips it
+// to true so the OpenMP pragmas inside SexpatCF::calculateGradOf-
+// CovMatrixWithDerivatives* activate without contending with
+// distributed Cholesky / pdtrsm in the SCG path.
+//
+// Defined here as the SexpatCF gradient kernels are the dominant
+// PETMAD per-call cost (vault: 0.2-1.2 s per gradient evaluation at
+// n_obs ~ 430), so the carve-out's payoff lands here.
+thread_local bool sexpat_local_oracle_active = false;
+
+}  // namespace gpr
 
 #include <cfloat>
 
@@ -371,8 +388,16 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     const auto n_pt = conf_info.n_pt;
     DK_pt.resize(n_dims * n_pt);
 
-#ifdef USE_OPENMP
-#pragma omp parallel for collapse(2) schedule(static)
+    // OpenMP carve-out for the local-oracle path. Activated only when
+    // sexpat_local_oracle_active is true (set by the SVGD oracle's
+    // RAII guard in fitSVGDFromScratch); the SCG / MAP distributed
+    // path leaves the flag false and runs serially as before, so
+    // ScaLAPACK threading cannot contend with this region. Project-
+    // level use_openmp also activates the pragma for the eigen / stdpar
+    // builds where MPI is not in play.
+#if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
+#pragma omp parallel for collapse(2) schedule(static)              \
+    if (sexpat_local_oracle_active)
 #endif
     for (Index_t n = 0; n < n_dims; ++n) {
         for (Index_t pt = 0; pt < n_pt; ++pt) {

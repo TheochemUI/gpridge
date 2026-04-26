@@ -1617,6 +1617,17 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
     // Snapshot + restore kernel state across the SVGD fit -- the
     // gradient oracle mutates (magn, ls, sigma2) at each particle.
     laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+
+    // RAII flip: gpr::sexpat_local_oracle_active = true for the
+    // duration of the SVGD fit. The flag gates the OpenMP pragma in
+    // SexpatCF::calculateGradOfCovMatrixWithDerivatives* so the per-
+    // pair derivative kernel parallelises only on this rank-local
+    // gradient compute, never inside the SCG/MAP distributed Cholesky
+    // path. Active only when use_openmp_local_oracle was enabled at
+    // build time; otherwise the pragma compiles out and the flag is
+    // an inert thread-local bool.
+    SexpatLocalOracleScope omp_scope;
+
     const int t_done = out.fit(grad_oracle, svgd_config_);
     (void)t_done;
     return out.fitted();
