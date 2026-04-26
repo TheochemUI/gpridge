@@ -154,6 +154,8 @@ foreach slow_test : [
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
+    ['test_hodlr_laplace_hessian',
+        files('gpr/ml/laplace/HodlrLaplaceHessianTest.cpp')],
 ]
     test(
         slow_test.get(0),
