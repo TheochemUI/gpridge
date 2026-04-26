@@ -1007,10 +1007,24 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // middle_point / image1 Observation without having invoked the
     // true potential). Non-skip preserves obs unchanged.
     //
-    // A zero/negative threshold disables the gate entirely.
-    const double tau = variance_gate_.accept_tau;
-    if (tau <= 0.0) return false;
+    // Threshold resolution order:
+    //   1. variance_gate_.accept_tau > 0          -> absolute eV^2 cap
+    //   2. variance_gate_.accept_tau_relative > 0 -> tau_rel * magnSigma2
+    //   3. neither set                            -> gate disabled
+    //
+    // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
+    // outer iteration, so the effective cap tracks the current GP
+    // signal variance without operator intervention.
     if (gpr_model == nullptr) return false;
+    double tau = variance_gate_.accept_tau;
+    if (tau <= 0.0) {
+        const double tau_rel = variance_gate_.accept_tau_relative;
+        if (tau_rel <= 0.0) return false;
+        const double magn_sigma2 =
+            gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
+        if (!(magn_sigma2 > 0.0)) return false;
+        tau = tau_rel * magn_sigma2;
+    }
 
     // Probe variance at the query. calculateVarianceDispatched writes
     // variance (not mean) into the Observation's E / G fields -- MAP

@@ -240,6 +240,10 @@ struct CliArgs {
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
+    // Sentinel < 0 means "use the auto default policy" (which is
+    // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
+    // 0 explicitly disables the relative gate even on calibrated modes.
+    double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
     const char* approx_mode = nullptr;     // --approx-mode none|hodlr
 };
 
@@ -264,6 +268,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--variance-accept-tau") == 0 &&
                  i + 1 < argc)
             args.variance_accept_tau = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0 &&
+                 i + 1 < argc)
+            args.variance_accept_tau_relative = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--approx-mode") == 0 && i + 1 < argc)
             args.approx_mode = argv[++i];
     }
@@ -327,13 +334,20 @@ int main(int argc, char** argv)
         }
     }
 
-    // Variance-gated acquisition threshold. When the GPR posterior
-    // variance at the query point drops below this value, the dimer
-    // skips the accurate potential evaluation and trusts the GP mean.
-    // Zero or negative disables the gate (default MAP-equivalent
-    // behaviour). The LAPLACE path provides the calibrated variance.
+    // Variance-gated acquisition threshold. Opt-in: zero / sentinel
+    // disables. Two forms:
+    //   --variance-accept-tau <eV^2>           absolute cap on var_max
+    //   --variance-accept-tau-relative <frac>  cap = frac * magnSigma2
+    // The relative form is system-adaptive (cuh2 vs PETMAD) because
+    // magnSigma2 is fitted per-dataset. Default behaviour matches MAP:
+    // no skips, no auto-on, so the LAPLACE/SVGD/EB mode-comparison
+    // numbers are not contaminated by an acquisition trick.
     if (cli.variance_accept_tau > 0.0) {
         atomic_dimer.setVarianceAcceptTau(cli.variance_accept_tau);
+    }
+    if (cli.variance_accept_tau_relative > 0.0) {
+        atomic_dimer.setVarianceAcceptTauRelative(
+            cli.variance_accept_tau_relative);
     }
 
     if (cli.pos_file) {
