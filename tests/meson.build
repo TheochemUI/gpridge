@@ -49,6 +49,8 @@ test_array = [  #
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp')],
     ['test_hodlr_svgd_oracle',
         files('gpr/ml/laplace/HodlrSVGDOracleTest.cpp')],
+    ['test_hodlr_laplace_hessian',
+        files('gpr/ml/laplace/HodlrLaplaceHessianTest.cpp')],
     ['test_observation_lik',
         files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
