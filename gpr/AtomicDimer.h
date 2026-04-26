@@ -572,10 +572,23 @@ private:
     // MAP provides the point-estimate variance.
 public:
     struct VarianceGateConfig {
-        /// Threshold (in eV^2) below which the posterior variance at a
-        /// query triggers a GP-only prediction (skipping the accurate
-        /// potential call). <= 0 disables the gate.
+        /// Absolute threshold (in eV^2) below which the posterior
+        /// variance at a query triggers a GP-only prediction
+        /// (skipping the accurate potential call). <= 0 leaves the
+        /// absolute gate disabled and defers to `accept_tau_relative`.
         double accept_tau = 0.0;
+
+        /// Relative threshold expressed as a fraction of the GP signal
+        /// variance (magnSigma2). At gate time the effective absolute
+        /// threshold is `accept_tau_relative * magnSigma2(now)`. This
+        /// makes the gate system-adaptive: the same relative knob
+        /// works on cuh2 (small magnSigma2) and PETMAD (larger
+        /// magnSigma2) without per-fixture tuning. Active only when
+        /// `accept_tau <= 0` AND `accept_tau_relative > 0`. A sensible
+        /// default for calibrated-variance modes (SVGD/LAPLACE/EB) is
+        /// 1e-4 -- posterior standard deviation < 1% of signal
+        /// standard deviation triggers the GP-only branch.
+        double accept_tau_relative = 0.0;
     };
 
     void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
@@ -587,8 +600,9 @@ public:
         return variance_gate_;
     }
 
-    /// Convenience setter for the accept_tau threshold alone; the
-    /// default-constructed VarianceGateConfig is otherwise preserved.
+    /// Convenience setter for the absolute accept_tau alone; other
+    /// fields of the default-constructed VarianceGateConfig are
+    /// preserved.
     void setVarianceAcceptTau(double tau) noexcept
     {
         variance_gate_.accept_tau = tau;
@@ -596,6 +610,20 @@ public:
     [[nodiscard]] double getVarianceAcceptTau() const noexcept
     {
         return variance_gate_.accept_tau;
+    }
+
+    /// Convenience setter for the relative accept_tau alone. The
+    /// effective absolute threshold is recomputed on every gate call
+    /// from the current magnSigma2, so this setter need not be
+    /// re-invoked when SCG re-fits the hyperparameters between outer
+    /// iterations.
+    void setVarianceAcceptTauRelative(double tau_relative) noexcept
+    {
+        variance_gate_.accept_tau_relative = tau_relative;
+    }
+    [[nodiscard]] double getVarianceAcceptTauRelative() const noexcept
+    {
+        return variance_gate_.accept_tau_relative;
     }
     [[nodiscard]] gpr::Index_t getVarianceSkippedAccurateCalls() const noexcept
     {

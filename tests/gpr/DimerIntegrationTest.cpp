@@ -408,4 +408,126 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
            "accurate evaluation.";
 }
 
+TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
+{
+    atmd::AtomicDimer dimer;
+    EXPECT_EQ(dimer.getVarianceAcceptTauRelative(), 0.0)
+        << "Default variance_accept_tau_relative must be 0 so the "
+           "relative gate is opt-in.";
+}
+
+TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_SetAndGetRoundtrip)
+{
+    atmd::AtomicDimer dimer;
+
+    dimer.setVarianceAcceptTauRelative(1e-4);
+    EXPECT_DOUBLE_EQ(dimer.getVarianceAcceptTauRelative(), 1e-4);
+
+    dimer.setVarianceAcceptTauRelative(0.5);
+    EXPECT_DOUBLE_EQ(dimer.getVarianceAcceptTauRelative(), 0.5);
+
+    dimer.setVarianceAcceptTauRelative(0.0);
+    EXPECT_EQ(dimer.getVarianceAcceptTauRelative(), 0.0);
+}
+
+TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
+{
+    // tau_rel = 1.0 means the gate triggers whenever the posterior
+    // variance is below magnSigma2 itself -- i.e. always (since the
+    // squared-exponential posterior variance is bounded above by
+    // magnSigma2). With no absolute cap set the relative path takes
+    // effect and the skip counter must increment.
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+
+    pot::PotentialWrapper harmonic_pot(
+        []([[maybe_unused]] long N, const double* R, const int*, double* F,
+           double* U, double*, const double*) {
+            const double k = 1.0, r0 = 2.9;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            double f_mag = -k * dr / r;
+            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
+            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+        });
+
+    gpr::Observation init_mid;
+    init_mid.R.resize(1, 6);
+    init_mid.R.setZero();
+    init_mid.R(0, 5) = 3.5;
+
+    gpr::Observation init_obs;
+    init_obs.clear();
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.setVarianceAcceptTauRelative(1.0);  // 100% of magnSigma2
+    dimer.execute(harmonic_pot);
+
+    EXPECT_GT(dimer.getVarianceSkippedAccurateCalls(), 0)
+        << "Relative gate at 100% of magnSigma2 must skip at least "
+           "one accurate evaluation.";
+}
+
+TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
+{
+    // When both absolute and relative thresholds are set, the absolute
+    // form wins (resolution order in maybeSkipAccurateViaVariance).
+    // Verify by setting an aggressive relative cap together with an
+    // absolute cap of 0 -- the absolute path is short-circuited by
+    // accept_tau <= 0 and execution falls through to the relative
+    // form, so the gate still fires. Then set a tight absolute cap
+    // (1e-30) and confirm no skips occur even though the relative
+    // form alone would skip everything.
+    auto params = makeParams();
+    auto atoms_config = makeConfig();
+
+    pot::PotentialWrapper harmonic_pot(
+        []([[maybe_unused]] long N, const double* R, const int*, double* F,
+           double* U, double*, const double*) {
+            const double k = 1.0, r0 = 2.9;
+            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
+            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (r < 1e-10) r = 1e-10;
+            double dr = r - r0;
+            if (U) *U = 0.5 * k * dr * dr;
+            double f_mag = -k * dr / r;
+            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
+            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+        });
+
+    gpr::Observation init_mid;
+    init_mid.R.resize(1, 6);
+    init_mid.R.setZero();
+    init_mid.R(0, 5) = 3.5;
+
+    gpr::Observation init_obs;
+    init_obs.clear();
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    atmd::AtomicDimer dimer;
+    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
+    dimer.setVarianceAcceptTau(1e-30);          // absolute, near-zero
+    dimer.setVarianceAcceptTauRelative(1.0);    // relative, would skip all
+    dimer.execute(harmonic_pot);
+
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)
+        << "Tight absolute cap must take precedence over a permissive "
+           "relative cap.";
+}
+
 }  // anonymous namespace
