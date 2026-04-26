@@ -58,8 +58,8 @@ MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -
 
 SUMMARY="${OUT_DIR}/summary.txt"
 : > "${SUMMARY}"
-printf '%-12s %-8s %-6s %-12s %-14s %-8s\n' \
-    "system" "mode" "np" "wall_s" "endpoint_eV" "n_img" \
+printf '%-12s %-8s %-6s %-8s %-12s %-14s %-8s\n' \
+    "system" "mode" "np" "approx" "wall_s" "endpoint_eV" "n_img" \
     | tee -a "${SUMMARY}"
 
 PETMAD_ARGS=(
@@ -74,8 +74,11 @@ CUH2_ARGS=(--potential cuh2)
 : "${BENCH_MODES_TIMEOUT_S:=4}"
 
 run_one() {
-    local sys="$1" mode="$2" np="$3"
+    local sys="$1" mode="$2" np="$3" approx="${4:-none}"
     local tag="${sys}_${mode}_np${np}"
+    if [[ "${approx}" != "none" ]]; then
+        tag="${tag}_${approx}"
+    fi
     local log="${LOG_DIR}/${tag}.log"
     local cmd
     # Run the mpirun subtree under `setsid` so it gets its own session
@@ -84,12 +87,19 @@ run_one() {
     # once. The plain `timeout` wrapper around mpirun does not
     # propagate SIGTERM to the child processes mpirun spawned, so the
     # gprd workers keep running long after the timeout fires.
+    #
+    # --approx-mode threads the kernel-Cholesky backend through to
+    # the SVGD per-particle oracle path (and any other caller of
+    # evaluateEnergyAndGradientLocal). Default 'none' is the dense
+    # Eigen LLT; 'hodlr' is the gpr/linalg/hodlr/ backend.
     if [[ "${sys}" == "cuh2" ]]; then
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
-             "${CUH2_ARGS[@]}" --uncertainty-mode "${mode}")
+             "${CUH2_ARGS[@]}" --uncertainty-mode "${mode}"
+             --approx-mode "${approx}")
     else
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
-             "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}")
+             "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}"
+             --approx-mode "${approx}")
     fi
     local start_ns end_ns wall rc=0
     start_ns=$(date +%s%N)
@@ -124,9 +134,9 @@ run_one() {
     local n_img
     n_img=$(grep -aoE 'total number of image evaluations:[ ]*[0-9]+' "${log}" \
             | tail -1 | grep -aoE '[0-9]+' || echo NA)
-    printf '%-12s %-8s %-6s %-12s %-14s %-8s\n' \
-        "${sys}" "${mode}" "${np}" "${wall}" "${endpoint}" "${n_img}" \
-        | tee -a "${SUMMARY}"
+    printf '%-12s %-8s %-6s %-8s %-12s %-14s %-8s\n' \
+        "${sys}" "${mode}" "${np}" "${approx}" "${wall}" "${endpoint}" \
+        "${n_img}" | tee -a "${SUMMARY}"
 }
 
 for sys in cuh2 petmad; do
@@ -152,6 +162,19 @@ done
 # the np-scaling for BMA is the same as MAP.
 for np in 16; do
     run_one petmad bma "${np}"
+done
+
+# HODLR-approx variants on PET-MAD. The small-data CuH2 fixture
+# (n_obs ~ 14) gets no benefit from a hierarchical factorisation
+# (the dense path is already in the leaf-block regime), so HODLR
+# is exercised only on PET-MAD where n_obs ~ 100-500 makes the
+# hierarchical decomposition worthwhile. Target wall: <= MAP wall
+# x 1.20 (matches the gate set in the vault note
+# Cache_Free_Redesign_2026_04.org -> Approximation follow-up:
+# Nystrom + HODLR -> Acceptance gates -> SVGD per-call <= MAP * 1.20).
+for np in 8 16; do
+    run_one petmad svgd "${np}" hodlr
+    run_one petmad laplace "${np}" hodlr
 done
 
 echo "Summary: ${SUMMARY}"
