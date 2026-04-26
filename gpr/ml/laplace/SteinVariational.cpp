@@ -10,6 +10,10 @@
 #include <stdexcept>
 #include <vector>
 
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
+
 namespace gpr {
 namespace laplace {
 
@@ -137,20 +141,75 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
     const std::size_t K = particles_.size();
     const int p = static_cast<int>(particles_.front().size());
 
+#ifdef GPR_LINALG_SCALAPACK
+    // Distribute the K per-particle gradient oracle calls across MPI
+    // ranks (round-robin). Each oracle call assembles K(theta_k) and
+    // Cholesky-factors it; the K calls are fully independent, so the
+    // distributed cost is K / nprocs Choleskies per rank instead of K
+    // sequential. After the local pass an MPI_Allreduce on a stacked
+    // (K * p)-vector buffer collects every rank's owned gradients.
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    int mpi_rank = 0;
+    int mpi_size = 1;
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    }
+#else
+    constexpr int mpi_rank = 0;
+    constexpr int mpi_size = 1;
+#endif
+
     // SVGD iteration loop. Convergence: max particle update norm
     // falls below conv_tol relative to median pairwise distance.
     int t_done = 0;
     for (int t = 0; t < T; ++t) {
         // Compute log-posterior gradients at each particle.
-        std::vector<Eigen::VectorXd> grads(K);
+        std::vector<Eigen::VectorXd> grads(K, Eigen::VectorXd::Zero(p));
         bool any_nan = false;
         for (std::size_t k = 0; k < K; ++k) {
+            // Round-robin ownership: rank r owns particles k where
+            // k % mpi_size == r. Ranks that don't own k leave grads[k]
+            // as zero; the Allreduce sum across ranks recovers the
+            // owner's value (zeros from non-owners contribute nothing).
+            if (static_cast<int>(k) % mpi_size != mpi_rank) continue;
             grads[k] = grad_oracle(particles_[k]);
             if (grads[k].size() != p || !grads[k].allFinite()) {
                 any_nan = true;
                 break;
             }
         }
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_up && mpi_size > 1) {
+            // Each rank owns a disjoint subset; sum-reduce the stacked
+            // (K * p)-vector to broadcast the owner's gradient to all
+            // ranks. Use a stacked buffer so a single Allreduce covers
+            // all K particles. Also OR-reduce the any_nan flag so any
+            // rank's NaN aborts the whole iteration.
+            std::vector<double> buf(static_cast<size_t>(K) *
+                                    static_cast<size_t>(p), 0.0);
+            for (std::size_t k = 0; k < K; ++k) {
+                if (static_cast<int>(k) % mpi_size != mpi_rank) continue;
+                std::copy(grads[k].data(), grads[k].data() + p,
+                          buf.data() + static_cast<size_t>(k) *
+                                       static_cast<size_t>(p));
+            }
+            MPI_Allreduce(MPI_IN_PLACE, buf.data(),
+                          static_cast<int>(buf.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+            int local_nan = any_nan ? 1 : 0;
+            int global_nan = 0;
+            MPI_Allreduce(&local_nan, &global_nan, 1, MPI_INT, MPI_MAX,
+                          MPI_COMM_WORLD);
+            any_nan = (global_nan != 0);
+            for (std::size_t k = 0; k < K; ++k) {
+                grads[k] = Eigen::Map<Eigen::VectorXd>(
+                    buf.data() + static_cast<size_t>(k) *
+                                 static_cast<size_t>(p), p);
+            }
+        }
+#endif
         if (any_nan) {
             std::fprintf(stderr,
                 "[SteinVariational] non-finite gradient at iter %d; "
