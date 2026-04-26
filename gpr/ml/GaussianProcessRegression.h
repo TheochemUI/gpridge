@@ -211,6 +211,28 @@ public:
      */
     void calculatePotentialLaplace(Observation& image1);
 
+    /// Select the kernel-Cholesky approximation backend used inside
+    /// the per-call dense factorisation in evaluateEnergyAndGradient-
+    /// Local (the SVGD per-particle oracle). Default NONE keeps the
+    /// suite bit-equivalent; HODLR routes through the hierarchical
+    /// off-diagonal low-rank backend in gpr/linalg/hodlr/ with the
+    /// Hutchinson stochastic trace estimator on the gradient term.
+    void setApproxMode(ApproxMode mode) noexcept { approx_mode_ = mode; }
+    [[nodiscard]] ApproxMode getApproxMode() const noexcept
+    {
+        return approx_mode_;
+    }
+
+    /// Number of Hutchinson stochastic-trace probes per gradient
+    /// component. Defaults to 16 (Hutchinson 1990 recommends 10-30
+    /// for relative variance < 10%); only consulted when
+    /// approx_mode_ == HODLR.
+    void setHutchinsonProbes(int n) noexcept { hutchinson_probes_ = n; }
+    [[nodiscard]] int getHutchinsonProbes() const noexcept
+    {
+        return hutchinson_probes_;
+    }
+
     /// Select which predictive path consumers should use. Default MAP
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
     /// through calculatePotentialLaplace (CCD mixture), BMA is reserved
@@ -627,6 +649,16 @@ private:
     /// SVGD knobs (T, eps, conv_tol, init_f0). Default-constructed
     /// matches the canonical literals (T=30, eps=0.05, conv_tol=1e-3).
     laplace::SteinVariationalConfig svgd_config_{};
+
+    /// Per-call dense-Cholesky approximation backend selector.
+    /// Default NONE preserves the suite-default exact path; HODLR
+    /// routes through the gpr/linalg/hodlr/ backend.
+    ApproxMode approx_mode_ = ApproxMode::NONE;
+
+    /// Hutchinson stochastic trace estimator probe count for the
+    /// HODLR gradient term. Only consulted when approx_mode_ ==
+    /// HODLR.
+    int hutchinson_probes_ = 16;
 
 public:
     /// SVGD particle posterior predict + variance. Routed via
