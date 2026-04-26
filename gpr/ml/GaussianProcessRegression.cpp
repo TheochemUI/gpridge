@@ -1304,23 +1304,88 @@ bool GaussianProcessRegression::assembleExactHessian(
 {
     // Polarisation identity, symbolically validated in
     // python/tests/test_sympy_laplace.py::test_polarisation_identity_recovers_off_diagonal.
-    // Uses p(p+1)/2 directional oracle calls at theta* (each of which reuses
-    // the cached Cholesky factor L and alpha): p for the diagonal and p(p-1)/2
-    // for the off-diagonal, recovered via
+    // Uses p(p+1)/2 directional probes at theta*: p for the diagonal,
+    // p(p-1)/2 for the off-diagonal recovered via
     //   H_ij = ( (e_i+e_j)^T H (e_i+e_j) - H_ii - H_jj ) / 2.
+    //
+    // alpha = K^{-1} y and (in the Eigen backend) invC = K^{-1} are
+    // loop-invariants of the polarisation -- they depend on the
+    // training-set Cholesky, not on the probe direction. They are
+    // computed once at the top of this function and reused for every
+    // probe inside the inner loop. There is no across-call state;
+    // the entire Hessian is built from scratch each call.
     const int p = n_hyperparameters;
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
+    if (!is_decomposed_succesfully || sexpat_cov_func == nullptr) return false;
+    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+
+    const Eigen::VectorXd alpha = linalg::back_solve(L, b);
+#ifdef GPR_LINALG_SCALAPACK
+    const bool use_solve_based_trace =
+        linalg::ScalapackState::instance().nprocs() > 1;
+#else
+    constexpr bool use_solve_based_trace = false;
+#endif
+    EigenMatrix invC;
+    if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
+
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    // Per-direction probe lambda. Captures alpha + invC + L by ref;
+    // each invocation does the per-direction first/second assembly
+    // plus the trace algebra (Williams-Rasmussen 5.9). Returns
+    // quiet_NaN on failure so the caller can short-circuit.
+    auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        EigenMatrix first, second;
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                 first, second);
+        if (first.size() == 0 || second.size() == 0) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        if (hasTrainingPermutation()) {
+            first = gpr::permuteSymmetricMatrix(first, training_permutation_);
+            second = gpr::permuteSymmetricMatrix(second, training_permutation_);
+        }
+
+        const EigenMatrix solve_first =
+            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+        const double trace_adad =
+            linalg::trace_product(solve_first, solve_first.transpose());
+        const Eigen::VectorXd v = first * alpha;
+        const Eigen::VectorXd z =
+            linalg::back_solve(L, linalg::forward_solve(L, v));
+
+        double trace_ae = 0.0;
+        if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+            trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+#endif
+        } else {
+            trace_ae = linalg::trace_product(invC, second);
+        }
+
+        const double quad = v.dot(z);
+        const double alpha_e_alpha = alpha.dot(second * alpha);
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+        const double curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            prior_curvature;
+        return std::isfinite(curvature)
+                   ? curvature
+                   : std::numeric_limits<double>::quiet_NaN();
+    };
 
     // Diagonal entries via e_i probes.
     for (int i = 0; i < p; ++i) {
         Eigen::VectorXd e_i = Eigen::VectorXd::Zero(p);
         e_i(i) = 1.0;
-        double h_ii;
-        if (!evaluateDirectionalCurvature(x_ind, x, y, e_i, h_ii)) {
-            return false;
-        }
+        const double h_ii = probe(e_i);
+        if (!std::isfinite(h_ii)) return false;
         H(i, i) = h_ii;
     }
 
@@ -1330,10 +1395,8 @@ bool GaussianProcessRegression::assembleExactHessian(
             Eigen::VectorXd d = Eigen::VectorXd::Zero(p);
             d(i) = 1.0;
             d(j) = 1.0;
-            double h_sum;
-            if (!evaluateDirectionalCurvature(x_ind, x, y, d, h_sum)) {
-                return false;
-            }
+            const double h_sum = probe(d);
+            if (!std::isfinite(h_sum)) return false;
             const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
             H(i, j) = h_ij;
             H(j, i) = h_ij;
