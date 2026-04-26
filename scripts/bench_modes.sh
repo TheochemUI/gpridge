@@ -137,9 +137,21 @@ for sys in cuh2 petmad; do
     done
 done
 
-# LAPLACE only on PET-MAD (small-data CuH2 wanders; see vault).
+# LAPLACE only on PET-MAD (cuh2 hits the multimodal NLML failure
+# documented in test_sympy_laplace.py V8; see vault).
 for np in 8 16; do
     run_one petmad laplace "${np}"
+done
+
+# BMA reference path. Per-call cost is intentionally heavier (n_grid
+# = 25 noiseless Cholesky decompositions per call) since BMA is the
+# validation reference for the LAPLACE mixture in the paper, not the
+# production predict path. Skipped on cuh2 for the same V8 reason
+# (small-data multimodal posterior averaging is no more reliable than
+# LAPLACE there). Run at np=16 only since the cost dominates wall and
+# the np-scaling for BMA is the same as MAP.
+for np in 16; do
+    run_one petmad bma "${np}"
 done
 
 echo "Summary: ${SUMMARY}"
