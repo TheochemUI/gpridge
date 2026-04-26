@@ -25,6 +25,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
+#include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 #include "gpr/ml/ParamOpt.h"
@@ -696,6 +697,29 @@ public:
     /// when --uncertainty-mode=svgd.
     void calculatePotentialSVGD(Observation& image1);
     void calculateVarianceSVGD(Observation& image1);
+
+    /// Bayesian Model Averaging gold-standard reference predict and
+    /// variance. Marginalises the predictive distribution over a 2D
+    /// log10 grid (lengthScale x noise_var) weighted by the posterior
+    /// p(theta_k | D) ~ exp(-NLML(theta_k)). Routed via
+    /// calculatePotentialDispatched / calculateVarianceDispatched when
+    /// --uncertainty-mode=bma. The grid is fitted from scratch on each
+    /// call (no cache); per-call cost is n_grid noiseless Cholesky
+    /// decompositions, intentionally heavier than LAPLACE since BMA is
+    /// the validation reference for the LAPLACE mixture.
+    void calculatePotentialBMA(Observation& image1);
+    void calculateVarianceBMA(Observation& image1);
+
+private:
+    /// Run the BMA grid against the current MAP-centred kernel state and
+    /// the training data; populates pred_out with both mean and variance
+    /// vectors. Returns false if any precondition fails (no training
+    /// data, missing kernel, empty y, malformed grid output) so the
+    /// caller can fall back to MAP. Used by both calculatePotentialBMA
+    /// and calculateVarianceBMA.
+    bool runBMAGrid(Observation& image1, BMAPrediction& pred_out);
+
+public:
     /// Build SVGD particles by initialising from the LaplaceINLA CCD
     /// stretch L and running T iterations of the Liu-Wang 2016 update
     /// rule with the GP NLML gradient as the log-posterior gradient
