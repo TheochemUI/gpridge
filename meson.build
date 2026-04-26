@@ -426,6 +426,9 @@ if get_option('do_install')
             'HodlrFactor.h', 'HodlrFactorise.h', 'HodlrLogDet.h',
             'HodlrSolve.h', 'HodlrTree.h',
         ],
+        'gpr/linalg/nystrom': [
+            'NystromFactor.h',
+        ],
         'gpr/ml': [
             'Ceres.h', 'Ceres.inl', 'GaussianProcessRegression.h',
             'GaussianProcessRegression.inl', 'ParamOpt.h', 'SCG.h', 'SCG.inl',
