@@ -24,7 +24,6 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
-#include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #include "gpr/linalg/ScalapackState.h"
@@ -223,26 +222,9 @@ void GaussianProcessRegression::setHyperparameters(
             sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
         }
 
+        norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
         sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
-        // Cold-start: with very few observations, range_x collapses
-        // toward zero so the data-driven `range_x/3` initialiser
-        // produces a near-zero length scale and a degenerate kernel.
-        // Use the covalent-bond prior keyed on (Z_a, Z_b) per pairtype
-        // (Cordero 2008 radii) instead. Threshold n_obs < 4 chosen so
-        // the data-driven path takes over once `range_x/3` is no
-        // longer dominated by single-point noise.
-        if (all_obs.R.rows() < 4) {
-            const gpr::priors::CovalentBondPrior cb_prior(conf_info);
-            const Eigen::VectorXd ls = cb_prior.lengthScalePerPairtype();
-            for (Eigen::Index k = 0;
-                 k < ls.size() && k < sexpat_cov_func->getLengthScaleRef().cols();
-                 ++k) {
-                sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
-            }
-        } else {
-            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
-            sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
-        }
+        sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
     }
 
     if (update_sqrt_prior_param) {
