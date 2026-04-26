@@ -41,7 +41,7 @@ template <typename CovFunc>
 void GaussianProcessRegression::applyCovarianceFunction(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, CovFunc& cov_func, EigenMatrix& Ktemp,
-    bool do_reduce) const
+    bool do_reduce, bool serial_per_rank) const
 {
     FieldMatrixd Kff;
     std::vector<FieldMatrixd> Kdf;
@@ -96,8 +96,13 @@ void GaussianProcessRegression::applyCovarianceFunction(
         _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
         int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+        // serial_per_rank: every rank computes every block locally and
+        // skips the Allreduce. Used by the local-only oracle path
+        // (evaluateEnergyAndGradientLocal) where each rank holds a
+        // different theta_k and a collective would deadlock.
+#define GPR_OWN_BLOCK() (serial_per_rank ? true : (_mpi_blk++ % _mpi_np == _mpi_rank))
 #else
+        (void)serial_per_rank;
 #define GPR_OWN_BLOCK() true
 #endif
 
@@ -139,7 +144,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         }
 
 #ifdef GPR_LINALG_SCALAPACK
-        if (do_reduce && _mpi_np > 1)
+        if (do_reduce && !serial_per_rank && _mpi_np > 1)
             MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
                           static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
                           MPI_COMM_WORLD);
@@ -439,10 +444,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
     const EigenMatrix& invC, CovFunc& cov_func, FieldMatrixd& gdata,
-    FieldMatrixd& gprior)
+    FieldMatrixd& gprior, bool serial_per_rank)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    (void)invC;
+    if (!serial_per_rank) (void)invC;
+#else
+    (void)serial_per_rank;
 #endif
     std::vector<FieldMatrixd> DKffa;
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
@@ -467,7 +474,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
 #ifdef GPR_LINALG_SCALAPACK
-    if (hasTrainingPermutation()) {
+    if (!serial_per_rank && hasTrainingPermutation()) {
         FieldMatrixd x_loc_probe_1(1, (Index_t)x.cols() + 1);
         FieldMatrixd x_loc_probe_2(1, (Index_t)x.cols() + 1);
         x_loc_probe_1.setZero();
@@ -486,8 +493,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
 #ifdef GPR_LINALG_SCALAPACK
         auto& _mpi_st = linalg::ScalapackState::instance();
-        _mpi_st.initialize();
-        int _mpi_np = _mpi_st.nprocs();
+        if (!serial_per_rank) _mpi_st.initialize();
+        int _mpi_np = serial_per_rank ? 1 : _mpi_st.nprocs();
 #else
 #endif
 
@@ -500,10 +507,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
 #ifdef GPR_LINALG_SCALAPACK
         const int dk_n = static_cast<int>(Ddim_rows);
-        const int dk_local_rows = _mpi_st.local_rows(dk_n);
-        const int dk_local_cols = _mpi_st.local_cols(dk_n);
+        const int dk_local_rows = serial_per_rank ? 0 : _mpi_st.local_rows(dk_n);
+        const int dk_local_cols = serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
         int dk_desc[9];
-        _mpi_st.make_desc(dk_n, dk_n, dk_desc);
+        if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         std::vector<std::vector<double>> DKdist(
             n_hp, std::vector<double>(static_cast<size_t>(dk_local_rows) *
                                           static_cast<size_t>(dk_local_cols),
@@ -525,10 +532,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 dk_local[static_cast<size_t>(local_i) +
                          static_cast<size_t>(local_j) * dk_local_rows] += value;
             };
+        (void)assign_owned_entry;
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-        if (hasTrainingPermutation()) {
+        if (!serial_per_rank && hasTrainingPermutation()) {
             const Index_t tile_size =
                 static_cast<Index_t>(_mpi_st.block_size());
             const Index_t expected_tile_size =
@@ -683,7 +691,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
             }
-        } else {
+        } else if (!serial_per_rank) {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
                     const FieldMatrixd& field, std::vector<double>& dk_local,
@@ -767,36 +775,52 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
 
-        // Per-DK PDTRSM math is unchanged (so the bit-reduction-order drift
-        // from the rejected e47e89b2 cannot recur). The Cdl ordered_sum_bcast
-        // is deferred and coalesced with the Bdl bcast at the gradient-vector
-        // assembly site below, dropping one MPI Gather + one MPI Bcast per
-        // gradient call.
-        for (Index_t elt = 0; elt < n_hp; ++elt)
-            Cdl[elt] =
-                linalg::trace_cholesky_solve_scalapack_distributed_local(
-                    L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
-#else
-        for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
-            if (true) {
+        if (!serial_per_rank) {
+            // Per-DK PDTRSM math is unchanged (so the bit-reduction-order
+            // drift from the rejected e47e89b2 cannot recur). The Cdl
+            // ordered_sum_bcast is deferred and coalesced with the Bdl
+            // bcast at the gradient-vector assembly site below.
+            for (Index_t elt = 0; elt < n_hp; ++elt)
+                Cdl[elt] =
+                    linalg::trace_cholesky_solve_scalapack_distributed_local(
+                        L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+        }
+#endif
+
+        // Eigen-style Cdl/Bdl path: always taken in non-SCALAPACK builds
+        // and also in SCALAPACK builds when serial_per_rank=true (so the
+        // local oracle can compute the gradient without entering any
+        // collective). Cdl + Bdl are reset before recomputing under
+        // serial_per_rank to avoid double-counting on top of any
+        // partial accumulation from the SCALAPACK distributed loops
+        // above.
+#ifdef GPR_LINALG_SCALAPACK
+        if (serial_per_rank) {
+            std::fill(Cdl.begin(), Cdl.end(), 0.0);
+            std::fill(Bdl.begin(), Bdl.end(), 0.0);
+        }
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+        if (serial_per_rank)
+#endif
+        {
+            for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 accumulateBlockContribution(ind_Ddim, ind_Ddim, 0, 0,
                                             DKffa[elt], invC, b, Cdl[elt],
                                             Bdl[elt]);
             }
-        }
-        std::vector<FieldMatrixd> Kdf;
-        std::vector<FieldMatrixd> Kdf2;
-        std::vector<FieldMatrixd> D;
+            std::vector<FieldMatrixd> Kdf;
+            std::vector<FieldMatrixd> Kdf2;
+            std::vector<FieldMatrixd> D;
 
-        for (Index_t n = 0; n < uDdim.size(); ++n) {
-            Kdf.clear();
-            Kdf2.clear();
-            D.clear();
+            for (Index_t n = 0; n < uDdim.size(); ++n) {
+                Kdf.clear();
+                Kdf2.clear();
+                D.clear();
 
-            dims1(0, 0) = uDdim[n];
-            extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
+                dims1(0, 0) = uDdim[n];
+                extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
-            if (true) {
                 cov_func.calculateGradOfCovMatrixWithDerivatives(
                     x_loc_1, x_loc_0, dims1, Kdf);
                 cov_func.calculateGradOfCovMatrixWithDerivatives2(
@@ -813,10 +837,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                 uDdim[n], D[elt], invC, b,
                                                 Cdl[elt], Bdl[elt]);
                 }
-            }
 
-            for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                if (true) {
+                for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                     dims2(0, 0) = uDdim[m];
                     extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
@@ -835,12 +857,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 }
             }
         }
-#endif
 
         // Evaluate the gradient with respect to covariance function parameters.
         {
 #ifdef GPR_LINALG_SCALAPACK
-            if (_mpi_np > 1 && n_hp > 0) {
+            if (!serial_per_rank && _mpi_np > 1 && n_hp > 0) {
                 // Combine the Cdl (trace term) and Bdl (quadratic term)
                 // ordered_sum_bcast collectives into one. Per-element
                 // reduction order is identical to two separate bcasts because

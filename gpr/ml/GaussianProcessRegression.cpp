@@ -362,14 +362,18 @@ void GaussianProcessRegression::calculatePotentialLocal(
     const Eigen::VectorXd& alpha_local)
 {
     // Local-only mean prediction: mu = KK^T * alpha_local.
-    // No ScaLAPACK collectives. Used inside the per-rank tile of the
-    // Laplace K-grid loop.
+    // Used inside the per-rank tile of the Laplace K-grid loop and
+    // inside the per-particle SVGD predict loop, where each rank
+    // holds a different theta_k -- so the cross-cov assembly must
+    // run serial-per-rank to avoid the round-robin block distribution
+    // and the trailing MPI_Allreduce that the default path fires.
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
     EigenMatrix KK;
     aux::AuxiliaryFunctionality aux_func;
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                             /*serial_per_rank=*/true);
 
     const Eigen::VectorXd mu = KK.transpose() * alpha_local;
 
@@ -387,17 +391,19 @@ void GaussianProcessRegression::calculateVarianceLocal(
     Observation& image1, const EigenMatrix& L_local)
 {
     // Local-only variance: V - sum((L_local \ KK)^2, 1)^T.
-    // No ScaLAPACK collectives. KK uses the unpermuted cross-cov since
-    // L_local is built from the unpermuted training matrix in
-    // calculateVarianceLaplace's tile loop.
+    // Both kernel assemblies run serial-per-rank since this helper is
+    // called from per-particle / per-grid-point loops where each rank
+    // holds a different theta and a collective would deadlock.
     const Index_t n = image1.R.rows();
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
     EigenMatrix KK, cov_matrix;
     aux::AuxiliaryFunctionality aux_func;
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK);
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                             /*serial_per_rank=*/true);
+    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
 
     const Eigen::VectorXd V = cov_matrix.diagonal();
     const EigenMatrix W =
@@ -492,7 +498,8 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
         }
         sigma2 = std::exp(th(th.size() - 1));
 
-        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local);
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
+                                         /*serial_per_rank=*/true);
         if (jitter_sigma2 > 0.0) {
             C_local.diagonal().array() += jitter_sigma2;
         }
@@ -670,7 +677,8 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 }
 
 void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+    bool serial_per_rank)
 {
     Index_t n = (Index_t)x.rows();
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
@@ -682,11 +690,30 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     extractUniqueIndices(x_ind, uDdim);
 
 #ifdef GPR_LINALG_SCALAPACK
-    // Fused path: compute both kernels without reduction, accumulate into
-    // cov_matrix, then reduce only to the root rank which hands the matrix to
-    // ScaLAPACK for factorization. This avoids replicating the dense training
-    // covariance on every rank before immediately redistributing it.
-    {
+    if (serial_per_rank) {
+        // Local path required by callers that hold rank-divergent kernel
+        // state (e.g. SVGD per-particle predict, evaluateEnergyAnd-
+        // GradientLocal): every rank assembles the full kernel without
+        // touching MPI / BLACS. applyCovarianceFunction with
+        // serial_per_rank=true skips both the round-robin block
+        // distribution and the Allreduce. The LikGaussian noise diagonal
+        // is rank-local already.
+        EigenMatrix Ktemp_const;
+        applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
+                                /*do_reduce=*/false, /*serial_per_rank=*/true);
+        applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
+                                /*do_reduce=*/false, /*serial_per_rank=*/true);
+        cov_matrix.noalias() += Ktemp_const;
+        cov_matrix.noalias() += Ktemp;
+        FieldMatrixd C_lik;
+        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+        cov_matrix += C_lik;
+    } else {
+        // Fused distributed path: compute both kernels without reduction,
+        // accumulate into cov_matrix, then reduce only to the root rank
+        // which hands the matrix to ScaLAPACK for factorization. Avoids
+        // replicating the dense training covariance on every rank before
+        // immediately redistributing it.
         auto& _st = linalg::ScalapackState::instance();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
@@ -721,6 +748,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         }
     }
 #else
+    (void)serial_per_rank;
     // Non-MPI path: sequential, same as before
     applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp);
     cov_matrix.noalias() += Ktemp;
@@ -747,7 +775,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
 void GaussianProcessRegression::evaluateCovarianceMatrix(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
-    const Eigen::VectorXd& x2_ind, EigenMatrix& C) const
+    const Eigen::VectorXd& x2_ind, EigenMatrix& C, bool serial_per_rank) const
 {
     Index_t n = (Index_t)x1.rows();
     Index_t n1 = (Index_t)x2.rows();
@@ -760,13 +788,18 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
     extractUniqueIndices(x1_ind, uDdim);
     extractUniqueIndices(x2_ind, uDdim2);
 
-    /* Evaluate all covariance matrices */
+    // applyCrossCovarianceFunction's GPR_OWN_BLOCK gating already
+    // becomes a no-op when do_reduce=false (see the inl-side macro);
+    // the do_reduce=false branch also skips the trailing MPI_Allreduce.
+    // serial_per_rank=true therefore translates to do_reduce=false
+    // here, giving every rank the full kernel without any collective.
+    const bool do_reduce = !serial_per_rank;
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                                 *sexpat_cov_func, Ktemp);
+                                 *sexpat_cov_func, Ktemp, do_reduce);
     C.noalias() += Ktemp;
 
     applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                                 *const_cov_fun, Ktemp);
+                                 *const_cov_fun, Ktemp, do_reduce);
     C.noalias() += Ktemp;
 }
 
@@ -972,6 +1005,116 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
         energy_and_gradient.gradient.setZero();
     } else {
         evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
+    }
+}
+
+void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    EnergyAndGradient& energy_and_gradient)
+{
+    // Local-only NLML + gradient evaluator. Uses Eigen LLT on a stack-
+    // local copy of the training kernel; never enters the ScaLAPACK
+    // collective Cholesky path. Required by the SVGD particle oracle
+    // distributed across MPI ranks (Commit D): each rank holds a
+    // different theta_k and a collective Cholesky would either deadlock
+    // or feed different matrices into the same global call.
+    setParameters(w);
+
+    const Eigen::Index n = x.rows();
+
+    // Build the training kernel matrix on this rank only:
+    // serial_per_rank=true skips the round-robin block distribution
+    // and the MPI_Reduce that the default assembly fires. Required by
+    // the SVGD per-rank oracle (each rank holds a different theta_k;
+    // a collective would deadlock on mismatched matrices).
+    EigenMatrix C_local;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
+                                     /*serial_per_rank=*/true);
+    if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+    Eigen::VectorXd uDdim_local;
+    extractUniqueIndices(x_ind, uDdim_local);
+
+    Eigen::LLT<EigenMatrix> llt(C_local);
+    if (llt.info() != Eigen::Success) {
+        // Non-PD kernel -- fall back to NaN energy + zero gradient,
+        // mirroring the distributed evaluator's failure path so SVGD
+        // (and other consumers) treat both backends identically.
+        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
+        return;
+    }
+    const EigenMatrix L_local = llt.matrixL();
+
+    // b_local = L^{-1} y;  alpha_local = L^{-T} b_local = K^{-1} y.
+    const Eigen::VectorXd b_local =
+        L_local.triangularView<Eigen::Lower>().solve(y);
+    const Eigen::VectorXd alpha_local =
+        L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+
+    // log marginal likelihood: 0.5 [n log(2 pi) + 2 sum log diag(L)
+    //                              + b^T b]
+    //                          - log p(theta).
+    const double log_det = 2.0 * L_local.diagonal().array().log().sum();
+    const double e_data = 0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI)
+                                 + log_det + b_local.dot(b_local));
+    double e_prior = 0.0;
+    if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
+    if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
+    if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
+
+    const double energy = e_data + e_prior;
+    energy_and_gradient.energy = energy;
+
+    if (!std::isfinite(energy) ||
+        std::fabs(energy) <= std::numeric_limits<double>::epsilon()) {
+        // Mirror evaluateEnergyAndGradient: SCG's evaluate_penalized
+        // retry loop expects a sized zero gradient (not NaN) on
+        // degenerate energies.
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
+        return;
+    }
+
+    // Gradient w.r.t. hyperparameters via calculateGradientWithCovFunc,
+    // using local alpha + invC. Inline the Eigen-backend formula
+    // invC = L^{-T} L^{-1} directly: the linalg::cholesky_inverse
+    // dispatcher routes through pdpotri_ + scatter/gather collectives
+    // under SCALAPACK builds, which would deadlock here (each rank
+    // holds a different L_local). The dense inverse is fine for the
+    // small per-particle kernel matrices SVGD touches.
+    const EigenMatrix L_inv = L_local.triangularView<Eigen::Lower>().solve(
+        EigenMatrix::Identity(L_local.rows(), L_local.cols()));
+    EigenMatrix invC;
+    invC.noalias() = L_inv.transpose() * L_inv;
+
+    FieldMatrixd gdata;
+    FieldMatrixd gprior;
+    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
+                                 *const_cov_fun, gdata, gprior,
+                                 /*serial_per_rank=*/true);
+    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
+                                 *sexpat_cov_func, gdata, gprior,
+                                 /*serial_per_rank=*/true);
+
+    FieldMatrixd gprior_lik;
+    if (lik_gaussian) lik_gaussian->evaluateLogPriorGradient(gprior_lik);
+    if (gprior_lik.size() != 0) {
+        gprior_lik *= -1.;
+        gpr::field::appendRows(gprior, gprior_lik);
+    }
+
+    if (gprior.size() != 0) {
+        if (energy_and_gradient.gradient.rows() != gprior.size()) {
+            energy_and_gradient.gradient.resize(gprior.size());
+        }
+        energy_and_gradient.gradient =
+            Eigen::Map<const Eigen::VectorXd>(gdata.data(), gdata.size()) +
+            Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
+    } else {
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
     }
 }
 
@@ -1414,21 +1557,23 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
     // y_capture is moved into the closure so the lambda owns its
     // training-target snapshot for the duration of the fit -- the
     // closure outlives the local y_capture variable.
+    //
+    // Routing through evaluateEnergyAndGradientLocal (Eigen LLT, no
+    // collectives) is mandatory: SteinVariational::fit distributes
+    // particles round-robin across MPI ranks, so each grad_oracle call
+    // happens on a different theta_k per rank. The distributed
+    // evaluateEnergyAndGradient would call ScaLAPACK's pdpotrf as a
+    // collective and either deadlock or feed mismatched matrices into
+    // the same global call.
     Eigen::VectorXd y_capture = energy_and_gradient;
     const auto grad_oracle =
         [this, y_capture = std::move(y_capture)](
             const Eigen::VectorXd& theta) -> Eigen::VectorXd {
-        // EnergyAndGradient binds reference members to caller-owned
-        // storage; default ctor doesn't exist.
         double e_buf = 0.0;
         Eigen::VectorXd g_buf;
         EnergyAndGradient eg(e_buf, g_buf);
-        // evaluateEnergyAndGradient mutates kernel state via
-        // setParameters(theta). The outer ScopedKernelState below
-        // restores (magn, ls, sigma2) at scope exit so MAP-path
-        // callers see the original kernel state.
-        evaluateEnergyAndGradient(theta, R_matrix, R_indices, y_capture,
-                                  eg);
+        evaluateEnergyAndGradientLocal(theta, R_matrix, R_indices,
+                                       y_capture, eg);
         if (!std::isfinite(eg.energy) ||
             eg.gradient.size() != theta.size() ||
             !eg.gradient.allFinite()) {
@@ -1491,7 +1636,8 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
         }
         sigma2 = std::exp(th(th.size() - 1));
 
-        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local);
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
+                                         /*serial_per_rank=*/true);
         if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
         Eigen::LLT<EigenMatrix> llt(C_local);
         if (llt.info() != Eigen::Success) continue;
@@ -1560,7 +1706,8 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
         }
         sigma2 = std::exp(th(th.size() - 1));
 
-        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local);
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
+                                         /*serial_per_rank=*/true);
         if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
         Eigen::LLT<EigenMatrix> llt(C_local);
         if (llt.info() != Eigen::Success) continue;
