@@ -8,3 +8,4 @@ import GprOptim.NLLLandscape
 import GprOptim.LengthscaleConvergence
 import GprOptim.BMAVariance
 import GprOptim.DerivativeRKHS
+import GprOptim.CacheFreePosterior
