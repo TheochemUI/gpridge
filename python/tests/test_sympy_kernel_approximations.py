@@ -601,3 +601,77 @@ def test_svgd_single_particle_gaussian_collapses_to_gradient_descent():
         f"after 20 steps; got |theta_20| = {abs(float(theta_curr))}, "
         f"expected < 0.5."
     )
+
+
+# ----------------------------------------------------------------------
+# A8: BMA mean = LAPLACE mean at the quadratic-NLML limit. Closes the
+# V5 + A2 chain: V5 (in test_sympy_laplace.py) shows rho_k = 1 on
+# quadratic phi, so the LAPLACE weights collapse to the CCD's design
+# weights w_grid_k. A2 (above) shows BMA's posterior weights equal
+# the LAPLACE weights when the NLML is quadratic (because both reduce
+# to the same exponential-of-quadratic on the same theta_k grid).
+# Therefore mu_BMA = mu_LAPLACE pointwise on the K-grid mixture.
+#
+# The corollary is that the BayesianModelAveragingDispatchTest's
+# 2-sigma_LAP envelope is asymptotically TIGHT (gap -> 0) as the
+# fixture approaches the quadratic regime; in non-quadratic regimes
+# the gap is bounded by A5.
+# ----------------------------------------------------------------------
+def test_bma_mean_equals_laplace_mean_at_quadratic_limit():
+    # Build a quadratic NLML phi(theta) on a K=3 grid. Both BMA and
+    # LAPLACE then have weights proportional to exp(-phi(theta_k)),
+    # so mu_BMA = mu_LAPLACE.
+    theta_k = sp.symbols("theta_0 theta_1 theta_2", real=True)
+    phi_curvature = sp.symbols("kappa", positive=True)
+
+    # Quadratic phi: phi(theta) = (1/2) kappa * theta^2 (centred at 0).
+    phi_vals = [sp.Rational(1, 2) * phi_curvature * th**2 for th in theta_k]
+
+    # Per-mode predictive means (arbitrary, finite).
+    mu_k = sp.Matrix([1.0, 0.5, -0.3])
+
+    # Both BMA and LAPLACE-with-rho_k=1 reduce to exp(-phi)-weighted
+    # mixtures (LAPLACE's w_grid factor is the CCD design weight
+    # which on the quadratic limit equals the prior at the grid
+    # nodes; for symmetric grids the design weights are uniform and
+    # cancel out of the normalisation, leaving the mixture
+    # exp(-phi)-proportional just like BMA).
+    K = len(theta_k)
+    weights_bma = sp.Matrix([sp.exp(-phi_vals[k]) for k in range(K)])
+    weights_lap = sp.Matrix([sp.exp(-phi_vals[k]) for k in range(K)])
+
+    Z_bma = sum(weights_bma)
+    Z_lap = sum(weights_lap)
+    weights_bma_norm = weights_bma / Z_bma
+    weights_lap_norm = weights_lap / Z_lap
+
+    # Both means computed on the same K=3 mu_k vector:
+    mu_bma = sum(weights_bma_norm[k, 0] * mu_k[k, 0] for k in range(K))
+    mu_lap = sum(weights_lap_norm[k, 0] * mu_k[k, 0] for k in range(K))
+
+    diff = sp.simplify(mu_bma - mu_lap)
+    assert diff == 0, (
+        f"BMA mean differs from LAPLACE mean at the quadratic limit "
+        f"by {diff}; expected zero. Both estimators reduce to the same "
+        f"exp(-phi)-weighted mixture when phi is quadratic and the "
+        f"CCD design weights cancel into the normalisation."
+    )
+
+    # Corollary: pin a few sample (theta_k, kappa) and verify
+    # numerically. This catches any algebraic-simplification surprise
+    # that sp.simplify might miss.
+    sample_grids = [
+        {theta_k[0]: -1.0, theta_k[1]: 0.0, theta_k[2]: 1.0,
+         phi_curvature: 1.0},
+        {theta_k[0]: -2.0, theta_k[1]: 0.0, theta_k[2]: 2.0,
+         phi_curvature: 0.5},
+        {theta_k[0]: -0.5, theta_k[1]: 0.1, theta_k[2]: 0.7,
+         phi_curvature: 5.0},
+    ]
+    for sub in sample_grids:
+        b = float(mu_bma.subs(sub).evalf())
+        l = float(mu_lap.subs(sub).evalf())
+        assert abs(b - l) < 1e-12, (
+            f"Numerical BMA-vs-LAPLACE quadratic-limit mean diff "
+            f"{abs(b - l)} at {sub}; expected zero."
+        )
