@@ -233,6 +233,19 @@ public:
         return hutchinson_probes_;
     }
 
+    /// Inducing-point count for the Nystrom subset-of-data backend.
+    /// Default 0 means "auto-select min(64, n/2) at call time", which
+    /// matches the documented production rank in
+    /// gpr/linalg/nystrom/NystromFactor.h. Only consulted when
+    /// approx_mode_ == NYSTROM. Setting m == 0 keeps the auto rule;
+    /// setting m > 0 pins the rank to exactly that value (capped at
+    /// n at call time when the training set is smaller).
+    void setNystromRank(int m) noexcept { nystrom_rank_ = m; }
+    [[nodiscard]] int getNystromRank() const noexcept
+    {
+        return nystrom_rank_;
+    }
+
     /// Select which predictive path consumers should use. Default MAP
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
     /// through calculatePotentialLaplace (CCD mixture), BMA is reserved
@@ -659,6 +672,11 @@ private:
     /// HODLR gradient term. Only consulted when approx_mode_ ==
     /// HODLR.
     int hutchinson_probes_ = 16;
+
+    /// Inducing-point count for the Nystrom backend; 0 means use the
+    /// min(64, n/2) auto rule at call time. Only consulted when
+    /// approx_mode_ == NYSTROM.
+    int nystrom_rank_ = 0;
 
 public:
     /// SVGD particle posterior predict + variance. Routed via

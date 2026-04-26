@@ -19,6 +19,7 @@
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "../linalg/hodlr/HodlrFactor.h"
+#include "../linalg/nystrom/NystromFactor.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SteinVariational.h"
 #include "laplace/TCovSecondOrder.h"
@@ -1036,20 +1037,143 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     Eigen::VectorXd uDdim_local;
     extractUniqueIndices(x_ind, uDdim_local);
 
-    // Approx-mode branch: HODLR replaces the dense Eigen LLT with a
-    // hierarchical off-diagonal low-rank factor. The math layer
-    // (NLML formula, gradient closed form) is unchanged; only the
-    // O(n^3) dense Cholesky + O(n^3) explicit inverse become
-    // O(n log^2 n) factor + O(n^2 log n) inverse-via-solve_mat.
-    // Factorisation, solve, and log_det all happen below on a
-    // stack-local HodlrFactor; the dense path is unchanged when
-    // approx_mode_ == NONE.
+    // Approx-mode branch: HODLR or NYSTROM replaces the dense Eigen LLT
+    // with a structured low-rank factor. The math layer (NLML formula,
+    // gradient closed form) is unchanged; only the O(n^3) dense
+    // Cholesky + O(n^3) explicit inverse get cheaper:
+    //
+    //   HODLR:    O(n log^2 n) factor + O(n^2 log n) inverse-via-solve_mat.
+    //   NYSTROM:  O(n m^2 + m^3) factor + O(n^2 m) inverse-via-solve_mat.
+    //
+    // Factorisation, solve, and log_det all happen below on a stack-
+    // local factor; the dense path is unchanged when approx_mode_ ==
+    // NONE.
     Eigen::VectorXd alpha_local;
     EigenMatrix invC;
     double log_det = 0.0;
     bool factorise_ok = true;
 
-    if (approx_mode_ == ApproxMode::HODLR) {
+    if (approx_mode_ == ApproxMode::NYSTROM) {
+        // Pick the inducing rank: caller-pinned (nystrom_rank_ > 0) or
+        // the default min(64, n/2). 64 matches the production rank
+        // chosen in NystromFactor.h docs; n/2 keeps the SMW factor
+        // strictly cheaper than the dense LLT at small n.
+        std::size_t m = (nystrom_rank_ > 0)
+                            ? static_cast<std::size_t>(nystrom_rank_)
+                            : std::min<std::size_t>(64, static_cast<std::size_t>(n) / 2);
+        if (m > static_cast<std::size_t>(n)) m = static_cast<std::size_t>(n);
+        if (m == 0) {
+            factorise_ok = false;
+        } else {
+            // Inducing-point selection by farthest-point sampling on
+            // training rows. This gives a well-spread subset and
+            // (unlike random subsampling) is deterministic across
+            // ranks / runs. The training kernel rows of x are the
+            // natural feature vectors used by the SexpAt distance.
+            const auto idx =
+                gpr::linalg::nystrom::farthestPointSample(x, m);
+
+            // Build K_nm and K_mm by sub-extracting C_local rows /
+            // columns. C_local is the dense training kernel built
+            // above; we already paid the O(n^2) assembly cost to get
+            // it. K_nm = C_local[:, idx], K_mm = C_local[idx, idx].
+            // The SMW form needs K_nm (n x m) and K_mm (m x m), no
+            // separate kernel oracle required.
+            //
+            // The Williams-Seeger / Titsias Nystrom form approximates
+            // the SIGNAL kernel K, not the noisy C_local. C_local has
+            // the LikGaussian noise (sigma_lik^2 * I_n added uniformly
+            // to every row by LikGaussian::evaluateTrainingCovariance-
+            // Matrix) plus jitter on its diagonal. We extract
+            // K_signal = C_local - sigma^2 I to recover the true
+            // kernel, build Q = K_nm K_mm^{-1} K_nm^T from K_signal,
+            // then SMW-invert (Q + sigma^2 I) to recover the GP
+            // solution. Without this subtraction the SMW formula
+            // double-counts sigma^2 (it appears once on the diagonal
+            // of K_nm/K_mm via C_local and again as the SMW
+            // regulariser) and the Nystrom inverse becomes
+            // (K_signal + 2 sigma^2 I)^{-1} instead of
+            // (K_signal + sigma^2 I)^{-1}, biasing the gradient.
+            const double sigma2_lik =
+                lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+            const double sigma2_in_C =
+                sigma2_lik + jitter_sigma2;
+            EigenMatrix K_mm(static_cast<Eigen::Index>(m),
+                             static_cast<Eigen::Index>(m));
+            EigenMatrix K_nm(static_cast<Eigen::Index>(n),
+                             static_cast<Eigen::Index>(m));
+            for (std::size_t j = 0; j < m; ++j) {
+                const Eigen::Index col_idx =
+                    static_cast<Eigen::Index>(idx[j]);
+                K_nm.col(static_cast<Eigen::Index>(j)) =
+                    C_local.col(col_idx);
+                for (std::size_t i = 0; i < m; ++i) {
+                    K_mm(static_cast<Eigen::Index>(i),
+                         static_cast<Eigen::Index>(j)) =
+                        C_local(static_cast<Eigen::Index>(idx[i]), col_idx);
+                }
+            }
+            // Subtract sigma^2 from K_signal positions: from the m
+            // diagonal entries of K_mm, and from the m sub-diagonal
+            // entries (i, idx[i]) of K_nm where i corresponds to the
+            // inducing rows. (K_nm[i, j] for i not in idx is
+            // K_signal[i, idx[j]] -- already noise-free since the
+            // noise diagonal only touches diagonal entries.)
+            for (std::size_t j = 0; j < m; ++j) {
+                K_mm(static_cast<Eigen::Index>(j),
+                     static_cast<Eigen::Index>(j)) -= sigma2_in_C;
+                K_nm(static_cast<Eigen::Index>(idx[j]),
+                     static_cast<Eigen::Index>(j)) -= sigma2_in_C;
+            }
+            // K_mm jitter: at saturated kernel hyperparameters
+            // (e.g. lengthScale >> distance) the SexpAt kernel
+            // collapses to the all-ones matrix and K_mm becomes
+            // rank-1 on which Cholesky fails. Probe with a trial
+            // Cholesky first; only if that fails add a small
+            // relative jitter (1e-10 * ||K_mm||_F / m). This keeps
+            // Q == K exactly in the m == n / well-conditioned-K_mm
+            // regime (inducing-equals-training Nystrom is supposed
+            // to be algebraically exact, A1 in
+            // python/tests/test_sympy_kernel_approximations.py)
+            // and only biases Q when the kernel itself has
+            // collapsed.
+            {
+                Eigen::LLT<EigenMatrix> trial(K_mm);
+                if (trial.info() != Eigen::Success) {
+                    const double k_mm_jitter = std::max(
+                        1e-10,
+                        1e-8 * K_mm.norm() / static_cast<double>(m));
+                    K_mm.diagonal().array() += k_mm_jitter;
+                }
+            }
+
+            // SMW regulariser sigma^2 = sigma2_in_C (the same noise
+            // we just subtracted out of K_nm/K_mm). With K_nm/K_mm
+            // now representing the noise-free signal kernel, the SMW
+            // form (Q + sigma^2 I)^{-1} reproduces the dense
+            // (K_signal + sigma^2 I)^{-1} = C_local^{-1} exactly when
+            // m == n (Q == K_signal) and approximates it for m < n.
+            //
+            // When sigma2_in_C is too small for the SMW arithmetic
+            // (1/sigma^4 amplifies A^{-1} rounding past the dominant
+            // term), we floor at K_nm.squaredNorm() / m * 1e-8 -- at
+            // kernel magnitude O(1) this gives sigma^2 floor ~ 1e-8,
+            // a benign bias far below the SVGD step-size budget.
+            const double k_nm_fro2 = K_nm.squaredNorm();
+            const double sigma2_floor = std::max(
+                1e-12, 1e-8 * k_nm_fro2 / static_cast<double>(m));
+            const double sigma2 = std::max(sigma2_in_C, sigma2_floor);
+
+            gpr::linalg::nystrom::NystromFactor nystrom;
+            if (!nystrom.factorise(K_nm, K_mm, sigma2, m)) {
+                factorise_ok = false;
+            } else {
+                alpha_local = nystrom.solve(y);
+                log_det = nystrom.log_det();
+                invC = nystrom.solve_mat(EigenMatrix::Identity(n, n));
+            }
+        }
+    } else if (approx_mode_ == ApproxMode::HODLR) {
         gpr::linalg::hodlr::HodlrFactor hodlr;
         // Defaults match the HodlrBackendTest fixture: leaf=64,
         // max_rank=120, tol=1e-8 keep ||K_HODLR - K||_F / ||K||_F
