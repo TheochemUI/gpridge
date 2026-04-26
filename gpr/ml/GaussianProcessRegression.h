@@ -642,6 +642,14 @@ public:
     }
 
 private:
+    // Monotonically-increasing version stamp on the training set. Bumped
+    // by updateModelWithFullData() and any other code path that mutates
+    // R_matrix / R_indices / energy_and_gradient. Caches that depend on
+    // the training data (Laplace Hessian + CCD grid; SVGD particles)
+    // compare their last-fit version against this stamp and rebuild on
+    // mismatch.
+    std::size_t training_data_version_ = 0;
+
     // Laplace / INLA cache. Populated lazily by ensureLaplaceFit(); cleared
     // by invalidateLaplaceFit() whenever hyperparameters change. Forward-
     // declared so the unique_ptr doesn't pull LaplaceINLA.h into the
@@ -651,6 +659,9 @@ private:
     // separates setHessian/buildGrid/fit), so we track validity here
     // until that's lifted into the LaplaceINLA class itself.
     bool laplace_fit_valid_ = false;
+    // training_data_version_ at the time the Laplace cache was last
+    // rebuilt. ensureLaplaceFit() rebuilds when this falls out of sync.
+    std::size_t laplace_fit_data_version_ = 0;
     // Analytical 2nd-order TCOV correction cache. Built once per outer
     // iter at the MAP state; reused across every calculatePotentialLaplace
     // call until invalidateLaplaceFit() drops it. Validity is owned by
@@ -672,6 +683,12 @@ private:
     /// SVGD knobs (T, eps, conv_tol, init_f0). Default-constructed
     /// matches the prior hardcoded literals (T=30, eps=0.05, ...).
     laplace::SteinVariationalConfig svgd_config_{};
+    // training_data_version_ at the time the SVGD particle cache was
+    // last fit. ensureSVGDFit() rebuilds particles when this falls out
+    // of sync; the SVGD gradient oracle captures R_matrix and
+    // energy_and_gradient by value at fit time, so a stale cache
+    // would predict against training data the dimer no longer holds.
+    std::size_t svgd_fit_data_version_ = 0;
 
 public:
     /// SVGD particle posterior predict + variance. Routed via
