@@ -51,6 +51,8 @@ test_array = [  #
         files('gpr/ml/laplace/HodlrSVGDOracleTest.cpp')],
     ['test_nystrom_svgd_oracle',
         files('gpr/ml/laplace/NystromSVGDOracleTest.cpp')],
+    ['test_hodlr_scg_oracle',
+        files('gpr/ml/laplace/HodlrSCGOracleTest.cpp')],
     ['test_observation_lik',
         files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
