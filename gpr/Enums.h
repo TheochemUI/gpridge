@@ -47,6 +47,8 @@ enum class DistanceMetricType { MAX_1D_LOG, RMSD, EMD };
 
 enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 
+namespace gpr {
+
 /// Kernel-Cholesky approximation backend selector for the per-call
 /// dense Cholesky path inside evaluateEnergyAndGradientLocal (the
 /// SVGD per-particle oracle). The LAPLACE-INLA mixture math, the
@@ -61,5 +63,7 @@ enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 ///             plus N=10-30 probes for the trace term, scaling
 ///             O(N n log^2 n) per gradient component vs dense O(n^3).
 enum class ApproxMode { NONE, HODLR };
+
+}  // namespace gpr
 
 #endif /* GPR_ENUMS_H_ */
