@@ -1118,62 +1118,14 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             break;
         }
 
-        // Under LAPLACE uncertainty mode: skip the SCG hyperparameter
-        // re-fit once the initial optimize() has run. The Laplace CCD
-        // mixture integrates out the hyperparameter posterior around the
-        // first MAP, so subsequent dimer iterations reuse that mixture
-        // instead of paying ~15 Cholesky factorisations per SCG to
-        // reconverge a point estimate. We MUST still refresh the
-        // training-data state (R_matrix, R_indices, energy_and_gradient,
-        // L, b, a) because all_obs grew since the last call -- otherwise
-        // calculatePotentialLaplace would predict against a frozen GP
-        // that knows nothing about the new observations and the dimer
-        // wanders into the wrong basin. invalidateLaplaceFit() forces
-        // ensureLaplaceFit() to rebuild the CCD grid and Hessian from the
-        // updated training set on the next predict.
-        // MAP mode preserves the original behaviour (full SCG re-fit
-        // every outer iteration) for bit-identical comparability.
-        // All non-MAP uncertainty modes anchor at theta_star and don't
-        // strictly need a per-outer-iter SCG re-fit:
-        //   - LAPLACE: CCD mixture integrates over a frozen theta_star
-        //   - EB: MAP point estimate at theta_star + LAPLACE variance
-        //   - SVGD: particles initialised at theta_star, evolved by
-        //     the SVGD oracle (which still uses the latest training data
-        //     via the grad oracle's R_matrix capture)
-        // BMA / MAP keep the full SCG re-fit because they don't have an
-        // alternative anchoring strategy.
-        const auto mode = gpr_model->getUncertaintyMode();
-        // Skip SCG re-fit only for modes that genuinely marginalise the
-        // hyperparameter posterior: LAPLACE (CCD mixture over theta_star)
-        // and SVGD (particle posterior). EB *predicts* with MAP -- it
-        // would freeze theta_star at iter-0 cold-start, which on small-
-        // data fixtures (CuH2 init n_obs=2) is far from converged and
-        // the predictive mean's gradient never reaches stop_dimer_gp ->
-        // dimer runs to num_bigiter=300, ~75x slower than MAP. EB stays
-        // on the full SCG path to keep theta_star refined; the only EB
-        // vs MAP delta on the predict path is the LAPLACE variance,
-        // which is gated off by default (variance_accept_tau=0).
-        const bool nonmap_skip_refit =
-            (mode == gpr::UncertaintyMode::LAPLACE ||
-             mode == gpr::UncertaintyMode::SVGD) &&
-            gpr_model->hasBeenOptimized();
-        const bool laplace_skip_refit = nonmap_skip_refit;
-        if (!laplace_skip_refit) {
-            gpr_model->setHyperparameters(all_obs, atoms_config);
-            optimizeGPRModel();
-        } else {
-            gpr_model->updateModelWithFullData(all_obs);
-            // Skip-SCG means theta_star is unchanged across this outer
-            // iter; the Hessian + CCD grid built at theta_star are
-            // therefore still valid (only mildly stale w.r.t. the grown
-            // training set, which the design accepts -- empirically the
-            // Hessian curvature is dominated by hyperparameter geometry,
-            // not the marginal contribution of one new observation).
-            // Avoiding invalidate here saves the dominant
-            // assembleExactHessian rebuild (10 directional curvature
-            // probes x ~5 N x N ScaLAPACK collective solves each =
-            // ~125s/run on d016 PET-MAD np=8).
-        }
+        // Every outer iter pays a full SCG re-fit + per-call Laplace /
+        // SVGD / BMA fit. The per-call fit cost is bounded by the
+        // distributed collectives (Commits C, D in the cache-free
+        // redesign); the wall-time win for non-MAP modes comes from
+        // variance-gated acquisition skipping accurate force evaluations,
+        // not from skipping per-iter hyperparameter optimisation.
+        gpr_model->setHyperparameters(all_obs, atoms_config);
+        optimizeGPRModel();
 
         orient_old = orient;
         orient = orient_init;
@@ -1272,35 +1224,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        // Same skip-rule as the outer rotation loop: under LAPLACE keep
-        // the initial hyperparameter fit + rely on the CCD mixture to
-        // marginalise remaining posterior uncertainty as the training
-        // set grows. See the comment at the sibling call site above for
-        // why we still need updateModelWithFullData + invalidateLaplaceFit
-        // (the GP training-data state and the CCD grid Hessian are both
-        // a function of all_obs, which grew since the last call).
-        // Skip SCG re-fit only for modes that genuinely marginalise the
-        // hyperparameter posterior (see sibling-site comment ~line 1145
-        // for why EB cannot ride this fast path). MAP / BMA / EB fall
-        // through to the full SCG re-fit; LAPLACE / SVGD reuse the
-        // theta_star anchor.
-        const auto mode_relax = gpr_model->getUncertaintyMode();
-        const bool laplace_skip_refit_relax =
-            (mode_relax == gpr::UncertaintyMode::LAPLACE ||
-             mode_relax == gpr::UncertaintyMode::SVGD) &&
-            gpr_model->hasBeenOptimized();
-        if (!laplace_skip_refit_relax) {
-            gpr_model->setHyperparameters(
-                all_obs, atoms_config, reinitialize_hyperparameters,
-                reinitialize_hyperparameters, reinitialize_hyperparameters);
-            optimizeGPRModel();
-        } else {
-            gpr_model->updateModelWithFullData(all_obs);
-            // See sibling site (~line 1115): keep the LaplaceFit cached
-            // across outer iters when SCG is skipped (theta_star is
-            // unchanged), avoiding the dominant assembleExactHessian
-            // rebuild cost.
-        }
+        // Every outer iter pays a full SCG re-fit + per-call Laplace /
+        // SVGD / BMA fit. The per-call fit cost is bounded by the
+        // distributed collectives in the cache-free redesign; the wall-
+        // time win for non-MAP modes comes from variance-gated
+        // acquisition skipping accurate force evaluations.
+        gpr_model->setHyperparameters(
+            all_obs, atoms_config, reinitialize_hyperparameters,
+            reinitialize_hyperparameters, reinitialize_hyperparameters);
+        optimizeGPRModel();
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
