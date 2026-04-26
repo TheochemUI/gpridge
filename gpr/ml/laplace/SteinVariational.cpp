@@ -166,13 +166,25 @@ int SteinVariational::fit(GradOracle grad_oracle, int T, double eps,
     int t_done = 0;
     for (int t = 0; t < T; ++t) {
         // Compute log-posterior gradients at each particle.
+        // Distribute the K per-particle gradient oracle calls across
+        // MPI ranks (round-robin). Each oracle call assembles K(theta_k)
+        // and Cholesky-factors it; the K calls are fully independent,
+        // so the distributed cost is K / nprocs Choleskies per rank
+        // instead of K sequential. After the local pass an
+        // MPI_Allreduce on a stacked (K * p)-vector buffer collects
+        // every rank's owned gradients.
+        //
+        // CRITICAL invariant: the grad_oracle must NOT call any MPI /
+        // ScaLAPACK collective inside (pdpotrf, MPI_Allreduce, etc.)
+        // because each rank holds a different particle here -- a
+        // collective would either deadlock or feed different matrices
+        // into the same global call. The SVGD oracle wired by
+        // GaussianProcessRegression::fitSVGDFromScratch satisfies this
+        // by routing through the local-only Eigen LLT path
+        // evaluateEnergyAndGradientLocal.
         std::vector<Eigen::VectorXd> grads(K, Eigen::VectorXd::Zero(p));
         bool any_nan = false;
         for (std::size_t k = 0; k < K; ++k) {
-            // Round-robin ownership: rank r owns particles k where
-            // k % mpi_size == r. Ranks that don't own k leave grads[k]
-            // as zero; the Allreduce sum across ranks recovers the
-            // owner's value (zeros from non-owners contribute nothing).
             if (static_cast<int>(k) % mpi_size != mpi_rank) continue;
             grads[k] = grad_oracle(particles_[k]);
             if (grads[k].size() != p || !grads[k].allFinite()) {

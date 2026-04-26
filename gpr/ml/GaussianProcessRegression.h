@@ -109,7 +109,8 @@ public:
     // used to be trcov
     void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
-                                          EigenMatrix& cov_matrix);
+                                          EigenMatrix& cov_matrix,
+                                          bool serial_per_rank = false);
 
     /**
      * @brief Evaluate covariance matrix between two input vectors.
@@ -128,7 +129,8 @@ public:
     void evaluateCovarianceMatrix(const EigenMatrix& x1, const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
                                   const Eigen::VectorXd& x2_ind,
-                                  EigenMatrix& C) const;
+                                  EigenMatrix& C,
+                                  bool serial_per_rank = false) const;
 
     /**
      * @brief Extract unique indices from the input vector.
@@ -388,7 +390,8 @@ private:
                                       const Eigen::VectorXd& b,
                                       [[maybe_unused]] const EigenMatrix& invC,
                                       CovFunc& cov_func, FieldMatrixd& gdata,
-                                      FieldMatrixd& gprior);
+                                      FieldMatrixd& gprior,
+                                      bool serial_per_rank = false);
 
     /**
      * @brief Apply covariance function to build the kernel matrix.
@@ -398,7 +401,8 @@ private:
                                  const Eigen::VectorXd& ind_Ddim,
                                  const Eigen::VectorXd& uDdim,
                                  CovFunc& sexpat_cov_func, EigenMatrix& Ktemp,
-                                 bool do_reduce = true) const;
+                                 bool do_reduce = true,
+                                 bool serial_per_rank = false) const;
 
     /**
      * @brief Apply cross-covariance function between two sets of inputs.
@@ -668,6 +672,30 @@ private:
     /// Returns false on initFromCCD or fit failure. No across-call state.
     bool fitSVGDFromScratch(const LaplaceINLA& laplace,
                             laplace::SteinVariational& out);
+
+public:
+    /// Local-only counterpart to evaluateEnergyAndGradient: every linear
+    /// algebra step uses Eigen LLT on the rank's local heap rather than
+    /// the ScaLAPACK collective Cholesky. Required by callers that want
+    /// to evaluate the GP NLML at many hyperparameter samples in
+    /// parallel across MPI ranks (each rank holds a different theta);
+    /// a collective inside that loop would either deadlock or feed
+    /// different matrices into the same global call.
+    ///
+    /// Mutates rank-local kernel state via setParameters(w) the same
+    /// way the distributed evaluator does; pair with ScopedKernelState
+    /// at the call-site if the caller needs to restore (magn, ls,
+    /// sigma2) after a sweep.
+    ///
+    /// Does NOT touch member L, b, a, or C (the distributed Cholesky
+    /// state); writes only into the caller-supplied
+    /// energy_and_gradient out parameter.
+    void evaluateEnergyAndGradientLocal(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        EnergyAndGradient& energy_and_gradient);
+
+private:
 
 public:
     /// SVGD config getters/setters. Default-constructed
