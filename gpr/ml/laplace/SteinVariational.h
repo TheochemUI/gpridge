@@ -142,6 +142,11 @@ public:
         particles_.clear();
     }
 
+    /// Clear the fitted flag without disturbing particles_, so the next
+    /// fit() call runs the SVGD update loop again from the current
+    /// particle configuration instead of returning the cached fit.
+    void markUnfitted() noexcept { fitted_ = false; }
+
 private:
     /// RBF kernel matrix k(theta_i, theta_j) = exp(-||...||^2 / 2h^2).
     /// h is the median heuristic bandwidth (Liu & Wang 2016 Eq. 8).
