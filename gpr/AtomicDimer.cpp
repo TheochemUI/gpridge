@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <memory>
 
 #include "../managers/io/FileManager.h"
 #include "Enums.h"
@@ -703,6 +704,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    // Rank-gate so concurrent ranks do not race on the shared H5 file.
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        if (rank != 0) return;
+    }
+#endif
     gpr::io::H5Dumper file("gpr_optim_out.h5",
                            gpr::io::H5Dumper::Mode::OpenOrCreate);
     const std::string base = "/" + addl_group + "/" + std::to_string(idx);
@@ -1118,8 +1129,26 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
 
 #ifdef WITH_HDF5
-    gpr::io::H5Dumper file("gpr_optim_out.h5",
-                           gpr::io::H5Dumper::Mode::Overwrite);
+    // Rank-gate the H5 trace: only rank 0 writes; other ranks keep `file`
+    // null and skip the dump calls below. Avoids concurrent ranks racing
+    // on H5Fcreate / H5Gopen2 against the same on-disk file.
+    bool h5_writer = true;
+#ifdef GPR_LINALG_SCALAPACK
+    {
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            int rank = 0;
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            h5_writer = (rank == 0);
+        }
+    }
+#endif
+    std::unique_ptr<gpr::io::H5Dumper> file;
+    if (h5_writer) {
+        file = std::make_unique<gpr::io::H5Dumper>(
+            "gpr_optim_out.h5", gpr::io::H5Dumper::Mode::Overwrite);
+    }
 #endif
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
         log_man << "Outer rotational iteration: " << outer_iter << "\n";
@@ -1149,15 +1178,15 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         gpr::field::appendRows(approx_obs.R, temp);
         gpr_model->calculatePotentialDispatched(approx_obs);
 #ifdef WITH_HDF5
-        {
+        if (file) {
             const std::string base =
                 "/initial_rotations/" + std::to_string(outer_iter);
-            file.dump(base + "/positions", approx_obs.R.data(),
-                      approx_obs.R.size());
-            file.dump(base + "/gradients", approx_obs.G.data(),
-                      approx_obs.G.size());
-            file.dump(base + "/energy", approx_obs.E.data(),
-                      approx_obs.E.size());
+            file->dump(base + "/positions", approx_obs.R.data(),
+                       approx_obs.R.size());
+            file->dump(base + "/gradients", approx_obs.G.data(),
+                       approx_obs.G.size());
+            file->dump(base + "/energy", approx_obs.E.data(),
+                       approx_obs.E.size());
         }
 #endif
 
