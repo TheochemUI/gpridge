@@ -71,23 +71,54 @@ PETMAD_ARGS=(
 )
 CUH2_ARGS=(--potential cuh2)
 
+: "${BENCH_MODES_TIMEOUT_S:=4}"
+
 run_one() {
     local sys="$1" mode="$2" np="$3"
     local tag="${sys}_${mode}_np${np}"
     local log="${LOG_DIR}/${tag}.log"
     local cmd
+    # Run the mpirun subtree under `setsid` so it gets its own session
+    # + process group; on timeout we send SIGKILL to the whole group
+    # via `kill -KILL -<pid>` to nuke mpirun and every spawned gprd at
+    # once. The plain `timeout` wrapper around mpirun does not
+    # propagate SIGTERM to the child processes mpirun spawned, so the
+    # gprd workers keep running long after the timeout fires.
     if [[ "${sys}" == "cuh2" ]]; then
-        cmd=(mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
+        cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${CUH2_ARGS[@]}" --uncertainty-mode "${mode}")
     else
-        cmd=(mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
+        cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}")
     fi
-    local start_ns end_ns wall
+    local start_ns end_ns wall rc=0
     start_ns=$(date +%s%N)
-    "${cmd[@]}" > "${log}" 2>&1 || true
+    # Launch the wrapped mpirun in the background so we get its PID
+    # (which is also the new session PGID under setsid). Wait up to
+    # BENCH_MODES_TIMEOUT_S; on timeout, kill the whole process group.
+    "${cmd[@]}" > "${log}" 2>&1 &
+    local sid_pid=$!
+    local elapsed=0
+    while kill -0 "${sid_pid}" 2>/dev/null; do
+        if [[ "${elapsed}" -ge "${BENCH_MODES_TIMEOUT_S}" ]]; then
+            kill -KILL -- "-${sid_pid}" 2>/dev/null || true
+            sleep 1
+            rc=124
+            break
+        fi
+        sleep 1
+        elapsed=$((elapsed + 1))
+    done
+    if [[ "${rc}" == 0 ]]; then
+        wait "${sid_pid}" || rc=$?
+    else
+        wait "${sid_pid}" 2>/dev/null || true
+    fi
     end_ns=$(date +%s%N)
     wall=$(awk -v s="${start_ns}" -v e="${end_ns}" 'BEGIN{printf "%.3f", (e-s)/1e9}')
+    if [[ "${rc}" == "124" || "${rc}" == "137" ]]; then
+        wall="TIMEOUT"
+    fi
     local endpoint
     endpoint=$(grep -aoE '^-[0-9]+\.[0-9]+' "${log}" | head -1 || echo NA)
     local n_img
