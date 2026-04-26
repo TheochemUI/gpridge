@@ -434,15 +434,17 @@ void GaussianProcessRegression::calculateVarianceLocal(
 
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
-    // Fall back to MAP variance if the Laplace grid cannot be built.
-    if (!ensureLaplaceFit() || !laplace_cache_) {
+    // Build a fresh LaplaceINLA fit on the stack; falls back to MAP
+    // variance if the grid cannot be built.
+    LaplaceINLA local_laplace;
+    if (!fitLaplaceFromScratch(local_laplace)) {
         calculateVariance(image1);
         return;
     }
 
     const std::vector<Eigen::VectorXd>& theta_grid =
-        laplace_cache_->gridPoints();
-    const Eigen::VectorXd& w_grid = laplace_cache_->gridWeights();
+        local_laplace.gridPoints();
+    const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
     const int K = static_cast<int>(theta_grid.size());
     if (K == 0 || R_matrix.size() == 0) {
         calculateVariance(image1);
@@ -1409,96 +1411,40 @@ bool GaussianProcessRegression::assembleExactHessian(
     return true;
 }
 
-void GaussianProcessRegression::invalidateLaplaceFit()
+bool GaussianProcessRegression::fitSVGDFromScratch(
+    const LaplaceINLA& laplace, laplace::SteinVariational& out)
 {
-    laplace_fit_valid_ = false;  // LaplaceINLA has no valid() flag itself
-    if (tcov_cache_) tcov_cache_->invalidate();  // TCovSecondOrder.valid()
-    // NOTE: do NOT invalidate svgd_cache_ here. The SVGD fit oracle
-    // intentionally calls evaluateEnergyAndGradient(theta) at each
-    // particle, which routes through setParameters() -> this hook.
-    // If we cleared the SVGD particle vector mid-fit, the SVGD::fit
-    // loop would read freed memory at particles_[k+1]. The SVGD cache
-    // is anchored at theta_star and is only structurally invalidated
-    // when training data changes (separate hook below); hyperparameter
-    // perturbation during the SVGD oracle is the WHOLE POINT of SVGD.
-}
-
-void GaussianProcessRegression::invalidateSVGDFit()
-{
-    if (svgd_cache_) svgd_cache_->invalidate();  // SteinVariational.fitted()
-}
-
-bool GaussianProcessRegression::ensureSVGDFit()
-{
-    // Cache valid iff the particles are fitted AND were fitted on the
-    // current training set. The SVGD gradient oracle captures
-    // R_matrix and energy_and_gradient by value at fit time, so a
-    // training-data version mismatch means the closure points at a
-    // frozen snapshot of the GP that the dimer no longer holds.
-    if (svgd_cache_ && svgd_cache_->fitted() &&
-        svgd_fit_data_version_ == training_data_version_) {
-        return true;
-    }
-    // Need a valid LaplaceINLA fit first to get theta_star + L scale
-    // (the Hessian-eigendecomposition stretch matrix that initialises
-    // SVGD particles in z-space).
-    if (!ensureLaplaceFit() || !laplace_cache_) return false;
-
-    const bool warm_start =
-        svgd_cache_ && svgd_cache_->numParticles() > 0;
-    if (!svgd_cache_) {
-        svgd_cache_ = std::make_unique<laplace::SteinVariational>();
+    // Initialise particles from the CCD pattern in z-space then map
+    // through L_scale. theta_star + L_scale come from the caller-owned
+    // LaplaceINLA fit (the dimer fits Laplace fresh once per call and
+    // hands the resulting object here).
+    const auto& theta_star = laplace.theta0();
+    const auto& L_scale = laplace.lScale();
+    if (theta_star.size() == 0 || L_scale.rows() == 0) return false;
+    try {
+        out.initFromCCD(theta_star, L_scale);
+    } catch (const std::exception&) {
+        return false;
     }
 
-    // Cold start: initialise particles from the CCD pattern in z-space
-    // then map through L_scale. Warm start (training data grew, but
-    // particles from the previous fit are still in memory): keep the
-    // current particle locations as the initial state and let the
-    // SVGD oracle drift them toward the new posterior. Liu-Wang 2016
-    // sec 5 shows the update rule converges from any initial particle
-    // set with positive density on the target's support; reusing the
-    // last fit's particles cuts re-convergence to a handful of inner
-    // iterations instead of the full T = svgd_config_.n_iterations
-    // sweep from CCD scratch.
-    if (!warm_start) {
-        const auto& theta_star = laplace_cache_->theta0();
-        const auto& L_scale = laplace_cache_->lScale();
-        if (theta_star.size() == 0 || L_scale.rows() == 0) return false;
-        try {
-            svgd_cache_->initFromCCD(theta_star, L_scale);
-        } catch (const std::exception&) {
-            return false;
-        }
-    } else {
-        // Mark the fitted-flag dirty so SteinVariational::fit() runs
-        // the SVGD update loop again (its fast path returns when
-        // fitted() is already true).
-        svgd_cache_->markUnfitted();
-    }
-
-    // Capture training data + targets + n_hyperparameters for the
-    // gradient oracle. The SVGD oracle returns log-posterior gradient
-    // = -NLML gradient at the given theta. y_capture is moved into the
-    // closure so the lambda owns its training-target snapshot for the
-    // duration of the SVGD fit -- avoids the future-async footgun of
-    // capturing a stack local by reference.
+    // Capture training data + targets for the SVGD gradient oracle. The
+    // oracle returns the log-posterior gradient (= -NLML gradient).
+    // y_capture is moved into the closure so the lambda owns its
+    // training-target snapshot for the duration of the fit -- the
+    // closure outlives the local y_capture variable.
     Eigen::VectorXd y_capture = energy_and_gradient;
     const auto grad_oracle =
         [this, y_capture = std::move(y_capture)](
             const Eigen::VectorXd& theta) -> Eigen::VectorXd {
         // EnergyAndGradient binds reference members to caller-owned
-        // storage; default ctor doesn't exist. The caller pattern is
-        // (e_buf, g_buf, eg-binds-to-them, evaluate-fills-them).
+        // storage; default ctor doesn't exist.
         double e_buf = 0.0;
         Eigen::VectorXd g_buf;
         EnergyAndGradient eg(e_buf, g_buf);
         // evaluateEnergyAndGradient mutates kernel state via
-        // setParameters(theta), which routes to invalidateLaplaceFit
-        // (LAPLACE + TCOV caches dropped). The SVGD cache is NOT
-        // invalidated via this hook -- see invalidateLaplaceFit
-        // comment for why. ScopedKernelState in ensureSVGDFit
-        // restores the MAP kernel state at scope exit so subsequent
-        // MAP-path callers see the original kernel state.
+        // setParameters(theta). The outer ScopedKernelState below
+        // restores (magn, ls, sigma2) at scope exit so MAP-path
+        // callers see the original kernel state.
         evaluateEnergyAndGradient(theta, R_matrix, R_indices, y_capture,
                                   eg);
         if (!std::isfinite(eg.energy) ||
@@ -1506,22 +1452,16 @@ bool GaussianProcessRegression::ensureSVGDFit()
             !eg.gradient.allFinite()) {
             return Eigen::VectorXd::Zero(theta.size());
         }
-        // log-posterior gradient = -NLML gradient (NLML is negative
-        // log marginal likelihood; minimising NLML = maximising
-        // log-posterior).
+        // log-posterior gradient = -NLML gradient.
         return Eigen::VectorXd(-eg.gradient);
     };
 
     // Snapshot + restore kernel state across the SVGD fit -- the
     // gradient oracle mutates (magn, ls, sigma2) at each particle.
     laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
-    const int t_done = svgd_cache_->fit(grad_oracle, svgd_config_);
-    (void)t_done;  // TODO: surface in telemetry struct alongside config
-    if (svgd_cache_->fitted()) {
-        svgd_fit_data_version_ = training_data_version_;
-        return true;
-    }
-    return false;
+    const int t_done = out.fit(grad_oracle, svgd_config_);
+    (void)t_done;
+    return out.fitted();
 }
 
 void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
@@ -1530,12 +1470,18 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     // For mean: m(x) = (1/K) sum_k mu(x | theta_k). Each per-particle
     // mu uses local Eigen LLT (same path as calculateVarianceLaplace's
     // tile loop) to avoid ScaLAPACK collectives diverging across
-    // particles. Falls back to MAP if SVGD fit fails.
-    if (!ensureSVGDFit() || !svgd_cache_) {
+    // particles. Falls back to MAP if any fit step fails.
+    LaplaceINLA local_laplace;
+    if (!fitLaplaceFromScratch(local_laplace)) {
         calculatePotential(image1);
         return;
     }
-    const auto& particles = svgd_cache_->particles();
+    laplace::SteinVariational local_svgd;
+    if (!fitSVGDFromScratch(local_laplace, local_svgd)) {
+        calculatePotential(image1);
+        return;
+    }
+    const auto& particles = local_svgd.particles();
     if (particles.empty() || R_matrix.size() == 0 ||
         energy_and_gradient.size() == 0) {
         calculatePotential(image1);
@@ -1595,12 +1541,18 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
     // Variance via law of total variance over SVGD particles:
     //   Var_SVGD(x) = (1/K) sum_k var(x | theta_k)
     //               + (1/K) sum_k (mu(x | theta_k) - mu_bar)^2
-    // Falls back to MAP variance if SVGD fit fails.
-    if (!ensureSVGDFit() || !svgd_cache_) {
+    // Falls back to MAP variance if any fit step fails.
+    LaplaceINLA local_laplace;
+    if (!fitLaplaceFromScratch(local_laplace)) {
         calculateVariance(image1);
         return;
     }
-    const auto& particles = svgd_cache_->particles();
+    laplace::SteinVariational local_svgd;
+    if (!fitSVGDFromScratch(local_laplace, local_svgd)) {
+        calculateVariance(image1);
+        return;
+    }
+    const auto& particles = local_svgd.particles();
     if (particles.empty() || R_matrix.size() == 0 ||
         energy_and_gradient.size() == 0) {
         calculateVariance(image1);
@@ -1673,8 +1625,6 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;
-    // Hyperparameters changed: Laplace grid + Rue correction are stale.
-    invalidateLaplaceFit();
 
 #ifndef NDEBUG
     gpr::assertMsg(sexpat_cov_func != nullptr,
@@ -2170,36 +2120,18 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
     writeBMAOutput(v, N_im, D, image1);
 }
 
-bool GaussianProcessRegression::ensureLaplaceFit()
+bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 {
-    // Fast path: cache valid for the current hyperparameters AND the
-    // current training set. Both axes matter: the Hessian + CCD grid
-    // are functions of (theta_star, R_matrix, energy_and_gradient).
-    // setParameters() drops laplace_fit_valid_ on hyperparameter
-    // change; updateModelWithFullData() bumps training_data_version_
-    // on training-data change.
-    if (laplace_fit_valid_ && laplace_cache_ &&
-        laplace_fit_data_version_ == training_data_version_) {
-        return true;
-    }
-    // Drop the stale Hessian / TCOV cache before rebuilding so a
-    // partially-populated cache cannot confuse downstream valid() flags.
-    laplace_fit_valid_ = false;
-    if (tcov_cache_) tcov_cache_->invalidate();
-
-    // Extract theta* from the current kernel state. The Laplace mixture
-    // over hyperparameters sits in LOG-space to match the SCG
+    // Extract theta_star from the current kernel state. The Laplace
+    // mixture over hyperparameters sits in LOG-space to match the SCG
     // parameterisation (SCG optimises in log-space; eigendecomposition
     // and CCD grid stretch the Gaussian approximation there).
     //
-    // Convention from the scope-lockdown spec: theta = (log magnSigma2,
-    // log lengthscales..., log noise). Last element = log noise.
+    // Convention: theta = (log magnSigma2, log lengthscales..., log noise).
     if (sexpat_cov_func == nullptr) return false;
     const double magn_sigma2 = sexpat_cov_func->getMagnSigma2();
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
     const int n_ls = static_cast<int>(ls_ref.size());
-    // Use GPR's own sigma2 member (initialized from
-    // parameters.gp_sigma2.value in initialize(); tracked through setParameters).
     const double noise = sigma2;
     if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) return false;
 
@@ -2213,17 +2145,10 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     theta_star(theta_star.size() - 1) = std::log(noise);
 
     // Hessian at MAP via polarisation on evaluateDirectionalCurvature.
-    // Requires the directional oracle to be usable (SexpatCF getLengthScaleRef
-    // has size > 1, training cov matrix evaluated, alpha cached). If any
-    // precondition fails, fall back to the MAP path.
+    // Pass the actual training targets (energy_and_gradient) so the
+    // directional oracle's `if (b.rows() != y.rows())
+    // calculateMeanPrediction(y)` guard fires correctly when b is stale.
     const int p = static_cast<int>(theta_star.size());
-    // Pass the actual training targets (energy_and_gradient), not b
-    // = L^{-1} y. The downstream evaluateDirectionalCurvature needs y
-    // so its internal `if (b.rows() != y.rows()) calculateMeanPrediction(y)`
-    // guard fires correctly when b is stale (e.g. ensureLaplaceFit
-    // called before optimize). Previously this passed b -- the guard
-    // condition was always false (b.rows() == b.rows()) so the routine
-    // worked only by accident from a prior calculateMeanPrediction.
     Eigen::VectorXd y_for_curv;
     if (energy_and_gradient.size() > 0) y_for_curv = energy_and_gradient;
     else if (b.size() > 0) y_for_curv = b;  // legacy fallback
@@ -2233,36 +2158,33 @@ bool GaussianProcessRegression::ensureLaplaceFit()
     }
 
     try {
-        if (!laplace_cache_) {
-            laplace_cache_ = std::make_unique<LaplaceINLA>();
-        }
-        laplace_cache_->setTheta0(theta_star);
-        laplace_cache_->setHessian(H);
-        laplace_cache_->buildGrid();
-        // Note: fit() requires a KernelBuilder + y. We defer fit to the
-        // predict site so the closure captures the correct training data
-        // at call time; mark the structural setup as valid.
-        laplace_fit_valid_ = true;
-        laplace_fit_data_version_ = training_data_version_;
+        out.setTheta0(theta_star);
+        out.setHessian(H);
+        out.buildGrid();
+        // fit() needs a KernelBuilder + y; the predict-site does that
+        // step so the closure captures the right training data at call
+        // time. The structural setup (theta0 + H + CCD grid) is enough
+        // for the LAPLACE-mixture predict path.
         return true;
     } catch (const std::exception&) {
-        laplace_fit_valid_ = false;
         return false;
     }
 }
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    // Fall back to MAP if the Laplace grid cannot be built (non-PD
-    // Hessian, directional oracle guard, etc.). Safe to call at any
-    // point in the GPR lifetime.
-    if (!ensureLaplaceFit() || !laplace_cache_) {
+    // Build a fresh LaplaceINLA fit on the stack and a fresh
+    // TCovSecondOrder cache; both die at function exit. Falls back to
+    // MAP if the Laplace grid cannot be built (non-PD Hessian,
+    // directional oracle guard, etc.). Safe to call at any point.
+    LaplaceINLA local_laplace;
+    if (!fitLaplaceFromScratch(local_laplace)) {
         calculatePotential(image1);
         return;
     }
 
-    const std::vector<Eigen::VectorXd>& theta_grid = laplace_cache_->gridPoints();
-    const Eigen::VectorXd& w_grid = laplace_cache_->gridWeights();
+    const std::vector<Eigen::VectorXd>& theta_grid = local_laplace.gridPoints();
+    const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
     const int K = static_cast<int>(theta_grid.size());
     if (K == 0 || R_matrix.size() == 0) {
         calculatePotential(image1);
@@ -2306,42 +2228,22 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // directional derivative) in a single probe per d, then polarisation
     // (A7) to recover K_{ij} for i < j from sum-direction probes. It
     // solves (n_ls + 1) + (n_ls + 1)(n_ls + 2)/2 triangular systems for
-    // z_d and beta_{ij} on the MAP Cholesky, amortised across all
-    // predict calls in the outer dimer iteration.
+    // z_d and beta_{ij} on the MAP Cholesky.
     //
     // applyCorrection() builds the same directional cross-cov derivatives
     // at the query R_mod and assembles the scalar Taylor shift per
     // query point. If compute() refuses (n_ls <= 1 on a single-pairtype
-    // system, or Scalapack permutation is active) we fall back to MAP.
+    // system, or ScaLAPACK permutation is active) the correction is
+    // skipped and the predict reverts to the MAP path.
     const Eigen::VectorXd alpha_star = a;
     const Eigen::VectorXd theta_star = theta_grid.front();
 
-    // Build the 2nd-order cache while the MAP Cholesky + alpha are still
-    // the current kernel state. H_inv is assembled from the cached
-    // eigendecomposition inside LaplaceINLA. The cache depends on
-    // (theta_star, training data, L_star, alpha_star). theta_star is
-    // stable across an outer dimer iteration but training data is NOT
-    // (the dimer adds an observation per accurate-eval), so the cache
-    // is invalidated on training-data growth. Two hooks fire that:
-    //   - invalidateLaplaceFit(), called from setParameters() (SCG) and
-    //     directly from the dimer's full-SCG-rebuild path,
-    //   - the LAPLACE skip-SCG path's updateModelWithFullData() does
-    //     NOT currently invalidate; the cache's per-grid kernel
-    //     reassembly accommodates the mild staleness in the K_d
-    //     directional matrices because they depend only on theta_star,
-    //     not on the new training rows.
-    // Net: the cache rebuilds once per outer iter under MAP/full-SCG and
-    // once per dimer run under LAPLACE/skip-SCG.
-    if (!tcov_cache_) {
-        tcov_cache_ = std::make_unique<laplace::TCovSecondOrder>();
-    }
-    // Single source of truth: TCovSecondOrder::valid() is the cache's
-    // own state. compute() returns the same boolean it sets internally.
-    if (!tcov_cache_->valid()) {
-        const Eigen::MatrixXd H_inv = laplace_cache_->hessianInverse();
-        (void)tcov_cache_->compute(*this, H_inv);
-    }
-    const bool cache_ok = tcov_cache_->valid();
+    // Stack-local TCOV cache: built fresh from the LaplaceINLA fit's
+    // hessianInverse. Dies at function exit -- no across-call state.
+    laplace::TCovSecondOrder local_tcov;
+    const Eigen::MatrixXd H_inv = local_laplace.hessianInverse();
+    (void)local_tcov.compute(*this, H_inv);
+    const bool cache_ok = local_tcov.valid();
 
     // MAP prediction at theta*. calculatePotential uses the current a,
     // L, and sexpat kernel state (which ScopedKernelState guarantees is
@@ -2356,7 +2258,7 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     // Apply the analytical 2nd-order shift on top of the MAP prediction.
     // Non-op if the cache refused to populate.
     if (cache_ok) {
-        tcov_cache_->applyCorrection(*this, image1);
+        local_tcov.applyCorrection(*this, image1);
     }
 
     // We produce a single effective mixture slot (MAP + analytical
@@ -2919,28 +2821,11 @@ void GaussianProcessRegression::updateModelWithFullData(
 {
     aux::AuxiliaryFunctionality aux_func;
 
-    // Snapshot the observation count before reassembly so we can decide
-    // whether the training set actually grew (vs. just refreshed with
-    // the same data, which happens when the variance gate skipped an
-    // accurate force eval in the previous outer dimer iter).
-    const Eigen::Index prev_n_obs = R_indices.size() == 0
-        ? 0
-        : R_matrix.rows();
-
-    // Assemble matrices with the full dataset
+    // Assemble matrices with the full dataset.
     aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R, R_matrix,
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
-    // Stamp the new training set only when the observation count
-    // actually changed. Caches that depend on training data (Laplace
-    // Hessian + CCD grid; SVGD particles) refit on version mismatch;
-    // bumping unconditionally would force an unnecessary refit on
-    // every outer dimer iter even when the variance gate skipped the
-    // accurate force eval and the observation set is unchanged.
-    if (R_matrix.rows() != prev_n_obs) {
-        ++training_data_version_;
-    }
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);

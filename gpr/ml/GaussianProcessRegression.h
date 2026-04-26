@@ -28,6 +28,13 @@
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
+
+namespace gpr {
+class LaplaceINLA;  // out-param of fitLaplaceFromScratch (impl in cpp)
+namespace laplace {
+class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
+}  // namespace laplace
+}  // namespace gpr
 #include "gpr/ml/ParamOpt.h"
 #include "gpr/ml/PermutationUtils.h"
 
@@ -191,44 +198,16 @@ public:
      *
      * Equivalent to calculatePotential in API -- writes into image1.E and
      * image1.G -- but the predictive mean is the weighted-mixture mean over
-     * the CCD grid centered at the current MAP hyperparameters, not the
-     * point-MAP prediction. Requires ensureLaplaceFit() to have been
-     * called (or this routine calls it lazily if a fit is missing and
-     * theta_star/H are available).
+     * the CCD grid centred at the current MAP hyperparameters, plus the
+     * analytical 2nd-order TCOV correction. Builds the LaplaceINLA fit
+     * and the TCOV cache from scratch on every call (stack-locals, no
+     * across-call state).
      *
-     * If no Laplace fit is available (SCG did not converge, Hessian
-     * assembly failed, etc.), this falls back to the standard
-     * calculatePotential. Always safe to call.
+     * Falls back to the standard calculatePotential if any precondition
+     * fails (Hessian non-PD, directional oracle refuses, training data
+     * absent). Always safe to call.
      */
     void calculatePotentialLaplace(Observation& image1);
-
-    /**
-     * @brief Lazily fit a LaplaceINLA around the current hyperparameters.
-     *
-     * Uses evaluateDirectionalCurvature via assembleExactHessian for H,
-     * extracts theta* from the GPR's current parameter state, builds a
-     * p=N_hyperparameters CCD grid, and fits rho_k weights. Caches the
-     * result; invalidate by calling invalidateLaplaceFit() before the
-     * next setParameters / optimize.
-     *
-     * @returns true on success; false if the Hessian is non-PD or the
-     * fit throws. Falls back to MAP only on the next calculatePotentialLaplace
-     * call (no exception escapes).
-     */
-    bool ensureLaplaceFit();
-
-    /// Invalidate the cached Laplace fit (call after any hyperparameter
-    /// change so the next calculatePotentialLaplace rebuilds). Does
-    /// NOT invalidate the SVGD particle cache -- see invalidateSVGDFit
-    /// for that and the rationale comment in the cpp.
-    void invalidateLaplaceFit();
-    /// Invalidate the SVGD particle cache. Separate from
-    /// invalidateLaplaceFit because the SVGD fit oracle calls
-    /// setParameters() at every particle, and setParameters drives
-    /// invalidateLaplaceFit -- if we cleared the SVGD vector inside
-    /// that hook we'd corrupt the SVGD::fit loop reading particles_[k].
-    /// Call from the dimer outer-iter site when training data changes.
-    void invalidateSVGDFit();
 
     /// Select which predictive path consumers should use. Default MAP
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
@@ -255,11 +234,9 @@ public:
     /// AcquisitionStrategy consumers call this to respect the CLI flag.
     void calculateVarianceDispatched(Observation& image1);
 
-    /// Has optimize() been called at least once in this lifetime? The dimer
-    /// loop uses this under LAPLACE mode to skip redundant re-fits:
-    /// the Laplace mixture already integrates out hyperparameter
-    /// uncertainty, so a single fit at the start is sufficient on
-    /// training sets that grow slowly across outer iterations.
+    /// Has optimize() been called at least once in this lifetime?
+    /// Some callers (tests, telemetry) gate on whether SCG has produced
+    /// a defensible MAP estimate.
     bool hasBeenOptimized() const { return has_been_optimized_; }
 
     /**
@@ -643,53 +620,9 @@ public:
     }
 
 private:
-    // Monotonically-increasing version stamp on the training set. Bumped
-    // by updateModelWithFullData() and any other code path that mutates
-    // R_matrix / R_indices / energy_and_gradient. Caches that depend on
-    // the training data (Laplace Hessian + CCD grid; SVGD particles)
-    // compare their last-fit version against this stamp and rebuild on
-    // mismatch.
-    std::size_t training_data_version_ = 0;
-
-    // Laplace / INLA cache. Populated lazily by ensureLaplaceFit(); cleared
-    // by invalidateLaplaceFit() whenever hyperparameters change. Forward-
-    // declared so the unique_ptr doesn't pull LaplaceINLA.h into the
-    // header -- consumers that never touch Laplace don't pay the include.
-    std::unique_ptr<class LaplaceINLA> laplace_cache_;
-    // LaplaceINLA does not expose a single fitted() flag (its API
-    // separates setHessian/buildGrid/fit), so we track validity here
-    // until that's lifted into the LaplaceINLA class itself.
-    bool laplace_fit_valid_ = false;
-    // training_data_version_ at the time the Laplace cache was last
-    // rebuilt. ensureLaplaceFit() rebuilds when this falls out of sync.
-    std::size_t laplace_fit_data_version_ = 0;
-    // Analytical 2nd-order TCOV correction cache. Built once per outer
-    // iter at the MAP state; reused across every calculatePotentialLaplace
-    // call until invalidateLaplaceFit() drops it. Validity is owned by
-    // TCovSecondOrder::valid() (single source of truth, no shadow bool).
-    // Forward-declared so the unique_ptr doesn't pull TCovSecondOrder.h
-    // into the header.
-    std::unique_ptr<class laplace::TCovSecondOrder> tcov_cache_;
-
-    // Stein Variational Gradient Descent particle posterior cache.
-    // Populated lazily by ensureSVGDFit() when --uncertainty-mode=svgd
-    // selects the SVGD prediction path. Particles approximate samples
-    // from the marginal-likelihood posterior over hyperparameters
-    // (Liu & Wang 2016 NeurIPS). Validity is owned by
-    // SteinVariational::fitted() (single source of truth, no shadow
-    // bool). Invalidation: invalidateSVGDFit() (NOT invalidateLaplaceFit;
-    // the SVGD oracle would clear its own particles mid-fit otherwise --
-    // see invalidateLaplaceFit comment in the cpp).
-    std::unique_ptr<class laplace::SteinVariational> svgd_cache_;
     /// SVGD knobs (T, eps, conv_tol, init_f0). Default-constructed
-    /// matches the prior hardcoded literals (T=30, eps=0.05, ...).
+    /// matches the canonical literals (T=30, eps=0.05, conv_tol=1e-3).
     laplace::SteinVariationalConfig svgd_config_{};
-    // training_data_version_ at the time the SVGD particle cache was
-    // last fit. ensureSVGDFit() rebuilds particles when this falls out
-    // of sync; the SVGD gradient oracle captures R_matrix and
-    // energy_and_gradient by value at fit time, so a stale cache
-    // would predict against training data the dimer no longer holds.
-    std::size_t svgd_fit_data_version_ = 0;
 
 public:
     /// SVGD particle posterior predict + variance. Routed via
@@ -719,15 +652,24 @@ private:
     /// and calculateVarianceBMA.
     bool runBMAGrid(Observation& image1, BMAPrediction& pred_out);
 
-public:
-    /// Build SVGD particles by initialising from the LaplaceINLA CCD
-    /// stretch L and running T iterations of the Liu-Wang 2016 update
-    /// rule with the GP NLML gradient as the log-posterior gradient
-    /// oracle. Cached across predicts; invalidated by
-    /// invalidateSVGDFit() (NOT invalidateLaplaceFit; see comment in
-    /// the cpp).
-    [[nodiscard]] bool ensureSVGDFit();
+    /// Build a fresh LaplaceINLA fit centred on the current MAP
+    /// hyperparameters into the caller-owned out parameter. Computes
+    /// theta_star from the live kernel state, assembles the exact
+    /// Hessian via assembleExactHessian, builds the CCD grid. Returns
+    /// false if any precondition fails (missing kernel, non-PD Hessian,
+    /// LaplaceINLA::buildGrid throws); caller falls back to MAP.
+    /// No across-call state.
+    bool fitLaplaceFromScratch(LaplaceINLA& out);
 
+    /// Build a fresh SVGD particle posterior into the caller-owned out
+    /// parameter. Requires a valid LaplaceINLA fit (passed by const ref)
+    /// for the theta_star anchor and L_scale stretch matrix. The SVGD
+    /// gradient oracle captures the current training data by value.
+    /// Returns false on initFromCCD or fit failure. No across-call state.
+    bool fitSVGDFromScratch(const LaplaceINLA& laplace,
+                            laplace::SteinVariational& out);
+
+public:
     /// SVGD config getters/setters. Default-constructed
     /// SteinVariationalConfig matches the prior hardcoded literals
     /// (T=30, eps=0.05, conv_tol=1e-3) so existing callers stay
