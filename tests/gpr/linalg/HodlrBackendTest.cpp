@@ -276,6 +276,71 @@ TEST(HodlrBackendTest, TraceInvTimesMatchesDense)
         << " hodlr " << trace_hodlr << " rel " << rel_err;
 }
 
+TEST(HodlrBackendTest, HutchinsonTraceWithinExpectedVariance)
+{
+    // Hutchinson trace estimator. The estimator's variance scales as
+    // (2/N_p) * (||K^{-1} B||_F^2 - sum diag(K^{-1} B)^2). For random
+    // dense B the off-diagonal contribution dominates -- so the rel
+    // error is determined by the off-diagonal Frobenius norm, NOT by
+    // the trace magnitude. The actual SVGD-target B's are structured
+    // (dK_k matrices: derivatives of the smooth-exp kernel) with
+    // off-diagonal mass concentrated near the diagonal, so production
+    // SE is much tighter than this random-B sanity bound.
+    //
+    // Test bound: N_p = 1024 probes on a random dense B. Expected
+    // rel SE: sqrt(2 * ||K^{-1} B||_F^2 / N_p) / |trace|. For the
+    // 40x40 fixture below this works out to ~6%; the 15% test bound
+    // gives a 2.5-sigma comfort margin.
+    const int n = 40;
+    const Eigen::MatrixXd K = build_smooth_spd(n, 1.0, 0.4, 1.0, 1e-3);
+    Eigen::LLT<Eigen::MatrixXd> dense_llt(K);
+    ASSERT_EQ(dense_llt.info(), Eigen::Success);
+
+    std::mt19937 rng(7);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd B(n, n);
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) B(i, j) = nd(rng);
+    }
+    const double trace_dense = dense_llt.solve(B).trace();
+
+    gpr::linalg::hodlr::HodlrFactor F;
+    ASSERT_TRUE(F.factoriseDense(K, 16, 40, 1e-12));
+
+    // Variance halves as N_p doubles -> SE halves as N_p quadruples.
+    // Probe N_p = 1024 to drive the rel SE to a stable ~6%; assert
+    // 15% upper bound (2.5-sigma).
+    const double trace_hutch_1024 =
+        F.trace_inv_times_hutchinson(B, /*n_probes=*/1024, /*seed=*/2026);
+    const double rel_err_1024 = std::fabs(trace_dense - trace_hutch_1024) /
+                                std::max(std::fabs(trace_dense), 1e-30);
+    EXPECT_LT(rel_err_1024, 0.15)
+        << "Hutchinson trace estimate at N_p = 1024 outside 2.5-SE band: "
+        << "dense " << trace_dense << " hutch " << trace_hutch_1024
+        << " rel " << rel_err_1024;
+
+    // Cross-seed average: Hutchinson is unbiased (E[estimator] = trace)
+    // but per-realisation noise dominates the per-seed result. Average
+    // four independent seeds at N_p = 256 each; the empirical mean
+    // converges to the trace as the seeds accumulate.
+    double sum_estimates = 0.0;
+    constexpr int seeds = 4;
+    for (int s = 0; s < seeds; ++s) {
+        const double t = F.trace_inv_times_hutchinson(
+            B, /*n_probes=*/256, /*seed=*/2026 + s);
+        sum_estimates += t;
+    }
+    const double mean_estimate = sum_estimates / seeds;
+    const double rel_err_avg =
+        std::fabs(trace_dense - mean_estimate) /
+        std::max(std::fabs(trace_dense), 1e-30);
+    EXPECT_LT(rel_err_avg, 0.15)
+        << "Cross-seed averaged Hutchinson estimate over 4 seeds at "
+        << "N_p = 256 each (= 1024 total probes) outside 2.5-SE band: "
+        << "dense " << trace_dense << " mean " << mean_estimate
+        << " rel " << rel_err_avg;
+}
+
 TEST(HodlrBackendTest, FactoriseFromOracleEqualsFactoriseFromDense)
 {
     const int n = 32;

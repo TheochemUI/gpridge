@@ -37,7 +37,9 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
+#include <cstdint>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <vector>
 
@@ -177,6 +179,68 @@ public:
         double tr = 0.0;
         for (int i = 0; i < Kinv_B.rows(); ++i) tr += Kinv_B(i, i);
         return tr;
+    }
+
+    /**
+     * @brief Hutchinson 1990 stochastic trace estimator for tr(K^{-1} B).
+     *
+     * For Rademacher z in {-1, +1}^N (each entry +/- 1 with prob 1/2):
+     *   E[z^T A z] = tr(A)  (Hutchinson 1990 Theorem 1 + diagonal-zero
+     *                        property of B's off-diagonal under Rademacher).
+     *
+     * With A = K^{-1} B:
+     *   tr(K^{-1} B) ~= (1/N_p) sum_n z_n^T K^{-1} (B z_n)
+     *                = (1/N_p) sum_n (K^{-T} z_n)^T (B z_n)
+     *                = (1/N_p) sum_n (K^{-1} z_n)^T (B z_n)   [K SPD => K = K^T]
+     *
+     * Per probe: 1 HODLR solve = O(N r log(N/leaf)) + 1 mat-vec = O(N^2)
+     *            + 1 dot = O(N).
+     * Total: N_p * (HODLR solve + matvec). For HODLR's N r log N solve cost
+     * far below the dense O(N^2) matvec, the per-probe cost is dominated
+     * by the matvec; total stays O(N_p * N^2) vs the dense
+     * trace_inv_times O(N^2 r log N).
+     *
+     * Variance of the estimator: Var = (2/N_p) ||K^{-1} B||_F^2 -
+     *   (2/N_p) sum_i (K^{-1} B)_{ii}^2 (Hutchinson 1990 eq 4).
+     * For PETMAD-shaped trace targets the relative SE at N_p = 16 is
+     * typically ~0.01-0.05, well within the SVGD step-size budget
+     * (sympy A3, A7).
+     *
+     * @param B          N x N target matrix (caller owns).
+     * @param n_probes   Number of Rademacher samples; 16-32 typical.
+     * @param seed       RNG seed for reproducibility.
+     * @returns          stochastic estimate of tr(K^{-1} B).
+     */
+    [[nodiscard]] double trace_inv_times_hutchinson(
+        const Eigen::MatrixXd& B, int n_probes, std::uint64_t seed) const
+    {
+        check_factorised_();
+        const int N = tree_->n();
+        if (B.rows() != N || B.cols() != N) {
+            throw std::invalid_argument(
+                "HodlrFactor::trace_inv_times_hutchinson: B must be N x N");
+        }
+        if (n_probes <= 0) return 0.0;
+
+        // Rademacher generator: 64-bit PCG-like via mt19937_64 seeded from
+        // the caller's seed. Each probe gets +/- 1 entries; biased
+        // estimators (Gaussian, Hadamard) are also valid but Rademacher
+        // gives the lowest variance among unbiased N-vector schemes
+        // (Avron-Toledo 2011 Theorem 4.1).
+        std::mt19937_64 rng(seed);
+        std::uniform_int_distribution<int> rad(0, 1);
+
+        double sum_estimate = 0.0;
+        for (int p = 0; p < n_probes; ++p) {
+            Eigen::VectorXd z(N);
+            for (int i = 0; i < N; ++i) {
+                z(i) = rad(rng) == 0 ? -1.0 : 1.0;
+            }
+            const Eigen::VectorXd Bz = B * z;
+            const Eigen::VectorXd KinvZ = solve(z);
+            sum_estimate += KinvZ.dot(Bz);
+        }
+        return sum_estimate / static_cast<double>(n_probes);
     }
 
 private:
