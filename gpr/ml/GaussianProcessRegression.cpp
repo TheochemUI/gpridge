@@ -23,6 +23,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/prior/CovalentBondPrior.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #include "gpr/linalg/ScalapackState.h"
@@ -221,9 +222,26 @@ void GaussianProcessRegression::setHyperparameters(
             sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
         }
 
-        norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
         sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
-        sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
+        // Cold-start: with very few observations, range_x collapses
+        // toward zero so the data-driven `range_x/3` initialiser
+        // produces a near-zero length scale and a degenerate kernel.
+        // Use the covalent-bond prior keyed on (Z_a, Z_b) per pairtype
+        // (Cordero 2008 radii) instead. Threshold n_obs < 4 chosen so
+        // the data-driven path takes over once `range_x/3` is no
+        // longer dominated by single-point noise.
+        if (all_obs.R.rows() < 4) {
+            const gpr::priors::CovalentBondPrior cb_prior(conf_info);
+            const Eigen::VectorXd ls = cb_prior.lengthScalePerPairtype();
+            for (Eigen::Index k = 0;
+                 k < ls.size() && k < sexpat_cov_func->getLengthScaleRef().cols();
+                 ++k) {
+                sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
+            }
+        } else {
+            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
+            sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
+        }
     }
 
     if (update_sqrt_prior_param) {
@@ -1346,28 +1364,50 @@ void GaussianProcessRegression::invalidateSVGDFit()
 
 bool GaussianProcessRegression::ensureSVGDFit()
 {
-    // Single source of truth: SteinVariational::fitted() is the cache's
-    // own validity flag. Avoid duplicating it as a GPR member bool that
-    // would need hand-syncing at every fit-success site.
-    if (svgd_cache_ && svgd_cache_->fitted()) return true;
+    // Cache valid iff the particles are fitted AND were fitted on the
+    // current training set. The SVGD gradient oracle captures
+    // R_matrix and energy_and_gradient by value at fit time, so a
+    // training-data version mismatch means the closure points at a
+    // frozen snapshot of the GP that the dimer no longer holds.
+    if (svgd_cache_ && svgd_cache_->fitted() &&
+        svgd_fit_data_version_ == training_data_version_) {
+        return true;
+    }
     // Need a valid LaplaceINLA fit first to get theta_star + L scale
     // (the Hessian-eigendecomposition stretch matrix that initialises
     // SVGD particles in z-space).
     if (!ensureLaplaceFit() || !laplace_cache_) return false;
 
+    const bool warm_start =
+        svgd_cache_ && svgd_cache_->numParticles() > 0;
     if (!svgd_cache_) {
         svgd_cache_ = std::make_unique<laplace::SteinVariational>();
     }
-    const auto& theta_star = laplace_cache_->theta0();
-    const auto& L_scale = laplace_cache_->lScale();
-    if (theta_star.size() == 0 || L_scale.rows() == 0) return false;
 
-    // Initial particle set from CCD pattern in z-space then mapped
-    // through L_scale (same starting points as the LAPLACE-INLA grid).
-    try {
-        svgd_cache_->initFromCCD(theta_star, L_scale);
-    } catch (const std::exception&) {
-        return false;
+    // Cold start: initialise particles from the CCD pattern in z-space
+    // then map through L_scale. Warm start (training data grew, but
+    // particles from the previous fit are still in memory): keep the
+    // current particle locations as the initial state and let the
+    // SVGD oracle drift them toward the new posterior. Liu-Wang 2016
+    // sec 5 shows the update rule converges from any initial particle
+    // set with positive density on the target's support; reusing the
+    // last fit's particles cuts re-convergence to a handful of inner
+    // iterations instead of the full T = svgd_config_.n_iterations
+    // sweep from CCD scratch.
+    if (!warm_start) {
+        const auto& theta_star = laplace_cache_->theta0();
+        const auto& L_scale = laplace_cache_->lScale();
+        if (theta_star.size() == 0 || L_scale.rows() == 0) return false;
+        try {
+            svgd_cache_->initFromCCD(theta_star, L_scale);
+        } catch (const std::exception&) {
+            return false;
+        }
+    } else {
+        // Mark the fitted-flag dirty so SteinVariational::fit() runs
+        // the SVGD update loop again (its fast path returns when
+        // fitted() is already true).
+        svgd_cache_->markUnfitted();
     }
 
     // Capture training data + targets + n_hyperparameters for the
@@ -1411,7 +1451,11 @@ bool GaussianProcessRegression::ensureSVGDFit()
     laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
     const int t_done = svgd_cache_->fit(grad_oracle, svgd_config_);
     (void)t_done;  // TODO: surface in telemetry struct alongside config
-    return svgd_cache_->fitted();
+    if (svgd_cache_->fitted()) {
+        svgd_fit_data_version_ = training_data_version_;
+        return true;
+    }
+    return false;
 }
 
 void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
@@ -1931,8 +1975,20 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
 
 bool GaussianProcessRegression::ensureLaplaceFit()
 {
-    // Fast path: already-valid cache for the current hyperparameters.
-    if (laplace_fit_valid_ && laplace_cache_) return true;
+    // Fast path: cache valid for the current hyperparameters AND the
+    // current training set. Both axes matter: the Hessian + CCD grid
+    // are functions of (theta_star, R_matrix, energy_and_gradient).
+    // setParameters() drops laplace_fit_valid_ on hyperparameter
+    // change; updateModelWithFullData() bumps training_data_version_
+    // on training-data change.
+    if (laplace_fit_valid_ && laplace_cache_ &&
+        laplace_fit_data_version_ == training_data_version_) {
+        return true;
+    }
+    // Drop the stale Hessian / TCOV cache before rebuilding so a
+    // partially-populated cache cannot confuse downstream valid() flags.
+    laplace_fit_valid_ = false;
+    if (tcov_cache_) tcov_cache_->invalidate();
 
     // Extract theta* from the current kernel state. The Laplace mixture
     // over hyperparameters sits in LOG-space to match the SCG
@@ -1990,6 +2046,7 @@ bool GaussianProcessRegression::ensureLaplaceFit()
         // predict site so the closure captures the correct training data
         // at call time; mark the structural setup as valid.
         laplace_fit_valid_ = true;
+        laplace_fit_data_version_ = training_data_version_;
         return true;
     } catch (const std::exception&) {
         laplace_fit_valid_ = false;
@@ -2665,11 +2722,28 @@ void GaussianProcessRegression::updateModelWithFullData(
 {
     aux::AuxiliaryFunctionality aux_func;
 
+    // Snapshot the observation count before reassembly so we can decide
+    // whether the training set actually grew (vs. just refreshed with
+    // the same data, which happens when the variance gate skipped an
+    // accurate force eval in the previous outer dimer iter).
+    const Eigen::Index prev_n_obs = R_indices.size() == 0
+        ? 0
+        : R_matrix.rows();
+
     // Assemble matrices with the full dataset
     aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R, R_matrix,
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
+    // Stamp the new training set only when the observation count
+    // actually changed. Caches that depend on training data (Laplace
+    // Hessian + CCD grid; SVGD particles) refit on version mismatch;
+    // bumping unconditionally would force an unnecessary refit on
+    // every outer dimer iter even when the variance gate skipped the
+    // accurate force eval and the observation set is unchanged.
+    if (R_matrix.rows() != prev_n_obs) {
+        ++training_data_version_;
+    }
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
