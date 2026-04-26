@@ -133,6 +133,7 @@ derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curv
 derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v" }
 derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_feasible_start_projection.py -v" }
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
+derive-hodlr = { cmd = "pytest --noconftest python/tests/test_sympy_hodlr.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
@@ -149,6 +150,14 @@ coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs Gpr
 coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
 coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
 coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-approx", "coq-dimer", "coq-neb"] }
+
+# Lean 4 / lake. Mirror of the install-mpip pattern: bash script
+# downloads elan into .pixi/lean-tools/, no system writes; lake build
+# pulls Mathlib v4.15.0 on first invocation (~5 min on cosmolab),
+# subsequent builds are incremental. Network access required for
+# install + first build.
+install-lean = { cmd = "bash scripts/install_lean_pixi.sh" }
+lean-build = { cmd = "bash scripts/build_lean_proofs.sh", depends-on = ["install-lean"] }
 
 [feature.scalapack]
 platforms = ["linux-64"]

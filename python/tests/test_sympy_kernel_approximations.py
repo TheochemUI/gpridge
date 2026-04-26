@@ -38,6 +38,13 @@ weights, mixture mean / variance) and the SVGD update rule (Liu-Wang
       flag for evaluateEnergyAndGradientLocal is therefore safe at the
       math level; the user-visible difference is only in MPI
       synchronisation patterns.
+- A7: SVGD-on-1D-Gaussian update direction reduces to the score
+      function. For a single particle on a Gaussian log-target, the
+      Liu-Wang 2016 update step is bit-equivalent to gradient descent
+      on -log p(theta). This is the sanity check that the SVGD oracle
+      (now wired through evaluateEnergyAndGradientLocal) computes the
+      expected gradient direction; a sign flip or scale error would
+      surface here before showing up as a divergent dimer trajectory.
 
 Run via the symbolic pixi feature:
 
