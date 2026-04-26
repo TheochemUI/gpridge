@@ -18,6 +18,7 @@
 #include "FactorizedLikelihood.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
+#include "../linalg/hodlr/HodlrFactor.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SteinVariational.h"
 #include "laplace/TCovSecondOrder.h"
@@ -1035,8 +1036,53 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     Eigen::VectorXd uDdim_local;
     extractUniqueIndices(x_ind, uDdim_local);
 
-    Eigen::LLT<EigenMatrix> llt(C_local);
-    if (llt.info() != Eigen::Success) {
+    // Approx-mode branch: HODLR replaces the dense Eigen LLT with a
+    // hierarchical off-diagonal low-rank factor. The math layer
+    // (NLML formula, gradient closed form) is unchanged; only the
+    // O(n^3) dense Cholesky + O(n^3) explicit inverse become
+    // O(n log^2 n) factor + O(n^2 log n) inverse-via-solve_mat.
+    // Factorisation, solve, and log_det all happen below on a
+    // stack-local HodlrFactor; the dense path is unchanged when
+    // approx_mode_ == NONE.
+    Eigen::VectorXd alpha_local;
+    EigenMatrix invC;
+    double log_det = 0.0;
+    bool factorise_ok = true;
+
+    if (approx_mode_ == ApproxMode::HODLR) {
+        gpr::linalg::hodlr::HodlrFactor hodlr;
+        // Defaults match the HodlrBackendTest fixture: leaf=64,
+        // max_rank=120, tol=1e-8 keep ||K_HODLR - K||_F / ||K||_F
+        // below 1e-7 on the (n_obs * (D+1)) stacked GP-with-derivatives
+        // kernel for PET-MAD-style training data.
+        if (!hodlr.factoriseDense(C_local, /*leaf_size=*/64,
+                                  /*max_rank=*/120, /*tol=*/1e-8)) {
+            factorise_ok = false;
+        } else {
+            alpha_local = hodlr.solve(y);
+            log_det = hodlr.log_det();
+            invC = hodlr.solve_mat(EigenMatrix::Identity(n, n));
+        }
+    } else {
+        Eigen::LLT<EigenMatrix> llt(C_local);
+        if (llt.info() != Eigen::Success) {
+            factorise_ok = false;
+        } else {
+            const EigenMatrix L_local = llt.matrixL();
+            const Eigen::VectorXd b_local =
+                L_local.triangularView<Eigen::Lower>().solve(y);
+            alpha_local =
+                L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+            log_det = 2.0 * L_local.diagonal().array().log().sum();
+            // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
+            const EigenMatrix L_inv =
+                L_local.triangularView<Eigen::Lower>().solve(
+                    EigenMatrix::Identity(n, n));
+            invC.noalias() = L_inv.transpose() * L_inv;
+        }
+    }
+
+    if (!factorise_ok) {
         // Non-PD kernel -- fall back to NaN energy + zero gradient,
         // mirroring the distributed evaluator's failure path so SVGD
         // (and other consumers) treat both backends identically.
@@ -1045,20 +1091,12 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         energy_and_gradient.gradient.setZero();
         return;
     }
-    const EigenMatrix L_local = llt.matrixL();
 
-    // b_local = L^{-1} y;  alpha_local = L^{-T} b_local = K^{-1} y.
-    const Eigen::VectorXd b_local =
-        L_local.triangularView<Eigen::Lower>().solve(y);
-    const Eigen::VectorXd alpha_local =
-        L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
-
-    // log marginal likelihood: 0.5 [n log(2 pi) + 2 sum log diag(L)
-    //                              + b^T b]
+    // log marginal likelihood: 0.5 [n log(2 pi) + log_det + y^T alpha]
     //                          - log p(theta).
-    const double log_det = 2.0 * L_local.diagonal().array().log().sum();
-    const double e_data = 0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI)
-                                 + log_det + b_local.dot(b_local));
+    const double e_data =
+        0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) + log_det
+               + y.dot(alpha_local));
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
@@ -1078,17 +1116,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     }
 
     // Gradient w.r.t. hyperparameters via calculateGradientWithCovFunc,
-    // using local alpha + invC. Inline the Eigen-backend formula
-    // invC = L^{-T} L^{-1} directly: the linalg::cholesky_inverse
-    // dispatcher routes through pdpotri_ + scatter/gather collectives
-    // under SCALAPACK builds, which would deadlock here (each rank
-    // holds a different L_local). The dense inverse is fine for the
-    // small per-particle kernel matrices SVGD touches.
-    const EigenMatrix L_inv = L_local.triangularView<Eigen::Lower>().solve(
-        EigenMatrix::Identity(L_local.rows(), L_local.cols()));
-    EigenMatrix invC;
-    invC.noalias() = L_inv.transpose() * L_inv;
-
+    // using local alpha + invC computed above (dense path: invC from
+    // the explicit Eigen-backend formula L^{-T} L^{-1}; HODLR path:
+    // invC from solve_mat(I) which costs O(n^2 log n) instead of
+    // O(n^3)).
     FieldMatrixd gdata;
     FieldMatrixd gprior;
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,

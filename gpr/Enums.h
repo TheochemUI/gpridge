@@ -47,4 +47,19 @@ enum class DistanceMetricType { MAX_1D_LOG, RMSD, EMD };
 
 enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 
+/// Kernel-Cholesky approximation backend selector for the per-call
+/// dense Cholesky path inside evaluateEnergyAndGradientLocal (the
+/// SVGD per-particle oracle). The LAPLACE-INLA mixture math, the
+/// SVGD update rule, and the BMA grid integration are unchanged
+/// across modes; only the n_obs x n_obs Cholesky differs.
+///
+///   NONE   -- exact dense Eigen LLT. Suite-default, bit-equivalent
+///             to pre-approx behaviour.
+///   HODLR  -- hierarchical off-diagonal low-rank factorisation
+///             (Ambikasaran-Darve 2013) with Hutchinson stochastic
+///             trace estimator on the gradient. O(n log^2 n) solve
+///             plus N=10-30 probes for the trace term, scaling
+///             O(N n log^2 n) per gradient component vs dense O(n^3).
+enum class ApproxMode { NONE, HODLR };
+
 #endif /* GPR_ENUMS_H_ */
