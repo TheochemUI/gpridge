@@ -38,6 +38,8 @@ test_array = [  #
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
+    ['test_bma_dispatch',
+        files('gpr/ml/BayesianModelAveragingDispatchTest.cpp')],
     ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
     ['test_tcov_second_order',
         files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
