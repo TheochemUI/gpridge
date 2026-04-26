@@ -49,6 +49,8 @@ test_array = [  #
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp')],
     ['test_hodlr_svgd_oracle',
         files('gpr/ml/laplace/HodlrSVGDOracleTest.cpp')],
+    ['test_nystrom_svgd_oracle',
+        files('gpr/ml/laplace/NystromSVGDOracleTest.cpp')],
     ['test_observation_lik',
         files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
@@ -75,6 +77,7 @@ test_array = [  #
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_hodlr_backend', files('gpr/linalg/HodlrBackendTest.cpp')],
+    ['test_nystrom_backend', files('gpr/linalg/NystromBackendTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
 ]
 

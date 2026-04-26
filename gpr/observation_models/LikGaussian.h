@@ -62,6 +62,13 @@ public:
      */
     inline void setSigma2(const double value);
 
+    /**
+     * @brief Get sigma2 value (the per-row noise variance added to
+     *        the energy diagonal of the training kernel by
+     *        evaluateTrainingCovarianceMatrix).
+     */
+    [[nodiscard]] inline double getSigma2() const noexcept { return sigma2; }
+
     inline void setPriorParametersGaussian(const PriorBase& prior);
 
     inline void setPriorParametersSqrtt(const PriorBase& prior);
