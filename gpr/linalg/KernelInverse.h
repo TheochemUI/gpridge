@@ -73,6 +73,11 @@ public:
     /// Returns tr(K^{-1} A). Implementations may exploit structure
     /// (e.g. HODLR's tree-walked solve, ScaLAPACK's distributed dpotri)
     /// rather than materialising K^{-1} A.
+    ///
+    /// Symmetry contract: A is treated as a general dense matrix; no
+    /// symmetry of A is exploited by the base contract. Concrete
+    /// implementations may relax this contract if their override
+    /// docstring documents the additional assumption.
     [[nodiscard]] virtual double trace_inv_times(
         const EigenMatrix& A) const = 0;
 };

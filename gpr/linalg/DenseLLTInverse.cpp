@@ -39,11 +39,12 @@ double DenseLLTInverse::log_det() const
         throw std::logic_error(
             "DenseLLTInverse: log_det called before factorise");
     }
-    // log |K| = log |L L^T| = 2 sum_i log L_ii. Eigen exposes the
-    // lower factor as a TriangularView; .toDenseMatrix() materialises
-    // its (n) diagonal entries via .diagonal(). The cost is O(n).
-    return 2.0 *
-           llt_.matrixL().toDenseMatrix().diagonal().array().log().sum();
+    // log |K| = log |L L^T| = 2 sum_i log L_ii. matrixLLT() returns the
+    // packed in-place LLT storage (lower triangle holds L); .diagonal()
+    // is a non-allocating view of L's diagonal entries. Cost is O(n)
+    // reads, no allocation. Numerically identical to reading the
+    // diagonal of the materialised lower factor.
+    return 2.0 * llt_.matrixLLT().diagonal().array().log().sum();
 }
 
 double DenseLLTInverse::trace_inv_times(const EigenMatrix& A) const
