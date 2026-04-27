@@ -80,6 +80,7 @@ test_array = [  #
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_hodlr_backend', files('gpr/linalg/HodlrBackendTest.cpp')],
     ['test_nystrom_backend', files('gpr/linalg/NystromBackendTest.cpp')],
+    ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
 ]
 
