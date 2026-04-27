@@ -84,6 +84,24 @@ gpr::EigenMatrix makeRhsMatrix(int n, int k, unsigned seed)
 constexpr int kFixtureN = 200;
 constexpr double kRelTol = 1e-10;
 
+// Tile-aligned fixture for the np=4 ScalapackPDPotrfInverse path.
+//
+// The default ScalapackState::block_size_ is 64 (see ScalapackState::initialize
+// fall-through when neither GPR_SCALAPACK_BLOCK_SIZE is set nor the caller
+// passes a non-zero override). At np=4 the ScalapackState::recommended_nprow
+// rule (block_size > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS
+// grid. block-cyclic divisibility on a 2x2 grid with mb=64 wants
+// N % (block_size * sqrt(nprocs)) == 0, so 64 * 2 = 128 must divide N.
+//
+// Picking N = 256 satisfies 256 % 128 == 0 and gives every rank a 128x128
+// local slab spanning 2 tiles per dim per rank. This is genuine non-trivial
+// distribution: every rank holds 2x2 = 4 of the 16 global tiles, exercising
+// owner-aware off-diagonal panel update in pdpotrf and the cross-row /
+// cross-col communication in pdtrsm. Contrast with the existing
+// kFixtureN = 200 path: at np=1 the grid is 1x1 and the "distributed" slab
+// is a verbatim copy of K, so neither pdpotrf nor pdtrsm exchange anything.
+constexpr int kFixtureNp4 = 256;
+
 }  // namespace
 
 TEST(DenseLLTInverseTest, FactoriseSucceedsOnPSD)
@@ -404,9 +422,16 @@ namespace {
 // pdtrsm reduce to the underlying serial LAPACK calls -- so the only
 // numerical drift vs Eigen LLT is the LAPACK vs Eigen Cholesky kernel
 // difference. The 1e-10 bar matches the DenseLLT-vs-Eigen-LLT tolerance
-// already in this file. Multi-rank correctness (np=4) is exercised by
-// the integration tests downstream; this wrapper covers the routing
-// layer (KernelInverse -> ScalapackBackend) at np=1.
+// already in this file.
+//
+// The same TU is launched a second time at mpiexec -np 4 by
+// tests/meson.build (test_scalapack_kernel_inverse_np4); the
+// SolveMatchesDenseLLTNp4 / MultiOperatorInterleavedNp4 cases below
+// exercise the genuine 2x2 BLACS grid with cross-rank pdpotrf and pdtrsm
+// communication, against the same DenseLLT reference at the same 1e-10
+// bar. The MultiOperatorInterleavedNp4 case is the regression lock for
+// the prime_cache_for_op() always-reseed cache-safety fix under real
+// distribution.
 constexpr double kScalapackRelTol = 1e-10;
 
 // Assemble the tile-distributed K buffer from a dense fixture by routing
@@ -567,6 +592,117 @@ TEST(ScalapackPDPotrfInverseTest, TraceInvTimesMatchesDenseLLT)
 
     EXPECT_NEAR(t, t_ref, kScalapackRelTol * std::fabs(t_ref))
         << "rel err = " << std::fabs(t - t_ref) / std::fabs(t_ref);
+}
+
+// np=4 ScalapackPDPotrfInverse path on a tile-aligned 256-row PSD fixture.
+//
+// At mpiexec -np 4 the BLACS grid is 2x2 with mb=64 (see kFixtureNp4 comment
+// for the divisibility argument). Each rank holds a 128x128 local slab
+// covering 4 of the 16 global tiles; pdpotrf must exchange Schur updates
+// across the row and column communicators and pdtrsm must propagate the
+// triangular solves across the same. The DenseLLT reference is computed
+// on every rank from the same deterministic mt19937(42) fixture (identical
+// K everywhere), and ScalapackPDPotrfInverse::solve returns its result
+// replicated everywhere via gather_colvector_root(broadcast=true) -- so
+// the EXPECT_LT comparison fires identically on every rank.
+//
+// At np=1 this test is a no-op duplicate of SolveMatchesDenseLLT on a
+// larger N; the test_scalapack_kernel_inverse (np=1) launch still
+// exercises it but the real regression value lives at np=4 where the
+// distributed code paths are non-trivial.
+TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
+{
+    const auto K = makeFixture(kFixtureNp4);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureNp4, 7);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const Eigen::VectorXd x_ref = ref.solve(b);
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureNp4));
+    const Eigen::VectorXd x = op.solve(b);
+
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
+{
+    // Diagonal-traversal + ordered_sum_bcast collective on a 2x2 grid:
+    // diagonal owners straddle (myrow == mycol) on a non-trivial 2x2
+    // distribution, so this exercises the per-owner partial sum and the
+    // cross-rank reduction. At np=1 the diagonal sits entirely on rank 0
+    // and the collective is a no-op pass-through.
+    const auto K = makeFixture(kFixtureNp4);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const double ld_ref = ref.log_det();
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureNp4));
+    const double ld = op.log_det();
+
+    EXPECT_NEAR(ld, ld_ref, kScalapackRelTol * std::fabs(ld_ref))
+        << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
+}
+
+TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleavedNp4)
+{
+    // Regression lock for the prime_cache_for_op() always-reseed fix under
+    // genuine 2x2 BLACS distribution. Two ScalapackPDPotrfInverse instances
+    // on the same n=kFixtureNp4 are factored back-to-back so op_b's
+    // distributed L overwrites the singleton ScalapackState::L_cache_;
+    // op_a.solve(b) must reseed from its own L_dist_ rather than reuse the
+    // stale singleton -- otherwise the BLACS-distributed pdtrsm would run
+    // against op_b's L slabs on every rank and produce a silently wrong
+    // x_a. The +0.5 diagonal shift on K_b makes the two factors numerically
+    // distinct so a leak surfaces well above the 1e-10 bar (the same way
+    // the MultiOperatorInterleaved np=1 case does).
+    //
+    // Why this is more than the np=1 sibling: at np=1 the L_cache_ aliasing
+    // bug only had to corrupt a single rank's local LAPACK call. At np=4
+    // every rank's prime_cache_for_op() must see the same operator's L
+    // slab (op_a everywhere, then op_b everywhere) or the BLACS pdtrsm
+    // collective deadlocks / produces inconsistent global x. This test
+    // pins both safety properties at once.
+    const auto K_a = makeFixture(kFixtureNp4);
+    auto K_b = makeFixture(kFixtureNp4);
+    K_b.diagonal().array() += 0.5;
+    const Eigen::VectorXd b = makeRhsVector(kFixtureNp4, 31);
+
+    gpr::linalg::DenseLLTInverse ref_a;
+    ASSERT_TRUE(ref_a.factorise(K_a));
+    const Eigen::VectorXd x_a_ref = ref_a.solve(b);
+
+    gpr::linalg::DenseLLTInverse ref_b;
+    ASSERT_TRUE(ref_b.factorise(K_b));
+    const Eigen::VectorXd x_b_ref = ref_b.solve(b);
+
+    int desc_a[9];
+    auto K_a_dist = makeDistributedK(K_a, desc_a);
+    gpr::linalg::ScalapackPDPotrfInverse op_a;
+    ASSERT_TRUE(op_a.factorise(std::move(K_a_dist), desc_a, kFixtureNp4));
+
+    int desc_b[9];
+    auto K_b_dist = makeDistributedK(K_b, desc_b);
+    gpr::linalg::ScalapackPDPotrfInverse op_b;
+    ASSERT_TRUE(op_b.factorise(std::move(K_b_dist), desc_b, kFixtureNp4));
+
+    const Eigen::VectorXd x_a = op_a.solve(b);
+    const Eigen::VectorXd x_b = op_b.solve(b);
+
+    const double rel_a = (x_a - x_a_ref).norm() / x_a_ref.norm();
+    const double rel_b = (x_b - x_b_ref).norm() / x_b_ref.norm();
+    EXPECT_LT(rel_a, kScalapackRelTol)
+        << "op_a leaked op_b's L under 2x2 grid: rel L2 err = " << rel_a;
+    EXPECT_LT(rel_b, kScalapackRelTol)
+        << "op_b cache reseed broken under 2x2 grid: rel L2 err = " << rel_b;
 }
 
 #endif  // GPR_LINALG_SCALAPACK

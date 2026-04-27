@@ -81,6 +81,7 @@ test_array = [  #
     ['test_hodlr_backend', files('gpr/linalg/HodlrBackendTest.cpp')],
     ['test_nystrom_backend', files('gpr/linalg/NystromBackendTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
+    ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
 ]
 
 # KernelInverseTest.cpp under -Dlinalg_backend=scalapack gates four
@@ -148,10 +149,18 @@ if linalg_backend == 'scalapack'
          env: test_env, timeout: 120)
 
     # KernelInverseTest.cpp distributed tests for ScalapackPDPotrfInverse.
-    # The four tests gated on GPR_LINALG_SCALAPACK call pdpotrf / pdtrsm /
-    # ordered_sum_bcast under the BLACS grid; np=1 pins the routing layer
-    # against DenseLLT to 1e-10 rel error. Multi-rank correctness is
-    # exercised by the upstream integration tests.
+    # The tests gated on GPR_LINALG_SCALAPACK call pdpotrf / pdtrsm /
+    # ordered_sum_bcast under the BLACS grid. The same executable is launched
+    # twice:
+    #   - np=1 pins the routing layer against DenseLLT to 1e-10 rel error
+    #     on the kFixtureN = 200 PSD fixture (BLACS grid is 1x1, so pdpotrf
+    #     and pdtrsm degenerate to serial LAPACK calls).
+    #   - np=4 pins the genuine 2x2 BLACS grid path on the kFixtureNp4 = 256
+    #     tile-aligned PSD fixture; cross-rank pdpotrf Schur updates and
+    #     pdtrsm row/col propagation execute non-trivially. The
+    #     MultiOperatorInterleavedNp4 case is the regression lock for the
+    #     prime_cache_for_op() always-reseed cache-safety fix under real
+    #     distribution.
     kernel_inverse_test_exe = executable(
         'test_scalapack_kernel_inverse',
         sources: files('gpr/linalg/KernelInverseTest.cpp'),
@@ -162,6 +171,28 @@ if linalg_backend == 'scalapack'
     )
     test('test_scalapack_kernel_inverse', mpiexec,
          args: ['-np', '1', '--oversubscribe', kernel_inverse_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+    test('test_scalapack_kernel_inverse_np4', mpiexec,
+         args: ['-np', '4', '--oversubscribe', kernel_inverse_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+
+    # ProbeExecutor np=4 launch. Same source as the sequential
+    # test_probe_executor in test_array, but launched under mpiexec so the
+    # round-robin partition / Allreduce-SUM / OR-flag failure path can
+    # actually exercise multi-rank dispatch. Tests 1 and 5 (local context)
+    # also run on every rank harmlessly via MpiContext::local().
+    probe_executor_test_exe = executable(
+        'test_probe_executor_mpi',
+        sources: files('gpr/linalg/ProbeExecutorTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_probe_executor_mpi', mpiexec,
+         args: ['-np', '4', '--oversubscribe', probe_executor_test_exe],
          workdir: meson.project_source_root(),
          env: test_env, timeout: 60)
 endif
