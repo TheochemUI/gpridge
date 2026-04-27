@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// Backend-equivalence tests for KernelInverse implementations.
+//
+// The 200-row PSD fixture is built from K = A A^T + 1e-3 I with A drawn
+// from mt19937(42). Determinism across runs is critical: every concrete
+// KernelInverse impl in this file is validated against an in-test Eigen
+// LLT reference using the same fixture, so any regression triggers a
+// numeric mismatch rather than silently bit-shifting.
+//
+// Tolerances:
+//   - DenseLLT vs Eigen LLT (same algorithm under different wrappers):
+//     1e-10 relative L2 / scalar error.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Cholesky>
+#include <cmath>
+#include <random>
+#include <stdexcept>
+
+#include "../../../gpr/linalg/DenseLLTInverse.h"
+
+namespace {
+
+// Build the fixed 200-row PSD matrix used across every test in this file.
+// K = A A^T + 1e-3 I. The 1e-3 jitter floors the smallest eigenvalue
+// so Cholesky succeeds without dancing around the PD boundary.
+gpr::EigenMatrix makeFixture(int n)
+{
+    std::mt19937 rng(42);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    gpr::EigenMatrix A(n, n);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < n; ++j) {
+            A(i, j) = nd(rng);
+        }
+    }
+    gpr::EigenMatrix K = A * A.transpose();
+    K.diagonal().array() += 1e-3;
+    return K;
+}
+
+// Deterministic vector RHS: same seed each call so the fixture stays
+// reproducible across the whole TU.
+Eigen::VectorXd makeRhsVector(int n, unsigned seed)
+{
+    std::mt19937 rng(seed);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::VectorXd b(n);
+    for (int i = 0; i < n; ++i) {
+        b(i) = nd(rng);
+    }
+    return b;
+}
+
+// Deterministic dense matrix RHS.
+gpr::EigenMatrix makeRhsMatrix(int n, int k, unsigned seed)
+{
+    std::mt19937 rng(seed);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    gpr::EigenMatrix B(n, k);
+    for (int i = 0; i < n; ++i) {
+        for (int j = 0; j < k; ++j) {
+            B(i, j) = nd(rng);
+        }
+    }
+    return B;
+}
+
+constexpr int kFixtureN = 200;
+constexpr double kRelTol = 1e-10;
+
+}  // namespace
+
+TEST(DenseLLTInverseTest, FactoriseSucceedsOnPSD)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::linalg::DenseLLTInverse op;
+    ASSERT_TRUE(op.factorise(K));
+    EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::RankLocal);
+}
+
+TEST(DenseLLTInverseTest, SolveMatchesEigenLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    gpr::linalg::DenseLLTInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    const Eigen::VectorXd x = op.solve(b);
+    const Eigen::VectorXd x_ref = ref.solve(b);
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(DenseLLTInverseTest, SolveMatMatchesEigenLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureN, 5, 11);
+
+    gpr::linalg::DenseLLTInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    const gpr::EigenMatrix X = op.solve_mat(B);
+    const gpr::EigenMatrix X_ref = ref.solve(B);
+    const double rel = (X - X_ref).norm() / X_ref.norm();
+    EXPECT_LT(rel, kRelTol) << "rel Frobenius err = " << rel;
+}
+
+TEST(DenseLLTInverseTest, LogDetMatchesDirect)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const double ref_logdet =
+        2.0 * ref.matrixL().toDenseMatrix().diagonal().array().log().sum();
+
+    gpr::linalg::DenseLLTInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    EXPECT_NEAR(op.log_det(), ref_logdet, kRelTol * std::fabs(ref_logdet));
+}
+
+TEST(DenseLLTInverseTest, TraceInvTimesMatchesDirect)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());  // symmetrise; tr(K^-1 A) is nicer on sym A
+
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const double t_ref = ref.solve(A).trace();
+
+    gpr::linalg::DenseLLTInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    EXPECT_NEAR(op.trace_inv_times(A), t_ref, kRelTol * std::fabs(t_ref));
+}
+
+TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
+{
+    gpr::linalg::DenseLLTInverse op;
+    // Wrap each [[nodiscard]] op call in a lambda so the EXPECT_THROW
+    // macro discards the returned proxy without a -Wunused-result warn.
+    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
+    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
+}
