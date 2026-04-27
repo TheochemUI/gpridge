@@ -84,6 +84,7 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',
+    'gpr/linalg/HodlrInverse.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/GPNEB.cpp',
@@ -422,7 +423,7 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
             'KokkosBackend.h', 'CusolverBackend.h',
-            'KernelInverse.h', 'DenseLLTInverse.h',
+            'KernelInverse.h', 'DenseLLTInverse.h', 'HodlrInverse.h',
         ],
         'gpr/linalg/hodlr': [
             'HodlrFactor.h', 'HodlrFactorise.h', 'HodlrLogDet.h',
