@@ -13,6 +13,9 @@
 // Tolerances:
 //   - DenseLLT vs Eigen LLT (same algorithm under different wrappers):
 //     1e-10 relative L2 / scalar error.
+//   - HodlrInverse vs DenseLLTInverse (HODLR ACA truncation):
+//     1e-7 relative L2 / scalar error on the 200-row fixture at
+//     leaf=64, max_rank=120, tol=1e-8 (per Task 2 acceptance bar).
 
 #include <gtest/gtest.h>
 
@@ -22,6 +25,7 @@
 #include <stdexcept>
 
 #include "../../../gpr/linalg/DenseLLTInverse.h"
+#include "../../../gpr/linalg/HodlrInverse.h"
 
 namespace {
 
@@ -153,4 +157,94 @@ TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
     EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
     EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
                  std::logic_error);
+}
+
+namespace {
+
+// HodlrInverse vs DenseLLTInverse on the same 200-row fixture: 1e-7 rel
+// is the documented ACA tolerance bar. Larger than the DenseLLT 1e-10
+// bar because the HODLR ACA truncates each off-diagonal block to a
+// rank cap of 120 with Frobenius tol 1e-8; the resulting solve error
+// is bounded by ACA_tol * cond(K) (HodlrFactor.h numerical contract).
+constexpr double kHodlrRelTol = 1e-7;
+constexpr int kHodlrLeaf = 64;
+constexpr int kHodlrMaxRank = 120;
+constexpr double kHodlrAcaTol = 1e-8;
+
+}  // namespace
+
+TEST(HodlrInverseTest, FactoriseSucceedsOnPSD)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::linalg::HodlrInverse op;
+    ASSERT_TRUE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, kHodlrAcaTol));
+    EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::RankLocal);
+}
+
+TEST(HodlrInverseTest, SolveMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const Eigen::VectorXd x_ref = ref.solve(b);
+
+    gpr::linalg::HodlrInverse op;
+    ASSERT_TRUE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, kHodlrAcaTol));
+    const Eigen::VectorXd x = op.solve(b);
+
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kHodlrRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(HodlrInverseTest, SolveMatMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureN, 5, 11);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const gpr::EigenMatrix X_ref = ref.solve_mat(B);
+
+    gpr::linalg::HodlrInverse op;
+    ASSERT_TRUE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, kHodlrAcaTol));
+    const gpr::EigenMatrix X = op.solve_mat(B);
+
+    const double rel = (X - X_ref).norm() / X_ref.norm();
+    EXPECT_LT(rel, kHodlrRelTol) << "rel Frobenius err = " << rel;
+}
+
+TEST(HodlrInverseTest, LogDetMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const double ld_ref = ref.log_det();
+
+    gpr::linalg::HodlrInverse op;
+    ASSERT_TRUE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, kHodlrAcaTol));
+    const double ld = op.log_det();
+
+    EXPECT_NEAR(ld, ld_ref, kHodlrRelTol * std::fabs(ld_ref))
+        << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
+}
+
+TEST(HodlrInverseTest, TraceInvTimesMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());  // match DenseLLT test's symmetric A
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const double t_ref = ref.trace_inv_times(A);
+
+    gpr::linalg::HodlrInverse op;
+    ASSERT_TRUE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, kHodlrAcaTol));
+    const double t = op.trace_inv_times(A);
+
+    EXPECT_NEAR(t, t_ref, kHodlrRelTol * std::fabs(t_ref))
+        << "rel err = " << std::fabs(t - t_ref) / std::fabs(t_ref);
 }
