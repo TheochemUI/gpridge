@@ -4,7 +4,6 @@
 
 #include "ProbeExecutor.h"
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -22,10 +21,10 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // Single-rank sequential dispatch. Every probe evaluated, NaN propagates
 // to every output entry. No collective. Used both by the local() context
 // path and by the Distributed kind under nprocs == 1.
-std::vector<double> run_sequential(int n_probes,
-                                   const std::function<double(int)>& probe_fn)
+Eigen::VectorXd run_sequential(int n_probes,
+                               const std::function<double(int)>& probe_fn)
 {
-    std::vector<double> out(static_cast<size_t>(n_probes), 0.0);
+    Eigen::VectorXd out = Eigen::VectorXd::Zero(n_probes);
     bool failed = false;
     for (int idx = 0; idx < n_probes; ++idx) {
         const double v = probe_fn(idx);
@@ -33,28 +32,28 @@ std::vector<double> run_sequential(int n_probes,
             failed = true;
             break;
         }
-        out[static_cast<size_t>(idx)] = v;
+        out(idx) = v;
     }
     if (failed) {
-        std::fill(out.begin(), out.end(), kNaN);
+        return Eigen::VectorXd::Constant(n_probes, kNaN);
     }
     return out;
 }
 
 }  // namespace
 
-std::vector<double> ProbeExecutor::run(
+Eigen::VectorXd ProbeExecutor::run(
     int n_probes,
     const std::function<double(int)>& probe_fn,
     KernelInverse::Kind kind,
     const MpiContext& ctx) const
 {
-    if (n_probes <= 0) return {};
+    if (n_probes <= 0) return Eigen::VectorXd();
 
     // Single-process fast path. nprocs == 1 means there is nobody to
     // Allreduce with, and Distributed degenerates to "every rank runs
     // every probe" which on a single rank is just the sequential loop.
-    if (ctx.nprocs <= 1) {
+    if (!ctx.is_distributed()) {
         return run_sequential(n_probes, probe_fn);
     }
 
@@ -72,7 +71,7 @@ std::vector<double> ProbeExecutor::run(
     // iff idx % nprocs == r. Other ranks fill 0.0 in their local result
     // vector. A SUM-Allreduce reconstitutes the full result on every
     // rank since each entry is owned by exactly one rank.
-    std::vector<double> local(static_cast<size_t>(n_probes), 0.0);
+    Eigen::VectorXd local = Eigen::VectorXd::Zero(n_probes);
     bool local_failed = false;
     for (int idx = 0; idx < n_probes; ++idx) {
         if (idx % ctx.nprocs != ctx.rank) continue;
@@ -86,7 +85,7 @@ std::vector<double> ProbeExecutor::run(
             // rank avoids burning compute that will be discarded.
             break;
         }
-        local[static_cast<size_t>(idx)] = v;
+        local(idx) = v;
     }
 
     // Allreduce-OR the failure flag first. Every rank must enter this
@@ -106,12 +105,12 @@ std::vector<double> ProbeExecutor::run(
         // is safe because it is the only collective remaining and every
         // rank takes the same branch (driven by the global OR flag, not
         // by per-rank state). No deadlock risk.
-        std::vector<double> nan_vec(static_cast<size_t>(n_probes), kNaN);
-        return nan_vec;
+        return Eigen::VectorXd::Constant(n_probes, kNaN);
     }
 
-    std::vector<double> global(static_cast<size_t>(n_probes), 0.0);
-    MPI_Allreduce(local.data(), global.data(), n_probes, MPI_DOUBLE,
+    Eigen::VectorXd global = Eigen::VectorXd::Zero(n_probes);
+    MPI_Allreduce(local.data(), global.data(),
+                  static_cast<int>(local.size()), MPI_DOUBLE,
                   MPI_SUM, ctx.comm);
     return global;
 #else

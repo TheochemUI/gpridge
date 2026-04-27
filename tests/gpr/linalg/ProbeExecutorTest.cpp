@@ -38,19 +38,17 @@ TEST(ProbeExecutorTest, LocalContextSequential)
     // RankLocal and Distributed degenerate to the same loop here.
     auto out_rl = exec.run(21, square_probe,
                            gpr::linalg::KernelInverse::Kind::RankLocal, ctx);
-    ASSERT_EQ(out_rl.size(), 21u);
+    ASSERT_EQ(out_rl.size(), 21);
     for (int i = 0; i < 21; ++i) {
-        EXPECT_DOUBLE_EQ(out_rl[static_cast<size_t>(i)],
-                         static_cast<double>(i) * i);
+        EXPECT_DOUBLE_EQ(out_rl(i), static_cast<double>(i) * i);
     }
 
     auto out_dist = exec.run(21, square_probe,
                              gpr::linalg::KernelInverse::Kind::Distributed,
                              ctx);
-    ASSERT_EQ(out_dist.size(), 21u);
+    ASSERT_EQ(out_dist.size(), 21);
     for (int i = 0; i < 21; ++i) {
-        EXPECT_DOUBLE_EQ(out_dist[static_cast<size_t>(i)],
-                         static_cast<double>(i) * i);
+        EXPECT_DOUBLE_EQ(out_dist(i), static_cast<double>(i) * i);
     }
 }
 
@@ -65,10 +63,9 @@ TEST(ProbeExecutorTest, LargeNProbesLocal)
     constexpr int N = 1000;
     auto out = exec.run(N, square_probe,
                         gpr::linalg::KernelInverse::Kind::RankLocal, ctx);
-    ASSERT_EQ(out.size(), static_cast<size_t>(N));
+    ASSERT_EQ(out.size(), N);
     for (int i = 0; i < N; ++i) {
-        EXPECT_DOUBLE_EQ(out[static_cast<size_t>(i)],
-                         static_cast<double>(i) * i);
+        EXPECT_DOUBLE_EQ(out(i), static_cast<double>(i) * i);
     }
 }
 
@@ -106,12 +103,11 @@ TEST(ProbeExecutorTest, RoundRobinDistinctNp4)
     constexpr int N = 21;
     auto out = exec.run(N, counting_probe,
                         gpr::linalg::KernelInverse::Kind::RankLocal, ctx);
-    ASSERT_EQ(out.size(), static_cast<size_t>(N));
+    ASSERT_EQ(out.size(), N);
 
     // Result identical on every rank.
     for (int i = 0; i < N; ++i) {
-        EXPECT_DOUBLE_EQ(out[static_cast<size_t>(i)],
-                         static_cast<double>(i) * i);
+        EXPECT_DOUBLE_EQ(out(i), static_cast<double>(i) * i);
     }
 
     // Partitioning check: rank r owns ceil((N - r) / 4) probes.
@@ -154,10 +150,9 @@ TEST(ProbeExecutorTest, DistributedKindRunsEveryProbeOnEveryRank)
     constexpr int N = 21;
     auto out = exec.run(N, counting_probe,
                         gpr::linalg::KernelInverse::Kind::Distributed, ctx);
-    ASSERT_EQ(out.size(), static_cast<size_t>(N));
+    ASSERT_EQ(out.size(), N);
     for (int i = 0; i < N; ++i) {
-        EXPECT_DOUBLE_EQ(out[static_cast<size_t>(i)],
-                         static_cast<double>(i) * i);
+        EXPECT_DOUBLE_EQ(out(i), static_cast<double>(i) * i);
     }
     EXPECT_EQ(local_calls.load(), N)
         << "Distributed kind must run every probe on every rank";
@@ -192,9 +187,9 @@ TEST(ProbeExecutorTest, NaNFailurePropagatesAcrossRanks)
     constexpr int N = 21;
     auto out = exec.run(N, failing_probe,
                         gpr::linalg::KernelInverse::Kind::RankLocal, ctx);
-    ASSERT_EQ(out.size(), static_cast<size_t>(N));
+    ASSERT_EQ(out.size(), N);
     for (int i = 0; i < N; ++i) {
-        EXPECT_TRUE(std::isnan(out[static_cast<size_t>(i)]))
+        EXPECT_TRUE(std::isnan(out(i)))
             << "expected NaN at idx " << i;
     }
 }

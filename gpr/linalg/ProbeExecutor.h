@@ -39,7 +39,8 @@
 #define GPR_LINALG_PROBE_EXECUTOR_H_
 
 #include <functional>
-#include <vector>
+
+#include <Eigen/Core>
 
 #include "KernelInverse.h"
 #include "MpiContext.h"
@@ -70,7 +71,7 @@ public:
     ///                 @c MpiContext::world() under the ScaLAPACK build.
     /// @return The @p n_probes -element vector of probe values, identical
     ///         on every rank.
-    [[nodiscard]] std::vector<double> run(
+    [[nodiscard]] Eigen::VectorXd run(
         int n_probes,
         const std::function<double(int)>& probe_fn,
         KernelInverse::Kind kind,
