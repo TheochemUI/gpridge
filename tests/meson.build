@@ -80,9 +80,23 @@ test_array = [  #
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_hodlr_backend', files('gpr/linalg/HodlrBackendTest.cpp')],
     ['test_nystrom_backend', files('gpr/linalg/NystromBackendTest.cpp')],
-    ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
 ]
+
+# KernelInverseTest.cpp under -Dlinalg_backend=scalapack gates four
+# distributed tests on GPR_LINALG_SCALAPACK and routes through pdpotrf /
+# pdtrsm / ordered_sum_bcast collectives. Those calls need an MPI launch
+# (MPI_Init via ScalapackState::initialize works at np=1 without
+# mpiexec on most impls but the pattern across the rest of this file is
+# explicit launch via mpiexec, and integration with the upstream multi-
+# rank tests requires the same launcher). Under the scalapack backend
+# the test is registered as an MPI-launched executable below; under
+# every other backend it stays in the regular test_array.
+if linalg_backend != 'scalapack'
+    test_array += [
+        ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
+    ]
+endif
 
 if linalg_backend == 'scalapack'
     mpiexec = find_program('mpiexec', 'mpirun', required: true)
@@ -132,6 +146,24 @@ if linalg_backend == 'scalapack'
          args: ['-np', '4', '--oversubscribe', scaling_test_exe],
          workdir: meson.project_source_root(),
          env: test_env, timeout: 120)
+
+    # KernelInverseTest.cpp distributed tests for ScalapackPDPotrfInverse.
+    # The four tests gated on GPR_LINALG_SCALAPACK call pdpotrf / pdtrsm /
+    # ordered_sum_bcast under the BLACS grid; np=1 pins the routing layer
+    # against DenseLLT to 1e-10 rel error. Multi-rank correctness is
+    # exercised by the upstream integration tests.
+    kernel_inverse_test_exe = executable(
+        'test_scalapack_kernel_inverse',
+        sources: files('gpr/linalg/KernelInverseTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_scalapack_kernel_inverse', mpiexec,
+         args: ['-np', '1', '--oversubscribe', kernel_inverse_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
 endif
 
 foreach test : test_array
