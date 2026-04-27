@@ -454,6 +454,83 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
 }
 
+TEST(ScalapackPDPotrfInverseTest, SolveMatMatchesDenseLLT)
+{
+    // 5-column matrix RHS twin of SolveMatchesDenseLLT. Validates the
+    // forward_solve_mat + back_solve_mat pdtrsm pair (matrix RHS) the
+    // same way SolveMatchesDenseLLT validates the vector pdtrsm pair.
+    // Reusing kFixtureN keeps the relative-error bar (kScalapackRelTol
+    // = 1e-10) comparable to the dense LLT vs Eigen LLT pin already in
+    // this file.
+    const auto K = makeFixture(kFixtureN);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureN, /*k=*/5, /*seed=*/97);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const gpr::EigenMatrix X_ref = ref.solve_mat(B);
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureN));
+    const gpr::EigenMatrix X = op.solve_mat(B);
+
+    const double rel = (X - X_ref).norm() / X_ref.norm();
+    EXPECT_LT(rel, kScalapackRelTol) << "rel Frobenius err = " << rel;
+}
+
+TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleaved)
+{
+    // Sibling-operator regression: two ScalapackPDPotrfInverse instances
+    // of the same n must each produce K_i^{-1} b correctly, even when the
+    // shared ScalapackState::L_cache_ singleton was overwritten by the
+    // most recent factorise. K_b differs from K_a only by a +0.5 diagonal
+    // shift, so Cholesky succeeds on both and the relative error from
+    // returning the wrong factor is well above the 1e-10 tolerance bar.
+    //
+    // Pre-fix: prime_cache_for_op() short-circuited when
+    // cached_n() == n_, so op_a.solve(b) reused op_b's distributed L
+    // and silently returned K_b^{-1} b. After the always-reseed fix,
+    // each prime_cache_for_op() pushes the operator's own L_dist_ back
+    // into the cache; both EXPECT_LT checks below pass.
+    const auto K_a = makeFixture(kFixtureN);
+    auto K_b = makeFixture(kFixtureN);
+    K_b.diagonal().array() += 0.5;
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 31);
+
+    gpr::linalg::DenseLLTInverse ref_a;
+    ASSERT_TRUE(ref_a.factorise(K_a));
+    const Eigen::VectorXd x_a_ref = ref_a.solve(b);
+
+    gpr::linalg::DenseLLTInverse ref_b;
+    ASSERT_TRUE(ref_b.factorise(K_b));
+    const Eigen::VectorXd x_b_ref = ref_b.solve(b);
+
+    int desc_a[9];
+    auto K_a_dist = makeDistributedK(K_a, desc_a);
+    gpr::linalg::ScalapackPDPotrfInverse op_a;
+    ASSERT_TRUE(op_a.factorise(std::move(K_a_dist), desc_a, kFixtureN));
+
+    int desc_b[9];
+    auto K_b_dist = makeDistributedK(K_b, desc_b);
+    gpr::linalg::ScalapackPDPotrfInverse op_b;
+    // op_b.factorise overwrites ScalapackState::L_cache_ with K_b's L.
+    ASSERT_TRUE(op_b.factorise(std::move(K_b_dist), desc_b, kFixtureN));
+
+    // Interleave the solves: op_a.solve must reseed the cache from its
+    // own L_dist_ rather than reuse op_b's stale L sitting in the
+    // singleton. op_b.solve then must reseed back to K_b's L.
+    const Eigen::VectorXd x_a = op_a.solve(b);
+    const Eigen::VectorXd x_b = op_b.solve(b);
+
+    const double rel_a = (x_a - x_a_ref).norm() / x_a_ref.norm();
+    const double rel_b = (x_b - x_b_ref).norm() / x_b_ref.norm();
+    EXPECT_LT(rel_a, kScalapackRelTol)
+        << "op_a leaked op_b's L: rel L2 err = " << rel_a;
+    EXPECT_LT(rel_b, kScalapackRelTol)
+        << "op_b cache reseed broken: rel L2 err = " << rel_b;
+}
+
 TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLT)
 {
     const auto K = makeFixture(kFixtureN);
