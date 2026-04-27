@@ -26,6 +26,7 @@
 
 #include "../../../gpr/linalg/DenseLLTInverse.h"
 #include "../../../gpr/linalg/HodlrInverse.h"
+#include "../../../gpr/linalg/NystromInverse.h"
 
 namespace {
 
@@ -273,4 +274,116 @@ TEST(HodlrInverseTest, FactoriseRejectsBadKnobs)
         EXPECT_FALSE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, 0.0));
         EXPECT_THROW({ (void)op.solve(b); }, std::logic_error);
     }
+}
+
+namespace {
+
+// NystromInverse vs DenseLLTInverse on the same 200-row fixture at
+// m == n. With inducing set = training set the Nystrom approximation
+// Q := K_nm K_mm^{-1} K_nm^T equals K identically (Williams-Seeger 2001;
+// pinned in python/tests/test_sympy_kernel_approximations.py::A1), so
+// the only error left is the SMW arithmetic vs the dense LLT path. The
+// 1e-10 bar matches the DenseLLT-vs-Eigen-LLT tolerance above; tighter
+// would expose roundoff in log_det(A) - log_det(K_mm). The m << n VFE-
+// bound regime is pinned in NystromBackendTest.cpp and out of scope
+// here.
+//
+// sigma2 = 1.0 chosen to match the implicit jitter scale at which the
+// SMW K_nm A^{-1} K_nm^T term and the (1/sigma^2) v term are of
+// comparable magnitude; this is the regime where catastrophic
+// cancellation, if present, would show up.
+constexpr double kNystromRelTol = 1e-10;
+constexpr double kNystromSigma2 = 1.0;
+constexpr std::size_t kNystromM = static_cast<std::size_t>(kFixtureN);
+
+// The Nystrom backend factors (Q + sigma^2 I), not K. The DenseLLT
+// reference therefore needs to factor K + sigma^2 I to make the two
+// operators algebraically the same M.
+gpr::EigenMatrix makeFixturePlusJitter(int n, double sigma2)
+{
+    gpr::EigenMatrix M = makeFixture(n);
+    M.diagonal().array() += sigma2;
+    return M;
+}
+
+}  // namespace
+
+TEST(NystromInverseTest, FactoriseSucceedsAtMEqualsN)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::linalg::NystromInverse op;
+    ASSERT_TRUE(op.factorise(K, kNystromSigma2, kNystromM));
+    EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::RankLocal);
+}
+
+TEST(NystromInverseTest, SolveMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const auto M = makeFixturePlusJitter(kFixtureN, kNystromSigma2);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(M));
+    const Eigen::VectorXd x_ref = ref.solve(b);
+
+    gpr::linalg::NystromInverse op;
+    ASSERT_TRUE(op.factorise(K, kNystromSigma2, kNystromM));
+    const Eigen::VectorXd x = op.solve(b);
+
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kNystromRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(NystromInverseTest, SolveMatMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const auto M = makeFixturePlusJitter(kFixtureN, kNystromSigma2);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureN, 5, 11);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(M));
+    const gpr::EigenMatrix X_ref = ref.solve_mat(B);
+
+    gpr::linalg::NystromInverse op;
+    ASSERT_TRUE(op.factorise(K, kNystromSigma2, kNystromM));
+    const gpr::EigenMatrix X = op.solve_mat(B);
+
+    const double rel = (X - X_ref).norm() / X_ref.norm();
+    EXPECT_LT(rel, kNystromRelTol) << "rel Frobenius err = " << rel;
+}
+
+TEST(NystromInverseTest, LogDetMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const auto M = makeFixturePlusJitter(kFixtureN, kNystromSigma2);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(M));
+    const double ld_ref = ref.log_det();
+
+    gpr::linalg::NystromInverse op;
+    ASSERT_TRUE(op.factorise(K, kNystromSigma2, kNystromM));
+    const double ld = op.log_det();
+
+    EXPECT_NEAR(ld, ld_ref, kNystromRelTol * std::fabs(ld_ref))
+        << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
+}
+
+TEST(NystromInverseTest, TraceInvTimesMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const auto M = makeFixturePlusJitter(kFixtureN, kNystromSigma2);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());  // match the sym-A pattern from above
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(M));
+    const double t_ref = ref.trace_inv_times(A);
+
+    gpr::linalg::NystromInverse op;
+    ASSERT_TRUE(op.factorise(K, kNystromSigma2, kNystromM));
+    const double t = op.trace_inv_times(A);
+
+    EXPECT_NEAR(t, t_ref, kNystromRelTol * std::fabs(t_ref))
+        << "rel err = " << std::fabs(t - t_ref) / std::fabs(t_ref);
 }
