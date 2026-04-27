@@ -57,6 +57,11 @@ struct MpiContext {
     int nprocs{1};
     MpiCommType comm{kMpiCommNull};
 
+    /// True iff the context spans more than one rank. Callers gate
+    /// collective code paths on this rather than spelling @c nprocs > 1
+    /// inline so the policy lives next to the data it depends on.
+    [[nodiscard]] bool is_distributed() const noexcept { return nprocs > 1; }
+
     /// Single-process context. Always available, regardless of build flavour.
     /// Returned communicator is @c MPI_COMM_NULL (or the int placeholder)
     /// because no collective is dispatched on the local path.
