@@ -91,11 +91,15 @@ public:
     [[nodiscard]] double trace_inv_times(const EigenMatrix& A) const override;
 
 private:
-    // Refresh ScalapackState's cached L with this operator's distributed
-    // factor before each backend op. Multiple ScalapackPDPotrfInverse
-    // instances would otherwise contend for the singleton cache; pushing
-    // our own buffer back in on demand makes each operator self-contained
-    // even if a future caller juggles two instances in the same scope.
+    // Always reseed ScalapackState's singleton L_cache_ from this
+    // operator's own L_dist_ before each backend op. There is no
+    // fast-path: even when has_cached_L() && cached_n() == n_, the
+    // cached L may belong to a sibling ScalapackPDPotrfInverse that
+    // factorised a different K of matching dimension between this
+    // operator's factorise and its next solve. Skipping the reseed in
+    // that case would produce silent wrong answers. Reseed cost is
+    // a vector copy of L_dist_ plus a 9-int descriptor copy and is
+    // dominated by the pdtrsm pair that immediately follows.
     void prime_cache_for_op() const;
 
     std::vector<double> L_dist_{};

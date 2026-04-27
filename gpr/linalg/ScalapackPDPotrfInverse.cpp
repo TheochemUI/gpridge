@@ -38,6 +38,17 @@ namespace linalg {
 bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
                                         const int desc[9], int n)
 {
+    // Reset to the unfactored state up-front. Prevents a partial-failure
+    // path (n <= 0, cholesky_distributed returns false, future exception
+    // out of the in-place pdpotrf) from leaving the operator silently
+    // re-using a stale L from a prior successful factorise on a different
+    // K. Subsequent solve/log_det/trace_inv_times will then throw via the
+    // factored_ guard rather than return numerically wrong answers.
+    factored_ = false;
+    L_dist_.clear();
+    n_ = 0;
+    std::fill_n(L_desc_, 9, 0);
+
     if (n <= 0) return false;
 
     // cholesky_distributed performs in-place pdpotrf on the moved-in buffer
@@ -54,11 +65,13 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
         return false;
     }
 
-    // Copy the cached distributed L into this operator's own state so
-    // subsequent ops can re-prime the cache deterministically even if
-    // another caller invalidates ScalapackState::cached_L between now
-    // and the next op call. The cache size is local_rows(n) * local_cols(n)
-    // for the active grid descriptor; at np=1 that is exactly n*n.
+    // Copy (not alias) the cached distributed L into this operator's own
+    // state. Aliasing would defeat the multi-operator safety guarantee in
+    // prime_cache_for_op(): if op A held a pointer-equivalent view into
+    // ScalapackState::L_cache_, op B's factorise would reassign that
+    // singleton and op A's solve would silently see B's factor. The
+    // cache size is local_rows(n) * local_cols(n) for the active grid
+    // descriptor; at np=1 that is exactly n*n.
     auto& st = ScalapackState::instance();
     const int lr = st.local_rows(n);
     const int lc = st.local_cols(n);
@@ -73,17 +86,15 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 void ScalapackPDPotrfInverse::prime_cache_for_op() const
 {
     auto& st = ScalapackState::instance();
-    if (st.has_cached_L() && st.cached_n() == n_) {
-        // If the cache already holds an L of our size, assume it is ours.
-        // Pessimistically re-uploading would waste the scatter cost on
-        // every op call; the np=1 fixture shows L(0,0) parity at 1e-10
-        // because at np=1 there is only one rank and only one cache
-        // tenant.
-        return;
-    }
-    // Push our own distributed L back into the cache. cache_L's signature
-    // takes an rvalue vector<double>, so make a copy first; we keep
-    // L_dist_ intact for the next prime call.
+    // Always reseed the singleton cache from this operator's own L_dist_.
+    // The previous fast-path (return when has_cached_L() && cached_n() ==
+    // n_) was unsafe across multiple operators of the same n: if op A
+    // factorised K_A, then op B factorised K_B (overwriting the singleton
+    // L_cache_), then A.solve(b) would have used B's L and produced a
+    // silently wrong answer. Reseed cost is O(n_local^2) bytes per op
+    // call (a copy of L_dist_ + 9 ints of descriptor); the pdtrsm pair
+    // that follows is O(n^2) FLOPs at np=1 and asymptotically heavier
+    // at np>1, so the reseed sits in the noise of the surrounding solve.
     std::vector<double> reseed = L_dist_;
     st.cache_L(std::move(reseed), L_desc_, n_);
 }
