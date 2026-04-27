@@ -27,6 +27,12 @@
 #include "../../../gpr/linalg/DenseLLTInverse.h"
 #include "../../../gpr/linalg/HodlrInverse.h"
 #include "../../../gpr/linalg/NystromInverse.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <vector>
+
+#include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
+#include "../../../gpr/linalg/ScalapackState.h"
+#endif
 
 namespace {
 
@@ -387,3 +393,103 @@ TEST(NystromInverseTest, TraceInvTimesMatchesDenseLLT)
     EXPECT_NEAR(t, t_ref, kNystromRelTol * std::fabs(t_ref))
         << "rel err = " << std::fabs(t - t_ref) / std::fabs(t_ref);
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+
+namespace {
+
+// ScalapackPDPotrfInverse vs DenseLLTInverse on the 200-row PSD fixture
+// at np=1. Single-rank pin: at one MPI rank the BLACS grid is 1x1, the
+// "distributed" buffer is a verbatim copy of the dense K, and pdpotrf /
+// pdtrsm reduce to the underlying serial LAPACK calls -- so the only
+// numerical drift vs Eigen LLT is the LAPACK vs Eigen Cholesky kernel
+// difference. The 1e-10 bar matches the DenseLLT-vs-Eigen-LLT tolerance
+// already in this file. Multi-rank correctness (np=4) is exercised by
+// the integration tests downstream; this wrapper covers the routing
+// layer (KernelInverse -> ScalapackBackend) at np=1.
+constexpr double kScalapackRelTol = 1e-10;
+
+// Assemble the tile-distributed K buffer from a dense fixture by routing
+// through ScalapackState::scatter. At np=1 this is a memcpy under a 1x1
+// BLACS grid; at np>1 it would use Cpdgemr2d / Bcast as wired in
+// ScalapackState. The descriptor is filled in-place by scatter().
+std::vector<double> makeDistributedK(const gpr::EigenMatrix& K,
+                                     int* desc_out)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    const int n = static_cast<int>(K.rows());
+    return st.scatter(K, n, n, desc_out);
+}
+
+}  // namespace
+
+TEST(ScalapackPDPotrfInverseTest, FactoriseSucceedsOnDistributedK)
+{
+    const auto K = makeFixture(kFixtureN);
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureN));
+    EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::Distributed);
+}
+
+TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const Eigen::VectorXd x_ref = ref.solve(b);
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureN));
+    const Eigen::VectorXd x = op.solve(b);
+
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const double ld_ref = ref.log_det();
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureN));
+    const double ld = op.log_det();
+
+    EXPECT_NEAR(ld, ld_ref, kScalapackRelTol * std::fabs(ld_ref))
+        << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
+}
+
+TEST(ScalapackPDPotrfInverseTest, TraceInvTimesMatchesDenseLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());  // match the sym-A pattern from above
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+    const double t_ref = ref.trace_inv_times(A);
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureN));
+    const double t = op.trace_inv_times(A);
+
+    EXPECT_NEAR(t, t_ref, kScalapackRelTol * std::fabs(t_ref))
+        << "rel err = " << std::fabs(t - t_ref) / std::fabs(t_ref);
+}
+
+#endif  // GPR_LINALG_SCALAPACK
