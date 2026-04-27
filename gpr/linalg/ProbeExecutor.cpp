@@ -4,6 +4,7 @@
 
 #include "ProbeExecutor.h"
 
+#include <cassert>
 #include <cmath>
 #include <limits>
 
@@ -90,11 +91,12 @@ Eigen::VectorXd ProbeExecutor::run(
 
     // Allreduce-OR the failure flag first. Every rank must enter this
     // collective even on the failed-rank early-break path above (the
-    // break left `local_failed` set, which propagates here). MPI_C_BOOL
-    // matches a scalar `bool` (which is a `_Bool` in C terms) byte-for-byte
-    // on every supported MPI implementation; std::vector<bool> would be
-    // the wrong storage class for the Allreduce buffer (bit-packed), so
-    // a scalar bool here is the correct buffer.
+    // break left `local_failed` set, which propagates here).
+    // Scalar bool + MPI_C_BOOL is the conventional pairing for a single-flag
+    // OR-reduce: MPI_LOR operates on truth value, not bit pattern, so the
+    // implementation-defined bool/_Bool size does not matter here. Do NOT
+    // extend this pairing to bool* buffers; std::vector<bool> is bit-packed
+    // and has the wrong storage class for MPI buffer semantics.
     bool global_failed = false;
     MPI_Allreduce(&local_failed, &global_failed, 1, MPI_C_BOOL,
                   MPI_LOR, ctx.comm);
@@ -118,6 +120,11 @@ Eigen::VectorXd ProbeExecutor::run(
     // build matrix (MpiContext::local() is the only constructor available
     // and it pins nprocs to 1). The sequential fall-through is correct
     // either way.
+    // The non-MPI build only supports MpiContext::local() (nprocs == 1).
+    // A user who hand-constructs `MpiContext{0, 4, 0}` would get silently
+    // partitioned probes without a reduce, returning per-rank-incorrect
+    // results. Fail loudly in that case.
+    assert(ctx.nprocs == 1 && "ProbeExecutor: nprocs > 1 requires the SCALAPACK build");
     (void)kind;
     return run_sequential(n_probes, probe_fn);
 #endif

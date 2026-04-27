@@ -71,6 +71,14 @@ public:
     ///                 @c MpiContext::world() under the ScaLAPACK build.
     /// @return The @p n_probes -element vector of probe values, identical
     ///         on every rank.
+    ///
+    /// Performance contract: the std::function<double(int)> parameter is
+    /// type-erased; lambdas larger than the SBO threshold (~24-32 bytes
+    /// on libstdc++) heap-allocate on construction. Callers should
+    /// construct the std::function ONCE outside the loop and reuse it,
+    /// not re-bind on every probe. The probe lambda itself is invoked
+    /// n_probes / nprocs times under RankLocal kind, n_probes times
+    /// under Distributed kind.
     [[nodiscard]] Eigen::VectorXd run(
         int n_probes,
         const std::function<double(int)>& probe_fn,
