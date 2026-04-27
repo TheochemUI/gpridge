@@ -17,6 +17,9 @@ namespace linalg {
 bool HodlrInverse::factorise(const EigenMatrix& K, int leaf, int max_rank,
                              double tol)
 {
+    if (leaf <= 0) return false;
+    if (max_rank <= 0) return false;
+    if (!(tol > 0.0)) return false;  // also catches NaN
     return factor_.factoriseDense(K, leaf, max_rank, tol);
 }
 
