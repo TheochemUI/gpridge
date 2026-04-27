@@ -248,3 +248,29 @@ TEST(HodlrInverseTest, TraceInvTimesMatchesDenseLLT)
     EXPECT_NEAR(t, t_ref, kHodlrRelTol * std::fabs(t_ref))
         << "rel err = " << std::fabs(t - t_ref) / std::fabs(t_ref);
 }
+
+// Knob validation contract: factorise rejects non-positive leaf, non-positive
+// max_rank, and non-positive (or NaN) tol with a false return. After such a
+// rejection the op stays unfactorised, so any subsequent solve call must
+// throw std::logic_error per the header contract.
+TEST(HodlrInverseTest, FactoriseRejectsBadKnobs)
+{
+    const auto K = makeFixture(kFixtureN);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    {
+        gpr::linalg::HodlrInverse op;
+        EXPECT_FALSE(op.factorise(K, 0, kHodlrMaxRank, kHodlrAcaTol));
+        EXPECT_THROW({ (void)op.solve(b); }, std::logic_error);
+    }
+    {
+        gpr::linalg::HodlrInverse op;
+        EXPECT_FALSE(op.factorise(K, kHodlrLeaf, -1, kHodlrAcaTol));
+        EXPECT_THROW({ (void)op.solve(b); }, std::logic_error);
+    }
+    {
+        gpr::linalg::HodlrInverse op;
+        EXPECT_FALSE(op.factorise(K, kHodlrLeaf, kHodlrMaxRank, 0.0));
+        EXPECT_THROW({ (void)op.solve(b); }, std::logic_error);
+    }
+}

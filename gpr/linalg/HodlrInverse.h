@@ -45,6 +45,10 @@ public:
     /// @param max_rank cap on per-internal-node ACA rank (typical 40-120).
     /// @param tol      relative Frobenius tolerance for ACA early
     ///                 termination (typical 1e-8).
+    // Knob types match HodlrFactor::factoriseDense (int, int, double) so
+    // no narrowing happens at the call site. Tasks 3-5 (NystromInverse,
+    // ScalapackPDPotrfInverse) follow the same rule: pick the underlying
+    // backend's signature.
     [[nodiscard]] bool factorise(const EigenMatrix& K, int leaf = 64,
                                  int max_rank = 120, double tol = 1e-8);
 
