@@ -86,6 +86,7 @@ gpr_optim_sources = files(
     'gpr/linalg/DenseLLTInverse.cpp',
     'gpr/linalg/HodlrInverse.cpp',
     'gpr/linalg/NystromInverse.cpp',
+    'gpr/linalg/ProbeExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
     'gpr/neb/GPNEB.cpp',
@@ -436,7 +437,7 @@ if get_option('do_install')
             'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
             'KokkosBackend.h', 'CusolverBackend.h',
             'KernelInverse.h', 'DenseLLTInverse.h', 'HodlrInverse.h',
-            'NystromInverse.h',
+            'NystromInverse.h', 'MpiContext.h', 'ProbeExecutor.h',
         ],
         'gpr/linalg/hodlr': [
             'HodlrFactor.h', 'HodlrFactorise.h', 'HodlrLogDet.h',
