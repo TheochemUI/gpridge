@@ -9,6 +9,9 @@
 
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
+#include <cstdlib>
+#include <string>
+
 namespace gpr {
 namespace tests {
 namespace {
@@ -21,6 +24,39 @@ struct ScgFixtureData {
     gpr::EigenMatrix x;
     Eigen::VectorXd x_ind;
     gpr::ScgOptimizationSettings settings;
+};
+
+class ScopedEnvVar {
+public:
+    ScopedEnvVar(const char* name, const char* value) : name_(name)
+    {
+        const char* existing = std::getenv(name_);
+        if (existing != nullptr) {
+            had_value_ = true;
+            old_value_ = existing;
+        }
+        setenv(name_, value, 1);
+    }
+
+    ~ScopedEnvVar()
+    {
+        if (had_value_) {
+            setenv(name_, old_value_.c_str(), 1);
+        } else {
+            unsetenv(name_);
+        }
+    }
+
+private:
+    const char* name_;
+    bool had_value_ = false;
+    std::string old_value_;
+};
+
+class ExposedInlaGridGPR : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::buildInlaSparseSearchGrid;
+    using gpr::GaussianProcessRegression::buildInlaTensorReferenceSearchGrid;
 };
 
 void setupScgFixture(ScgFixtureData& data)
@@ -363,58 +399,90 @@ TEST_F(SCGTest, inlaOptimizerModeBuildsFiniteModelWithZeroScgIterations)
     }
 }
 
-TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
+void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
+    gpr::GaussianProcessRegression& model, const Eigen::VectorXd& y,
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    ScgFixtureData data;
-    setupScgFixture(data);
-
     const auto initial_lengths =
-        data.model.getSexpAtCovarianceFunction().getLengthScaleRef();
+        model.getSexpAtCovarianceFunction().getLengthScaleRef();
     ASSERT_GT(initial_lengths.size(), 0);
     const double initial_max_length = initial_lengths.maxCoeff();
     ASSERT_LT(initial_max_length, 1.0e-2);
     const Eigen::VectorXd initial_parameters =
-        data.model.getSexpAtCovarianceFunction().combineParameters();
+        model.getSexpAtCovarianceFunction().combineParameters();
     Eigen::VectorXd seed_gradient(initial_parameters.size());
     double seed_energy = 0.0;
     gpr::EnergyAndGradient seed_eg(seed_energy, seed_gradient);
-    data.model.evaluateEnergyAndGradient(initial_parameters, data.x,
-                                         data.x_ind, data.y, seed_eg);
+    model.evaluateEnergyAndGradient(initial_parameters, x, x_ind, y, seed_eg);
     ASSERT_TRUE(std::isfinite(seed_energy));
 
-    data.model.setHyperparameterOptimizationMode(
-        gpr::HyperparameterOptimizationMode::INLA);
-    data.model.setScgMaxIterationsForTesting(0);
+    model.setHyperparameterOptimizationMode(gpr::HyperparameterOptimizationMode::INLA);
+    model.setScgMaxIterationsForTesting(0);
 
     gpr::Observation obs_train;
     obs_train.R.resize(2, 6);
     obs_train.E.resize(1, 2);
     obs_train.G.resize(2, 6);
-    obs_train.R = data.x.topRows(2);
-    obs_train.E(0, 0) = data.y(0);
-    obs_train.E(0, 1) = data.y(1);
+    obs_train.R = x.topRows(2);
+    obs_train.E(0, 0) = y(0);
+    obs_train.E(0, 1) = y(1);
     for (int dim = 0; dim < 6; ++dim) {
-        obs_train.G(0, dim) = data.y(2 + 2 * dim);
-        obs_train.G(1, dim) = data.y(3 + 2 * dim);
+        obs_train.G(0, dim) = y(2 + 2 * dim);
+        obs_train.G(1, dim) = y(3 + 2 * dim);
     }
 
-    data.model.optimize(obs_train);
+    model.optimize(obs_train);
 
-    EXPECT_FALSE(data.model.failedOptimizer);
+    EXPECT_FALSE(model.failedOptimizer);
     const auto final_lengths =
-        data.model.getSexpAtCovarianceFunction().getLengthScaleRef();
+        model.getSexpAtCovarianceFunction().getLengthScaleRef();
     ASSERT_EQ(final_lengths.size(), initial_lengths.size());
     EXPECT_GT(final_lengths.maxCoeff(), 0.1);
 
     const Eigen::VectorXd final_parameters =
-        data.model.getSexpAtCovarianceFunction().combineParameters();
+        model.getSexpAtCovarianceFunction().combineParameters();
     Eigen::VectorXd final_gradient(final_parameters.size());
     double final_energy = 0.0;
     gpr::EnergyAndGradient final_eg(final_energy, final_gradient);
-    data.model.evaluateEnergyAndGradient(final_parameters, data.x, data.x_ind,
-                                         data.y, final_eg);
+    model.evaluateEnergyAndGradient(final_parameters, x, x_ind, y, final_eg);
     ASSERT_TRUE(std::isfinite(final_energy));
     EXPECT_LT(final_energy, seed_energy);
+}
+
+TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
+        data.model, data.y, data.x, data.x_ind);
+}
+
+TEST_F(SCGTest, inlaOptimizerTensorReferenceEscapesTinyHeuristicLengthscaleSeed)
+{
+    ScopedEnvVar grid_rule("GPR_INLA_ANCHOR_GRID", "tensor");
+    ScgFixtureData data;
+    setupScgFixture(data);
+    expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
+        data.model, data.y, data.x, data.x_ind);
+}
+
+TEST_F(SCGTest, inlaAnchorGridHasSparseDefaultAndTensorReference)
+{
+    ExposedInlaGridGPR model;
+    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-6);
+    model.getSexpAtCovarianceFunction().setLengthScale(1.0e-3);
+
+    Eigen::VectorXd seed =
+        model.getSexpAtCovarianceFunction().combineParameters();
+    const auto sparse = model.buildInlaSparseSearchGrid(seed, 1.0e-6);
+    const auto tensor =
+        model.buildInlaTensorReferenceSearchGrid(seed, 1.0e-6);
+
+    ASSERT_FALSE(sparse.empty());
+    ASSERT_FALSE(tensor.empty());
+    EXPECT_LT(sparse.size(), tensor.size());
+    EXPECT_EQ(tensor.size(), 343);
 }
 
 } /* namespace tests */
