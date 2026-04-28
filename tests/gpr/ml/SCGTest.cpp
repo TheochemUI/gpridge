@@ -363,5 +363,41 @@ TEST_F(SCGTest, inlaOptimizerModeBuildsFiniteModelWithZeroScgIterations)
     }
 }
 
+TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const auto initial_lengths =
+        data.model.getSexpAtCovarianceFunction().getLengthScaleRef();
+    ASSERT_GT(initial_lengths.size(), 0);
+    const double initial_max_length = initial_lengths.maxCoeff();
+    ASSERT_LT(initial_max_length, 1.0e-2);
+
+    data.model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::INLA);
+    data.model.setScgMaxIterationsForTesting(0);
+
+    gpr::Observation obs_train;
+    obs_train.R.resize(2, 6);
+    obs_train.E.resize(1, 2);
+    obs_train.G.resize(2, 6);
+    obs_train.R = data.x.topRows(2);
+    obs_train.E(0, 0) = data.y(0);
+    obs_train.E(0, 1) = data.y(1);
+    for (int dim = 0; dim < 6; ++dim) {
+        obs_train.G(0, dim) = data.y(2 + 2 * dim);
+        obs_train.G(1, dim) = data.y(3 + 2 * dim);
+    }
+
+    data.model.optimize(obs_train);
+
+    EXPECT_FALSE(data.model.failedOptimizer);
+    const auto final_lengths =
+        data.model.getSexpAtCovarianceFunction().getLengthScaleRef();
+    ASSERT_EQ(final_lengths.size(), initial_lengths.size());
+    EXPECT_GT(final_lengths.maxCoeff(), 10.0 * initial_max_length);
+}
+
 } /* namespace tests */
 } /* namespace gpr */
