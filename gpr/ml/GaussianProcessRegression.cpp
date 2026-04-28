@@ -3209,15 +3209,93 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     theta_mean.resize(0);
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
+    const Eigen::VectorXd theta_seed = sexpat_cov_func->combineParameters();
+    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
+
     Eigen::VectorXd theta_anchor;
     if (!selectInlaSparseGridAnchor(x, x_ind, y, theta_anchor)) return false;
     const int p = static_cast<int>(theta_anchor.size());
     if (p <= 0 || !theta_anchor.allFinite()) return false;
 
-    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
+    aux::Distance distance;
+    FieldMatrixd dist;
+    FieldMatrixd unit_lengthscale(1, 1);
+    unit_lengthscale.setConstant(1.0);
+    distance.dist_at(x, x, atoms_config, unit_lengthscale, dist);
+    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
+    const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
+    Eigen::VectorXd lower;
+    Eigen::VectorXd upper;
+    calculateInlaAnchorLogBounds(theta_seed, min_lengthscale * 1.05, lower,
+                                 upper);
+    if (lower.size() != p || upper.size() != p) return false;
+
+    auto clip_to_bounds = [&](const Eigen::VectorXd& theta) {
+        return inlaClipToLogBox(theta, lower, upper);
+    };
+
+    double phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
+    if (!std::isfinite(phi_anchor)) return false;
+
+    constexpr int kNewtonMaxIterations = 4;
+    constexpr int kNewtonMaxLineSearch = 10;
+    for (int iter = 0; iter < kNewtonMaxIterations; ++iter) {
+        double phi_iter = 0.0;
+        Eigen::VectorXd gradient_iter(p);
+        EnergyAndGradient eg(phi_iter, gradient_iter);
+        evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
+        if (!std::isfinite(phi_iter) || eg.gradient.size() != p ||
+            !eg.gradient.allFinite()) {
+            return false;
+        }
+        phi_anchor = phi_iter;
+
+        Eigen::MatrixXd H_iter;
+        if (!assembleExactHessian(x_ind, x, y, p, H_iter)) return false;
+
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_iter);
+        if (solver.info() != Eigen::Success) return false;
+        Eigen::VectorXd lambda = solver.eigenvalues();
+        const double lambda_max = lambda.maxCoeff();
+        if (!(lambda_max > 0.0) || !std::isfinite(lambda_max)) return false;
+        const double floor = std::max(lambda_max * 1.0e-6, 1.0e-8);
+        for (Eigen::Index i = 0; i < lambda.size(); ++i) {
+            lambda(i) = std::max(lambda(i), floor);
+        }
+        const Eigen::MatrixXd H_pd =
+            solver.eigenvectors() * lambda.asDiagonal() *
+            solver.eigenvectors().transpose();
+        const Eigen::VectorXd step = -H_pd.ldlt().solve(eg.gradient);
+        if (step.size() != p || !step.allFinite()) return false;
+        if (step.norm() <= 1.0e-5 * (1.0 + theta_anchor.norm())) break;
+
+        bool accepted = false;
+        double alpha = 1.0;
+        for (int ls = 0; ls < kNewtonMaxLineSearch; ++ls) {
+            const Eigen::VectorXd candidate =
+                clip_to_bounds(theta_anchor + alpha * step);
+            if ((candidate - theta_anchor).norm() <=
+                1.0e-8 * (1.0 + theta_anchor.norm())) {
+                break;
+            }
+            const double phi_candidate =
+                evaluateEnergyLocalOnly(candidate, x, x_ind, y);
+            if (std::isfinite(phi_candidate) &&
+                phi_candidate < phi_anchor -
+                                    1.0e-8 * (1.0 + std::abs(phi_anchor))) {
+                theta_anchor = candidate;
+                phi_anchor = phi_candidate;
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if (!accepted) break;
+    }
 
     setParameters(theta_anchor);
-    const double phi_anchor = evaluateEnergy(x, x_ind, y);
+    phi_anchor = evaluateEnergy(x, x_ind, y);
     if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) {
         return false;
     }
