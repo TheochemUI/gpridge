@@ -3198,6 +3198,36 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     const int num_optimization_points = fps_options.history;
     const int num_latest_points = fps_options.latest_points;
     const int num_total_points = full_observation.R.rows();
+    const bool energy_is_row_vector =
+        full_observation.E.rows() == 1 &&
+        full_observation.E.cols() == num_total_points;
+    auto resize_subset = [&](const int num_rows) {
+        optimization_observation.R.resize(num_rows, full_observation.R.cols());
+        optimization_observation.R.setZero();
+        if (energy_is_row_vector) {
+            optimization_observation.E.resize(1, num_rows);
+        } else {
+            optimization_observation.E.resize(num_rows,
+                                              full_observation.E.cols());
+        }
+        optimization_observation.E.setZero();
+        optimization_observation.G.resize(num_rows, full_observation.G.cols());
+        optimization_observation.G.setZero();
+    };
+    auto copy_subset_row = [&](const int dest_row_idx,
+                               const int src_row_idx) {
+        optimization_observation.R.row(dest_row_idx) =
+            full_observation.R.row(src_row_idx);
+        if (energy_is_row_vector) {
+            optimization_observation.E(0, dest_row_idx) =
+                full_observation.E(0, src_row_idx);
+        } else {
+            optimization_observation.E.row(dest_row_idx) =
+                full_observation.E.row(src_row_idx);
+        }
+        optimization_observation.G.row(dest_row_idx) =
+            full_observation.G.row(src_row_idx);
+    };
     // TODO(rg): Make this a configurable parameter
     const double force_threshold = std::numeric_limits<double>::infinity();
     std::vector<int> valid_indices;
@@ -3217,12 +3247,11 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
 
     if (num_valid_points <= num_optimization_points) {
         // Take all valid points
-        optimization_observation.resizeToMatch(full_observation,
-                                               num_valid_points);
+        resize_subset(num_valid_points);
 
         for (int i = 0; i < num_valid_points; ++i) {
             int idx = valid_indices[i];
-            optimization_observation.copyRow(i, full_observation, idx);
+            copy_subset_row(i, idx);
         }
         return optimization_observation;
     }
@@ -3324,11 +3353,11 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
     // 3. Build the final optimization_observation from the selected indices
     std::sort(selected_indices.begin(), selected_indices.end());
     int num_final = selected_indices.size();
-    optimization_observation.resizeToMatch(full_observation, num_final);
+    resize_subset(num_final);
 
     for (int i = 0; i < num_final; ++i) {
         int idx = selected_indices[i];
-        optimization_observation.copyRow(i, full_observation, idx);
+        copy_subset_row(i, idx);
     }
 
     return optimization_observation;
