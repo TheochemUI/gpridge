@@ -373,6 +373,14 @@ TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
     ASSERT_GT(initial_lengths.size(), 0);
     const double initial_max_length = initial_lengths.maxCoeff();
     ASSERT_LT(initial_max_length, 1.0e-2);
+    const Eigen::VectorXd initial_parameters =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd seed_gradient(initial_parameters.size());
+    double seed_energy = 0.0;
+    gpr::EnergyAndGradient seed_eg(seed_energy, seed_gradient);
+    data.model.evaluateEnergyAndGradient(initial_parameters, data.x,
+                                         data.x_ind, data.y, seed_eg);
+    ASSERT_TRUE(std::isfinite(seed_energy));
 
     data.model.setHyperparameterOptimizationMode(
         gpr::HyperparameterOptimizationMode::INLA);
@@ -397,6 +405,16 @@ TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
         data.model.getSexpAtCovarianceFunction().getLengthScaleRef();
     ASSERT_EQ(final_lengths.size(), initial_lengths.size());
     EXPECT_GT(final_lengths.maxCoeff(), 0.1);
+
+    const Eigen::VectorXd final_parameters =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd final_gradient(final_parameters.size());
+    double final_energy = 0.0;
+    gpr::EnergyAndGradient final_eg(final_energy, final_gradient);
+    data.model.evaluateEnergyAndGradient(final_parameters, data.x, data.x_ind,
+                                         data.y, final_eg);
+    ASSERT_TRUE(std::isfinite(final_energy));
+    EXPECT_LT(final_energy, seed_energy);
 }
 
 } /* namespace tests */
