@@ -27,6 +27,7 @@ else
 fi
 OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
+HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
@@ -40,6 +41,7 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 export BLIS_NUM_THREADS="${BLIS_NUM_THREADS:-1}"
 export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
+export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
 
 # readcon-core expects cbindgen during configure. On shared hosts it is
 # often installed with cargo into ~/.cargo/bin without being on PATH in
@@ -53,7 +55,7 @@ mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9
 
-MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS)
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE)
 if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
 fi
@@ -95,6 +97,7 @@ write_header() {
 # omp_threads ${OMP_NUM_THREADS}
 # openblas_threads ${OPENBLAS_NUM_THREADS}
 # mkl_threads ${MKL_NUM_THREADS}
+# hyperparameter_mode ${HYPERPARAMETER_MODE}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -289,7 +292,8 @@ run_cuh2_cases() {
         echo ">>> cuh2 np=${rank}" >&2
         run_real_case "${log_path}" "${rank}" \
             "${BUILD_DIR}/gprd" \
-            --potential cuh2
+            --potential cuh2 \
+            --hyperparameter-mode "${HYPERPARAMETER_MODE}"
     done
 }
 
@@ -322,7 +326,8 @@ run_petmad_cases() {
             --orient "${PETMAD_ORIENT}" \
             --config "${PETMAD_CONFIG}" \
             --potential metatomic \
-            --model "${PETMAD_MODEL}"
+            --model "${PETMAD_MODEL}" \
+            --hyperparameter-mode "${HYPERPARAMETER_MODE}"
     done
 }
 

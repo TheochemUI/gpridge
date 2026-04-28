@@ -39,6 +39,20 @@ int readEnvInt(const char* name, int fallback)
     return static_cast<int>(value);
 }
 
+std::string readEnvString(const char* name, const char* fallback)
+{
+    const char* raw = std::getenv(name);
+    if (raw == nullptr || *raw == '\0') return fallback;
+    return raw;
+}
+
+std::string benchmarkOptimizationAlg()
+{
+    return readEnvString("GPR_HYPERPARAMETER_MODE", "scg") == "inla"
+               ? "INLA_opt"
+               : "SCG_opt";
+}
+
 class ScalapackScalingTest : public ::testing::Test {
 protected:
     // Build a synthetic GP problem with n_obs observations.
@@ -127,7 +141,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     params.prior_mu.value = 0;
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
+    params.optimization_alg.value = benchmarkOptimizationAlg();
     params.max_iter.value = 5;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
@@ -743,7 +757,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     params.prior_mu.value = 0;
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
+    params.optimization_alg.value = benchmarkOptimizationAlg();
     params.max_iter.value = 5;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
@@ -812,7 +826,7 @@ TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
     params.prior_mu.value = 0;
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
+    params.optimization_alg.value = benchmarkOptimizationAlg();
     params.max_iter.value = 5;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
@@ -889,7 +903,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     params.prior_mu.value = 0;
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
+    params.optimization_alg.value = benchmarkOptimizationAlg();
     params.max_iter.value = 5;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
@@ -959,7 +973,7 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     params.prior_mu.value = 0;
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
+    params.optimization_alg.value = benchmarkOptimizationAlg();
     params.max_iter.value = 5;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
