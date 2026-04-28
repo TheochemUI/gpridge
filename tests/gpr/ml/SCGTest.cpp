@@ -396,7 +396,7 @@ TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
     const auto final_lengths =
         data.model.getSexpAtCovarianceFunction().getLengthScaleRef();
     ASSERT_EQ(final_lengths.size(), initial_lengths.size());
-    EXPECT_GT(final_lengths.maxCoeff(), 10.0 * initial_max_length);
+    EXPECT_GT(final_lengths.maxCoeff(), 0.1);
 }
 
 } /* namespace tests */
