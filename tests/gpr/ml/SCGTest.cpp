@@ -10,6 +10,7 @@
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 namespace gpr {
@@ -217,6 +218,24 @@ TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
         std::max({1.0, std::fabs(exact_curvature), std::fabs(fd_curvature)});
 
     EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
+}
+
+TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta_cov =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const double noise = 2.5e-6;
+    Eigen::VectorXd theta(theta_cov.size() + 1);
+    theta.head(theta_cov.size()) = theta_cov;
+    theta(theta.size() - 1) = std::log(noise);
+
+    data.model.setParameters(theta);
+
+    EXPECT_NEAR(data.model.getLikGaussian().getSigma2(), noise,
+                10.0 * std::numeric_limits<double>::epsilon());
 }
 
 TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)

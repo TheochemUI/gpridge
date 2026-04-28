@@ -23,7 +23,6 @@
 #include "laplace/HodlrCurvatureProbe.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SteinVariational.h"
-#include "laplace/TCovSecondOrder.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
@@ -499,59 +498,36 @@ void GaussianProcessRegression::calculateVarianceLocal(
         VarEG_R.data() + n, n, D);
 }
 
-void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
+bool GaussianProcessRegression::calculateLaplaceGridMoments(
+    const LaplaceINLA& local_laplace, const Observation& query,
+    Observation& mean_out, Observation* variance_out)
 {
-    // Build a fresh LaplaceINLA fit on the stack; falls back to MAP
-    // variance if the grid cannot be built.
-    LaplaceINLA local_laplace;
-    if (!fitLaplaceFromScratch(local_laplace)) {
-        calculateVariance(image1);
-        return;
-    }
-
     const std::vector<Eigen::VectorXd>& theta_grid =
         local_laplace.gridPoints();
     const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
     const int K = static_cast<int>(theta_grid.size());
-    if (K == 0 || R_matrix.size() == 0) {
-        calculateVariance(image1);
-        return;
+    if (K == 0 || w_grid.size() != K || R_matrix.size() == 0 ||
+        energy_and_gradient.size() == 0) {
+        return false;
     }
 
-    // RAII guard over (magn, ls, sigma2): snapshots the MAP kernel
-    // state at construction, restores at scope exit (any return path,
-    // including the early-return for empty y_train below). Replaces
-    // the previous three manual save+restore blocks. The MAP-state
-    // Cholesky re-decomposition is still done explicitly below at the
-    // tail because we need it as a side effect, not just as a state
-    // restore.
-    //
-    // Law of total variance over theta_k:
-    //   var_INLA(x*) = E_theta[var(x* | theta)] + Var_theta[mu(x* | theta)]
-    // Split into the two terms as we iterate; assemble at end.
-    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
+    const Eigen::MatrixXd precision = local_laplace.precisionMatrix();
+    if (precision.rows() != theta_grid.front().size() ||
+        precision.cols() != theta_grid.front().size()) {
+        return false;
+    }
 
-    // Training targets: use the canonical stacked [E; G] vector that
-    // updateModelWithFullData / setHyperparameters set on the GPR.
-    // Reconstructing y = L * b crashes under SCALAPACK because the
-    // member L is empty after the distributed Cholesky.
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
+                                            lik_gaussian.get());
     const Eigen::VectorXd y_train = energy_and_gradient;
-    if (y_train.size() == 0) {
-        // kernel_guard dtor restores (magn, ls, sigma2) on return.
-        calculateVariance(image1);
-        return;
-    }
-
-    const int N_im = static_cast<int>(image1.R.rows());
-    const int D = static_cast<int>(image1.R.cols());
+    const int N_im = static_cast<int>(query.R.rows());
+    const int D = static_cast<int>(query.R.cols());
     const int M = N_im * (D + 1);
+    const bool need_variance = variance_out != nullptr;
 
-    // ---- MPI tile distribution of the K-grid loop ----
-    // Each rank handles k where (k % mpi_size) == mpi_rank, with local
-    // Eigen LLT + local mean/variance prediction. After the tile the
-    // per-grid-point outputs are MPI_Allreduce'd. The local helpers
-    // bypass ScaLAPACK collectives so ranks operate independently.
-    int mpi_rank = 0, mpi_size = 1;
+    int mpi_rank = 0;
+    int mpi_size = 1;
+#ifdef GPR_LINALG_SCALAPACK
     {
         int mpi_init = 0;
         MPI_Initialized(&mpi_init);
@@ -560,22 +536,18 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
             MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
         }
     }
+#endif
 
     std::vector<double> phi_buf(K, std::numeric_limits<double>::infinity());
     std::vector<double> mu_flat(static_cast<std::size_t>(K) * M, 0.0);
-    std::vector<double> var_flat(static_cast<std::size_t>(K) * M, 0.0);
+    std::vector<double> var_flat(
+        need_variance ? static_cast<std::size_t>(K) * M : 0, 0.0);
     std::vector<int> valid_buf(K, 0);
 
     EigenMatrix C_local;
-    const int n_ls =
-        static_cast<int>(sexpat_cov_func->getLengthScaleRef().size());
     for (int k = mpi_rank; k < K; k += mpi_size) {
         const Eigen::VectorXd& th = theta_grid[k];
-        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
-        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
-            sexpat_cov_func->getLengthScaleRef()(0, i) = std::exp(th(1 + i));
-        }
-        sigma2 = std::exp(th(th.size() - 1));
+        kernel_guard.applyTheta(th);
 
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
@@ -585,145 +557,168 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
         Eigen::LLT<EigenMatrix> llt(C_local);
         if (llt.info() != Eigen::Success) continue;
         const EigenMatrix L_local = llt.matrixL();
-
         const Eigen::VectorXd b_local =
             L_local.triangularView<Eigen::Lower>().solve(y_train);
         const Eigen::VectorXd alpha_local =
             L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
 
-        phi_buf[k] = 0.5 * (y_train.dot(alpha_local) +
-                            L_local.diagonal().array().log().sum() * 2.0 +
-                            y_train.size() * std::log(2.0 * M_PI));
+        const double e_data =
+            0.5 * (static_cast<double>(y_train.size()) *
+                       std::log(2.0 * M_PI) +
+                   L_local.diagonal().array().log().sum() * 2.0 +
+                   y_train.dot(alpha_local));
+        double e_prior = 0.0;
+        if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
+        if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
+        if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
+        const double phi_k = e_data + e_prior;
+        if (!std::isfinite(phi_k)) continue;
+        phi_buf[k] = phi_k;
 
-        // Subclass hook: TP refreshes its prefactor from S_k = y^T K_k^{-1} y
-        // = y_train.dot(alpha_local). Pass alpha_local instead of the stale b
-        // since b has not been rebuilt at theta_k (we use L_local locally).
-        refreshVariancePrefactor(y_train);
-
-        Observation scratch_mu = image1;
-        Observation scratch_var = image1;
+        Observation scratch_mu = query;
         calculatePotentialLocal(scratch_mu, L_local, alpha_local);
-        calculateVarianceLocal(scratch_var, L_local);
-
         const std::size_t base = static_cast<std::size_t>(k) * M;
         Eigen::Map<Eigen::RowVectorXd>(mu_flat.data() + base, N_im) =
             scratch_mu.E;
         Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                  Eigen::ColMajor>>(
             mu_flat.data() + base + N_im, N_im, D) = scratch_mu.G;
-        Eigen::Map<Eigen::RowVectorXd>(var_flat.data() + base, N_im) =
-            scratch_var.E;
-        Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                 Eigen::ColMajor>>(
-            var_flat.data() + base + N_im, N_im, D) = scratch_var.G;
+
+        if (need_variance) {
+            Observation scratch_var = query;
+            calculateVarianceLocal(scratch_var, L_local);
+            Eigen::Map<Eigen::RowVectorXd>(var_flat.data() + base, N_im) =
+                scratch_var.E;
+            Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                     Eigen::ColMajor>>(
+                var_flat.data() + base + N_im, N_im, D) = scratch_var.G;
+        }
         valid_buf[k] = 1;
     }
 
+#ifdef GPR_LINALG_SCALAPACK
     if (mpi_size > 1) {
-        // Per-k entries are written by exactly one rank; every other
-        // rank's entry is the identity for the chosen reduction (inf
-        // for MIN over phi, 0 for SUM over mu/var, 0 for MAX over int
-        // valid flag). This collapses into the correct full vector on
-        // every rank without explicit gather logic.
         MPI_Allreduce(MPI_IN_PLACE, phi_buf.data(), K, MPI_DOUBLE, MPI_MIN,
                       MPI_COMM_WORLD);
         MPI_Allreduce(MPI_IN_PLACE, mu_flat.data(),
                       static_cast<int>(mu_flat.size()), MPI_DOUBLE, MPI_SUM,
                       MPI_COMM_WORLD);
-        MPI_Allreduce(MPI_IN_PLACE, var_flat.data(),
-                      static_cast<int>(var_flat.size()), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
+        if (need_variance) {
+            MPI_Allreduce(MPI_IN_PLACE, var_flat.data(),
+                          static_cast<int>(var_flat.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+        }
         MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
                       MPI_COMM_WORLD);
     }
+#endif
 
-    std::vector<FieldMatrixd> mu_E_k(K), mu_G_k(K);
-    std::vector<FieldMatrixd> var_E_k(K), var_G_k(K);
-    std::vector<double> phi(K);
-    bool any_valid = false;
-    for (int k = 0; k < K; ++k) {
-        phi[k] = phi_buf[k];
-        if (!valid_buf[k]) continue;
-        any_valid = true;
-        const std::size_t base = static_cast<std::size_t>(k) * M;
-        mu_E_k[k].resize(1, N_im);
-        mu_E_k[k] = Eigen::Map<const Eigen::RowVectorXd>(
-            mu_flat.data() + base, N_im);
-        mu_G_k[k].resize(N_im, D);
-        mu_G_k[k] = Eigen::Map<const Eigen::Matrix<
-            double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
-            mu_flat.data() + base + N_im, N_im, D);
-        var_E_k[k].resize(1, N_im);
-        var_E_k[k] = Eigen::Map<const Eigen::RowVectorXd>(
-            var_flat.data() + base, N_im);
-        var_G_k[k].resize(N_im, D);
-        var_G_k[k] = Eigen::Map<const Eigen::Matrix<
-            double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
-            var_flat.data() + base + N_im, N_im, D);
-    }
-
-    // Restore the MAP kernel state via the guard's restore() helper
-    // (the dtor would do this at scope exit, but we need it now so
-    // the re-decomposition below uses theta_star and rebuilds the
-    // ScaLAPACK-cached L for downstream MAP-path consumers).
     kernel_guard.restore();
     if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
-        image1.E.resize(1, N_im);
-        image1.G.resize(N_im, D);
-        image1.E.setConstant(std::numeric_limits<double>::quiet_NaN());
-        image1.G.setConstant(std::numeric_limits<double>::quiet_NaN());
-        return;
+        return false;
     }
     calculateMeanPrediction(y_train);
     calculatePosteriorMeanPrediction();
 
-    if (!any_valid) {
-        calculateVariance(image1);
-        return;
+    if (!valid_buf.front() || !std::isfinite(phi_buf.front())) {
+        return false;
     }
+    const Eigen::VectorXd theta_star = theta_grid.front();
+    const double phi_star = phi_buf.front();
+    std::vector<double> delta_phi(K, std::numeric_limits<double>::infinity());
+    double delta_min = std::numeric_limits<double>::infinity();
+    bool any_valid = false;
+    for (int k = 0; k < K; ++k) {
+        if (!valid_buf[k] || !std::isfinite(phi_buf[k])) continue;
+        const Eigen::VectorXd dtheta = theta_grid[k] - theta_star;
+        const double quad = 0.5 * dtheta.dot(precision * dtheta);
+        delta_phi[k] = phi_buf[k] - phi_star - quad;
+        if (!std::isfinite(delta_phi[k])) continue;
+        delta_min = std::min(delta_min, delta_phi[k]);
+        any_valid = true;
+    }
+    if (!any_valid || !std::isfinite(delta_min)) return false;
 
-    // Normalised mixture weights (max-shift for numerical stability).
-    double phi_min = std::numeric_limits<double>::infinity();
-    for (int k = 0; k < K; ++k)
-        if (std::isfinite(phi[k])) phi_min = std::min(phi_min, phi[k]);
     Eigen::VectorXd w_final(K);
+    w_final.setZero();
     double Z = 0.0;
     for (int k = 0; k < K; ++k) {
-        const double rho = std::isfinite(phi[k]) ? std::exp(-(phi[k] - phi_min))
-                                                 : 0.0;
-        w_final(k) = w_grid(k) * rho;
-        Z += w_final(k);
+        if (!std::isfinite(delta_phi[k])) continue;
+        const double weight = w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
+        if (!std::isfinite(weight)) continue;
+        w_final(k) = weight;
+        Z += weight;
     }
-    if (!(Z > 0.0)) {
+    if (!(Z > 0.0)) return false;
+    w_final /= Z;
+
+    mean_out = query;
+    mean_out.E.resize(1, N_im);
+    mean_out.G.resize(N_im, D);
+    mean_out.E.setZero();
+    mean_out.G.setZero();
+    for (int k = 0; k < K; ++k) {
+        if (!(w_final(k) > 0.0) || !valid_buf[k]) continue;
+        const std::size_t base = static_cast<std::size_t>(k) * M;
+        const Eigen::Map<const Eigen::RowVectorXd> mu_E(
+            mu_flat.data() + base, N_im);
+        const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                             Eigen::Dynamic, Eigen::ColMajor>>
+            mu_G(mu_flat.data() + base + N_im, N_im, D);
+        mean_out.E += w_final(k) * mu_E;
+        mean_out.G += w_final(k) * mu_G;
+    }
+
+    if (need_variance) {
+        variance_out->R = query.R;
+        variance_out->E.resize(1, N_im);
+        variance_out->G.resize(N_im, D);
+        variance_out->E.setZero();
+        variance_out->G.setZero();
+        for (int k = 0; k < K; ++k) {
+            if (!(w_final(k) > 0.0) || !valid_buf[k]) continue;
+            const std::size_t base = static_cast<std::size_t>(k) * M;
+            const Eigen::Map<const Eigen::RowVectorXd> mu_E(
+                mu_flat.data() + base, N_im);
+            const Eigen::Map<const Eigen::Matrix<
+                double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>
+                mu_G(mu_flat.data() + base + N_im, N_im, D);
+            const Eigen::Map<const Eigen::RowVectorXd> var_E(
+                var_flat.data() + base, N_im);
+            const Eigen::Map<const Eigen::Matrix<
+                double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>
+                var_G(var_flat.data() + base + N_im, N_im, D);
+            const FieldMatrixd dE = mu_E - mean_out.E;
+            const FieldMatrixd dG = mu_G - mean_out.G;
+            variance_out->E += w_final(k) * (var_E + dE.cwiseProduct(dE));
+            variance_out->G += w_final(k) * (var_G + dG.cwiseProduct(dG));
+        }
+        variance_out->E = variance_out->E.cwiseMax(0.0);
+        variance_out->G = variance_out->G.cwiseMax(0.0);
+    }
+
+    return true;
+}
+
+void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
+{
+    // Build a fresh LaplaceINLA fit on the stack; falls back to MAP variance
+    // if the grid cannot be built.
+    LaplaceINLA local_laplace;
+    if (!fitLaplaceFromScratch(local_laplace)) {
         calculateVariance(image1);
         return;
     }
-    w_final /= Z;
 
-    // Mixture first moment of mu (needed for Var_theta[mu(x|theta)]).
-    FieldMatrixd mu_bar_E = FieldMatrixd::Zero(1, N_im);
-    FieldMatrixd mu_bar_G = FieldMatrixd::Zero(N_im, D);
-    for (int k = 0; k < K; ++k) {
-        if (!(w_final(k) > 0.0) || mu_E_k[k].size() == 0) continue;
-        mu_bar_E += w_final(k) * mu_E_k[k];
-        mu_bar_G += w_final(k) * mu_G_k[k];
+    Observation mean_out = image1;
+    Observation variance_out = image1;
+    if (!calculateLaplaceGridMoments(local_laplace, image1, mean_out,
+                                     &variance_out)) {
+        calculateVariance(image1);
+        return;
     }
-
-    // var_INLA = E[var_k] + Var[mu_k] = sum w_k (var_k + (mu_k - mu_bar)^2).
-    image1.E.resize(1, N_im);
-    image1.G.resize(N_im, D);
-    image1.E.setZero();
-    image1.G.setZero();
-    for (int k = 0; k < K; ++k) {
-        if (!(w_final(k) > 0.0) || var_E_k[k].size() == 0) continue;
-        const FieldMatrixd dE = mu_E_k[k] - mu_bar_E;
-        const FieldMatrixd dG = mu_G_k[k] - mu_bar_G;
-        image1.E += w_final(k) * (var_E_k[k] + dE.cwiseProduct(dE));
-        image1.G += w_final(k) * (var_G_k[k] + dG.cwiseProduct(dG));
-    }
-    // Numerical floor (variance cannot be negative).
-    image1.E = image1.E.cwiseMax(0.0);
-    image1.G = image1.G.cwiseMax(0.0);
+    image1.E = variance_out.E;
+    image1.G = variance_out.G;
 }
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
@@ -2039,7 +2034,8 @@ bool GaussianProcessRegression::fitSVGDFromScratch(
 
     // Snapshot + restore kernel state across the SVGD fit -- the
     // gradient oracle mutates (magn, ls, sigma2) at each particle.
-    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
 
     // RAII flip: gpr::sexpat_local_oracle_active = true for the
     // duration of the SVGD fit. The flag gates the OpenMP pragma in
@@ -2079,14 +2075,12 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
         calculatePotential(image1);
         return;
     }
-    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
     const Eigen::VectorXd y_train = energy_and_gradient;
     const int N_im = static_cast<int>(image1.R.rows());
     const int D = static_cast<int>(image1.R.cols());
     const int K = static_cast<int>(particles.size());
-    const FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
-    const int n_ls = static_cast<int>(saved_ls.size());
-
     Eigen::MatrixXd accum_E = Eigen::MatrixXd::Zero(1, N_im);
     Eigen::MatrixXd accum_G = Eigen::MatrixXd::Zero(N_im, D);
     int n_valid = 0;
@@ -2094,12 +2088,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
 
     for (int k = 0; k < K; ++k) {
         const Eigen::VectorXd& th = particles[k];
-        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
-        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
-            sexpat_cov_func->getLengthScaleRef()(0, i) =
-                std::exp(th(1 + i));
-        }
-        sigma2 = std::exp(th(th.size() - 1));
+        guard.applyTheta(th);
 
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
@@ -2151,25 +2140,18 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
         calculateVariance(image1);
         return;
     }
-    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
     const Eigen::VectorXd y_train = energy_and_gradient;
     const int N_im = static_cast<int>(image1.R.rows());
     const int D = static_cast<int>(image1.R.cols());
     const int K = static_cast<int>(particles.size());
-    const FieldMatrixd saved_ls = sexpat_cov_func->getLengthScaleRef();
-    const int n_ls = static_cast<int>(saved_ls.size());
-
     std::vector<FieldMatrixd> mu_E_k(K), mu_G_k(K), var_E_k(K), var_G_k(K);
     int n_valid = 0;
     EigenMatrix C_local;
     for (int k = 0; k < K; ++k) {
         const Eigen::VectorXd& th = particles[k];
-        sexpat_cov_func->setMagnSigma2(std::exp(th(0)));
-        for (int i = 0; i < n_ls && (1 + i) < th.size() - 1; ++i) {
-            sexpat_cov_func->getLengthScaleRef()(0, i) =
-                std::exp(th(1 + i));
-        }
-        sigma2 = std::exp(th(th.size() - 1));
+        guard.applyTheta(th);
 
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
@@ -2195,7 +2177,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
         calculateVariance(image1);
         return;
     }
-    const double inv = 1.0 / static_cast<double>(K);
+    const double inv = 1.0 / static_cast<double>(n_valid);
     FieldMatrixd mu_bar_E = FieldMatrixd::Zero(1, N_im);
     FieldMatrixd mu_bar_G = FieldMatrixd::Zero(N_im, D);
     for (int k = 0; k < K; ++k) {
@@ -2232,6 +2214,13 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     sexpat_cov_func->setParameters(w);
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
+    const Eigen::Index n_cov_params =
+        1 + static_cast<Eigen::Index>(sexpat_cov_func->getLengthScaleRef().size());
+    if (w.rows() > n_cov_params) {
+        const double noise = std::exp(w(w.rows() - 1));
+        sigma2 = noise;
+        lik_gaussian->setSigma2(noise);
+    }
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -2653,7 +2642,8 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // Snapshot kernel state; the builder lambda mutates (lengthScale,
     // sigma2) per grid point and the dtor restores at scope exit so
     // MAP-path callers see the original kernel.
-    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2);
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
 
     // Centre the BMA grid on the current MAP theta_*. Log10 spans:
     //   lengthScale in [log10(ls*) - 1, log10(ls*) + 1]   (5 points)
@@ -2754,7 +2744,10 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     const double magn_sigma2 = sexpat_cov_func->getMagnSigma2();
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
     const int n_ls = static_cast<int>(ls_ref.size());
-    const double noise = sigma2;
+    const double noise =
+        (lik_gaussian && lik_gaussian->getSigma2() > 0.0)
+            ? lik_gaussian->getSigma2()
+            : sigma2;
     if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) return false;
 
     Eigen::VectorXd theta_star(1 + n_ls + 1);
@@ -2795,162 +2788,22 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    // Build a fresh LaplaceINLA fit on the stack and a fresh
-    // TCovSecondOrder cache; both die at function exit. Falls back to
-    // MAP if the Laplace grid cannot be built (non-PD Hessian,
-    // directional oracle guard, etc.). Safe to call at any point.
+    // Build a fresh LaplaceINLA fit on the stack. Falls back to MAP if the
+    // grid cannot be built or evaluated.
     LaplaceINLA local_laplace;
     if (!fitLaplaceFromScratch(local_laplace)) {
         calculatePotential(image1);
         return;
     }
 
-    const std::vector<Eigen::VectorXd>& theta_grid = local_laplace.gridPoints();
-    const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
-    const int K = static_cast<int>(theta_grid.size());
-    if (K == 0 || R_matrix.size() == 0) {
+    Observation mean_out = image1;
+    if (!calculateLaplaceGridMoments(local_laplace, image1, mean_out,
+                                     nullptr)) {
         calculatePotential(image1);
         return;
     }
-
-    // RAII guard: saves (magn, ls, sigma2) now; destructor restores on
-    // every exit path so the grid-point kernel mutations cannot leak to
-    // downstream callers. See gpr/ml/laplace/ScopedKernelState.h for
-    // rationale (pre-guard, this function had 80+ lines of manual
-    // save/restore with multiple state-leak-prone early returns).
-    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
-
-    // Targets needed by evaluateEnergy + calculateMeanPrediction. Use
-    // the canonical training target vector that was set during
-    // updateModelWithFullData / setHyperparameters; this avoids
-    // reconstructing y = L * b which crashes under SCALAPACK because
-    // the GPR member L is resized to (0, 0) after the distributed
-    // Cholesky (the cached factor lives inside ScalapackState, not
-    // here).
-    const Eigen::VectorXd y_train = energy_and_gradient;
-    if (y_train.size() == 0) {
-        // kernel_guard destructor restores state on return.
-        calculatePotential(image1);
-        return;
-    }
-
-    // ---- TCOV-INLA 2nd-order analytical correction (full scope) ----------
-    //
-    // Applies the analytical closed-form shift
-    //
-    //   m(x*) = mu_MAP(x*) + 0.5 * sum_{i<=j} H_inv(i,j) * d^2 mu / d theta_i d theta_j (x*)
-    //
-    // over all p(p+1)/2 upper-triangular (i, j) pairs in the SexpatCF
-    // direction space (log_magn, log_ls_1..log_ls_nls). Log_sn pairs are
-    // analytically zero on the cross-cov (A3 in
-    // python/tests/test_sympy_laplace_tcov_analytical.py).
-    //
-    // TCovSecondOrder::compute() uses the SexpatCF directional API to
-    // build K_d (first directional derivative) and K_{dd} (second
-    // directional derivative) in a single probe per d, then polarisation
-    // (A7) to recover K_{ij} for i < j from sum-direction probes. It
-    // solves (n_ls + 1) + (n_ls + 1)(n_ls + 2)/2 triangular systems for
-    // z_d and beta_{ij} on the MAP Cholesky.
-    //
-    // applyCorrection() builds the same directional cross-cov derivatives
-    // at the query R_mod and assembles the scalar Taylor shift per
-    // query point. If compute() refuses (n_ls <= 1 on a single-pairtype
-    // system, or ScaLAPACK permutation is active) the correction is
-    // skipped and the predict reverts to the MAP path.
-    const Eigen::VectorXd alpha_star = a;
-    const Eigen::VectorXd theta_star = theta_grid.front();
-
-    // Stack-local TCOV cache: built fresh from the LaplaceINLA fit's
-    // hessianInverse. Dies at function exit -- no across-call state.
-    laplace::TCovSecondOrder local_tcov;
-    const Eigen::MatrixXd H_inv = local_laplace.hessianInverse();
-    (void)local_tcov.compute(*this, H_inv);
-    const bool cache_ok = local_tcov.valid();
-
-    // MAP prediction at theta*. calculatePotential uses the current a,
-    // L, and sexpat kernel state (which ScopedKernelState guarantees is
-    // theta_star at this point). Writes MAP into map_obs.
-    Observation map_obs = image1;
-    calculatePotential(map_obs);
-    a = alpha_star;  // defensive: calculatePotential should not touch `a`
-
-    image1.E = map_obs.E;
-    image1.G = map_obs.G;
-
-    // Apply the analytical 2nd-order shift on top of the MAP prediction.
-    // No-op when cache population fails.
-    if (cache_ok) {
-        local_tcov.applyCorrection(*this, image1);
-    }
-
-    // We produce a single effective mixture slot (MAP + analytical
-    // correction); the weight-normalisation path below uses K=1 with
-    // phi[0] = 0 -> w_final[0] = 1. The original K-grid variables
-    // remain in scope for the restore block and NaN-fallback branch;
-    // we consume them via N_im / D below without the unused-warning
-    // dance.
-    const int N_im = static_cast<int>(image1.R.rows());
-    const int D = static_cast<int>(image1.R.cols());
-    std::vector<FieldMatrixd> mu_E{image1.E};
-    std::vector<FieldMatrixd> mu_G{image1.G};
-    std::vector<double> phi{0.0};
-    bool any_valid = true;
-
-    // For the analytical TCOV path K_eff = 1: mu_E[0] / mu_G[0] already
-    // hold the MAP + 2nd-order-correction prediction captured above. No
-    // redundant Cholesky / mean-prediction recomputation is needed; the
-    // kernel_guard dtor restores (magn, ls, sigma2) at end of scope so
-    // subsequent MAP-path callers see the original kernel state.
-    if (!any_valid) {
-        calculatePotential(image1);
-        return;
-    }
-
-    // TCOV path collapses the K-point mixture into a single effective
-    // slot (MAP + analytical 2nd-order correction), so the weight
-    // normalisation iterates over `phi.size()` rather than the full
-    // CCD grid size K. For the analytical path this is 1; the
-    // max-shift + exp is a stable identity when phi[0] = 0 that keeps
-    // the downstream code path identical to the legacy grid-based
-    // mixture in structure.
-    const int K_eff = static_cast<int>(phi.size());
-    double phi_min = std::numeric_limits<double>::infinity();
-    for (int k = 0; k < K_eff; ++k) {
-        if (std::isfinite(phi[k])) phi_min = std::min(phi_min, phi[k]);
-    }
-    Eigen::VectorXd w_final(K_eff);
-    double Z = 0.0;
-    for (int k = 0; k < K_eff; ++k) {
-        const double rho = std::isfinite(phi[k])
-                               ? std::exp(-(phi[k] - phi_min))
-                               : 0.0;
-        const double w_grid_k =
-            (k < static_cast<int>(w_grid.size())) ? w_grid(k) : 1.0;
-        w_final(k) = w_grid_k * rho;
-        Z += w_final(k);
-    }
-    if (!(Z > 0.0)) {
-        calculatePotential(image1);
-        return;
-    }
-    w_final /= Z;
-
-    // Accumulate mixture mean into image1.E / image1.G. For the
-    // analytical TCOV path K_eff = 1 and this is a no-op relative to
-    // the prior MAP + correction write.
-    image1.E.resize(1, N_im);
-    image1.G.resize(N_im, D);
-    image1.E.setZero();
-    image1.G.setZero();
-    for (int k = 0; k < K_eff; ++k) {
-        if (!(w_final(k) > 0.0) || mu_E[k].size() == 0) continue;
-        image1.E += w_final(k) * mu_E[k];
-        image1.G += w_final(k) * mu_G[k];
-    }
-    // Suppress unused-variable warnings for the K-grid vars that the
-    // analytical TCOV path bypasses. These remain declared for the
-    // restore block and the non-TCOV fallback branch above.
-    (void)K;
+    image1.E = mean_out.E;
+    image1.G = mean_out.G;
     ++num_of_potential_calls;
 }
 
@@ -3209,7 +3062,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     theta_mean.resize(0);
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
-    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
+                                            lik_gaussian.get());
     const Eigen::VectorXd theta_seed = sexpat_cov_func->combineParameters();
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
 
@@ -3315,8 +3169,12 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     const std::vector<Eigen::VectorXd>& theta_grid =
         local_laplace.gridPoints();
     const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
+    const Eigen::MatrixXd precision = local_laplace.precisionMatrix();
     const int K = static_cast<int>(theta_grid.size());
-    if (K == 0 || w_grid.size() != K) return false;
+    if (K == 0 || w_grid.size() != K || precision.rows() != p ||
+        precision.cols() != p) {
+        return false;
+    }
 
     int rank = 0;
     int nprocs = 1;
@@ -3336,7 +3194,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
             evaluateEnergyLocalOnly(theta_grid[k], x, x_ind, y);
         if (!std::isfinite(phi_k)) continue;
         const Eigen::VectorXd dtheta = theta_grid[k] - theta_anchor;
-        const double quad = 0.5 * dtheta.dot(H * dtheta);
+        const double quad = 0.5 * dtheta.dot(precision * dtheta);
         delta_phi[k] = phi_k - phi_anchor - quad;
     }
 

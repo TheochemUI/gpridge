@@ -258,7 +258,7 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y,
     for (int k = 0; k < n; ++k) {
         const Eigen::VectorXd& theta_k = theta_k_[k];
         const Eigen::VectorXd d = theta_k - theta_star_;
-        const double quad = 0.5 * d.dot(H_ * d);
+        const double quad = 0.5 * d.dot(precisionMatrix() * d);
         const double phi_k =
             evaluateNLMLAtTheta(y, kb, theta_k) - log_prior(theta_k);
         delta_phi[k] = phi_k - phi_star - quad;
