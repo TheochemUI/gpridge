@@ -22,10 +22,15 @@ export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
 export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
 export GPR_UNCERTAINTY_MODE="${UNCERTAINTY_MODE}"
 
-if git rev-parse --show-toplevel >/dev/null 2>&1; then
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel >/dev/null 2>&1; then
+    ROOT="$(git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel)"
+    HEAD_SHA="$(git -C "${ROOT}" rev-parse --short=8 HEAD)"
+    HEAD_BRANCH="$(git -C "${ROOT}" branch --show-current)"
+elif git rev-parse --show-toplevel >/dev/null 2>&1; then
     ROOT="$(git rev-parse --show-toplevel)"
-    HEAD_SHA="$(git rev-parse --short=8 HEAD)"
-    HEAD_BRANCH="$(git branch --show-current)"
+    HEAD_SHA="$(git -C "${ROOT}" rev-parse --short=8 HEAD)"
+    HEAD_BRANCH="$(git -C "${ROOT}" branch --show-current)"
 else
     ROOT="$(pwd)"
     HEAD_SHA="nogit"
@@ -60,7 +65,7 @@ if [[ "${MODE}" == "--self" ]]; then
     echo "  hopt : ${HYPERPARAMETER_MODE}"
     echo "  uq   : ${UNCERTAINTY_MODE}"
 else
-    BASE_SHA="$(git rev-parse --short=8 "${BASE_REF}")"
+    BASE_SHA="$(git -C "${ROOT}" rev-parse --short=8 "${BASE_REF}")"
     echo "=== MPI scaling comparison ==="
     echo "  base : ${BASE_REF} (${BASE_SHA})"
     echo "  head : ${HEAD_BRANCH} (${HEAD_SHA})"
@@ -69,7 +74,7 @@ else
     echo "  hopt : ${HYPERPARAMETER_MODE}"
     echo "  uq   : ${UNCERTAINTY_MODE}"
     rm -rf "${BASE_WORKTREE}"
-    git worktree add --detach "${BASE_WORKTREE}" "${BASE_REF}" >/dev/null
+    git -C "${ROOT}" worktree add --detach "${BASE_WORKTREE}" "${BASE_REF}" >/dev/null
 fi
 
 configure_build() {

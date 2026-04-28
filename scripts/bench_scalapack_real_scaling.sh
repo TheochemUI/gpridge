@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(
+    git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel 2>/dev/null ||
+        git rev-parse --show-toplevel 2>/dev/null ||
+        pwd
+)"
 OUT_DIR="${GPR_SCALAPACK_REAL_OUT_DIR:-${ROOT}/bench_data/scalapack_scaling/raw}"
 BUILD_DIR="${GPR_SCALAPACK_REAL_BUILD_DIR:-${ROOT}/build-scalapack-real}"
 PETMAD_DIR="${GPR_SCALAPACK_PETMAD_DIR:-${ROOT}/bench_data/petmad}"
@@ -93,7 +98,7 @@ write_header() {
     cat > "${log_path}" <<EOF
 # benchmark ${label}
 # host $(hostname)
-# commit $(git rev-parse HEAD)
+# commit $(git -C "${ROOT}" rev-parse HEAD)
 # block_size ${GPR_SCALAPACK_BLOCK_SIZE:-auto}
 # nprow ${GPR_SCALAPACK_NPROW:-auto}
 # omp_threads ${OMP_NUM_THREADS}
