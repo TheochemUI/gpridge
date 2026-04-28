@@ -232,8 +232,12 @@ TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
     theta.head(theta_cov.size()) = theta_cov;
     theta(theta.size() - 1) = std::log(noise);
 
-    data.model.setParameters(theta);
+    Eigen::VectorXd gradient(theta.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y, eg);
 
+    ASSERT_TRUE(std::isfinite(energy));
     EXPECT_NEAR(data.model.getLikGaussian().getSigma2(), noise,
                 10.0 * std::numeric_limits<double>::epsilon());
 }
