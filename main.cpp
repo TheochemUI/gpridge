@@ -239,6 +239,7 @@ struct CliArgs {
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
+    const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -265,6 +266,9 @@ CliArgs parseCli(int argc, char** argv)
             args.curvature_mode = argv[++i];
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
             args.uncertainty_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0 &&
+                 i + 1 < argc)
+            args.hyperparameter_mode = argv[++i];
         else if (std::strcmp(argv[i], "--variance-accept-tau") == 0 &&
                  i + 1 < argc)
             args.variance_accept_tau = std::atof(argv[++i]);
@@ -275,6 +279,19 @@ CliArgs parseCli(int argc, char** argv)
             args.approx_mode = argv[++i];
     }
     return args;
+}
+
+void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
+{
+    if (!cli.hyperparameter_mode || !dimer.getGPRModel()) return;
+
+    if (std::strcmp(cli.hyperparameter_mode, "inla") == 0) {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::INLA);
+    } else {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::SCG);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +437,7 @@ int main(int argc, char** argv)
 
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);
+        applyHyperparameterMode(cli, atomic_dimer);
 
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
@@ -466,6 +484,7 @@ int main(int argc, char** argv)
     } else {
         // Legacy CuH2 path (no CLI args)
         setUpProblemCuH2(atomic_dimer);
+        applyHyperparameterMode(cli, atomic_dimer);
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         atomic_dimer.execute(potential);

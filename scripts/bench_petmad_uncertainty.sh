@@ -10,6 +10,7 @@
 #   GPR_PETMAD_UQ_REPS    - repetitions per mode (default 3)
 #   GPR_PETMAD_UQ_RANKS   - mpirun -np values (default "8")
 #   GPR_PETMAD_UQ_OUT     - results dir (default bench_data/petmad_uncertainty)
+#   GPR_HYPERPARAMETER_MODE - hyperparameter optimizer: scg|inla (default scg)
 #
 # Assumes build-scalapack-real exists (run bench-mpi-scaling-real first).
 set -euo pipefail
@@ -21,6 +22,7 @@ OUT_DIR="${GPR_PETMAD_UQ_OUT:-${ROOT}/bench_data/petmad_uncertainty}"
 MODES="${GPR_PETMAD_UQ_MODES:-map laplace}"
 REPS="${GPR_PETMAD_UQ_REPS:-3}"
 RANKS="${GPR_PETMAD_UQ_RANKS:-8}"
+HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
@@ -91,9 +93,10 @@ echo "  modes : ${MODES}"
 echo "  reps  : ${REPS}"
 echo "  ranks : ${RANKS}"
 echo "  build : ${BUILD_DIR}"
+echo "  hopt  : ${HYPERPARAMETER_MODE}"
 
-printf '%-10s %-6s %-6s %-12s %-12s %-12s\n' \
-    "mode" "ranks" "rep" "elapsed_s" "wall_s" "endpoint_eV" \
+printf '%-10s %-6s %-6s %-6s %-12s %-12s %-12s\n' \
+    "mode" "hopt" "ranks" "rep" "elapsed_s" "wall_s" "endpoint_eV" \
     | tee -a "${SUMMARY}"
 
 for rank in ${RANKS}; do
@@ -111,6 +114,7 @@ for rank in ${RANKS}; do
                 --config "${PETMAD_CONFIG}" \
                 --potential metatomic \
                 --model "${PETMAD_MODEL}" \
+                --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
                 --uncertainty-mode "${mode}" \
                 > "${run_log}" 2>&1 || true
             end_ns=$(date +%s%N)
@@ -119,8 +123,9 @@ for rank in ${RANKS}; do
             elapsed_s=$(grep -oE "Elapsed time:\s*[0-9.]+s" "${run_log}" | tail -1 | grep -oE "[0-9.]+" || echo "NA")
             endpoint=$(grep -oE "^-7\.[0-9]+|^-8\.[0-9]+" "${run_log}" | head -1 || echo "NA")
 
-            printf '%-10s %-6s %-6s %-12s %-12s %-12s\n' \
-                "${mode}" "${rank}" "${rep}" "${elapsed_s}" "${wall_s}" "${endpoint}" \
+            printf '%-10s %-6s %-6s %-6s %-12s %-12s %-12s\n' \
+                "${mode}" "${HYPERPARAMETER_MODE}" "${rank}" "${rep}" \
+                "${elapsed_s}" "${wall_s}" "${endpoint}" \
                 | tee -a "${SUMMARY}"
 
             {
