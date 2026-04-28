@@ -248,7 +248,7 @@ run_synthetic_case() {
     local nobs="$1"
     local log_path="${OUT_DIR}/synth_n${nobs}.log"
     write_header "${log_path}" "synthetic_n${nobs}"
-    printf '# ranks train_ms predict_ms variance_ms\n' >> "${log_path}"
+    printf '# ranks optimize_ms train_ms predict_ms variance_ms\n' >> "${log_path}"
 
     for rank in ${SYNTH_RANKS}; do
         echo ">>> synthetic n_obs=${nobs} np=${rank}" >&2
@@ -259,14 +259,15 @@ run_synthetic_case() {
             GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
             mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" \
             "${BUILD_DIR}/tests/test_scalapack_scaling" \
-            --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales" \
+            --gtest_filter="ScalapackScalingTest.OptimizeTimingScales:ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales" \
             2>&1
         )"
         while IFS= read -r line; do
             printf '# %s\n' "${line}" >> "${log_path}"
         done <<< "${output}"
-        printf '%s %s %s %s\n' \
+        printf '%s %s %s %s %s\n' \
             "${rank}" \
+            "$(extract_metric "${output}" "optimize")" \
             "$(extract_metric "${output}" "trainstep")" \
             "$(extract_metric "${output}" "predict")" \
             "$(extract_metric "${output}" "variance")" \
