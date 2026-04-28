@@ -27,7 +27,7 @@ enum OptionsForGradCalculation {
 
 enum Directions { x = 0, y = 1, z = 2 };
 
-enum OptimizationAlgorithms { SCG_opt };
+enum OptimizationAlgorithms { SCG_opt, INLA_opt };
 
 enum DimerAlgorithm { LBFGS_alg };
 
@@ -73,6 +73,8 @@ namespace gpr {
 ///              python/tests/test_sympy_kernel_approximations.py::A2)
 ///              gives -F <= -NLML, with strict gap when m < n.
 enum class ApproxMode { NONE, HODLR, NYSTROM };
+
+enum class HyperparameterOptimizationMode { SCG, INLA };
 
 }  // namespace gpr
 

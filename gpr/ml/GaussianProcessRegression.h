@@ -254,6 +254,25 @@ public:
     void setUncertaintyMode(UncertaintyMode mode) { uncertainty_mode_ = mode; }
     UncertaintyMode getUncertaintyMode() const { return uncertainty_mode_; }
 
+    void setHyperparameterOptimizationMode(
+        HyperparameterOptimizationMode mode) noexcept
+    {
+        hyperparameter_optimization_mode_ = mode;
+        optimization_alg = (mode == HyperparameterOptimizationMode::INLA)
+                               ? INLA_opt
+                               : SCG_opt;
+    }
+    [[nodiscard]] HyperparameterOptimizationMode
+        getHyperparameterOptimizationMode() const noexcept
+    {
+        return hyperparameter_optimization_mode_;
+    }
+
+    void setScgMaxIterationsForTesting(Index_t max_iter) noexcept
+    {
+        scg_opt_settings.common.max_iter = max_iter;
+    }
+
     /// Dispatched predict: routes to calculatePotential (MAP) or
     /// calculatePotentialLaplace based on uncertainty_mode_. This is what
     /// AtomicDimer / GPNEB should call; the explicit non-dispatched
@@ -779,6 +798,8 @@ private:
     void calculateVarianceLocal(Observation& image1,
                                 const EigenMatrix& L_local);
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
+    HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
+        HyperparameterOptimizationMode::SCG;
     bool has_been_optimized_ = false;
 
     double sigma2;
@@ -855,6 +876,15 @@ protected:
         const Observation& full_observation) const;
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
+    void optimizeLaplaceINLA(const Observation& observation);
+    bool computeInlaPosteriorMean(const EigenMatrix& x,
+                                  const Eigen::VectorXd& x_ind,
+                                  const Eigen::VectorXd& y,
+                                  Eigen::VectorXd& theta_mean);
+    double evaluateEnergyLocalOnly(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y);
     bool monitorAndAdaptHyperparameters(const Eigen::VectorXd& new_parameters);
 };
 

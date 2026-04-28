@@ -1064,6 +1064,10 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     sigma2 = parameters.sigma2;
     jitter_sigma2 = parameters.jitter_sigma2;
     optimization_alg = parameters.optimization_alg;
+    hyperparameter_optimization_mode_ =
+        (parameters.optimization_alg == INLA_opt)
+            ? HyperparameterOptimizationMode::INLA
+            : HyperparameterOptimizationMode::SCG;
 }
 
 inline LikGaussian& GaussianProcessRegression::getLikGaussian()
