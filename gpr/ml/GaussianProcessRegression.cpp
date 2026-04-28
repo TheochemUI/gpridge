@@ -42,9 +42,11 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <unordered_set>
 
@@ -63,6 +65,62 @@ ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
         return ScgCurvatureMode::FINITE_DIFFERENCE;
 
     throw std::invalid_argument("Unknown SCG curvature_mode: " + value);
+}
+
+constexpr int kInlaAnchorNodesPerDimension = 7;
+constexpr double kInlaMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
+constexpr double kInlaDuplicateTolerance = 1e-12;
+
+std::vector<double> inlaClenshawCurtisLogNodes(double lower, double upper)
+{
+    if (!std::isfinite(lower) || !std::isfinite(upper)) return {};
+    if (upper < lower) std::swap(lower, upper);
+    if (std::abs(upper - lower) <= kInlaDuplicateTolerance) return {lower};
+
+    const double center = 0.5 * (lower + upper);
+    const double radius = 0.5 * (upper - lower);
+    const double pi = std::acos(-1.0);
+    std::vector<double> nodes;
+    nodes.reserve(kInlaAnchorNodesPerDimension);
+    for (int i = 0; i < kInlaAnchorNodesPerDimension; ++i) {
+        const double z =
+            std::cos(pi * static_cast<double>(i) /
+                     static_cast<double>(kInlaAnchorNodesPerDimension - 1));
+        nodes.push_back(center + radius * z);
+    }
+    std::sort(nodes.begin(), nodes.end());
+    nodes.erase(
+        std::unique(nodes.begin(), nodes.end(),
+                    [](double a, double b) {
+                        return std::abs(a - b) <= kInlaDuplicateTolerance;
+                    }),
+        nodes.end());
+    return nodes;
+}
+
+Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
+                                 const Eigen::VectorXd& lower,
+                                 const Eigen::VectorXd& upper)
+{
+    Eigen::VectorXd clipped = theta;
+    for (Eigen::Index i = 0; i < clipped.size(); ++i) {
+        clipped(i) = std::min(upper(i), std::max(lower(i), clipped(i)));
+    }
+    return clipped;
+}
+
+void inlaAddUniqueTheta(std::vector<Eigen::VectorXd>& candidates,
+                        const Eigen::VectorXd& theta)
+{
+    if (!theta.allFinite()) return;
+    for (const auto& existing: candidates) {
+        if (existing.size() == theta.size() &&
+            (existing - theta).cwiseAbs().maxCoeff() <
+                kInlaDuplicateTolerance) {
+            return;
+        }
+    }
+    candidates.push_back(theta);
 }
 
 }  // namespace
@@ -2944,54 +3002,132 @@ GaussianProcessRegression::buildInlaSparseSearchGrid(
     std::vector<Eigen::VectorXd> candidates;
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return candidates;
 
-    auto add_unique = [&](const Eigen::VectorXd& theta) {
-        if (!theta.allFinite()) return;
-        for (const auto& existing: candidates) {
-            if (existing.size() == theta.size() &&
-                (existing - theta).cwiseAbs().maxCoeff() < 1e-12) {
-                return;
-            }
+    Eigen::VectorXd lower;
+    Eigen::VectorXd upper;
+    calculateInlaAnchorLogBounds(theta_seed, min_lengthscale, lower, upper);
+    if (lower.size() != theta_seed.size() || upper.size() != theta_seed.size()) {
+        return candidates;
+    }
+
+    std::vector<std::vector<double>> nodes(theta_seed.size());
+    for (Eigen::Index i = 0; i < theta_seed.size(); ++i) {
+        nodes[static_cast<size_t>(i)] =
+            inlaClenshawCurtisLogNodes(lower(i), upper(i));
+        if (nodes[static_cast<size_t>(i)].empty()) return {};
+    }
+
+    const Eigen::VectorXd center = 0.5 * (lower + upper);
+    inlaAddUniqueTheta(candidates, center);
+    inlaAddUniqueTheta(candidates,
+                       inlaClipToLogBox(theta_seed, lower, upper));
+
+    for (Eigen::Index dim = 0; dim < theta_seed.size(); ++dim) {
+        for (double node: nodes[static_cast<size_t>(dim)]) {
+            Eigen::VectorXd theta = center;
+            theta(dim) = node;
+            inlaAddUniqueTheta(candidates, theta);
         }
-        candidates.push_back(theta);
-    };
+    }
 
-    constexpr double kMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
-    constexpr double kMinLogValue = -690.0;
-    const double min_log_length =
-        std::log(std::max(1.0e-6, min_lengthscale));
-    const std::array<double, 6> magn_offsets = {
-        std::log(1.0e-6), std::log(1.0e-3), 0.0, std::log(1.0e3),
-        std::log(1.0e6), std::log(1.0e9)};
-    const std::array<double, 6> shared_length_offsets = {
-        std::log(1.0e-2), std::log(1.0e-1), 0.0, std::log(1.0e1),
-        std::log(1.0e2), std::log(1.0e3)};
-    const std::array<double, 2> axis_length_offsets = {std::log(1.0e-1),
-                                                       std::log(1.0e1)};
-
-    for (const double magn_offset: magn_offsets) {
-        for (const double shared_offset: shared_length_offsets) {
-            Eigen::VectorXd theta = theta_seed;
-            theta(0) = std::min(kMaxLogMagnSigma2,
-                                std::max(kMinLogValue,
-                                         theta_seed(0) + magn_offset));
-            for (Eigen::Index i = 1; i < theta.size(); ++i) {
-                theta(i) = std::max(min_log_length,
-                                    theta_seed(i) + shared_offset);
-            }
-            add_unique(theta);
-
-            for (Eigen::Index i = 1; i < theta.size(); ++i) {
-                for (const double axis_offset: axis_length_offsets) {
-                    Eigen::VectorXd axis_theta = theta;
-                    axis_theta(i) =
-                        std::max(min_log_length, theta(i) + axis_offset);
-                    add_unique(axis_theta);
+    if (theta_seed.size() > 1) {
+        for (double magn_node: nodes[0]) {
+            for (double length_node: nodes[1]) {
+                Eigen::VectorXd theta = center;
+                theta(0) = magn_node;
+                for (Eigen::Index dim = 1; dim < theta.size(); ++dim) {
+                    theta(dim) = length_node;
                 }
+                inlaAddUniqueTheta(candidates, theta);
             }
         }
     }
 
+    for (Eigen::Index first = 0; first < theta_seed.size(); ++first) {
+        for (Eigen::Index second = first + 1; second < theta_seed.size();
+             ++second) {
+            for (double first_node: nodes[static_cast<size_t>(first)]) {
+                for (double second_node: nodes[static_cast<size_t>(second)]) {
+                    Eigen::VectorXd theta = center;
+                    theta(first) = first_node;
+                    theta(second) = second_node;
+                    inlaAddUniqueTheta(candidates, theta);
+                }
+            }
+        }
+    }
     return candidates;
+}
+
+std::vector<Eigen::VectorXd>
+GaussianProcessRegression::buildInlaTensorReferenceSearchGrid(
+    const Eigen::VectorXd& theta_seed, const double min_lengthscale) const
+{
+    std::vector<Eigen::VectorXd> candidates;
+    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return candidates;
+
+    Eigen::VectorXd lower;
+    Eigen::VectorXd upper;
+    calculateInlaAnchorLogBounds(theta_seed, min_lengthscale, lower, upper);
+    if (lower.size() != theta_seed.size() || upper.size() != theta_seed.size()) {
+        return candidates;
+    }
+
+    std::vector<std::vector<double>> nodes(theta_seed.size());
+    for (Eigen::Index i = 0; i < theta_seed.size(); ++i) {
+        nodes[static_cast<size_t>(i)] =
+            inlaClenshawCurtisLogNodes(lower(i), upper(i));
+        if (nodes[static_cast<size_t>(i)].empty()) return {};
+    }
+
+    Eigen::VectorXd theta(theta_seed.size());
+    std::function<void(Eigen::Index)> visit = [&](Eigen::Index dim) {
+        if (dim == theta_seed.size()) {
+            candidates.push_back(theta);
+            return;
+        }
+        for (double node: nodes[static_cast<size_t>(dim)]) {
+            theta(dim) = node;
+            visit(dim + 1);
+        }
+    };
+    visit(0);
+    return candidates;
+}
+
+void GaussianProcessRegression::calculateInlaAnchorLogBounds(
+    const Eigen::VectorXd& theta_seed, const double min_lengthscale,
+    Eigen::VectorXd& lower, Eigen::VectorXd& upper) const
+{
+    lower.resize(0);
+    upper.resize(0);
+    if (theta_seed.size() == 0 || sexpat_cov_func == nullptr) return;
+
+    lower.resize(theta_seed.size());
+    upper.resize(theta_seed.size());
+
+    const PriorBase amplitude_prior =
+        sexpat_cov_func->getPriorParametersSqrtt();
+    const double amplitude_scale2 =
+        (amplitude_prior.getS2() > 0.0) ? amplitude_prior.getS2() : 1.0;
+    lower(0) = std::log(std::max(1.0e-12, 1.0e-6 * amplitude_scale2));
+    upper(0) = kInlaMaxLogMagnSigma2;
+    if (lower(0) >= upper(0)) lower(0) = upper(0) - std::log(1.0e6);
+
+    const PriorBase length_prior =
+        sexpat_cov_func->getPriorParametersGaussian();
+    const double prior_length_scale =
+        (length_prior.getS2() > 0.0) ? std::sqrt(length_prior.getS2()) : 1.0;
+    const double length_center = std::abs(length_prior.getMu());
+    const double lower_length = std::max(1.0e-6, min_lengthscale);
+    const double upper_length =
+        std::max({10.0 * lower_length,
+                  length_center + 30.0 * prior_length_scale, 1.0e-2});
+
+    for (Eigen::Index i = 1; i < theta_seed.size(); ++i) {
+        lower(i) = std::log(lower_length);
+        upper(i) = std::log(upper_length);
+        if (lower(i) >= upper(i)) lower(i) = upper(i) - std::log(1.0e6);
+    }
 }
 
 bool GaussianProcessRegression::selectInlaSparseGridAnchor(
@@ -3012,8 +3148,16 @@ bool GaussianProcessRegression::selectInlaSparseGridAnchor(
     const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
     const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
 
+    const char* grid_rule_env = std::getenv("GPR_INLA_ANCHOR_GRID");
+    const bool use_tensor_reference =
+        grid_rule_env != nullptr &&
+        (std::string(grid_rule_env) == "tensor" ||
+         std::string(grid_rule_env) == "full_tensor");
     const std::vector<Eigen::VectorXd> candidates =
-        buildInlaSparseSearchGrid(theta_seed, min_lengthscale * 1.05);
+        use_tensor_reference
+            ? buildInlaTensorReferenceSearchGrid(theta_seed,
+                                                 min_lengthscale * 1.05)
+            : buildInlaSparseSearchGrid(theta_seed, min_lengthscale * 1.05);
     const int K = static_cast<int>(candidates.size());
     if (K == 0) return false;
 
