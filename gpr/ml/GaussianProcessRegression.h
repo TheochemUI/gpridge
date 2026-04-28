@@ -368,6 +368,10 @@ protected:
                                   const Eigen::VectorXd& y,
                                   Eigen::VectorXd& gradient);
 
+    [[nodiscard]] Eigen::Index covarianceParameterCount() const;
+    [[nodiscard]] bool currentThetaIncludesLikelihoodNoise() const noexcept;
+    [[nodiscard]] double likelihoodNoiseVariance() const noexcept;
+
     void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
     [[nodiscard]] EigenMatrix permuteTrainingRows(
         const EigenMatrix& input) const;
@@ -430,6 +434,15 @@ private:
      * likelyhood
      */
     void setParameters(const Eigen::VectorXd& w);
+    [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
+        const Eigen::VectorXd& w) const;
+    [[nodiscard]] Eigen::VectorXd packInlaHyperparameters() const;
+    void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
+                                       const EigenMatrix& invC,
+                                       const EigenMatrix& L_factor,
+                                       bool use_solve_based_trace,
+                                       FieldMatrixd& gdata,
+                                       FieldMatrixd& gprior) const;
 
     /**
      * @brief Calculate gradient with respect to covariance function.
@@ -609,6 +622,12 @@ public:
      * MAP prefactor is stale at every off-centre CCD point).
      */
     virtual void refreshVariancePrefactor(const Eigen::VectorXd& /*y_train*/) {}
+    virtual double localVariancePrefactor(
+        const Eigen::VectorXd& /*y_train*/,
+        const Eigen::VectorXd& /*b_local*/) const
+    {
+        return 1.0;
+    }
 
     /**
      * @brief Evaluate the exact directional curvature p^T H p for the current
@@ -804,6 +823,7 @@ private:
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
         HyperparameterOptimizationMode::SCG;
     bool has_been_optimized_ = false;
+    bool theta_includes_likelihood_noise_ = false;
 
     double sigma2;
     double jitter_sigma2;

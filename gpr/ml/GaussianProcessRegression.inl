@@ -1052,6 +1052,16 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     }
 #endif
 #undef GPR_OWN_BLOCK
+
+    const Eigen::Index n_cov_params = covarianceParameterCount();
+    if (direction.size() > n_cov_params) {
+        const double noise = likelihoodNoiseVariance();
+        if (noise > 0.0) {
+            const double noise_dir = direction(direction.size() - 1);
+            first.diagonal().array() += noise * noise_dir;
+            second.diagonal().array() += noise * noise_dir * noise_dir;
+        }
+    }
 }
 
 inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
@@ -1062,6 +1072,7 @@ inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
 inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
 {
     sigma2 = parameters.sigma2;
+    theta_includes_likelihood_noise_ = false;
     jitter_sigma2 = parameters.jitter_sigma2;
     optimization_alg = parameters.optimization_alg;
     hyperparameter_optimization_mode_ =

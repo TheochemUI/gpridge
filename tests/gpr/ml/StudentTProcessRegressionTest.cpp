@@ -246,5 +246,22 @@ TEST_F(StudentTProcessRegressionTest, RefreshVariancePrefactorTracksKernel)
     EXPECT_NEAR(pf_B, expected_B, 1e-12);
 }
 
+TEST_F(StudentTProcessRegressionTest, LocalVariancePrefactorUsesSuppliedSolve)
+{
+    configureModel();
+    this->setHyperpriorParameters(1.0, 1.0);
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x, x_ind));
+    this->calculateMeanPrediction(y);
+    const double prefactor = this->localVariancePrefactor(y, b);
+
+    const double S = b.dot(b);
+    const double n = static_cast<double>(y.size());
+    const double expected =
+        (2.0 * this->getHyperpriorB() + S) /
+        (2.0 * this->getHyperpriorA() + n - 2.0);
+    EXPECT_NEAR(prefactor, expected, 1e-12);
+}
+
 }  // namespace tests
 }  // namespace gpr

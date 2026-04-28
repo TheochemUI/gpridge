@@ -67,13 +67,16 @@ public:
         kernel_.setMagnSigma2(std::exp(theta(0)));
         auto& ls = kernel_.getLengthScaleRef();
         const int n_ls = static_cast<int>(ls.size());
-        for (int i = 0; i < n_ls && (1 + i) < theta.size() - 1; ++i) {
+        const int n_cov = 1 + n_ls;
+        for (int i = 0; i < n_ls && (1 + i) < theta.size(); ++i) {
             ls(0, i) = std::exp(theta(1 + i));
         }
-        const double noise = std::exp(theta(theta.size() - 1));
-        sigma2_ref_ = noise;
-        if (likelihood_ != nullptr) {
-            likelihood_->setSigma2(noise);
+        if (theta.size() > n_cov) {
+            const double noise = std::exp(theta(theta.size() - 1));
+            sigma2_ref_ = noise;
+            if (likelihood_ != nullptr) {
+                likelihood_->setSigma2(noise);
+            }
         }
     }
 

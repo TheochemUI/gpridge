@@ -242,6 +242,106 @@ TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
                 10.0 * std::numeric_limits<double>::epsilon());
 }
 
+TEST_F(SCGTest, trailingLaplaceNoiseGradientMatchesFiniteDifference)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta_cov =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd theta(theta_cov.size() + 1);
+    theta.head(theta_cov.size()) = theta_cov;
+    theta(theta.size() - 1) = std::log(2.5e-6);
+
+    Eigen::VectorXd gradient(theta.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y, eg);
+
+    ASSERT_TRUE(std::isfinite(eg.energy));
+    ASSERT_EQ(eg.gradient.size(), theta.size());
+    ASSERT_TRUE(eg.gradient.allFinite());
+
+    const double h = 1.0e-4;
+    Eigen::VectorXd theta_plus = theta;
+    Eigen::VectorXd theta_minus = theta;
+    theta_plus(theta.size() - 1) += h;
+    theta_minus(theta.size() - 1) -= h;
+
+    Eigen::VectorXd g_dummy(theta.size());
+    double e_plus = 0.0;
+    double e_minus = 0.0;
+    gpr::EnergyAndGradient eg_plus(e_plus, g_dummy);
+    gpr::EnergyAndGradient eg_minus(e_minus, g_dummy);
+    data.model.evaluateEnergyAndGradient(theta_plus, data.x, data.x_ind,
+                                         data.y, eg_plus);
+    data.model.evaluateEnergyAndGradient(theta_minus, data.x, data.x_ind,
+                                         data.y, eg_minus);
+    ASSERT_TRUE(std::isfinite(eg_plus.energy));
+    ASSERT_TRUE(std::isfinite(eg_minus.energy));
+
+    const double fd = (eg_plus.energy - eg_minus.energy) / (2.0 * h);
+    const double scale = std::max({1.0, std::fabs(fd),
+                                   std::fabs(eg.gradient(theta.size() - 1))});
+    EXPECT_NEAR(eg.gradient(theta.size() - 1), fd, 1.0e-4 * scale);
+}
+
+TEST_F(SCGTest, trailingLaplaceNoiseHessianMatchesGradientFiniteDifference)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta_cov =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd theta(theta_cov.size() + 1);
+    theta.head(theta_cov.size()) = theta_cov;
+    theta(theta.size() - 1) = std::log(2.5e-6);
+
+    Eigen::VectorXd grad0(theta.size());
+    double energy0 = 0.0;
+    gpr::EnergyAndGradient eg0(energy0, grad0);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y,
+                                         eg0);
+    ASSERT_TRUE(std::isfinite(eg0.energy));
+    ASSERT_EQ(eg0.gradient.size(), theta.size());
+
+    Eigen::MatrixXd H;
+    ASSERT_TRUE(data.model.assembleExactHessian(
+        data.x_ind, data.x, data.y, static_cast<int>(theta.size()), H));
+    ASSERT_EQ(H.rows(), theta.size());
+    ASSERT_EQ(H.cols(), theta.size());
+    ASSERT_TRUE(H.allFinite());
+
+    const double h = 1.0e-4;
+    Eigen::VectorXd theta_plus = theta;
+    Eigen::VectorXd theta_minus = theta;
+    theta_plus(theta.size() - 1) += h;
+    theta_minus(theta.size() - 1) -= h;
+
+    auto grad_at = [&](const Eigen::VectorXd& w) {
+        Eigen::VectorXd g(w.size());
+        double e = 0.0;
+        gpr::EnergyAndGradient eg(e, g);
+        data.model.evaluateEnergyAndGradient(w, data.x, data.x_ind, data.y,
+                                             eg);
+        return eg.gradient;
+    };
+
+    const Eigen::VectorXd h_col_fd =
+        (grad_at(theta_plus) - grad_at(theta_minus)) / (2.0 * h);
+    ASSERT_EQ(h_col_fd.size(), theta.size());
+    ASSERT_TRUE(h_col_fd.allFinite());
+
+    const int noise_col = static_cast<int>(theta.size() - 1);
+    const double scale =
+        std::max({1.0, H.col(noise_col).cwiseAbs().maxCoeff(),
+                  h_col_fd.cwiseAbs().maxCoeff()});
+    for (int i = 0; i < H.rows(); ++i) {
+        EXPECT_NEAR(H(i, noise_col), h_col_fd(i), 2.0e-3 * scale)
+            << "noise Hessian column mismatch at row " << i;
+    }
+}
+
 TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
 {
     // Feeds the polarisation identity test
