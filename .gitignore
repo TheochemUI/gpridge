@@ -266,6 +266,7 @@ scripts/bench_compare
 # Benchmark temporaries
 .bench-worktree/
 .bench-venv-*/
+.bench-scalapack-real-native.ini
 .asv/
 
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
