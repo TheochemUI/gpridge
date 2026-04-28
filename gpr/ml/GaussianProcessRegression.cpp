@@ -122,6 +122,18 @@ void inlaAddUniqueTheta(std::vector<Eigen::VectorXd>& candidates,
     candidates.push_back(theta);
 }
 
+void appendScalarColumn(FieldMatrixd& row, const double value)
+{
+    if (row.size() == 0) {
+        row.resize(1, 1);
+        row(0, 0) = value;
+        return;
+    }
+    const Eigen::Index old_cols = row.cols();
+    row.conservativeResize(1, old_cols + 1);
+    row(0, old_cols) = value;
+}
+
 }  // namespace
 
 GaussianProcessRegression::GaussianProcessRegression()
@@ -162,6 +174,80 @@ void GaussianProcessRegression::prepareTrainingPermutation(
 bool GaussianProcessRegression::hasTrainingPermutation() const
 {
     return has_training_permutation_;
+}
+
+Eigen::Index GaussianProcessRegression::covarianceParameterCount() const
+{
+    if (sexpat_cov_func == nullptr) return 0;
+    return 1 + sexpat_cov_func->getLengthScaleRef().size();
+}
+
+bool GaussianProcessRegression::hasTrailingLikelihoodNoiseParameter(
+    const Eigen::VectorXd& w) const
+{
+    const Eigen::Index n_cov = covarianceParameterCount();
+    return n_cov > 0 && w.size() > n_cov;
+}
+
+bool GaussianProcessRegression::currentThetaIncludesLikelihoodNoise()
+    const noexcept
+{
+    return theta_includes_likelihood_noise_;
+}
+
+double GaussianProcessRegression::likelihoodNoiseVariance() const noexcept
+{
+    const double lik_noise =
+        lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+    return (lik_noise > 0.0) ? lik_noise : sigma2;
+}
+
+Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
+{
+    if (sexpat_cov_func == nullptr) return {};
+    const Eigen::VectorXd theta_cov = sexpat_cov_func->combineParameters();
+    const double noise = likelihoodNoiseVariance();
+    if (theta_cov.size() == 0 || !(noise > 0.0)) return theta_cov;
+
+    Eigen::VectorXd theta(theta_cov.size() + 1);
+    theta.head(theta_cov.size()) = theta_cov;
+    theta(theta.size() - 1) = std::log(noise);
+    return theta;
+}
+
+void GaussianProcessRegression::appendLikelihoodNoiseGradient(
+    const Eigen::VectorXd& alpha, const EigenMatrix& invC,
+    const EigenMatrix& L_factor, const bool use_solve_based_trace,
+    FieldMatrixd& gdata, FieldMatrixd& gprior) const
+{
+#ifndef GPR_LINALG_SCALAPACK
+    (void)L_factor;
+#endif
+    if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
+
+    const double noise = likelihoodNoiseVariance();
+    if (!(noise > 0.0)) return;
+
+    double trace_inv = std::numeric_limits<double>::quiet_NaN();
+    if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+        const Eigen::Index n = alpha.size();
+        const EigenMatrix identity = EigenMatrix::Identity(n, n);
+        trace_inv =
+            linalg::trace_cholesky_solve_scalapack(L_factor, identity);
+#else
+        trace_inv = invC.trace();
+#endif
+    } else {
+        if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
+            trace_inv = invC.trace();
+        }
+    }
+    if (!std::isfinite(trace_inv)) return;
+
+    appendScalarColumn(gdata,
+                       0.5 * noise * (trace_inv - alpha.squaredNorm()));
+    appendScalarColumn(gprior, 0.0);
 }
 
 EigenMatrix GaussianProcessRegression::permuteTrainingRows(
@@ -587,6 +673,14 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
         if (need_variance) {
             Observation scratch_var = query;
             calculateVarianceLocal(scratch_var, L_local);
+            const double variance_prefactor =
+                localVariancePrefactor(y_train, b_local);
+            if (!std::isfinite(variance_prefactor) ||
+                !(variance_prefactor > 0.0)) {
+                continue;
+            }
+            scratch_var.E.array() *= variance_prefactor;
+            scratch_var.G.array() *= variance_prefactor;
             Eigen::Map<Eigen::RowVectorXd>(var_flat.data() + base, N_im) =
                 scratch_var.E;
             Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
@@ -620,32 +714,28 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
     calculateMeanPrediction(y_train);
     calculatePosteriorMeanPrediction();
 
-    if (!valid_buf.front() || !std::isfinite(phi_buf.front())) {
-        return false;
+    for (int k = 0; k < K; ++k) {
+        if (!valid_buf[k] || !std::isfinite(phi_buf[k])) return false;
     }
     const Eigen::VectorXd theta_star = theta_grid.front();
     const double phi_star = phi_buf.front();
     std::vector<double> delta_phi(K, std::numeric_limits<double>::infinity());
     double delta_min = std::numeric_limits<double>::infinity();
-    bool any_valid = false;
     for (int k = 0; k < K; ++k) {
-        if (!valid_buf[k] || !std::isfinite(phi_buf[k])) continue;
         const Eigen::VectorXd dtheta = theta_grid[k] - theta_star;
         const double quad = 0.5 * dtheta.dot(precision * dtheta);
         delta_phi[k] = phi_buf[k] - phi_star - quad;
-        if (!std::isfinite(delta_phi[k])) continue;
+        if (!std::isfinite(delta_phi[k])) return false;
         delta_min = std::min(delta_min, delta_phi[k]);
-        any_valid = true;
     }
-    if (!any_valid || !std::isfinite(delta_min)) return false;
+    if (!std::isfinite(delta_min)) return false;
 
     Eigen::VectorXd w_final(K);
     w_final.setZero();
     double Z = 0.0;
     for (int k = 0; k < K; ++k) {
-        if (!std::isfinite(delta_phi[k])) continue;
         const double weight = w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
-        if (!std::isfinite(weight)) continue;
+        if (!std::isfinite(weight)) return false;
         w_final(k) = weight;
         Z += weight;
     }
@@ -1332,6 +1422,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         gpr::field::appendRows(gprior, gprior_lik);
     }
 
+    appendLikelihoodNoiseGradient(alpha_local, invC, EigenMatrix{},
+                                  /*use_solve_based_trace=*/false, gdata,
+                                  gprior);
+
     if (gprior.size() != 0) {
         if (energy_and_gradient.gradient.rows() != gprior.size()) {
             energy_and_gradient.gradient.resize(gprior.size());
@@ -1602,6 +1696,14 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
         gprior_lik *= -1.;
         gpr::field::appendRows(gprior, gprior_lik);
     }
+
+#ifdef GPR_LINALG_SCALAPACK
+    constexpr bool use_solve_based_trace = true;
+#else
+    constexpr bool use_solve_based_trace = false;
+#endif
+    appendLikelihoodNoiseGradient(alpha, invC, L, use_solve_based_trace, gdata,
+                                  gprior);
 
     if (gprior.size() != 0) {
         if (gradient.rows() != gprior.size()) gradient.resize(gprior.size());
@@ -2167,6 +2269,14 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
         Observation scratch_mu = image1, scratch_var = image1;
         calculatePotentialLocal(scratch_mu, L_local, alpha_local);
         calculateVarianceLocal(scratch_var, L_local);
+        const double variance_prefactor =
+            localVariancePrefactor(y_train, b_local);
+        if (!std::isfinite(variance_prefactor) ||
+            !(variance_prefactor > 0.0)) {
+            continue;
+        }
+        scratch_var.E.array() *= variance_prefactor;
+        scratch_var.G.array() *= variance_prefactor;
         mu_E_k[k] = scratch_mu.E;
         mu_G_k[k] = scratch_mu.G;
         var_E_k[k] = scratch_var.E;
@@ -2214,9 +2324,8 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     sexpat_cov_func->setParameters(w);
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
-    const Eigen::Index n_cov_params =
-        1 + static_cast<Eigen::Index>(sexpat_cov_func->getLengthScaleRef().size());
-    if (w.rows() > n_cov_params) {
+    theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
+    if (theta_includes_likelihood_noise_) {
         const double noise = std::exp(w(w.rows() - 1));
         sigma2 = noise;
         lik_gaussian->setSigma2(noise);
@@ -2741,23 +2850,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     //
     // Convention: theta = (log magnSigma2, log lengthscales..., log noise).
     if (sexpat_cov_func == nullptr) return false;
-    const double magn_sigma2 = sexpat_cov_func->getMagnSigma2();
-    const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
-    const int n_ls = static_cast<int>(ls_ref.size());
-    const double noise =
-        (lik_gaussian && lik_gaussian->getSigma2() > 0.0)
-            ? lik_gaussian->getSigma2()
-            : sigma2;
-    if (!(magn_sigma2 > 0.0) || !(noise > 0.0)) return false;
-
-    Eigen::VectorXd theta_star(1 + n_ls + 1);
-    theta_star(0) = std::log(magn_sigma2);
-    for (int i = 0; i < n_ls; ++i) {
-        const double lsi = ls_ref(0, i);
-        if (!(lsi > 0.0)) return false;
-        theta_star(1 + i) = std::log(lsi);
-    }
-    theta_star(theta_star.size() - 1) = std::log(noise);
+    const Eigen::VectorXd theta_star = packInlaHyperparameters();
+    if (theta_star.size() == 0 || !theta_star.allFinite()) return false;
 
     // Hessian at MAP via polarisation on evaluateDirectionalCurvature.
     // Pass the actual training targets (energy_and_gradient) so the
@@ -2882,12 +2976,15 @@ GaussianProcessRegression::buildInlaSparseSearchGrid(
         }
     }
 
-    if (theta_seed.size() > 1) {
+    const bool has_noise = hasTrailingLikelihoodNoiseParameter(theta_seed);
+    const Eigen::Index length_end =
+        has_noise ? theta_seed.size() - 1 : theta_seed.size();
+    if (length_end > 1) {
         for (double magn_node: nodes[0]) {
             for (double length_node: nodes[1]) {
                 Eigen::VectorXd theta = center;
                 theta(0) = magn_node;
-                for (Eigen::Index dim = 1; dim < theta.size(); ++dim) {
+                for (Eigen::Index dim = 1; dim < length_end; ++dim) {
                     theta(dim) = length_node;
                 }
                 inlaAddUniqueTheta(candidates, theta);
@@ -2976,10 +3073,27 @@ void GaussianProcessRegression::calculateInlaAnchorLogBounds(
         std::max({10.0 * lower_length,
                   length_center + 30.0 * prior_length_scale, 1.0e-2});
 
-    for (Eigen::Index i = 1; i < theta_seed.size(); ++i) {
+    const bool has_noise = hasTrailingLikelihoodNoiseParameter(theta_seed);
+    const Eigen::Index length_end =
+        has_noise ? theta_seed.size() - 1 : theta_seed.size();
+    for (Eigen::Index i = 1; i < length_end; ++i) {
         lower(i) = std::log(lower_length);
         upper(i) = std::log(upper_length);
         if (lower(i) >= upper(i)) lower(i) = upper(i) - std::log(1.0e6);
+    }
+
+    if (has_noise) {
+        const Eigen::Index noise_idx = theta_seed.size() - 1;
+        const double seed_noise = std::exp(theta_seed(noise_idx));
+        const double lower_noise =
+            std::max(1.0e-12, std::min(seed_noise * 1.0e-4, 1.0e-8));
+        const double upper_noise =
+            std::max({1.0e-2, seed_noise * 1.0e4, lower_noise * 1.0e6});
+        lower(noise_idx) = std::log(lower_noise);
+        upper(noise_idx) = std::log(upper_noise);
+        if (lower(noise_idx) >= upper(noise_idx)) {
+            lower(noise_idx) = upper(noise_idx) - std::log(1.0e6);
+        }
     }
 }
 
@@ -2990,7 +3104,7 @@ bool GaussianProcessRegression::selectInlaSparseGridAnchor(
     theta_anchor.resize(0);
     if (sexpat_cov_func == nullptr) return false;
 
-    const Eigen::VectorXd theta_seed = sexpat_cov_func->combineParameters();
+    const Eigen::VectorXd theta_seed = packInlaHyperparameters();
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
 
     aux::Distance distance;
@@ -3064,7 +3178,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
 
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
                                             lik_gaussian.get());
-    const Eigen::VectorXd theta_seed = sexpat_cov_func->combineParameters();
+    const Eigen::VectorXd theta_seed = packInlaHyperparameters();
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
 
     Eigen::VectorXd theta_anchor;
@@ -3207,17 +3321,17 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
 
     double delta_min = std::numeric_limits<double>::infinity();
     for (double value: delta_phi) {
-        if (std::isfinite(value)) delta_min = std::min(delta_min, value);
+        if (!std::isfinite(value)) return false;
+        delta_min = std::min(delta_min, value);
     }
     if (!std::isfinite(delta_min)) return false;
 
     theta_mean = Eigen::VectorXd::Zero(p);
     double Z = 0.0;
     for (int k = 0; k < K; ++k) {
-        if (!std::isfinite(delta_phi[k])) continue;
         const double weight =
             w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
-        if (!std::isfinite(weight)) continue;
+        if (!std::isfinite(weight)) return false;
         theta_mean.noalias() += weight * theta_grid[k];
         Z += weight;
     }
@@ -3243,8 +3357,7 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     const Observation& observation)
 {
     failedOptimizer = false;
-    const Eigen::VectorXd fallback_parameters =
-        sexpat_cov_func->combineParameters();
+    const Eigen::VectorXd fallback_parameters = packInlaHyperparameters();
 
     Observation optimization_observation =
         selectOptimizationSubset(observation);

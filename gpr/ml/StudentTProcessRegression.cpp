@@ -155,6 +155,12 @@ void StudentTProcessRegression::evaluateGradient(
                 gradient(elt) += correction_factor * Bdl;
             }
         }
+        if (currentThetaIncludesLikelihoodNoise() &&
+            gradient.size() > covarianceParameterCount()) {
+            const double Bdl_noise =
+                likelihoodNoiseVariance() * alpha.squaredNorm();
+            gradient(gradient.size() - 1) += correction_factor * Bdl_noise;
+        }
     }
 }
 
@@ -190,6 +196,18 @@ void StudentTProcessRegression::refreshVariancePrefactor(
     }
     const double S_k = b.dot(b);
     tp_prefactor_ = (2.0 * hp_b_ + S_k) / denom;
+}
+
+double StudentTProcessRegression::localVariancePrefactor(
+    const Eigen::VectorXd& y_train, const Eigen::VectorXd& b_local) const
+{
+    if (b_local.size() == 0) return 1.0;
+    const double n = static_cast<double>(y_train.size());
+    const double n_adj = (n > 2.0) ? (n - 2.0) : 0.0;
+    const double denom = 2.0 * hp_a_ + n_adj;
+    if (!(denom > 0.0)) return 1.0;
+    const double S_k = b_local.dot(b_local);
+    return (2.0 * hp_b_ + S_k) / denom;
 }
 
 }  // namespace gpr
