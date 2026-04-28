@@ -35,7 +35,11 @@ public:
             had_value_ = true;
             old_value_ = existing;
         }
-        setenv(name_, value, 1);
+        if (value != nullptr) {
+            setenv(name_, value, 1);
+        } else {
+            unsetenv(name_);
+        }
     }
 
     ~ScopedEnvVar()
@@ -449,24 +453,26 @@ void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
     EXPECT_LT(final_energy, seed_energy);
 }
 
-TEST_F(SCGTest, inlaOptimizerModeEscapesTinyHeuristicLengthscaleSeed)
+TEST_F(SCGTest, inlaOptimizerDefaultTensorGridEscapesTinyHeuristicLengthscaleSeed)
 {
+    ScopedEnvVar grid_rule("GPR_INLA_ANCHOR_GRID", nullptr);
     ScgFixtureData data;
     setupScgFixture(data);
     expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
         data.model, data.y, data.x, data.x_ind);
 }
 
-TEST_F(SCGTest, inlaOptimizerTensorReferenceEscapesTinyHeuristicLengthscaleSeed)
+TEST_F(SCGTest,
+       inlaOptimizerAnchoredSparseDiagnosticEscapesTinyHeuristicLengthscaleSeed)
 {
-    ScopedEnvVar grid_rule("GPR_INLA_ANCHOR_GRID", "tensor");
+    ScopedEnvVar grid_rule("GPR_INLA_ANCHOR_GRID", "sparse");
     ScgFixtureData data;
     setupScgFixture(data);
     expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
         data.model, data.y, data.x, data.x_ind);
 }
 
-TEST_F(SCGTest, inlaAnchorGridHasSparseDefaultAndTensorReference)
+TEST_F(SCGTest, inlaAnchorGridHasTensorReferenceAndSparseDiagnostic)
 {
     ExposedInlaGridGPR model;
     model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
@@ -482,7 +488,7 @@ TEST_F(SCGTest, inlaAnchorGridHasSparseDefaultAndTensorReference)
     ASSERT_FALSE(sparse.empty());
     ASSERT_FALSE(tensor.empty());
     EXPECT_LT(sparse.size(), tensor.size());
-    EXPECT_EQ(tensor.size(), 343);
+    EXPECT_EQ(tensor.size(), static_cast<size_t>(343));
 }
 
 } /* namespace tests */

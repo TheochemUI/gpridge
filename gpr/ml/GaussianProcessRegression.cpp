@@ -3149,15 +3149,18 @@ bool GaussianProcessRegression::selectInlaSparseGridAnchor(
     const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
 
     const char* grid_rule_env = std::getenv("GPR_INLA_ANCHOR_GRID");
-    const bool use_tensor_reference =
+    // Production anchoring uses the full exponential tensor grid. The
+    // anchored sparse rule is an explicit diagnostic for testing the
+    // low-order subspace assumption against the tensor reference.
+    const bool use_sparse_diagnostic =
         grid_rule_env != nullptr &&
-        (std::string(grid_rule_env) == "tensor" ||
-         std::string(grid_rule_env) == "full_tensor");
+        (std::string(grid_rule_env) == "sparse" ||
+         std::string(grid_rule_env) == "anchored_sparse");
     const std::vector<Eigen::VectorXd> candidates =
-        use_tensor_reference
-            ? buildInlaTensorReferenceSearchGrid(theta_seed,
-                                                 min_lengthscale * 1.05)
-            : buildInlaSparseSearchGrid(theta_seed, min_lengthscale * 1.05);
+        use_sparse_diagnostic
+            ? buildInlaSparseSearchGrid(theta_seed, min_lengthscale * 1.05)
+            : buildInlaTensorReferenceSearchGrid(theta_seed,
+                                                 min_lengthscale * 1.05);
     const int K = static_cast<int>(candidates.size());
     if (K == 0) return false;
 
