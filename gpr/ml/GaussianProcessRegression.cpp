@@ -139,13 +139,27 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     jitter_sigma2 = parameters.jitter_sigma2.value;
     report_level = parameters.report_level.value;
 
-    if (parameters.optimization_alg.value == "SCG_opt") {
+    if (parameters.optimization_alg.value == "INLA_opt") {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::INLA;
+        optimization_alg = INLA_opt;
+        popt.emplace<funcmin::SCG>();
+    } else if (parameters.optimization_alg.value == "SCG_opt") {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::SCG;
+        optimization_alg = SCG_opt;
         popt.emplace<funcmin::SCG>();
 #ifdef USE_CERES
     } else if (parameters.optimization_alg.value == "Ceres_opt") {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::SCG;
+        optimization_alg = SCG_opt;
         popt.emplace<funcmin::Ceres>();
 #endif
     } else {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::SCG;
+        optimization_alg = SCG_opt;
         popt.emplace<funcmin::SCG>();
     }
 
@@ -2881,6 +2895,180 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     ++num_of_potential_calls;
 }
 
+double GaussianProcessRegression::evaluateEnergyLocalOnly(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    setParameters(w);
+
+    const Eigen::Index n = x.rows();
+    if (n <= 0 || y.rows() != n) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    EigenMatrix C_local;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
+                                     /*serial_per_rank=*/true);
+    if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+
+    Eigen::LLT<EigenMatrix> llt(C_local);
+    if (llt.info() != Eigen::Success) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const EigenMatrix L_local = llt.matrixL();
+    const Eigen::VectorXd b_local =
+        L_local.triangularView<Eigen::Lower>().solve(y);
+    const Eigen::VectorXd alpha_local =
+        L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+    const double log_det = 2.0 * L_local.diagonal().array().log().sum();
+
+    const double e_data =
+        0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) + log_det
+               + y.dot(alpha_local));
+    double e_prior = 0.0;
+    if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
+    if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
+    if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
+
+    const double energy = e_data + e_prior;
+    return std::isfinite(energy) ? energy
+                                 : std::numeric_limits<double>::quiet_NaN();
+}
+
+bool GaussianProcessRegression::computeInlaPosteriorMean(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, Eigen::VectorXd& theta_mean)
+{
+    theta_mean.resize(0);
+    if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
+
+    const Eigen::VectorXd theta_anchor = sexpat_cov_func->combineParameters();
+    const int p = static_cast<int>(theta_anchor.size());
+    if (p <= 0 || !theta_anchor.allFinite()) return false;
+
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2);
+
+    setParameters(theta_anchor);
+    const double phi_anchor = evaluateEnergy(x, x_ind, y);
+    if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) {
+        return false;
+    }
+
+    Eigen::MatrixXd H;
+    if (!assembleExactHessian(x_ind, x, y, p, H)) return false;
+
+    LaplaceINLA local_laplace;
+    try {
+        local_laplace.setTheta0(theta_anchor);
+        local_laplace.setHessian(H);
+        local_laplace.buildGrid();
+    } catch (const std::exception&) {
+        return false;
+    }
+
+    const std::vector<Eigen::VectorXd>& theta_grid =
+        local_laplace.gridPoints();
+    const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
+    const int K = static_cast<int>(theta_grid.size());
+    if (K == 0 || w_grid.size() != K) return false;
+
+    int rank = 0;
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    }
+#endif
+
+    std::vector<double> delta_phi(
+        K, std::numeric_limits<double>::infinity());
+    for (int k = rank; k < K; k += nprocs) {
+        const double phi_k =
+            evaluateEnergyLocalOnly(theta_grid[k], x, x_ind, y);
+        if (!std::isfinite(phi_k)) continue;
+        const Eigen::VectorXd dtheta = theta_grid[k] - theta_anchor;
+        const double quad = 0.5 * dtheta.dot(H * dtheta);
+        delta_phi[k] = phi_k - phi_anchor - quad;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (nprocs > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, delta_phi.data(), K, MPI_DOUBLE,
+                      MPI_MIN, MPI_COMM_WORLD);
+    }
+#endif
+
+    double delta_min = std::numeric_limits<double>::infinity();
+    for (double value: delta_phi) {
+        if (std::isfinite(value)) delta_min = std::min(delta_min, value);
+    }
+    if (!std::isfinite(delta_min)) return false;
+
+    theta_mean = Eigen::VectorXd::Zero(p);
+    double Z = 0.0;
+    for (int k = 0; k < K; ++k) {
+        if (!std::isfinite(delta_phi[k])) continue;
+        const double weight =
+            w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
+        if (!std::isfinite(weight)) continue;
+        theta_mean.noalias() += weight * theta_grid[k];
+        Z += weight;
+    }
+    if (!(Z > 0.0)) {
+        theta_mean.resize(0);
+        return false;
+    }
+
+    theta_mean /= Z;
+    if (!theta_mean.allFinite()) {
+        theta_mean.resize(0);
+        return false;
+    }
+    return true;
+}
+
+void GaussianProcessRegression::optimizeLaplaceINLA(
+    const Observation& observation)
+{
+    failedOptimizer = false;
+    const Eigen::VectorXd fallback_parameters =
+        sexpat_cov_func->combineParameters();
+
+    Observation optimization_observation =
+        selectOptimizationSubset(observation);
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(optimization_observation.R,
+                                                   opt_R_matrix,
+                                                   opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
+                                                 opt_energy_and_gradient);
+
+    Eigen::VectorXd theta_mean;
+    if (!computeInlaPosteriorMean(opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, theta_mean)) {
+        failedOptimizer = true;
+        setParameters(fallback_parameters);
+        updateModelWithFullData(observation);
+        return;
+    }
+
+    setParameters(theta_mean);
+    updateModelWithFullData(observation);
+    if (!is_decomposed_succesfully) {
+        failedOptimizer = true;
+        setParameters(fallback_parameters);
+        updateModelWithFullData(observation);
+    }
+}
+
 /**
  * @brief Main function to optimize the Gaussian Process hyperparameters.
  *
@@ -2901,6 +3089,12 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
     has_been_optimized_ = true;
+    if (hyperparameter_optimization_mode_ ==
+        HyperparameterOptimizationMode::INLA) {
+        optimizeLaplaceINLA(observation);
+        return;
+    }
+
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
     const Eigen::VectorXd fallback_parameters =
