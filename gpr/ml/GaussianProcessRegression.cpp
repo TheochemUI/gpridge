@@ -27,6 +27,9 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/linalg/KernelInverse.h"
+#include "gpr/linalg/MpiContext.h"
+#include "gpr/linalg/ProbeExecutor.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #include "gpr/linalg/ScalapackState.h"
@@ -38,6 +41,7 @@
 #include <cfloat>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <type_traits>
@@ -181,7 +185,6 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
 }
 
-// used to be update()
 // calculation for R_all2 should be moved out
 void GaussianProcessRegression::setHyperparameters(
     const Observation& all_obs, const AtomsConfiguration& conf_info,
@@ -1561,10 +1564,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (!is_decomposed_succesfully || direction.size() == 0) return false;
     if (sexpat_cov_func == nullptr) return false;
-    // Note: previously guarded on getLengthScaleRef().size() <= 1, which
-    // silently disabled the analytic oracle on single-pair-type systems
-    // and made the SCG step fall back to the finite-difference probe
-    // without warning. The closed-form derivation
+    // The analytic oracle is valid for single-pair-type systems:
+    // the closed-form derivation
     // (Williams-Rasmussen 5.9: -(1/2) tr(ADAD) + (1/2) tr(AE)
     //  + alpha^T DAD alpha - (1/2) alpha^T E alpha) is well-defined for
     // any n_ls >= 0; assembleDirectionalCovarianceDerivatives + the
@@ -1718,8 +1719,10 @@ bool GaussianProcessRegression::assembleExactHessian(
     // member is the rank-local view of a ScaLAPACK distributed
     // factor, not a usable dense LLT, so we cannot reconstruct K
     // from it on a single rank. The PETMAD np>1 path stays on the
-    // dense pdpotrf-based trace. (Distributing HODLR is a separate
-    // follow-up pinned to the SCALAPACK-HODLR integration bead.)
+    // dense pdpotrf-based trace. Replicating HODLR factors across
+    // ranks is slower than the dense distributed path because the
+    // per-probe result reduction and redundant factorisation exceed
+    // the pdtrsm savings at PETMAD scale.
     bool use_hodlr = (approx_mode_ == ApproxMode::HODLR) &&
                      !use_solve_based_trace;
 
@@ -1841,23 +1844,70 @@ bool GaussianProcessRegression::assembleExactHessian(
                    : std::numeric_limits<double>::quiet_NaN();
     };
 
-    // Diagonal entries via e_i probes.
-    for (int i = 0; i < p; ++i) {
-        Eigen::VectorXd e_i = Eigen::VectorXd::Zero(p);
-        e_i(i) = 1.0;
-        const double h_ii = probe(e_i);
-        if (!std::isfinite(h_ii)) return false;
-        H(i, i) = h_ii;
+    // Layout of the flat probe vector (length n_probes = p(p+1)/2):
+    //   [0 .. p)               -> H(i, i) diagonal probes (one per i)
+    //   [p .. p + p(p-1)/2)    -> H(i, j) off-diagonal sum probes
+    //                             ordered (0,1), (0,2), .., (0,p-1),
+    //                                     (1,2), .., (p-2, p-1).
+    const int n_diag = p;
+    const int n_off = p * (p - 1) / 2;
+    const int n_probes = n_diag + n_off;
+
+    auto direction_for_probe = [p, n_diag](int probe_idx) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        if (probe_idx < n_diag) {
+            direction(probe_idx) = 1.0;
+            return direction;
+        }
+
+        int off_idx = probe_idx - n_diag;
+        for (int i = 0; i < p; ++i) {
+            const int row_count = p - i - 1;
+            if (off_idx < row_count) {
+                const int j = i + 1 + off_idx;
+                direction(i) = 1.0;
+                direction(j) = 1.0;
+                return direction;
+            }
+            off_idx -= row_count;
+        }
+
+        return direction;
+    };
+
+    const std::function<double(int)> probe_by_index = [&](int probe_idx) {
+        return probe(direction_for_probe(probe_idx));
+    };
+
+    linalg::MpiContext probe_ctx = linalg::MpiContext::local();
+    linalg::KernelInverse::Kind probe_kind =
+        linalg::KernelInverse::Kind::RankLocal;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        probe_ctx = linalg::MpiContext::world();
+        if (use_solve_based_trace) {
+            probe_kind = linalg::KernelInverse::Kind::Distributed;
+        }
+    }
+#endif
+
+    const linalg::ProbeExecutor probe_exec;
+    const Eigen::VectorXd probe_values =
+        probe_exec.run(n_probes, probe_by_index, probe_kind, probe_ctx);
+    if (probe_values.size() != n_probes || !probe_values.allFinite()) {
+        return false;
     }
 
-    // Off-diagonal entries via (e_i + e_j) probes.
+    // Assemble the symmetric H from the flat probe vector.
     for (int i = 0; i < p; ++i) {
-        for (int j = i + 1; j < p; ++j) {
-            Eigen::VectorXd d = Eigen::VectorXd::Zero(p);
-            d(i) = 1.0;
-            d(j) = 1.0;
-            const double h_sum = probe(d);
-            if (!std::isfinite(h_sum)) return false;
+        H(i, i) = probe_values(i);
+    }
+    int off_idx = 0;
+    for (int i = 0; i < p; ++i) {
+        for (int j = i + 1; j < p; ++j, ++off_idx) {
+            const double h_sum = probe_values(n_diag + off_idx);
             const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
             H(i, j) = h_ij;
             H(j, i) = h_ij;
@@ -2312,7 +2362,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // assembled so all downstream consumers keep working
     // (calculatePotential, calculateVariance, TCovSecondOrder,
     //  evaluateDirectionalCurvature, assembleExactHessian, StudentT). The
-    // HODLR factor is the SECOND artifact, used to short-circuit the
+    // HODLR factor is the SECOND artifact, and it short-circuits the
     // O(n^3) cholesky_inverse(L) call inside evaluateGradient with an
     // O(n^2 r log(n/leaf)) HodlrFactor::solve_mat(Identity) instead.
     //
@@ -2755,7 +2805,7 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     image1.G = map_obs.G;
 
     // Apply the analytical 2nd-order shift on top of the MAP prediction.
-    // Non-op if the cache refused to populate.
+    // No-op when cache population fails.
     if (cache_ok) {
         local_tcov.applyCorrection(*this, image1);
     }
