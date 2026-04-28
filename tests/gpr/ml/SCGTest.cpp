@@ -326,5 +326,42 @@ TEST_F(SCGTest, calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLi
     }
 }
 
+TEST_F(SCGTest, inlaOptimizerModeBuildsFiniteModelWithZeroScgIterations)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    data.model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::INLA);
+    data.model.setScgMaxIterationsForTesting(0);
+
+    gpr::Observation obs_train;
+    obs_train.R.resize(2, 6);
+    obs_train.E.resize(1, 2);
+    obs_train.G.resize(2, 6);
+    obs_train.R = data.x.topRows(2);
+    obs_train.E(0, 0) = data.y(0);
+    obs_train.E(0, 1) = data.y(1);
+    for (int dim = 0; dim < 6; ++dim) {
+        obs_train.G(0, dim) = data.y(2 + 2 * dim);
+        obs_train.G(1, dim) = data.y(3 + 2 * dim);
+    }
+
+    data.model.optimize(obs_train);
+
+    EXPECT_EQ(data.model.getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_TRUE(data.model.hasBeenOptimized());
+    EXPECT_FALSE(data.model.failedOptimizer);
+
+    gpr::Observation query;
+    query.R = data.x.topRows(2);
+    data.model.calculatePotential(query);
+    ASSERT_EQ(query.E.cols(), 2);
+    for (Eigen::Index i = 0; i < query.E.size(); ++i) {
+        EXPECT_TRUE(std::isfinite(query.E(i)));
+    }
+}
+
 } /* namespace tests */
 } /* namespace gpr */
