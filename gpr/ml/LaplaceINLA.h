@@ -204,6 +204,13 @@ public:
         return L_scale_ * L_scale_.transpose();
     }
 
+    /// Effective observed-information precision used to map the CCD grid.
+    /// This includes any precision-form regularization applied by setHessian().
+    [[nodiscard]] Eigen::MatrixXd precisionMatrix() const {
+        if (U_.size() == 0 || lambda_.size() == 0) return Eigen::MatrixXd{};
+        return U_ * lambda_.asDiagonal() * U_.transpose();
+    }
+
 private:
     double evaluateNLMLAtTheta(const Eigen::VectorXd& y,
                                KernelBuilder kb,

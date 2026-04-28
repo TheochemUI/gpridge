@@ -42,7 +42,6 @@ class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
 namespace gpr {
 
 namespace laplace {
-class TCovSecondOrder;    // fwd (held by unique_ptr; out-of-line dtor)
 class SteinVariational;   // fwd
 }
 
@@ -797,6 +796,10 @@ private:
                                  const Eigen::VectorXd& alpha_local);
     void calculateVarianceLocal(Observation& image1,
                                 const EigenMatrix& L_local);
+    bool calculateLaplaceGridMoments(const LaplaceINLA& laplace,
+                                     const Observation& query,
+                                     Observation& mean_out,
+                                     Observation* variance_out);
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
         HyperparameterOptimizationMode::SCG;
