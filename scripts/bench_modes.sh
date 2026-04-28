@@ -15,6 +15,7 @@ BUILD_DIR="${BUILD_DIR:-${ROOT}/build-scalapack-real}"
 PETMAD_DIR="${ROOT}/bench_data/petmad"
 OUT_DIR="${ROOT}/bench_data/modes"
 LOG_DIR="${OUT_DIR}/logs"
+HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 
 mkdir -p "${LOG_DIR}"
 
@@ -58,8 +59,8 @@ MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -
 
 SUMMARY="${OUT_DIR}/summary.txt"
 : > "${SUMMARY}"
-printf '%-12s %-8s %-6s %-8s %-12s %-14s %-8s\n' \
-    "system" "mode" "np" "approx" "wall_s" "endpoint_eV" "n_img" \
+printf '%-12s %-8s %-6s %-8s %-6s %-12s %-14s %-8s\n' \
+    "system" "mode" "np" "approx" "hopt" "wall_s" "endpoint_eV" "n_img" \
     | tee -a "${SUMMARY}"
 
 PETMAD_ARGS=(
@@ -95,10 +96,12 @@ run_one() {
     if [[ "${sys}" == "cuh2" ]]; then
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${CUH2_ARGS[@]}" --uncertainty-mode "${mode}"
+             --hyperparameter-mode "${HYPERPARAMETER_MODE}"
              --approx-mode "${approx}")
     else
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}"
+             --hyperparameter-mode "${HYPERPARAMETER_MODE}"
              --approx-mode "${approx}")
     fi
     local start_ns end_ns wall rc=0
@@ -134,9 +137,9 @@ run_one() {
     local n_img
     n_img=$(grep -aoE 'total number of image evaluations:[ ]*[0-9]+' "${log}" \
             | tail -1 | grep -aoE '[0-9]+' || echo NA)
-    printf '%-12s %-8s %-6s %-8s %-12s %-14s %-8s\n' \
-        "${sys}" "${mode}" "${np}" "${approx}" "${wall}" "${endpoint}" \
-        "${n_img}" | tee -a "${SUMMARY}"
+    printf '%-12s %-8s %-6s %-8s %-6s %-12s %-14s %-8s\n' \
+        "${sys}" "${mode}" "${np}" "${approx}" "${HYPERPARAMETER_MODE}" \
+        "${wall}" "${endpoint}" "${n_img}" | tee -a "${SUMMARY}"
 }
 
 for sys in cuh2 petmad; do
