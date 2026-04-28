@@ -13,7 +13,9 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdlib>
 #include <string>
 
@@ -51,6 +53,32 @@ std::string benchmarkOptimizationAlg()
     return readEnvString("GPR_HYPERPARAMETER_MODE", "scg") == "inla"
                ? "INLA_opt"
                : "SCG_opt";
+}
+
+gpr::UncertaintyMode benchmarkUncertaintyMode()
+{
+    std::string mode = readEnvString("GPR_UNCERTAINTY_MODE", "map");
+    std::transform(mode.begin(), mode.end(), mode.begin(),
+                   [](unsigned char c) {
+                       return static_cast<char>(std::tolower(c));
+                   });
+    if (mode == "laplace") return gpr::UncertaintyMode::LAPLACE;
+    if (mode == "svgd") return gpr::UncertaintyMode::SVGD;
+    if (mode == "eb") return gpr::UncertaintyMode::EB;
+    if (mode == "bma") return gpr::UncertaintyMode::BMA;
+    return gpr::UncertaintyMode::MAP;
+}
+
+std::string benchmarkUncertaintyModeName()
+{
+    switch (benchmarkUncertaintyMode()) {
+    case gpr::UncertaintyMode::LAPLACE: return "laplace";
+    case gpr::UncertaintyMode::SVGD: return "svgd";
+    case gpr::UncertaintyMode::EB: return "eb";
+    case gpr::UncertaintyMode::BMA: return "bma";
+    case gpr::UncertaintyMode::MAP:
+    default: return "map";
+    }
 }
 
 class ScalapackScalingTest : public ::testing::Test {
@@ -218,6 +246,19 @@ TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
 
     EXPECT_TRUE(stderr_output.empty()) << stderr_output;
     EXPECT_FALSE(gpr_model.failedOptimizer);
+}
+
+TEST(ScalapackScalingEnvTest, BenchmarkUncertaintyModeParsesLaplace)
+{
+    const char* old = std::getenv("GPR_UNCERTAINTY_MODE");
+    const std::string old_value = old == nullptr ? "" : old;
+    setenv("GPR_UNCERTAINTY_MODE", "laplace", 1);
+    EXPECT_EQ(benchmarkUncertaintyMode(), gpr::UncertaintyMode::LAPLACE);
+    if (old == nullptr) {
+        unsetenv("GPR_UNCERTAINTY_MODE");
+    } else {
+        setenv("GPR_UNCERTAINTY_MODE", old_value.c_str(), 1);
+    }
 }
 
 TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
@@ -917,6 +958,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
 
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
@@ -932,14 +974,14 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     test_pt.G.setZero();
 
     // Warm up
-    gpr_model.calculatePotential(test_pt);
+    gpr_model.calculatePotentialDispatched(test_pt);
 
     // Timed run
     const int n_repeats =
         readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
-        gpr_model.calculatePotential(test_pt);
+        gpr_model.calculatePotentialDispatched(test_pt);
     auto t1 = std::chrono::high_resolution_clock::now();
     double per_call_ms =
         std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
@@ -951,7 +993,8 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
 
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " predict=" << per_call_ms << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
+              << " uq=" << benchmarkUncertaintyModeName() << "\n";
 
     // Prediction must produce finite values
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
@@ -987,6 +1030,7 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
 
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
@@ -1000,13 +1044,13 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     test_pt.G.resize(1, 6);
     test_pt.G.setZero();
 
-    gpr_model.calculateVariance(test_pt);
+    gpr_model.calculateVarianceDispatched(test_pt);
 
     const int n_repeats =
         readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
-        gpr_model.calculateVariance(test_pt);
+        gpr_model.calculateVarianceDispatched(test_pt);
     auto t1 = std::chrono::high_resolution_clock::now();
     double per_call_ms =
         std::chrono::duration<double, std::milli>(t1 - t0).count() / n_repeats;
@@ -1018,7 +1062,8 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
 
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " variance=" << per_call_ms << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
+              << " uq=" << benchmarkUncertaintyModeName() << "\n";
 
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
     for (int i = 0; i < 6; ++i)
