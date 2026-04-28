@@ -1780,7 +1780,11 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     // initialisation) through a stack-local hierarchical factor.
     // Same SCALAPACK guard as assembleExactHessian: nprocs > 1 stays
     // on the dense pdpotrf path.
-    if (approx_mode_ == ApproxMode::HODLR && !use_solve_based_trace) {
+    const bool direction_has_likelihood_noise =
+        direction.size() > covarianceParameterCount() &&
+        std::abs(direction(direction.size() - 1)) > 0.0;
+    if (approx_mode_ == ApproxMode::HODLR && !use_solve_based_trace &&
+        !direction_has_likelihood_noise) {
         // Reuse the cached jittered K when the Eigen backend put it
         // there; rebuild from the kernel only when the SCALAPACK path
         // dropped C to (0, 0). Same rationale as the assembleExact-
@@ -1955,9 +1959,22 @@ bool GaussianProcessRegression::assembleExactHessian(
         alpha = linalg::back_solve(L, b);
         if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
     }
+    Eigen::VectorXd dense_alpha_for_noise;
+    EigenMatrix dense_invC_for_noise;
+    auto ensure_dense_probe_state = [&]() {
+        if (dense_alpha_for_noise.size() == 0) {
+            dense_alpha_for_noise = linalg::back_solve(L, b);
+        }
+        if (!use_solve_based_trace && dense_invC_for_noise.size() == 0) {
+            dense_invC_for_noise = linalg::cholesky_inverse(L);
+        }
+        return dense_alpha_for_noise.size() == y.size() &&
+               (use_solve_based_trace || dense_invC_for_noise.size() != 0);
+    };
 
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
+    const Eigen::Index n_cov_params = covarianceParameterCount();
 
     // Per-direction probe lambda. Captures alpha + invC + L + hodlr by
     // ref; each invocation does the per-direction first/second
@@ -1981,16 +1998,29 @@ bool GaussianProcessRegression::assembleExactHessian(
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
-        if (use_hodlr) {
+        const bool direction_has_likelihood_noise =
+            direction.size() > n_cov_params &&
+            std::abs(direction(direction.size() - 1)) > 0.0;
+        if (use_hodlr && !direction_has_likelihood_noise) {
             return laplace::directionalCurvatureViaHodlr(
                 hodlr, alpha, first, second, prior_curvature);
+        }
+
+        const Eigen::VectorXd* alpha_probe = &alpha;
+        const EigenMatrix* invC_probe = &invC;
+        if (use_hodlr) {
+            if (!ensure_dense_probe_state()) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
+            alpha_probe = &dense_alpha_for_noise;
+            invC_probe = &dense_invC_for_noise;
         }
 
         const EigenMatrix solve_first =
             linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
         const double trace_adad =
             linalg::trace_product(solve_first, solve_first.transpose());
-        const Eigen::VectorXd v = first * alpha;
+        const Eigen::VectorXd v = first * (*alpha_probe);
         const Eigen::VectorXd z =
             linalg::back_solve(L, linalg::forward_solve(L, v));
 
@@ -2000,11 +2030,12 @@ bool GaussianProcessRegression::assembleExactHessian(
             trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
 #endif
         } else {
-            trace_ae = linalg::trace_product(invC, second);
+            trace_ae = linalg::trace_product(*invC_probe, second);
         }
 
         const double quad = v.dot(z);
-        const double alpha_e_alpha = alpha.dot(second * alpha);
+        const double alpha_e_alpha =
+            alpha_probe->dot(second * (*alpha_probe));
 
         const double curvature =
             0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
