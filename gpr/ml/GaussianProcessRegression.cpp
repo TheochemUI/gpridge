@@ -38,6 +38,7 @@
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <chrono>
 #include <cmath>
@@ -2936,6 +2937,124 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
                                  : std::numeric_limits<double>::quiet_NaN();
 }
 
+std::vector<Eigen::VectorXd>
+GaussianProcessRegression::buildInlaSparseSearchGrid(
+    const Eigen::VectorXd& theta_seed, const double min_lengthscale) const
+{
+    std::vector<Eigen::VectorXd> candidates;
+    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return candidates;
+
+    auto add_unique = [&](const Eigen::VectorXd& theta) {
+        if (!theta.allFinite()) return;
+        for (const auto& existing: candidates) {
+            if (existing.size() == theta.size() &&
+                (existing - theta).cwiseAbs().maxCoeff() < 1e-12) {
+                return;
+            }
+        }
+        candidates.push_back(theta);
+    };
+
+    constexpr double kMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
+    constexpr double kMinLogValue = -690.0;
+    const double min_log_length =
+        std::log(std::max(1.0e-6, min_lengthscale));
+    const std::array<double, 6> magn_offsets = {
+        std::log(1.0e-6), std::log(1.0e-3), 0.0, std::log(1.0e3),
+        std::log(1.0e6), std::log(1.0e9)};
+    const std::array<double, 6> shared_length_offsets = {
+        std::log(1.0e-2), std::log(1.0e-1), 0.0, std::log(1.0e1),
+        std::log(1.0e2), std::log(1.0e3)};
+    const std::array<double, 2> axis_length_offsets = {std::log(1.0e-1),
+                                                       std::log(1.0e1)};
+
+    for (const double magn_offset: magn_offsets) {
+        for (const double shared_offset: shared_length_offsets) {
+            Eigen::VectorXd theta = theta_seed;
+            theta(0) = std::min(kMaxLogMagnSigma2,
+                                std::max(kMinLogValue,
+                                         theta_seed(0) + magn_offset));
+            for (Eigen::Index i = 1; i < theta.size(); ++i) {
+                theta(i) = std::max(min_log_length,
+                                    theta_seed(i) + shared_offset);
+            }
+            add_unique(theta);
+
+            for (Eigen::Index i = 1; i < theta.size(); ++i) {
+                for (const double axis_offset: axis_length_offsets) {
+                    Eigen::VectorXd axis_theta = theta;
+                    axis_theta(i) =
+                        std::max(min_log_length, theta(i) + axis_offset);
+                    add_unique(axis_theta);
+                }
+            }
+        }
+    }
+
+    return candidates;
+}
+
+bool GaussianProcessRegression::selectInlaSparseGridAnchor(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, Eigen::VectorXd& theta_anchor)
+{
+    theta_anchor.resize(0);
+    if (sexpat_cov_func == nullptr) return false;
+
+    const Eigen::VectorXd theta_seed = sexpat_cov_func->combineParameters();
+    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
+
+    aux::Distance distance;
+    FieldMatrixd dist;
+    FieldMatrixd unit_lengthscale(1, 1);
+    unit_lengthscale.setConstant(1.0);
+    distance.dist_at(x, x, atoms_config, unit_lengthscale, dist);
+    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
+    const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
+
+    const std::vector<Eigen::VectorXd> candidates =
+        buildInlaSparseSearchGrid(theta_seed, min_lengthscale * 1.05);
+    const int K = static_cast<int>(candidates.size());
+    if (K == 0) return false;
+
+    int rank = 0;
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    }
+#endif
+
+    std::vector<double> phi(K, std::numeric_limits<double>::infinity());
+    for (int k = rank; k < K; k += nprocs) {
+        phi[k] = evaluateEnergyLocalOnly(candidates[k], x, x_ind, y);
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (nprocs > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, phi.data(), K, MPI_DOUBLE, MPI_MIN,
+                      MPI_COMM_WORLD);
+    }
+#endif
+
+    int best = -1;
+    double best_phi = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < K; ++k) {
+        if (std::isfinite(phi[k]) &&
+            (phi[k] < best_phi || (phi[k] == best_phi && k < best))) {
+            best_phi = phi[k];
+            best = k;
+        }
+    }
+    if (best < 0) return false;
+
+    theta_anchor = candidates[best];
+    return theta_anchor.allFinite();
+}
+
 bool GaussianProcessRegression::computeInlaPosteriorMean(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, Eigen::VectorXd& theta_mean)
@@ -2943,7 +3062,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     theta_mean.resize(0);
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
-    const Eigen::VectorXd theta_anchor = sexpat_cov_func->combineParameters();
+    Eigen::VectorXd theta_anchor;
+    if (!selectInlaSparseGridAnchor(x, x_ind, y, theta_anchor)) return false;
     const int p = static_cast<int>(theta_anchor.size());
     if (p <= 0 || !theta_anchor.allFinite()) return false;
 
@@ -3027,6 +3147,11 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     if (!theta_mean.allFinite()) {
         theta_mean.resize(0);
         return false;
+    }
+
+    const double phi_mean = evaluateEnergyLocalOnly(theta_mean, x, x_ind, y);
+    if (!std::isfinite(phi_mean) || phi_mean > phi_anchor) {
+        theta_mean = theta_anchor;
     }
     return true;
 }

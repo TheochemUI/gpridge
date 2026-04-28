@@ -877,6 +877,13 @@ protected:
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
     void optimizeLaplaceINLA(const Observation& observation);
+    std::vector<Eigen::VectorXd> buildInlaSparseSearchGrid(
+        const Eigen::VectorXd& theta_seed,
+        double min_lengthscale) const;
+    bool selectInlaSparseGridAnchor(const EigenMatrix& x,
+                                    const Eigen::VectorXd& x_ind,
+                                    const Eigen::VectorXd& y,
+                                    Eigen::VectorXd& theta_anchor);
     bool computeInlaPosteriorMean(const EigenMatrix& x,
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
