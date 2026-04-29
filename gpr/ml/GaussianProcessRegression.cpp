@@ -72,6 +72,7 @@ constexpr double kInlaDuplicateTolerance = 1e-12;
 constexpr int kGprHodlrLeafSize = 64;
 constexpr int kGprHodlrMaxRank = 120;
 constexpr double kGprHodlrAcaTolerance = 1e-12;
+constexpr Eigen::Index kDistributedExactHessianConsistencyLimit = 1024;
 
 bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
                        const EigenMatrix& kernel)
@@ -2411,7 +2412,19 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (p <= 0) return false;
     if (sexpat_cov_func == nullptr) return false;
     if (approx_mode_ == ApproxMode::HODLR) {
-        return assembleExactHessianLocalDense(x_ind, x, y, p, H);
+        bool use_distributed_dense = false;
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up_for_dense = 0;
+        MPI_Initialized(&mpi_up_for_dense);
+        if (mpi_up_for_dense) {
+            use_distributed_dense =
+                linalg::ScalapackState::instance().nprocs() > 1 &&
+                x.rows() <= kDistributedExactHessianConsistencyLimit;
+        }
+#endif
+        if (!use_distributed_dense) {
+            return assembleExactHessianLocalDense(x_ind, x, y, p, H);
+        }
     }
     if (!is_decomposed_succesfully) return false;
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
