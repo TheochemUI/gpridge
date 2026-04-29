@@ -205,8 +205,12 @@ public:
     {
         const int block = global_index / block_size;
         const int intra = global_index % block_size;
+#ifndef NDEBUG
         const int owner = block % nprocs_dim;
         assert(owner == proc_coord);
+#else
+        (void)proc_coord;
+#endif
         const int local_block = block / nprocs_dim;
         return local_block * block_size + intra;
     }
