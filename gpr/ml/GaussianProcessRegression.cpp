@@ -3748,7 +3748,10 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
         if (approx_mode_ == ApproxMode::HODLR) {
+            const ApproxMode saved_approx_mode = approx_mode_;
+            approx_mode_ = ApproxMode::NONE;
             evaluateEnergyAndGradientLocal(theta_anchor, x, x_ind, y, eg);
+            approx_mode_ = saved_approx_mode;
         } else {
             evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
         }
