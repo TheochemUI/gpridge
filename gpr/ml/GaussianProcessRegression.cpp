@@ -82,6 +82,26 @@ bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
                                  kGprHodlrAcaTolerance);
 }
 
+bool projectObservedInformationToSpd(Eigen::MatrixXd& H)
+{
+    if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
+        return false;
+    }
+    H = 0.5 * (H + H.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H);
+    if (solver.info() != Eigen::Success) return false;
+    Eigen::VectorXd lambda = solver.eigenvalues();
+    const double lambda_max = lambda.maxCoeff();
+    if (!(lambda_max > 0.0) || !std::isfinite(lambda_max)) return false;
+    const double floor = std::max(lambda_max * 1.0e-6, 1.0e-8);
+    for (Eigen::Index i = 0; i < lambda.size(); ++i) {
+        lambda(i) = std::max(lambda(i), floor);
+    }
+    H = solver.eigenvectors() * lambda.asDiagonal() *
+        solver.eigenvectors().transpose();
+    return H.allFinite();
+}
+
 std::vector<double> inlaClenshawCurtisLogNodes(double lower, double upper)
 {
     if (!std::isfinite(lower) || !std::isfinite(upper)) return {};
@@ -3471,6 +3491,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     if (!assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H)) {
         return false;
     }
+    if (!projectObservedInformationToSpd(H)) return false;
 
     try {
         out.setTheta0(theta_star);
@@ -3838,18 +3859,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         Eigen::MatrixXd H_iter;
         if (!assemble_anchor_hessian(H_iter)) return false;
 
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_iter);
-        if (solver.info() != Eigen::Success) return false;
-        Eigen::VectorXd lambda = solver.eigenvalues();
-        const double lambda_max = lambda.maxCoeff();
-        if (!(lambda_max > 0.0) || !std::isfinite(lambda_max)) return false;
-        const double floor = std::max(lambda_max * 1.0e-6, 1.0e-8);
-        for (Eigen::Index i = 0; i < lambda.size(); ++i) {
-            lambda(i) = std::max(lambda(i), floor);
-        }
-        const Eigen::MatrixXd H_pd =
-            solver.eigenvectors() * lambda.asDiagonal() *
-            solver.eigenvectors().transpose();
+        Eigen::MatrixXd H_pd = H_iter;
+        if (!projectObservedInformationToSpd(H_pd)) return false;
         const Eigen::VectorXd step = -H_pd.ldlt().solve(eg.gradient);
         if (step.size() != p || !step.allFinite()) return false;
         if (step.norm() <= 1.0e-5 * (1.0 + theta_anchor.norm())) break;
@@ -3891,6 +3902,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
 
     Eigen::MatrixXd H;
     if (!assemble_anchor_hessian(H)) return false;
+    if (!projectObservedInformationToSpd(H)) return false;
 
     LaplaceINLA local_laplace;
     try {
