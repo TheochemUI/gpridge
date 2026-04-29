@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <vector>
 
@@ -141,6 +142,7 @@ public:
             Inv_cache_.clear();
             L_n_ = 0;
             Inv_n_ = 0;
+            ++L_generation_;
             desc_cache_.clear();
             initialized_ = false;
         }
@@ -462,6 +464,7 @@ public:
         L_n_ = n;
         has_L_ = true;
         has_inv_ = false;
+        ++L_generation_;
     }
 
     bool has_cached_L() const { return has_L_; }
@@ -469,7 +472,12 @@ public:
     double* cached_L_mut() { return L_cache_.data(); }
     const int* cached_L_desc() const { return L_desc_; }
     int cached_n() const { return L_n_; }
-    void invalidate_L() { has_L_ = false; }
+    std::uint64_t cached_L_generation() const { return L_generation_; }
+    void invalidate_L()
+    {
+        has_L_ = false;
+        ++L_generation_;
+    }
 
     void cache_inv(std::vector<double> inv_dist, const int* desc, int n)
     {
@@ -545,6 +553,7 @@ private:
     int L_desc_[9] = {};
     int L_n_ = 0;
     bool has_L_ = false;
+    std::uint64_t L_generation_ = 0;
 
     std::vector<double> Inv_cache_;
     int Inv_desc_[9] = {};
