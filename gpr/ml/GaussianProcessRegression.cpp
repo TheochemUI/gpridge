@@ -1065,8 +1065,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             const bool transpose_field) -> bool {
             const Index_t row_start = row_val * num_rep1;
             const Index_t col_start = col_val * num_rep2;
-            if (row_start < 0 || col_start < 0 ||
-                row_start + num_rep1 > factor.alpha.size() ||
+            if (row_start + num_rep1 > factor.alpha.size() ||
                 col_start + num_rep2 > local_mean.size()) {
                 return false;
             }
