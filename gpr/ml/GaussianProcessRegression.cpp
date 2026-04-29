@@ -292,6 +292,7 @@ GaussianProcessRegression::GaussianProcessRegression()
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
     has_dense_posterior_factor_ = false;
+    dense_posterior_factor_generation_ = 0;
     num_of_potential_calls = 0;
     failedOptimizer = false;
     fps_options.history = 5;
@@ -2407,8 +2408,6 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     // any n_ls >= 0; assembleDirectionalCovarianceDerivatives + the
     // SexpatCF kernels handle n_ls=1 correctly.
 
-    if (b.rows() != y.rows()) calculateMeanPrediction(y);
-
     // alpha = back_solve(L, b) = K_perm^{-1} (P y) lives in the same permuted
     // frame as L. The directional derivatives below are assembled in the
     // original (un-permuted) atom order, so we permute them to match L before
@@ -2491,6 +2490,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         !hasDensePosteriorFactor(x.rows())) {
         return false;
     }
+
+    if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
     Eigen::VectorXd alpha = linalg::back_solve(L, b);
     EigenMatrix solve_first =
@@ -3049,6 +3050,8 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
     theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
+    has_dense_posterior_factor_ = false;
+    dense_posterior_factor_generation_ = 0;
     if (theta_includes_likelihood_noise_) {
         const double noise = std::exp(w(w.rows() - 1));
         sigma2 = noise;
@@ -3233,10 +3236,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     has_dense_posterior_factor_ = false;
+    dense_posterior_factor_generation_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
     const bool ok = decomposeCovarianceMatrixScalapack(x, x_ind);
     has_dense_posterior_factor_ = ok;
+    if (ok) {
+        dense_posterior_factor_generation_ =
+            linalg::ScalapackState::instance().cached_L_generation();
+    }
     return ok;
 #else
     prepareTrainingPermutation(x_ind);
@@ -3338,7 +3346,10 @@ bool GaussianProcessRegression::hasDensePosteriorFactor(
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
         const auto& st = linalg::ScalapackState::instance();
-        if (st.has_cached_L() && st.cached_n() == n_train) return true;
+        if (st.has_cached_L() && st.cached_n() == n_train &&
+            st.cached_L_generation() == dense_posterior_factor_generation_) {
+            return true;
+        }
     }
 #endif
     return L.rows() == n_train && L.cols() == n_train;
@@ -4722,6 +4733,7 @@ void GaussianProcessRegression::updateModelWithFullData(
         b.resize(0);
         hodlr_factor_ = gpr::linalg::hodlr::HodlrFactor{};
         has_dense_posterior_factor_ = false;
+        dense_posterior_factor_generation_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
         auto& st = gpr::linalg::ScalapackState::instance();
         st.invalidate_L();

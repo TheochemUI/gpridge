@@ -15,6 +15,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <cstdint>
 #include <deque>
 #include <limits>
 #include <memory>
@@ -896,6 +897,7 @@ protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
     bool has_dense_posterior_factor_;
+    std::uint64_t dense_posterior_factor_generation_;
     static int chooseFarthestPointDeterministic(
         const std::vector<std::pair<int, double>>& candidate_distances,
         double tolerance = 1e-12);
