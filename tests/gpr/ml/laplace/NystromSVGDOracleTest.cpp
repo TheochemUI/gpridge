@@ -153,6 +153,29 @@ void setupOracleFixture(OracleFixture& data)
 
 class NystromSVGDOracleTest : public ::testing::Test {};
 
+TEST_F(NystromSVGDOracleTest, LocalEnergyOnlyRoutesNystromForInlaPhi)
+{
+    OracleFixture data;
+    setupOracleFixture(data);
+
+    data.model.setApproxMode(ApproxMode::NONE);
+    const double energy_dense = data.model.evaluateEnergyLocalOnly(
+        data.w_star, data.x, data.x_ind, data.y);
+
+    data.model.setApproxMode(ApproxMode::NYSTROM);
+    data.model.setNystromRank(2);
+    const double energy_nystrom = data.model.evaluateEnergyLocalOnly(
+        data.w_star, data.x, data.x_ind, data.y);
+
+    ASSERT_TRUE(std::isfinite(energy_dense));
+    ASSERT_TRUE(std::isfinite(energy_nystrom));
+    const double rel =
+        std::fabs(energy_dense - energy_nystrom) /
+        std::max(std::fabs(energy_dense), 1e-30);
+    EXPECT_GT(rel, 1e-6)
+        << "INLA phi evaluation must use the active approximation backend";
+}
+
 TEST_F(NystromSVGDOracleTest, GradientMatchesDenseAcross30RandomThetas)
 {
     constexpr int N_PERTURB = 30;
