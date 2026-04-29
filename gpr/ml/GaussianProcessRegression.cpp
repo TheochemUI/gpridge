@@ -149,6 +149,28 @@ Eigen::Vector3d priorParametersVector(const PriorBase& prior)
     return out;
 }
 
+class ScopedSexpatDistanceCache {
+public:
+    ScopedSexpatDistanceCache(SexpatCF* kernel, const Coord& x1,
+                              const Coord& x2)
+        : kernel_(kernel)
+    {
+        if (kernel_ != nullptr) kernel_->cacheDistances(x1, x2);
+    }
+
+    ~ScopedSexpatDistanceCache()
+    {
+        if (kernel_ != nullptr) kernel_->clearDistanceCache();
+    }
+
+    ScopedSexpatDistanceCache(const ScopedSexpatDistanceCache&) = delete;
+    ScopedSexpatDistanceCache& operator=(const ScopedSexpatDistanceCache&) =
+        delete;
+
+private:
+    SexpatCF* kernel_ = nullptr;
+};
+
 void writePredictionVectorToObservation(const Observation& query,
                                         const Eigen::VectorXd& values,
                                         Observation& out)
@@ -162,322 +184,6 @@ void writePredictionVectorToObservation(const Observation& query,
     out.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                            Eigen::Dynamic, Eigen::ColMajor>>(
         values.data() + n, n, D);
-}
-
-Index_t atomIndexFromDerivativeDim(const Index_t dim)
-{
-    return static_cast<Index_t>(std::ceil(static_cast<double>(dim) / 3.0)) - 1;
-}
-
-Index_t xyzFromDerivativeDim(const Index_t dim, const Index_t atom)
-{
-    return dim - atom * 3 - 1;
-}
-
-struct SexpatBlockGeometry {
-    enum class Kind { Value, DValue, DDSame, DDDiff };
-
-    Kind kind = Kind::Value;
-    Index_t n1 = 0;
-    Index_t n2 = 0;
-    Index_t n_pt = 0;
-    std::vector<FieldMatrixd> dist_raw;
-    std::vector<FieldMatrixd> d1_raw;
-    std::vector<FieldMatrixd> d2_raw;
-    std::vector<FieldMatrixd> d12_raw;
-
-    void reset(const Index_t rows, const Index_t cols,
-               const Index_t pair_types, const Kind block_kind)
-    {
-        kind = block_kind;
-        n1 = rows;
-        n2 = cols;
-        n_pt = pair_types;
-        dist_raw.assign(static_cast<std::size_t>(n_pt),
-                        FieldMatrixd::Zero(n1, n2));
-        d1_raw.assign(static_cast<std::size_t>(n_pt),
-                      FieldMatrixd::Zero(n1, n2));
-        d2_raw.assign(static_cast<std::size_t>(n_pt),
-                      FieldMatrixd::Zero(n1, n2));
-        d12_raw.assign(static_cast<std::size_t>(n_pt),
-                       FieldMatrixd::Zero(n1, n2));
-    }
-};
-
-void accumulateDistanceRaw(SexpatBlockGeometry& geometry, const Coord& x1,
-                           const Coord& x2,
-                           const AtomsConfiguration& conf_info)
-{
-    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
-    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
-
-    for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
-        for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            const Index_t pt =
-                conf_info.pairtype(conf_info.atoms_mov.type(0, i),
-                                   conf_info.atoms_mov.type(0, j));
-            auto& raw = geometry.dist_raw[static_cast<std::size_t>(pt)];
-            for (Eigen::Index n = 0; n < geometry.n1; ++n) {
-                const double invr1 =
-                    1.0 / (coord::at(x1, n, j) - coord::at(x1, n, i)).norm();
-                for (Eigen::Index m = 0; m < geometry.n2; ++m) {
-                    const double invr2 =
-                        1.0 /
-                        (coord::at(x2, m, j) - coord::at(x2, m, i)).norm();
-                    const double diff = invr1 - invr2;
-                    raw(n, m) += 2.0 * diff * diff;
-                }
-            }
-        }
-    }
-
-    for (Eigen::Index j = 0; j < N_mov; ++j) {
-        for (Eigen::Index i = 0; i < N_fro; ++i) {
-            const Eigen::Vector3d froz_pos =
-                coord::at(conf_info.atoms_froz_active.positions, 0, i);
-            const Index_t pt = conf_info.pairtype(
-                conf_info.atoms_froz_active.type(0, i),
-                conf_info.atoms_mov.type(0, j));
-            auto& raw = geometry.dist_raw[static_cast<std::size_t>(pt)];
-            for (Eigen::Index n = 0; n < geometry.n1; ++n) {
-                const double invr1 =
-                    1.0 / (coord::at(x1, n, j) - froz_pos).norm();
-                for (Eigen::Index m = 0; m < geometry.n2; ++m) {
-                    const double invr2 =
-                        1.0 / (coord::at(x2, m, j) - froz_pos).norm();
-                    const double diff = invr1 - invr2;
-                    raw(n, m) += 2.0 * diff * diff;
-                }
-            }
-        }
-    }
-}
-
-void accumulateMovingDerivativeRaw(SexpatBlockGeometry& geometry,
-                                   const Coord& x1, const Coord& x2,
-                                   const AtomsConfiguration& conf_info,
-                                   const Index_t atom_i,
-                                   const Index_t atom_j,
-                                   const Index_t xyz1,
-                                   const Index_t xyz2, const bool add_d1,
-                                   const bool add_d2, const bool add_d12,
-                                   const double d12_sign)
-{
-    const Index_t pt =
-        conf_info.pairtype(conf_info.atoms_mov.type(0, atom_i),
-                           conf_info.atoms_mov.type(0, atom_j));
-    auto& d1 = geometry.d1_raw[static_cast<std::size_t>(pt)];
-    auto& d2 = geometry.d2_raw[static_cast<std::size_t>(pt)];
-    auto& d12 = geometry.d12_raw[static_cast<std::size_t>(pt)];
-
-    for (Eigen::Index n = 0; n < geometry.n1; ++n) {
-        const Eigen::Vector3d x1_i = coord::at(x1, n, atom_i);
-        const Eigen::Vector3d x1_j = coord::at(x1, n, atom_j);
-        const double invr1 = 1.0 / (x1_j - x1_i).norm();
-        const double invr1_cubed = invr1 * invr1 * invr1;
-        const double deriv1 = (x1_i(xyz1) - x1_j(xyz1)) * invr1_cubed;
-        for (Eigen::Index m = 0; m < geometry.n2; ++m) {
-            const Eigen::Vector3d x2_i = coord::at(x2, m, atom_i);
-            const Eigen::Vector3d x2_j = coord::at(x2, m, atom_j);
-            const double invr2 = 1.0 / (x2_j - x2_i).norm();
-            const double invr2_cubed = invr2 * invr2 * invr2;
-            const double deriv2 =
-                (x2_i(xyz2) - x2_j(xyz2)) * invr2_cubed;
-            const double diff = invr1 - invr2;
-            if (add_d1) d1(n, m) += -4.0 * deriv1 * diff;
-            if (add_d2) d2(n, m) += 4.0 * diff * deriv2;
-            if (add_d12) d12(n, m) += d12_sign * -4.0 * deriv1 * deriv2;
-        }
-    }
-}
-
-void accumulateFrozenDerivativeRaw(SexpatBlockGeometry& geometry,
-                                   const Coord& x1, const Coord& x2,
-                                   const AtomsConfiguration& conf_info,
-                                   const Index_t atom_i,
-                                   const Index_t frozen_j,
-                                   const Index_t xyz1,
-                                   const Index_t xyz2, const bool add_d1,
-                                   const bool add_d2, const bool add_d12)
-{
-    const Index_t pt = conf_info.pairtype(
-        conf_info.atoms_mov.type(0, atom_i),
-        conf_info.atoms_froz_active.type(0, frozen_j));
-    auto& d1 = geometry.d1_raw[static_cast<std::size_t>(pt)];
-    auto& d2 = geometry.d2_raw[static_cast<std::size_t>(pt)];
-    auto& d12 = geometry.d12_raw[static_cast<std::size_t>(pt)];
-    const Eigen::Vector3d froz_pos =
-        coord::at(conf_info.atoms_froz_active.positions, 0, frozen_j);
-
-    for (Eigen::Index n = 0; n < geometry.n1; ++n) {
-        const Eigen::Vector3d x1_i = coord::at(x1, n, atom_i);
-        const double invr1 = 1.0 / (x1_i - froz_pos).norm();
-        const double invr1_cubed = invr1 * invr1 * invr1;
-        const double deriv1 = (x1_i(xyz1) - froz_pos(xyz1)) * invr1_cubed;
-        for (Eigen::Index m = 0; m < geometry.n2; ++m) {
-            const Eigen::Vector3d x2_i = coord::at(x2, m, atom_i);
-            const double invr2 = 1.0 / (x2_i - froz_pos).norm();
-            const double invr2_cubed = invr2 * invr2 * invr2;
-            const double deriv2 =
-                (x2_i(xyz2) - froz_pos(xyz2)) * invr2_cubed;
-            const double diff = invr1 - invr2;
-            if (add_d1) d1(n, m) += -4.0 * deriv1 * diff;
-            if (add_d2) d2(n, m) += 4.0 * diff * deriv2;
-            if (add_d12) d12(n, m) += -4.0 * deriv1 * deriv2;
-        }
-    }
-}
-
-void accumulateSameDimDerivativeRaw(SexpatBlockGeometry& geometry,
-                                    const Coord& x1, const Coord& x2,
-                                    const AtomsConfiguration& conf_info,
-                                    const Index_t dim,
-                                    const bool add_d1, const bool add_d2,
-                                    const bool add_d12)
-{
-    const Index_t atom = atomIndexFromDerivativeDim(dim);
-    const Index_t xyz = xyzFromDerivativeDim(dim, atom);
-    const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
-    const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
-
-    for (Eigen::Index j = 0; j < N_mov; ++j) {
-        if (atom == j) continue;
-        accumulateMovingDerivativeRaw(geometry, x1, x2, conf_info, atom, j,
-                                      xyz, xyz, add_d1, add_d2, add_d12,
-                                      1.0);
-    }
-    for (Eigen::Index j = 0; j < N_fro; ++j) {
-        accumulateFrozenDerivativeRaw(geometry, x1, x2, conf_info, atom, j,
-                                      xyz, xyz, add_d1, add_d2, add_d12);
-    }
-}
-
-bool prepareSexpatBlockGeometry(SexpatBlockGeometry& geometry,
-                                const Coord& x1, const Coord& x2,
-                                const AtomsConfiguration& conf_info,
-                                const SexpatBlockGeometry::Kind kind,
-                                const Index_t dim1, const Index_t dim2)
-{
-    if (conf_info.n_pt <= 0) return false;
-    geometry.reset(x1.rows(), x2.rows(), conf_info.n_pt, kind);
-    accumulateDistanceRaw(geometry, x1, x2, conf_info);
-
-    switch (kind) {
-    case SexpatBlockGeometry::Kind::Value:
-        return true;
-    case SexpatBlockGeometry::Kind::DValue:
-        accumulateSameDimDerivativeRaw(geometry, x1, x2, conf_info, dim1,
-                                       true, false, false);
-        return true;
-    case SexpatBlockGeometry::Kind::DDSame:
-        accumulateSameDimDerivativeRaw(geometry, x1, x2, conf_info, dim1,
-                                       true, true, true);
-        return true;
-    case SexpatBlockGeometry::Kind::DDDiff: {
-        const Index_t atom1 = atomIndexFromDerivativeDim(dim1);
-        const Index_t atom2 = atomIndexFromDerivativeDim(dim2);
-        const Index_t xyz1 = xyzFromDerivativeDim(dim1, atom1);
-        const Index_t xyz2 = xyzFromDerivativeDim(dim2, atom2);
-        const Eigen::Index N_mov = conf_info.atoms_mov.type.size();
-        const Eigen::Index N_fro = conf_info.atoms_froz_active.type.size();
-
-        if (atom1 != atom2) {
-            for (Eigen::Index j = 0; j < N_mov; ++j) {
-                if (atom1 != j) {
-                    accumulateMovingDerivativeRaw(
-                        geometry, x1, x2, conf_info, atom1, j, xyz1, xyz1,
-                        true, false, false, 1.0);
-                }
-            }
-            for (Eigen::Index j = 0; j < N_fro; ++j) {
-                accumulateFrozenDerivativeRaw(geometry, x1, x2, conf_info,
-                                              atom1, j, xyz1, xyz1, true,
-                                              false, false);
-            }
-            for (Eigen::Index j = 0; j < N_mov; ++j) {
-                if (atom2 != j) {
-                    accumulateMovingDerivativeRaw(
-                        geometry, x1, x2, conf_info, atom2, j, xyz2, xyz2,
-                        false, true, false, 1.0);
-                }
-            }
-            for (Eigen::Index j = 0; j < N_fro; ++j) {
-                accumulateFrozenDerivativeRaw(geometry, x1, x2, conf_info,
-                                              atom2, j, xyz2, xyz2, false,
-                                              true, false);
-            }
-            accumulateMovingDerivativeRaw(geometry, x1, x2, conf_info, atom1,
-                                          atom2, xyz1, xyz2, false, false,
-                                          true, -1.0);
-        } else {
-            for (Eigen::Index j = 0; j < N_mov; ++j) {
-                if (atom1 != j) {
-                    accumulateMovingDerivativeRaw(
-                        geometry, x1, x2, conf_info, atom1, j, xyz1, xyz2,
-                        true, true, true, 1.0);
-                }
-            }
-            for (Eigen::Index j = 0; j < N_fro; ++j) {
-                accumulateFrozenDerivativeRaw(geometry, x1, x2, conf_info,
-                                              atom1, j, xyz1, xyz2, true, true,
-                                              true);
-            }
-        }
-        return true;
-    }
-    }
-    return false;
-}
-
-double lengthscaleInvSquared(const FieldMatrixd& lengthscale,
-                             const Index_t pairtype)
-{
-    const double ell = lengthscale.size() == 1 ? lengthscale(0, 0)
-                                               : lengthscale(0, pairtype);
-    return 1.0 / (ell * ell);
-}
-
-bool evaluateSexpatBlockGeometry(const SexpatBlockGeometry& geometry,
-                                 SexpatCF& kernel, FieldMatrixd& out)
-{
-    const FieldMatrixd& lengthscale = kernel.getLengthScaleRef();
-    if (lengthscale.size() == 0 || geometry.n_pt <= 0) return false;
-
-    FieldMatrixd dist_sq = FieldMatrixd::Zero(geometry.n1, geometry.n2);
-    FieldMatrixd D1 = FieldMatrixd::Zero(geometry.n1, geometry.n2);
-    FieldMatrixd D2 = FieldMatrixd::Zero(geometry.n1, geometry.n2);
-    FieldMatrixd D12 = FieldMatrixd::Zero(geometry.n1, geometry.n2);
-
-    for (Index_t pt = 0; pt < geometry.n_pt; ++pt) {
-        const double inv_l2 = lengthscaleInvSquared(lengthscale, pt);
-        dist_sq.noalias() +=
-            inv_l2 * geometry.dist_raw[static_cast<std::size_t>(pt)];
-        D1.noalias() +=
-            inv_l2 * geometry.d1_raw[static_cast<std::size_t>(pt)];
-        D2.noalias() +=
-            inv_l2 * geometry.d2_raw[static_cast<std::size_t>(pt)];
-        D12.noalias() +=
-            inv_l2 * geometry.d12_raw[static_cast<std::size_t>(pt)];
-    }
-
-    const auto expdist = (-0.5 * dist_sq.array()).exp().eval();
-    const double magn = kernel.getMagnSigma2();
-    switch (geometry.kind) {
-    case SexpatBlockGeometry::Kind::Value:
-        out = (magn * expdist).matrix();
-        out = (out.array().abs() > DBL_EPSILON).select(out, 0.0);
-        break;
-    case SexpatBlockGeometry::Kind::DValue:
-        out = (-0.5 * magn * expdist * D1.array()).matrix();
-        break;
-    case SexpatBlockGeometry::Kind::DDSame:
-    case SexpatBlockGeometry::Kind::DDDiff:
-        out = (magn * expdist *
-               (-0.5 * D12.array() + 0.25 * D1.array() * D2.array()))
-                  .matrix();
-        break;
-    }
-    return true;
 }
 
 }  // namespace
@@ -1396,6 +1102,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)R_matrix.cols() + 1);
@@ -1433,22 +1140,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 const bool transpose_field) -> bool {
                 if (x_left.rows() == 0 || x_right.rows() == 0) return true;
 
-                SexpatBlockGeometry::Kind geometry_kind =
-                    SexpatBlockGeometry::Kind::Value;
-                if (derivative_case == 1) {
-                    geometry_kind = SexpatBlockGeometry::Kind::DValue;
-                } else if (derivative_case == 2) {
-                    geometry_kind = SexpatBlockGeometry::Kind::DDSame;
-                } else if (derivative_case == 3) {
-                    geometry_kind = SexpatBlockGeometry::Kind::DDDiff;
-                }
-                SexpatBlockGeometry geometry;
-                if (!prepareSexpatBlockGeometry(
-                        geometry, x_left, x_right, atoms_config, geometry_kind,
-                        dim_left(0, 0), dim_right(0, 0))) {
-                    return false;
-                }
-
+                ScopedSexpatDistanceCache block_geometry(sexpat_cov_func.get(),
+                                                         x_left, x_right);
                 for (std::size_t k = 0; k < state.factors.size(); ++k) {
                     const auto& factor = state.factors[k];
                     if (!factor.owned || !factor.valid ||
@@ -1457,13 +1150,48 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                     }
 
                     kernel_guard.applyTheta(factor.theta);
-                    if (!evaluateSexpatBlockGeometry(geometry,
-                                                     *sexpat_cov_func,
-                                                     C_temp)) {
-                        return false;
-                    }
-                    if (!add_block_contribution(factor, k, row_val, col_val,
-                                                C_temp, transpose_field)) {
+                    switch (derivative_case) {
+                    case 0:
+                        sexpat_cov_func->calculateCovarianceMatrix(x_left,
+                                                                   x_right,
+                                                                   C_temp);
+                        if (!add_block_contribution(factor, k, row_val,
+                                                    col_val, C_temp,
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    case 1:
+                        sexpat_cov_func->ginput4(x_left, x_right, dim_left,
+                                                 Kdf);
+                        if (Kdf.empty() ||
+                            !add_block_contribution(factor, k, row_val,
+                                                    col_val, Kdf[0],
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    case 2:
+                        sexpat_cov_func->ginput2(x_left, x_right, dim_left,
+                                                 Kdf2);
+                        if (Kdf2.empty() ||
+                            !add_block_contribution(factor, k, row_val,
+                                                    col_val, Kdf2[0],
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    case 3:
+                        sexpat_cov_func->ginput3(x_left, x_right, dim_left,
+                                                 dim_right, Kdf2);
+                        if (Kdf2.empty() ||
+                            !add_block_contribution(factor, k, row_val,
+                                                    col_val, Kdf2[0],
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    default:
                         return false;
                     }
                 }
