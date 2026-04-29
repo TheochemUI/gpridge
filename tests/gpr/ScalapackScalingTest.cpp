@@ -1077,18 +1077,19 @@ TEST_F(ScalapackScalingTest, HodlrLaplaceSmallHessianUsesLocalDenseFallback)
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
-#ifdef GPR_LINALG_SCALAPACK
-    auto& st = gpr::linalg::ScalapackState::instance();
-    st.invalidate_L();
-    st.invalidate_inv();
-#endif
-
     aux::AuxiliaryFunctionality aux_func;
     gpr::EigenMatrix x;
     Eigen::VectorXd x_ind;
     Eigen::VectorXd y;
     aux_func.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     aux_func.assembleVectorFromEnergyAndGradient(obs_, y);
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize(static_cast<int>(x_ind.maxCoeff()) + 1);
+    st.invalidate_L();
+    st.invalidate_inv();
+#endif
 
     const int n_ls = static_cast<int>(
         gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().size());
