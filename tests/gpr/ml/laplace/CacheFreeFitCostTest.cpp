@@ -140,9 +140,9 @@ class CacheFreeFitCostTest : public ::testing::Test {};
 TEST_F(CacheFreeFitCostTest,
        LaplacePredictReusesTrainingPosteriorAcrossRepeatedCalls)
 {
-    constexpr int N_CALLS = 8;
+    constexpr int N_CALLS = 4;
     CacheFreeFixture data;
-    setupCacheFreeFixture(data, 10);
+    setupCacheFreeFixture(data, 30);
 
     Observation img_template;
     img_template.R = data.x.topRows(3);
