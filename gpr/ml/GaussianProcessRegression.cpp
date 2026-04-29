@@ -917,7 +917,11 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
 
-    if (approx_mode_ == ApproxMode::HODLR) {
+    const bool use_hodlr_factor =
+        approx_mode_ == ApproxMode::HODLR &&
+        uncertainty_mode_ != UncertaintyMode::LAPLACE;
+
+    if (use_hodlr_factor) {
         EigenMatrix C_hodlr = C_local;
         Eigen::VectorXd y_hodlr = signature.y_train;
         if (hasTrainingPermutation()) {
