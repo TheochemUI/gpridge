@@ -1810,12 +1810,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     }
 
     // Gradient w.r.t. hyperparameters via calculateGradientWithCovFunc,
-    // using local alpha + invC computed above.
+    // using local alpha + invC computed above. ConstantCF has no optimized
+    // parameters, so its hyperparameter gradient is identically empty.
     FieldMatrixd gdata;
     FieldMatrixd gprior;
-    calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
-                                 *const_cov_fun, gdata, gprior,
-                                 /*serial_per_rank=*/true);
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
                                  *sexpat_cov_func, gdata, gprior,
                                  /*serial_per_rank=*/true);
@@ -2028,12 +2026,9 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
-    const auto const_start = std::chrono::steady_clock::now();
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
-                                 gdata, gprior);
-    const double const_seconds =
-        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(const_start))
-                               : 0.0;
+    // ConstantCF has no optimized parameters, so its hyperparameter gradient is
+    // identically empty.
+    const double const_seconds = 0.0;
 
     const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
