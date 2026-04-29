@@ -2475,6 +2475,15 @@ bool GaussianProcessRegression::assembleExactHessian(
             // Hessian. The dense factor L is still cached.
             use_hodlr = false;
         }
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_nprocs > 1) {
+            const int local_hodlr_ok = use_hodlr ? 1 : 0;
+            int global_hodlr_ok = 0;
+            MPI_Allreduce(&local_hodlr_ok, &global_hodlr_ok, 1, MPI_INT,
+                          MPI_MIN, MPI_COMM_WORLD);
+            use_hodlr = (global_hodlr_ok == 1);
+        }
+#endif
     }
     if (!use_hodlr) {
         alpha = linalg::back_solve(L, b);
