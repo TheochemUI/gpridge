@@ -1130,7 +1130,9 @@ TEST_F(ScalapackScalingTest,
     aux_func.assembleMatrixOfRepetitiveCoordinates(obs_.R, x_a, x_ind_a);
     aux_func.assembleVectorFromEnergyAndGradient(obs_, y_a);
 
-    const int p = 1;
+    const int n_ls = static_cast<int>(
+        model_a.getSexpAtCovarianceFunction().getLengthScaleRef().size());
+    const int p = 1 + n_ls + 1;
 
     Eigen::MatrixXd H_before_foreign_cache;
     ASSERT_TRUE(model_a.assembleExactHessian(x_ind_a, x_a, y_a, p,
