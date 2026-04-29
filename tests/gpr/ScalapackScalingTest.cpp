@@ -1134,11 +1134,6 @@ TEST_F(ScalapackScalingTest,
         model_a.getSexpAtCovarianceFunction().getLengthScaleRef().size());
     const int p = 1 + n_ls + 1;
 
-    Eigen::MatrixXd H_before_foreign_cache;
-    ASSERT_TRUE(model_a.assembleExactHessian(x_ind_a, x_a, y_a, p,
-                                             H_before_foreign_cache));
-    ASSERT_TRUE(H_before_foreign_cache.allFinite());
-
     gpr::Observation obs_b = obs_;
     obs_b.R.col(5).array() += 1.75;
 
@@ -1149,14 +1144,18 @@ TEST_F(ScalapackScalingTest,
     model_b.getSexpAtCovarianceFunction().setMagnSigma2(5.0);
     model_b.updateModelWithFullData(obs_b);
 
+    Eigen::MatrixXd H_reference;
+    ASSERT_TRUE(model_a.assembleExactHessianLocalDense(x_ind_a, x_a, y_a, p,
+                                                       H_reference));
+    ASSERT_TRUE(H_reference.allFinite());
+
     Eigen::MatrixXd H_after_foreign_cache;
     ASSERT_TRUE(model_a.assembleExactHessian(x_ind_a, x_a, y_a, p,
                                              H_after_foreign_cache));
     ASSERT_TRUE(H_after_foreign_cache.allFinite());
 
-    const double scale = std::max(1.0, H_before_foreign_cache.norm());
-    EXPECT_LT((H_after_foreign_cache - H_before_foreign_cache).norm() / scale,
-              1e-10);
+    const double scale = std::max(1.0, H_reference.norm());
+    EXPECT_LT((H_after_foreign_cache - H_reference).norm() / scale, 1e-10);
 }
 
 TEST_F(ScalapackScalingTest, DirectionalDerivativeSerialAssemblyMatchesDistributed)
