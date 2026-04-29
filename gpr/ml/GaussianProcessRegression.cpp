@@ -134,7 +134,116 @@ void appendScalarColumn(FieldMatrixd& row, const double value)
     row(0, old_cols) = value;
 }
 
+template <typename Lhs, typename Rhs>
+bool matrixExactlyEqual(const Lhs& lhs, const Rhs& rhs)
+{
+    if (lhs.rows() != rhs.rows() || lhs.cols() != rhs.cols()) return false;
+    if (lhs.size() == 0) return true;
+    return (lhs.array() == rhs.array()).all();
+}
+
+Eigen::Vector3d priorParametersVector(const PriorBase& prior)
+{
+    Eigen::Vector3d out;
+    out << prior.getMu(), prior.getS2(), prior.getNu();
+    return out;
+}
+
 }  // namespace
+
+struct GaussianProcessRegression::LaplacePosteriorSignature {
+    ApproxMode approx_mode = ApproxMode::NONE;
+    int nystrom_rank = 0;
+    int mpi_rank = 0;
+    int mpi_size = 1;
+    bool theta_includes_likelihood_noise = false;
+    double sigma2_value = 0.0;
+    double likelihood_sigma2 = 0.0;
+    double jitter_sigma2_value = 0.0;
+    Index_t atom_n_pt = 0;
+    Eigen::VectorXd theta_star;
+    Eigen::VectorXd const_parameters;
+    Eigen::VectorXd lik_parameters;
+    Eigen::Vector3d sexpat_gaussian_prior = Eigen::Vector3d::Zero();
+    Eigen::Vector3d sexpat_sqrtt_prior = Eigen::Vector3d::Zero();
+    EigenMatrix R_matrix_snapshot;
+    Eigen::VectorXd R_indices_snapshot;
+    Eigen::VectorXd y_train;
+    Coord atom_positions;
+    FieldMatrixU8 atom_is_frozen;
+    FieldMatrixIdx atom_id;
+    FieldMatrixi atom_atomic_nrs;
+    FieldMatrixIdx atom_type;
+    FieldMatrixi atom_pairtype;
+    Coord atoms_froz_active_positions;
+    FieldMatrixIdx atoms_froz_active_type;
+    Coord atoms_froz_inactive_positions;
+    FieldMatrixIdx atoms_froz_inactive_type;
+    Coord atoms_mov_positions;
+    FieldMatrixIdx atoms_mov_type;
+
+    [[nodiscard]] bool matches(const LaplacePosteriorSignature& other) const
+    {
+        return approx_mode == other.approx_mode &&
+               nystrom_rank == other.nystrom_rank &&
+               mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
+               theta_includes_likelihood_noise ==
+                   other.theta_includes_likelihood_noise &&
+               sigma2_value == other.sigma2_value &&
+               likelihood_sigma2 == other.likelihood_sigma2 &&
+               jitter_sigma2_value == other.jitter_sigma2_value &&
+               atom_n_pt == other.atom_n_pt &&
+               matrixExactlyEqual(theta_star, other.theta_star) &&
+               matrixExactlyEqual(const_parameters, other.const_parameters) &&
+               matrixExactlyEqual(lik_parameters, other.lik_parameters) &&
+               matrixExactlyEqual(sexpat_gaussian_prior,
+                                  other.sexpat_gaussian_prior) &&
+               matrixExactlyEqual(sexpat_sqrtt_prior,
+                                  other.sexpat_sqrtt_prior) &&
+               matrixExactlyEqual(R_matrix_snapshot,
+                                  other.R_matrix_snapshot) &&
+               matrixExactlyEqual(R_indices_snapshot,
+                                  other.R_indices_snapshot) &&
+               matrixExactlyEqual(y_train, other.y_train) &&
+               matrixExactlyEqual(atom_positions, other.atom_positions) &&
+               matrixExactlyEqual(atom_is_frozen, other.atom_is_frozen) &&
+               matrixExactlyEqual(atom_id, other.atom_id) &&
+               matrixExactlyEqual(atom_atomic_nrs, other.atom_atomic_nrs) &&
+               matrixExactlyEqual(atom_type, other.atom_type) &&
+               matrixExactlyEqual(atom_pairtype, other.atom_pairtype) &&
+               matrixExactlyEqual(atoms_froz_active_positions,
+                                  other.atoms_froz_active_positions) &&
+               matrixExactlyEqual(atoms_froz_active_type,
+                                  other.atoms_froz_active_type) &&
+               matrixExactlyEqual(atoms_froz_inactive_positions,
+                                  other.atoms_froz_inactive_positions) &&
+               matrixExactlyEqual(atoms_froz_inactive_type,
+                                  other.atoms_froz_inactive_type) &&
+               matrixExactlyEqual(atoms_mov_positions,
+                                  other.atoms_mov_positions) &&
+               matrixExactlyEqual(atoms_mov_type, other.atoms_mov_type);
+    }
+};
+
+struct GaussianProcessRegression::LaplacePosteriorState {
+    struct GridFactor {
+        double weight = 0.0;
+        double phi = std::numeric_limits<double>::infinity();
+        double y_dot_alpha = 0.0;
+        int owner_rank = 0;
+        bool owned = false;
+        Eigen::VectorXd theta;
+        Eigen::VectorXd alpha;
+        EigenMatrix L;
+        std::unique_ptr<gpr::linalg::hodlr::HodlrFactor> hodlr;
+        bool valid = false;
+    };
+
+    LaplacePosteriorSignature signature;
+    LaplaceINLA laplace;
+    std::vector<GridFactor> factors;
+    bool valid = false;
+};
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
@@ -613,16 +722,104 @@ void GaussianProcessRegression::calculateVarianceLocal(
         VarEG_R.data() + n, n, D);
 }
 
-bool GaussianProcessRegression::calculateLaplaceGridMoments(
-    const LaplaceINLA& local_laplace, const Observation& query,
-    Observation& mean_out, Observation* variance_out)
+GaussianProcessRegression::LaplacePosteriorSignature
+GaussianProcessRegression::currentLaplacePosteriorSignature() const
+{
+    LaplacePosteriorSignature signature;
+    signature.approx_mode = approx_mode_;
+    signature.nystrom_rank = nystrom_rank_;
+    signature.theta_includes_likelihood_noise =
+        theta_includes_likelihood_noise_;
+    signature.sigma2_value = sigma2;
+    signature.likelihood_sigma2 =
+        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+    signature.jitter_sigma2_value = jitter_sigma2;
+    signature.theta_star = packInlaHyperparameters();
+    signature.const_parameters =
+        const_cov_fun ? const_cov_fun->combineParameters() : Eigen::VectorXd{};
+    signature.lik_parameters =
+        lik_gaussian ? lik_gaussian->combineParameters() : Eigen::VectorXd{};
+    if (sexpat_cov_func) {
+        signature.sexpat_gaussian_prior =
+            priorParametersVector(sexpat_cov_func->getPriorParametersGaussian());
+        signature.sexpat_sqrtt_prior =
+            priorParametersVector(sexpat_cov_func->getPriorParametersSqrtt());
+    }
+    signature.R_matrix_snapshot = R_matrix;
+    signature.R_indices_snapshot = R_indices;
+    signature.y_train = energy_and_gradient;
+    signature.atom_positions = atoms_config.positions;
+    signature.atom_is_frozen = atoms_config.is_frozen;
+    signature.atom_id = atoms_config.id;
+    signature.atom_atomic_nrs = atoms_config.atomicNrs;
+    signature.atom_type = atoms_config.type;
+    signature.atom_pairtype = atoms_config.pairtype;
+    signature.atom_n_pt = atoms_config.n_pt;
+    signature.atoms_froz_active_positions =
+        atoms_config.atoms_froz_active.positions;
+    signature.atoms_froz_active_type = atoms_config.atoms_froz_active.type;
+    signature.atoms_froz_inactive_positions =
+        atoms_config.atoms_froz_inactive.positions;
+    signature.atoms_froz_inactive_type =
+        atoms_config.atoms_froz_inactive.type;
+    signature.atoms_mov_positions = atoms_config.atoms_mov.positions;
+    signature.atoms_mov_type = atoms_config.atoms_mov.type;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_init = 0;
+    MPI_Initialized(&mpi_init);
+    if (mpi_init) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &signature.mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &signature.mpi_size);
+    }
+#endif
+
+    return signature;
+}
+
+bool GaussianProcessRegression::ensureLaplacePosterior()
+{
+    const LaplacePosteriorSignature signature =
+        currentLaplacePosteriorSignature();
+    if (signature.theta_star.size() == 0 ||
+        signature.R_matrix_snapshot.size() == 0 ||
+        signature.y_train.size() == 0) {
+        laplace_posterior_.reset();
+        return false;
+    }
+
+    if (laplace_posterior_ && laplace_posterior_->valid &&
+        laplace_posterior_->signature.matches(signature)) {
+        return true;
+    }
+
+    LaplaceINLA local_laplace;
+    if (!fitLaplaceFromScratch(local_laplace)) {
+        laplace_posterior_.reset();
+        return false;
+    }
+
+    LaplacePosteriorState candidate;
+    if (!buildLaplacePosteriorState(local_laplace, signature, candidate)) {
+        laplace_posterior_.reset();
+        return false;
+    }
+
+    laplace_posterior_.reset(
+        new LaplacePosteriorState(std::move(candidate)));
+    return true;
+}
+
+bool GaussianProcessRegression::buildLaplacePosteriorState(
+    const LaplaceINLA& local_laplace,
+    const LaplacePosteriorSignature& signature,
+    LaplacePosteriorState& state)
 {
     const std::vector<Eigen::VectorXd>& theta_grid =
         local_laplace.gridPoints();
     const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
     const int K = static_cast<int>(theta_grid.size());
-    if (K == 0 || w_grid.size() != K || R_matrix.size() == 0 ||
-        energy_and_gradient.size() == 0) {
+    if (K == 0 || w_grid.size() != K || signature.y_train.size() == 0) {
         return false;
     }
 
@@ -632,31 +829,20 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
         return false;
     }
 
-    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
-                                            lik_gaussian.get());
-    const Eigen::VectorXd y_train = energy_and_gradient;
-    const int N_im = static_cast<int>(query.R.rows());
-    const int D = static_cast<int>(query.R.cols());
-    const int M = N_im * (D + 1);
-    const bool need_variance = variance_out != nullptr;
-
-    int mpi_rank = 0;
-    int mpi_size = 1;
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        int mpi_init = 0;
-        MPI_Initialized(&mpi_init);
-        if (mpi_init) {
-            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-            MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-        }
+    state = LaplacePosteriorState{};
+    state.signature = signature;
+    state.laplace = local_laplace;
+    state.factors.resize(static_cast<std::size_t>(K));
+    for (int k = 0; k < K; ++k) {
+        state.factors[static_cast<std::size_t>(k)].theta = theta_grid[k];
+        state.factors[static_cast<std::size_t>(k)].owner_rank =
+            k % signature.mpi_size;
+        state.factors[static_cast<std::size_t>(k)].owned =
+            state.factors[static_cast<std::size_t>(k)].owner_rank ==
+            signature.mpi_rank;
     }
-#endif
 
     std::vector<double> phi_buf(K, std::numeric_limits<double>::infinity());
-    std::vector<double> mu_flat(static_cast<std::size_t>(K) * M, 0.0);
-    std::vector<double> var_flat(
-        need_variance ? static_cast<std::size_t>(K) * M : 0, 0.0);
     std::vector<int> valid_buf(K, 0);
 
     auto negative_log_prior = [&]() {
@@ -666,19 +852,13 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
         if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
         return e_prior;
     };
-    auto write_flat_observation = [&](std::vector<double>& buf, int k,
-                                      const Observation& obs) {
-        const std::size_t base = static_cast<std::size_t>(k) * M;
-        Eigen::Map<Eigen::RowVectorXd>(buf.data() + base, N_im) = obs.E;
-        Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                 Eigen::ColMajor>>(
-            buf.data() + base + N_im, N_im, D) = obs.G;
-    };
 
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
+                                            lik_gaussian.get());
     EigenMatrix C_local;
-    for (int k = mpi_rank; k < K; k += mpi_size) {
-        const Eigen::VectorXd& th = theta_grid[k];
-        kernel_guard.applyTheta(th);
+    for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
+        auto& factor = state.factors[static_cast<std::size_t>(k)];
+        kernel_guard.applyTheta(factor.theta);
 
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
@@ -686,113 +866,81 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
             C_local.diagonal().array() += jitter_sigma2;
         }
 
-        bool grid_point_ok = false;
+        bool factor_ok = false;
         if (approx_mode_ == ApproxMode::HODLR) {
-            gpr::linalg::hodlr::HodlrFactor hodlr;
-            if (hodlr.factoriseDense(C_local, /*leaf_size=*/64,
+            auto hodlr =
+                std::make_unique<gpr::linalg::hodlr::HodlrFactor>();
+            if (hodlr->factoriseDense(C_local, /*leaf_size=*/64,
                                       /*max_rank=*/120, /*tol=*/1e-8)) {
-                const Eigen::VectorXd alpha_local = hodlr.solve(y_train);
-                const double y_dot_alpha = y_train.dot(alpha_local);
+                factor.alpha = hodlr->solve(signature.y_train);
+                factor.y_dot_alpha = signature.y_train.dot(factor.alpha);
                 const double e_data =
-                    0.5 * (static_cast<double>(y_train.size()) *
+                    0.5 * (static_cast<double>(signature.y_train.size()) *
                                std::log(2.0 * M_PI) +
-                           hodlr.log_det() + y_dot_alpha);
-                const double phi_k = e_data + negative_log_prior();
-                if (std::isfinite(phi_k) && std::isfinite(y_dot_alpha)) {
-                    phi_buf[k] = phi_k;
-
-                    Observation scratch_mu = query;
-                    calculatePotentialLocal(scratch_mu, alpha_local);
-                    write_flat_observation(mu_flat, k, scratch_mu);
-
-                    if (need_variance) {
-                        Observation scratch_var = query;
-                        calculateVarianceLocal(scratch_var, hodlr);
-                        const double variance_prefactor =
-                            localVariancePrefactorFromQuadratic(
-                                y_train, y_dot_alpha);
-                        if (std::isfinite(variance_prefactor) &&
-                            variance_prefactor > 0.0) {
-                            scratch_var.E.array() *= variance_prefactor;
-                            scratch_var.G.array() *= variance_prefactor;
-                            write_flat_observation(var_flat, k, scratch_var);
-                            grid_point_ok = true;
-                        }
-                    } else {
-                        grid_point_ok = true;
-                    }
+                           hodlr->log_det() + factor.y_dot_alpha);
+                factor.phi = e_data + negative_log_prior();
+                if (std::isfinite(factor.phi) &&
+                    std::isfinite(factor.y_dot_alpha)) {
+                    factor.hodlr = std::move(hodlr);
+                    factor_ok = true;
                 }
             }
         }
-        if (grid_point_ok) {
-            valid_buf[k] = 1;
-            continue;
-        }
 
-        Eigen::LLT<EigenMatrix> llt(C_local);
-        if (llt.info() != Eigen::Success) continue;
-        const EigenMatrix L_local = llt.matrixL();
-        const Eigen::VectorXd b_local =
-            L_local.triangularView<Eigen::Lower>().solve(y_train);
-        const Eigen::VectorXd alpha_local =
-            L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
-
-        const double e_data =
-            0.5 * (static_cast<double>(y_train.size()) *
-                       std::log(2.0 * M_PI) +
-                   L_local.diagonal().array().log().sum() * 2.0 +
-                   y_train.dot(alpha_local));
-        const double phi_k = e_data + negative_log_prior();
-        if (!std::isfinite(phi_k)) continue;
-        phi_buf[k] = phi_k;
-
-        Observation scratch_mu = query;
-        calculatePotentialLocal(scratch_mu, alpha_local);
-        write_flat_observation(mu_flat, k, scratch_mu);
-
-        if (need_variance) {
-            Observation scratch_var = query;
-            calculateVarianceLocal(scratch_var, L_local);
-            const double variance_prefactor =
-                localVariancePrefactor(y_train, b_local);
-            if (!std::isfinite(variance_prefactor) ||
-                !(variance_prefactor > 0.0)) {
+        if (!factor_ok) {
+            Eigen::LLT<EigenMatrix> llt(C_local);
+            if (llt.info() != Eigen::Success) continue;
+            factor.L = llt.matrixL();
+            const Eigen::VectorXd b_local =
+                factor.L.triangularView<Eigen::Lower>().solve(
+                    signature.y_train);
+            factor.alpha = factor.L.triangularView<Eigen::Lower>()
+                               .adjoint()
+                               .solve(b_local);
+            factor.y_dot_alpha = signature.y_train.dot(factor.alpha);
+            const double e_data =
+                0.5 * (static_cast<double>(signature.y_train.size()) *
+                           std::log(2.0 * M_PI) +
+                       factor.L.diagonal().array().log().sum() * 2.0 +
+                       factor.y_dot_alpha);
+            factor.phi = e_data + negative_log_prior();
+            if (!std::isfinite(factor.phi) ||
+                !std::isfinite(factor.y_dot_alpha)) {
                 continue;
             }
-            scratch_var.E.array() *= variance_prefactor;
-            scratch_var.G.array() *= variance_prefactor;
-            write_flat_observation(var_flat, k, scratch_var);
+            factor.hodlr.reset();
+            factor_ok = true;
         }
-        valid_buf[k] = 1;
+
+        if (!factor_ok) continue;
+        factor.valid = true;
+        phi_buf[static_cast<std::size_t>(k)] = factor.phi;
+        valid_buf[static_cast<std::size_t>(k)] = 1;
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (mpi_size > 1) {
+    if (signature.mpi_size > 1) {
         MPI_Allreduce(MPI_IN_PLACE, phi_buf.data(), K, MPI_DOUBLE, MPI_MIN,
                       MPI_COMM_WORLD);
-        MPI_Allreduce(MPI_IN_PLACE, mu_flat.data(),
-                      static_cast<int>(mu_flat.size()), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
-        if (need_variance) {
-            MPI_Allreduce(MPI_IN_PLACE, var_flat.data(),
-                          static_cast<int>(var_flat.size()), MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
-        }
         MPI_Allreduce(MPI_IN_PLACE, valid_buf.data(), K, MPI_INT, MPI_MAX,
                       MPI_COMM_WORLD);
     }
 #endif
 
     kernel_guard.restore();
-    if (!decomposeCovarianceMatrix(R_matrix, R_indices)) {
-        return false;
-    }
-    calculateMeanPrediction(y_train);
+    if (!decomposeCovarianceMatrix(R_matrix, R_indices)) return false;
+    calculateMeanPrediction(signature.y_train);
     calculatePosteriorMeanPrediction();
 
     for (int k = 0; k < K; ++k) {
-        if (!valid_buf[k] || !std::isfinite(phi_buf[k])) return false;
+        if (!valid_buf[static_cast<std::size_t>(k)] ||
+            !std::isfinite(phi_buf[static_cast<std::size_t>(k)])) {
+            return false;
+        }
+        state.factors[static_cast<std::size_t>(k)].phi =
+            phi_buf[static_cast<std::size_t>(k)];
     }
+
     const Eigen::VectorXd theta_star = theta_grid.front();
     const double phi_star = phi_buf.front();
     std::vector<double> delta_phi(K, std::numeric_limits<double>::infinity());
@@ -800,64 +948,117 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
     for (int k = 0; k < K; ++k) {
         const Eigen::VectorXd dtheta = theta_grid[k] - theta_star;
         const double quad = 0.5 * dtheta.dot(precision * dtheta);
-        delta_phi[k] = phi_buf[k] - phi_star - quad;
-        if (!std::isfinite(delta_phi[k])) return false;
-        delta_min = std::min(delta_min, delta_phi[k]);
+        delta_phi[static_cast<std::size_t>(k)] =
+            phi_buf[static_cast<std::size_t>(k)] - phi_star - quad;
+        if (!std::isfinite(delta_phi[static_cast<std::size_t>(k)])) {
+            return false;
+        }
+        delta_min =
+            std::min(delta_min, delta_phi[static_cast<std::size_t>(k)]);
     }
     if (!std::isfinite(delta_min)) return false;
 
-    Eigen::VectorXd w_final(K);
-    w_final.setZero();
     double Z = 0.0;
     for (int k = 0; k < K; ++k) {
-        const double weight = w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
+        const double weight =
+            w_grid(k) *
+            std::exp(-(delta_phi[static_cast<std::size_t>(k)] - delta_min));
         if (!std::isfinite(weight)) return false;
-        w_final(k) = weight;
+        state.factors[static_cast<std::size_t>(k)].weight = weight;
         Z += weight;
     }
     if (!(Z > 0.0)) return false;
-    w_final /= Z;
+    for (auto& factor: state.factors) factor.weight /= Z;
+
+    state.valid = true;
+    return true;
+}
+
+bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
+    const LaplacePosteriorState& state, const Observation& query,
+    Observation& mean_out, Observation* variance_out)
+{
+    if (!state.valid || !state.signature.matches(
+                            currentLaplacePosteriorSignature())) {
+        return false;
+    }
+    const int N_im = static_cast<int>(query.R.rows());
+    const int D = static_cast<int>(query.R.cols());
+    if (N_im <= 0 || D <= 0) return false;
+
+    auto allreduce_sum = [&](FieldMatrixd& values) -> bool {
+#ifdef GPR_LINALG_SCALAPACK
+        if (state.signature.mpi_size > 1) {
+            if (values.size() > std::numeric_limits<int>::max()) return false;
+            MPI_Allreduce(MPI_IN_PLACE, values.data(),
+                          static_cast<int>(values.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+        }
+#endif
+        return true;
+    };
 
     mean_out = query;
-    mean_out.E.resize(1, N_im);
-    mean_out.G.resize(N_im, D);
-    mean_out.E.setZero();
-    mean_out.G.setZero();
-    for (int k = 0; k < K; ++k) {
-        if (!(w_final(k) > 0.0) || !valid_buf[k]) continue;
-        const std::size_t base = static_cast<std::size_t>(k) * M;
-        const Eigen::Map<const Eigen::RowVectorXd> mu_E(
-            mu_flat.data() + base, N_im);
-        const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
-                                             Eigen::Dynamic, Eigen::ColMajor>>
-            mu_G(mu_flat.data() + base + N_im, N_im, D);
-        mean_out.E += w_final(k) * mu_E;
-        mean_out.G += w_final(k) * mu_G;
+    mean_out.E = FieldMatrixd::Zero(1, N_im);
+    mean_out.G = FieldMatrixd::Zero(N_im, D);
+
+    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
+                                            lik_gaussian.get());
+    for (const auto& factor: state.factors) {
+        if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
+            continue;
+        }
+        kernel_guard.applyTheta(factor.theta);
+        Observation scratch_mu = query;
+        calculatePotentialLocal(scratch_mu, factor.alpha);
+        mean_out.E.noalias() += factor.weight * scratch_mu.E;
+        mean_out.G.noalias() += factor.weight * scratch_mu.G;
     }
 
-    if (need_variance) {
+    if (!allreduce_sum(mean_out.E) || !allreduce_sum(mean_out.G)) {
+        return false;
+    }
+
+    if (variance_out != nullptr) {
         variance_out->R = query.R;
-        variance_out->E.resize(1, N_im);
-        variance_out->G.resize(N_im, D);
-        variance_out->E.setZero();
-        variance_out->G.setZero();
-        for (int k = 0; k < K; ++k) {
-            if (!(w_final(k) > 0.0) || !valid_buf[k]) continue;
-            const std::size_t base = static_cast<std::size_t>(k) * M;
-            const Eigen::Map<const Eigen::RowVectorXd> mu_E(
-                mu_flat.data() + base, N_im);
-            const Eigen::Map<const Eigen::Matrix<
-                double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>
-                mu_G(mu_flat.data() + base + N_im, N_im, D);
-            const Eigen::Map<const Eigen::RowVectorXd> var_E(
-                var_flat.data() + base, N_im);
-            const Eigen::Map<const Eigen::Matrix<
-                double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>
-                var_G(var_flat.data() + base + N_im, N_im, D);
-            const FieldMatrixd dE = mu_E - mean_out.E;
-            const FieldMatrixd dG = mu_G - mean_out.G;
-            variance_out->E += w_final(k) * (var_E + dE.cwiseProduct(dE));
-            variance_out->G += w_final(k) * (var_G + dG.cwiseProduct(dG));
+        variance_out->E = FieldMatrixd::Zero(1, N_im);
+        variance_out->G = FieldMatrixd::Zero(N_im, D);
+
+        for (const auto& factor: state.factors) {
+            if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
+                continue;
+            }
+            kernel_guard.applyTheta(factor.theta);
+            Observation scratch_mu = query;
+            calculatePotentialLocal(scratch_mu, factor.alpha);
+
+            Observation scratch_var = query;
+            if (factor.hodlr) {
+                calculateVarianceLocal(scratch_var, *factor.hodlr);
+            } else {
+                calculateVarianceLocal(scratch_var, factor.L);
+            }
+            const double variance_prefactor =
+                localVariancePrefactorFromQuadratic(
+                    state.signature.y_train, factor.y_dot_alpha);
+            if (!std::isfinite(variance_prefactor) ||
+                !(variance_prefactor > 0.0)) {
+                return false;
+            }
+            scratch_var.E.array() *= variance_prefactor;
+            scratch_var.G.array() *= variance_prefactor;
+
+            const FieldMatrixd dE = scratch_mu.E - mean_out.E;
+            const FieldMatrixd dG = scratch_mu.G - mean_out.G;
+            variance_out->E.noalias() +=
+                factor.weight * (scratch_var.E + dE.cwiseProduct(dE));
+            variance_out->G.noalias() +=
+                factor.weight * (scratch_var.G + dG.cwiseProduct(dG));
+        }
+
+        if (!allreduce_sum(variance_out->E) ||
+            !allreduce_sum(variance_out->G)) {
+            return false;
         }
         variance_out->E = variance_out->E.cwiseMax(0.0);
         variance_out->G = variance_out->G.cwiseMax(0.0);
@@ -866,20 +1067,31 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
     return true;
 }
 
+bool GaussianProcessRegression::calculateLaplaceGridMoments(
+    const LaplaceINLA& local_laplace, const Observation& query,
+    Observation& mean_out, Observation* variance_out)
+{
+    const LaplacePosteriorSignature signature =
+        currentLaplacePosteriorSignature();
+    LaplacePosteriorState state;
+    if (!buildLaplacePosteriorState(local_laplace, signature, state)) {
+        return false;
+    }
+    return calculateLaplacePosteriorMoments(state, query, mean_out,
+                                            variance_out);
+}
+
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
-    // Build a fresh LaplaceINLA fit on the stack; falls back to MAP variance
-    // if the grid cannot be built.
-    LaplaceINLA local_laplace;
-    if (!fitLaplaceFromScratch(local_laplace)) {
+    if (!ensureLaplacePosterior()) {
         calculateVariance(image1);
         return;
     }
 
     Observation mean_out = image1;
     Observation variance_out = image1;
-    if (!calculateLaplaceGridMoments(local_laplace, image1, mean_out,
-                                     &variance_out)) {
+    if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1,
+                                          mean_out, &variance_out)) {
         calculateVariance(image1);
         return;
     }
@@ -2989,17 +3201,14 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    // Build a fresh LaplaceINLA fit on the stack. Falls back to MAP if the
-    // grid cannot be built or evaluated.
-    LaplaceINLA local_laplace;
-    if (!fitLaplaceFromScratch(local_laplace)) {
+    if (!ensureLaplacePosterior()) {
         calculatePotential(image1);
         return;
     }
 
     Observation mean_out = image1;
-    if (!calculateLaplaceGridMoments(local_laplace, image1, mean_out,
-                                     nullptr)) {
+    if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1,
+                                          mean_out, nullptr)) {
         calculatePotential(image1);
         return;
     }
