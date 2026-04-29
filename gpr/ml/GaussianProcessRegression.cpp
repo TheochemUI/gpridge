@@ -3346,9 +3346,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
+    Eigen::MatrixXd inverse_hessian =
+        Eigen::MatrixXd::Identity(p, p);
+    Eigen::VectorXd pending_step;
+    Eigen::VectorXd pending_gradient;
+    bool has_pending_bfgs_update = false;
     double trust_radius = 3.0;
-    constexpr int kMaxIterations = 6;
-    constexpr int kMaxDampingTrials = 6;
+    constexpr int kMaxIterations = 10;
     constexpr int kMaxLineSearch = 12;
     constexpr double kArmijo = 1.0e-4;
     constexpr double kGradientTolerance = 1.0e-4;
@@ -3412,65 +3416,57 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             break;
         }
 
-        Eigen::MatrixXd H_iter;
-        if (!assembleExactHessian(x_ind, x, y, p, H_iter)) return false;
-        if (!symmetrizeObservedInformation(H_iter)) return false;
-
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_iter);
-        if (solver.info() != Eigen::Success ||
-            !solver.eigenvalues().allFinite()) {
-            return false;
+        if (has_pending_bfgs_update) {
+            const Eigen::VectorXd y_update =
+                gradient_iter - pending_gradient;
+            const double sy = pending_step.dot(y_update);
+            const double scale =
+                pending_step.norm() * y_update.norm();
+            if (std::isfinite(sy) && std::isfinite(scale) &&
+                sy > 1.0e-10 * std::max(1.0, scale)) {
+                const double rho = 1.0 / sy;
+                const Eigen::MatrixXd identity =
+                    Eigen::MatrixXd::Identity(p, p);
+                const Eigen::MatrixXd V =
+                    identity - rho * pending_step * y_update.transpose();
+                inverse_hessian =
+                    V * inverse_hessian * V.transpose() +
+                    rho * pending_step * pending_step.transpose();
+                inverse_hessian =
+                    0.5 * (inverse_hessian + inverse_hessian.transpose());
+                if (!inverse_hessian.allFinite()) {
+                    inverse_hessian =
+                        Eigen::MatrixXd::Identity(p, p);
+                }
+            } else {
+                inverse_hessian = Eigen::MatrixXd::Identity(p, p);
+            }
+            has_pending_bfgs_update = false;
         }
-        const double max_abs_eigen =
-            solver.eigenvalues().cwiseAbs().maxCoeff();
-        const double curvature_floor =
-            std::max(1.0e-8, 1.0e-8 * std::max(1.0, max_abs_eigen));
-        double damping =
-            std::max(0.0, curvature_floor - solver.eigenvalues().minCoeff());
 
-        bool accepted = false;
+        Eigen::VectorXd step = -inverse_hessian * gradient_iter;
+        if (step.size() != p || !step.allFinite() ||
+            !(gradient_iter.dot(step) < 0.0)) {
+            step = -gradient_iter;
+            inverse_hessian = Eigen::MatrixXd::Identity(p, p);
+        }
+        const double step_norm = step.norm();
+        if (!(step_norm > 0.0) || !std::isfinite(step_norm)) break;
+        if (step_norm > trust_radius) {
+            step *= trust_radius / step_norm;
+        }
+
         Eigen::VectorXd accepted_theta = theta;
         double accepted_phi = phi_iter;
-        for (int trial = 0; trial < kMaxDampingTrials; ++trial) {
-            Eigen::MatrixXd regularized = H_iter;
-            regularized.diagonal().array() += damping;
-            Eigen::LDLT<Eigen::MatrixXd> ldlt(regularized);
-            if (ldlt.info() != Eigen::Success) {
-                damping = std::max(10.0 * damping, curvature_floor);
-                continue;
-            }
-            Eigen::VectorXd step = -ldlt.solve(gradient_iter);
-            if (step.size() != p || !step.allFinite()) {
-                damping = std::max(10.0 * damping, curvature_floor);
-                continue;
-            }
-            const double step_norm = step.norm();
-            if (step_norm > trust_radius) {
-                step *= trust_radius / step_norm;
-            }
-            if (bounded_line_search(theta, phi_iter, gradient_iter, step,
-                                    accepted_theta, accepted_phi)) {
-                accepted = true;
-                break;
-            }
-            damping = std::max(10.0 * damping, curvature_floor);
-        }
-
-        if (!accepted) {
-            Eigen::VectorXd gradient_step = -gradient_iter;
-            const double gradient_step_norm = gradient_step.norm();
-            if (!(gradient_step_norm > 0.0) ||
-                !std::isfinite(gradient_step_norm)) {
-                break;
-            }
-            gradient_step *= trust_radius / gradient_step_norm;
-            accepted = bounded_line_search(theta, phi_iter, gradient_iter,
-                                           gradient_step, accepted_theta,
-                                           accepted_phi);
-        }
+        const bool accepted =
+            bounded_line_search(theta, phi_iter, gradient_iter, step,
+                                accepted_theta, accepted_phi);
         if (!accepted) break;
 
         const double actual_step_norm = (accepted_theta - theta).norm();
+        pending_step = accepted_theta - theta;
+        pending_gradient = gradient_iter;
+        has_pending_bfgs_update = true;
         theta = accepted_theta;
         if (accepted_phi < best_phi) {
             best_phi = accepted_phi;
