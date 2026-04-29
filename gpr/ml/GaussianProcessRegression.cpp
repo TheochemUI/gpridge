@@ -2224,8 +2224,7 @@ bool GaussianProcessRegression::assembleExactHessian(
         const double trace_adad =
             linalg::trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z =
-            linalg::back_solve(L, linalg::forward_solve(L, v));
+        const Eigen::VectorXd z = solve_first * alpha;
 
         double trace_ae = 0.0;
         if (use_solve_based_trace) {
@@ -2362,7 +2361,7 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
             localTraceProduct(solve_first, solve_first.transpose());
         const double trace_ae = localTraceProduct(invC, second);
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z = llt.solve(v);
+        const Eigen::VectorXd z = solve_first * alpha;
         const double quad = v.dot(z);
         const double alpha_e_alpha = alpha.dot(second * alpha);
         const double curvature =
