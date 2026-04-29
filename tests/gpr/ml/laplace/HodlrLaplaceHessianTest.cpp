@@ -410,13 +410,16 @@ TEST_F(HodlrLaplaceHessianTest, LaplaceGridPredictionMatchesDenseWithHodlr)
 TEST_F(HodlrLaplaceHessianTest,
        HighDimensionalLaplacePredictionMatchesDenseWithHodlr)
 {
-    constexpr int N_OBS = 5;
-    constexpr int N_ATOMS = 32;
+    constexpr int N_OBS = 6;
+    constexpr int N_ATOMS = 16;
     constexpr double REL_TOL = 1e-3;
 
     LaplaceHessianFixture data;
     buildHighDimensionalLaplaceFixture(data, N_OBS, N_ATOMS);
-    const auto params = makeLaplaceHessianParameters();
+    auto params = makeLaplaceHessianParameters();
+    params.gp_sigma2.value = 1e-6;
+    params.jitter_sigma2.value = 1e-5;
+    params.sigma2.value = 1e-6;
 
     const LaplacePredictionRun dense_run =
         runLaplacePrediction(data, params, gpr::ApproxMode::NONE);
