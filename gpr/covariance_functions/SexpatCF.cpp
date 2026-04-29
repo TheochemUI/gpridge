@@ -296,6 +296,182 @@ void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
         C.setConstant(magnSigma2);
 }
 
+bool SexpatCF::buildCrossBlockGeometry(
+    const Coord& x1, const Coord& x2, uint8_t derivative_options,
+    const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
+    CrossBlockGeometry& geometry) const
+{
+    geometry = CrossBlockGeometry{};
+    geometry.derivative_options = derivative_options;
+
+    if (conf_info.n_pt <= 0 || x1.rows() <= 0 || x2.rows() <= 0) {
+        return false;
+    }
+    const uint8_t supported_options =
+        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+        OptionsForGradCalculation::D12;
+    if ((derivative_options & ~supported_options) != 0) return false;
+    if (derivative_options != 0 &&
+        derivative_options != OptionsForGradCalculation::D1 &&
+        derivative_options != supported_options) {
+        return false;
+    }
+
+    FieldMatrixd unit_length_scale(1, conf_info.n_pt);
+    unit_length_scale.setOnes();
+
+    aux::Distance distance;
+    std::vector<FieldMatrixd> distance_pt;
+    distance.dist_at_vec(x1, x2, conf_info, unit_length_scale, distance_pt);
+    if (distance_pt.size() != static_cast<std::size_t>(conf_info.n_pt)) {
+        return false;
+    }
+
+    geometry.distance.resize(distance_pt.size());
+    for (std::size_t pt = 0; pt < distance_pt.size(); ++pt) {
+        geometry.distance[pt] = -distance_pt[pt];
+    }
+
+    auto copy_pairtype_fields =
+        [&](const std::vector<FieldMatrixd>& source,
+            std::vector<FieldMatrixd>& target) -> bool {
+        if (source.size() != static_cast<std::size_t>(conf_info.n_pt)) {
+            return false;
+        }
+        target.resize(source.size());
+        for (std::size_t pt = 0; pt < source.size(); ++pt) {
+            target[pt] = -source[pt];
+        }
+        return true;
+    };
+
+    if (derivative_options == 0) {
+        geometry.valid = true;
+        return true;
+    }
+
+    aux::Gradient grad_calculator;
+    Derivatives<std::vector<FieldMatrixd>> derivatives;
+    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+
+    if (derivative_options == OptionsForGradCalculation::D1) {
+        const uint8_t calc_options =
+            OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
+        grad_calculator.calculateDerivativesSameDim(
+            x1, x2, conf_info, unit_length_scale, dims1, calc_options,
+            derivatives, derivatives_pt);
+        if (!copy_pairtype_fields(derivatives_pt.D1, geometry.d1)) {
+            return false;
+        }
+        geometry.valid = true;
+        return true;
+    }
+
+    const uint8_t calc_options =
+        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+        OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
+        OptionsForGradCalculation::D2_pt | OptionsForGradCalculation::D12_pt;
+
+    const bool same_dimension =
+        dims1.size() == dims2.size() &&
+        (dims1.array() == dims2.array()).all();
+    if (same_dimension) {
+        grad_calculator.calculateDerivativesSameDim(
+            x1, x2, conf_info, unit_length_scale, dims1, calc_options,
+            derivatives, derivatives_pt);
+    } else {
+        grad_calculator.calculateDerivativesDiffDim(
+            x1, x2, conf_info, unit_length_scale, dims1, dims2, calc_options,
+            Directions::y, derivatives, derivatives_pt);
+    }
+
+    if (!copy_pairtype_fields(derivatives_pt.D1, geometry.d1) ||
+        !copy_pairtype_fields(derivatives_pt.D2, geometry.d2) ||
+        !copy_pairtype_fields(derivatives_pt.D12, geometry.d12)) {
+        return false;
+    }
+
+    geometry.valid = true;
+    return true;
+}
+
+bool SexpatCF::evaluateCrossBlockGeometry(
+    const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+    FieldMatrixd& out) const
+{
+    out.resize(0, 0);
+    if (!geometry.valid || geometry.distance.empty() || theta.size() < 2) {
+        return false;
+    }
+
+    const auto n_pairtypes =
+        static_cast<Eigen::Index>(geometry.distance.size());
+    const bool scalar_length = theta.size() == 2;
+    if (!scalar_length && theta.size() != n_pairtypes + 1) {
+        return false;
+    }
+
+    const Eigen::Index rows = geometry.distance[0].rows();
+    const Eigen::Index cols = geometry.distance[0].cols();
+    FieldMatrixd q = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d1 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d12 = FieldMatrixd::Zero(rows, cols);
+
+    auto add_scaled_fields =
+        [&](const std::vector<FieldMatrixd>& fields, FieldMatrixd& target,
+            Eigen::Index pt, double scale) -> bool {
+        if (fields.empty()) return true;
+        if (pt >= static_cast<Eigen::Index>(fields.size())) return false;
+        if (fields[static_cast<std::size_t>(pt)].rows() != rows ||
+            fields[static_cast<std::size_t>(pt)].cols() != cols) {
+            return false;
+        }
+        target.noalias() += scale * fields[static_cast<std::size_t>(pt)];
+        return true;
+    };
+
+    for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
+        if (geometry.distance[static_cast<std::size_t>(pt)].rows() != rows ||
+            geometry.distance[static_cast<std::size_t>(pt)].cols() != cols) {
+            return false;
+        }
+        const double log_length =
+            scalar_length ? theta(1) : theta(1 + pt);
+        const double inv_length_sq = std::exp(-2.0 * log_length);
+        q.noalias() +=
+            inv_length_sq * geometry.distance[static_cast<std::size_t>(pt)];
+        if (!add_scaled_fields(geometry.d1, d1, pt, inv_length_sq) ||
+            !add_scaled_fields(geometry.d2, d2, pt, inv_length_sq) ||
+            !add_scaled_fields(geometry.d12, d12, pt, inv_length_sq)) {
+            return false;
+        }
+    }
+
+    const FieldMatrixd kernel =
+        (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    switch (geometry.derivative_options) {
+    case 0:
+        out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+        return true;
+    case OptionsForGradCalculation::D1:
+        if (geometry.d1.empty()) return false;
+        out = (-0.5 * kernel.array() * d1.array()).matrix();
+        return true;
+    case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+        OptionsForGradCalculation::D12:
+        if (geometry.d1.empty() || geometry.d2.empty() ||
+            geometry.d12.empty()) {
+            return false;
+        }
+        out = (kernel.array() *
+               (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
+                  .matrix();
+        return true;
+    }
+    return false;
+}
+
 void SexpatCF::truncateValue(double& value)
 {
     if (fabs(value) <= DBL_EPSILON) value = 0.;
