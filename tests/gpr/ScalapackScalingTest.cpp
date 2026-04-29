@@ -70,37 +70,6 @@ gpr::UncertaintyMode benchmarkUncertaintyMode()
     return gpr::UncertaintyMode::MAP;
 }
 
-gpr::ApproxMode benchmarkApproxMode()
-{
-    std::string mode = readEnvString("GPR_APPROX_MODE", "none");
-    std::transform(mode.begin(), mode.end(), mode.begin(),
-                   [](unsigned char c) {
-                       return static_cast<char>(std::tolower(c));
-                   });
-    if (mode == "nystrom") return gpr::ApproxMode::NYSTROM;
-    return gpr::ApproxMode::NONE;
-}
-
-std::string benchmarkApproxModeName()
-{
-    switch (benchmarkApproxMode()) {
-    case gpr::ApproxMode::NYSTROM: return "nystrom";
-    case gpr::ApproxMode::NONE:
-    default: return "none";
-    }
-}
-
-int benchmarkNystromRank()
-{
-    return readEnvInt("GPR_NYSTROM_RANK", 0);
-}
-
-void configureBenchmarkApproximation(gpr::GaussianProcessRegression& model)
-{
-    model.setApproxMode(benchmarkApproxMode());
-    model.setNystromRank(benchmarkNystromRank());
-}
-
 std::string benchmarkUncertaintyModeName()
 {
     switch (benchmarkUncertaintyMode()) {
@@ -215,7 +184,6 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     // Warm up (BLACS init)
@@ -240,7 +208,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " optimize=" << per_call_ms << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << " approx=" << benchmarkApproxModeName() << "\n";
+              << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
 }
@@ -293,39 +261,6 @@ TEST(ScalapackScalingEnvTest, BenchmarkUncertaintyModeParsesLaplace)
     } else {
         setenv("GPR_UNCERTAINTY_MODE", old_value.c_str(), 1);
     }
-}
-
-TEST(ScalapackScalingEnvTest, BenchmarkApproxModeIgnoresHodlr)
-{
-    const char* old = std::getenv("GPR_APPROX_MODE");
-    const std::string old_value = old == nullptr ? "" : old;
-    setenv("GPR_APPROX_MODE", "hodlr", 1);
-    EXPECT_EQ(benchmarkApproxMode(), gpr::ApproxMode::NONE);
-    if (old == nullptr) {
-        unsetenv("GPR_APPROX_MODE");
-    } else {
-        setenv("GPR_APPROX_MODE", old_value.c_str(), 1);
-    }
-}
-
-TEST(ScalapackScalingEnvTest, BenchmarkNystromRankParsesEnv)
-{
-    const char* old = std::getenv("GPR_NYSTROM_RANK");
-    const std::string old_value = old == nullptr ? "" : old;
-    setenv("GPR_NYSTROM_RANK", "48", 1);
-    EXPECT_EQ(benchmarkNystromRank(), 48);
-    if (old == nullptr) {
-        unsetenv("GPR_NYSTROM_RANK");
-    } else {
-        setenv("GPR_NYSTROM_RANK", old_value.c_str(), 1);
-    }
-}
-
-TEST(ScalapackScalingEnvTest, PublicApproxModeIgnoresHodlr)
-{
-    gpr::GaussianProcessRegression gpr_model;
-    gpr_model.setApproxMode(gpr::ApproxMode::HODLR);
-    EXPECT_EQ(gpr_model.getApproxMode(), gpr::ApproxMode::NONE);
 }
 
 TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
@@ -913,8 +848,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " trainstep=" << per_call_ms << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << " approx=" << benchmarkApproxModeName() << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
     EXPECT_TRUE(std::isfinite(energy));
@@ -1065,8 +999,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " predict=" << per_call_ms << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << " uq=" << benchmarkUncertaintyModeName()
-              << " approx=" << benchmarkApproxModeName() << "\n";
+              << " uq=" << benchmarkUncertaintyModeName() << "\n";
 
     // Prediction must produce finite values
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
@@ -1101,7 +1034,6 @@ TEST_F(ScalapackScalingTest, DirectionalDerivativeSerialAssemblyMatchesDistribut
 
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    gpr_model.setApproxMode(gpr::ApproxMode::NONE);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
@@ -1203,8 +1135,7 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " variance=" << per_call_ms << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << " uq=" << benchmarkUncertaintyModeName()
-              << " approx=" << benchmarkApproxModeName() << "\n";
+              << " uq=" << benchmarkUncertaintyModeName() << "\n";
 
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
     for (int i = 0; i < 6; ++i)

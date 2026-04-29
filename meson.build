@@ -84,8 +84,6 @@ gpr_optim_sources = files(
     'gpr/covariance_functions/SexpatCF.cpp',
     'gpr/dimer/Dimer.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',
-    'gpr/linalg/HodlrInverse.cpp',
-    'gpr/linalg/NystromInverse.cpp',
     'gpr/linalg/ProbeExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
@@ -436,15 +434,8 @@ if get_option('do_install')
         'gpr/linalg': [
             'Backend.h', 'EigenBackend.h', 'StdParBackend.h',
             'KokkosBackend.h', 'CusolverBackend.h',
-            'KernelInverse.h', 'DenseLLTInverse.h', 'HodlrInverse.h',
-            'NystromInverse.h', 'MpiContext.h', 'ProbeExecutor.h',
-        ],
-        'gpr/linalg/hodlr': [
-            'HodlrFactor.h', 'HodlrFactorise.h', 'HodlrLogDet.h',
-            'HodlrSolve.h', 'HodlrTree.h',
-        ],
-        'gpr/linalg/nystrom': [
-            'NystromFactor.h',
+            'KernelInverse.h', 'DenseLLTInverse.h', 'MpiContext.h',
+            'ProbeExecutor.h',
         ],
         'gpr/ml': [
             'Ceres.h', 'Ceres.inl', 'GaussianProcessRegression.h',

@@ -72,9 +72,7 @@ public:
     ///         trace_inv_times call requires a successful factorise;
     ///         otherwise the op throws @c std::logic_error.
     // Knob types match the distributed factorisation input so no narrowing
-    // happens at the call site. Mirrors the rule already locked in for
-    // HodlrInverse and NystromInverse: pick the underlying backend's
-    // signature.
+    // happens at the call site.
     [[nodiscard]] bool factorise(std::vector<double> K_distributed,
                                  const int desc[9], int n);
 

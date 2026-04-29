@@ -245,18 +245,7 @@ struct CliArgs {
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
-    const char* approx_mode = nullptr;     // --approx-mode none|nystrom
-    int nystrom_rank = 0;                  // --nystrom-rank <m>
 };
-
-int parsePositiveInt(const char* raw)
-{
-    if (raw == nullptr || *raw == '\0') return 0;
-    char* end = nullptr;
-    const long parsed = std::strtol(raw, &end, 10);
-    if (end == raw || *end != '\0' || parsed <= 0) return 0;
-    return static_cast<int>(parsed);
-}
 
 CliArgs parseCli(int argc, char** argv)
 {
@@ -285,14 +274,6 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0 &&
                  i + 1 < argc)
             args.variance_accept_tau_relative = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--approx-mode") == 0 && i + 1 < argc)
-            args.approx_mode = argv[++i];
-        else if (std::strcmp(argv[i], "--nystrom-rank") == 0 &&
-                 i + 1 < argc)
-            args.nystrom_rank = parsePositiveInt(argv[++i]);
-    }
-    if (args.nystrom_rank <= 0) {
-        args.nystrom_rank = parsePositiveInt(std::getenv("GPR_NYSTROM_RANK"));
     }
     return args;
 }
@@ -351,30 +332,6 @@ int main(int argc, char** argv)
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::MAP);
         }
-    }
-
-    // Apply --approx-mode to the kernel-Cholesky backend used by
-    // the SVGD per-particle oracle (and any other caller of
-    // evaluateEnergyAndGradientLocal). Default NONE preserves the
-    // exact dense path; NYSTROM routes through gpr/linalg/nystrom/.
-    if (cli.approx_mode && atomic_dimer.getGPRModel()) {
-        if (std::strcmp(cli.approx_mode, "nystrom") == 0) {
-            atomic_dimer.getGPRModel()->setApproxMode(
-                gpr::ApproxMode::NYSTROM);
-        } else if (std::strcmp(cli.approx_mode, "none") == 0) {
-            atomic_dimer.getGPRModel()->setApproxMode(
-                gpr::ApproxMode::NONE);
-        } else {
-            std::cerr << "Unsupported --approx-mode '" << cli.approx_mode
-                      << "'. Supported values: none, nystrom.\n";
-#ifdef GPR_LINALG_SCALAPACK
-            MPI_Finalize();
-#endif
-            return 2;
-        }
-    }
-    if (cli.nystrom_rank > 0 && atomic_dimer.getGPRModel()) {
-        atomic_dimer.getGPRModel()->setNystromRank(cli.nystrom_rank);
     }
 
     // Variance-gated acquisition threshold. Opt-in: zero / sentinel

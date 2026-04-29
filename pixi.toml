@@ -133,7 +133,6 @@ derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curv
 derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v" }
 derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_feasible_start_projection.py -v" }
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
-derive-hodlr = { cmd = "pytest --noconftest python/tests/test_sympy_hodlr.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"

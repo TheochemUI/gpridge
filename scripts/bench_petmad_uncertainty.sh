@@ -23,8 +23,6 @@ MODES="${GPR_PETMAD_UQ_MODES:-map laplace}"
 REPS="${GPR_PETMAD_UQ_REPS:-3}"
 RANKS="${GPR_PETMAD_UQ_RANKS:-8}"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
-APPROX_MODE="${GPR_APPROX_MODE:-none}"
-NYSTROM_RANK="${GPR_NYSTROM_RANK:-0}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
@@ -35,8 +33,6 @@ PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-${PETMAD_DIR}/pet-mad-s-v1.5.0.pt}"
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
-export GPR_APPROX_MODE="${APPROX_MODE}"
-export GPR_NYSTROM_RANK="${NYSTROM_RANK}"
 
 if [[ ! -x "${BUILD_DIR}/gprd" ]]; then
     echo "Build missing: ${BUILD_DIR}/gprd. Run 'pixi run bench-mpi-scaling-real' first." >&2
@@ -82,7 +78,7 @@ SUMMARY="${OUT_DIR}/petmad_uncertainty_summary.txt"
 : > "${LOG}"
 : > "${SUMMARY}"
 
-MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x GPR_APPROX_MODE -x GPR_NYSTROM_RANK)
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS)
 # Profiler wiring (mpiP / TAU / similar): propagate LD_PRELOAD and MPIP
 # tunables into each rank. Used by scripts/profile_petmad_uncertainty_mpip.sh.
 if [[ -n "${GPR_MPI_LD_PRELOAD:-}" ]]; then
@@ -98,8 +94,6 @@ echo "  reps  : ${REPS}"
 echo "  ranks : ${RANKS}"
 echo "  build : ${BUILD_DIR}"
 echo "  hopt  : ${HYPERPARAMETER_MODE}"
-echo "  approx: ${APPROX_MODE}"
-echo "  nystrom-rank: ${NYSTROM_RANK}"
 
 printf '%-10s %-6s %-6s %-6s %-12s %-12s %-12s\n' \
     "mode" "hopt" "ranks" "rep" "elapsed_s" "wall_s" "endpoint_eV" \
@@ -111,11 +105,6 @@ for rank in ${RANKS}; do
             echo ">>> mode=${mode} ranks=${rank} rep=${rep}" >&2
             tag="${mode}_np${rank}_rep${rep}"
             run_log="${OUT_DIR}/run_${tag}.log"
-            nystrom_args=()
-            if [[ "${NYSTROM_RANK}" =~ ^[1-9][0-9]*$ ]]; then
-                nystrom_args=(--nystrom-rank "${NYSTROM_RANK}")
-            fi
-
             start_ns=$(date +%s%N)
             mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
                 "${BUILD_DIR}/gprd" \
@@ -126,8 +115,6 @@ for rank in ${RANKS}; do
                 --model "${PETMAD_MODEL}" \
                 --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
                 --uncertainty-mode "${mode}" \
-                --approx-mode "${APPROX_MODE}" \
-                "${nystrom_args[@]}" \
                 > "${run_log}" 2>&1 || true
             end_ns=$(date +%s%N)
 

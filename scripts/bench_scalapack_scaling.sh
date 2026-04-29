@@ -9,19 +9,9 @@ OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
-APPROX_MODE="${GPR_APPROX_MODE:-none}"
-NYSTROM_RANK="${GPR_NYSTROM_RANK:-0}"
 MPI_PRELOAD="${GPR_MPI_LD_PRELOAD:-}"
 MPI_PROFILE_OPTS="${GPR_MPIP:-}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
-
-case "${APPROX_MODE}" in
-    none|nystrom) ;;
-    *)
-        echo "Unsupported GPR_APPROX_MODE='${APPROX_MODE}'. Supported values: none, nystrom." >&2
-        exit 2
-        ;;
-esac
 
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
@@ -31,8 +21,6 @@ export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
 export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
 export GPR_UNCERTAINTY_MODE="${UNCERTAINTY_MODE}"
-export GPR_APPROX_MODE="${APPROX_MODE}"
-export GPR_NYSTROM_RANK="${NYSTROM_RANK}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel >/dev/null 2>&1; then
@@ -76,8 +64,6 @@ if [[ "${MODE}" == "--self" ]]; then
     echo "  ranks: 1 ${RANKS}"
     echo "  hopt : ${HYPERPARAMETER_MODE}"
     echo "  uq   : ${UNCERTAINTY_MODE}"
-    echo "  approx: ${APPROX_MODE}"
-    echo "  nystrom-rank: ${NYSTROM_RANK}"
 else
     BASE_SHA="$(git -C "${ROOT}" rev-parse --short=8 "${BASE_REF}")"
     echo "=== MPI scaling comparison ==="
@@ -87,8 +73,6 @@ else
     echo "  ranks: ${RANKS}"
     echo "  hopt : ${HYPERPARAMETER_MODE}"
     echo "  uq   : ${UNCERTAINTY_MODE}"
-    echo "  approx: ${APPROX_MODE}"
-    echo "  nystrom-rank: ${NYSTROM_RANK}"
     rm -rf "${BASE_WORKTREE}"
     git -C "${ROOT}" worktree add --detach "${BASE_WORKTREE}" "${BASE_REF}" >/dev/null
 fi
@@ -140,7 +124,7 @@ run_case() {
     if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
         mpirun_args+=(-x LD_LIBRARY_PATH)
     fi
-    mpirun_args+=(-x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE -x GPR_APPROX_MODE -x GPR_NYSTROM_RANK)
+    mpirun_args+=(-x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE)
     GPR_SCALAPACK_SCALING_NOBS="${NOBS}" \
     GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \

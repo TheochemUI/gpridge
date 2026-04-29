@@ -18,9 +18,6 @@
 #include "FactorizedLikelihood.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
-#include "../linalg/hodlr/HodlrFactor.h"
-#include "../linalg/nystrom/NystromFactor.h"
-#include "laplace/HodlrCurvatureProbe.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SteinVariational.h"
 #include "gpr/Enums.h"
@@ -69,118 +66,7 @@ ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
 constexpr int kInlaAnchorNodesPerDimension = 7;
 constexpr double kInlaMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
 constexpr double kInlaDuplicateTolerance = 1e-12;
-constexpr int kGprHodlrLeafSize = 64;
-constexpr int kGprHodlrMaxRank = 120;
-constexpr double kGprHodlrAcaTolerance = 1e-12;
-constexpr double kGprHodlrPosteriorResidualTolerance = 1e-6;
 constexpr Eigen::Index kDistributedExactHessianConsistencyLimit = 1024;
-
-bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
-                       const EigenMatrix& kernel)
-{
-    return factor.factoriseDense(kernel, kGprHodlrLeafSize,
-                                 kGprHodlrMaxRank,
-                                 kGprHodlrAcaTolerance);
-}
-
-struct LocalNystromApproximation {
-    Eigen::VectorXd alpha;
-    EigenMatrix invC;
-    double log_det = std::numeric_limits<double>::quiet_NaN();
-    double y_dot_alpha = std::numeric_limits<double>::quiet_NaN();
-    std::unique_ptr<gpr::linalg::nystrom::NystromFactor> factor;
-    bool ok = false;
-};
-
-std::size_t chooseLocalNystromRank(const int requested_rank,
-                                   const Eigen::Index n)
-{
-    if (n <= 0) return 0;
-    std::size_t m =
-        requested_rank > 0
-            ? static_cast<std::size_t>(requested_rank)
-            : std::min<std::size_t>(64, static_cast<std::size_t>(n) / 2);
-    m = std::min(m, static_cast<std::size_t>(n));
-    return m;
-}
-
-LocalNystromApproximation factoriseLocalNystromApproximation(
-    const EigenMatrix& C_local, const EigenMatrix& x,
-    const Eigen::VectorXd& y, const double likelihood_sigma2,
-    const double jitter_sigma2, const int requested_rank,
-    const bool build_inverse)
-{
-    LocalNystromApproximation out;
-    const Eigen::Index n = C_local.rows();
-    if (n <= 0 || C_local.cols() != n || x.rows() != n || y.rows() != n) {
-        return out;
-    }
-
-    const std::size_t m = chooseLocalNystromRank(requested_rank, n);
-    if (m == 0) return out;
-
-    const auto idx = gpr::linalg::nystrom::farthestPointSample(x, m);
-    if (idx.size() != m) return out;
-
-    const double sigma2_in_C = likelihood_sigma2 + jitter_sigma2;
-    EigenMatrix K_mm(static_cast<Eigen::Index>(m),
-                     static_cast<Eigen::Index>(m));
-    EigenMatrix K_nm(n, static_cast<Eigen::Index>(m));
-    for (std::size_t j = 0; j < m; ++j) {
-        const Eigen::Index col_idx = static_cast<Eigen::Index>(idx[j]);
-        K_nm.col(static_cast<Eigen::Index>(j)) = C_local.col(col_idx);
-        for (std::size_t i = 0; i < m; ++i) {
-            K_mm(static_cast<Eigen::Index>(i),
-                 static_cast<Eigen::Index>(j)) =
-                C_local(static_cast<Eigen::Index>(idx[i]), col_idx);
-        }
-    }
-    for (std::size_t j = 0; j < m; ++j) {
-        K_mm(static_cast<Eigen::Index>(j),
-             static_cast<Eigen::Index>(j)) -= sigma2_in_C;
-        K_nm(static_cast<Eigen::Index>(idx[j]),
-             static_cast<Eigen::Index>(j)) -= sigma2_in_C;
-    }
-
-    {
-        Eigen::LLT<EigenMatrix> trial(K_mm);
-        if (trial.info() != Eigen::Success) {
-            const double k_mm_jitter =
-                std::max(1e-10,
-                         1e-8 * K_mm.norm() / static_cast<double>(m));
-            K_mm.diagonal().array() += k_mm_jitter;
-        }
-    }
-
-    const double k_nm_fro2 = K_nm.squaredNorm();
-    const double sigma2_floor =
-        std::max(1e-12, 1e-8 * k_nm_fro2 / static_cast<double>(m));
-    const double sigma2 = std::max(sigma2_in_C, sigma2_floor);
-
-    auto factor =
-        std::make_unique<gpr::linalg::nystrom::NystromFactor>();
-    if (!factor->factorise(K_nm, K_mm, sigma2, m)) return out;
-
-    try {
-        out.alpha = factor->solve(y);
-        out.log_det = factor->log_det();
-        out.y_dot_alpha = y.dot(out.alpha);
-        if (build_inverse) {
-            out.invC = factor->solve_mat(EigenMatrix::Identity(n, n));
-        }
-    } catch (const std::exception&) {
-        return LocalNystromApproximation{};
-    }
-
-    if (!out.alpha.allFinite() || !std::isfinite(out.log_det) ||
-        !std::isfinite(out.y_dot_alpha) ||
-        (build_inverse && !out.invC.allFinite())) {
-        return LocalNystromApproximation{};
-    }
-    out.factor = std::move(factor);
-    out.ok = true;
-    return out;
-}
 
 double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
 {
@@ -309,30 +195,9 @@ void writePredictionVectorToObservation(const Observation& query,
         values.data() + n, n, D);
 }
 
-class ScopedApproxModeOverride {
-public:
-    ScopedApproxModeOverride(ApproxMode& mode_ref, ApproxMode replacement)
-        : mode_ref_(mode_ref), saved_(mode_ref)
-    {
-        mode_ref_ = replacement;
-    }
-
-    ~ScopedApproxModeOverride() { mode_ref_ = saved_; }
-
-    ScopedApproxModeOverride(const ScopedApproxModeOverride&) = delete;
-    ScopedApproxModeOverride& operator=(const ScopedApproxModeOverride&) =
-        delete;
-
-private:
-    ApproxMode& mode_ref_;
-    ApproxMode saved_;
-};
-
 }  // namespace
 
 struct GaussianProcessRegression::LaplacePosteriorSignature {
-    ApproxMode approx_mode = ApproxMode::NONE;
-    int nystrom_rank = 0;
     int mpi_rank = 0;
     int mpi_size = 1;
     bool theta_includes_likelihood_noise = false;
@@ -363,9 +228,7 @@ struct GaussianProcessRegression::LaplacePosteriorSignature {
 
     [[nodiscard]] bool matches(const LaplacePosteriorSignature& other) const
     {
-        return approx_mode == other.approx_mode &&
-               nystrom_rank == other.nystrom_rank &&
-               mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
+        return mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
                theta_includes_likelihood_noise ==
                    other.theta_includes_likelihood_noise &&
                sigma2_value == other.sigma2_value &&
@@ -869,74 +732,10 @@ void GaussianProcessRegression::calculateVarianceLocal(
         VarEG_R.data() + n, n, D);
 }
 
-void GaussianProcessRegression::calculateVarianceLocal(
-    Observation& image1,
-    const gpr::linalg::hodlr::HodlrFactor& hodlr_local)
-{
-    const Index_t n = image1.R.rows();
-    EigenMatrix R_mod;
-    Eigen::VectorXd R_mod_ind;
-    EigenMatrix KK, cov_matrix;
-    aux::AuxiliaryFunctionality aux_func;
-    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
-                             /*serial_per_rank=*/true);
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-
-    const Eigen::VectorXd V = cov_matrix.diagonal();
-    const EigenMatrix KK_factor_basis =
-        hasTrainingPermutation() ? permuteTrainingRows(KK) : KK;
-    const EigenMatrix Kinv_KK = hodlr_local.solve_mat(KK_factor_basis);
-    const Eigen::RowVectorXd diag_reduction =
-        (KK_factor_basis.array() * Kinv_KK.array()).colwise().sum();
-    const Eigen::VectorXd VarEG_R = V - diag_reduction.transpose();
-
-    const Index_t D = image1.R.cols();
-    image1.E.resize(1, n);
-    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
-    image1.G.resize(n, D);
-    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
-                                              Eigen::Dynamic, Eigen::ColMajor>>(
-        VarEG_R.data() + n, n, D);
-}
-
-void GaussianProcessRegression::calculateVarianceLocal(
-    Observation& image1,
-    const gpr::linalg::nystrom::NystromFactor& nystrom_local)
-{
-    const Index_t n = image1.R.rows();
-    EigenMatrix R_mod;
-    Eigen::VectorXd R_mod_ind;
-    EigenMatrix KK, cov_matrix;
-    aux::AuxiliaryFunctionality aux_func;
-    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
-                             /*serial_per_rank=*/true);
-    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
-                                     /*serial_per_rank=*/true);
-
-    const Eigen::VectorXd V = cov_matrix.diagonal();
-    const EigenMatrix Kinv_KK = nystrom_local.solve_mat(KK);
-    const Eigen::RowVectorXd diag_reduction =
-        (KK.array() * Kinv_KK.array()).colwise().sum();
-    const Eigen::VectorXd VarEG_R = V - diag_reduction.transpose();
-
-    const Index_t D = image1.R.cols();
-    image1.E.resize(1, n);
-    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
-    image1.G.resize(n, D);
-    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
-                                              Eigen::Dynamic, Eigen::ColMajor>>(
-        VarEG_R.data() + n, n, D);
-}
-
 GaussianProcessRegression::LaplacePosteriorSignature
 GaussianProcessRegression::currentLaplacePosteriorSignature() const
 {
     LaplacePosteriorSignature signature;
-    signature.approx_mode = approx_mode_;
-    signature.nystrom_rank = nystrom_rank_;
     signature.theta_includes_likelihood_noise =
         theta_includes_likelihood_noise_;
     signature.sigma2_value = sigma2;
@@ -1036,8 +835,6 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     factor.y_dot_alpha = 0.0;
     factor.alpha.resize(0);
     factor.L.resize(0, 0);
-    factor.hodlr.reset();
-    factor.nystrom.reset();
 
     if (!factor.owned || signature.y_train.size() == 0 ||
         factor.theta.size() == 0) {
@@ -1065,71 +862,6 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
-
-    const bool use_hodlr_factor =
-        approx_mode_ == ApproxMode::HODLR &&
-        uncertainty_mode_ != UncertaintyMode::LAPLACE;
-
-    if (use_hodlr_factor) {
-        EigenMatrix C_hodlr = C_local;
-        Eigen::VectorXd y_hodlr = signature.y_train;
-        if (hasTrainingPermutation()) {
-            C_hodlr = gpr::permuteSymmetricMatrix(C_hodlr,
-                                                  training_permutation_);
-            y_hodlr = permuteTrainingVector(y_hodlr);
-        }
-
-        auto hodlr = std::make_unique<gpr::linalg::hodlr::HodlrFactor>();
-        if (factoriseGprHodlr(*hodlr, C_hodlr)) {
-            Eigen::VectorXd alpha_hodlr = hodlr->solve(y_hodlr);
-            const double residual =
-                (C_hodlr * alpha_hodlr - y_hodlr).norm() /
-                std::max(1.0, y_hodlr.norm());
-            if (std::isfinite(residual) &&
-                residual <= kGprHodlrPosteriorResidualTolerance) {
-                factor.alpha = hasTrainingPermutation()
-                                   ? unpermuteTrainingVector(alpha_hodlr)
-                                   : alpha_hodlr;
-                factor.y_dot_alpha = y_hodlr.dot(alpha_hodlr);
-                factor.phi =
-                    0.5 * (static_cast<double>(signature.y_train.size()) *
-                               std::log(2.0 * M_PI) +
-                           hodlr->log_det() + factor.y_dot_alpha) +
-                    e_prior;
-                if (std::isfinite(factor.phi) &&
-                    std::isfinite(factor.y_dot_alpha)) {
-                    factor.hodlr = std::move(hodlr);
-                    factor.valid = true;
-                    return true;
-                }
-            }
-        }
-    }
-
-    if (signature.approx_mode == ApproxMode::NYSTROM) {
-        LocalNystromApproximation nystrom =
-            factoriseLocalNystromApproximation(
-                C_local, R_matrix, signature.y_train,
-                signature.likelihood_sigma2,
-                signature.jitter_sigma2_value, signature.nystrom_rank,
-                /*build_inverse=*/false);
-        if (!nystrom.ok) return false;
-
-        factor.alpha = std::move(nystrom.alpha);
-        factor.y_dot_alpha = nystrom.y_dot_alpha;
-        factor.phi =
-            0.5 * (static_cast<double>(signature.y_train.size()) *
-                       std::log(2.0 * M_PI) +
-                   nystrom.log_det + factor.y_dot_alpha) +
-            e_prior;
-        if (!std::isfinite(factor.phi) ||
-            !std::isfinite(factor.y_dot_alpha)) {
-            return false;
-        }
-        factor.nystrom = std::move(nystrom.factor);
-        factor.valid = true;
-        return true;
-    }
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) return false;
@@ -1612,13 +1344,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
                                                scratch_mu);
 
             Observation scratch_var = query;
-            if (factor.hodlr) {
-                calculateVarianceLocal(scratch_var, *factor.hodlr);
-            } else if (factor.nystrom) {
-                calculateVarianceLocal(scratch_var, *factor.nystrom);
-            } else {
-                calculateVarianceLocal(scratch_var, factor.L);
-            }
+            calculateVarianceLocal(scratch_var, factor.L);
             const double variance_prefactor =
                 localVariancePrefactorFromQuadratic(
                     state.signature.y_train, factor.y_dot_alpha);
@@ -1664,23 +1390,7 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
 
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
-    const bool force_exact_laplace = approx_mode_ == ApproxMode::HODLR;
-    std::unique_ptr<ScopedApproxModeOverride> approx_guard;
-    if (force_exact_laplace) {
-        approx_guard = std::make_unique<ScopedApproxModeOverride>(
-            approx_mode_, ApproxMode::NONE);
-    }
-
     if (!ensureLaplacePosterior()) {
-        Observation mean_out = image1;
-        Observation variance_out = image1;
-        if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  &variance_out)) {
-            image1.E = variance_out.E;
-            image1.G = variance_out.G;
-            return;
-        }
         calculateVariance(image1);
         return;
     }
@@ -1689,13 +1399,6 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
     Observation variance_out = image1;
     if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1,
                                           mean_out, &variance_out)) {
-        if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  &variance_out)) {
-            image1.E = variance_out.E;
-            image1.G = variance_out.G;
-            return;
-        }
         calculateVariance(image1);
         return;
     }
@@ -2091,65 +1794,26 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     Eigen::VectorXd uDdim_local;
     extractUniqueIndices(x_ind, uDdim_local);
 
-    // Approx-mode branch: HODLR or NYSTROM replaces the dense Eigen LLT
-    // with a structured low-rank factor. The math layer (NLML formula,
-    // gradient closed form) is unchanged; only the O(n^3) dense
-    // Cholesky + O(n^3) explicit inverse get cheaper:
-    //
-    //   HODLR:    O(n log^2 n) factor + O(n^2 log n) inverse-via-solve_mat.
-    //   NYSTROM:  O(n m^2 + m^3) factor + O(n^2 m) inverse-via-solve_mat.
-    //
-    // Factorisation, solve, and log_det all happen below on a stack-
-    // local factor; the dense path is unchanged when approx_mode_ ==
-    // NONE.
     Eigen::VectorXd alpha_local;
     EigenMatrix invC;
     double log_det = 0.0;
     bool factorise_ok = true;
 
-    if (approx_mode_ == ApproxMode::NYSTROM) {
-        const LocalNystromApproximation nystrom =
-            factoriseLocalNystromApproximation(
-                C_local, x, y, lik_gaussian ? lik_gaussian->getSigma2() : 0.0,
-                jitter_sigma2, nystrom_rank_,
-                /*build_inverse=*/true);
-        if (!nystrom.ok) {
-            factorise_ok = false;
-        } else {
-            alpha_local = nystrom.alpha;
-            log_det = nystrom.log_det;
-            invC = nystrom.invC;
-        }
-    } else if (approx_mode_ == ApproxMode::HODLR) {
-        gpr::linalg::hodlr::HodlrFactor hodlr;
-        // Defaults match the HodlrBackendTest fixture: leaf=64,
-        // max_rank=120, tol=1e-12 keep ||K_HODLR - K||_F / ||K||_F
-        // below 1e-7 on the (n_obs * (D+1)) stacked GP-with-derivatives
-        // kernel for PET-MAD-style training data.
-        if (!factoriseGprHodlr(hodlr, C_local)) {
-            factorise_ok = false;
-        } else {
-            alpha_local = hodlr.solve(y);
-            log_det = hodlr.log_det();
-            invC = hodlr.solve_mat(EigenMatrix::Identity(n, n));
-        }
+    Eigen::LLT<EigenMatrix> llt(C_local);
+    if (llt.info() != Eigen::Success) {
+        factorise_ok = false;
     } else {
-        Eigen::LLT<EigenMatrix> llt(C_local);
-        if (llt.info() != Eigen::Success) {
-            factorise_ok = false;
-        } else {
-            const EigenMatrix L_local = llt.matrixL();
-            const Eigen::VectorXd b_local =
-                L_local.triangularView<Eigen::Lower>().solve(y);
-            alpha_local =
-                L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
-            log_det = 2.0 * L_local.diagonal().array().log().sum();
-            // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
-            const EigenMatrix L_inv =
-                L_local.triangularView<Eigen::Lower>().solve(
-                    EigenMatrix::Identity(n, n));
-            invC.noalias() = L_inv.transpose() * L_inv;
-        }
+        const EigenMatrix L_local = llt.matrixL();
+        const Eigen::VectorXd b_local =
+            L_local.triangularView<Eigen::Lower>().solve(y);
+        alpha_local =
+            L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+        log_det = 2.0 * L_local.diagonal().array().log().sum();
+        // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
+        const EigenMatrix L_inv =
+            L_local.triangularView<Eigen::Lower>().solve(
+                EigenMatrix::Identity(n, n));
+        invC.noalias() = L_inv.transpose() * L_inv;
     }
 
     if (!factorise_ok) {
@@ -2186,10 +1850,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     }
 
     // Gradient w.r.t. hyperparameters via calculateGradientWithCovFunc,
-    // using local alpha + invC computed above (dense path: invC from
-    // the explicit Eigen-backend formula L^{-T} L^{-1}; HODLR path:
-    // invC from solve_mat(I) which costs O(n^2 log n) instead of
-    // O(n^3)).
+    // using local alpha + invC computed above.
     FieldMatrixd gdata;
     FieldMatrixd gprior;
     calculateGradientWithCovFunc(x, x_ind, uDdim_local, alpha_local, invC,
@@ -2384,48 +2045,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-    //
-    // HODLR short-circuit (non-SCALAPACK only): when approx_mode_ == HODLR
-    // and decomposeCovarianceMatrix populated hodlr_factor_, both alpha
-    // and invC are computed via HodlrFactor instead of dense back-solve
-    // and dense cholesky_inverse. The dense L is still in scope for the
-    // predict path but is bypassed here:
-    //
-    //   alpha_HODLR = HodlrFactor::solve(P y) = K_perm^{-1} (P y)
-    //   invC_HODLR  = HodlrFactor::solve_mat(I) = K_perm^{-1}
-    //
-    // Math is invariant: alpha_HODLR == back_solve(L, b) up to ACA tol;
-    // invC_HODLR == cholesky_inverse(L) up to ACA tol. The reciprocal
-    // tol budget is set by the SCG tolerance_func/tolerance_sol; on the
-    // PETMAD-style fixture HODLR ACA tol=1e-12 yields ||grad delta||
-    // below 1e-4 (validated in HodlrSCGOracleTest).
-    //
-    // Cost split (n = n_obs * (D+1)):
-    //   dense  : back_solve O(n^2)        + cholesky_inverse O(n^3).
-    //   HODLR  : solve      O(n r log n)  + solve_mat(I)     O(n^2 r log n).
-    //
-    // For PETMAD n=430 with achieved ACA rank r~30, the inverse becomes
-    // ~14x cheaper; net SCG inner-iter wall drop dominated by the cube
-    // -> n^2 r factor on the inverse term.
     const auto alpha_start = std::chrono::steady_clock::now();
-#ifdef GPR_LINALG_SCALAPACK
-    const bool use_hodlr_solve = false;
-#else
-    const bool use_hodlr_solve =
-        (approx_mode_ == ApproxMode::HODLR) && hodlr_factor_.factorised() &&
-        hodlr_factor_.n() == static_cast<int>(L.rows());
-#endif
-    if (use_hodlr_solve) {
-        // HodlrFactor::solve operates in the PERMUTED basis (factoriseDense
-        // was fed the permuted C). Feed it the permuted y (== L*b after
-        // calculateMeanPrediction): solve(b) is wrong here; we need to
-        // solve against the permuted RHS. b is L^{-1} (P y), so the
-        // direct permuted RHS is (P y) = L b. Simpler: rederive from y
-        // through permuteTrainingVector to avoid an extra matmul.
-        alpha = hodlr_factor_.solve(permuteTrainingVector(y));
-    } else {
-        alpha = linalg::back_solve(L, b);
-    }
+    alpha = linalg::back_solve(L, b);
     const double alpha_seconds =
         profile_gradient_split ? reduce_max_seconds(elapsed_seconds(alpha_start))
                                : 0.0;
@@ -2433,11 +2054,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 #ifdef GPR_LINALG_SCALAPACK
     const double inverse_seconds = 0.0;
 #else
-    if (use_hodlr_solve) {
-        invC = hodlr_factor_.solve_mat(EigenMatrix::Identity(L.rows(), L.cols()));
-    } else {
-        invC = linalg::cholesky_inverse(L);
-    }
+    invC = linalg::cholesky_inverse(L);
     const double inverse_seconds = 0.0;
 #endif
 
@@ -2548,7 +2165,6 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool use_solve_based_trace =
-        approx_mode_ != ApproxMode::HODLR &&
         linalg::ScalapackState::instance().nprocs() > 1;
 #else
     const bool use_solve_based_trace = false;
@@ -2556,53 +2172,6 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     const double prior_curvature =
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
-
-    // approx_mode_ == HODLR routes the four K^{-1} applications below
-    // (one solve_mat on the symmetric D, one trace on the symmetric E,
-    // one vector solve for K^{-1} v, and one solve for the alpha
-    // initialisation) through a stack-local hierarchical factor.
-    // Same SCALAPACK guard as assembleExactHessian: nprocs > 1 stays
-    // on the dense pdpotrf path.
-    const bool direction_has_likelihood_noise =
-        direction.size() > covarianceParameterCount() &&
-        std::abs(direction(direction.size() - 1)) > 0.0;
-    if (approx_mode_ == ApproxMode::HODLR && !use_solve_based_trace &&
-        !direction_has_likelihood_noise) {
-        // Reuse the cached jittered K when the Eigen backend put it
-        // there; rebuild from the kernel only when the SCALAPACK path
-        // dropped C to (0, 0). Same rationale as the assembleExact-
-        // Hessian site: serial_per_rank=true keeps the kernel
-        // assembly off the BLACS collective.
-        const EigenMatrix* K_for_hodlr = nullptr;
-        EigenMatrix C_local;
-        if (C.size() != 0 && C.rows() == R_matrix.rows()) {
-            K_for_hodlr = &C;
-        } else {
-            evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                             /*serial_per_rank=*/true);
-            if (hasTrainingPermutation()) {
-                C_local = gpr::permuteSymmetricMatrix(C_local,
-                                                      training_permutation_);
-            }
-            if (jitter_sigma2 > 0.0) {
-                C_local.diagonal().array() += jitter_sigma2;
-            }
-            K_for_hodlr = &C_local;
-        }
-        gpr::linalg::hodlr::HodlrFactor hodlr;
-        if (factoriseGprHodlr(hodlr, *K_for_hodlr)) {
-            const Eigen::VectorXd alpha_h =
-                hodlr.solve(permuteTrainingVector(y));
-            const double curv = laplace::directionalCurvatureViaHodlr(
-                hodlr, alpha_h, first, second, prior_curvature);
-            if (!std::isfinite(curv)) return false;
-            curvature = curv;
-            return true;
-        }
-        return false;
-    }
-
-    if (approx_mode_ == ApproxMode::HODLR) return false;
 
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
@@ -2900,74 +2469,6 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     }
 
     return true;
-}
-
-bool GaussianProcessRegression::assembleNystromHessianFiniteDifference(
-    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
-    const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
-{
-    const int p = n_hyperparameters;
-    H = Eigen::MatrixXd::Constant(p, p,
-                                  std::numeric_limits<double>::quiet_NaN());
-    if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
-        return false;
-    }
-
-    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
-                                     lik_gaussian.get());
-    const Eigen::VectorXd theta0 = packInlaHyperparameters();
-    if (theta0.size() != p || !theta0.allFinite()) return false;
-
-    const double f0 = evaluateEnergyLocalOnly(theta0, x, x_ind, y);
-    if (!std::isfinite(f0)) return false;
-
-    Eigen::VectorXd h(p);
-    for (int i = 0; i < p; ++i) {
-        h(i) = 1.0e-4 * std::max(1.0, std::abs(theta0(i)));
-    }
-
-    for (int i = 0; i < p; ++i) {
-        Eigen::VectorXd plus = theta0;
-        Eigen::VectorXd minus = theta0;
-        plus(i) += h(i);
-        minus(i) -= h(i);
-        const double f_plus = evaluateEnergyLocalOnly(plus, x, x_ind, y);
-        const double f_minus = evaluateEnergyLocalOnly(minus, x, x_ind, y);
-        if (!std::isfinite(f_plus) || !std::isfinite(f_minus)) return false;
-        H(i, i) = (f_plus - 2.0 * f0 + f_minus) / (h(i) * h(i));
-    }
-
-    for (int i = 0; i < p; ++i) {
-        for (int j = i + 1; j < p; ++j) {
-            Eigen::VectorXd pp = theta0;
-            Eigen::VectorXd pm = theta0;
-            Eigen::VectorXd mp = theta0;
-            Eigen::VectorXd mm = theta0;
-            pp(i) += h(i);
-            pp(j) += h(j);
-            pm(i) += h(i);
-            pm(j) -= h(j);
-            mp(i) -= h(i);
-            mp(j) += h(j);
-            mm(i) -= h(i);
-            mm(j) -= h(j);
-            const double f_pp = evaluateEnergyLocalOnly(pp, x, x_ind, y);
-            const double f_pm = evaluateEnergyLocalOnly(pm, x, x_ind, y);
-            const double f_mp = evaluateEnergyLocalOnly(mp, x, x_ind, y);
-            const double f_mm = evaluateEnergyLocalOnly(mm, x, x_ind, y);
-            if (!std::isfinite(f_pp) || !std::isfinite(f_pm) ||
-                !std::isfinite(f_mp) || !std::isfinite(f_mm)) {
-                return false;
-            }
-            const double hij =
-                (f_pp - f_pm - f_mp + f_mm) / (4.0 * h(i) * h(j));
-            H(i, j) = hij;
-            H(j, i) = hij;
-        }
-    }
-
-    H = 0.5 * (H + H.transpose());
-    return H.allFinite();
 }
 
 bool GaussianProcessRegression::fitSVGDFromScratch(
@@ -3420,31 +2921,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
     }
 
-    // Two-artifact build when approx_mode_ == HODLR: dense L is still
-    // assembled so all downstream consumers keep working
-    // (calculatePotential, calculateVariance, TCovSecondOrder,
-    //  evaluateDirectionalCurvature, assembleExactHessian, StudentT). The
-    // HODLR factor is the SECOND artifact, and it short-circuits the
-    // O(n^3) cholesky_inverse(L) call inside evaluateGradient with an
-    // O(n^2 r log(n/leaf)) HodlrFactor::solve_mat(Identity) instead.
-    //
-    // HODLR factor settings mirror the
-    // HodlrSVGDOracle defaults; validated end-to-end in
-    // tests/gpr/ml/laplace/HodlrSVGDOracleTest.cpp and tests/gpr/linalg/
-    // HodlrBackendTest.cpp.
-    //
-    // If HODLR factorise fails (numerical rank exceeds max_rank, or any
-    // leaf LLT is singular), approx_mode_ silently falls back to NONE for
-    // this evaluator call: the dense L below carries the SCG iterate and
-    // evaluateGradient sees hodlr_factor_.factorised() == false, taking
-    // the dense cholesky_inverse(L) path. No state mutation outside the
-    // factor object.
-    if (linalg::cholesky(C, L)) {
-        if (approx_mode_ == ApproxMode::HODLR) {
-            (void)factoriseGprHodlr(hodlr_factor_, C);
-        }
-        return true;
-    }
+    if (linalg::cholesky(C, L)) return true;
 
     // Cholesky failed: the covariance matrix is not positive definite.
     // This can happen at higher optimization levels (-O2/-O3) due to
@@ -3456,12 +2933,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         C.diagonal().array() += rescue_jitter;
-        if (linalg::cholesky(C, L)) {
-            if (approx_mode_ == ApproxMode::HODLR) {
-                (void)factoriseGprHodlr(hodlr_factor_, C);
-            }
-            return true;
-        }
+        if (linalg::cholesky(C, L)) return true;
         rescue_jitter *= 10.0;
     }
     return false;
@@ -3477,13 +2949,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 
 bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 {
-#ifdef GPR_LINALG_SCALAPACK
-    return approx_mode_ == ApproxMode::NYSTROM ||
-           (approx_mode_ == ApproxMode::HODLR &&
-            uncertainty_mode_ == UncertaintyMode::SVGD);
-#else
     return false;
-#endif
 }
 
 void GaussianProcessRegression::refreshPosteriorWeights(
@@ -3776,10 +3242,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     else if (b.size() > 0) y_for_curv = b;  // legacy fallback
     Eigen::MatrixXd H;
     const bool hessian_ok =
-        approx_mode_ == ApproxMode::NYSTROM
-            ? assembleNystromHessianFiniteDifference(
-                  R_indices, R_matrix, y_for_curv, p, H)
-            : assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
+        assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
     if (!hessian_ok) return false;
     if (!projectObservedInformationToSpd(H)) return false;
 
@@ -3799,23 +3262,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    const bool force_exact_laplace = approx_mode_ == ApproxMode::HODLR;
-    std::unique_ptr<ScopedApproxModeOverride> approx_guard;
-    if (force_exact_laplace) {
-        approx_guard = std::make_unique<ScopedApproxModeOverride>(
-            approx_mode_, ApproxMode::NONE);
-    }
-
     if (!ensureLaplacePosterior()) {
-        Observation mean_out = image1;
-        if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
-            image1.E = mean_out.E;
-            image1.G = mean_out.G;
-            ++num_of_potential_calls;
-            return;
-        }
         calculatePotential(image1);
         return;
     }
@@ -3823,14 +3270,6 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     Observation mean_out = image1;
     if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1,
                                           mean_out, nullptr)) {
-        if (usesRankOwnedMixturePosterior() &&
-            calculateRankOwnedMapPosteriorMoments(image1, mean_out,
-                                                  nullptr)) {
-            image1.E = mean_out.E;
-            image1.G = mean_out.G;
-            ++num_of_potential_calls;
-            return;
-        }
         calculatePotential(image1);
         return;
     }
@@ -3854,30 +3293,6 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
                                      /*serial_per_rank=*/true);
     if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
-
-    if (approx_mode_ == ApproxMode::NYSTROM) {
-        const LocalNystromApproximation nystrom =
-            factoriseLocalNystromApproximation(
-                C_local, x, y, lik_gaussian ? lik_gaussian->getSigma2() : 0.0,
-                jitter_sigma2, nystrom_rank_,
-                /*build_inverse=*/false);
-        if (!nystrom.ok) {
-            return std::numeric_limits<double>::quiet_NaN();
-        }
-
-        const double e_data =
-            0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) +
-                   nystrom.log_det + nystrom.y_dot_alpha);
-        double e_prior = 0.0;
-        if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
-        if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
-        if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
-
-        const double energy = e_data + e_prior;
-        return std::isfinite(energy)
-                   ? energy
-                   : std::numeric_limits<double>::quiet_NaN();
-    }
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) {
@@ -4165,42 +3580,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         return inlaClipToLogBox(theta, lower, upper);
     };
     auto assemble_anchor_hessian = [&](Eigen::MatrixXd& H_out) {
-        if (approx_mode_ == ApproxMode::NYSTROM) {
-            return assembleNystromHessianFiniteDifference(x_ind, x, y, p,
-                                                          H_out);
-        }
-        if (approx_mode_ == ApproxMode::HODLR) {
-            return assembleExactHessianLocalDense(x_ind, x, y, p, H_out);
-        }
         return assembleExactHessian(x_ind, x, y, p, H_out);
-    };
-    auto evaluate_local_energy_gradient_fd =
-        [&](const Eigen::VectorXd& theta, EnergyAndGradient& eg) -> bool {
-        laplace::ScopedKernelState fd_guard(*sexpat_cov_func, sigma2,
-                                            lik_gaussian.get());
-        const double f0 = evaluateEnergyLocalOnly(theta, x, x_ind, y);
-        if (!std::isfinite(f0)) return false;
-
-        Eigen::VectorXd grad = Eigen::VectorXd::Zero(p);
-        for (int i = 0; i < p; ++i) {
-            const double h =
-                1.0e-4 * std::max(1.0, std::abs(theta(i)));
-            Eigen::VectorXd plus = theta;
-            Eigen::VectorXd minus = theta;
-            plus(i) += h;
-            minus(i) -= h;
-            const double f_plus =
-                evaluateEnergyLocalOnly(plus, x, x_ind, y);
-            const double f_minus =
-                evaluateEnergyLocalOnly(minus, x, x_ind, y);
-            if (!std::isfinite(f_plus) || !std::isfinite(f_minus)) {
-                return false;
-            }
-            grad(i) = (f_plus - f_minus) / (2.0 * h);
-        }
-        eg.energy = f0;
-        eg.gradient = std::move(grad);
-        return true;
     };
 
     double phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
@@ -4212,18 +3592,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
-        if (approx_mode_ == ApproxMode::NYSTROM) {
-            if (!evaluate_local_energy_gradient_fd(theta_anchor, eg)) {
-                return false;
-            }
-        } else if (approx_mode_ == ApproxMode::HODLR) {
-            const ApproxMode saved_approx_mode = approx_mode_;
-            approx_mode_ = ApproxMode::NONE;
-            evaluateEnergyAndGradientLocal(theta_anchor, x, x_ind, y, eg);
-            approx_mode_ = saved_approx_mode;
-        } else {
-            evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
-        }
+        evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
         if (!std::isfinite(phi_iter) || eg.gradient.size() != p ||
             !eg.gradient.allFinite()) {
             return false;
@@ -4264,16 +3633,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     }
 
     setParameters(theta_anchor);
-    if (approx_mode_ == ApproxMode::HODLR ||
-        approx_mode_ == ApproxMode::NYSTROM) {
-        phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
-    } else {
-        phi_anchor = evaluateEnergy(x, x_ind, y);
-    }
-    if (!std::isfinite(phi_anchor) ||
-        (approx_mode_ != ApproxMode::HODLR &&
-         approx_mode_ != ApproxMode::NYSTROM &&
-         !is_decomposed_succesfully)) {
+    phi_anchor = evaluateEnergy(x, x_ind, y);
+    if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) {
         return false;
     }
 
@@ -4420,13 +3781,6 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
     has_been_optimized_ = true;
-    const bool force_exact_laplace = uncertainty_mode_ == UncertaintyMode::LAPLACE &&
-                                     approx_mode_ == ApproxMode::HODLR;
-    std::unique_ptr<ScopedApproxModeOverride> approx_guard;
-    if (force_exact_laplace) {
-        approx_guard = std::make_unique<ScopedApproxModeOverride>(
-            approx_mode_, ApproxMode::NONE);
-    }
 
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
@@ -4937,27 +4291,6 @@ void GaussianProcessRegression::updateModelWithFullData(
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
-
-    if (usesRankOwnedMixturePosterior()) {
-        C.resize(0, 0);
-        L.resize(0, 0);
-        a.resize(0);
-        b.resize(0);
-        hodlr_factor_ = gpr::linalg::hodlr::HodlrFactor{};
-#ifdef GPR_LINALG_SCALAPACK
-        auto& st = gpr::linalg::ScalapackState::instance();
-        st.invalidate_L();
-        st.invalidate_inv();
-#endif
-        is_decomposed_succesfully = true;
-        if (this->report_level >= 2) {
-            log_man << "Final model updated with "
-                    << full_observation.R.rows()
-                    << " data points; posterior factors are built by the "
-                       "rank-owned mixture path.\n";
-        }
-        return;
-    }
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);

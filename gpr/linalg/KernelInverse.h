@@ -9,7 +9,7 @@
  *
  * The interface separates two orthogonal concerns:
  *
- *   1. The factorisation backend (DenseLLT, HODLR, Nystrom, ScaLAPACK pdpotrf).
+ *   1. The factorisation backend (DenseLLT or ScaLAPACK pdpotrf).
  *   2. The MPI dispatch strategy for the probe loop.
  *
  * Each concrete implementation declares whether its solve / solve_mat run
@@ -71,8 +71,8 @@ public:
     [[nodiscard]] virtual double log_det() const = 0;
 
     /// Returns tr(K^{-1} A). Implementations may exploit structure
-    /// (e.g. HODLR's tree-walked solve, ScaLAPACK's distributed dpotri)
-    /// rather than materialising K^{-1} A.
+    /// (e.g. ScaLAPACK's distributed dpotri) rather than materialising
+    /// K^{-1} A.
     ///
     /// Symmetry contract: A is treated as a general dense matrix; no
     /// symmetry of A is exploited by the base contract. Concrete
