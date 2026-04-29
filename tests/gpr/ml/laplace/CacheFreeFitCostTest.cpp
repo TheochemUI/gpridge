@@ -38,7 +38,7 @@ struct CacheFreeFixture {
 // p = 3 hyperparameters, taken from tests/reference/gpr/ml/InputX1.dat.
 // Captures a well-conditioned post-SCG-converged state where LAPLACE +
 // SVGD predicts have a meaningful (non-degenerate) cost.
-void setupCacheFreeFixture(CacheFreeFixture& data)
+void setupCacheFreeFixture(CacheFreeFixture& data, const int n_train_images = 2)
 {
     EigenMatrix tmp_matrix(14, 7);
     FieldMatrixd tmp;
@@ -109,15 +109,20 @@ void setupCacheFreeFixture(CacheFreeFixture& data)
     gpr_parameters.jitter_sigma2 = 0.;
     data.model.setParameters(gpr_parameters);
 
-    data.obs_train.R.resize(2, 6);
-    data.obs_train.E.resize(1, 2);
-    data.obs_train.G.resize(2, 6);
-    data.obs_train.R = data.x.topRows(2);
-    data.obs_train.E(0, 0) = data.y(0);
-    data.obs_train.E(0, 1) = data.y(1);
-    for (int dim = 0; dim < 6; ++dim) {
-        data.obs_train.G(0, dim) = data.y(2 + 2 * dim);
-        data.obs_train.G(1, dim) = data.y(3 + 2 * dim);
+    data.obs_train.R.resize(n_train_images, 6);
+    data.obs_train.E.resize(1, n_train_images);
+    data.obs_train.G.resize(n_train_images, 6);
+    for (int image = 0; image < n_train_images; ++image) {
+        const int src = image % 2;
+        data.obs_train.R.row(image) = data.x.row(src);
+        data.obs_train.R(image, 5) += 1.0e-4 * static_cast<double>(image);
+        data.obs_train.E(0, image) =
+            data.y(src) + 1.0e-5 * static_cast<double>(image);
+        for (int dim = 0; dim < 6; ++dim) {
+            data.obs_train.G(image, dim) =
+                data.y(2 + 2 * dim + src) +
+                1.0e-5 * static_cast<double>((image + 1) * (dim + 1));
+        }
     }
     data.model.updateModelWithFullData(data.obs_train);
 }
@@ -137,7 +142,7 @@ TEST_F(CacheFreeFitCostTest,
 {
     constexpr int N_CALLS = 8;
     CacheFreeFixture data;
-    setupCacheFreeFixture(data);
+    setupCacheFreeFixture(data, 10);
 
     Observation img_template;
     img_template.R = data.x.topRows(3);
