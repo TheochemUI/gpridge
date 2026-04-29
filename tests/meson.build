@@ -47,12 +47,8 @@ test_array = [  #
         files('gpr/ml/laplace/SteinVariationalTest.cpp')],
     ['test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp')],
-    ['test_hodlr_svgd_oracle',
-        files('gpr/ml/laplace/HodlrSVGDOracleTest.cpp')],
     ['test_nystrom_svgd_oracle',
         files('gpr/ml/laplace/NystromSVGDOracleTest.cpp')],
-    ['test_hodlr_scg_oracle',
-        files('gpr/ml/laplace/HodlrSCGOracleTest.cpp')],
     ['test_observation_lik',
         files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
@@ -219,8 +215,6 @@ foreach slow_test : [
     ['test_dimer_integration', files('gpr/DimerIntegrationTest.cpp')],
     ['test_gpminimizer', files('gpr/optimization/GPMinimizerTest.cpp')],
     ['test_thread_scaling', files('gpr/ml/ThreadScalingIntegrationTest.cpp')],
-    ['test_hodlr_laplace_hessian',
-        files('gpr/ml/laplace/HodlrLaplaceHessianTest.cpp')],
 ]
     test(
         slow_test.get(0),

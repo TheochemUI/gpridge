@@ -84,7 +84,6 @@ gpr::ApproxMode benchmarkApproxMode()
 std::string benchmarkApproxModeName()
 {
     switch (benchmarkApproxMode()) {
-    case gpr::ApproxMode::HODLR: return "hodlr";
     case gpr::ApproxMode::NYSTROM: return "nystrom";
     case gpr::ApproxMode::NONE:
     default: return "none";
@@ -1077,7 +1076,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
         EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
 }
 
-TEST_F(ScalapackScalingTest, HodlrLaplaceSmallHessianUsesLocalDenseFallback)
+TEST_F(ScalapackScalingTest, LaplaceSmallHessianUsesExactBackend)
 {
     buildProblem(6);
 
@@ -1087,7 +1086,7 @@ TEST_F(ScalapackScalingTest, HodlrLaplaceSmallHessianUsesLocalDenseFallback)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
-    gpr_model.setApproxMode(gpr::ApproxMode::HODLR);
+    gpr_model.setApproxMode(gpr::ApproxMode::NONE);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
@@ -1116,7 +1115,7 @@ TEST_F(ScalapackScalingTest, HodlrLaplaceSmallHessianUsesLocalDenseFallback)
 }
 
 TEST_F(ScalapackScalingTest,
-       HodlrSmallHessianIgnoresSameSizeForeignDistributedFactor)
+       SmallHessianIgnoresSameSizeForeignDistributedFactor)
 {
     buildProblem(4);
 
@@ -1125,7 +1124,7 @@ TEST_F(ScalapackScalingTest,
 
     gpr::GaussianProcessRegression model_a;
     model_a.initialize(params, cfg_);
-    model_a.setApproxMode(gpr::ApproxMode::HODLR);
+    model_a.setApproxMode(gpr::ApproxMode::NONE);
     model_a.setHyperparameters(obs_, cfg_);
     model_a.updateModelWithFullData(obs_);
 
@@ -1192,7 +1191,7 @@ TEST_F(ScalapackScalingTest, DirectionalDerivativeSerialAssemblyMatchesDistribut
 
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    gpr_model.setApproxMode(gpr::ApproxMode::HODLR);
+    gpr_model.setApproxMode(gpr::ApproxMode::NONE);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
