@@ -985,10 +985,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     const LaplacePosteriorState& state, const Observation& query,
     Observation& mean_out, Observation* variance_out)
 {
-    if (!state.valid || !state.signature.matches(
-                            currentLaplacePosteriorSignature())) {
-        return false;
-    }
+    if (!state.valid) return false;
     const int N_im = static_cast<int>(query.R.rows());
     const int D = static_cast<int>(query.R.cols());
     if (N_im <= 0 || D <= 0) return false;
