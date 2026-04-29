@@ -310,7 +310,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, const Eigen::VectorXd& weights,
-    Eigen::VectorXd& output) const
+    Eigen::VectorXd& output, bool do_reduce) const
 {
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
@@ -358,9 +358,10 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     const Index_t mpi_rank = static_cast<Index_t>(_mpi_st.myrank());
     const Index_t mpi_np = static_cast<Index_t>(_mpi_st.nprocs());
     const auto owns_block = [&](const Index_t block_idx) {
-        return block_idx % mpi_np == mpi_rank;
+        return !do_reduce || block_idx % mpi_np == mpi_rank;
     };
 #else
+    (void)do_reduce;
     const auto owns_block = [&](const Index_t) { return true; };
 #endif
 
@@ -447,7 +448,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (mpi_np > 1) {
+    if (do_reduce && mpi_np > 1) {
         linalg::ordered_sum_bcast(
             block_contribs.data(), static_cast<int>(block_contribs.size()));
     }

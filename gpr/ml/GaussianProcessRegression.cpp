@@ -663,13 +663,24 @@ void GaussianProcessRegression::calculatePotentialLocal(
     // and the trailing MPI_Allreduce that the default path fires.
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    EigenMatrix KK;
     aux::AuxiliaryFunctionality aux_func;
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
-    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
-                             /*serial_per_rank=*/true);
 
-    const Eigen::VectorXd mu = KK.transpose() * alpha_local;
+    Eigen::VectorXd uDdim, uDdim2;
+    extractUniqueIndices(R_indices, uDdim);
+    extractUniqueIndices(R_mod_ind, uDdim2);
+
+    Eigen::VectorXd mu = Eigen::VectorXd::Zero(R_mod.rows());
+    accumulateCrossCovarianceMatVecLocal(
+        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+        *const_cov_fun, alpha_local, mu, /*do_reduce=*/false);
+    {
+        Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
+        accumulateCrossCovarianceMatVecLocal(
+            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+            *sexpat_cov_func, alpha_local, tmp, /*do_reduce=*/false);
+        mu += tmp;
+    }
 
     const Index_t n = image1.R.rows();
     const Index_t D = image1.R.cols();

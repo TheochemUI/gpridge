@@ -512,7 +512,7 @@ private:
         const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, const Eigen::VectorXd& weights,
-        Eigen::VectorXd& output) const;
+        Eigen::VectorXd& output, bool do_reduce = true) const;
 
 public:
     /**
