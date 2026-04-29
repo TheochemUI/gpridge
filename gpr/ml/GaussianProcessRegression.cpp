@@ -291,7 +291,6 @@ GaussianProcessRegression::GaussianProcessRegression()
 
     is_training_cov_matrix_evaluated = false;
     is_decomposed_succesfully = false;
-    clearDensePosteriorFactor();
     num_of_potential_calls = 0;
     failedOptimizer = false;
     fps_options.history = 5;
@@ -2430,8 +2429,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool use_solve_based_trace =
-        linalg::ScalapackState::instance().nprocs() > 1 &&
-        ensureDensePosteriorFactor(x.rows());
+        approx_mode_ != ApproxMode::HODLR &&
+        linalg::ScalapackState::instance().nprocs() > 1;
 #else
     const bool use_solve_based_trace = false;
 #endif
@@ -2481,14 +2480,10 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             curvature = curv;
             return true;
         }
-        // ACA-singular fall-through to the dense path; the dense factor
-        // L is still cached on the GPR member.
-    }
-
-    if (approx_mode_ == ApproxMode::HODLR &&
-        !ensureDensePosteriorFactor(x.rows())) {
         return false;
     }
+
+    if (approx_mode_ == ApproxMode::HODLR) return false;
 
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
@@ -2545,20 +2540,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (p <= 0) return false;
     if (sexpat_cov_func == nullptr) return false;
     if (approx_mode_ == ApproxMode::HODLR) {
-        bool use_distributed_dense = false;
-#ifdef GPR_LINALG_SCALAPACK
-        int mpi_up_for_dense = 0;
-        MPI_Initialized(&mpi_up_for_dense);
-        if (mpi_up_for_dense) {
-            use_distributed_dense =
-                linalg::ScalapackState::instance().nprocs() > 1 &&
-                x.rows() <= kDistributedExactHessianConsistencyLimit &&
-                ensureDensePosteriorFactor(x.rows());
-        }
-#endif
-        if (!use_distributed_dense) {
-            return assembleExactHessianLocalDense(x_ind, x, y, p, H);
-        }
+        return assembleExactHessianLocalDense(x_ind, x, y, p, H);
     }
     if (!is_decomposed_succesfully) return false;
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
@@ -3049,7 +3031,6 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     const_cov_fun->setParameters(w);
     lik_gaussian->setParameters(w);
     theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
-    clearDensePosteriorFactor();
     if (theta_includes_likelihood_noise_) {
         const double noise = std::exp(w(w.rows() - 1));
         sigma2 = noise;
@@ -3233,12 +3214,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    clearDensePosteriorFactor();
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
-    const bool ok = decomposeCovarianceMatrixScalapack(x, x_ind);
-    if (ok) captureDensePosteriorFactor(x.rows());
-    return ok;
+    return decomposeCovarianceMatrixScalapack(x, x_ind);
 #else
     prepareTrainingPermutation(x_ind);
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
@@ -3282,7 +3260,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (approx_mode_ == ApproxMode::HODLR) {
             (void)factoriseGprHodlr(hodlr_factor_, C);
         }
-        has_dense_posterior_factor_ = true;
         return true;
     }
 
@@ -3300,7 +3277,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             if (approx_mode_ == ApproxMode::HODLR) {
                 (void)factoriseGprHodlr(hodlr_factor_, C);
             }
-            has_dense_posterior_factor_ = true;
             return true;
         }
         rescue_jitter *= 10.0;
@@ -3325,72 +3301,6 @@ bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 #else
     return false;
 #endif
-}
-
-void GaussianProcessRegression::clearDensePosteriorFactor() noexcept
-{
-    has_dense_posterior_factor_ = false;
-    dense_posterior_factor_generation_ = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    scalapack_dense_posterior_factor_.clear();
-    std::fill_n(scalapack_dense_posterior_desc_, 9, 0);
-    scalapack_dense_posterior_n_ = 0;
-#endif
-}
-
-void GaussianProcessRegression::captureDensePosteriorFactor(
-    Eigen::Index n_train)
-{
-    clearDensePosteriorFactor();
-    if (n_train <= 0) return;
-#ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::ScalapackState::instance();
-    if (!st.has_cached_L() || st.cached_n() != n_train) return;
-
-    const int n = static_cast<int>(n_train);
-    const int local_rows = st.local_rows(n);
-    const int local_cols = st.local_cols(n);
-    scalapack_dense_posterior_factor_.assign(
-        st.cached_L(),
-        st.cached_L() + static_cast<size_t>(local_rows) * local_cols);
-    std::copy_n(st.cached_L_desc(), 9, scalapack_dense_posterior_desc_);
-    scalapack_dense_posterior_n_ = n_train;
-    dense_posterior_factor_generation_ = st.cached_L_generation();
-    has_dense_posterior_factor_ = true;
-#else
-    has_dense_posterior_factor_ =
-        L.rows() == n_train && L.cols() == n_train;
-    dense_posterior_factor_generation_ = 0;
-#endif
-}
-
-bool GaussianProcessRegression::ensureDensePosteriorFactor(
-    Eigen::Index n_train)
-{
-    if (!is_decomposed_succesfully || !has_dense_posterior_factor_ ||
-        n_train <= 0) {
-        return false;
-    }
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        auto& st = linalg::ScalapackState::instance();
-        if (st.has_cached_L() && st.cached_n() == n_train &&
-            st.cached_L_generation() == dense_posterior_factor_generation_) {
-            return true;
-        }
-        if (scalapack_dense_posterior_n_ == n_train) {
-            st.cache_L(scalapack_dense_posterior_factor_,
-                       scalapack_dense_posterior_desc_,
-                       static_cast<int>(n_train));
-            dense_posterior_factor_generation_ = st.cached_L_generation();
-            return true;
-        }
-        return false;
-    }
-#endif
-    return L.rows() == n_train && L.cols() == n_train;
 }
 
 void GaussianProcessRegression::refreshPosteriorWeights(
@@ -4770,7 +4680,6 @@ void GaussianProcessRegression::updateModelWithFullData(
         a.resize(0);
         b.resize(0);
         hodlr_factor_ = gpr::linalg::hodlr::HodlrFactor{};
-        clearDensePosteriorFactor();
 #ifdef GPR_LINALG_SCALAPACK
         auto& st = gpr::linalg::ScalapackState::instance();
         st.invalidate_L();
