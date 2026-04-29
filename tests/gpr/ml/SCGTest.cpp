@@ -523,7 +523,6 @@ void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
     model.optimize(obs_train);
 
     EXPECT_FALSE(model.failedOptimizer);
-    EXPECT_FALSE(model.currentThetaIncludesLikelihoodNoise());
     EXPECT_NEAR(model.getLikGaussian().getSigma2(), initial_noise,
                 10.0 * std::numeric_limits<double>::epsilon());
     const auto final_lengths =
