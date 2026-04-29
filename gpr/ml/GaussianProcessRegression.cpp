@@ -171,6 +171,21 @@ private:
     SexpatCF* kernel_ = nullptr;
 };
 
+void writePredictionVectorToObservation(const Observation& query,
+                                        const Eigen::VectorXd& values,
+                                        Observation& out)
+{
+    const Index_t n = query.R.rows();
+    const Index_t D = query.R.cols();
+    out = query;
+    out.E.resize(1, n);
+    out.E = Eigen::Map<const Eigen::RowVectorXd>(values.data(), n);
+    out.G.resize(n, D);
+    out.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                           Eigen::Dynamic, Eigen::ColMajor>>(
+        values.data() + n, n, D);
+}
+
 }  // namespace
 
 struct GaussianProcessRegression::LaplacePosteriorSignature {
@@ -1014,6 +1029,261 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     return true;
 }
 
+bool GaussianProcessRegression::calculateLaplacePosteriorMean(
+    const LaplacePosteriorState& state, const Observation& query,
+    Observation& mean_out,
+    std::vector<Eigen::VectorXd>* owned_factor_mean_vectors)
+{
+    if (!state.valid) return false;
+    const Index_t N_im = query.R.rows();
+    const Index_t D = query.R.cols();
+    if (N_im <= 0 || D <= 0) return false;
+
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
+
+    Eigen::VectorXd uDdim, uDdim2;
+    extractUniqueIndices(R_indices, uDdim);
+    extractUniqueIndices(R_mod_ind, uDdim2);
+
+    const Index_t num_rep1 = getNumberOfRepetitiveIndices(R_indices);
+    const Index_t num_rep2 = getNumberOfRepetitiveIndices(R_mod_ind);
+    if (num_rep1 <= 0 || num_rep2 <= 0) return false;
+
+    Eigen::VectorXd local_mean = Eigen::VectorXd::Zero(R_mod.rows());
+    if (owned_factor_mean_vectors != nullptr) {
+        owned_factor_mean_vectors->assign(
+            state.factors.size(), Eigen::VectorXd::Zero(R_mod.rows()));
+    }
+
+    auto add_block_contribution =
+        [&](const LaplacePosteriorState::GridFactor& factor,
+            const std::size_t factor_idx, const Index_t row_val,
+            const Index_t col_val, const FieldMatrixd& field,
+            const bool transpose_field) -> bool {
+            const Index_t row_start = row_val * num_rep1;
+            const Index_t col_start = col_val * num_rep2;
+            if (row_start < 0 || col_start < 0 ||
+                row_start + num_rep1 > factor.alpha.size() ||
+                col_start + num_rep2 > local_mean.size()) {
+                return false;
+            }
+            if ((!transpose_field &&
+                 (field.rows() != num_rep1 || field.cols() != num_rep2)) ||
+                (transpose_field &&
+                 (field.rows() != num_rep2 || field.cols() != num_rep1))) {
+                return false;
+            }
+
+            const Eigen::Map<const Eigen::VectorXd> weight_block(
+                factor.alpha.data() + row_start, num_rep1);
+            Eigen::VectorXd contribution;
+            if (transpose_field) {
+                contribution = field * weight_block;
+            } else {
+                contribution = field.transpose() * weight_block;
+            }
+            local_mean.segment(col_start, num_rep2).noalias() +=
+                factor.weight * contribution;
+            if (owned_factor_mean_vectors != nullptr) {
+                (*owned_factor_mean_vectors)[factor_idx]
+                    .segment(col_start, num_rep2)
+                    .noalias() += contribution;
+            }
+            return true;
+        };
+
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(R_indices.data(),
+                                                   R_indices.size());
+    Eigen::Map<const Eigen::ArrayXd> ind_Ddim2_copy(R_mod_ind.data(),
+                                                    R_mod_ind.size());
+
+    FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
+    FieldMatrixd C_temp;
+    FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
+
+    x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
+                    (Index_t)R_matrix.cols() + 1);
+    x1_loc_0.setZero();
+    x2_loc_0.resize((Index_t)(ind_Ddim2_copy == 0).count(),
+                    (Index_t)R_mod.cols() + 1);
+    x2_loc_0.setZero();
+    extractCoordinatesByIndex(R_matrix, R_indices, 0, x1_loc_0);
+    extractCoordinatesByIndex(R_mod, R_mod_ind, 0, x2_loc_0);
+
+    if (const_cov_fun && x1_loc_0.rows() > 0 && x2_loc_0.rows() > 0) {
+        const_cov_fun->calculateCovarianceMatrix(x1_loc_0, x2_loc_0,
+                                                 C_temp);
+        for (std::size_t k = 0; k < state.factors.size(); ++k) {
+            const auto& factor = state.factors[k];
+            if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
+                continue;
+            }
+            if (!add_block_contribution(factor, k, 0, 0, C_temp,
+                                        /*transpose_field=*/false)) {
+                return false;
+            }
+        }
+    }
+
+    if (sexpat_cov_func) {
+        laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
+                                                lik_gaussian.get());
+
+        auto process_sexpat_block =
+            [&](FieldMatrixd& x_left, FieldMatrixd& x_right,
+                const Index_t row_val, const Index_t col_val,
+                FieldMatrixIdx& dim_left, FieldMatrixIdx& dim_right,
+                const int derivative_case,
+                const bool transpose_field) -> bool {
+                if (x_left.rows() == 0 || x_right.rows() == 0) return true;
+
+                ScopedSexpatDistanceCache block_geometry(sexpat_cov_func.get(),
+                                                         x_left, x_right);
+                for (std::size_t k = 0; k < state.factors.size(); ++k) {
+                    const auto& factor = state.factors[k];
+                    if (!factor.owned || !factor.valid ||
+                        !(factor.weight > 0.0)) {
+                        continue;
+                    }
+
+                    kernel_guard.applyTheta(factor.theta);
+                    switch (derivative_case) {
+                    case 0:
+                        sexpat_cov_func->calculateCovarianceMatrix(x_left,
+                                                                   x_right,
+                                                                   C_temp);
+                        if (!add_block_contribution(factor, k, row_val,
+                                                    col_val, C_temp,
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    case 1:
+                        sexpat_cov_func->ginput4(x_left, x_right, dim_left,
+                                                 Kdf);
+                        if (Kdf.empty() ||
+                            !add_block_contribution(factor, k, row_val,
+                                                    col_val, Kdf[0],
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    case 2:
+                        sexpat_cov_func->ginput2(x_left, x_right, dim_left,
+                                                 Kdf2);
+                        if (Kdf2.empty() ||
+                            !add_block_contribution(factor, k, row_val,
+                                                    col_val, Kdf2[0],
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    case 3:
+                        sexpat_cov_func->ginput3(x_left, x_right, dim_left,
+                                                 dim_right, Kdf2);
+                        if (Kdf2.empty() ||
+                            !add_block_contribution(factor, k, row_val,
+                                                    col_val, Kdf2[0],
+                                                    transpose_field)) {
+                            return false;
+                        }
+                        break;
+                    default:
+                        return false;
+                    }
+                }
+                return true;
+            };
+
+        if (!process_sexpat_block(x1_loc_0, x2_loc_0, 0, 0, dims1, dims2,
+                                  0, /*transpose_field=*/false)) {
+            return false;
+        }
+
+        if ((ind_Ddim_copy == 0).count() > 0) {
+            for (Index_t i = 0; i < uDdim2.size(); ++i) {
+                const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
+                dims2(0, 0) = pred_block;
+                x2_loc_1.resize(
+                    (Index_t)(ind_Ddim2_copy == pred_block).count(),
+                    (Index_t)R_mod.cols() + 1);
+                x2_loc_1.setZero();
+                extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
+                                          x2_loc_1);
+                if (!process_sexpat_block(
+                        x2_loc_1, x1_loc_0, 0, pred_block, dims2, dims1, 1,
+                        /*transpose_field=*/true)) {
+                    return false;
+                }
+            }
+        }
+
+        if ((ind_Ddim2_copy == 0).count() > 0) {
+            for (Index_t i = 0; i < uDdim.size(); ++i) {
+                const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+                dims1(0, 0) = obs_block;
+                x1_loc_1.resize(
+                    (Index_t)(ind_Ddim_copy == obs_block).count(),
+                    (Index_t)R_matrix.cols() + 1);
+                x1_loc_1.setZero();
+                extractCoordinatesByIndex(R_matrix, R_indices, obs_block,
+                                          x1_loc_1);
+                if (!process_sexpat_block(
+                        x1_loc_1, x2_loc_0, obs_block, 0, dims1, dims2, 1,
+                        /*transpose_field=*/false)) {
+                    return false;
+                }
+            }
+        }
+
+        for (Index_t i = 0; i < uDdim.size(); ++i) {
+            const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+            dims1(0, 0) = obs_block;
+            x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
+                            (Index_t)R_matrix.cols() + 1);
+            x1_loc_1.setZero();
+            extractCoordinatesByIndex(R_matrix, R_indices, obs_block,
+                                      x1_loc_1);
+            for (Index_t j = 0; j < uDdim2.size(); ++j) {
+                const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
+                dims2(0, 0) = pred_block;
+                x2_loc_1.resize(
+                    (Index_t)(ind_Ddim2_copy == pred_block).count(),
+                    (Index_t)R_mod.cols() + 1);
+                x2_loc_1.setZero();
+                extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
+                                          x2_loc_1);
+                const int derivative_case =
+                    obs_block == pred_block ? 2 : 3;
+                if (!process_sexpat_block(
+                        x1_loc_1, x2_loc_1, obs_block, pred_block, dims1,
+                        dims2, derivative_case,
+                        /*transpose_field=*/false)) {
+                    return false;
+                }
+            }
+        }
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (state.signature.mpi_size > 1) {
+        if (local_mean.size() > std::numeric_limits<int>::max()) {
+            return false;
+        }
+        MPI_Allreduce(MPI_IN_PLACE, local_mean.data(),
+                      static_cast<int>(local_mean.size()), MPI_DOUBLE,
+                      MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+
+    writePredictionVectorToObservation(query, local_mean, mean_out);
+    return true;
+}
+
 bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     const LaplacePosteriorState& state, const Observation& query,
     Observation& mean_out, Observation* variance_out)
@@ -1022,14 +1292,6 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     const int N_im = static_cast<int>(query.R.rows());
     const int D = static_cast<int>(query.R.cols());
     if (N_im <= 0 || D <= 0) return false;
-
-    EigenMatrix R_mod;
-    Eigen::VectorXd R_mod_ind;
-    aux::AuxiliaryFunctionality aux_func;
-    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
-    (void)R_mod_ind;
-    ScopedSexpatDistanceCache distance_scope(sexpat_cov_func.get(), R_matrix,
-                                             R_mod);
 
     auto allreduce_sum = [&](FieldMatrixd& values) -> bool {
 #ifdef GPR_LINALG_SCALAPACK
@@ -1043,24 +1305,11 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
         return true;
     };
 
-    mean_out = query;
-    mean_out.E = FieldMatrixd::Zero(1, N_im);
-    mean_out.G = FieldMatrixd::Zero(N_im, D);
-
-    laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
-                                            lik_gaussian.get());
-    for (const auto& factor: state.factors) {
-        if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
-            continue;
-        }
-        kernel_guard.applyTheta(factor.theta);
-        Observation scratch_mu = query;
-        calculatePotentialLocal(scratch_mu, factor.alpha);
-        mean_out.E.noalias() += factor.weight * scratch_mu.E;
-        mean_out.G.noalias() += factor.weight * scratch_mu.G;
-    }
-
-    if (!allreduce_sum(mean_out.E) || !allreduce_sum(mean_out.G)) {
+    std::vector<Eigen::VectorXd> owned_factor_mean_vectors;
+    const bool need_factor_means = variance_out != nullptr;
+    if (!calculateLaplacePosteriorMean(
+            state, query, mean_out,
+            need_factor_means ? &owned_factor_mean_vectors : nullptr)) {
         return false;
     }
 
@@ -1069,13 +1318,18 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
         variance_out->E = FieldMatrixd::Zero(1, N_im);
         variance_out->G = FieldMatrixd::Zero(N_im, D);
 
-        for (const auto& factor: state.factors) {
+        laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
+                                                lik_gaussian.get());
+        for (std::size_t k = 0; k < state.factors.size(); ++k) {
+            const auto& factor = state.factors[k];
             if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
                 continue;
             }
             kernel_guard.applyTheta(factor.theta);
             Observation scratch_mu = query;
-            calculatePotentialLocal(scratch_mu, factor.alpha);
+            writePredictionVectorToObservation(query,
+                                               owned_factor_mean_vectors[k],
+                                               scratch_mu);
 
             Observation scratch_var = query;
             if (factor.hodlr) {
