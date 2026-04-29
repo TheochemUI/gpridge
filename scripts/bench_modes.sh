@@ -16,6 +16,7 @@ PETMAD_DIR="${ROOT}/bench_data/petmad"
 OUT_DIR="${ROOT}/bench_data/modes"
 LOG_DIR="${OUT_DIR}/logs"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
+NYSTROM_RANK="${GPR_NYSTROM_RANK:-0}"
 
 mkdir -p "${LOG_DIR}"
 
@@ -55,7 +56,8 @@ fi
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
-MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING)
+export GPR_NYSTROM_RANK="${NYSTROM_RANK}"
+MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING -x GPR_NYSTROM_RANK)
 
 SUMMARY="${OUT_DIR}/summary.txt"
 : > "${SUMMARY}"
@@ -89,20 +91,23 @@ run_one() {
     # propagate SIGTERM to the child processes mpirun spawned, so the
     # gprd workers keep running long after the timeout fires.
     #
-    # --approx-mode threads the kernel-Cholesky backend through to
-    # the SVGD per-particle oracle path (and any other caller of
-    # evaluateEnergyAndGradientLocal). Default 'none' is the dense
-    # Eigen LLT; 'hodlr' is the gpr/linalg/hodlr/ backend.
+    # --approx-mode threads the kernel-Cholesky backend through local
+    # posterior objectives and particle/grid factors. Default 'none'
+    # is the dense Eigen LLT; 'nystrom' is gpr/linalg/nystrom/.
+    local nystrom_args=()
+    if [[ "${NYSTROM_RANK}" =~ ^[1-9][0-9]*$ ]]; then
+        nystrom_args=(--nystrom-rank "${NYSTROM_RANK}")
+    fi
     if [[ "${sys}" == "cuh2" ]]; then
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${CUH2_ARGS[@]}" --uncertainty-mode "${mode}"
              --hyperparameter-mode "${HYPERPARAMETER_MODE}"
-             --approx-mode "${approx}")
+             --approx-mode "${approx}" "${nystrom_args[@]}")
     else
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}"
              --hyperparameter-mode "${HYPERPARAMETER_MODE}"
-             --approx-mode "${approx}")
+             --approx-mode "${approx}" "${nystrom_args[@]}")
     fi
     local start_ns end_ns wall rc=0
     start_ns=$(date +%s%N)

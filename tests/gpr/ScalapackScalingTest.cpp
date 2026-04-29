@@ -90,6 +90,17 @@ std::string benchmarkApproxModeName()
     }
 }
 
+int benchmarkNystromRank()
+{
+    return readEnvInt("GPR_NYSTROM_RANK", 0);
+}
+
+void configureBenchmarkApproximation(gpr::GaussianProcessRegression& model)
+{
+    model.setApproxMode(benchmarkApproxMode());
+    model.setNystromRank(benchmarkNystromRank());
+}
+
 std::string benchmarkUncertaintyModeName()
 {
     switch (benchmarkUncertaintyMode()) {
@@ -204,7 +215,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    gpr_model.setApproxMode(benchmarkApproxMode());
+    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     // Warm up (BLACS init)
@@ -868,7 +879,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    gpr_model.setApproxMode(benchmarkApproxMode());
+    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -939,7 +950,7 @@ TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    gpr_model.setApproxMode(benchmarkApproxMode());
+    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -1018,7 +1029,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
-    gpr_model.setApproxMode(benchmarkApproxMode());
+    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
@@ -1159,7 +1170,7 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
-    gpr_model.setApproxMode(benchmarkApproxMode());
+    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);

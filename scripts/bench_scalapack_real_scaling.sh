@@ -35,6 +35,7 @@ PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
 APPROX_MODE="${GPR_APPROX_MODE:-none}"
+NYSTROM_RANK="${GPR_NYSTROM_RANK:-0}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 case "${APPROX_MODE}" in
@@ -59,6 +60,7 @@ export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
 export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
 export GPR_UNCERTAINTY_MODE="${UNCERTAINTY_MODE}"
 export GPR_APPROX_MODE="${APPROX_MODE}"
+export GPR_NYSTROM_RANK="${NYSTROM_RANK}"
 
 # readcon-core expects cbindgen during configure. On shared hosts it is
 # often installed with cargo into ~/.cargo/bin without being on PATH in
@@ -72,7 +74,7 @@ mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9
 
-MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE -x GPR_APPROX_MODE)
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE -x GPR_APPROX_MODE -x GPR_NYSTROM_RANK)
 if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
 fi
@@ -117,6 +119,7 @@ write_header() {
 # hyperparameter_mode ${HYPERPARAMETER_MODE}
 # uncertainty_mode ${UNCERTAINTY_MODE}
 # approx_mode ${APPROX_MODE}
+# nystrom_rank ${NYSTROM_RANK}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -308,6 +311,10 @@ run_real_case() {
 run_cuh2_cases() {
     local log_path="${OUT_DIR}/cuh2.log"
     write_header "${log_path}" "cuh2"
+    local nystrom_args=()
+    if [[ "${NYSTROM_RANK}" =~ ^[1-9][0-9]*$ ]]; then
+        nystrom_args=(--nystrom-rank "${NYSTROM_RANK}")
+    fi
     for rank in ${CUH2_RANKS}; do
         echo ">>> cuh2 np=${rank}" >&2
         run_real_case "${log_path}" "${rank}" \
@@ -315,7 +322,8 @@ run_cuh2_cases() {
             --potential cuh2 \
             --uncertainty-mode "${UNCERTAINTY_MODE}" \
             --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
-            --approx-mode "${APPROX_MODE}"
+            --approx-mode "${APPROX_MODE}" \
+            "${nystrom_args[@]}"
     done
 }
 
@@ -340,6 +348,10 @@ run_petmad_cases() {
     require_petmad_input "GPR_SCALAPACK_PETMAD_MODEL" "${PETMAD_MODEL}"
 
     write_header "${log_path}" "petmad"
+    local nystrom_args=()
+    if [[ "${NYSTROM_RANK}" =~ ^[1-9][0-9]*$ ]]; then
+        nystrom_args=(--nystrom-rank "${NYSTROM_RANK}")
+    fi
     for rank in ${PETMAD_RANKS}; do
         echo ">>> petmad np=${rank}" >&2
         run_real_case "${log_path}" "${rank}" \
@@ -351,7 +363,8 @@ run_petmad_cases() {
             --model "${PETMAD_MODEL}" \
             --uncertainty-mode "${UNCERTAINTY_MODE}" \
             --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
-            --approx-mode "${APPROX_MODE}"
+            --approx-mode "${APPROX_MODE}" \
+            "${nystrom_args[@]}"
     done
 }
 
