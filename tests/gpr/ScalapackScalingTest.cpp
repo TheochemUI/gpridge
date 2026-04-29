@@ -102,32 +102,6 @@ std::string benchmarkUncertaintyModeName()
     }
 }
 
-gpr::InputParameters makeSmallHessianRegressionParameters(
-    const std::string& optimization_alg)
-{
-    gpr::InputParameters params;
-    params.gp_sigma2.value = 1e-8;
-    params.jitter_sigma2.value = 1e-6;
-    params.sigma2.value = 1e-8;
-    params.magnSigma2.value = 0.0;
-    params.constSigma2.value = 0.0;
-    params.prior_mu.value = 0;
-    params.prior_nu.value = 20;
-    params.prior_s2.value = 1;
-    params.optimization_alg.value = optimization_alg;
-    params.max_iter.value = 5;
-    params.tolerance_func.value = 1e-4;
-    params.tolerance_sol.value = 1e-4;
-    params.lambda_limit.value = 1e20;
-    params.lambda.value = 10.0;
-    params.check_derivative.value = "false";
-    params.report_level.value = 0;
-    params.es_dist_metric.value = DistanceMetricType::EMD;
-    params.fps_metric.value = DistanceMetricType::EMD;
-    params.fps_history.value = 20;
-    return params;
-}
-
 class ScalapackScalingTest : public ::testing::Test {
 protected:
     // Build a synthetic GP problem with n_obs observations.
