@@ -246,7 +246,17 @@ struct CliArgs {
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
     const char* approx_mode = nullptr;     // --approx-mode none|nystrom
+    int nystrom_rank = 0;                  // --nystrom-rank <m>
 };
+
+int parsePositiveInt(const char* raw)
+{
+    if (raw == nullptr || *raw == '\0') return 0;
+    char* end = nullptr;
+    const long parsed = std::strtol(raw, &end, 10);
+    if (end == raw || *end != '\0' || parsed <= 0) return 0;
+    return static_cast<int>(parsed);
+}
 
 CliArgs parseCli(int argc, char** argv)
 {
@@ -277,6 +287,12 @@ CliArgs parseCli(int argc, char** argv)
             args.variance_accept_tau_relative = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--approx-mode") == 0 && i + 1 < argc)
             args.approx_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--nystrom-rank") == 0 &&
+                 i + 1 < argc)
+            args.nystrom_rank = parsePositiveInt(argv[++i]);
+    }
+    if (args.nystrom_rank <= 0) {
+        args.nystrom_rank = parsePositiveInt(std::getenv("GPR_NYSTROM_RANK"));
     }
     return args;
 }
@@ -356,6 +372,9 @@ int main(int argc, char** argv)
 #endif
             return 2;
         }
+    }
+    if (cli.nystrom_rank > 0 && atomic_dimer.getGPRModel()) {
+        atomic_dimer.getGPRModel()->setNystromRank(cli.nystrom_rank);
     }
 
     // Variance-gated acquisition threshold. Opt-in: zero / sentinel
