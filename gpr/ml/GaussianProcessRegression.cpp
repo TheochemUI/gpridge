@@ -149,28 +149,6 @@ Eigen::Vector3d priorParametersVector(const PriorBase& prior)
     return out;
 }
 
-class ScopedSexpatDistanceCache {
-public:
-    ScopedSexpatDistanceCache(SexpatCF* kernel, const Coord& x1,
-                              const Coord& x2)
-        : kernel_(kernel)
-    {
-        if (kernel_ != nullptr) kernel_->cacheDistances(x1, x2);
-    }
-
-    ~ScopedSexpatDistanceCache()
-    {
-        if (kernel_ != nullptr) kernel_->clearDistanceCache();
-    }
-
-    ScopedSexpatDistanceCache(const ScopedSexpatDistanceCache&) = delete;
-    ScopedSexpatDistanceCache& operator=(const ScopedSexpatDistanceCache&) =
-        delete;
-
-private:
-    SexpatCF* kernel_ = nullptr;
-};
-
 void writePredictionVectorToObservation(const Observation& query,
                                         const Eigen::VectorXd& values,
                                         Observation& out)
@@ -1102,7 +1080,6 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
-    std::vector<FieldMatrixd> Kdf(1), Kdf2(1);
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)R_matrix.cols() + 1);
@@ -1129,19 +1106,20 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     }
 
     if (sexpat_cov_func) {
-        laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
-                                                lik_gaussian.get());
-
         auto process_sexpat_block =
             [&](FieldMatrixd& x_left, FieldMatrixd& x_right,
                 const Index_t row_val, const Index_t col_val,
                 FieldMatrixIdx& dim_left, FieldMatrixIdx& dim_right,
-                const int derivative_case,
+                const uint8_t derivative_options,
                 const bool transpose_field) -> bool {
                 if (x_left.rows() == 0 || x_right.rows() == 0) return true;
 
-                ScopedSexpatDistanceCache block_geometry(sexpat_cov_func.get(),
-                                                         x_left, x_right);
+                SexpatCF::CrossBlockGeometry block_geometry;
+                if (!sexpat_cov_func->buildCrossBlockGeometry(
+                        x_left, x_right, derivative_options, dim_left,
+                        dim_right, block_geometry)) {
+                    return false;
+                }
                 for (std::size_t k = 0; k < state.factors.size(); ++k) {
                     const auto& factor = state.factors[k];
                     if (!factor.owned || !factor.valid ||
@@ -1149,49 +1127,12 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                         continue;
                     }
 
-                    kernel_guard.applyTheta(factor.theta);
-                    switch (derivative_case) {
-                    case 0:
-                        sexpat_cov_func->calculateCovarianceMatrix(x_left,
-                                                                   x_right,
-                                                                   C_temp);
-                        if (!add_block_contribution(factor, k, row_val,
-                                                    col_val, C_temp,
-                                                    transpose_field)) {
-                            return false;
-                        }
-                        break;
-                    case 1:
-                        sexpat_cov_func->ginput4(x_left, x_right, dim_left,
-                                                 Kdf);
-                        if (Kdf.empty() ||
-                            !add_block_contribution(factor, k, row_val,
-                                                    col_val, Kdf[0],
-                                                    transpose_field)) {
-                            return false;
-                        }
-                        break;
-                    case 2:
-                        sexpat_cov_func->ginput2(x_left, x_right, dim_left,
-                                                 Kdf2);
-                        if (Kdf2.empty() ||
-                            !add_block_contribution(factor, k, row_val,
-                                                    col_val, Kdf2[0],
-                                                    transpose_field)) {
-                            return false;
-                        }
-                        break;
-                    case 3:
-                        sexpat_cov_func->ginput3(x_left, x_right, dim_left,
-                                                 dim_right, Kdf2);
-                        if (Kdf2.empty() ||
-                            !add_block_contribution(factor, k, row_val,
-                                                    col_val, Kdf2[0],
-                                                    transpose_field)) {
-                            return false;
-                        }
-                        break;
-                    default:
+                    if (!sexpat_cov_func->evaluateCrossBlockGeometry(
+                            block_geometry, factor.theta, C_temp)) {
+                        return false;
+                    }
+                    if (!add_block_contribution(factor, k, row_val, col_val,
+                                                C_temp, transpose_field)) {
                         return false;
                     }
                 }
@@ -1214,7 +1155,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
                                           x2_loc_1);
                 if (!process_sexpat_block(
-                        x2_loc_1, x1_loc_0, 0, pred_block, dims2, dims1, 1,
+                        x2_loc_1, x1_loc_0, 0, pred_block, dims2, dims1,
+                        OptionsForGradCalculation::D1,
                         /*transpose_field=*/true)) {
                     return false;
                 }
@@ -1232,7 +1174,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 extractCoordinatesByIndex(R_matrix, R_indices, obs_block,
                                           x1_loc_1);
                 if (!process_sexpat_block(
-                        x1_loc_1, x2_loc_0, obs_block, 0, dims1, dims2, 1,
+                        x1_loc_1, x2_loc_0, obs_block, 0, dims1, dims2,
+                        OptionsForGradCalculation::D1,
                         /*transpose_field=*/false)) {
                     return false;
                 }
@@ -1256,11 +1199,12 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 x2_loc_1.setZero();
                 extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
                                           x2_loc_1);
-                const int derivative_case =
-                    obs_block == pred_block ? 2 : 3;
                 if (!process_sexpat_block(
                         x1_loc_1, x2_loc_1, obs_block, pred_block, dims1,
-                        dims2, derivative_case,
+                        dims2,
+                        OptionsForGradCalculation::D1 |
+                            OptionsForGradCalculation::D2 |
+                            OptionsForGradCalculation::D12,
                         /*transpose_field=*/false)) {
                     return false;
                 }
