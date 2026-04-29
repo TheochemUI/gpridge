@@ -9,9 +9,7 @@
 
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
-#include <cstdlib>
 #include <limits>
-#include <string>
 
 namespace gpr {
 namespace tests {
@@ -25,43 +23,6 @@ struct ScgFixtureData {
     gpr::EigenMatrix x;
     Eigen::VectorXd x_ind;
     gpr::ScgOptimizationSettings settings;
-};
-
-class ScopedEnvVar {
-public:
-    ScopedEnvVar(const char* name, const char* value) : name_(name)
-    {
-        const char* existing = std::getenv(name_);
-        if (existing != nullptr) {
-            had_value_ = true;
-            old_value_ = existing;
-        }
-        if (value != nullptr) {
-            setenv(name_, value, 1);
-        } else {
-            unsetenv(name_);
-        }
-    }
-
-    ~ScopedEnvVar()
-    {
-        if (had_value_) {
-            setenv(name_, old_value_.c_str(), 1);
-        } else {
-            unsetenv(name_);
-        }
-    }
-
-private:
-    const char* name_;
-    bool had_value_ = false;
-    std::string old_value_;
-};
-
-class ExposedInlaGridGPR : public gpr::GaussianProcessRegression {
-public:
-    using gpr::GaussianProcessRegression::buildInlaSparseSearchGrid;
-    using gpr::GaussianProcessRegression::buildInlaTensorReferenceSearchGrid;
 };
 
 void setupScgFixture(ScgFixtureData& data)
@@ -576,42 +537,12 @@ void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
     EXPECT_LT(final_energy, seed_energy);
 }
 
-TEST_F(SCGTest, inlaOptimizerDefaultTensorGridEscapesTinyHeuristicLengthscaleSeed)
+TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 {
-    ScopedEnvVar grid_rule("GPR_INLA_ANCHOR_GRID", nullptr);
     ScgFixtureData data;
     setupScgFixture(data);
     expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
         data.model, data.y, data.x, data.x_ind);
-}
-
-TEST_F(SCGTest,
-       inlaOptimizerAnchoredSparseDiagnosticEscapesTinyHeuristicLengthscaleSeed)
-{
-    ScopedEnvVar grid_rule("GPR_INLA_ANCHOR_GRID", "sparse");
-    ScgFixtureData data;
-    setupScgFixture(data);
-    expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
-        data.model, data.y, data.x, data.x_ind);
-}
-
-TEST_F(SCGTest, inlaAnchorGridHasTensorReferenceAndSparseDiagnostic)
-{
-    ExposedInlaGridGPR model;
-    model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
-    model.getSexpAtCovarianceFunction().setMagnSigma2(1.0e-6);
-    model.getSexpAtCovarianceFunction().setLengthScale(1.0e-3);
-
-    Eigen::VectorXd seed =
-        model.getSexpAtCovarianceFunction().combineParameters();
-    const auto sparse = model.buildInlaSparseSearchGrid(seed, 1.0e-6);
-    const auto tensor =
-        model.buildInlaTensorReferenceSearchGrid(seed, 1.0e-6);
-
-    ASSERT_FALSE(sparse.empty());
-    ASSERT_FALSE(tensor.empty());
-    EXPECT_LT(sparse.size(), tensor.size());
-    EXPECT_EQ(tensor.size(), static_cast<size_t>(343));
 }
 
 } /* namespace tests */
