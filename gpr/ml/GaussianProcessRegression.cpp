@@ -2408,8 +2408,12 @@ bool GaussianProcessRegression::assembleExactHessian(
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
-    if (!is_decomposed_succesfully || sexpat_cov_func == nullptr) return false;
-    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+    if (sexpat_cov_func == nullptr) return false;
+    bool use_hodlr = (approx_mode_ == ApproxMode::HODLR);
+    if (!use_hodlr) {
+        if (!is_decomposed_succesfully) return false;
+        if (b.rows() != y.rows()) calculateMeanPrediction(y);
+    }
 
     int mpi_nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
@@ -2418,8 +2422,6 @@ bool GaussianProcessRegression::assembleExactHessian(
 #else
     constexpr bool use_solve_based_trace = false;
 #endif
-
-    bool use_hodlr = (approx_mode_ == ApproxMode::HODLR);
 
     gpr::linalg::hodlr::HodlrFactor hodlr;  // stack-local; clears on return.
     Eigen::VectorXd alpha;
@@ -2486,6 +2488,8 @@ bool GaussianProcessRegression::assembleExactHessian(
 #endif
     }
     if (!use_hodlr) {
+        if (!is_decomposed_succesfully) return false;
+        if (b.rows() != y.rows()) calculateMeanPrediction(y);
         alpha = linalg::back_solve(L, b);
         if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
     }
@@ -3743,7 +3747,11 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
-        evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
+        if (approx_mode_ == ApproxMode::HODLR) {
+            evaluateEnergyAndGradientLocal(theta_anchor, x, x_ind, y, eg);
+        } else {
+            evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
+        }
         if (!std::isfinite(phi_iter) || eg.gradient.size() != p ||
             !eg.gradient.allFinite()) {
             return false;
@@ -3794,8 +3802,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     }
 
     setParameters(theta_anchor);
-    phi_anchor = evaluateEnergy(x, x_ind, y);
-    if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) {
+    if (approx_mode_ == ApproxMode::HODLR) {
+        phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
+    } else {
+        phi_anchor = evaluateEnergy(x, x_ind, y);
+    }
+    if (!std::isfinite(phi_anchor) ||
+        (approx_mode_ != ApproxMode::HODLR && !is_decomposed_succesfully)) {
         return false;
     }
 
