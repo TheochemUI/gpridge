@@ -756,6 +756,18 @@ private:
     /// LaplaceINLA::buildGrid throws); caller falls back to MAP.
     /// No across-call state.
     bool fitLaplaceFromScratch(LaplaceINLA& out);
+    struct LaplacePosteriorSignature;
+    struct LaplacePosteriorState;
+    [[nodiscard]] LaplacePosteriorSignature
+        currentLaplacePosteriorSignature() const;
+    [[nodiscard]] bool ensureLaplacePosterior();
+    [[nodiscard]] bool buildLaplacePosteriorState(
+        const LaplaceINLA& laplace,
+        const LaplacePosteriorSignature& signature,
+        LaplacePosteriorState& state);
+    [[nodiscard]] bool calculateLaplacePosteriorMoments(
+        const LaplacePosteriorState& state, const Observation& query,
+        Observation& mean_out, Observation* variance_out);
 
     /// Build a fresh SVGD particle posterior into the caller-owned out
     /// parameter. Requires a valid LaplaceINLA fit (passed by const ref)
@@ -828,6 +840,7 @@ private:
         HyperparameterOptimizationMode::SCG;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
+    std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
 
     double sigma2;
     double jitter_sigma2;
