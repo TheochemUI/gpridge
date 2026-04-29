@@ -72,6 +72,7 @@ constexpr double kInlaDuplicateTolerance = 1e-12;
 constexpr int kGprHodlrLeafSize = 64;
 constexpr int kGprHodlrMaxRank = 120;
 constexpr double kGprHodlrAcaTolerance = 1e-12;
+constexpr double kGprHodlrPosteriorResidualTolerance = 1e-6;
 constexpr Eigen::Index kDistributedExactHessianConsistencyLimit = 1024;
 
 bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
@@ -766,9 +767,11 @@ void GaussianProcessRegression::calculateVarianceLocal(
                                      /*serial_per_rank=*/true);
 
     const Eigen::VectorXd V = cov_matrix.diagonal();
-    const EigenMatrix Kinv_KK = hodlr_local.solve_mat(KK);
+    const EigenMatrix KK_factor_basis =
+        hasTrainingPermutation() ? permuteTrainingRows(KK) : KK;
+    const EigenMatrix Kinv_KK = hodlr_local.solve_mat(KK_factor_basis);
     const Eigen::RowVectorXd diag_reduction =
-        (KK.array() * Kinv_KK.array()).colwise().sum();
+        (KK_factor_basis.array() * Kinv_KK.array()).colwise().sum();
     const Eigen::VectorXd VarEG_R = V - diag_reduction.transpose();
 
     const Index_t D = image1.R.cols();
@@ -892,6 +895,12 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
         return false;
     }
 
+#ifdef GPR_LINALG_SCALAPACK
+    if (!hasTrainingPermutation() && R_indices.size() > 0) {
+        prepareTrainingPermutation(R_indices);
+    }
+#endif
+
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
                                             lik_gaussian.get());
     kernel_guard.applyTheta(factor.theta);
@@ -909,20 +918,37 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
 
     if (approx_mode_ == ApproxMode::HODLR) {
+        EigenMatrix C_hodlr = C_local;
+        Eigen::VectorXd y_hodlr = signature.y_train;
+        if (hasTrainingPermutation()) {
+            C_hodlr = gpr::permuteSymmetricMatrix(C_hodlr,
+                                                  training_permutation_);
+            y_hodlr = permuteTrainingVector(y_hodlr);
+        }
+
         auto hodlr = std::make_unique<gpr::linalg::hodlr::HodlrFactor>();
-        if (factoriseGprHodlr(*hodlr, C_local)) {
-            factor.alpha = hodlr->solve(signature.y_train);
-            factor.y_dot_alpha = signature.y_train.dot(factor.alpha);
-            factor.phi =
-                0.5 * (static_cast<double>(signature.y_train.size()) *
-                           std::log(2.0 * M_PI) +
-                       hodlr->log_det() + factor.y_dot_alpha) +
-                e_prior;
-            if (std::isfinite(factor.phi) &&
-                std::isfinite(factor.y_dot_alpha)) {
-                factor.hodlr = std::move(hodlr);
-                factor.valid = true;
-                return true;
+        if (factoriseGprHodlr(*hodlr, C_hodlr)) {
+            Eigen::VectorXd alpha_hodlr = hodlr->solve(y_hodlr);
+            const double residual =
+                (C_hodlr * alpha_hodlr - y_hodlr).norm() /
+                std::max(1.0, y_hodlr.norm());
+            if (std::isfinite(residual) &&
+                residual <= kGprHodlrPosteriorResidualTolerance) {
+                factor.alpha = hasTrainingPermutation()
+                                   ? unpermuteTrainingVector(alpha_hodlr)
+                                   : alpha_hodlr;
+                factor.y_dot_alpha = y_hodlr.dot(alpha_hodlr);
+                factor.phi =
+                    0.5 * (static_cast<double>(signature.y_train.size()) *
+                               std::log(2.0 * M_PI) +
+                           hodlr->log_det() + factor.y_dot_alpha) +
+                    e_prior;
+                if (std::isfinite(factor.phi) &&
+                    std::isfinite(factor.y_dot_alpha)) {
+                    factor.hodlr = std::move(hodlr);
+                    factor.valid = true;
+                    return true;
+                }
             }
         }
     }
