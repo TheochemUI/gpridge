@@ -2,9 +2,11 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-// Property test: pin posterior-fit amortisation. Repeated predictive calls on
-// a frozen training state reuse the fitted LAPLACE / SVGD hyperparameter
-// posterior instead of rebuilding the Hessian, CCD grid, and particles.
+// Property test: pin the cache-free architectural claim. With the per-
+// call from-scratch fits in calculatePotentialLaplace +
+// calculatePotentialSVGD, repeated predict calls on a frozen training
+// state should pay the SAME wall every time -- there is no cross-call
+// cache to skip the LaplaceINLA / SVGD fit on later calls.
 //
 // The test runs the predict path N=8 times on the SCG-fixture training
 // state and checks two properties:
@@ -16,9 +18,13 @@
 //      regression that silently fell back to MAP on later calls would
 //      fail.
 //
-//   2. Cost amortisation: ratio mean(wall(2..N)) / wall(1) is < 0.5.
-//      The warm predictive path still evaluates per-grid-point local
-//      Choleskies, but it does not rebuild the outer posterior fit.
+//   2. Cost stability: ratio mean(wall(2..N)) / wall(1) is in [0.5, 1.5].
+//      With a cache, wall(2..N) << wall(1) (only Cholesky reuse, no
+//      Hessian + CCD rebuild), so the ratio would collapse below 0.5.
+//      Without a cache, both calls do the full fit and the ratio is
+//      ~1.0 modulo system-noise jitter. The 0.5-1.5 band tolerates the
+//      jitter; a ratio outside it is the architectural regression
+//      signal.
 
 #include <gtest/gtest.h>
 
@@ -144,7 +150,7 @@ double secondsSince(const std::chrono::steady_clock::time_point& t0)
 
 class CacheFreeFitCostTest : public ::testing::Test {};
 
-TEST_F(CacheFreeFitCostTest, LaplacePredictReusesPosteriorFitAcrossCalls)
+TEST_F(CacheFreeFitCostTest, LaplacePredictWallStaysFlatAcrossRepeatedCalls)
 {
     constexpr int N_CALLS = 8;
     CacheFreeFixture data;
@@ -180,18 +186,25 @@ TEST_F(CacheFreeFitCostTest, LaplacePredictReusesPosteriorFitAcrossCalls)
         }
     }
 
-    // Cost amortisation: warm calls skip the Hessian and CCD rebuild.
+    // Cost stability: mean wall over calls 2..N within [0.5, 1.5] of
+    // call 1's wall. A cache that skipped the Hessian + CCD rebuild on
+    // later calls would push that ratio well below 0.5.
     double mean_rest = 0.0;
     for (int i = 1; i < N_CALLS; ++i) mean_rest += walls[i];
     mean_rest /= (N_CALLS - 1);
     const double ratio = mean_rest / walls[0];
-    EXPECT_LT(ratio, 0.5)
+    EXPECT_GE(ratio, 0.5)
         << "LAPLACE wall ratio " << ratio
-        << " shows repeated posterior refits. Call walls (s): "
+        << " < 0.5 -- a hidden cache appears to be skipping refit on later "
+           "calls. Call walls (s): "
         << walls[0] << " " << walls[1] << " ... " << walls[N_CALLS - 1];
+    EXPECT_LE(ratio, 1.5)
+        << "LAPLACE wall ratio " << ratio
+        << " > 1.5 -- something is regressing dramatically across calls; "
+           "expected flat-ish per-call cost.";
 }
 
-TEST_F(CacheFreeFitCostTest, SVGDPredictReusesPosteriorFitAcrossCalls)
+TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
 {
     constexpr int N_CALLS = 8;
     CacheFreeFixture data;
@@ -215,8 +228,12 @@ TEST_F(CacheFreeFitCostTest, SVGDPredictReusesPosteriorFitAcrossCalls)
             ASSERT_TRUE(std::isfinite(img.E(e)))
                 << "SVGD call " << i << " produced non-finite E(" << e << ").";
         }
-        // SVGD starts from a deterministic CCD pattern, so a frozen
-        // training state gives deterministic particles and predictions.
+        // SVGD has a stochastic-ish particle init via CCD; the CCD
+        // pattern is deterministic, so successive calls on a frozen
+        // training state should produce the same particles and the
+        // same prediction. A cache that froze particles across calls
+        // gives the same answer too -- the wall-time check below is
+        // the discriminator.
         if (i > 0) {
             for (Eigen::Index e = 0; e < img.E.size(); ++e) {
                 EXPECT_NEAR(img.E(e), img_first.E(e), 1e-9)
@@ -230,10 +247,13 @@ TEST_F(CacheFreeFitCostTest, SVGDPredictReusesPosteriorFitAcrossCalls)
     for (int i = 1; i < N_CALLS; ++i) mean_rest += walls[i];
     mean_rest /= (N_CALLS - 1);
     const double ratio = mean_rest / walls[0];
-    EXPECT_LT(ratio, 0.5)
+    EXPECT_GE(ratio, 0.5)
         << "SVGD wall ratio " << ratio
-        << " shows repeated posterior refits. Call walls (s): "
+        << " < 0.5 -- a hidden particle cache appears active. Call walls (s): "
         << walls[0] << " " << walls[1] << " ... " << walls[N_CALLS - 1];
+    EXPECT_LE(ratio, 1.5)
+        << "SVGD wall ratio " << ratio
+        << " > 1.5 -- per-call cost is regressing dramatically across calls.";
 }
 
 }  // namespace tests
