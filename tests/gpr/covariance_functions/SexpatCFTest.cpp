@@ -16,12 +16,16 @@ namespace tests {
 
 namespace {
 
-Eigen::VectorXd logTheta(double sigma2, std::initializer_list<double> lengths)
+Eigen::VectorXd logTheta(double sigma2, std::initializer_list<double> lengths,
+                         double noise = 0.0)
 {
-    Eigen::VectorXd theta(1 + static_cast<Eigen::Index>(lengths.size()));
+    const Eigen::Index theta_size =
+        1 + static_cast<Eigen::Index>(lengths.size()) + (noise > 0.0 ? 1 : 0);
+    Eigen::VectorXd theta(theta_size);
     theta(0) = std::log(sigma2);
     Eigen::Index idx = 1;
     for (double length: lengths) theta(idx++) = std::log(length);
+    if (noise > 0.0) theta(idx) = std::log(noise);
     return theta;
 }
 
@@ -379,7 +383,7 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
     const std::array<Eigen::VectorXd, 2> theta_points{
         logTheta(6.93874748072254e-009, {888.953211438594e-006,
                                          888.953211438594e-006}),
-        logTheta(2.2e-008, {1.7e-003, 3.1e-003})};
+        logTheta(2.2e-008, {1.7e-003, 3.1e-003}, 4.0e-006)};
 
     const auto check_block =
         [&](uint8_t derivative_options, const gpr::FieldMatrixIdx& rhs_dims,
