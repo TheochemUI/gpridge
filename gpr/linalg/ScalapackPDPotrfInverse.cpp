@@ -7,30 +7,30 @@
 #ifdef GPR_LINALG_SCALAPACK
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 #include "Backend.h"
 #include "ScalapackState.h"
 
-// All four virtuals route through the distributed primitives in
-// ScalapackBackend.h. Each linalg::back_solve / forward_solve here is one
-// pdtrsm; KernelInverse::solve is K x = b under K = L L^T, so it costs
-// the pair (L y = b then L^T x = y), not a single triangular solve:
+// All four virtuals operate directly on the distributed L factor owned by
+// this object. Each pdtrsm is one triangular solve; KernelInverse::solve is
+// K x = b under K = L L^T, so it costs the pair (L y = b then L^T x = y),
+// not a single triangular solve:
 //
-//   solve(b)            -> linalg::forward_solve then back_solve
+//   solve(b)            -> two pdtrsm's over an n x 1 RHS
 //                          (two pdtrsm's: L y = b, L^T x = y => x = K^{-1} b)
-//   solve_mat(B)        -> linalg::forward_solve_mat then back_solve_mat
+//   solve_mat(B)        -> two pdtrsm's over an n x nrhs RHS
 //                          (two pdtrsm's, matrix RHS)
-//   log_det()           -> 2 * linalg::log_det_cholesky on the cached L
+//   log_det()           -> diagonal traversal of owned distributed L
 //                          (diag traversal of L with ordered_sum_bcast,
 //                          times 2 to convert sum log L_ii into log|K|)
-//   trace_inv_times(A)  -> linalg::trace_cholesky_solve_scalapack (two
+//   trace_inv_times(A)  -> two pdtrsm's over A's distributed buffer
 //                          pdtrsm's + diag-of-Z reduction; Z = K^{-1} A)
 //
-// None of the four go through Eigen LLT; the dense fallback in the backend
-// triggers only when the caller passes a non-empty L AND the cache is stale,
-// which never happens here because prime_cache_for_op() always seeds the
-// cache with this operator's own L_dist_/L_desc_/n_ before each op.
+// None of the four go through Eigen LLT or ScalapackState's singleton factor
+// storage. ScalapackState supplies the BLACS grid, descriptors, and scatter /
+// gather helpers; numerical kernels consume L_dist_/L_desc_ directly.
 
 namespace gpr {
 namespace linalg {
@@ -51,52 +51,20 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     if (n <= 0) return false;
 
-    // cholesky_distributed performs in-place pdpotrf on the moved-in buffer
-    // and writes the resulting distributed L into ScalapackState's cache.
-    // The EigenMatrix& L it takes is left empty on success (the dense L
-    // is intentionally not materialised; see the contract comment in
-    // ScalapackBackend.h::cholesky).
-    EigenMatrix unused_dense_L;
-    int desc_copy[9];
-    std::copy_n(desc, 9, desc_copy);
-
-    if (!cholesky_distributed(std::move(K_distributed), desc_copy, n,
-                              unused_dense_L)) {
+    int local_desc[9];
+    std::copy_n(desc, 9, local_desc);
+    int info = 0;
+    int one = 1;
+    pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
+    if (info != 0) {
         return false;
     }
 
-    // Copy (not alias) the cached distributed L into this operator's own
-    // state. Aliasing would defeat the multi-operator safety guarantee in
-    // prime_cache_for_op(): if op A held a pointer-equivalent view into
-    // ScalapackState::L_cache_, op B's factorise would reassign that
-    // singleton and op A's solve would silently see B's factor. The
-    // cache size is local_rows(n) * local_cols(n) for the active grid
-    // descriptor; at np=1 that is exactly n*n.
-    auto& st = ScalapackState::instance();
-    const int lr = st.local_rows(n);
-    const int lc = st.local_cols(n);
-    L_dist_.assign(st.cached_L(),
-                   st.cached_L() + static_cast<size_t>(lr) * lc);
-    std::copy_n(st.cached_L_desc(), 9, L_desc_);
+    L_dist_ = std::move(K_distributed);
+    std::copy_n(local_desc, 9, L_desc_);
     n_ = n;
     factored_ = true;
     return true;
-}
-
-void ScalapackPDPotrfInverse::prime_cache_for_op() const
-{
-    auto& st = ScalapackState::instance();
-    // Always reseed the singleton cache from this operator's own L_dist_.
-    // The previous fast-path (return when has_cached_L() && cached_n() ==
-    // n_) was unsafe across multiple operators of the same n: if op A
-    // factorised K_A, then op B factorised K_B (overwriting the singleton
-    // L_cache_), then A.solve(b) would have used B's L and produced a
-    // silently wrong answer. Reseed cost is O(n_local^2) bytes per op
-    // call (a copy of L_dist_ + 9 ints of descriptor); the pdtrsm pair
-    // that follows is O(n^2) FLOPs at np=1 and asymptotically heavier
-    // at np>1, so the reseed sits in the noise of the surrounding solve.
-    std::vector<double> reseed = L_dist_;
-    st.cache_L(std::move(reseed), L_desc_, n_);
 }
 
 Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
@@ -105,18 +73,21 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
         throw std::logic_error(
             "ScalapackPDPotrfInverse: solve called before factorise");
     }
-    prime_cache_for_op();
     // K x = b with K = L L^T factors as: solve L y = b (forward, pdtrsm
-    // with trans=N), then L^T x = y (back, pdtrsm with trans=T). Each
-    // backend free function is exactly one pdtrsm; the distinction from
-    // KernelInverse::solve (which is K^{-1} b end-to-end) is that the
-    // backend names mirror BLAS levels, not Cholesky-solve semantics.
-    // Pass empty L on each call so the backend hits the cached
-    // distributed L path (cached_n() == n_ guarantees the cache hit
-    // after prime_cache_for_op).
-    EigenMatrix empty_L;
-    const Eigen::VectorXd y = forward_solve(empty_L, b);
-    return back_solve(empty_L, y);
+    // with trans=N), then L^T x = y (back, pdtrsm with trans=T).
+    auto& st = ScalapackState::instance();
+    int desc_b[9];
+    int ncols = 1;
+    int one = 1;
+    std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    return st.gather_colvector_root(work.data(), desc_b, n_);
 }
 
 EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
@@ -125,14 +96,21 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
         throw std::logic_error(
             "ScalapackPDPotrfInverse: solve_mat called before factorise");
     }
-    prime_cache_for_op();
     // Solve K X = B via L L^T X = B: forward solve L Y = B, then back
-    // solve L^T X = Y. Both legs go through pdtrsm on the cached
-    // distributed L (forward_solve_mat does the L Y = B leg, back_solve_mat
-    // does the L^T X = Y leg). At np=1 this matches DenseLLT to 1e-10.
-    EigenMatrix empty_L;
-    EigenMatrix Y = forward_solve_mat(empty_L, B);
-    return back_solve_mat(empty_L, Y);
+    // solve L^T X = Y. At np=1 this matches DenseLLT to 1e-10.
+    auto& st = ScalapackState::instance();
+    int desc_b[9];
+    int ncols = static_cast<int>(B.cols());
+    int one = 1;
+    std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    return st.gather(work.data(), desc_b, n_, ncols);
 }
 
 double ScalapackPDPotrfInverse::log_det() const
@@ -141,17 +119,24 @@ double ScalapackPDPotrfInverse::log_det() const
         throw std::logic_error(
             "ScalapackPDPotrfInverse: log_det called before factorise");
     }
-    prime_cache_for_op();
-    // log_det_cholesky on an empty dense L falls through to the cached
-    // distributed L diagonal traversal in ScalapackBackend.h. Returns
-    // sum_i log L_ii (which equals (1/2) log |K|), matching DenseLLT's
-    // convention used in KernelInverseTest.cpp::LogDetMatchesDenseLLT.
-    EigenMatrix empty_L;
-    // log_det_cholesky returns sum_i log(L_ii) i.e. (1/2) log|K|. The
-    // KernelInverse contract returns log|K|, so multiply by 2 to match
-    // DenseLLTInverse::log_det's convention (which is also 2 *
-    // sum_i log(L_ii) per its docstring).
-    return 2.0 * log_det_cholesky(empty_L);
+    auto& st = ScalapackState::instance();
+    const int local_rows = st.local_rows(n_);
+    double local_sum = 0.0;
+    for (int i = 0; i < n_; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(
+            i, st.block_size(), st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(
+            i, st.block_size(), st.mycol(), st.npcol());
+        local_sum += std::log(L_dist_[static_cast<size_t>(local_i) +
+                                      static_cast<size_t>(local_j) *
+                                          static_cast<size_t>(local_rows)]);
+    }
+    if (st.nprocs() > 1) ordered_sum_bcast(&local_sum, 1);
+    return 2.0 * local_sum;
 }
 
 double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
@@ -160,14 +145,41 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
         throw std::logic_error(
             "ScalapackPDPotrfInverse: trace_inv_times called before factorise");
     }
-    prime_cache_for_op();
-    // trace_cholesky_solve_scalapack scatters A through the BLACS layout,
-    // applies two pdtrsm's (L Y = A, L^T Z = Y so Z = K^{-1} A), then
-    // sums the diagonal via owner-aware local extraction +
-    // ordered_sum_bcast. No symmetry exploitation on A; matches the base
-    // contract documented on KernelInverse::trace_inv_times.
-    EigenMatrix empty_L;
-    return trace_cholesky_solve_scalapack(empty_L, A);
+    // Scatter A through the BLACS layout, apply two pdtrsm's
+    // (L Y = A, L^T Z = Y so Z = K^{-1} A), then sum the diagonal via
+    // owner-aware local extraction + ordered_sum_bcast. No symmetry
+    // exploitation on A; matches the base KernelInverse contract.
+    auto& st = ScalapackState::instance();
+    int desc_a[9];
+    int ncols = static_cast<int>(A.cols());
+    int one = 1;
+    std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_a);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_a);
+
+    const int diag_n = std::min(n_, ncols);
+    const int local_rows = st.local_rows(n_);
+    double local_trace = 0.0;
+    for (int i = 0; i < diag_n; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(
+            i, st.block_size(), st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(
+            i, st.block_size(), st.mycol(), st.npcol());
+        local_trace += work[static_cast<size_t>(local_i) +
+                            static_cast<size_t>(local_j) *
+                                static_cast<size_t>(local_rows)];
+    }
+    if (st.nprocs() > 1) ordered_sum_bcast(&local_trace, 1);
+    return local_trace;
 }
 
 }  // namespace linalg

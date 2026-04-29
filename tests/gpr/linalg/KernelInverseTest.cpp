@@ -432,8 +432,7 @@ namespace {
 // exercise the genuine 2x2 BLACS grid with cross-rank pdpotrf and pdtrsm
 // communication, against the same DenseLLT reference at the same 1e-10
 // bar. The MultiOperatorInterleavedNp4 case is the regression lock for
-// the prime_cache_for_op() always-reseed cache-safety fix under real
-// distribution.
+// owned distributed factor state under real distribution.
 constexpr double kScalapackRelTol = 1e-10;
 
 // Assemble the tile-distributed K buffer from a dense fixture by routing
@@ -527,17 +526,10 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatMatchesDenseLLT)
 TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleaved)
 {
     // Sibling-operator regression: two ScalapackPDPotrfInverse instances
-    // of the same n must each produce K_i^{-1} b correctly, even when the
-    // shared ScalapackState::L_cache_ singleton was overwritten by the
-    // most recent factorise. K_b differs from K_a only by a +0.5 diagonal
-    // shift, so Cholesky succeeds on both and the relative error from
-    // returning the wrong factor is well above the 1e-10 tolerance bar.
-    //
-    // Pre-fix: prime_cache_for_op() short-circuited when
-    // cached_n() == n_, so op_a.solve(b) reused op_b's distributed L
-    // and silently returned K_b^{-1} b. After the always-reseed fix,
-    // each prime_cache_for_op() pushes the operator's own L_dist_ back
-    // into the cache; both EXPECT_LT checks below pass.
+    // of the same n must each produce K_i^{-1} b correctly. K_b differs
+    // from K_a only by a +0.5 diagonal shift, so Cholesky succeeds on both
+    // and the relative error from returning the wrong factor is well above
+    // the 1e-10 tolerance bar.
     const auto K_a = makeFixture(kFixtureN);
     auto K_b = makeFixture(kFixtureN);
     K_b.diagonal().array() += 0.5;
@@ -559,12 +551,9 @@ TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleaved)
     int desc_b[9];
     auto K_b_dist = makeDistributedK(K_b, desc_b);
     gpr::linalg::ScalapackPDPotrfInverse op_b;
-    // op_b.factorise overwrites ScalapackState::L_cache_ with K_b's L.
     ASSERT_TRUE(op_b.factorise(std::move(K_b_dist), desc_b, kFixtureN));
 
-    // Interleave the solves: op_a.solve must reseed the cache from its
-    // own L_dist_ rather than reuse op_b's stale L sitting in the
-    // singleton. op_b.solve then must reseed back to K_b's L.
+    // Interleave the solves: each operator must use its own L_dist_.
     const Eigen::VectorXd x_a = op_a.solve(b);
     const Eigen::VectorXd x_b = op_b.solve(b);
 
@@ -573,7 +562,7 @@ TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleaved)
     EXPECT_LT(rel_a, kScalapackRelTol)
         << "op_a leaked op_b's L: rel L2 err = " << rel_a;
     EXPECT_LT(rel_b, kScalapackRelTol)
-        << "op_b cache reseed broken: rel L2 err = " << rel_b;
+        << "op_b used the wrong L: rel L2 err = " << rel_b;
 }
 
 TEST(ScalapackPDPotrfInverseTest, DoesNotMutateSingletonFactorState)
@@ -714,23 +703,13 @@ TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
 
 TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleavedNp4)
 {
-    // Regression lock for the prime_cache_for_op() always-reseed fix under
-    // genuine 2x2 BLACS distribution. Two ScalapackPDPotrfInverse instances
-    // on the same n=kFixtureNp4 are factored back-to-back so op_b's
-    // distributed L overwrites the singleton ScalapackState::L_cache_;
-    // op_a.solve(b) must reseed from its own L_dist_ rather than reuse the
-    // stale singleton -- otherwise the BLACS-distributed pdtrsm would run
-    // against op_b's L slabs on every rank and produce a silently wrong
-    // x_a. The +0.5 diagonal shift on K_b makes the two factors numerically
-    // distinct so a leak surfaces well above the 1e-10 bar (the same way
-    // the MultiOperatorInterleaved np=1 case does).
-    //
-    // Why this is more than the np=1 sibling: at np=1 the L_cache_ aliasing
-    // bug only had to corrupt a single rank's local LAPACK call. At np=4
-    // every rank's prime_cache_for_op() must see the same operator's L
-    // slab (op_a everywhere, then op_b everywhere) or the BLACS pdtrsm
-    // collective deadlocks / produces inconsistent global x. This test
-    // pins both safety properties at once.
+    // Regression lock for owned factors under genuine 2x2 BLACS
+    // distribution. Two ScalapackPDPotrfInverse instances on the same
+    // n=kFixtureNp4 are factored back-to-back; op_a.solve(b) must run
+    // against op_a's L slabs on every rank and op_b.solve(b) against op_b's
+    // slabs on every rank. The +0.5 diagonal shift on K_b makes the two
+    // factors numerically distinct so a leak surfaces well above the
+    // 1e-10 bar.
     const auto K_a = makeFixture(kFixtureNp4);
     auto K_b = makeFixture(kFixtureNp4);
     K_b.diagonal().array() += 0.5;
@@ -762,7 +741,7 @@ TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleavedNp4)
     EXPECT_LT(rel_a, kScalapackRelTol)
         << "op_a leaked op_b's L under 2x2 grid: rel L2 err = " << rel_a;
     EXPECT_LT(rel_b, kScalapackRelTol)
-        << "op_b cache reseed broken under 2x2 grid: rel L2 err = " << rel_b;
+        << "op_b used the wrong L under 2x2 grid: rel L2 err = " << rel_b;
 }
 
 #endif  // GPR_LINALG_SCALAPACK

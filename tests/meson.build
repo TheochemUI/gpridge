@@ -158,9 +158,8 @@ if linalg_backend == 'scalapack'
     #   - np=4 pins the genuine 2x2 BLACS grid path on the kFixtureNp4 = 256
     #     tile-aligned PSD fixture; cross-rank pdpotrf Schur updates and
     #     pdtrsm row/col propagation execute non-trivially. The
-    #     MultiOperatorInterleavedNp4 case is the regression lock for the
-    #     prime_cache_for_op() always-reseed cache-safety fix under real
-    #     distribution.
+    #     MultiOperatorInterleavedNp4 case is the regression lock for owned
+    #     distributed factors under real distribution.
     kernel_inverse_test_exe = executable(
         'test_scalapack_kernel_inverse',
         sources: files('gpr/linalg/KernelInverseTest.cpp'),
