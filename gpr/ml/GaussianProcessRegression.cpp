@@ -2909,7 +2909,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 
 bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 {
-    return false;
+    return true;
 }
 
 void GaussianProcessRegression::refreshPosteriorWeights(
