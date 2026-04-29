@@ -2401,26 +2401,20 @@ bool GaussianProcessRegression::assembleExactHessian(
     // probe inside the inner loop. There is no across-call state;
     // the entire Hessian is built from scratch each call.
     //
-    // approx_mode_ == HODLR routes the per-probe K^{-1} applications
-    // through a stack-local gpr::linalg::hodlr::HodlrFactor: the
-    // dense triangular solve_mat (O(N^3) per probe) becomes a
-    // hierarchical solve_mat (O(N^2 r log N) per probe) and the
-    // explicit dense inverse (O(N^3) once for invC) is replaced by
-    // hodlr.trace_inv_times (O(N^2 r log N) per probe). The
-    // factorisation is built once here and reused across all
-    // p(p+1)/2 probes; it goes out of scope on every return path
-    // so no across-call state survives. The dense path below is
-    // unchanged when approx_mode_ != HODLR.
+    // HODLR-backed mixture modes use the exact rank-local dense Hessian
+    // assembler. The INLA curvature defines the hyperparameter
+    // quadrature geometry, so it stays exact even when predictive grid
+    // factors use a structured linear-solve backend.
     const int p = n_hyperparameters;
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
     if (sexpat_cov_func == nullptr) return false;
-    bool use_hodlr = (approx_mode_ == ApproxMode::HODLR);
-    if (!use_hodlr) {
-        if (!is_decomposed_succesfully) return false;
-        if (b.rows() != y.rows()) calculateMeanPrediction(y);
+    if (approx_mode_ == ApproxMode::HODLR) {
+        return assembleExactHessianLocalDense(x_ind, x, y, p, H);
     }
+    if (!is_decomposed_succesfully) return false;
+    if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
     int mpi_nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
@@ -2430,90 +2424,17 @@ bool GaussianProcessRegression::assembleExactHessian(
     constexpr bool use_solve_based_trace = false;
 #endif
 
-    gpr::linalg::hodlr::HodlrFactor hodlr;  // stack-local; clears on return.
-    Eigen::VectorXd alpha;
+    Eigen::VectorXd alpha = linalg::back_solve(L, b);
     EigenMatrix invC;
-    if (use_hodlr) {
-        // Build / reuse the (permuted, jittered) training kernel K to
-        // hand to factoriseDense. The Eigen-backend path caches K on
-        // the GPR member C after decomposeCovarianceMatrix, so we can
-        // pass it straight through without re-evaluating each kernel
-        // entry. The SCALAPACK path clears C to (0, 0) (the cached
-        // factor lives in ScalapackState, not in the dense C member),
-        // so we rebuild K from the sexpat + const + lik kernels via the
-        // rank-local serial_per_rank=true tile loop. The distributed
-        // applyCovarianceFunction path would Allreduce inside this
-        // already-rank-local consumer (LaplaceINLA mixture predict /
-        // TCOV second-order) and would deadlock under SVGD.
-        const EigenMatrix* K_for_hodlr = nullptr;
-        EigenMatrix C_local;
-        if (mpi_nprocs == 1 && C.size() != 0 && C.rows() == R_matrix.rows()) {
-            K_for_hodlr = &C;
-        } else {
-            evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                             /*serial_per_rank=*/true);
-            if (hasTrainingPermutation()) {
-                C_local = gpr::permuteSymmetricMatrix(C_local,
-                                                      training_permutation_);
-            }
-            if (jitter_sigma2 > 0.0) {
-                C_local.diagonal().array() += jitter_sigma2;
-            }
-            K_for_hodlr = &C_local;
-        }
-        // HODLR knobs match the SVGD oracle path
-        // (evaluateEnergyAndGradientLocal): leaf=64, max_rank=120,
-        // tol=1e-12 keep ||K_HODLR - K||_F / ||K||_F below 1e-7 on
-        // the GP-with-derivatives kernel for PETMAD-style training
-        // data. tests/gpr/ml/laplace/HodlrLaplaceHessianTest.cpp pins
-        // the resulting Hessian Frobenius relative error at <= 1e-5.
-        if (factoriseGprHodlr(hodlr, *K_for_hodlr)) {
-            // alpha must be solved with the *same* operator the
-            // probes use -- mixing dense L^{-T} L^{-1} y with
-            // hodlr.solve_mat(D) inside the bilinear form
-            // (alpha^T E alpha) would couple two different K
-            // approximations and leak the HODLR truncation error
-            // multiplicatively. Using hodlr.solve here keeps every
-            // K^{-1} application in this function tied to the same
-            // factor.
-            alpha = hodlr.solve(permuteTrainingVector(y));
-        } else {
-            // ACA truncation hit a numerically singular M_node; fall
-            // back to the dense path rather than failing the whole
-            // Hessian. The dense factor L is still cached.
-            use_hodlr = false;
-        }
-#ifdef GPR_LINALG_SCALAPACK
-        if (mpi_nprocs > 1) {
-            const int local_hodlr_ok = use_hodlr ? 1 : 0;
-            int global_hodlr_ok = 0;
-            MPI_Allreduce(&local_hodlr_ok, &global_hodlr_ok, 1, MPI_INT,
-                          MPI_MIN, MPI_COMM_WORLD);
-            use_hodlr = (global_hodlr_ok == 1);
-        }
-#endif
-    }
-    if (!use_hodlr) {
-        if (!is_decomposed_succesfully) return false;
-        if (b.rows() != y.rows()) calculateMeanPrediction(y);
-        alpha = linalg::back_solve(L, b);
-        if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
-    }
+    if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
-    // Per-direction probe lambda. Captures alpha + invC + L + hodlr by
-    // ref; each invocation does the per-direction first/second
-    // assembly plus the trace algebra (Williams-Rasmussen 5.9).
-    // Returns quiet_NaN on failure so the caller can short-circuit.
-    // The HODLR branch routes through the directionalCurvatureViaHodlr
-    // helper in gpr/ml/laplace/HodlrCurvatureProbe.h so the dense and
-    // HODLR per-probe formulas live side-by-side in the audit trail.
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
         EigenMatrix first, second;
         assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
                                                  first, second,
-                                                 /*serial_per_rank=*/use_hodlr);
+                                                 /*serial_per_rank=*/false);
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -2524,11 +2445,6 @@ bool GaussianProcessRegression::assembleExactHessian(
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
-
-        if (use_hodlr) {
-            return laplace::directionalCurvatureViaHodlr(
-                hodlr, alpha, first, second, prior_curvature);
-        }
 
         const EigenMatrix solve_first =
             linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
@@ -2601,7 +2517,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
         probe_ctx = linalg::MpiContext::world();
-        if (use_solve_based_trace && !use_hodlr) {
+        if (use_solve_based_trace) {
             probe_kind = linalg::KernelInverse::Kind::Distributed;
         }
     }
