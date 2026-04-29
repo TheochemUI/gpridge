@@ -3335,8 +3335,7 @@ bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 {
 #ifdef GPR_LINALG_SCALAPACK
     return approx_mode_ == ApproxMode::HODLR &&
-           (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
-            uncertainty_mode_ == UncertaintyMode::SVGD);
+           uncertainty_mode_ == UncertaintyMode::SVGD;
 #else
     return false;
 #endif
