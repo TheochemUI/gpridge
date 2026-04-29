@@ -3249,54 +3249,6 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
         return std::numeric_limits<double>::quiet_NaN();
     }
 
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        int nprocs = 1;
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        if (nprocs > 1) {
-            int rank = 0;
-            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-            double energy = std::numeric_limits<double>::quiet_NaN();
-            if (rank == 0) {
-                EigenMatrix C_local;
-                evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
-                                                 /*serial_per_rank=*/true);
-                if (jitter_sigma2 > 0.0)
-                    C_local.diagonal().array() += jitter_sigma2;
-
-                Eigen::LLT<EigenMatrix> llt(C_local);
-                if (llt.info() == Eigen::Success) {
-                    const auto& matrix_llt = llt.matrixLLT();
-                    const auto lower =
-                        matrix_llt.template triangularView<Eigen::Lower>();
-                    const Eigen::VectorXd b_local = lower.solve(y);
-                    const double log_det =
-                        2.0 * matrix_llt.diagonal().array().log().sum();
-                    const double e_data =
-                        0.5 * (static_cast<double>(n) *
-                                   std::log(2.0 * M_PI) +
-                               log_det + b_local.squaredNorm());
-                    double e_prior = 0.0;
-                    if (const_cov_fun)
-                        e_prior -= const_cov_fun->calculateLogPrior();
-                    if (sexpat_cov_func)
-                        e_prior -= sexpat_cov_func->calculateLogPrior();
-                    if (lik_gaussian)
-                        e_prior -= lik_gaussian->evaluateLogPrior();
-                    energy = e_data + e_prior;
-                    if (!std::isfinite(energy)) {
-                        energy = std::numeric_limits<double>::quiet_NaN();
-                    }
-                }
-            }
-            MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-            return energy;
-        }
-    }
-#endif
-
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
                                      /*serial_per_rank=*/true);
