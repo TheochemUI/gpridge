@@ -768,6 +768,10 @@ private:
     [[nodiscard]] bool calculateLaplacePosteriorMoments(
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out, Observation* variance_out);
+    [[nodiscard]] bool calculateLaplacePosteriorMean(
+        const LaplacePosteriorState& state, const Observation& query,
+        Observation& mean_out,
+        std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
 
     /// Build a fresh SVGD particle posterior into the caller-owned out
     /// parameter. Requires a valid LaplaceINLA fit (passed by const ref)
