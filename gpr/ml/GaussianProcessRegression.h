@@ -26,6 +26,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../linalg/hodlr/HodlrFactor.h"
+#include "../linalg/nystrom/NystromFactor.h"
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
@@ -691,6 +692,11 @@ public:
                                         const Eigen::VectorXd& y,
                                         int n_hyperparameters,
                                         Eigen::MatrixXd& H);
+    bool assembleNystromHessianFiniteDifference(const Eigen::VectorXd& x_ind,
+                                                const EigenMatrix& x,
+                                                const Eigen::VectorXd& y,
+                                                int n_hyperparameters,
+                                                Eigen::MatrixXd& H);
 
     // NOTE(rg): should be private
     std::unique_ptr<SexpatCF> sexpat_cov_func;
@@ -776,6 +782,7 @@ private:
         Eigen::VectorXd alpha;
         EigenMatrix L;
         std::unique_ptr<gpr::linalg::hodlr::HodlrFactor> hodlr;
+        std::unique_ptr<gpr::linalg::nystrom::NystromFactor> nystrom;
         bool valid = false;
     };
     struct LaplacePosteriorState;
@@ -868,6 +875,9 @@ private:
     void calculateVarianceLocal(
         Observation& image1,
         const gpr::linalg::hodlr::HodlrFactor& hodlr_local);
+    void calculateVarianceLocal(
+        Observation& image1,
+        const gpr::linalg::nystrom::NystromFactor& nystrom_local);
     bool calculateLaplaceGridMoments(const LaplaceINLA& laplace,
                                      const Observation& query,
                                      Observation& mean_out,
