@@ -2,29 +2,11 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-// Property test: pin the cache-free architectural claim. With the per-
-// call from-scratch fits in calculatePotentialLaplace +
-// calculatePotentialSVGD, repeated predict calls on a frozen training
-// state should pay the SAME wall every time -- there is no cross-call
-// cache to skip the LaplaceINLA / SVGD fit on later calls.
-//
-// The test runs the predict path N=8 times on the SCG-fixture training
-// state and checks two properties:
-//
-//   1. Output stability: every call writes a finite (E, G), and the
-//      mean of calls 2..N matches call 1 within 1e-9 absolute. A hidden
-//      cache that returned a stale prediction would still pass this
-//      check (caches are correct by construction) but a dispatch
-//      regression that silently fell back to MAP on later calls would
-//      fail.
-//
-//   2. Cost stability: ratio mean(wall(2..N)) / wall(1) is in [0.5, 1.5].
-//      With a cache, wall(2..N) << wall(1) (only Cholesky reuse, no
-//      Hessian + CCD rebuild), so the ratio would collapse below 0.5.
-//      Without a cache, both calls do the full fit and the ratio is
-//      ~1.0 modulo system-noise jitter. The 0.5-1.5 band tolerates the
-//      jitter; a ratio outside it is the architectural regression
-//      signal.
+// Property test: pin the training-hyperposterior lifecycle. Laplace-INLA
+// prediction builds a CCD posterior representation for one fixed training
+// state, then reuses that representation across query predictions. Changing
+// the training targets must rebuild the representation and change the
+// prediction.
 
 #include <gtest/gtest.h>
 
@@ -45,6 +27,7 @@ namespace {
 
 struct CacheFreeFixture {
     GaussianProcessRegression model;
+    Observation obs_train;
     Eigen::VectorXd w;
     Eigen::VectorXd y;
     EigenMatrix x;
@@ -126,18 +109,17 @@ void setupCacheFreeFixture(CacheFreeFixture& data)
     gpr_parameters.jitter_sigma2 = 0.;
     data.model.setParameters(gpr_parameters);
 
-    Observation obs_train;
-    obs_train.R.resize(2, 6);
-    obs_train.E.resize(1, 2);
-    obs_train.G.resize(2, 6);
-    obs_train.R = data.x.topRows(2);
-    obs_train.E(0, 0) = data.y(0);
-    obs_train.E(0, 1) = data.y(1);
+    data.obs_train.R.resize(2, 6);
+    data.obs_train.E.resize(1, 2);
+    data.obs_train.G.resize(2, 6);
+    data.obs_train.R = data.x.topRows(2);
+    data.obs_train.E(0, 0) = data.y(0);
+    data.obs_train.E(0, 1) = data.y(1);
     for (int dim = 0; dim < 6; ++dim) {
-        obs_train.G(0, dim) = data.y(2 + 2 * dim);
-        obs_train.G(1, dim) = data.y(3 + 2 * dim);
+        data.obs_train.G(0, dim) = data.y(2 + 2 * dim);
+        data.obs_train.G(1, dim) = data.y(3 + 2 * dim);
     }
-    data.model.updateModelWithFullData(obs_train);
+    data.model.updateModelWithFullData(data.obs_train);
 }
 
 double secondsSince(const std::chrono::steady_clock::time_point& t0)
@@ -150,7 +132,8 @@ double secondsSince(const std::chrono::steady_clock::time_point& t0)
 
 class CacheFreeFitCostTest : public ::testing::Test {};
 
-TEST_F(CacheFreeFitCostTest, LaplacePredictWallStaysFlatAcrossRepeatedCalls)
+TEST_F(CacheFreeFitCostTest,
+       LaplacePredictReusesTrainingPosteriorAcrossRepeatedCalls)
 {
     constexpr int N_CALLS = 8;
     CacheFreeFixture data;
@@ -174,9 +157,6 @@ TEST_F(CacheFreeFitCostTest, LaplacePredictWallStaysFlatAcrossRepeatedCalls)
                 << "LAPLACE call " << i << " produced non-finite E(" << e
                 << ").";
         }
-        // Output stability: every call returns the same prediction
-        // (within FP round-off). A dispatch regression that silently
-        // routed to MAP on later calls would fail this.
         if (i > 0) {
             for (Eigen::Index e = 0; e < img.E.size(); ++e) {
                 EXPECT_NEAR(img.E(e), img_first.E(e), 1e-9)
@@ -186,22 +166,41 @@ TEST_F(CacheFreeFitCostTest, LaplacePredictWallStaysFlatAcrossRepeatedCalls)
         }
     }
 
-    // Cost stability: mean wall over calls 2..N within [0.5, 1.5] of
-    // call 1's wall. A cache that skipped the Hessian + CCD rebuild on
-    // later calls would push that ratio well below 0.5.
     double mean_rest = 0.0;
     for (int i = 1; i < N_CALLS; ++i) mean_rest += walls[i];
     mean_rest /= (N_CALLS - 1);
     const double ratio = mean_rest / walls[0];
-    EXPECT_GE(ratio, 0.5)
+    EXPECT_LT(ratio, 0.75)
         << "LAPLACE wall ratio " << ratio
-        << " < 0.5 -- a hidden cache appears to be skipping refit on later "
-           "calls. Call walls (s): "
+        << " >= 0.75 -- repeated predictions are rebuilding the training "
+           "hyperposterior. Call walls (s): "
         << walls[0] << " " << walls[1] << " ... " << walls[N_CALLS - 1];
-    EXPECT_LE(ratio, 1.5)
-        << "LAPLACE wall ratio " << ratio
-        << " > 1.5 -- something is regressing dramatically across calls; "
-           "expected flat-ish per-call cost.";
+}
+
+TEST_F(CacheFreeFitCostTest, LaplacePredictRebuildsWhenTrainingTargetsChange)
+{
+    CacheFreeFixture data;
+    setupCacheFreeFixture(data);
+
+    Observation query;
+    query.R = data.x.topRows(3);
+
+    Observation baseline = query;
+    data.model.calculatePotentialLaplace(baseline);
+
+    Observation repeated = query;
+    data.model.calculatePotentialLaplace(repeated);
+    ASSERT_TRUE(baseline.E.isApprox(repeated.E, 1e-9));
+
+    Observation shifted_train = data.obs_train;
+    shifted_train.E.array() += 0.02;
+    data.model.updateModelWithFullData(shifted_train);
+
+    Observation shifted = query;
+    data.model.calculatePotentialLaplace(shifted);
+    ASSERT_EQ(shifted.E.size(), baseline.E.size());
+    EXPECT_FALSE(shifted.E.isApprox(baseline.E, 1e-10))
+        << "LAPLACE prediction stayed identical after training targets changed.";
 }
 
 TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
