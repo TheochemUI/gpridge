@@ -69,6 +69,17 @@ ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
 constexpr int kInlaAnchorNodesPerDimension = 7;
 constexpr double kInlaMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
 constexpr double kInlaDuplicateTolerance = 1e-12;
+constexpr int kGprHodlrLeafSize = 64;
+constexpr int kGprHodlrMaxRank = 120;
+constexpr double kGprHodlrAcaTolerance = 1e-12;
+
+bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
+                       const EigenMatrix& kernel)
+{
+    return factor.factoriseDense(kernel, kGprHodlrLeafSize,
+                                 kGprHodlrMaxRank,
+                                 kGprHodlrAcaTolerance);
+}
 
 std::vector<double> inlaClenshawCurtisLogNodes(double lower, double upper)
 {
@@ -903,8 +914,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
         if (approx_mode_ == ApproxMode::HODLR) {
             auto hodlr =
                 std::make_unique<gpr::linalg::hodlr::HodlrFactor>();
-            if (hodlr->factoriseDense(C_local, /*leaf_size=*/64,
-                                      /*max_rank=*/120, /*tol=*/1e-8)) {
+            if (factoriseGprHodlr(*hodlr, C_local)) {
                 factor.alpha = hodlr->solve(signature.y_train);
                 factor.y_dot_alpha = signature.y_train.dot(factor.alpha);
                 const double e_data =
@@ -1867,11 +1877,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     } else if (approx_mode_ == ApproxMode::HODLR) {
         gpr::linalg::hodlr::HodlrFactor hodlr;
         // Defaults match the HodlrBackendTest fixture: leaf=64,
-        // max_rank=120, tol=1e-8 keep ||K_HODLR - K||_F / ||K||_F
+        // max_rank=120, tol=1e-12 keep ||K_HODLR - K||_F / ||K||_F
         // below 1e-7 on the (n_obs * (D+1)) stacked GP-with-derivatives
         // kernel for PET-MAD-style training data.
-        if (!hodlr.factoriseDense(C_local, /*leaf_size=*/64,
-                                  /*max_rank=*/120, /*tol=*/1e-8)) {
+        if (!factoriseGprHodlr(hodlr, C_local)) {
             factorise_ok = false;
         } else {
             alpha_local = hodlr.solve(y);
@@ -2142,7 +2151,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Math is invariant: alpha_HODLR == back_solve(L, b) up to ACA tol;
     // invC_HODLR == cholesky_inverse(L) up to ACA tol. The reciprocal
     // tol budget is set by the SCG tolerance_func/tolerance_sol; on the
-    // PETMAD-style fixture HODLR ACA tol=1e-8 yields ||grad delta||
+    // PETMAD-style fixture HODLR ACA tol=1e-12 yields ||grad delta||
     // below 1e-4 (validated in HodlrSCGOracleTest).
     //
     // Cost split (n = n_obs * (D+1)):
@@ -2336,8 +2345,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
             K_for_hodlr = &C_local;
         }
         gpr::linalg::hodlr::HodlrFactor hodlr;
-        if (hodlr.factoriseDense(*K_for_hodlr, /*leaf_size=*/64,
-                                 /*max_rank=*/120, /*tol=*/1e-8)) {
+        if (factoriseGprHodlr(hodlr, *K_for_hodlr)) {
             const Eigen::VectorXd alpha_h =
                 hodlr.solve(permuteTrainingVector(y));
             const double curv = laplace::directionalCurvatureViaHodlr(
@@ -2455,12 +2463,11 @@ bool GaussianProcessRegression::assembleExactHessian(
         }
         // HODLR knobs match the SVGD oracle path
         // (evaluateEnergyAndGradientLocal): leaf=64, max_rank=120,
-        // tol=1e-8 keep ||K_HODLR - K||_F / ||K||_F below 1e-7 on
+        // tol=1e-12 keep ||K_HODLR - K||_F / ||K||_F below 1e-7 on
         // the GP-with-derivatives kernel for PETMAD-style training
         // data. tests/gpr/ml/laplace/HodlrLaplaceHessianTest.cpp pins
         // the resulting Hessian Frobenius relative error at <= 1e-5.
-        if (hodlr.factoriseDense(*K_for_hodlr, /*leaf_size=*/64,
-                                 /*max_rank=*/120, /*tol=*/1e-8)) {
+        if (factoriseGprHodlr(hodlr, *K_for_hodlr)) {
             // alpha must be solved with the *same* operator the
             // probes use -- mixing dense L^{-T} L^{-1} y with
             // hodlr.solve_mat(D) inside the bilinear form
@@ -3185,7 +3192,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // O(n^3) cholesky_inverse(L) call inside evaluateGradient with an
     // O(n^2 r log(n/leaf)) HodlrFactor::solve_mat(Identity) instead.
     //
-    // HODLR factoriseDense leaf=64, max_rank=120, tol=1e-8 mirror the
+    // HODLR factor settings mirror the
     // HodlrSVGDOracle defaults; validated end-to-end in
     // tests/gpr/ml/laplace/HodlrSVGDOracleTest.cpp and tests/gpr/linalg/
     // HodlrBackendTest.cpp.
@@ -3198,8 +3205,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // factor object.
     if (linalg::cholesky(C, L)) {
         if (approx_mode_ == ApproxMode::HODLR) {
-            (void)hodlr_factor_.factoriseDense(C, /*leaf_size=*/64,
-                                               /*max_rank=*/120, /*tol=*/1e-8);
+            (void)factoriseGprHodlr(hodlr_factor_, C);
         }
         return true;
     }
@@ -3216,9 +3222,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         C.diagonal().array() += rescue_jitter;
         if (linalg::cholesky(C, L)) {
             if (approx_mode_ == ApproxMode::HODLR) {
-                (void)hodlr_factor_.factoriseDense(C, /*leaf_size=*/64,
-                                                   /*max_rank=*/120,
-                                                   /*tol=*/1e-8);
+                (void)factoriseGprHodlr(hodlr_factor_, C);
             }
             return true;
         }
