@@ -2573,18 +2573,14 @@ bool GaussianProcessRegression::assembleExactHessian(
     // probe inside the inner loop. There is no across-call state;
     // the entire Hessian is built from scratch each call.
     //
-    // HODLR-backed mixture modes use the exact rank-local dense Hessian
-    // assembler. The INLA curvature defines the hyperparameter
-    // quadrature geometry, so it stays exact even when predictive grid
-    // factors use a structured linear-solve backend.
+    // The INLA curvature defines the hyperparameter quadrature geometry.
+    // Keep this Hessian on the exact distributed Cholesky path even when
+    // prediction uses a structured backend.
     const int p = n_hyperparameters;
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
     if (sexpat_cov_func == nullptr) return false;
-    if (approx_mode_ == ApproxMode::HODLR) {
-        return assembleExactHessianLocalDense(x_ind, x, y, p, H);
-    }
     if (!is_decomposed_succesfully) return false;
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
