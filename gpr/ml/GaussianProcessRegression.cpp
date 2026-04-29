@@ -962,8 +962,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 
     kernel_guard.restore();
     if (!decomposeCovarianceMatrix(R_matrix, R_indices)) return false;
-    calculateMeanPrediction(signature.y_train);
-    calculatePosteriorMeanPrediction();
+    refreshPosteriorWeights(signature.y_train);
 
     for (int k = 0; k < K; ++k) {
         if (!valid_buf[static_cast<std::size_t>(k)] ||
@@ -3236,6 +3235,31 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     a = linalg::back_solve(L, b);
 }
 
+bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
+{
+#ifdef GPR_LINALG_SCALAPACK
+    return approx_mode_ == ApproxMode::HODLR &&
+           (uncertainty_mode_ == UncertaintyMode::LAPLACE ||
+            uncertainty_mode_ == UncertaintyMode::SVGD);
+#else
+    return false;
+#endif
+}
+
+void GaussianProcessRegression::refreshPosteriorWeights(
+    const Eigen::VectorXd& y)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    if (usesRankOwnedMixturePosterior()) {
+        b.resize(0);
+        a.resize(0);
+        return;
+    }
+#endif
+    calculateMeanPrediction(y);
+    calculatePosteriorMeanPrediction();
+}
+
 void GaussianProcessRegression::calculateMeanPrediction(
     const Eigen::VectorXd& y)
 {
@@ -4593,8 +4617,7 @@ void GaussianProcessRegression::updateModelWithFullData(
                        "re-evaluation with full dataset.\n";
         }
     } else {
-        calculateMeanPrediction(energy_and_gradient);
-        calculatePosteriorMeanPrediction();
+        refreshPosteriorWeights(energy_and_gradient);
     }
 
     if (this->report_level >= 2) {
