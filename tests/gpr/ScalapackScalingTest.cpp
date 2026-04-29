@@ -814,7 +814,6 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -884,7 +883,6 @@ TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -963,7 +961,6 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
-    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
@@ -1102,7 +1099,6 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
-    configureBenchmarkApproximation(gpr_model);
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
