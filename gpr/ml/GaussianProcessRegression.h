@@ -683,6 +683,11 @@ public:
                               const Eigen::VectorXd& y,
                               int n_hyperparameters,
                               Eigen::MatrixXd& H);
+    bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
+                                        const EigenMatrix& x,
+                                        const Eigen::VectorXd& y,
+                                        int n_hyperparameters,
+                                        Eigen::MatrixXd& H);
 
     // NOTE(rg): should be private
     std::unique_ptr<SexpatCF> sexpat_cov_func;

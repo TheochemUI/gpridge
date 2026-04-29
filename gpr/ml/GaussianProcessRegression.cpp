@@ -2625,6 +2625,117 @@ bool GaussianProcessRegression::assembleExactHessian(
     return true;
 }
 
+bool GaussianProcessRegression::assembleExactHessianLocalDense(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
+{
+    const int p = n_hyperparameters;
+    H = Eigen::MatrixXd::Constant(p, p,
+                                  std::numeric_limits<double>::quiet_NaN());
+    if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
+        return false;
+    }
+
+    EigenMatrix C_local;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
+                                     /*serial_per_rank=*/true);
+    if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+
+    Eigen::LLT<EigenMatrix> llt(C_local);
+    if (llt.info() != Eigen::Success) return false;
+
+    const Eigen::VectorXd alpha = llt.solve(y);
+    const EigenMatrix invC =
+        llt.solve(EigenMatrix::Identity(C_local.rows(), C_local.cols()));
+
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        EigenMatrix first, second;
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                 first, second,
+                                                 /*serial_per_rank=*/true);
+        if (first.size() == 0 || second.size() == 0) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+        const EigenMatrix solve_first = llt.solve(first);
+        const double trace_adad =
+            linalg::trace_product(solve_first, solve_first.transpose());
+        const double trace_ae = linalg::trace_product(invC, second);
+        const Eigen::VectorXd v = first * alpha;
+        const Eigen::VectorXd z = llt.solve(v);
+        const double quad = v.dot(z);
+        const double alpha_e_alpha = alpha.dot(second * alpha);
+        const double curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            prior_curvature;
+        return std::isfinite(curvature)
+                   ? curvature
+                   : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    const int n_diag = p;
+    const int n_off = p * (p - 1) / 2;
+    const int n_probes = n_diag + n_off;
+
+    auto direction_for_probe = [p, n_diag](int probe_idx) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        if (probe_idx < n_diag) {
+            direction(probe_idx) = 1.0;
+            return direction;
+        }
+
+        int off_idx = probe_idx - n_diag;
+        for (int i = 0; i < p; ++i) {
+            const int row_count = p - i - 1;
+            if (off_idx < row_count) {
+                const int j = i + 1 + off_idx;
+                direction(i) = 1.0;
+                direction(j) = 1.0;
+                return direction;
+            }
+            off_idx -= row_count;
+        }
+        return direction;
+    };
+
+    const std::function<double(int)> probe_by_index = [&](int probe_idx) {
+        return probe(direction_for_probe(probe_idx));
+    };
+
+    linalg::MpiContext probe_ctx = linalg::MpiContext::local();
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) probe_ctx = linalg::MpiContext::world();
+#endif
+
+    const linalg::ProbeExecutor probe_exec;
+    const Eigen::VectorXd probe_values =
+        probe_exec.run(n_probes, probe_by_index,
+                       linalg::KernelInverse::Kind::RankLocal, probe_ctx);
+    if (probe_values.size() != n_probes || !probe_values.allFinite()) {
+        return false;
+    }
+
+    for (int i = 0; i < p; ++i) H(i, i) = probe_values(i);
+    int off_idx = 0;
+    for (int i = 0; i < p; ++i) {
+        for (int j = i + 1; j < p; ++j, ++off_idx) {
+            const double h_sum = probe_values(n_diag + off_idx);
+            const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
+            H(i, j) = h_ij;
+            H(j, i) = h_ij;
+        }
+    }
+
+    return true;
+}
+
 bool GaussianProcessRegression::fitSVGDFromScratch(
     const LaplaceINLA& laplace, laplace::SteinVariational& out)
 {
@@ -3737,6 +3848,12 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     auto clip_to_bounds = [&](const Eigen::VectorXd& theta) {
         return inlaClipToLogBox(theta, lower, upper);
     };
+    auto assemble_anchor_hessian = [&](Eigen::MatrixXd& H_out) {
+        if (approx_mode_ == ApproxMode::HODLR) {
+            return assembleExactHessianLocalDense(x_ind, x, y, p, H_out);
+        }
+        return assembleExactHessian(x_ind, x, y, p, H_out);
+    };
 
     double phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
     if (!std::isfinite(phi_anchor)) return false;
@@ -3762,7 +3879,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         phi_anchor = phi_iter;
 
         Eigen::MatrixXd H_iter;
-        if (!assembleExactHessian(x_ind, x, y, p, H_iter)) return false;
+        if (!assemble_anchor_hessian(H_iter)) return false;
 
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_iter);
         if (solver.info() != Eigen::Success) return false;
@@ -3816,7 +3933,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     }
 
     Eigen::MatrixXd H;
-    if (!assembleExactHessian(x_ind, x, y, p, H)) return false;
+    if (!assemble_anchor_hessian(H)) return false;
 
     LaplaceINLA local_laplace;
     try {
