@@ -297,6 +297,19 @@ TEST(ScalapackScalingEnvTest, BenchmarkApproxModeIgnoresHodlr)
     }
 }
 
+TEST(ScalapackScalingEnvTest, BenchmarkNystromRankParsesEnv)
+{
+    const char* old = std::getenv("GPR_NYSTROM_RANK");
+    const std::string old_value = old == nullptr ? "" : old;
+    setenv("GPR_NYSTROM_RANK", "48", 1);
+    EXPECT_EQ(benchmarkNystromRank(), 48);
+    if (old == nullptr) {
+        unsetenv("GPR_NYSTROM_RANK");
+    } else {
+        setenv("GPR_NYSTROM_RANK", old_value.c_str(), 1);
+    }
+}
+
 TEST(ScalapackScalingEnvTest, PublicApproxModeIgnoresHodlr)
 {
     gpr::GaussianProcessRegression gpr_model;
