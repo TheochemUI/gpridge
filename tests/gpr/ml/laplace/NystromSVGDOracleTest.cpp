@@ -50,8 +50,13 @@ namespace gpr {
 namespace tests {
 namespace {
 
+class NystromOracleProbe : public GaussianProcessRegression {
+public:
+    using GaussianProcessRegression::evaluateEnergyLocalOnly;
+};
+
 struct OracleFixture {
-    GaussianProcessRegression model;
+    NystromOracleProbe model;
     Eigen::VectorXd w_star;
     Eigen::VectorXd y;
     EigenMatrix x;
