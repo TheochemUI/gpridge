@@ -794,7 +794,14 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     LaplaceINLA local_laplace;
-    if (!fitLaplaceFromScratch(local_laplace)) {
+    const bool saved_theta_includes_noise =
+        theta_includes_likelihood_noise_;
+    laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
+                                         lik_gaussian.get());
+    const bool laplace_fit_ok = fitLaplaceFromScratch(local_laplace);
+    fit_guard.restore();
+    theta_includes_likelihood_noise_ = saved_theta_includes_noise;
+    if (!laplace_fit_ok) {
         laplace_posterior_.reset();
         return false;
     }
