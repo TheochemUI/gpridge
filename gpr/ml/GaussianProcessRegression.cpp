@@ -4235,6 +4235,14 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
     has_been_optimized_ = true;
+    const bool force_exact_laplace = uncertainty_mode_ == UncertaintyMode::LAPLACE &&
+                                     approx_mode_ == ApproxMode::HODLR;
+    std::unique_ptr<ScopedApproxModeOverride> approx_guard;
+    if (force_exact_laplace) {
+        approx_guard = std::make_unique<ScopedApproxModeOverride>(
+            approx_mode_, ApproxMode::NONE);
+    }
+
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
         optimizeLaplaceINLA(observation);
