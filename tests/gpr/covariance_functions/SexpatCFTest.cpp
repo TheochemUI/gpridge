@@ -8,10 +8,34 @@
 
 #include "SexpatCFTest.h"
 
+#include <array>
 #include <cmath>
 
 namespace gpr {
 namespace tests {
+
+namespace {
+
+Eigen::VectorXd logTheta(double sigma2, std::initializer_list<double> lengths)
+{
+    Eigen::VectorXd theta(1 + static_cast<Eigen::Index>(lengths.size()));
+    theta(0) = std::log(sigma2);
+    Eigen::Index idx = 1;
+    for (double length: lengths) theta(idx++) = std::log(length);
+    return theta;
+}
+
+void expectMatrixNear(const gpr::FieldMatrixd& actual,
+                      const gpr::FieldMatrixd& expected,
+                      const double rel_tol, const char* label)
+{
+    ASSERT_EQ(actual.rows(), expected.rows()) << label;
+    ASSERT_EQ(actual.cols(), expected.cols()) << label;
+    const double denom = std::max(1.0, expected.norm());
+    EXPECT_LE((actual - expected).norm() / denom, rel_tol) << label;
+}
+
+}  // namespace
 
 SexpAtTest::SexpAtTest()
 {
@@ -339,6 +363,71 @@ TEST_F(SexpAtTest, sexpat_ginput3)
                 << "]` is not equal to the expected one.";
         }
     }
+}
+
+TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
+{
+    constexpr double rel_tol = 1e-12;
+    gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    dims1(0, 0) = 1;
+    dims2(0, 0) = 2;
+
+    sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
+
+    const std::array<Eigen::VectorXd, 2> theta_points{
+        logTheta(6.93874748072254e-009, {888.953211438594e-006,
+                                         888.953211438594e-006}),
+        logTheta(2.2e-008, {1.7e-003, 3.1e-003})};
+
+    const auto check_block =
+        [&](gpr::SexpatCF::CrossBlockKind kind, const char* label) {
+            gpr::SexpatCF::CrossBlockGeometry geometry;
+            ASSERT_TRUE(sexpat.buildCrossBlockGeometry(x1, x2, kind, dims1,
+                                                       dims2, geometry))
+                << label;
+
+            for (const auto& theta: theta_points) {
+                sexpat.setParameters(theta);
+
+                gpr::Coord x2_ref = x2;
+                gpr::FieldMatrixd expected;
+                std::vector<gpr::FieldMatrixd> blocks;
+                switch (kind) {
+                case gpr::SexpatCF::CrossBlockKind::ValueValue:
+                    sexpat.calculateCovarianceMatrix(x1, x2_ref, expected);
+                    break;
+                case gpr::SexpatCF::CrossBlockKind::DerivValue:
+                    sexpat.ginput4(x1, x2_ref, dims1, blocks);
+                    ASSERT_EQ(blocks.size(), 1) << label;
+                    expected = blocks[0];
+                    break;
+                case gpr::SexpatCF::CrossBlockKind::DerivDerivSame:
+                    sexpat.ginput2(x1, x2_ref, dims1, blocks);
+                    ASSERT_EQ(blocks.size(), 1) << label;
+                    expected = blocks[0];
+                    break;
+                case gpr::SexpatCF::CrossBlockKind::DerivDerivDiff:
+                    sexpat.ginput3(x1, x2_ref, dims1, dims2, blocks);
+                    ASSERT_EQ(blocks.size(), 1) << label;
+                    expected = blocks[0];
+                    break;
+                }
+
+                gpr::FieldMatrixd actual;
+                ASSERT_TRUE(
+                    sexpat.evaluateCrossBlockGeometry(geometry, theta, actual))
+                    << label;
+                expectMatrixNear(actual, expected, rel_tol, label);
+            }
+        };
+
+    check_block(gpr::SexpatCF::CrossBlockKind::ValueValue, "value-value");
+    check_block(gpr::SexpatCF::CrossBlockKind::DerivValue, "deriv-value");
+    check_block(gpr::SexpatCF::CrossBlockKind::DerivDerivSame,
+                "same-dim deriv-deriv");
+    check_block(gpr::SexpatCF::CrossBlockKind::DerivDerivDiff,
+                "diff-dim deriv-deriv");
 }
 
 TEST_F(SexpAtTest, sexpat_cfdg2)
