@@ -79,23 +79,12 @@ double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
     return sum;
 }
 
-bool projectObservedInformationToSpd(Eigen::MatrixXd& H)
+bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
 {
     if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
         return false;
     }
     H = 0.5 * (H + H.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H);
-    if (solver.info() != Eigen::Success) return false;
-    Eigen::VectorXd lambda = solver.eigenvalues();
-    const double lambda_max = lambda.maxCoeff();
-    if (!(lambda_max > 0.0) || !std::isfinite(lambda_max)) return false;
-    const double floor = std::max(lambda_max * 1.0e-6, 1.0e-8);
-    for (Eigen::Index i = 0; i < lambda.size(); ++i) {
-        lambda(i) = std::max(lambda(i), floor);
-    }
-    H = solver.eigenvectors() * lambda.asDiagonal() *
-        solver.eigenvectors().transpose();
     return H.allFinite();
 }
 
@@ -3177,7 +3166,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     // parameterisation (SCG optimises in log-space; eigendecomposition
     // and CCD grid stretch the Gaussian approximation there).
     //
-    // Convention: theta = (log magnSigma2, log lengthscales..., log noise).
+    // Convention: theta = (log magnSigma2, log lengthscales...).
     if (sexpat_cov_func == nullptr) return false;
     const Eigen::VectorXd theta_star = packInlaHyperparameters();
     if (theta_star.size() == 0 || !theta_star.allFinite()) return false;
@@ -3194,7 +3183,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     const bool hessian_ok =
         assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
     if (!hessian_ok) return false;
-    if (!projectObservedInformationToSpd(H)) return false;
+    if (!symmetrizeObservedInformation(H)) return false;
 
     try {
         out.setTheta0(theta_star);
@@ -3322,11 +3311,11 @@ void GaussianProcessRegression::calculateInlaModeLogBounds(
     }
 }
 
-bool GaussianProcessRegression::computeInlaPosteriorMean(
+bool GaussianProcessRegression::computeInlaPosteriorMode(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, Eigen::VectorXd& theta_mean)
+    const Eigen::VectorXd& y, Eigen::VectorXd& theta_mode)
 {
-    theta_mean.resize(0);
+    theta_mode.resize(0);
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
@@ -3351,91 +3340,163 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     auto clip_to_bounds = [&](const Eigen::VectorXd& theta) {
         return inlaClipToLogBox(theta, lower, upper);
     };
-    Eigen::VectorXd theta_anchor = clip_to_bounds(theta_seed);
-    if (theta_anchor.size() != p || !theta_anchor.allFinite()) return false;
 
-    setParameters(theta_anchor);
-    const double phi_anchor = evaluateEnergy(x, x_ind, y);
-    if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) return false;
+    Eigen::VectorXd theta = clip_to_bounds(theta_seed);
+    if (theta.size() != p || !theta.allFinite()) return false;
 
-    Eigen::MatrixXd H;
-    if (!assembleExactHessian(x_ind, x, y, p, H)) return false;
-    if (!projectObservedInformationToSpd(H)) return false;
+    Eigen::VectorXd best_theta = theta;
+    double best_phi = std::numeric_limits<double>::infinity();
+    double trust_radius = 3.0;
+    constexpr int kMaxIterations = 6;
+    constexpr int kMaxDampingTrials = 6;
+    constexpr int kMaxLineSearch = 12;
+    constexpr double kArmijo = 1.0e-4;
+    constexpr double kGradientTolerance = 1.0e-4;
+    constexpr double kStepTolerance = 1.0e-6;
+    constexpr double kMinTrustRadius = 1.0e-4;
+    constexpr double kMaxTrustRadius = 6.0;
 
-    LaplaceINLA local_laplace;
-    try {
-        local_laplace.setTheta0(theta_anchor);
-        local_laplace.setHessian(H);
-        local_laplace.buildGrid();
-    } catch (const std::exception&) {
+    auto bounded_line_search =
+        [&](const Eigen::VectorXd& theta_current, const double phi_current,
+            const Eigen::VectorXd& gradient,
+            const Eigen::VectorXd& proposed_step,
+            Eigen::VectorXd& accepted_theta, double& accepted_phi) -> bool {
+        if (proposed_step.size() != p || !proposed_step.allFinite()) {
+            return false;
+        }
+        double alpha = 1.0;
+        for (int ls = 0; ls < kMaxLineSearch; ++ls) {
+            const Eigen::VectorXd candidate =
+                clip_to_bounds(theta_current + alpha * proposed_step);
+            const Eigen::VectorXd actual_step = candidate - theta_current;
+            if (actual_step.norm() <=
+                kStepTolerance * (1.0 + theta_current.norm())) {
+                break;
+            }
+            const double directional_derivative =
+                gradient.dot(actual_step);
+            if (std::isfinite(directional_derivative) &&
+                directional_derivative < 0.0) {
+                const double phi_candidate =
+                    evaluateEnergyLocalOnly(candidate, x, x_ind, y);
+                if (std::isfinite(phi_candidate) &&
+                    phi_candidate <=
+                        phi_current + kArmijo * directional_derivative) {
+                    accepted_theta = candidate;
+                    accepted_phi = phi_candidate;
+                    return true;
+                }
+            }
+            alpha *= 0.5;
+        }
+        return false;
+    };
+
+    for (int iter = 0; iter < kMaxIterations; ++iter) {
+        double phi_iter = 0.0;
+        Eigen::VectorXd gradient_iter(p);
+        EnergyAndGradient eg(phi_iter, gradient_iter);
+        evaluateEnergyAndGradient(theta, x, x_ind, y, eg);
+        if (!std::isfinite(phi_iter) || !is_decomposed_succesfully ||
+            eg.gradient.size() != p || !eg.gradient.allFinite()) {
+            return false;
+        }
+        gradient_iter = eg.gradient;
+        if (phi_iter < best_phi) {
+            best_phi = phi_iter;
+            best_theta = theta;
+        }
+
+        if (gradient_iter.norm() <=
+            kGradientTolerance * (1.0 + std::abs(phi_iter))) {
+            break;
+        }
+
+        Eigen::MatrixXd H_iter;
+        if (!assembleExactHessian(x_ind, x, y, p, H_iter)) return false;
+        if (!symmetrizeObservedInformation(H_iter)) return false;
+
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_iter);
+        if (solver.info() != Eigen::Success ||
+            !solver.eigenvalues().allFinite()) {
+            return false;
+        }
+        const double max_abs_eigen =
+            solver.eigenvalues().cwiseAbs().maxCoeff();
+        const double curvature_floor =
+            std::max(1.0e-8, 1.0e-8 * std::max(1.0, max_abs_eigen));
+        double damping =
+            std::max(0.0, curvature_floor - solver.eigenvalues().minCoeff());
+
+        bool accepted = false;
+        Eigen::VectorXd accepted_theta = theta;
+        double accepted_phi = phi_iter;
+        for (int trial = 0; trial < kMaxDampingTrials; ++trial) {
+            Eigen::MatrixXd regularized = H_iter;
+            regularized.diagonal().array() += damping;
+            Eigen::LDLT<Eigen::MatrixXd> ldlt(regularized);
+            if (ldlt.info() != Eigen::Success) {
+                damping = std::max(10.0 * damping, curvature_floor);
+                continue;
+            }
+            Eigen::VectorXd step = -ldlt.solve(gradient_iter);
+            if (step.size() != p || !step.allFinite()) {
+                damping = std::max(10.0 * damping, curvature_floor);
+                continue;
+            }
+            const double step_norm = step.norm();
+            if (step_norm > trust_radius) {
+                step *= trust_radius / step_norm;
+            }
+            if (bounded_line_search(theta, phi_iter, gradient_iter, step,
+                                    accepted_theta, accepted_phi)) {
+                accepted = true;
+                break;
+            }
+            damping = std::max(10.0 * damping, curvature_floor);
+        }
+
+        if (!accepted) {
+            Eigen::VectorXd gradient_step = -gradient_iter;
+            const double gradient_step_norm = gradient_step.norm();
+            if (!(gradient_step_norm > 0.0) ||
+                !std::isfinite(gradient_step_norm)) {
+                break;
+            }
+            gradient_step *= trust_radius / gradient_step_norm;
+            accepted = bounded_line_search(theta, phi_iter, gradient_iter,
+                                           gradient_step, accepted_theta,
+                                           accepted_phi);
+        }
+        if (!accepted) break;
+
+        const double actual_step_norm = (accepted_theta - theta).norm();
+        theta = accepted_theta;
+        if (accepted_phi < best_phi) {
+            best_phi = accepted_phi;
+            best_theta = theta;
+        }
+        if (actual_step_norm <= kStepTolerance * (1.0 + theta.norm())) {
+            break;
+        }
+        if (accepted_phi <= phi_iter - 1.0e-3 * (1.0 + std::abs(phi_iter))) {
+            trust_radius = std::min(kMaxTrustRadius, 1.5 * trust_radius);
+        } else {
+            trust_radius = std::max(kMinTrustRadius, 0.5 * trust_radius);
+        }
+    }
+
+    if (!std::isfinite(best_phi) || best_theta.size() != p ||
+        !best_theta.allFinite()) {
         return false;
     }
 
-    const std::vector<Eigen::VectorXd>& theta_grid =
-        local_laplace.gridPoints();
-    const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
-    const Eigen::MatrixXd precision = local_laplace.precisionMatrix();
-    const int K = static_cast<int>(theta_grid.size());
-    if (K == 0 || w_grid.size() != K || precision.rows() != p ||
-        precision.cols() != p) {
+    setParameters(best_theta);
+    const double phi_mode = evaluateEnergy(x, x_ind, y);
+    if (!std::isfinite(phi_mode) || !is_decomposed_succesfully) {
         return false;
     }
-
-    int rank = 0;
-    int nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    }
-#endif
-
-    std::vector<double> delta_phi(
-        K, std::numeric_limits<double>::infinity());
-    for (int k = rank; k < K; k += nprocs) {
-        const Eigen::VectorXd theta_k = clip_to_bounds(theta_grid[k]);
-        const double phi_k = evaluateEnergyLocalOnly(theta_k, x, x_ind, y);
-        if (!std::isfinite(phi_k)) continue;
-        const Eigen::VectorXd dtheta = theta_k - theta_anchor;
-        const double quad = 0.5 * dtheta.dot(precision * dtheta);
-        delta_phi[k] = phi_k - phi_anchor - quad;
-    }
-
-#ifdef GPR_LINALG_SCALAPACK
-    if (nprocs > 1) {
-        MPI_Allreduce(MPI_IN_PLACE, delta_phi.data(), K, MPI_DOUBLE,
-                      MPI_MIN, MPI_COMM_WORLD);
-    }
-#endif
-
-    double delta_min = std::numeric_limits<double>::infinity();
-    for (double value: delta_phi) {
-        if (!std::isfinite(value)) return false;
-        delta_min = std::min(delta_min, value);
-    }
-    if (!std::isfinite(delta_min)) return false;
-
-    theta_mean = Eigen::VectorXd::Zero(p);
-    double Z = 0.0;
-    for (int k = 0; k < K; ++k) {
-        const double weight =
-            w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
-        if (!std::isfinite(weight)) return false;
-        theta_mean.noalias() += weight * clip_to_bounds(theta_grid[k]);
-        Z += weight;
-    }
-    if (!(Z > 0.0)) {
-        theta_mean.resize(0);
-        return false;
-    }
-
-    theta_mean /= Z;
-    if (!theta_mean.allFinite()) {
-        theta_mean.resize(0);
-        return false;
-    }
+    theta_mode = best_theta;
     return true;
 }
 
@@ -3458,16 +3519,16 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
 
-    Eigen::VectorXd theta_mean;
-    if (!computeInlaPosteriorMean(opt_R_matrix, opt_R_indices,
-                                  opt_energy_and_gradient, theta_mean)) {
+    Eigen::VectorXd theta_mode;
+    if (!computeInlaPosteriorMode(opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, theta_mode)) {
         failedOptimizer = true;
         setParameters(fallback_parameters);
         updateModelWithFullData(observation);
         return;
     }
 
-    setParameters(theta_mean);
+    setParameters(theta_mode);
     updateModelWithFullData(observation);
     if (!is_decomposed_succesfully) {
         failedOptimizer = true;
