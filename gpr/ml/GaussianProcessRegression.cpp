@@ -79,6 +79,34 @@ double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
     return sum;
 }
 
+Eigen::Index leadingDerivativeBlockSize(const Eigen::VectorXd& indices,
+                                        const double block_value)
+{
+    Eigen::Index count = 0;
+    while (count < indices.size() && indices(count) == block_value) ++count;
+    return count;
+}
+
+void addConstantCovarianceBlock(ConstantCF* const_cov_fun,
+                                const Eigen::VectorXd& row_indices,
+                                const Eigen::VectorXd& col_indices,
+                                EigenMatrix& matrix)
+{
+    if (const_cov_fun == nullptr || matrix.size() == 0) return;
+    const double const_sigma2 = const_cov_fun->getConstSigma2();
+    if (const_sigma2 == 0.0) return;
+
+    const Eigen::Index row_block =
+        leadingDerivativeBlockSize(row_indices, 0.0);
+    const Eigen::Index col_block =
+        leadingDerivativeBlockSize(col_indices, 0.0);
+    if (row_block <= 0 || col_block <= 0 || row_block > matrix.rows() ||
+        col_block > matrix.cols()) {
+        return;
+    }
+    matrix.topLeftCorner(row_block, col_block).array() += const_sigma2;
+}
+
 bool symmetrizeObservedInformation(Eigen::MatrixXd& H)
 {
     if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
@@ -1396,12 +1424,10 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // serial_per_rank=true skips both the round-robin block
         // distribution and the Allreduce. The LikGaussian noise diagonal
         // is rank-local already.
-        EigenMatrix Ktemp_const;
-        applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
-                                /*do_reduce=*/false, /*serial_per_rank=*/true);
+        addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
+                                   cov_matrix);
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
                                 /*do_reduce=*/false, /*serial_per_rank=*/true);
-        cov_matrix.noalias() += Ktemp_const;
         cov_matrix.noalias() += Ktemp;
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
@@ -1415,14 +1441,14 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         auto& _st = linalg::ScalapackState::instance();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
-        EigenMatrix Ktemp_const;
-        applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp_const,
-                                false /* no reduce */);
+        if (_st.nprocs() <= 1 || _st.myrank() == 0) {
+            addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
+                                       cov_matrix);
+        }
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
                                 false /* no reduce */);
 
         // Accumulate both partial results into the rank-local dense buffer.
-        cov_matrix.noalias() += Ktemp_const;
         cov_matrix.noalias() += Ktemp;
 
         if (_st.nprocs() > 1) {
@@ -1447,9 +1473,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     }
 #else
     (void)serial_per_rank;
-    // Non-MPI path: sequential, same as before
-    applyCovarianceFunction(x, x_ind, uDdim, *const_cov_fun, Ktemp);
-    cov_matrix.noalias() += Ktemp;
+    // Non-MPI path: sequential dense assembly.
+    addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind, cov_matrix);
 
     applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp);
     cov_matrix.noalias() += Ktemp;
@@ -1496,9 +1521,7 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
                                  *sexpat_cov_func, Ktemp, do_reduce);
     C.noalias() += Ktemp;
 
-    applyCrossCovarianceFunction(x1, x2, x1_ind, uDdim, x2_ind, uDdim2,
-                                 *const_cov_fun, Ktemp, do_reduce);
-    C.noalias() += Ktemp;
+    addConstantCovarianceBlock(const_cov_fun.get(), x1_ind, x2_ind, C);
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1546,10 +1569,8 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
                                          tile_uDdim1, tile_ind2, tile_uDdim2,
                                          *sexpat_cov_func, tile_temp, false);
             tile_cov.noalias() += tile_temp;
-            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
-                                         tile_uDdim1, tile_ind2, tile_uDdim2,
-                                         *const_cov_fun, tile_temp, false);
-            tile_cov.noalias() += tile_temp;
+            addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
+                                       tile_ind2, tile_cov);
 
             const int local_row_start =
                 st.local_index_for_global(row_start, st.block_size(),
@@ -1742,16 +1763,16 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     if (llt.info() != Eigen::Success) {
         factorise_ok = false;
     } else {
-        const EigenMatrix L_local = llt.matrixL();
+        const auto& matrix_llt = llt.matrixLLT();
+        const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
         const Eigen::VectorXd b_local =
-            L_local.triangularView<Eigen::Lower>().solve(y);
+            lower.solve(y);
         alpha_local =
-            L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
-        log_det = 2.0 * L_local.diagonal().array().log().sum();
+            lower.adjoint().solve(b_local);
+        log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
         // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
         const EigenMatrix L_inv =
-            L_local.triangularView<Eigen::Lower>().solve(
-                EigenMatrix::Identity(n, n));
+            lower.solve(EigenMatrix::Identity(n, n));
         invC.noalias() = L_inv.transpose() * L_inv;
     }
 
@@ -3238,12 +3259,13 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
         return std::numeric_limits<double>::quiet_NaN();
     }
 
-    const EigenMatrix L_local = llt.matrixL();
+    const auto& matrix_llt = llt.matrixLLT();
+    const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
     const Eigen::VectorXd b_local =
-        L_local.triangularView<Eigen::Lower>().solve(y);
+        lower.solve(y);
     const Eigen::VectorXd alpha_local =
-        L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
-    const double log_det = 2.0 * L_local.diagonal().array().log().sum();
+        lower.adjoint().solve(b_local);
+    const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
 
     const double e_data =
         0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) + log_det
