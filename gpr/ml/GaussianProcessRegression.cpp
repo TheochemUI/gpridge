@@ -210,6 +210,25 @@ void writePredictionVectorToObservation(const Observation& query,
         values.data() + n, n, D);
 }
 
+class ScopedApproxModeOverride {
+public:
+    ScopedApproxModeOverride(ApproxMode& mode_ref, ApproxMode replacement)
+        : mode_ref_(mode_ref), saved_(mode_ref)
+    {
+        mode_ref_ = replacement;
+    }
+
+    ~ScopedApproxModeOverride() { mode_ref_ = saved_; }
+
+    ScopedApproxModeOverride(const ScopedApproxModeOverride&) = delete;
+    ScopedApproxModeOverride& operator=(const ScopedApproxModeOverride&) =
+        delete;
+
+private:
+    ApproxMode& mode_ref_;
+    ApproxMode saved_;
+};
+
 }  // namespace
 
 struct GaussianProcessRegression::LaplacePosteriorSignature {
@@ -1488,6 +1507,13 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
 
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
+    const bool force_exact_laplace = approx_mode_ == ApproxMode::HODLR;
+    std::unique_ptr<ScopedApproxModeOverride> approx_guard;
+    if (force_exact_laplace) {
+        approx_guard = std::make_unique<ScopedApproxModeOverride>(
+            approx_mode_, ApproxMode::NONE);
+    }
+
     if (!ensureLaplacePosterior()) {
         Observation mean_out = image1;
         Observation variance_out = image1;
@@ -3651,6 +3677,13 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
+    const bool force_exact_laplace = approx_mode_ == ApproxMode::HODLR;
+    std::unique_ptr<ScopedApproxModeOverride> approx_guard;
+    if (force_exact_laplace) {
+        approx_guard = std::make_unique<ScopedApproxModeOverride>(
+            approx_mode_, ApproxMode::NONE);
+    }
+
     if (!ensureLaplacePosterior()) {
         Observation mean_out = image1;
         if (usesRankOwnedMixturePosterior() &&
