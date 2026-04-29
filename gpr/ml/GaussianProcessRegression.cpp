@@ -82,6 +82,19 @@ bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
                                  kGprHodlrAcaTolerance);
 }
 
+double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
+{
+    if (A.rows() != B.rows() || A.cols() != B.cols()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    double sum = 0.0;
+    const Eigen::Index size = A.size();
+    const double* a = A.data();
+    const double* b = B.data();
+    for (Eigen::Index i = 0; i < size; ++i) sum += a[i] * b[i];
+    return sum;
+}
+
 bool projectObservedInformationToSpd(Eigen::MatrixXd& H)
 {
     if (H.rows() == 0 || H.rows() != H.cols() || !H.allFinite()) {
@@ -2715,8 +2728,8 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
         const EigenMatrix solve_first = llt.solve(first);
         const double trace_adad =
-            linalg::trace_product(solve_first, solve_first.transpose());
-        const double trace_ae = linalg::trace_product(invC, second);
+            localTraceProduct(solve_first, solve_first.transpose());
+        const double trace_ae = localTraceProduct(invC, second);
         const Eigen::VectorXd v = first * alpha;
         const Eigen::VectorXd z = llt.solve(v);
         const double quad = v.dot(z);

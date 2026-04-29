@@ -49,11 +49,24 @@
 #include <limits>
 
 #include "../../../backend/Macros.h"
-#include "../../linalg/Backend.h"
 #include "../../linalg/hodlr/HodlrFactor.h"
 
 namespace gpr {
 namespace laplace {
+
+[[nodiscard]] inline double localTraceProduct(const EigenMatrix& A,
+                                              const EigenMatrix& B)
+{
+    if (A.rows() != B.rows() || A.cols() != B.cols()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    double sum = 0.0;
+    const Eigen::Index size = A.size();
+    const double* a = A.data();
+    const double* b = B.data();
+    for (Eigen::Index i = 0; i < size; ++i) sum += a[i] * b[i];
+    return sum;
+}
 
 /**
  * @brief Single-probe Williams-Rasmussen 5.9 with K^{-1} resolved via HODLR.
@@ -93,14 +106,14 @@ namespace laplace {
     // cost per probe at O(N^2 r log N).
     const EigenMatrix solve_first = hodlr.solve_mat(first);
 
-    // tr(K^{-1} D K^{-1} D) computed via gpr::linalg::trace_product, which
-    // is sum_ij A_ij * B_ij. Setting B = M^T gives sum_ij M_ij * M_ji =
+    // tr(K^{-1} D K^{-1} D) computed as sum_ij A_ij * B_ij. Setting
+    // B = M^T gives sum_ij M_ij * M_ji =
     // sum_i (M M)_ii = tr(MM). The dense reference path runs the same
-    // trace_product(solve_first, solve_first.transpose()) call; we
-    // mirror it here so the two backends differ only by the HODLR
-    // truncation error in solve_mat, not by a different trace recipe.
+    // Frobenius contraction; we mirror it here so the two backends differ
+    // only by the HODLR truncation error in solve_mat, not by a different
+    // trace recipe.
     const double trace_adad =
-        linalg::trace_product(solve_first, solve_first.transpose());
+        localTraceProduct(solve_first, solve_first.transpose());
 
     // tr(K^{-1} E). HodlrFactor::trace_inv_times runs a column-wise
     // solve_mat on E and reads the diagonal -- same asymptotic cost as
