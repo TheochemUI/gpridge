@@ -64,6 +64,8 @@ ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
 }
 
 constexpr double kInlaMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
+constexpr int kInlaReferenceNodesPerDimension = 7;
+constexpr double kInlaDuplicateTolerance = 1e-12;
 constexpr Eigen::Index kDistributedExactHessianConsistencyLimit = 1024;
 
 double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
@@ -99,6 +101,33 @@ bool projectObservedInformationToSpd(Eigen::MatrixXd& H)
     return H.allFinite();
 }
 
+std::vector<double> inlaClenshawCurtisLogNodes(double lower, double upper)
+{
+    if (!std::isfinite(lower) || !std::isfinite(upper)) return {};
+    if (upper < lower) std::swap(lower, upper);
+    if (std::abs(upper - lower) <= kInlaDuplicateTolerance) return {lower};
+
+    const double center = 0.5 * (lower + upper);
+    const double radius = 0.5 * (upper - lower);
+    const double pi = std::acos(-1.0);
+    std::vector<double> nodes;
+    nodes.reserve(kInlaReferenceNodesPerDimension);
+    for (int i = 0; i < kInlaReferenceNodesPerDimension; ++i) {
+        const double z =
+            std::cos(pi * static_cast<double>(i) /
+                     static_cast<double>(kInlaReferenceNodesPerDimension - 1));
+        nodes.push_back(center + radius * z);
+    }
+    std::sort(nodes.begin(), nodes.end());
+    nodes.erase(
+        std::unique(nodes.begin(), nodes.end(),
+                    [](double a, double b) {
+                        return std::abs(a - b) <= kInlaDuplicateTolerance;
+                    }),
+        nodes.end());
+    return nodes;
+}
+
 Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
                                  const Eigen::VectorXd& lower,
                                  const Eigen::VectorXd& upper)
@@ -108,6 +137,20 @@ Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
         clipped(i) = std::min(upper(i), std::max(lower(i), clipped(i)));
     }
     return clipped;
+}
+
+void inlaAddUniqueTheta(std::vector<Eigen::VectorXd>& candidates,
+                        const Eigen::VectorXd& theta)
+{
+    if (!theta.allFinite()) return;
+    for (const auto& existing: candidates) {
+        if (existing.size() == theta.size() &&
+            (existing - theta).cwiseAbs().maxCoeff() <
+                kInlaDuplicateTolerance) {
+            return;
+        }
+    }
+    candidates.push_back(theta);
 }
 
 void appendScalarColumn(FieldMatrixd& row, const double value)
@@ -3354,6 +3397,66 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     Eigen::VectorXd theta_anchor = clip_to_bounds(theta_seed);
     if (theta_anchor.size() != p || !theta_anchor.allFinite()) return false;
 
+    std::vector<Eigen::VectorXd> reference_candidates;
+    inlaAddUniqueTheta(reference_candidates, theta_anchor);
+    inlaAddUniqueTheta(reference_candidates, 0.5 * (lower + upper));
+    if (p > 1) {
+        const std::vector<double> amplitude_nodes =
+            inlaClenshawCurtisLogNodes(lower(0), upper(0));
+        const std::vector<double> length_nodes =
+            inlaClenshawCurtisLogNodes(lower(1), upper(1));
+        for (double amplitude_node: amplitude_nodes) {
+            for (double length_node: length_nodes) {
+                Eigen::VectorXd candidate = theta_anchor;
+                candidate(0) = amplitude_node;
+                for (Eigen::Index dim = 1; dim < candidate.size(); ++dim) {
+                    candidate(dim) = length_node;
+                }
+                inlaAddUniqueTheta(reference_candidates,
+                                   clip_to_bounds(candidate));
+            }
+        }
+    }
+
+    int rank = 0;
+    int nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    }
+#endif
+
+    const int n_reference =
+        static_cast<int>(reference_candidates.size());
+    std::vector<double> reference_phi(
+        n_reference, std::numeric_limits<double>::infinity());
+    for (int k = rank; k < n_reference; k += nprocs) {
+        reference_phi[k] =
+            evaluateEnergyLocalOnly(reference_candidates[k], x, x_ind, y);
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (nprocs > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, reference_phi.data(), n_reference,
+                      MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    }
+#endif
+
+    int best_reference = -1;
+    double best_phi = std::numeric_limits<double>::infinity();
+    for (int k = 0; k < n_reference; ++k) {
+        if (std::isfinite(reference_phi[k]) &&
+            reference_phi[k] < best_phi) {
+            best_phi = reference_phi[k];
+            best_reference = k;
+        }
+    }
+    if (best_reference < 0) return false;
+    theta_anchor = reference_candidates[static_cast<size_t>(best_reference)];
+
     setParameters(theta_anchor);
     const double phi_anchor = evaluateEnergy(x, x_ind, y);
     if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) return false;
@@ -3380,17 +3483,6 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         precision.cols() != p) {
         return false;
     }
-
-    int rank = 0;
-    int nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    }
-#endif
 
     std::vector<double> delta_phi(
         K, std::numeric_limits<double>::infinity());
