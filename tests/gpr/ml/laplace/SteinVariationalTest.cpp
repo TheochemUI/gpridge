@@ -25,6 +25,8 @@
 
 #include <Eigen/Dense>
 
+#include <cmath>
+
 #include "../../../../gpr/ml/laplace/SteinVariational.h"
 
 namespace gpr {
@@ -49,6 +51,25 @@ TEST_F(SteinVariationalTest, InitFromCCD_ProducesRueCountForP2)
     sv.initFromCCD(theta_star, L);
     // Rue 2009 CCD: 1 (origin) + 2*p (axis points) + 2^p (factorial corners)
     EXPECT_EQ(sv.numParticles(), 1u + 2u * 2u + (1u << 2u));
+}
+
+TEST_F(SteinVariationalTest, InitFromCCD_MatchesLaplaceINLACornersForP2)
+{
+    laplace::SteinVariational sv;
+    Eigen::VectorXd theta_star = Eigen::VectorXd::Zero(2);
+    Eigen::MatrixXd L = Eigen::MatrixXd::Identity(2, 2);
+    sv.initFromCCD(theta_star, L);
+
+    ASSERT_EQ(sv.numParticles(), 9u);
+    EXPECT_NEAR(sv.particles()[1].norm(), 2.0, 1e-12);
+    EXPECT_NEAR(sv.particles()[2].norm(), 2.0, 1e-12);
+
+    const double corner_axis = std::sqrt(2.0);
+    for (std::size_t i = 5; i < sv.particles().size(); ++i) {
+        EXPECT_NEAR(sv.particles()[i].norm(), 2.0, 1e-12);
+        EXPECT_NEAR(std::abs(sv.particles()[i](0)), corner_axis, 1e-12);
+        EXPECT_NEAR(std::abs(sv.particles()[i](1)), corner_axis, 1e-12);
+    }
 }
 
 TEST_F(SteinVariationalTest, InitFromCCD_RejectsEmptyTheta)

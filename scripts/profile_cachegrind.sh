@@ -76,6 +76,5 @@ fi
 
 echo "Top symbols by D1 misses:" >&2
 cg_annotate "${OUT_FILE}" 2>/dev/null \
-    | awk '/PROGRAM TOTALS/{found=1} found' \
-    | head -80 \
+    | awk '/PROGRAM TOTALS/{found=1; n=0} found && n++ < 80' \
     | tee "${SUMMARY_FILE}"

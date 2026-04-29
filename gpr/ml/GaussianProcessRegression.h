@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <deque>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -763,6 +764,18 @@ private:
     /// No across-call state.
     bool fitLaplaceFromScratch(LaplaceINLA& out);
     struct LaplacePosteriorSignature;
+    struct LaplacePosteriorFactor {
+        double weight = 0.0;
+        double phi = std::numeric_limits<double>::infinity();
+        double y_dot_alpha = 0.0;
+        int owner_rank = 0;
+        bool owned = false;
+        Eigen::VectorXd theta;
+        Eigen::VectorXd alpha;
+        EigenMatrix L;
+        std::unique_ptr<gpr::linalg::hodlr::HodlrFactor> hodlr;
+        bool valid = false;
+    };
     struct LaplacePosteriorState;
     [[nodiscard]] LaplacePosteriorSignature
         currentLaplacePosteriorSignature() const;
@@ -771,6 +784,16 @@ private:
         const LaplaceINLA& laplace,
         const LaplacePosteriorSignature& signature,
         LaplacePosteriorState& state);
+    [[nodiscard]] bool buildRankOwnedPosteriorFactor(
+        const LaplacePosteriorSignature& signature,
+        LaplacePosteriorFactor& factor);
+    [[nodiscard]] bool buildUniformParticlePosteriorState(
+        const std::vector<Eigen::VectorXd>& particles,
+        const LaplacePosteriorSignature& signature,
+        LaplacePosteriorState& state);
+    [[nodiscard]] bool calculateRankOwnedMapPosteriorMoments(
+        const Observation& query, Observation& mean_out,
+        Observation* variance_out);
     [[nodiscard]] bool calculateLaplacePosteriorMoments(
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out, Observation* variance_out);
