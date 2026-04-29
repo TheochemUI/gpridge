@@ -38,6 +38,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -155,6 +156,12 @@ struct HessianRun {
     bool ok = false;
 };
 
+struct LaplacePredictionRun {
+    gpr::Observation mean;
+    gpr::Observation variance;
+    bool ok = false;
+};
+
 HessianRun runHessianAssembly(const LaplaceHessianFixture& data,
                               const gpr::InputParameters& params,
                               gpr::ApproxMode mode,
@@ -211,6 +218,55 @@ HessianRun runHessianAssembly(const LaplaceHessianFixture& data,
     return out;
 }
 
+Eigen::VectorXd flattenPrediction(const gpr::Observation& obs)
+{
+    Eigen::VectorXd flat(
+        static_cast<Eigen::Index>(obs.E.size() + obs.G.size()));
+    std::copy_n(obs.E.data(), obs.E.size(), flat.data());
+    std::copy_n(obs.G.data(), obs.G.size(), flat.data() + obs.E.size());
+    return flat;
+}
+
+bool predictionIsFinite(const gpr::Observation& obs)
+{
+    return Eigen::Map<const Eigen::VectorXd>(obs.E.data(), obs.E.size())
+               .allFinite() &&
+           Eigen::Map<const Eigen::VectorXd>(obs.G.data(), obs.G.size())
+               .allFinite();
+}
+
+LaplacePredictionRun runLaplacePrediction(const LaplaceHessianFixture& data,
+                                          const gpr::InputParameters& params,
+                                          gpr::ApproxMode mode)
+{
+    LaplacePredictionRun out;
+
+    gpr::GaussianProcessRegression model;
+    model.initialize(params, data.cfg);
+    model.setHyperparameters(data.obs, data.cfg);
+    model.setApproxMode(mode);
+    model.optimize(data.obs);
+    model.updateModelWithFullData(data.obs);
+
+    gpr::Observation query;
+    query.R.resize(3, 6);
+    query.R.setZero();
+    query.R(0, 5) = 2.85;
+    query.R(1, 5) = 3.05;
+    query.R(2, 5) = 3.25;
+    query.E.resize(1, query.R.rows());
+    query.E.setZero();
+    query.G.resize(query.R.rows(), query.R.cols());
+    query.G.setZero();
+
+    out.mean = query;
+    out.variance = query;
+    model.calculatePotentialLaplace(out.mean);
+    model.calculateVarianceLaplace(out.variance);
+    out.ok = predictionIsFinite(out.mean) && predictionIsFinite(out.variance);
+    return out;
+}
+
 TEST_F(HodlrLaplaceHessianTest, HessianMatchesDenseWithin1e5OnSyntheticFixture)
 {
     constexpr int N_OBS = 30;        // -> 7 * 30 = 210 stacked targets
@@ -261,6 +317,43 @@ TEST_F(HodlrLaplaceHessianTest, HessianMatchesDenseWithin1e5OnSyntheticFixture)
         << (7 * N_OBS) << "x" << (7 * N_OBS) << " kernel. "
         << "||H_dense||_F=" << frob_ref
         << " ||H_dense - H_hodlr||_F=" << frob_diff;
+}
+
+TEST_F(HodlrLaplaceHessianTest, LaplaceGridPredictionMatchesDenseWithHodlr)
+{
+    constexpr int N_OBS = 30;
+    constexpr double REL_TOL = 1e-3;
+
+    LaplaceHessianFixture data;
+    buildLaplaceHessianFixture(data, N_OBS);
+    const auto params = makeLaplaceHessianParameters();
+
+    const LaplacePredictionRun dense_run =
+        runLaplacePrediction(data, params, gpr::ApproxMode::NONE);
+    ASSERT_TRUE(dense_run.ok);
+    const LaplacePredictionRun hodlr_run =
+        runLaplacePrediction(data, params, gpr::ApproxMode::HODLR);
+    ASSERT_TRUE(hodlr_run.ok);
+
+    ASSERT_EQ(dense_run.mean.E.cols(), hodlr_run.mean.E.cols());
+    ASSERT_EQ(dense_run.mean.G.rows(), hodlr_run.mean.G.rows());
+    ASSERT_EQ(dense_run.variance.E.cols(), hodlr_run.variance.E.cols());
+    ASSERT_EQ(dense_run.variance.G.rows(), hodlr_run.variance.G.rows());
+
+    const Eigen::VectorXd dense_mean = flattenPrediction(dense_run.mean);
+    const Eigen::VectorXd hodlr_mean = flattenPrediction(hodlr_run.mean);
+    const Eigen::VectorXd dense_var = flattenPrediction(dense_run.variance);
+    const Eigen::VectorXd hodlr_var = flattenPrediction(hodlr_run.variance);
+
+    const double mean_rel =
+        (dense_mean - hodlr_mean).norm() / std::max(1.0, dense_mean.norm());
+    const double var_rel =
+        (dense_var - hodlr_var).norm() / std::max(1.0, dense_var.norm());
+
+    EXPECT_LE(mean_rel, REL_TOL)
+        << "Laplace grid mean dense/HODLR relative mismatch";
+    EXPECT_LE(var_rel, REL_TOL)
+        << "Laplace grid variance dense/HODLR relative mismatch";
 }
 
 // Larger fixture (n_obs = 100 -> kernel_dim = 700) to push the dense

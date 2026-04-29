@@ -67,6 +67,8 @@ protected:
     double localVariancePrefactor(
         const Eigen::VectorXd& y_train,
         const Eigen::VectorXd& b_local) const override;
+    double localVariancePrefactorFromQuadratic(
+        const Eigen::VectorXd& y_train, double y_dot_alpha) const override;
 
 private:
     double hp_a_ = 1e-20;

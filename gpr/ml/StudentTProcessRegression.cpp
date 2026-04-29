@@ -202,12 +202,18 @@ double StudentTProcessRegression::localVariancePrefactor(
     const Eigen::VectorXd& y_train, const Eigen::VectorXd& b_local) const
 {
     if (b_local.size() == 0) return 1.0;
+    return localVariancePrefactorFromQuadratic(y_train, b_local.dot(b_local));
+}
+
+double StudentTProcessRegression::localVariancePrefactorFromQuadratic(
+    const Eigen::VectorXd& y_train, const double y_dot_alpha) const
+{
+    if (!std::isfinite(y_dot_alpha)) return 1.0;
     const double n = static_cast<double>(y_train.size());
     const double n_adj = (n > 2.0) ? (n - 2.0) : 0.0;
     const double denom = 2.0 * hp_a_ + n_adj;
     if (!(denom > 0.0)) return 1.0;
-    const double S_k = b_local.dot(b_local);
-    return (2.0 * hp_b_ + S_k) / denom;
+    return (2.0 * hp_b_ + y_dot_alpha) / denom;
 }
 
 }  // namespace gpr
