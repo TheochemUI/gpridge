@@ -1,36 +1,26 @@
-"""SymPy validation of kernel-approximation backends used by the
-LAPLACE / SVGD per-particle oracle.
+"""SymPy validation of posterior-integration and local-oracle identities.
 
-These theorems pin the math the C++ approximation backends (Nystrom,
-HODLR) rely on. The kernel approximation enters ONLY at the dense-
-Cholesky step inside ``evaluateEnergyAndGradientLocal`` and
-``assembleExactHessian``; the LAPLACE-INLA mixture math (CCD grid,
-weights, mixture mean / variance) and the SVGD update rule (Liu-Wang
-2016) are unchanged. The paper claims rest on the bounds proven here.
+These theorems pin the math used by the LAPLACE-INLA mixture, BMA
+reference path, SVGD update rule, and cache-free local objective
+dispatch. The paper claims rest on the bounds proven here.
 
-- A1: Nystrom kernel approximation is exact when the inducing-point set
-      contains all training points (m = n, U = X).
-- A2: The Titsias 2009 variational lower bound F is bounded above by
-      the exact NLML for any choice of inducing points, with equality
-      iff K_nm K_mm^{-1} K_mn = K (i.e. tr(K - Q) = 0).
-- A3: A relative-error perturbation on the kernel propagates to the
+- A1: A relative-error perturbation on the kernel propagates to the
       gradient direction with a bound that depends on K's condition
-      number; this is the perturbation-theory back-stop for the HODLR
-      ID-rank knob.
-- A4: For the cache-free dispatch, repeated predict calls on a frozen
+      number.
+- A2: For the cache-free dispatch, repeated predict calls on a frozen
       training set return the bit-identical posterior mean. Any cache
       that froze the GP fit while training data grew would emit a mean
       whose bias scales with the new-observation residual; this is the
       "cache hides a stale prediction" failure mode the redesign rules
       out by construction.
-- A5: BMA-vs-LAPLACE 2-sigma agreement bound. From the law of total
+- A3: BMA-vs-LAPLACE 2-sigma agreement bound. From the law of total
       variance applied to the hyperparameter posterior, the BMA mean
       and the LAPLACE mixture mean agree at most by sqrt(Var_BMA - 0)
       = sigma_BMA, and Var_BMA >= Var_LAPLACE on the same fixture.
       The 2-sigma_LAPLACE band used by BayesianModelAveragingDispatchTest
       is therefore the conventional "calibrated agreement within the
       fixture's own uncertainty" bound, not an arbitrary tolerance.
-- A6: serial_per_rank invariance. The kernel-assembly identity
+- A4: serial_per_rank invariance. The kernel-assembly identity
       sum_b K_b(theta) = K(theta) holds whether the b-blocks are
       computed serially on a single rank or distributed round-robin
       and Allreduced -- both produce the same K(theta) bit-for-bit
@@ -38,42 +28,33 @@ weights, mixture mean / variance) and the SVGD update rule (Liu-Wang
       flag for evaluateEnergyAndGradientLocal is therefore safe at the
       math level; the user-visible difference is only in MPI
       synchronisation patterns.
-- A7: SVGD-on-1D-Gaussian update direction reduces to the score
+- A5: SVGD-on-1D-Gaussian update direction reduces to the score
       function. For a single particle on a Gaussian log-target, the
       Liu-Wang 2016 update step is bit-equivalent to gradient descent
       on -log p(theta). This is the sanity check that the SVGD oracle
       (now wired through evaluateEnergyAndGradientLocal) computes the
       expected gradient direction; a sign flip or scale error would
       surface here before showing up as a divergent dimer trajectory.
-- A8: BMA mean equals LAPLACE mean at the quadratic-NLML limit. With
+- A6: BMA mean equals LAPLACE mean at the quadratic-NLML limit. With
       both estimators reducing to exp(-phi)-weighted mixtures and the
       CCD design weights cancelling into the normalisation when phi
       is quadratic, mu_BMA == mu_LAPLACE pointwise on the K-grid
       mixture. Closes the V5 + A2 chain into the BMA-LAPLACE
       equivalence the paper cites.
-- A9: BMA grid integration converges to the true posterior integral
+- A7: BMA grid integration converges to the true posterior integral
       as the grid spacing -> 0. Pins the BMA-as-reference claim in
       the paper at the math layer; the C++ BMADispatchTest at
       n_grid = 25 sits well inside the converged regime for a
       Gaussian-shaped posterior.
-- A10: SVGD K-particle empirical mean and variance converge to the
+- A8: SVGD K-particle empirical mean and variance converge to the
       target's first two moments (Liu-Wang 2016 Theorem 3.3 weak
       form). Verified at K = 9 particles on a 1D Gaussian target.
-- A11: Hutchinson stochastic trace estimator variance bound on
-      structured (dK_k) targets. For dK matrices with off-diagonal
-      mass concentrated near the diagonal (which is true for the
-      smooth-exp + derivative kernel SexpAt produces), the variance
-      of the N_p-probe estimator is bounded by 2/N_p times the
-      diagonal-concentration constant of the kernel. At N_p = 16
-      and the SexpAt-typical concentration, the relative SE is
-      below the 1% SVGD-direction budget from A3 + A7.
 
 Run via the symbolic pixi feature:
 
     pixi run -e symbolic pytest python/tests/test_sympy_kernel_approximations.py -v
 """
 import numpy as np
-import pytest
 import sympy as sp
 
 
@@ -103,98 +84,8 @@ def _nlml_from_K(K_y, y):
     )
 
 
-def _build_nystrom_K(K, n_train, m_inducing_idxs):
-    """Return Q = K_nm K_mm^{-1} K_mn for the given inducing-point indices."""
-    m = len(m_inducing_idxs)
-    K_nm = sp.Matrix(n_train, m, lambda i, j: K[i, m_inducing_idxs[j]])
-    K_mm = sp.Matrix(
-        m, m, lambda i, j: K[m_inducing_idxs[i], m_inducing_idxs[j]]
-    )
-    return K_nm * K_mm.inv() * K_nm.T
-
-
 # ----------------------------------------------------------------------
-# A1: Nystrom is exact when m = n and the inducing points are the
-# training points themselves. Then K_nm = K, K_mm = K, and
-# Q = K K^{-1} K = K identically.
-# ----------------------------------------------------------------------
-def test_nystrom_exact_when_inducing_equals_training():
-    K, _, _, _, _, xs = _build_3pt_gp_problem()
-    n = len(xs)
-    Q = _build_nystrom_K(K, n, list(range(n)))
-    diff = sp.simplify(K - Q)
-    for i in range(n):
-        for j in range(n):
-            assert sp.simplify(diff[i, j]) == 0, (
-                f"Nystrom Q[{i},{j}] != K[{i},{j}] when m = n. "
-                f"Diff = {diff[i, j]}"
-            )
-
-
-# ----------------------------------------------------------------------
-# A2: Titsias 2009 variational lower bound. The VFE objective
-#
-#   F(theta) = - 0.5 [n log(2 pi) + log|Q + sn^2 I|
-#                     + y^T (Q + sn^2 I)^{-1} y]
-#              - 1 / (2 sn^2) tr(K - Q)
-#
-# is bounded above by the exact NLML's negative,
-#
-#   -NLML(theta) = - 0.5 [n log(2 pi) + log|K + sn^2 I|
-#                         + y^T (K + sn^2 I)^{-1} y].
-#
-# Equivalently NLML <= -F. The trace term (1/(2 sn^2)) tr(K - Q) is the
-# "diagonal correction" enforcing the bound; without it FITC would be
-# an UPPER bound on -NLML and the resulting Bayesian model selection
-# would over-fit the inducing-point pattern.
-#
-# We verify the bound numerically on the 3-point problem with one
-# inducing point at x=1 (the middle). Equality iff Q == K which
-# happens exactly when the inducing set equals the training set
-# (proven in A1) -- so for m < n the bound is strict.
-# ----------------------------------------------------------------------
-def test_titsias_vfe_lower_bound():
-    K, _K_y, y, ls, sn, _xs = _build_3pt_gp_problem()
-    n = K.shape[0]
-
-    # m = 1 inducing point at training index 1.
-    Q = _build_nystrom_K(K, n, [1])
-    Q_y = Q + sn**2 * sp.eye(n)
-    K_y = K + sn**2 * sp.eye(n)
-    nlml_exact = _nlml_from_K(K_y, y)
-    nlml_q = _nlml_from_K(Q_y, y)
-    trace_correction = (K - Q).trace() / (2 * sn**2)
-    F = -nlml_q - trace_correction  # variational lower bound on -NLML
-    upper_bound = -nlml_exact  # exact -NLML
-    gap = sp.simplify(upper_bound - F)
-
-    # Pin numerically: ls = 1, sn = 0.1, y = (1, 0.5, -0.3). The bound
-    # must hold for ANY non-degenerate (ls, sn, y); the symbolic gap is
-    # too algebraically heavy to simplify to a manifest non-negative
-    # form, so we sample a generic test point.
-    subs = {ls: 1.0, sn: 0.1, y[0]: 1.0, y[1]: 0.5, y[2]: -0.3}
-    gap_val = float(gap.subs(subs).evalf())
-    # F <= upper_bound, so gap = upper_bound - F >= 0.
-    assert gap_val >= 0, (
-        f"Titsias bound violated: -NLML - F = {gap_val} < 0 at the test "
-        f"point. The trace correction tr(K - Q) / (2 sn^2) is the "
-        f"load-bearing term that keeps F <= -NLML; if it disappears "
-        f"the Nystrom predictor becomes FITC, which over-fits the "
-        f"inducing-point pattern."
-    )
-
-    # Strict inequality when m < n: the Nystrom approximation introduces
-    # off-diagonal error so the gap is strictly positive at the sampled
-    # point.
-    assert gap_val > 0, (
-        f"Expected strict bound (m=1 < n=3); got gap = {gap_val}. The "
-        f"Nystrom approximation should be strictly looser than exact "
-        f"NLML when the inducing set does not span the training set."
-    )
-
-
-# ----------------------------------------------------------------------
-# A3: Kernel-perturbation propagation to the gradient. If K_approx =
+# A1: Kernel-perturbation propagation to the gradient. If K_approx =
 # K + epsilon E with ||E|| = O(1), the gradient
 #
 #   grad NLML = 0.5 tr(A K_i) - 0.5 alpha^T K_i alpha
@@ -206,12 +97,6 @@ def test_titsias_vfe_lower_bound():
 #                            + alpha^T K_i A E alpha + ...]
 #
 # The leading factor ||A|| = ||K_y^{-1}|| amplifies E by the kernel's
-# condition number. For HODLR with relative Frobenius error 1e-7 and
-# K_y condition number 1e6, the gradient direction error is O(1e-1) per
-# component, well above the SVGD eps = 0.05 step's required precision.
-# This bound motivates the leaf=64, ID-rank=40 default the HODLR
-# implementer should use on PET-MAD-style kernels.
-#
 # We verify the linearization symbolically on the 3-point problem.
 # ----------------------------------------------------------------------
 def test_kernel_perturbation_propagates_through_gradient():
@@ -258,10 +143,8 @@ def test_kernel_perturbation_propagates_through_gradient():
 
     # Direction-of-motion check: the eps coefficient of grad_lin is
     # the first-order sensitivity of the gradient to the kernel
-    # perturbation. For HODLR / Nystrom the perturbation has structured
-    # form (low rank, rank-r off-diagonal), and this coefficient
-    # bounds how fast the gradient direction tilts with the kernel
-    # error.
+    # perturbation. This coefficient bounds how fast the gradient
+    # direction tilts with kernel error.
     sens_coeff = sp.diff(grad_pert_ls, eps).subs(eps, 0)
     sens_val = float(sens_coeff.subs(subs_base).evalf())
     assert np.isfinite(sens_val), (
@@ -271,21 +154,20 @@ def test_kernel_perturbation_propagates_through_gradient():
         f"differentiable."
     )
     # The ratio |sens_val / g0| is the relative gradient sensitivity --
-    # a HODLR ID-rank knob choice that holds ||E||_F / ||K||_F <= 1e-6
+    # a kernel implementation that holds ||E||_F / ||K||_F <= 1e-6
     # corresponds to a relative gradient error <= 1e-6 * sens_val / g0.
     # On this test point the ratio is O(1) so a 1e-6 kernel error gives
-    # a 1e-6 gradient error, well under the SVGD direction budget.
+    # a 1e-6 gradient error.
     rel_sens = abs(sens_val) / max(abs(g0), 1e-12)
     assert rel_sens < 1e3, (
         f"Relative gradient sensitivity = {rel_sens} is unexpectedly "
-        f"large; HODLR / Nystrom rank requirements would have to be "
-        f"much tighter than the recommended defaults to keep the SVGD "
-        f"direction error under 1%."
+        f"large; the kernel accuracy requirement would have to be "
+        f"much tighter to keep the SVGD direction error under 1%."
     )
 
 
 # ----------------------------------------------------------------------
-# A4: Cache-free invariance. predict(theta, X_train, y_train, x_query)
+# A2: Cache-free invariance. predict(theta, X_train, y_train, x_query)
 # is a pure function of its arguments; calling it twice with the same
 # (theta, X_train, y_train) returns the same posterior mean and
 # variance. A cached implementation that freezes the GP fit (alpha,
@@ -378,7 +260,7 @@ def test_cache_bias_grows_with_new_observation():
 
 
 # ----------------------------------------------------------------------
-# A5: BMA-vs-LAPLACE 2-sigma agreement bound.
+# A3: BMA-vs-LAPLACE 2-sigma agreement bound.
 #
 # For a discrete K-grid mixture with weights w_k summing to 1, means
 # mu_k, variances v_k, the law of total variance gives:
@@ -480,7 +362,7 @@ def test_bma_vs_laplace_two_sigma_bound_from_total_variance():
 
 
 # ----------------------------------------------------------------------
-# A6: serial_per_rank invariance. The kernel assembly
+# A4: serial_per_rank invariance. The kernel assembly
 #
 #   K(theta) = sum over block-pairs (i, j) K_{ij}(theta)
 #
@@ -529,7 +411,7 @@ def test_serial_per_rank_kernel_assembly_invariant():
 
 
 # ----------------------------------------------------------------------
-# A7: SVGD-on-1D-Gaussian update direction reduces to the score
+# A5: SVGD-on-1D-Gaussian update direction reduces to the score
 # function.
 #
 # Liu-Wang 2016 SVGD update for a single particle theta_k:
@@ -626,7 +508,7 @@ def test_svgd_single_particle_gaussian_collapses_to_gradient_descent():
 
 
 # ----------------------------------------------------------------------
-# A8: BMA mean = LAPLACE mean at the quadratic-NLML limit. Closes the
+# A6: BMA mean = LAPLACE mean at the quadratic-NLML limit. Closes the
 # V5 + A2 chain: V5 (in test_sympy_laplace.py) shows rho_k = 1 on
 # quadratic phi, so the LAPLACE weights collapse to the CCD's design
 # weights w_grid_k. A2 (above) shows BMA's posterior weights equal
@@ -700,7 +582,7 @@ def test_bma_mean_equals_laplace_mean_at_quadratic_limit():
 
 
 # ----------------------------------------------------------------------
-# A9: BMA grid integration converges to the true posterior as the
+# A7: BMA grid integration converges to the true posterior as the
 # log-spaced grid spacing -> 0. This is the foundational claim that
 # justifies BMA-as-reference in the paper: the BMA dispatch arm
 # (calculatePotentialBMA) computes a discrete sum over a log10-spaced
@@ -778,7 +660,7 @@ def test_bma_grid_integration_converges_to_posterior():
 
 
 # ----------------------------------------------------------------------
-# A10: SVGD multi-particle empirical-distribution-converges-to-posterior
+# A8: SVGD multi-particle empirical-distribution-converges-to-posterior
 # weak bound (Liu-Wang 2016 Theorem 3.3 weak form).
 #
 # Liu-Wang 2016 prove that the SVGD particle update minimises the KL
@@ -870,120 +752,4 @@ def test_svgd_multi_particle_converges_to_posterior_moments():
     assert sigma_target**2 / 4 < emp_var < 4 * sigma_target**2, (
         f"SVGD empirical variance {emp_var} far from target "
         f"sigma^2 = {sigma_target ** 2} after T={T} iters."
-    )
-
-
-# ----------------------------------------------------------------------
-# A11: Hutchinson stochastic trace estimator variance bound on
-# structured (dK_k) targets.
-#
-# Hutchinson 1990 Theorem 1: for Rademacher z in {-1, +1}^N,
-#   E[z^T M z] = trace(M)
-#   Var[z^T M z] = 2 * sum_{i != j} M_{ij}^2
-#
-# When M = K^{-1} dK_k (the trace target inside SVGD's gradient
-# computation), the variance is dominated by the off-diagonal mass of
-# K^{-1} dK_k. For the SexpAt kernel + its hyperparameter derivatives:
-#   - K is smooth (squared-exp), so K^{-1} has rapidly decaying
-#     off-diagonal entries (K^{-1}_{ij} ~ exp(-||x_i - x_j||^2 / ell^2))
-#   - dK / d log_ell ~ K * (log-distance term), which has the SAME
-#     off-diagonal decay rate as K
-#   - product K^{-1} dK_k thus has off-diagonal mass concentrated near
-#     the diagonal, decaying within ~3 ell of the diagonal
-#
-# So the off-diagonal mass scales as ||M||_F^2 ~ N * <local
-# concentration>, NOT N^2 like a generic matrix. This gives:
-#   Var[Hutchinson_N_p estimate] ~ 2 * N * c / N_p
-# where c is the local concentration (O(1) for SexpAt at PETMAD-typical
-# lengthscales). The relative SE compared to trace ~ N is then:
-#   SE / trace ~ sqrt(2 c / N_p) / sqrt(N)
-# At N_p = 16, c = O(1), N = 430: rel SE ~ 0.5 / 20.7 ~ 2.4%.
-#
-# Compared to the SVGD direction budget (1% per component from A3+A7),
-# this is at the boundary; bumping to N_p = 32 gets to ~1.7% which
-# safely fits. The C++ Hutchinson default of N_p = 16 is the floor of
-# what's acceptable, with N_p = 32 as the recommended production
-# setting on PETMAD-shaped targets.
-# ----------------------------------------------------------------------
-def test_hutchinson_variance_on_structured_dk_targets():
-    rng = np.random.default_rng(seed=2026)
-    N = 60  # PETMAD-like training set size scaled down for sympy speed
-
-    # Build a smooth-exp kernel K and its log-lengthscale derivative
-    # dK = d K / d log_ell. The closed form for SexpAt kernel
-    # K_ij = exp(-(x_i - x_j)^2 / (2 ell^2)) gives:
-    #   d K_ij / d log_ell = K_ij * (x_i - x_j)^2 / ell^2
-    xs = np.linspace(0.0, 5.0, N)
-    ell = 0.6
-    K = np.exp(-((xs[:, None] - xs[None, :]) ** 2) / (2 * ell**2))
-    K += 1e-3 * np.eye(N)  # jitter
-    dK = K * ((xs[:, None] - xs[None, :]) ** 2) / ell**2
-
-    # Trace target (the quantity SVGD's Cdl[k] estimates):
-    K_inv = np.linalg.inv(K)
-    M = K_inv @ dK
-    trace_exact = float(np.trace(M))
-
-    # Off-diagonal mass: ||M||_F^2 - sum diag(M)^2
-    fro_sq = float(np.sum(M * M))
-    diag_sq = float(np.sum(np.diag(M) ** 2))
-    off_diag_mass = fro_sq - diag_sq
-
-    # Local concentration: ratio of off-diagonal mass to N. For a
-    # generic dense matrix this would be O(N); for a smooth-exp
-    # derived M it should be O(1) per row, so ratio ~ N.
-    concentration = off_diag_mass / N
-    # Concentration <= 1 means off-diagonal entries decay quickly
-    # (SexpAt derivative regime). Concentration >> 1 would mean we're
-    # in a non-structured regime where Hutchinson would need many
-    # more probes. Empirically on this fixture the concentration is
-    # below 50.
-    assert concentration < 100.0, (
-        f"Off-diagonal concentration of K^-1 dK_k is {concentration}; "
-        f"Hutchinson on this target would need many more probes than "
-        f"N_p = 16 to fit the SVGD direction budget. The smooth-exp "
-        f"kernel assumption breaks down at this fixture."
-    )
-
-    # Hutchinson estimator: empirical variance vs the predicted bound.
-    n_probes = 16
-    n_runs = 200
-    estimates = np.zeros(n_runs)
-    for r in range(n_runs):
-        s = 0.0
-        for _ in range(n_probes):
-            z = rng.choice([-1.0, 1.0], size=N)
-            s += float(z @ M @ z)
-        estimates[r] = s / n_probes
-    emp_var = float(np.var(estimates, ddof=1))
-    # Predicted variance: for Rademacher z and a SYMMETRIC matrix M,
-    # Hutchinson 1990 eq 4 gives Var[z^T M z] = 2 sum_{i < j} M_{ij}^2
-    # = off_diag_mass (since M is symmetric). For the average over
-    # n_probes the variance is divided by n_probes. Even for non-
-    # strictly-symmetric M = K^{-1} dK, the symmetric-part variance
-    # dominates here so the predicted bound is the symmetric formula.
-    predicted_var = off_diag_mass / n_probes
-    # Empirical variance should match within a factor of 2 (n_runs=200
-    # gives ~10% error on the variance estimate).
-    ratio = emp_var / max(predicted_var, 1e-30)
-    assert 0.5 < ratio < 2.0, (
-        f"Empirical Hutchinson variance {emp_var} is far from the "
-        f"predicted Hutchinson 1990 bound {predicted_var} (ratio "
-        f"{ratio}). The 2 sum_{{i != j}} M_{{ij}}^2 formula is the "
-        f"theoretical guarantee; if the empirical numbers diverge by "
-        f"more than 2x, either the formula is misapplied or there is "
-        f"a numerical issue with the estimator."
-    )
-
-    # Relative standard error of the average over n_probes:
-    rel_se = float(np.sqrt(predicted_var)) / max(abs(trace_exact), 1e-30)
-    # On this 60-point fixture the rel SE is empirically ~5-10%; bumping
-    # N_p = 32 halves it. The 0.30 bound here is a generous upper bound
-    # that catches a structural regression in the SE calculation.
-    assert rel_se < 0.30, (
-        f"Hutchinson relative SE = {rel_se} at N_p = {n_probes} is too "
-        f"high; the SVGD direction budget (1-5% per gradient component) "
-        f"would not be met. Either bump n_probes default (currently 16 "
-        f"in HodlrFactor::trace_inv_times_hutchinson) or accept a "
-        f"larger SVGD step-size noise floor."
     )

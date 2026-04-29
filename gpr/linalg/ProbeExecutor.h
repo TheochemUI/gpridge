@@ -15,7 +15,7 @@
  *     local result vector for probes they did not own. A single
  *     @c MPI_Allreduce(MPI_SUM) at the end reconstitutes the global vector
  *     on every rank. Ideal for backends whose @c solve / @c solve_mat is
- *     entirely rank-local (DenseLLT, HODLR, Nystrom).
+ *     entirely rank-local.
  *
  *   - @c Kind::Distributed: every rank runs every probe. The operator's
  *     @c solve / @c solve_mat is itself an MPI collective (e.g. ScaLAPACK

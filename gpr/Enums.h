@@ -49,29 +49,6 @@ enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 
 namespace gpr {
 
-/// Kernel-Cholesky approximation backend selector for the per-call
-/// dense Cholesky path inside evaluateEnergyAndGradientLocal (the
-/// SVGD per-particle oracle). The LAPLACE-INLA mixture math, the
-/// SVGD update rule, and the BMA grid integration are unchanged
-/// across modes; only the n_obs x n_obs Cholesky differs.
-///
-///   NONE    -- exact dense Eigen LLT. Suite-default, bit-equivalent
-///              to pre-approx behaviour.
-///   HODLR   -- standalone hierarchical off-diagonal low-rank backend
-///              retained for gpr/linalg validation. The public GPR
-///              dispatcher maps this selector to NONE.
-///   NYSTROM -- Nystrom subset-of-data approximation (Williams-
-///              Seeger 2001) with the Sherman-Morrison-Woodbury
-///              identity collapsing the n x n inverse onto an
-///              m x m Cholesky on K_mm + K_nm^T K_nm / sigma^2.
-///              Inducing points selected via farthest-point sampling
-///              on the rows of x_full. Cost: O(n m^2 + m^3) for
-///              the assemble + factor, O(n m) per solve. Titsias
-///              2009 VFE bound (proved in
-///              python/tests/test_sympy_kernel_approximations.py::A2)
-///              gives -F <= -NLML, with strict gap when m < n.
-enum class ApproxMode { NONE, HODLR, NYSTROM };
-
 enum class HyperparameterOptimizationMode { SCG, INLA };
 
 }  // namespace gpr

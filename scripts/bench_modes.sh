@@ -16,7 +16,6 @@ PETMAD_DIR="${ROOT}/bench_data/petmad"
 OUT_DIR="${ROOT}/bench_data/modes"
 LOG_DIR="${OUT_DIR}/logs"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
-NYSTROM_RANK="${GPR_NYSTROM_RANK:-0}"
 
 mkdir -p "${LOG_DIR}"
 
@@ -56,13 +55,12 @@ fi
 export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
-export GPR_NYSTROM_RANK="${NYSTROM_RANK}"
-MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING -x GPR_NYSTROM_RANK)
+MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING)
 
 SUMMARY="${OUT_DIR}/summary.txt"
 : > "${SUMMARY}"
-printf '%-12s %-8s %-6s %-8s %-6s %-12s %-14s %-8s\n' \
-    "system" "mode" "np" "approx" "hopt" "wall_s" "endpoint_eV" "n_img" \
+printf '%-12s %-8s %-6s %-6s %-12s %-14s %-8s\n' \
+    "system" "mode" "np" "hopt" "wall_s" "endpoint_eV" "n_img" \
     | tee -a "${SUMMARY}"
 
 PETMAD_ARGS=(
@@ -77,11 +75,8 @@ CUH2_ARGS=(--potential cuh2)
 : "${BENCH_MODES_TIMEOUT_S:=4}"
 
 run_one() {
-    local sys="$1" mode="$2" np="$3" approx="${4:-none}"
+    local sys="$1" mode="$2" np="$3"
     local tag="${sys}_${mode}_np${np}"
-    if [[ "${approx}" != "none" ]]; then
-        tag="${tag}_${approx}"
-    fi
     local log="${LOG_DIR}/${tag}.log"
     local cmd
     # Run the mpirun subtree under `setsid` so it gets its own session
@@ -90,24 +85,14 @@ run_one() {
     # once. The plain `timeout` wrapper around mpirun does not
     # propagate SIGTERM to the child processes mpirun spawned, so the
     # gprd workers keep running long after the timeout fires.
-    #
-    # --approx-mode threads the kernel-Cholesky backend through local
-    # posterior objectives and particle/grid factors. Default 'none'
-    # is the dense Eigen LLT; 'nystrom' is gpr/linalg/nystrom/.
-    local nystrom_args=()
-    if [[ "${NYSTROM_RANK}" =~ ^[1-9][0-9]*$ ]]; then
-        nystrom_args=(--nystrom-rank "${NYSTROM_RANK}")
-    fi
     if [[ "${sys}" == "cuh2" ]]; then
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${CUH2_ARGS[@]}" --uncertainty-mode "${mode}"
-             --hyperparameter-mode "${HYPERPARAMETER_MODE}"
-             --approx-mode "${approx}" "${nystrom_args[@]}")
+             --hyperparameter-mode "${HYPERPARAMETER_MODE}")
     else
         cmd=(setsid mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
              "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}"
-             --hyperparameter-mode "${HYPERPARAMETER_MODE}"
-             --approx-mode "${approx}" "${nystrom_args[@]}")
+             --hyperparameter-mode "${HYPERPARAMETER_MODE}")
     fi
     local start_ns end_ns wall rc=0
     start_ns=$(date +%s%N)
@@ -142,8 +127,8 @@ run_one() {
     local n_img
     n_img=$(grep -aoE 'total number of image evaluations:[ ]*[0-9]+' "${log}" \
             | tail -1 | grep -aoE '[0-9]+' || echo NA)
-    printf '%-12s %-8s %-6s %-8s %-6s %-12s %-14s %-8s\n' \
-        "${sys}" "${mode}" "${np}" "${approx}" "${HYPERPARAMETER_MODE}" \
+    printf '%-12s %-8s %-6s %-6s %-12s %-14s %-8s\n' \
+        "${sys}" "${mode}" "${np}" "${HYPERPARAMETER_MODE}" \
         "${wall}" "${endpoint}" "${n_img}" | tee -a "${SUMMARY}"
 }
 

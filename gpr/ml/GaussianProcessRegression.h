@@ -25,8 +25,6 @@
 #include "../../structures/Structures.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
-#include "../linalg/hodlr/HodlrFactor.h"
-#include "../linalg/nystrom/NystromFactor.h"
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
@@ -212,42 +210,6 @@ public:
      * absent). Always safe to call.
      */
     void calculatePotentialLaplace(Observation& image1);
-
-    /// Select the kernel-Cholesky approximation backend used by local
-    /// hyperparameter-posterior evaluations and the Laplace CCD predictive
-    /// grid. Default NONE keeps the dense LLT path. The active public modes
-    /// are NONE and NYSTROM; HODLR remains a standalone linalg backend.
-    void setApproxMode(ApproxMode mode) noexcept
-    {
-        approx_mode_ = (mode == ApproxMode::HODLR) ? ApproxMode::NONE : mode;
-    }
-    [[nodiscard]] ApproxMode getApproxMode() const noexcept
-    {
-        return approx_mode_;
-    }
-
-    /// Number of Hutchinson stochastic-trace probes per gradient
-    /// component. Defaults to 16 (Hutchinson 1990 recommends 10-30
-    /// for relative variance < 10%); only consulted when
-    /// approx_mode_ == HODLR.
-    void setHutchinsonProbes(int n) noexcept { hutchinson_probes_ = n; }
-    [[nodiscard]] int getHutchinsonProbes() const noexcept
-    {
-        return hutchinson_probes_;
-    }
-
-    /// Inducing-point count for the Nystrom subset-of-data backend.
-    /// Default 0 means "auto-select min(64, n/2) at call time", which
-    /// matches the documented production rank in
-    /// gpr/linalg/nystrom/NystromFactor.h. Only consulted when
-    /// approx_mode_ == NYSTROM. Setting m == 0 keeps the auto rule;
-    /// setting m > 0 pins the rank to exactly that value (capped at
-    /// n at call time when the training set is smaller).
-    void setNystromRank(int m) noexcept { nystrom_rank_ = m; }
-    [[nodiscard]] int getNystromRank() const noexcept
-    {
-        return nystrom_rank_;
-    }
 
     /// Select which predictive path consumers should use. Default MAP
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
@@ -692,11 +654,6 @@ public:
                                         const Eigen::VectorXd& y,
                                         int n_hyperparameters,
                                         Eigen::MatrixXd& H);
-    bool assembleNystromHessianFiniteDifference(const Eigen::VectorXd& x_ind,
-                                                const EigenMatrix& x,
-                                                const Eigen::VectorXd& y,
-                                                int n_hyperparameters,
-                                                Eigen::MatrixXd& H);
 
     // NOTE(rg): should be private
     std::unique_ptr<SexpatCF> sexpat_cov_func;
@@ -719,21 +676,6 @@ private:
     /// SVGD knobs (T, eps, conv_tol, init_f0). Default-constructed
     /// matches the canonical literals (T=30, eps=0.05, conv_tol=1e-3).
     laplace::SteinVariationalConfig svgd_config_{};
-
-    /// Per-call dense-Cholesky approximation backend selector.
-    /// Default NONE preserves the suite-default exact path; NYSTROM
-    /// routes through the gpr/linalg/nystrom/ backend.
-    ApproxMode approx_mode_ = ApproxMode::NONE;
-
-    /// Hutchinson stochastic trace estimator probe count for the
-    /// HODLR gradient term. Only consulted when approx_mode_ ==
-    /// HODLR.
-    int hutchinson_probes_ = 16;
-
-    /// Inducing-point count for the Nystrom backend; 0 means use the
-    /// min(64, n/2) auto rule at call time. Only consulted when
-    /// approx_mode_ == NYSTROM.
-    int nystrom_rank_ = 0;
 
 public:
     /// SVGD particle posterior predict + variance. Routed via
@@ -781,8 +723,6 @@ private:
         Eigen::VectorXd theta;
         Eigen::VectorXd alpha;
         EigenMatrix L;
-        std::unique_ptr<gpr::linalg::hodlr::HodlrFactor> hodlr;
-        std::unique_ptr<gpr::linalg::nystrom::NystromFactor> nystrom;
         bool valid = false;
     };
     struct LaplacePosteriorState;
@@ -872,12 +812,6 @@ private:
                                  const Eigen::VectorXd& alpha_local);
     void calculateVarianceLocal(Observation& image1,
                                 const EigenMatrix& L_local);
-    void calculateVarianceLocal(
-        Observation& image1,
-        const gpr::linalg::hodlr::HodlrFactor& hodlr_local);
-    void calculateVarianceLocal(
-        Observation& image1,
-        const gpr::linalg::nystrom::NystromFactor& nystrom_local);
     bool calculateLaplaceGridMoments(const LaplaceINLA& laplace,
                                      const Observation& query,
                                      Observation& mean_out,
@@ -928,15 +862,6 @@ private:
 protected:
     EigenMatrix C;      // Auxiliary matrix
     EigenMatrix L;      // Low-triangle matrix of a decomposed covariance matrix
-    /// HODLR factorisation of C, populated by decomposeCovarianceMatrix when
-    /// approx_mode_ == HODLR. Lives alongside L: the dense L is still
-    /// assembled so the predict path (calculatePotential, calculateVariance,
-    /// TCovSecondOrder, evaluateDirectionalCurvature, assembleExactHessian)
-    /// keeps working unchanged. The HODLR factor short-circuits the
-    /// O(n^3) dense cholesky_inverse(L) call in evaluateGradient with an
-    /// O(n^2 r log(n/leaf)) HodlrFactor::solve_mat(I) instead. Stays in the
-    /// uninitialised state when approx_mode_ == NONE.
-    gpr::linalg::hodlr::HodlrFactor hodlr_factor_;
     Eigen::VectorXd b;  // Auxiliary vector
     Eigen::VectorXd a;  // Posterior mean prediction w.r.t energy
     EigenMatrix R_matrix;  // Matrix of coordinates assembled from gpr::Coord
