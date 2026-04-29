@@ -2411,24 +2411,15 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (!is_decomposed_succesfully || sexpat_cov_func == nullptr) return false;
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
+    int mpi_nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace =
-        linalg::ScalapackState::instance().nprocs() > 1;
+    mpi_nprocs = linalg::ScalapackState::instance().nprocs();
+    const bool use_solve_based_trace = mpi_nprocs > 1;
 #else
     constexpr bool use_solve_based_trace = false;
 #endif
 
-    // HODLR is gated on (a) the approx-mode flag and (b) the absence
-    // of a distributed pdpotrf factor. Under nprocs > 1 the cached L
-    // member is the rank-local view of a ScaLAPACK distributed
-    // factor, not a usable dense LLT, so we cannot reconstruct K
-    // from it on a single rank. The PETMAD np>1 path stays on the
-    // dense pdpotrf-based trace. Replicating HODLR factors across
-    // ranks is slower than the dense distributed path because the
-    // per-probe result reduction and redundant factorisation exceed
-    // the pdtrsm savings at PETMAD scale.
-    bool use_hodlr = (approx_mode_ == ApproxMode::HODLR) &&
-                     !use_solve_based_trace;
+    bool use_hodlr = (approx_mode_ == ApproxMode::HODLR);
 
     gpr::linalg::hodlr::HodlrFactor hodlr;  // stack-local; clears on return.
     Eigen::VectorXd alpha;
@@ -2447,7 +2438,7 @@ bool GaussianProcessRegression::assembleExactHessian(
         // TCOV second-order) and would deadlock under SVGD.
         const EigenMatrix* K_for_hodlr = nullptr;
         EigenMatrix C_local;
-        if (C.size() != 0 && C.rows() == R_matrix.rows()) {
+        if (mpi_nprocs == 1 && C.size() != 0 && C.rows() == R_matrix.rows()) {
             K_for_hodlr = &C;
         } else {
             evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
@@ -2489,22 +2480,8 @@ bool GaussianProcessRegression::assembleExactHessian(
         alpha = linalg::back_solve(L, b);
         if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
     }
-    Eigen::VectorXd dense_alpha_for_noise;
-    EigenMatrix dense_invC_for_noise;
-    auto ensure_dense_probe_state = [&]() {
-        if (dense_alpha_for_noise.size() == 0) {
-            dense_alpha_for_noise = linalg::back_solve(L, b);
-        }
-        if (!use_solve_based_trace && dense_invC_for_noise.size() == 0) {
-            dense_invC_for_noise = linalg::cholesky_inverse(L);
-        }
-        return dense_alpha_for_noise.size() == y.size() &&
-               (use_solve_based_trace || dense_invC_for_noise.size() != 0);
-    };
-
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
-    const Eigen::Index n_cov_params = covarianceParameterCount();
 
     // Per-direction probe lambda. Captures alpha + invC + L + hodlr by
     // ref; each invocation does the per-direction first/second
@@ -2516,7 +2493,8 @@ bool GaussianProcessRegression::assembleExactHessian(
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
         EigenMatrix first, second;
         assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
-                                                 first, second);
+                                                 first, second,
+                                                 /*serial_per_rank=*/use_hodlr);
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -2528,29 +2506,16 @@ bool GaussianProcessRegression::assembleExactHessian(
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
-        const bool direction_has_likelihood_noise =
-            direction.size() > n_cov_params &&
-            std::abs(direction(direction.size() - 1)) > 0.0;
-        if (use_hodlr && !direction_has_likelihood_noise) {
+        if (use_hodlr) {
             return laplace::directionalCurvatureViaHodlr(
                 hodlr, alpha, first, second, prior_curvature);
-        }
-
-        const Eigen::VectorXd* alpha_probe = &alpha;
-        const EigenMatrix* invC_probe = &invC;
-        if (use_hodlr) {
-            if (!ensure_dense_probe_state()) {
-                return std::numeric_limits<double>::quiet_NaN();
-            }
-            alpha_probe = &dense_alpha_for_noise;
-            invC_probe = &dense_invC_for_noise;
         }
 
         const EigenMatrix solve_first =
             linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
         const double trace_adad =
             linalg::trace_product(solve_first, solve_first.transpose());
-        const Eigen::VectorXd v = first * (*alpha_probe);
+        const Eigen::VectorXd v = first * alpha;
         const Eigen::VectorXd z =
             linalg::back_solve(L, linalg::forward_solve(L, v));
 
@@ -2560,12 +2525,11 @@ bool GaussianProcessRegression::assembleExactHessian(
             trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
 #endif
         } else {
-            trace_ae = linalg::trace_product(*invC_probe, second);
+            trace_ae = linalg::trace_product(invC, second);
         }
 
         const double quad = v.dot(z);
-        const double alpha_e_alpha =
-            alpha_probe->dot(second * (*alpha_probe));
+        const double alpha_e_alpha = alpha.dot(second * alpha);
 
         const double curvature =
             0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
@@ -2618,7 +2582,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
         probe_ctx = linalg::MpiContext::world();
-        if (use_solve_based_trace) {
+        if (use_solve_based_trace && !use_hodlr) {
             probe_kind = linalg::KernelInverse::Kind::Distributed;
         }
     }

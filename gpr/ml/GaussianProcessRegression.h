@@ -527,7 +527,8 @@ public:
     void assembleDirectionalCovarianceDerivatives(
         const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
         const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
-        EigenMatrix& first, EigenMatrix& second) const;
+        EigenMatrix& first, EigenMatrix& second,
+        bool serial_per_rank = false) const;
 
 public:
     bool failedOptimizer;
