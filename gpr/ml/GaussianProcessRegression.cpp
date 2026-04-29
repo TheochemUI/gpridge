@@ -149,6 +149,28 @@ Eigen::Vector3d priorParametersVector(const PriorBase& prior)
     return out;
 }
 
+class ScopedSexpatDistanceCache {
+public:
+    ScopedSexpatDistanceCache(SexpatCF* kernel, const Coord& x1,
+                              const Coord& x2)
+        : kernel_(kernel)
+    {
+        if (kernel_ != nullptr) kernel_->cacheDistances(x1, x2);
+    }
+
+    ~ScopedSexpatDistanceCache()
+    {
+        if (kernel_ != nullptr) kernel_->clearDistanceCache();
+    }
+
+    ScopedSexpatDistanceCache(const ScopedSexpatDistanceCache&) = delete;
+    ScopedSexpatDistanceCache& operator=(const ScopedSexpatDistanceCache&) =
+        delete;
+
+private:
+    SexpatCF* kernel_ = nullptr;
+};
+
 }  // namespace
 
 struct GaussianProcessRegression::LaplacePosteriorSignature {
@@ -989,6 +1011,14 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     const int N_im = static_cast<int>(query.R.rows());
     const int D = static_cast<int>(query.R.cols());
     if (N_im <= 0 || D <= 0) return false;
+
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
+    (void)R_mod_ind;
+    ScopedSexpatDistanceCache distance_scope(sexpat_cov_func.get(), R_matrix,
+                                             R_mod);
 
     auto allreduce_sum = [&](FieldMatrixd& values) -> bool {
 #ifdef GPR_LINALG_SCALAPACK
