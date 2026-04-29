@@ -778,6 +778,8 @@ private:
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out,
         std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
+    [[nodiscard]] bool usesRankOwnedMixturePosterior() const noexcept;
+    void refreshPosteriorWeights(const Eigen::VectorXd& y);
 
     /// Build a fresh SVGD particle posterior into the caller-owned out
     /// parameter. Requires a valid LaplaceINLA fit (passed by const ref)
