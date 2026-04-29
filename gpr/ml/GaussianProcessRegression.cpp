@@ -300,14 +300,7 @@ double GaussianProcessRegression::likelihoodNoiseVariance() const noexcept
 Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
 {
     if (sexpat_cov_func == nullptr) return {};
-    const Eigen::VectorXd theta_cov = sexpat_cov_func->combineParameters();
-    const double noise = likelihoodNoiseVariance();
-    if (theta_cov.size() == 0 || !(noise > 0.0)) return theta_cov;
-
-    Eigen::VectorXd theta(theta_cov.size() + 1);
-    theta.head(theta_cov.size()) = theta_cov;
-    theta(theta.size() - 1) = std::log(noise);
-    return theta;
+    return sexpat_cov_func->combineParameters();
 }
 
 void GaussianProcessRegression::appendLikelihoodNoiseGradient(
