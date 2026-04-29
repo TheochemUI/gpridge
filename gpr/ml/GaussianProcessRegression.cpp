@@ -3178,7 +3178,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     const int p = static_cast<int>(theta_star.size());
     Eigen::VectorXd y_for_curv;
     if (energy_and_gradient.size() > 0) y_for_curv = energy_and_gradient;
-    else if (b.size() > 0) y_for_curv = b;  // legacy fallback
+    else if (b.size() > 0) y_for_curv = b;  // solved target fallback
     Eigen::MatrixXd H;
     const bool hessian_ok =
         assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
