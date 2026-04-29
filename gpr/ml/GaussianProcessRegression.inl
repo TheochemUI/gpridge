@@ -951,7 +951,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
-    EigenMatrix& first, EigenMatrix& second) const
+    EigenMatrix& first, EigenMatrix& second, bool serial_per_rank) const
 {
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     FieldMatrixIdx dims1, dims2;
@@ -973,10 +973,15 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     second.setZero();
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _mpi_st = linalg::ScalapackState::instance();
-    int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
+    int _mpi_rank = 0, _mpi_np = 1;
+    if (!serial_per_rank) {
+        auto& _mpi_st = linalg::ScalapackState::instance();
+        _mpi_rank = _mpi_st.myrank();
+        _mpi_np = _mpi_st.nprocs();
+    }
     int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() (_mpi_blk++ % _mpi_np == _mpi_rank)
+#define GPR_OWN_BLOCK() \
+    (serial_per_rank || (_mpi_blk++ % _mpi_np == _mpi_rank))
 #else
 #define GPR_OWN_BLOCK() true
 #endif
@@ -1044,7 +1049,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (_mpi_np > 1) {
+    if (!serial_per_rank && _mpi_np > 1) {
         MPI_Allreduce(MPI_IN_PLACE, first.data(), static_cast<int>(first.size()),
                       MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         MPI_Allreduce(MPI_IN_PLACE, second.data(),

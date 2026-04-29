@@ -1044,6 +1044,73 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
         EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
 }
 
+TEST_F(ScalapackScalingTest, DirectionalDerivativeSerialAssemblyMatchesDistributed)
+{
+    buildProblem(30);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = benchmarkOptimizationAlg();
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setApproxMode(gpr::ApproxMode::HODLR);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+
+    Eigen::VectorXd uDdim;
+    gpr_model.extractUniqueIndices(x_ind, uDdim);
+    const int n_ls = static_cast<int>(
+        gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().size());
+    const int p = 1 + n_ls + 1;
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+    direction(0) = 1.0;
+    if (p > 1) direction(1) = 0.25;
+    if (p > 2) direction(p - 1) = 0.5;
+
+    gpr::EigenMatrix distributed_first, distributed_second;
+    gpr::EigenMatrix serial_first, serial_second;
+    gpr_model.assembleDirectionalCovarianceDerivatives(
+        x, x_ind, uDdim, direction, distributed_first, distributed_second);
+    gpr_model.assembleDirectionalCovarianceDerivatives(
+        x, x_ind, uDdim, direction, serial_first, serial_second,
+        /*serial_per_rank=*/true);
+
+    ASSERT_EQ(distributed_first.rows(), serial_first.rows());
+    ASSERT_EQ(distributed_first.cols(), serial_first.cols());
+    ASSERT_EQ(distributed_second.rows(), serial_second.rows());
+    ASSERT_EQ(distributed_second.cols(), serial_second.cols());
+    ASSERT_TRUE(serial_first.allFinite());
+    ASSERT_TRUE(serial_second.allFinite());
+    const double first_scale = std::max(1.0, distributed_first.norm());
+    const double second_scale = std::max(1.0, distributed_second.norm());
+    EXPECT_LT((distributed_first - serial_first).norm(), 1e-10 * first_scale);
+    EXPECT_LT((distributed_second - serial_second).norm(),
+              1e-10 * second_scale);
+}
+
 TEST_F(ScalapackScalingTest, VarianceTimingScales)
 {
     const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
