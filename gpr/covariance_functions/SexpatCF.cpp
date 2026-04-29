@@ -406,8 +406,12 @@ bool SexpatCF::evaluateCrossBlockGeometry(
 
     const auto n_pairtypes =
         static_cast<Eigen::Index>(geometry.distance.size());
-    const bool scalar_length = theta.size() == 2;
-    if (!scalar_length && theta.size() != n_pairtypes + 1) {
+    const auto n_length_scales = lengthScale.size();
+    if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales) {
+        return false;
+    }
+    const bool scalar_length = n_length_scales == 1;
+    if (!scalar_length && n_length_scales != n_pairtypes) {
         return false;
     }
 
