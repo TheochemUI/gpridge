@@ -63,9 +63,7 @@ ScgCurvatureMode parseScgCurvatureMode(const std::string& value)
     throw std::invalid_argument("Unknown SCG curvature_mode: " + value);
 }
 
-constexpr int kInlaAnchorNodesPerDimension = 7;
 constexpr double kInlaMaxLogMagnSigma2 = 0.6931471805599453 - 1e-3;
-constexpr double kInlaDuplicateTolerance = 1e-12;
 constexpr Eigen::Index kDistributedExactHessianConsistencyLimit = 1024;
 
 double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
@@ -101,33 +99,6 @@ bool projectObservedInformationToSpd(Eigen::MatrixXd& H)
     return H.allFinite();
 }
 
-std::vector<double> inlaClenshawCurtisLogNodes(double lower, double upper)
-{
-    if (!std::isfinite(lower) || !std::isfinite(upper)) return {};
-    if (upper < lower) std::swap(lower, upper);
-    if (std::abs(upper - lower) <= kInlaDuplicateTolerance) return {lower};
-
-    const double center = 0.5 * (lower + upper);
-    const double radius = 0.5 * (upper - lower);
-    const double pi = std::acos(-1.0);
-    std::vector<double> nodes;
-    nodes.reserve(kInlaAnchorNodesPerDimension);
-    for (int i = 0; i < kInlaAnchorNodesPerDimension; ++i) {
-        const double z =
-            std::cos(pi * static_cast<double>(i) /
-                     static_cast<double>(kInlaAnchorNodesPerDimension - 1));
-        nodes.push_back(center + radius * z);
-    }
-    std::sort(nodes.begin(), nodes.end());
-    nodes.erase(
-        std::unique(nodes.begin(), nodes.end(),
-                    [](double a, double b) {
-                        return std::abs(a - b) <= kInlaDuplicateTolerance;
-                    }),
-        nodes.end());
-    return nodes;
-}
-
 Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
                                  const Eigen::VectorXd& lower,
                                  const Eigen::VectorXd& upper)
@@ -137,20 +108,6 @@ Eigen::VectorXd inlaClipToLogBox(const Eigen::VectorXd& theta,
         clipped(i) = std::min(upper(i), std::max(lower(i), clipped(i)));
     }
     return clipped;
-}
-
-void inlaAddUniqueTheta(std::vector<Eigen::VectorXd>& candidates,
-                        const Eigen::VectorXd& theta)
-{
-    if (!theta.allFinite()) return;
-    for (const auto& existing: candidates) {
-        if (existing.size() == theta.size() &&
-            (existing - theta).cwiseAbs().maxCoeff() <
-                kInlaDuplicateTolerance) {
-            return;
-        }
-    }
-    candidates.push_back(theta);
 }
 
 void appendScalarColumn(FieldMatrixd& row, const double value)
@@ -3319,109 +3276,7 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
                                  : std::numeric_limits<double>::quiet_NaN();
 }
 
-std::vector<Eigen::VectorXd>
-GaussianProcessRegression::buildInlaSparseSearchGrid(
-    const Eigen::VectorXd& theta_seed, const double min_lengthscale) const
-{
-    std::vector<Eigen::VectorXd> candidates;
-    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return candidates;
-
-    Eigen::VectorXd lower;
-    Eigen::VectorXd upper;
-    calculateInlaAnchorLogBounds(theta_seed, min_lengthscale, lower, upper);
-    if (lower.size() != theta_seed.size() || upper.size() != theta_seed.size()) {
-        return candidates;
-    }
-
-    std::vector<std::vector<double>> nodes(theta_seed.size());
-    for (Eigen::Index i = 0; i < theta_seed.size(); ++i) {
-        nodes[static_cast<size_t>(i)] =
-            inlaClenshawCurtisLogNodes(lower(i), upper(i));
-        if (nodes[static_cast<size_t>(i)].empty()) return {};
-    }
-
-    const Eigen::VectorXd center = 0.5 * (lower + upper);
-    inlaAddUniqueTheta(candidates, center);
-    inlaAddUniqueTheta(candidates,
-                       inlaClipToLogBox(theta_seed, lower, upper));
-
-    for (Eigen::Index dim = 0; dim < theta_seed.size(); ++dim) {
-        for (double node: nodes[static_cast<size_t>(dim)]) {
-            Eigen::VectorXd theta = center;
-            theta(dim) = node;
-            inlaAddUniqueTheta(candidates, theta);
-        }
-    }
-
-    const bool has_noise = hasTrailingLikelihoodNoiseParameter(theta_seed);
-    const Eigen::Index length_end =
-        has_noise ? theta_seed.size() - 1 : theta_seed.size();
-    if (length_end > 1) {
-        for (double magn_node: nodes[0]) {
-            for (double length_node: nodes[1]) {
-                Eigen::VectorXd theta = center;
-                theta(0) = magn_node;
-                for (Eigen::Index dim = 1; dim < length_end; ++dim) {
-                    theta(dim) = length_node;
-                }
-                inlaAddUniqueTheta(candidates, theta);
-            }
-        }
-    }
-
-    for (Eigen::Index first = 0; first < theta_seed.size(); ++first) {
-        for (Eigen::Index second = first + 1; second < theta_seed.size();
-             ++second) {
-            for (double first_node: nodes[static_cast<size_t>(first)]) {
-                for (double second_node: nodes[static_cast<size_t>(second)]) {
-                    Eigen::VectorXd theta = center;
-                    theta(first) = first_node;
-                    theta(second) = second_node;
-                    inlaAddUniqueTheta(candidates, theta);
-                }
-            }
-        }
-    }
-    return candidates;
-}
-
-std::vector<Eigen::VectorXd>
-GaussianProcessRegression::buildInlaTensorReferenceSearchGrid(
-    const Eigen::VectorXd& theta_seed, const double min_lengthscale) const
-{
-    std::vector<Eigen::VectorXd> candidates;
-    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return candidates;
-
-    Eigen::VectorXd lower;
-    Eigen::VectorXd upper;
-    calculateInlaAnchorLogBounds(theta_seed, min_lengthscale, lower, upper);
-    if (lower.size() != theta_seed.size() || upper.size() != theta_seed.size()) {
-        return candidates;
-    }
-
-    std::vector<std::vector<double>> nodes(theta_seed.size());
-    for (Eigen::Index i = 0; i < theta_seed.size(); ++i) {
-        nodes[static_cast<size_t>(i)] =
-            inlaClenshawCurtisLogNodes(lower(i), upper(i));
-        if (nodes[static_cast<size_t>(i)].empty()) return {};
-    }
-
-    Eigen::VectorXd theta(theta_seed.size());
-    std::function<void(Eigen::Index)> visit = [&](Eigen::Index dim) {
-        if (dim == theta_seed.size()) {
-            candidates.push_back(theta);
-            return;
-        }
-        for (double node: nodes[static_cast<size_t>(dim)]) {
-            theta(dim) = node;
-            visit(dim + 1);
-        }
-    };
-    visit(0);
-    return candidates;
-}
-
-void GaussianProcessRegression::calculateInlaAnchorLogBounds(
+void GaussianProcessRegression::calculateInlaModeLogBounds(
     const Eigen::VectorXd& theta_seed, const double min_lengthscale,
     Eigen::VectorXd& lower, Eigen::VectorXd& upper) const
 {
@@ -3474,94 +3329,17 @@ void GaussianProcessRegression::calculateInlaAnchorLogBounds(
     }
 }
 
-bool GaussianProcessRegression::selectInlaSparseGridAnchor(
+bool GaussianProcessRegression::computeInlaPosteriorMode(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, Eigen::VectorXd& theta_anchor)
+    const Eigen::VectorXd& y, Eigen::VectorXd& theta_mode)
 {
-    theta_anchor.resize(0);
-    if (sexpat_cov_func == nullptr) return false;
-
-    const Eigen::VectorXd theta_seed = packInlaHyperparameters();
-    if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
-
-    aux::Distance distance;
-    FieldMatrixd dist;
-    FieldMatrixd unit_lengthscale(1, 1);
-    unit_lengthscale.setConstant(1.0);
-    distance.dist_at(x, x, atoms_config, unit_lengthscale, dist);
-    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-    const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
-
-    const char* grid_rule_env = std::getenv("GPR_INLA_ANCHOR_GRID");
-    // Production anchoring uses the full exponential tensor grid. The
-    // anchored sparse rule is an explicit diagnostic for testing the
-    // low-order subspace assumption against the tensor reference.
-    const bool use_sparse_diagnostic =
-        grid_rule_env != nullptr &&
-        (std::string(grid_rule_env) == "sparse" ||
-         std::string(grid_rule_env) == "anchored_sparse");
-    const std::vector<Eigen::VectorXd> candidates =
-        use_sparse_diagnostic
-            ? buildInlaSparseSearchGrid(theta_seed, min_lengthscale * 1.05)
-            : buildInlaTensorReferenceSearchGrid(theta_seed,
-                                                 min_lengthscale * 1.05);
-    const int K = static_cast<int>(candidates.size());
-    if (K == 0) return false;
-
-    int rank = 0;
-    int nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    }
-#endif
-
-    std::vector<double> phi(K, std::numeric_limits<double>::infinity());
-    for (int k = rank; k < K; k += nprocs) {
-        phi[k] = evaluateEnergyLocalOnly(candidates[k], x, x_ind, y);
-    }
-
-#ifdef GPR_LINALG_SCALAPACK
-    if (nprocs > 1) {
-        MPI_Allreduce(MPI_IN_PLACE, phi.data(), K, MPI_DOUBLE, MPI_MIN,
-                      MPI_COMM_WORLD);
-    }
-#endif
-
-    int best = -1;
-    double best_phi = std::numeric_limits<double>::infinity();
-    for (int k = 0; k < K; ++k) {
-        if (std::isfinite(phi[k]) &&
-            (phi[k] < best_phi || (phi[k] == best_phi && k < best))) {
-            best_phi = phi[k];
-            best = k;
-        }
-    }
-    if (best < 0) return false;
-
-    theta_anchor = candidates[best];
-    return theta_anchor.allFinite();
-}
-
-bool GaussianProcessRegression::computeInlaPosteriorMean(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, Eigen::VectorXd& theta_mean)
-{
-    theta_mean.resize(0);
+    theta_mode.resize(0);
     if (sexpat_cov_func == nullptr || y.rows() != x.rows()) return false;
 
     laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
                                             lik_gaussian.get());
-    const Eigen::VectorXd theta_seed = packInlaHyperparameters();
+    Eigen::VectorXd theta_seed = packInlaHyperparameters();
     if (theta_seed.size() == 0 || !theta_seed.allFinite()) return false;
-
-    Eigen::VectorXd theta_anchor;
-    if (!selectInlaSparseGridAnchor(x, x_ind, y, theta_anchor)) return false;
-    const int p = static_cast<int>(theta_anchor.size());
-    if (p <= 0 || !theta_anchor.allFinite()) return false;
 
     aux::Distance distance;
     FieldMatrixd dist;
@@ -3572,8 +3350,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     const double min_lengthscale = std::max(1.0e-6, range_x * 1.0e-3);
     Eigen::VectorXd lower;
     Eigen::VectorXd upper;
-    calculateInlaAnchorLogBounds(theta_seed, min_lengthscale * 1.05, lower,
-                                 upper);
+    calculateInlaModeLogBounds(theta_seed, min_lengthscale * 1.05, lower,
+                               upper);
+    const int p = static_cast<int>(theta_seed.size());
     if (lower.size() != p || upper.size() != p) return false;
 
     auto clip_to_bounds = [&](const Eigen::VectorXd& theta) {
@@ -3583,21 +3362,20 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         return assembleExactHessian(x_ind, x, y, p, H_out);
     };
 
-    double phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
-    if (!std::isfinite(phi_anchor)) return false;
+    Eigen::VectorXd theta = clip_to_bounds(theta_seed);
+    if (theta.size() != p || !theta.allFinite()) return false;
 
-    constexpr int kNewtonMaxIterations = 4;
+    constexpr int kNewtonMaxIterations = 3;
     constexpr int kNewtonMaxLineSearch = 10;
     for (int iter = 0; iter < kNewtonMaxIterations; ++iter) {
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
-        evaluateEnergyAndGradient(theta_anchor, x, x_ind, y, eg);
+        evaluateEnergyAndGradient(theta, x, x_ind, y, eg);
         if (!std::isfinite(phi_iter) || eg.gradient.size() != p ||
             !eg.gradient.allFinite()) {
             return false;
         }
-        phi_anchor = phi_iter;
 
         Eigen::MatrixXd H_iter;
         if (!assemble_anchor_hessian(H_iter)) return false;
@@ -3606,24 +3384,30 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         if (!projectObservedInformationToSpd(H_pd)) return false;
         const Eigen::VectorXd step = -H_pd.ldlt().solve(eg.gradient);
         if (step.size() != p || !step.allFinite()) return false;
-        if (step.norm() <= 1.0e-5 * (1.0 + theta_anchor.norm())) break;
+        const double directional_derivative = eg.gradient.dot(step);
+        if (!(directional_derivative < 0.0) ||
+            !std::isfinite(directional_derivative)) {
+            return false;
+        }
+        if (step.norm() <= 1.0e-5 * (1.0 + theta.norm())) break;
 
         bool accepted = false;
         double alpha = 1.0;
         for (int ls = 0; ls < kNewtonMaxLineSearch; ++ls) {
             const Eigen::VectorXd candidate =
-                clip_to_bounds(theta_anchor + alpha * step);
-            if ((candidate - theta_anchor).norm() <=
-                1.0e-8 * (1.0 + theta_anchor.norm())) {
+                clip_to_bounds(theta + alpha * step);
+            if ((candidate - theta).norm() <=
+                1.0e-8 * (1.0 + theta.norm())) {
                 break;
             }
-            const double phi_candidate =
-                evaluateEnergyLocalOnly(candidate, x, x_ind, y);
+            setParameters(candidate);
+            const double phi_candidate = evaluateEnergy(x, x_ind, y);
             if (std::isfinite(phi_candidate) &&
-                phi_candidate < phi_anchor -
-                                    1.0e-8 * (1.0 + std::abs(phi_anchor))) {
-                theta_anchor = candidate;
-                phi_anchor = phi_candidate;
+                is_decomposed_succesfully &&
+                phi_candidate <= phi_iter +
+                                     1.0e-4 * alpha *
+                                         directional_derivative) {
+                theta = candidate;
                 accepted = true;
                 break;
             }
@@ -3632,95 +3416,10 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         if (!accepted) break;
     }
 
-    setParameters(theta_anchor);
-    phi_anchor = evaluateEnergy(x, x_ind, y);
-    if (!std::isfinite(phi_anchor) || !is_decomposed_succesfully) {
-        return false;
-    }
-
-    Eigen::MatrixXd H;
-    if (!assemble_anchor_hessian(H)) return false;
-    if (!projectObservedInformationToSpd(H)) return false;
-
-    LaplaceINLA local_laplace;
-    try {
-        local_laplace.setTheta0(theta_anchor);
-        local_laplace.setHessian(H);
-        local_laplace.buildGrid();
-    } catch (const std::exception&) {
-        return false;
-    }
-
-    const std::vector<Eigen::VectorXd>& theta_grid =
-        local_laplace.gridPoints();
-    const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
-    const Eigen::MatrixXd precision = local_laplace.precisionMatrix();
-    const int K = static_cast<int>(theta_grid.size());
-    if (K == 0 || w_grid.size() != K || precision.rows() != p ||
-        precision.cols() != p) {
-        return false;
-    }
-
-    int rank = 0;
-    int nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-    }
-#endif
-
-    std::vector<double> delta_phi(
-        K, std::numeric_limits<double>::infinity());
-    for (int k = rank; k < K; k += nprocs) {
-        const double phi_k =
-            evaluateEnergyLocalOnly(theta_grid[k], x, x_ind, y);
-        if (!std::isfinite(phi_k)) continue;
-        const Eigen::VectorXd dtheta = theta_grid[k] - theta_anchor;
-        const double quad = 0.5 * dtheta.dot(precision * dtheta);
-        delta_phi[k] = phi_k - phi_anchor - quad;
-    }
-
-#ifdef GPR_LINALG_SCALAPACK
-    if (nprocs > 1) {
-        MPI_Allreduce(MPI_IN_PLACE, delta_phi.data(), K, MPI_DOUBLE,
-                      MPI_MIN, MPI_COMM_WORLD);
-    }
-#endif
-
-    double delta_min = std::numeric_limits<double>::infinity();
-    for (double value: delta_phi) {
-        if (!std::isfinite(value)) return false;
-        delta_min = std::min(delta_min, value);
-    }
-    if (!std::isfinite(delta_min)) return false;
-
-    theta_mean = Eigen::VectorXd::Zero(p);
-    double Z = 0.0;
-    for (int k = 0; k < K; ++k) {
-        const double weight =
-            w_grid(k) * std::exp(-(delta_phi[k] - delta_min));
-        if (!std::isfinite(weight)) return false;
-        theta_mean.noalias() += weight * theta_grid[k];
-        Z += weight;
-    }
-    if (!(Z > 0.0)) {
-        theta_mean.resize(0);
-        return false;
-    }
-
-    theta_mean /= Z;
-    if (!theta_mean.allFinite()) {
-        theta_mean.resize(0);
-        return false;
-    }
-
-    const double phi_mean = evaluateEnergyLocalOnly(theta_mean, x, x_ind, y);
-    if (!std::isfinite(phi_mean) || phi_mean > phi_anchor) {
-        theta_mean = theta_anchor;
-    }
+    setParameters(theta);
+    const double phi_mode = evaluateEnergy(x, x_ind, y);
+    if (!std::isfinite(phi_mode) || !is_decomposed_succesfully) return false;
+    theta_mode = theta;
     return true;
 }
 
@@ -3743,16 +3442,16 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
 
-    Eigen::VectorXd theta_mean;
-    if (!computeInlaPosteriorMean(opt_R_matrix, opt_R_indices,
-                                  opt_energy_and_gradient, theta_mean)) {
+    Eigen::VectorXd theta_mode;
+    if (!computeInlaPosteriorMode(opt_R_matrix, opt_R_indices,
+                                  opt_energy_and_gradient, theta_mode)) {
         failedOptimizer = true;
         setParameters(fallback_parameters);
         updateModelWithFullData(observation);
         return;
     }
 
-    setParameters(theta_mean);
+    setParameters(theta_mode);
     updateModelWithFullData(observation);
     if (!is_decomposed_succesfully) {
         failedOptimizer = true;

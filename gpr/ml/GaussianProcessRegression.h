@@ -889,24 +889,14 @@ protected:
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
     void optimizeLaplaceINLA(const Observation& observation);
-    void calculateInlaAnchorLogBounds(const Eigen::VectorXd& theta_seed,
-                                      double min_lengthscale,
-                                      Eigen::VectorXd& lower,
-                                      Eigen::VectorXd& upper) const;
-    std::vector<Eigen::VectorXd> buildInlaSparseSearchGrid(
-        const Eigen::VectorXd& theta_seed,
-        double min_lengthscale) const;
-    std::vector<Eigen::VectorXd> buildInlaTensorReferenceSearchGrid(
-        const Eigen::VectorXd& theta_seed,
-        double min_lengthscale) const;
-    bool selectInlaSparseGridAnchor(const EigenMatrix& x,
-                                    const Eigen::VectorXd& x_ind,
-                                    const Eigen::VectorXd& y,
-                                    Eigen::VectorXd& theta_anchor);
-    bool computeInlaPosteriorMean(const EigenMatrix& x,
+    void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
+                                    double min_lengthscale,
+                                    Eigen::VectorXd& lower,
+                                    Eigen::VectorXd& upper) const;
+    bool computeInlaPosteriorMode(const EigenMatrix& x,
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
-                                  Eigen::VectorXd& theta_mean);
+                                  Eigen::VectorXd& theta_mode);
     double evaluateEnergyLocalOnly(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
