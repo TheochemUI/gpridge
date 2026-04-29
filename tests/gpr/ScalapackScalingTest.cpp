@@ -77,7 +77,6 @@ gpr::ApproxMode benchmarkApproxMode()
                    [](unsigned char c) {
                        return static_cast<char>(std::tolower(c));
                    });
-    if (mode == "hodlr") return gpr::ApproxMode::HODLR;
     if (mode == "nystrom") return gpr::ApproxMode::NYSTROM;
     return gpr::ApproxMode::NONE;
 }
