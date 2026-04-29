@@ -312,17 +312,24 @@ TEST(ScalapackScalingEnvTest, BenchmarkUncertaintyModeParsesLaplace)
     }
 }
 
-TEST(ScalapackScalingEnvTest, BenchmarkApproxModeParsesHodlr)
+TEST(ScalapackScalingEnvTest, BenchmarkApproxModeIgnoresHodlr)
 {
     const char* old = std::getenv("GPR_APPROX_MODE");
     const std::string old_value = old == nullptr ? "" : old;
     setenv("GPR_APPROX_MODE", "hodlr", 1);
-    EXPECT_EQ(benchmarkApproxMode(), gpr::ApproxMode::HODLR);
+    EXPECT_EQ(benchmarkApproxMode(), gpr::ApproxMode::NONE);
     if (old == nullptr) {
         unsetenv("GPR_APPROX_MODE");
     } else {
         setenv("GPR_APPROX_MODE", old_value.c_str(), 1);
     }
+}
+
+TEST(ScalapackScalingEnvTest, PublicApproxModeIgnoresHodlr)
+{
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.setApproxMode(gpr::ApproxMode::HODLR);
+    EXPECT_EQ(gpr_model.getApproxMode(), gpr::ApproxMode::NONE);
 }
 
 TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
