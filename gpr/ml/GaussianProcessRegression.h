@@ -802,6 +802,8 @@ private:
         Observation& mean_out,
         std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
     [[nodiscard]] bool usesRankOwnedMixturePosterior() const noexcept;
+    [[nodiscard]] bool hasDensePosteriorFactor(
+        Eigen::Index n_train) const noexcept;
     void refreshPosteriorWeights(const Eigen::VectorXd& y);
 
     /// Build a fresh SVGD particle posterior into the caller-owned out
@@ -893,6 +895,7 @@ private:
 protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
+    bool has_dense_posterior_factor_;
     static int chooseFarthestPointDeterministic(
         const std::vector<std::pair<int, double>>& candidate_distances,
         double tolerance = 1e-12);
