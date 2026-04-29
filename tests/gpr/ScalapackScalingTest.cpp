@@ -25,6 +25,7 @@
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
+#include "../../gpr/linalg/ScalapackState.h"
 #include <mpi.h>
 #endif
 
@@ -1042,6 +1043,61 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
     for (int i = 0; i < 6; ++i)
         EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
+}
+
+TEST_F(ScalapackScalingTest, HodlrLaplaceSmallHessianUsesLocalDenseFallback)
+{
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "INLA_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    gpr_model.setApproxMode(gpr::ApproxMode::HODLR);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.updateModelWithFullData(obs_);
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.invalidate_L();
+    st.invalidate_inv();
+#endif
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux_func.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const int n_ls = static_cast<int>(
+        gpr_model.getSexpAtCovarianceFunction().getLengthScaleRef().size());
+    const int p = 1 + n_ls + 1;
+    Eigen::MatrixXd H;
+    ASSERT_TRUE(gpr_model.assembleExactHessian(x_ind, x, y, p, H));
+    ASSERT_EQ(H.rows(), p);
+    ASSERT_EQ(H.cols(), p);
+    EXPECT_TRUE(H.allFinite());
 }
 
 TEST_F(ScalapackScalingTest, DirectionalDerivativeSerialAssemblyMatchesDistributed)
