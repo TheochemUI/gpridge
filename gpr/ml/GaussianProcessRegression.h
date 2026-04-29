@@ -20,6 +20,7 @@
 #include <limits>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
@@ -803,8 +804,9 @@ private:
         Observation& mean_out,
         std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
     [[nodiscard]] bool usesRankOwnedMixturePosterior() const noexcept;
-    [[nodiscard]] bool hasDensePosteriorFactor(
-        Eigen::Index n_train) const noexcept;
+    void clearDensePosteriorFactor() noexcept;
+    void captureDensePosteriorFactor(Eigen::Index n_train);
+    [[nodiscard]] bool ensureDensePosteriorFactor(Eigen::Index n_train);
     void refreshPosteriorWeights(const Eigen::VectorXd& y);
 
     /// Build a fresh SVGD particle posterior into the caller-owned out
@@ -898,6 +900,11 @@ protected:
     bool is_decomposed_succesfully;
     bool has_dense_posterior_factor_;
     std::uint64_t dense_posterior_factor_generation_;
+#ifdef GPR_LINALG_SCALAPACK
+    std::vector<double> scalapack_dense_posterior_factor_;
+    int scalapack_dense_posterior_desc_[9] = {};
+    Eigen::Index scalapack_dense_posterior_n_ = 0;
+#endif
     static int chooseFarthestPointDeterministic(
         const std::vector<std::pair<int, double>>& candidate_distances,
         double tolerance = 1e-12);
