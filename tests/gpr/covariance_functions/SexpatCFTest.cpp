@@ -401,7 +401,7 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
                     break;
                 case OptionsForGradCalculation::D1:
                     sexpat.ginput4(x1, x2_ref, dims1, blocks);
-                    ASSERT_EQ(blocks.size(), 1) << label;
+                    ASSERT_EQ(blocks.size(), 1U) << label;
                     expected = blocks[0];
                     break;
                 case OptionsForGradCalculation::D1 |
@@ -414,7 +414,7 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
                         sexpat.ginput3(x1, x2_ref, dims1, rhs_dims_copy,
                                        blocks);
                     }
-                    ASSERT_EQ(blocks.size(), 1) << label;
+                    ASSERT_EQ(blocks.size(), 1U) << label;
                     expected = blocks[0];
                     break;
                 default:
