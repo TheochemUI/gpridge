@@ -14,11 +14,10 @@
  * round-robin (which would deadlock at the next pdtrsm).
  *
  * The factorise entry point takes a tile-distributed K buffer (per a
- * 9-element BLACS descriptor) plus the global dimension n, calls
- * @c gpr::linalg::cholesky_distributed (in-place pdpotrf), and stores
- * the resulting distributed L factor in the operator's own state. The
- * dense K cannot be the input here -- this impl is built to consume the
- * distributed buffer assembled via the
+ * 9-element BLACS descriptor) plus the global dimension n, calls in-place
+ * @c pdpotrf, and stores the resulting distributed L factor in the
+ * operator's own state. The dense K cannot be the input here -- this impl
+ * is built to consume the distributed buffer assembled via the
  * @c GaussianProcessRegression::decomposeCovarianceMatrixScalapack tile
  * loop pattern.
  *
@@ -38,9 +37,8 @@
  *     FLOPs (matches the dense LLT cost; no extra ScaLAPACK trace
  *     primitive avoids materialising K^{-1} A explicitly).
  *
- * Symmetry contract: @c trace_inv_times treats A as a general dense
- * matrix; @c trace_cholesky_solve_scalapack does not exploit symmetry
- * of A. Inherits the base contract silently.
+ * Symmetry contract: @c trace_inv_times treats A as a general dense matrix.
+ * Inherits the base contract silently.
  */
 
 #ifndef GPR_LINALG_SCALAPACK_PDPOTRF_INVERSE_H_
@@ -73,10 +71,10 @@ public:
     ///         layout). Each subsequent solve / solve_mat / log_det /
     ///         trace_inv_times call requires a successful factorise;
     ///         otherwise the op throws @c std::logic_error.
-    // Knob types match linalg::cholesky_distributed's signature
-    // (std::vector<double>, const int*, int) so no narrowing happens at
-    // the call site. Mirrors the rule already locked in for HodlrInverse
-    // and NystromInverse: pick the underlying backend's signature.
+    // Knob types match the distributed factorisation input so no narrowing
+    // happens at the call site. Mirrors the rule already locked in for
+    // HodlrInverse and NystromInverse: pick the underlying backend's
+    // signature.
     [[nodiscard]] bool factorise(std::vector<double> K_distributed,
                                  const int desc[9], int n);
 
@@ -91,17 +89,6 @@ public:
     [[nodiscard]] double trace_inv_times(const EigenMatrix& A) const override;
 
 private:
-    // Always reseed ScalapackState's singleton L_cache_ from this
-    // operator's own L_dist_ before each backend op. There is no
-    // fast-path: even when has_cached_L() && cached_n() == n_, the
-    // cached L may belong to a sibling ScalapackPDPotrfInverse that
-    // factorised a different K of matching dimension between this
-    // operator's factorise and its next solve. Skipping the reseed in
-    // that case would produce silent wrong answers. Reseed cost is
-    // a vector copy of L_dist_ plus a 9-int descriptor copy and is
-    // dominated by the pdtrsm pair that immediately follows.
-    void prime_cache_for_op() const;
-
     std::vector<double> L_dist_{};
     int L_desc_[9] = {};
     int n_{0};

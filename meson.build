@@ -119,11 +119,11 @@ gpr_optim_sources = files(
 )
 
 if linalg_backend == 'scalapack'
-    # ScalapackPDPotrfInverse routes the four KernelInverse ops through
-    # the distributed pdpotrf / pdtrsm primitives in ScalapackBackend.h.
-    # The wrapper is meaningless without -DGPR_LINALG_SCALAPACK and the
-    # MPI / scalapack link deps already added above, so it only enters
-    # the source list under the scalapack backend.
+    # ScalapackPDPotrfInverse routes KernelInverse ops through distributed
+    # pdpotrf / pdtrsm kernels. The wrapper is meaningful only with
+    # -DGPR_LINALG_SCALAPACK and the MPI / scalapack link deps already
+    # added above, so it only enters the source list under the scalapack
+    # backend.
     gpr_optim_sources += files(
         'gpr/linalg/ScalapackPDPotrfInverse.cpp',
     )
