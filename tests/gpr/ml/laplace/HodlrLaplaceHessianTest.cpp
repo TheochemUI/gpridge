@@ -114,6 +114,57 @@ void buildLaplaceHessianFixture(LaplaceHessianFixture& data, int n_obs)
     }
 }
 
+void buildHighDimensionalLaplaceFixture(LaplaceHessianFixture& data,
+                                        int n_obs, int n_atoms)
+{
+    data.n_obs = n_obs;
+    const int D = 3 * n_atoms;
+
+    data.cfg.positions.resize(1, D);
+    data.cfg.is_frozen.resize(1, n_atoms);
+    data.cfg.is_frozen.setConstant(MOVING_ATOM);
+    data.cfg.id.resize(1, n_atoms);
+    data.cfg.atomicNrs.resize(1, n_atoms);
+    data.cfg.atomicNrs.setConstant(29);
+    data.cfg.type.resize(1, n_atoms);
+    data.cfg.type.setZero();
+    data.cfg.atoms_mov.resize(n_atoms);
+    data.cfg.atoms_mov.type.resize(1, n_atoms);
+    data.cfg.atoms_mov.type.setZero();
+    for (int a = 0; a < n_atoms; ++a) {
+        data.cfg.id(0, a) = a;
+        data.cfg.positions(0, 3 * a) = 0.2 * static_cast<double>(a);
+        data.cfg.positions(0, 3 * a + 1) =
+            std::sin(0.13 * static_cast<double>(a));
+        data.cfg.positions(0, 3 * a + 2) =
+            std::cos(0.11 * static_cast<double>(a));
+        gpr::coord::set(data.cfg.atoms_mov.positions, 0, a,
+                        gpr::coord::at(data.cfg.positions, a));
+    }
+    data.cfg.pairtype.resize(1, 1);
+    data.cfg.pairtype(0, 0) = 0;
+    data.cfg.n_pt = 1;
+
+    data.obs.R.resize(n_obs, D);
+    data.obs.E.resize(n_obs, 1);
+    data.obs.G.resize(n_obs, D);
+    for (int i = 0; i < n_obs; ++i) {
+        const double phase = 0.17 * static_cast<double>(i + 1);
+        double energy = 0.0;
+        for (int a = 0; a < n_atoms; ++a) {
+            for (int d = 0; d < 3; ++d) {
+                const int col = 3 * a + d;
+                const double amp =
+                    0.01 * std::sin(phase + 0.07 * col);
+                data.obs.R(i, col) = data.cfg.positions(0, col) + amp;
+                data.obs.G(i, col) = -amp;
+                energy += 0.5 * amp * amp;
+            }
+        }
+        data.obs.E(i, 0) = energy;
+    }
+}
+
 // Common GP InputParameters for the Hessian fixture. Hyperparameters
 // match the ScalapackScalingTest defaults: well-conditioned PD kernel
 // at the synthetic dimer geometries above.
@@ -354,6 +405,52 @@ TEST_F(HodlrLaplaceHessianTest, LaplaceGridPredictionMatchesDenseWithHodlr)
         << "Laplace grid mean dense/HODLR relative mismatch";
     EXPECT_LE(var_rel, REL_TOL)
         << "Laplace grid variance dense/HODLR relative mismatch";
+}
+
+TEST_F(HodlrLaplaceHessianTest,
+       HighDimensionalLaplacePredictionMatchesDenseWithHodlr)
+{
+    constexpr int N_OBS = 5;
+    constexpr int N_ATOMS = 32;
+    constexpr double REL_TOL = 1e-3;
+
+    LaplaceHessianFixture data;
+    buildHighDimensionalLaplaceFixture(data, N_OBS, N_ATOMS);
+    const auto params = makeLaplaceHessianParameters();
+
+    const LaplacePredictionRun dense_run =
+        runLaplacePrediction(data, params, gpr::ApproxMode::NONE);
+    ASSERT_TRUE(dense_run.ok);
+    const LaplacePredictionRun hodlr_run =
+        runLaplacePrediction(data, params, gpr::ApproxMode::HODLR);
+    ASSERT_TRUE(hodlr_run.ok);
+
+    ASSERT_EQ(dense_run.mean.E.cols(), hodlr_run.mean.E.cols());
+    ASSERT_EQ(dense_run.mean.G.rows(), hodlr_run.mean.G.rows());
+    ASSERT_EQ(dense_run.variance.E.cols(), hodlr_run.variance.E.cols());
+    ASSERT_EQ(dense_run.variance.G.rows(), hodlr_run.variance.G.rows());
+
+    const Eigen::VectorXd dense_mean = flattenPrediction(dense_run.mean);
+    const Eigen::VectorXd hodlr_mean = flattenPrediction(hodlr_run.mean);
+    const Eigen::VectorXd dense_var = flattenPrediction(dense_run.variance);
+    const Eigen::VectorXd hodlr_var = flattenPrediction(hodlr_run.variance);
+
+    const double mean_rel =
+        (dense_mean - hodlr_mean).norm() / std::max(1.0, dense_mean.norm());
+    const double var_rel =
+        (dense_var - hodlr_var).norm() / std::max(1.0, dense_var.norm());
+
+    std::cout << "  [HodlrLaplaceHessianTest] high_dim n_obs=" << N_OBS
+              << " n_atoms=" << N_ATOMS
+              << " kernel_dim=" << (N_OBS * (3 * N_ATOMS + 1))
+              << " mean_rel=" << mean_rel
+              << " var_rel=" << var_rel
+              << " (tol=" << REL_TOL << ")\n";
+
+    EXPECT_LE(mean_rel, REL_TOL)
+        << "High-dimensional Laplace grid mean dense/HODLR relative mismatch";
+    EXPECT_LE(var_rel, REL_TOL)
+        << "High-dimensional Laplace grid variance dense/HODLR relative mismatch";
 }
 
 // Larger fixture (n_obs = 100 -> kernel_dim = 700) to push the dense
