@@ -222,6 +222,34 @@ public:
         FieldMatrixd& first, FieldMatrixd& second);
 
     // NOTE: ginput2/3/4 share logic; merging tracked as future cleanup
+    struct CrossBlockGeometry {
+        uint8_t derivative_options = 0;
+        std::vector<FieldMatrixd> distance;
+        std::vector<FieldMatrixd> d1;
+        std::vector<FieldMatrixd> d2;
+        std::vector<FieldMatrixd> d12;
+        bool valid = false;
+    };
+
+    /**
+     * @brief Build theta-independent pairtype geometry for a covariance block.
+     *
+     * The stored fields are raw pairtype contributions. They can be evaluated
+     * at any packed Sexpat log-parameter vector without re-walking atomic
+     * coordinates.
+     */
+    [[nodiscard]] bool buildCrossBlockGeometry(
+        const Coord& x1, const Coord& x2, uint8_t derivative_options,
+        const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
+        CrossBlockGeometry& geometry) const;
+
+    /**
+     * @brief Evaluate a cross-block geometry at packed Sexpat log parameters.
+     */
+    [[nodiscard]] bool evaluateCrossBlockGeometry(
+        const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+        FieldMatrixd& out) const;
+
     /**
      * @brief Calculates covariances between the derivatives
      *
