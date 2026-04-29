@@ -2203,29 +2203,51 @@ bool GaussianProcessRegression::assembleExactHessian(
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
-    auto probe = [&](const Eigen::VectorXd& direction) -> double {
-        EigenMatrix first, second;
-        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
-                                                 first, second,
-                                                 /*serial_per_rank=*/false);
-        if (first.size() == 0 || second.size() == 0) {
-            return std::numeric_limits<double>::quiet_NaN();
+    std::vector<EigenMatrix> first_basis(static_cast<std::size_t>(p));
+    std::vector<EigenMatrix> solve_first_basis(static_cast<std::size_t>(p));
+    std::vector<EigenMatrix> second_basis(static_cast<std::size_t>(p));
+    for (int i = 0; i < p; ++i) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        direction(i) = 1.0;
+        assembleDirectionalCovarianceDerivatives(
+            x, x_ind, uDdim, direction, first_basis[static_cast<std::size_t>(i)],
+            second_basis[static_cast<std::size_t>(i)],
+            /*serial_per_rank=*/false);
+        if (first_basis[static_cast<std::size_t>(i)].size() == 0 ||
+            second_basis[static_cast<std::size_t>(i)].size() == 0) {
+            return false;
         }
         if (hasTrainingPermutation()) {
-            first = gpr::permuteSymmetricMatrix(first, training_permutation_);
-            second = gpr::permuteSymmetricMatrix(second, training_permutation_);
+            first_basis[static_cast<std::size_t>(i)] =
+                gpr::permuteSymmetricMatrix(
+                    first_basis[static_cast<std::size_t>(i)],
+                    training_permutation_);
+            second_basis[static_cast<std::size_t>(i)] =
+                gpr::permuteSymmetricMatrix(
+                    second_basis[static_cast<std::size_t>(i)],
+                    training_permutation_);
+        }
+        solve_first_basis[static_cast<std::size_t>(i)] =
+            linalg::back_solve_mat(
+                L, linalg::forward_solve_mat(
+                       L, first_basis[static_cast<std::size_t>(i)]));
+    }
+
+    auto curvature_from_components =
+        [&](const Eigen::VectorXd& direction, const EigenMatrix& first,
+            const EigenMatrix& solve_first,
+            const EigenMatrix& second) -> double {
+        if (first.size() == 0 || second.size() == 0) {
+            return std::numeric_limits<double>::quiet_NaN();
         }
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
-        const EigenMatrix solve_first =
-            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
         const double trace_adad =
             linalg::trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z =
-            linalg::back_solve(L, linalg::forward_solve(L, v));
+        const Eigen::VectorXd z = solve_first * alpha;
 
         double trace_ae = 0.0;
         if (use_solve_based_trace) {
@@ -2245,6 +2267,51 @@ bool GaussianProcessRegression::assembleExactHessian(
         return std::isfinite(curvature)
                    ? curvature
                    : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        const std::vector<int> active = [&]() {
+            std::vector<int> out;
+            for (int i = 0; i < p; ++i) {
+                if (direction(i) != 0.0) out.push_back(i);
+            }
+            return out;
+        }();
+        if (active.empty()) return std::numeric_limits<double>::quiet_NaN();
+
+        EigenMatrix first =
+            first_basis[static_cast<std::size_t>(active.front())];
+        EigenMatrix solve_first =
+            solve_first_basis[static_cast<std::size_t>(active.front())];
+        EigenMatrix second;
+        if (active.size() == 1) {
+            second = second_basis[static_cast<std::size_t>(active.front())];
+        } else {
+            second.resize(first.rows(), first.cols());
+            second.setZero();
+        }
+
+        for (std::size_t k = 1; k < active.size(); ++k) {
+            const std::size_t idx = static_cast<std::size_t>(active[k]);
+            first.noalias() += first_basis[idx];
+            solve_first.noalias() += solve_first_basis[idx];
+        }
+
+        if (active.size() > 1) {
+            EigenMatrix first_unused;
+            assembleDirectionalCovarianceDerivatives(
+                x, x_ind, uDdim, direction, first_unused, second,
+                /*serial_per_rank=*/false);
+            if (second.size() == 0) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
+            if (hasTrainingPermutation()) {
+                second =
+                    gpr::permuteSymmetricMatrix(second, training_permutation_);
+            }
+        }
+
+        return curvature_from_components(direction, first, solve_first, second);
     };
 
     // Layout of the flat probe vector (length n_probes = p(p+1)/2):
@@ -2346,23 +2413,39 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
-    auto probe = [&](const Eigen::VectorXd& direction) -> double {
-        EigenMatrix first, second;
-        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
-                                                 first, second,
-                                                 /*serial_per_rank=*/true);
+    std::vector<EigenMatrix> first_basis(static_cast<std::size_t>(p));
+    std::vector<EigenMatrix> solve_first_basis(static_cast<std::size_t>(p));
+    std::vector<EigenMatrix> second_basis(static_cast<std::size_t>(p));
+    for (int i = 0; i < p; ++i) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        direction(i) = 1.0;
+        assembleDirectionalCovarianceDerivatives(
+            x, x_ind, uDdim, direction, first_basis[static_cast<std::size_t>(i)],
+            second_basis[static_cast<std::size_t>(i)],
+            /*serial_per_rank=*/true);
+        if (first_basis[static_cast<std::size_t>(i)].size() == 0 ||
+            second_basis[static_cast<std::size_t>(i)].size() == 0) {
+            return false;
+        }
+        solve_first_basis[static_cast<std::size_t>(i)] =
+            llt.solve(first_basis[static_cast<std::size_t>(i)]);
+    }
+
+    auto curvature_from_components =
+        [&](const Eigen::VectorXd& direction, const EigenMatrix& first,
+            const EigenMatrix& solve_first,
+            const EigenMatrix& second) -> double {
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
-        const EigenMatrix solve_first = llt.solve(first);
         const double trace_adad =
             localTraceProduct(solve_first, solve_first.transpose());
         const double trace_ae = localTraceProduct(invC, second);
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z = llt.solve(v);
+        const Eigen::VectorXd z = solve_first * alpha;
         const double quad = v.dot(z);
         const double alpha_e_alpha = alpha.dot(second * alpha);
         const double curvature =
@@ -2371,6 +2454,47 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
         return std::isfinite(curvature)
                    ? curvature
                    : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        const std::vector<int> active = [&]() {
+            std::vector<int> out;
+            for (int i = 0; i < p; ++i) {
+                if (direction(i) != 0.0) out.push_back(i);
+            }
+            return out;
+        }();
+        if (active.empty()) return std::numeric_limits<double>::quiet_NaN();
+
+        EigenMatrix first =
+            first_basis[static_cast<std::size_t>(active.front())];
+        EigenMatrix solve_first =
+            solve_first_basis[static_cast<std::size_t>(active.front())];
+        EigenMatrix second;
+        if (active.size() == 1) {
+            second = second_basis[static_cast<std::size_t>(active.front())];
+        } else {
+            second.resize(first.rows(), first.cols());
+            second.setZero();
+        }
+
+        for (std::size_t k = 1; k < active.size(); ++k) {
+            const std::size_t idx = static_cast<std::size_t>(active[k]);
+            first.noalias() += first_basis[idx];
+            solve_first.noalias() += solve_first_basis[idx];
+        }
+
+        if (active.size() > 1) {
+            EigenMatrix first_unused;
+            assembleDirectionalCovarianceDerivatives(
+                x, x_ind, uDdim, direction, first_unused, second,
+                /*serial_per_rank=*/true);
+            if (second.size() == 0) {
+                return std::numeric_limits<double>::quiet_NaN();
+            }
+        }
+
+        return curvature_from_components(direction, first, solve_first, second);
     };
 
     const int n_diag = p;
