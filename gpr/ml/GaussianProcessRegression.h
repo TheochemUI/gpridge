@@ -211,12 +211,11 @@ public:
      */
     void calculatePotentialLaplace(Observation& image1);
 
-    /// Select the kernel-Cholesky approximation backend used inside
-    /// the per-call dense factorisation in evaluateEnergyAndGradient-
-    /// Local (the SVGD per-particle oracle). Default NONE keeps the
-    /// suite bit-equivalent; HODLR routes through the hierarchical
-    /// off-diagonal low-rank backend in gpr/linalg/hodlr/ with the
-    /// Hutchinson stochastic trace estimator on the gradient term.
+    /// Select the kernel-Cholesky approximation backend used by local
+    /// hyperparameter-posterior evaluations and the Laplace CCD predictive
+    /// grid. Default NONE keeps the dense LLT path. HODLR routes solves and
+    /// log-determinants through gpr/linalg/hodlr/ with dense fallback where
+    /// a local factorization cannot be built.
     void setApproxMode(ApproxMode mode) noexcept { approx_mode_ = mode; }
     [[nodiscard]] ApproxMode getApproxMode() const noexcept
     {
@@ -628,6 +627,11 @@ public:
     {
         return 1.0;
     }
+    virtual double localVariancePrefactorFromQuadratic(
+        const Eigen::VectorXd& /*y_train*/, double /*y_dot_alpha*/) const
+    {
+        return 1.0;
+    }
 
     /**
      * @brief Evaluate the exact directional curvature p^T H p for the current
@@ -803,18 +807,18 @@ public:
 private:
 
     // Local-only mean / variance prediction at a per-CCD-grid-point
-    // (theta_k, L_local, alpha_local) state. Used by
-    // calculateVarianceLaplace to compute per-grid-point contributions
-    // without going through ScaLAPACK collectives -- so the K-grid loop
-    // can be tiled across MPI ranks (each rank handles its own slice of
-    // grid points serially with local Eigen LLT). Both helpers are
-    // const w.r.t. GPR member L / a / b state; they take the local
-    // factor + alpha as inputs.
+    // theta_k. Used by calculateVarianceLaplace to compute per-grid-point
+    // contributions without going through ScaLAPACK collectives so the
+    // K-grid loop can be tiled across MPI ranks. The helpers are const
+    // w.r.t. GPR member L / a / b state; they take the local solve object
+    // or alpha as input.
     void calculatePotentialLocal(Observation& image1,
-                                 const EigenMatrix& L_local,
                                  const Eigen::VectorXd& alpha_local);
     void calculateVarianceLocal(Observation& image1,
                                 const EigenMatrix& L_local);
+    void calculateVarianceLocal(
+        Observation& image1,
+        const gpr::linalg::hodlr::HodlrFactor& hodlr_local);
     bool calculateLaplaceGridMoments(const LaplaceINLA& laplace,
                                      const Observation& query,
                                      Observation& mean_out,

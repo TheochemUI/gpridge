@@ -34,6 +34,7 @@ OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
+APPROX_MODE="${GPR_APPROX_MODE:-none}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
@@ -49,6 +50,7 @@ export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
 export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
 export GPR_UNCERTAINTY_MODE="${UNCERTAINTY_MODE}"
+export GPR_APPROX_MODE="${APPROX_MODE}"
 
 # readcon-core expects cbindgen during configure. On shared hosts it is
 # often installed with cargo into ~/.cargo/bin without being on PATH in
@@ -62,7 +64,7 @@ mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9
 
-MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE)
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE -x GPR_APPROX_MODE)
 if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
 fi
@@ -106,6 +108,7 @@ write_header() {
 # mkl_threads ${MKL_NUM_THREADS}
 # hyperparameter_mode ${HYPERPARAMETER_MODE}
 # uncertainty_mode ${UNCERTAINTY_MODE}
+# approx_mode ${APPROX_MODE}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -302,7 +305,9 @@ run_cuh2_cases() {
         run_real_case "${log_path}" "${rank}" \
             "${BUILD_DIR}/gprd" \
             --potential cuh2 \
-            --hyperparameter-mode "${HYPERPARAMETER_MODE}"
+            --uncertainty-mode "${UNCERTAINTY_MODE}" \
+            --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
+            --approx-mode "${APPROX_MODE}"
     done
 }
 
@@ -336,7 +341,9 @@ run_petmad_cases() {
             --config "${PETMAD_CONFIG}" \
             --potential metatomic \
             --model "${PETMAD_MODEL}" \
-            --hyperparameter-mode "${HYPERPARAMETER_MODE}"
+            --uncertainty-mode "${UNCERTAINTY_MODE}" \
+            --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
+            --approx-mode "${APPROX_MODE}"
     done
 }
 

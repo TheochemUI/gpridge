@@ -69,6 +69,28 @@ gpr::UncertaintyMode benchmarkUncertaintyMode()
     return gpr::UncertaintyMode::MAP;
 }
 
+gpr::ApproxMode benchmarkApproxMode()
+{
+    std::string mode = readEnvString("GPR_APPROX_MODE", "none");
+    std::transform(mode.begin(), mode.end(), mode.begin(),
+                   [](unsigned char c) {
+                       return static_cast<char>(std::tolower(c));
+                   });
+    if (mode == "hodlr") return gpr::ApproxMode::HODLR;
+    if (mode == "nystrom") return gpr::ApproxMode::NYSTROM;
+    return gpr::ApproxMode::NONE;
+}
+
+std::string benchmarkApproxModeName()
+{
+    switch (benchmarkApproxMode()) {
+    case gpr::ApproxMode::HODLR: return "hodlr";
+    case gpr::ApproxMode::NYSTROM: return "nystrom";
+    case gpr::ApproxMode::NONE:
+    default: return "none";
+    }
+}
+
 std::string benchmarkUncertaintyModeName()
 {
     switch (benchmarkUncertaintyMode()) {
@@ -183,6 +205,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setApproxMode(benchmarkApproxMode());
     gpr_model.setHyperparameters(obs_, cfg_);
 
     // Warm up (BLACS init)
@@ -206,7 +229,8 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     // Print timing (visible in meson test -v output)
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " optimize=" << per_call_ms << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
+              << " approx=" << benchmarkApproxModeName() << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
 }
@@ -825,6 +849,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setApproxMode(benchmarkApproxMode());
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -858,7 +883,8 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " trainstep=" << per_call_ms << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
+              << " approx=" << benchmarkApproxModeName() << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
     EXPECT_TRUE(std::isfinite(energy));
@@ -894,6 +920,7 @@ TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setApproxMode(benchmarkApproxMode());
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -972,6 +999,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
+    gpr_model.setApproxMode(benchmarkApproxMode());
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
@@ -1007,7 +1035,8 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " predict=" << per_call_ms << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << " uq=" << benchmarkUncertaintyModeName() << "\n";
+              << " uq=" << benchmarkUncertaintyModeName()
+              << " approx=" << benchmarkApproxModeName() << "\n";
 
     // Prediction must produce finite values
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
@@ -1044,6 +1073,7 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(benchmarkUncertaintyMode());
+    gpr_model.setApproxMode(benchmarkApproxMode());
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
@@ -1076,7 +1106,8 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     std::cout << "  [Scaling] nprocs=" << nprocs
               << " variance=" << per_call_ms << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << " uq=" << benchmarkUncertaintyModeName() << "\n";
+              << " uq=" << benchmarkUncertaintyModeName()
+              << " approx=" << benchmarkApproxModeName() << "\n";
 
     EXPECT_TRUE(std::isfinite(test_pt.E(0, 0)));
     for (int i = 0; i < 6; ++i)

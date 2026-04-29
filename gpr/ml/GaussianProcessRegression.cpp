@@ -522,8 +522,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 }
 
 void GaussianProcessRegression::calculatePotentialLocal(
-    Observation& image1, const EigenMatrix& L_local,
-    const Eigen::VectorXd& alpha_local)
+    Observation& image1, const Eigen::VectorXd& alpha_local)
 {
     // Local-only mean prediction: mu = KK^T * alpha_local.
     // Used inside the per-rank tile of the Laplace K-grid loop and
@@ -584,6 +583,36 @@ void GaussianProcessRegression::calculateVarianceLocal(
         VarEG_R.data() + n, n, D);
 }
 
+void GaussianProcessRegression::calculateVarianceLocal(
+    Observation& image1,
+    const gpr::linalg::hodlr::HodlrFactor& hodlr_local)
+{
+    const Index_t n = image1.R.rows();
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    EigenMatrix KK, cov_matrix;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                             /*serial_per_rank=*/true);
+    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
+
+    const Eigen::VectorXd V = cov_matrix.diagonal();
+    const EigenMatrix Kinv_KK = hodlr_local.solve_mat(KK);
+    const Eigen::RowVectorXd diag_reduction =
+        (KK.array() * Kinv_KK.array()).colwise().sum();
+    const Eigen::VectorXd VarEG_R = V - diag_reduction.transpose();
+
+    const Index_t D = image1.R.cols();
+    image1.E.resize(1, n);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
+    image1.G.resize(n, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        VarEG_R.data() + n, n, D);
+}
+
 bool GaussianProcessRegression::calculateLaplaceGridMoments(
     const LaplaceINLA& local_laplace, const Observation& query,
     Observation& mean_out, Observation* variance_out)
@@ -630,6 +659,22 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
         need_variance ? static_cast<std::size_t>(K) * M : 0, 0.0);
     std::vector<int> valid_buf(K, 0);
 
+    auto negative_log_prior = [&]() {
+        double e_prior = 0.0;
+        if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
+        if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
+        if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
+        return e_prior;
+    };
+    auto write_flat_observation = [&](std::vector<double>& buf, int k,
+                                      const Observation& obs) {
+        const std::size_t base = static_cast<std::size_t>(k) * M;
+        Eigen::Map<Eigen::RowVectorXd>(buf.data() + base, N_im) = obs.E;
+        Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::ColMajor>>(
+            buf.data() + base + N_im, N_im, D) = obs.G;
+    };
+
     EigenMatrix C_local;
     for (int k = mpi_rank; k < K; k += mpi_size) {
         const Eigen::VectorXd& th = theta_grid[k];
@@ -640,6 +685,50 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
         if (jitter_sigma2 > 0.0) {
             C_local.diagonal().array() += jitter_sigma2;
         }
+
+        bool grid_point_ok = false;
+        if (approx_mode_ == ApproxMode::HODLR) {
+            gpr::linalg::hodlr::HodlrFactor hodlr;
+            if (hodlr.factoriseDense(C_local, /*leaf_size=*/64,
+                                      /*max_rank=*/120, /*tol=*/1e-8)) {
+                const Eigen::VectorXd alpha_local = hodlr.solve(y_train);
+                const double y_dot_alpha = y_train.dot(alpha_local);
+                const double e_data =
+                    0.5 * (static_cast<double>(y_train.size()) *
+                               std::log(2.0 * M_PI) +
+                           hodlr.log_det() + y_dot_alpha);
+                const double phi_k = e_data + negative_log_prior();
+                if (std::isfinite(phi_k) && std::isfinite(y_dot_alpha)) {
+                    phi_buf[k] = phi_k;
+
+                    Observation scratch_mu = query;
+                    calculatePotentialLocal(scratch_mu, alpha_local);
+                    write_flat_observation(mu_flat, k, scratch_mu);
+
+                    if (need_variance) {
+                        Observation scratch_var = query;
+                        calculateVarianceLocal(scratch_var, hodlr);
+                        const double variance_prefactor =
+                            localVariancePrefactorFromQuadratic(
+                                y_train, y_dot_alpha);
+                        if (std::isfinite(variance_prefactor) &&
+                            variance_prefactor > 0.0) {
+                            scratch_var.E.array() *= variance_prefactor;
+                            scratch_var.G.array() *= variance_prefactor;
+                            write_flat_observation(var_flat, k, scratch_var);
+                            grid_point_ok = true;
+                        }
+                    } else {
+                        grid_point_ok = true;
+                    }
+                }
+            }
+        }
+        if (grid_point_ok) {
+            valid_buf[k] = 1;
+            continue;
+        }
+
         Eigen::LLT<EigenMatrix> llt(C_local);
         if (llt.info() != Eigen::Success) continue;
         const EigenMatrix L_local = llt.matrixL();
@@ -653,22 +742,13 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
                        std::log(2.0 * M_PI) +
                    L_local.diagonal().array().log().sum() * 2.0 +
                    y_train.dot(alpha_local));
-        double e_prior = 0.0;
-        if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
-        if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
-        if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
-        const double phi_k = e_data + e_prior;
+        const double phi_k = e_data + negative_log_prior();
         if (!std::isfinite(phi_k)) continue;
         phi_buf[k] = phi_k;
 
         Observation scratch_mu = query;
-        calculatePotentialLocal(scratch_mu, L_local, alpha_local);
-        const std::size_t base = static_cast<std::size_t>(k) * M;
-        Eigen::Map<Eigen::RowVectorXd>(mu_flat.data() + base, N_im) =
-            scratch_mu.E;
-        Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                 Eigen::ColMajor>>(
-            mu_flat.data() + base + N_im, N_im, D) = scratch_mu.G;
+        calculatePotentialLocal(scratch_mu, alpha_local);
+        write_flat_observation(mu_flat, k, scratch_mu);
 
         if (need_variance) {
             Observation scratch_var = query;
@@ -681,11 +761,7 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
             }
             scratch_var.E.array() *= variance_prefactor;
             scratch_var.G.array() *= variance_prefactor;
-            Eigen::Map<Eigen::RowVectorXd>(var_flat.data() + base, N_im) =
-                scratch_var.E;
-            Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                     Eigen::ColMajor>>(
-                var_flat.data() + base + N_im, N_im, D) = scratch_var.G;
+            write_flat_observation(var_flat, k, scratch_var);
         }
         valid_buf[k] = 1;
     }
@@ -2235,7 +2311,7 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
             L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
 
         Observation scratch_mu = image1;
-        calculatePotentialLocal(scratch_mu, L_local, alpha_local);
+        calculatePotentialLocal(scratch_mu, alpha_local);
         accum_E += scratch_mu.E;
         accum_G += scratch_mu.G;
         ++n_valid;
@@ -2298,7 +2374,7 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
             L_local.triangularView<Eigen::Lower>().adjoint().solve(b_local);
 
         Observation scratch_mu = image1, scratch_var = image1;
-        calculatePotentialLocal(scratch_mu, L_local, alpha_local);
+        calculatePotentialLocal(scratch_mu, alpha_local);
         calculateVarianceLocal(scratch_var, L_local);
         const double variance_prefactor =
             localVariancePrefactor(y_train, b_local);
