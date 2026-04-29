@@ -995,13 +995,19 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     if (!decomposeCovarianceMatrix(R_matrix, R_indices)) return false;
     refreshPosteriorWeights(signature.y_train);
 
+    if (!valid_buf.front() || !std::isfinite(phi_buf.front())) {
+        return false;
+    }
     for (int k = 0; k < K; ++k) {
         if (!valid_buf[static_cast<std::size_t>(k)] ||
             !std::isfinite(phi_buf[static_cast<std::size_t>(k)])) {
-            return false;
+            state.factors[static_cast<std::size_t>(k)].valid = false;
+            state.factors[static_cast<std::size_t>(k)].weight = 0.0;
+            continue;
         }
         state.factors[static_cast<std::size_t>(k)].phi =
             phi_buf[static_cast<std::size_t>(k)];
+        state.factors[static_cast<std::size_t>(k)].valid = true;
     }
 
     const Eigen::VectorXd theta_star = theta_grid.front();
@@ -1009,6 +1015,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     std::vector<double> delta_phi(K, std::numeric_limits<double>::infinity());
     double delta_min = std::numeric_limits<double>::infinity();
     for (int k = 0; k < K; ++k) {
+        if (!state.factors[static_cast<std::size_t>(k)].valid) continue;
         const Eigen::VectorXd dtheta = theta_grid[k] - theta_star;
         const double quad = 0.5 * dtheta.dot(precision * dtheta);
         delta_phi[static_cast<std::size_t>(k)] =
@@ -1023,6 +1030,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 
     double Z = 0.0;
     for (int k = 0; k < K; ++k) {
+        if (!state.factors[static_cast<std::size_t>(k)].valid) continue;
         const double weight =
             w_grid(k) *
             std::exp(-(delta_phi[static_cast<std::size_t>(k)] - delta_min));
