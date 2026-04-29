@@ -84,7 +84,7 @@ struct SteinVariationalConfig {
     double step_size = 0.05;     ///< eps -- gradient step (Liu-Wang 0.1
                                  ///<        with AdaGrad; we use 0.05 fixed)
     double conv_tol = 1e-3;      ///< early-stop on max particle move
-    double init_f0 = 0.0;        ///< CCD init radius; 0 = sqrt(p) Rue default
+    double init_f0 = 0.0;        ///< CCD init radius; 0 = sqrt(p + 2)
 };
 
 class SteinVariational {
@@ -103,7 +103,7 @@ public:
     /// L: p x p z-to-theta stretch matrix (typically U * Lambda^{-1/2}
     ///    from the LaplaceINLA decomposition; provides a sensible
     ///    initial spread that the SVGD updates will refine).
-    /// f0: CCD radius (default Rue 2009: sqrt(p) for p<=5).
+    /// f0: CCD radius (default Rue 2009: sqrt(p + 2)).
     void initFromCCD(const Eigen::VectorXd& theta_star,
                      const Eigen::MatrixXd& L,
                      double f0 = 0.0);

@@ -37,15 +37,18 @@ std::vector<Eigen::VectorXd> ccdSet(int p, double f0)
         z(d) = -f0;
         out.push_back(z);
     }
-    // Factorial corners
-    const int n_corner = 1 << p;
-    for (int mask = 0; mask < n_corner; ++mask) {
-        Eigen::VectorXd z = Eigen::VectorXd::Zero(p);
-        for (int d = 0; d < p; ++d) {
-            const double sign = ((mask >> d) & 1) ? +1.0 : -1.0;
-            z(d) = sign * f0;
+    // Factorial corners at radius f0 in L2.
+    if (p >= 2) {
+        const int n_corner = 1 << p;
+        const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
+        for (int mask = 0; mask < n_corner; ++mask) {
+            Eigen::VectorXd z = Eigen::VectorXd::Zero(p);
+            for (int d = 0; d < p; ++d) {
+                const double sign = ((mask >> d) & 1) ? +1.0 : -1.0;
+                z(d) = sign * corner_axis;
+            }
+            out.push_back(z);
         }
-        out.push_back(z);
     }
     return out;
 }
@@ -53,10 +56,9 @@ std::vector<Eigen::VectorXd> ccdSet(int p, double f0)
 double ruesDefaultF0(int p)
 {
     // Liu & Wang 2016 don't prescribe an initial spread; we reuse the
-    // Rue 2009 default which gives reasonable particle separation in
-    // z-space for p<=5.
+    // Rue 2009 CCD default, matching LaplaceINLA::buildGrid.
     if (p <= 0) return 0.0;
-    return std::sqrt(static_cast<double>(p));
+    return std::sqrt(static_cast<double>(p) + 2.0);
 }
 
 }  // namespace
