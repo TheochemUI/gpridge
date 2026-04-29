@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Cholesky>
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <stdexcept>
@@ -447,6 +448,24 @@ std::vector<double> makeDistributedK(const gpr::EigenMatrix& K,
     return st.scatter(K, n, n, desc_out);
 }
 
+std::vector<double> copyScalapackLCache(int n)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    const int lr = st.local_rows(n);
+    const int lc = st.local_cols(n);
+    return std::vector<double>(
+        st.cached_L(),
+        st.cached_L() + static_cast<size_t>(lr) * static_cast<size_t>(lc));
+}
+
+void expectScalapackLCacheUnchanged(const std::vector<double>& expected,
+                                    int n)
+{
+    const std::vector<double> actual = copyScalapackLCache(n);
+    ASSERT_EQ(actual.size(), expected.size());
+    EXPECT_TRUE(std::equal(actual.begin(), actual.end(), expected.begin()));
+}
+
 }  // namespace
 
 TEST(ScalapackPDPotrfInverseTest, FactoriseSucceedsOnDistributedK)
@@ -554,6 +573,46 @@ TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleaved)
         << "op_a leaked op_b's L: rel L2 err = " << rel_a;
     EXPECT_LT(rel_b, kScalapackRelTol)
         << "op_b cache reseed broken: rel L2 err = " << rel_b;
+}
+
+TEST(ScalapackPDPotrfInverseTest, DoesNotMutateSingletonFactorState)
+{
+    auto sentinel = makeFixture(kFixtureN);
+    sentinel.diagonal().array() += 1.25;
+    gpr::EigenMatrix sentinel_L;
+    ASSERT_TRUE(gpr::linalg::cholesky(sentinel, sentinel_L));
+    const std::vector<double> sentinel_cache = copyScalapackLCache(kFixtureN);
+
+    const auto K_a = makeFixture(kFixtureN);
+    auto K_b = makeFixture(kFixtureN);
+    K_b.diagonal().array() += 0.5;
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 31);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());
+
+    int desc_a[9];
+    auto K_a_dist = makeDistributedK(K_a, desc_a);
+    gpr::linalg::ScalapackPDPotrfInverse op_a;
+    ASSERT_TRUE(op_a.factorise(std::move(K_a_dist), desc_a, kFixtureN));
+    expectScalapackLCacheUnchanged(sentinel_cache, kFixtureN);
+
+    int desc_b[9];
+    auto K_b_dist = makeDistributedK(K_b, desc_b);
+    gpr::linalg::ScalapackPDPotrfInverse op_b;
+    ASSERT_TRUE(op_b.factorise(std::move(K_b_dist), desc_b, kFixtureN));
+    expectScalapackLCacheUnchanged(sentinel_cache, kFixtureN);
+
+    static_cast<void>(op_a.solve(b));
+    expectScalapackLCacheUnchanged(sentinel_cache, kFixtureN);
+
+    static_cast<void>(op_b.solve_mat(A.leftCols(5)));
+    expectScalapackLCacheUnchanged(sentinel_cache, kFixtureN);
+
+    static_cast<void>(op_a.log_det());
+    expectScalapackLCacheUnchanged(sentinel_cache, kFixtureN);
+
+    static_cast<void>(op_b.trace_inv_times(A));
+    expectScalapackLCacheUnchanged(sentinel_cache, kFixtureN);
 }
 
 TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLT)
