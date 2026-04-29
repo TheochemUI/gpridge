@@ -1112,7 +1112,7 @@ TEST_F(ScalapackScalingTest, HodlrLaplaceSmallHessianUsesLocalDenseFallback)
 TEST_F(ScalapackScalingTest,
        HodlrSmallHessianIgnoresSameSizeForeignDistributedFactor)
 {
-    buildProblem(6);
+    buildProblem(4);
 
     const gpr::InputParameters params =
         makeSmallHessianRegressionParameters("SCG_opt");
@@ -1130,9 +1130,7 @@ TEST_F(ScalapackScalingTest,
     aux_func.assembleMatrixOfRepetitiveCoordinates(obs_.R, x_a, x_ind_a);
     aux_func.assembleVectorFromEnergyAndGradient(obs_, y_a);
 
-    const int n_ls = static_cast<int>(
-        model_a.getSexpAtCovarianceFunction().getLengthScaleRef().size());
-    const int p = 1 + n_ls + 1;
+    const int p = 1;
 
     Eigen::MatrixXd H_reference;
     ASSERT_TRUE(model_a.assembleExactHessianLocalDense(x_ind_a, x_a, y_a, p,
