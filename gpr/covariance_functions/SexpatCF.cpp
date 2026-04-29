@@ -417,6 +417,49 @@ bool SexpatCF::evaluateCrossBlockGeometry(
 
     const Eigen::Index rows = geometry.distance[0].rows();
     const Eigen::Index cols = geometry.distance[0].cols();
+    if (scalar_length && n_pairtypes == 1) {
+        const auto& q = geometry.distance[0];
+        if (q.rows() != rows || q.cols() != cols) return false;
+        const double inv_length_sq = std::exp(-2.0 * theta(1));
+        const FieldMatrixd kernel =
+            (std::exp(theta(0)) *
+             (-0.5 * inv_length_sq * q.array()).exp())
+                .matrix();
+        switch (geometry.derivative_options) {
+        case 0:
+            out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+            return true;
+        case OptionsForGradCalculation::D1:
+            if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
+                geometry.d1[0].cols() != cols) {
+                return false;
+            }
+            out = (-0.5 * inv_length_sq * kernel.array() *
+                   geometry.d1[0].array())
+                      .matrix();
+            return true;
+        case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+            OptionsForGradCalculation::D12:
+            if (geometry.d1.size() != 1 || geometry.d2.size() != 1 ||
+                geometry.d12.size() != 1 || geometry.d1[0].rows() != rows ||
+                geometry.d1[0].cols() != cols ||
+                geometry.d2[0].rows() != rows ||
+                geometry.d2[0].cols() != cols ||
+                geometry.d12[0].rows() != rows ||
+                geometry.d12[0].cols() != cols) {
+                return false;
+            }
+            out =
+                (kernel.array() *
+                 (-0.5 * inv_length_sq * geometry.d12[0].array() +
+                  0.25 * inv_length_sq * inv_length_sq *
+                      geometry.d1[0].array() * geometry.d2[0].array()))
+                    .matrix();
+            return true;
+        }
+        return false;
+    }
+
     FieldMatrixd q = FieldMatrixd::Zero(rows, cols);
     FieldMatrixd d1 = FieldMatrixd::Zero(rows, cols);
     FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);

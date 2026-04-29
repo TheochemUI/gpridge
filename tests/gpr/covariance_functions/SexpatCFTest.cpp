@@ -8,7 +8,6 @@
 
 #include "SexpatCFTest.h"
 
-#include <array>
 #include <cmath>
 
 namespace gpr {
@@ -378,15 +377,10 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
     gpr::FieldMatrixIdx dims2_same = dims1;
 
     sexpat.setConfInfo(conf_info);
-    sexpat.getLengthScaleRef().resize(1, 2);
-
-    const std::array<Eigen::VectorXd, 2> theta_points{
-        logTheta(6.93874748072254e-009, {888.953211438594e-006,
-                                         888.953211438594e-006}),
-        logTheta(2.2e-008, {1.7e-003, 3.1e-003}, 4.0e-006)};
 
     const auto check_block =
         [&](uint8_t derivative_options, const gpr::FieldMatrixIdx& rhs_dims,
+            const std::vector<Eigen::VectorXd>& theta_points,
             const char* label) {
             gpr::SexpatCF::CrossBlockGeometry geometry;
             ASSERT_TRUE(sexpat.buildCrossBlockGeometry(
@@ -433,16 +427,34 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
             }
         };
 
-    check_block(0, dims2, "value-value");
-    check_block(OptionsForGradCalculation::D1, dims2, "deriv-value");
-    check_block(OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
-                    OptionsForGradCalculation::D12,
-                dims2_same,
-                "same-dim deriv-deriv");
-    check_block(OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
-                    OptionsForGradCalculation::D12,
-                dims2,
-                "diff-dim deriv-deriv");
+    const auto check_all_blocks =
+        [&](const std::vector<Eigen::VectorXd>& theta_points,
+            const char* label) {
+            check_block(0, dims2, theta_points, label);
+            check_block(OptionsForGradCalculation::D1, dims2, theta_points,
+                        label);
+            check_block(OptionsForGradCalculation::D1 |
+                            OptionsForGradCalculation::D2 |
+                            OptionsForGradCalculation::D12,
+                        dims2_same, theta_points, label);
+            check_block(OptionsForGradCalculation::D1 |
+                            OptionsForGradCalculation::D2 |
+                            OptionsForGradCalculation::D12,
+                        dims2, theta_points, label);
+        };
+
+    sexpat.getLengthScaleRef().resize(1, 2);
+    check_all_blocks({logTheta(6.93874748072254e-009,
+                               {888.953211438594e-006,
+                                888.953211438594e-006}),
+                      logTheta(2.2e-008, {1.7e-003, 3.1e-003}, 4.0e-006)},
+                     "ard");
+
+    sexpat.getLengthScaleRef().resize(1, 1);
+    check_all_blocks({logTheta(6.93874748072254e-009,
+                               {888.953211438594e-006}),
+                      logTheta(2.2e-008, {1.7e-003}, 4.0e-006)},
+                     "scalar");
 }
 
 TEST_F(SexpAtTest, sexpat_cfdg2)
