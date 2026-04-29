@@ -83,6 +83,105 @@ bool factoriseGprHodlr(gpr::linalg::hodlr::HodlrFactor& factor,
                                  kGprHodlrAcaTolerance);
 }
 
+struct LocalNystromApproximation {
+    Eigen::VectorXd alpha;
+    EigenMatrix invC;
+    double log_det = std::numeric_limits<double>::quiet_NaN();
+    double y_dot_alpha = std::numeric_limits<double>::quiet_NaN();
+    std::unique_ptr<gpr::linalg::nystrom::NystromFactor> factor;
+    bool ok = false;
+};
+
+std::size_t chooseLocalNystromRank(const int requested_rank,
+                                   const Eigen::Index n)
+{
+    if (n <= 0) return 0;
+    std::size_t m =
+        requested_rank > 0
+            ? static_cast<std::size_t>(requested_rank)
+            : std::min<std::size_t>(64, static_cast<std::size_t>(n) / 2);
+    m = std::min(m, static_cast<std::size_t>(n));
+    return m;
+}
+
+LocalNystromApproximation factoriseLocalNystromApproximation(
+    const EigenMatrix& C_local, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const double likelihood_sigma2,
+    const double jitter_sigma2, const int requested_rank,
+    const bool build_inverse)
+{
+    LocalNystromApproximation out;
+    const Eigen::Index n = C_local.rows();
+    if (n <= 0 || C_local.cols() != n || x.rows() != n || y.rows() != n) {
+        return out;
+    }
+
+    const std::size_t m = chooseLocalNystromRank(requested_rank, n);
+    if (m == 0) return out;
+
+    const auto idx = gpr::linalg::nystrom::farthestPointSample(x, m);
+    if (idx.size() != m) return out;
+
+    const double sigma2_in_C = likelihood_sigma2 + jitter_sigma2;
+    EigenMatrix K_mm(static_cast<Eigen::Index>(m),
+                     static_cast<Eigen::Index>(m));
+    EigenMatrix K_nm(n, static_cast<Eigen::Index>(m));
+    for (std::size_t j = 0; j < m; ++j) {
+        const Eigen::Index col_idx = static_cast<Eigen::Index>(idx[j]);
+        K_nm.col(static_cast<Eigen::Index>(j)) = C_local.col(col_idx);
+        for (std::size_t i = 0; i < m; ++i) {
+            K_mm(static_cast<Eigen::Index>(i),
+                 static_cast<Eigen::Index>(j)) =
+                C_local(static_cast<Eigen::Index>(idx[i]), col_idx);
+        }
+    }
+    for (std::size_t j = 0; j < m; ++j) {
+        K_mm(static_cast<Eigen::Index>(j),
+             static_cast<Eigen::Index>(j)) -= sigma2_in_C;
+        K_nm(static_cast<Eigen::Index>(idx[j]),
+             static_cast<Eigen::Index>(j)) -= sigma2_in_C;
+    }
+
+    {
+        Eigen::LLT<EigenMatrix> trial(K_mm);
+        if (trial.info() != Eigen::Success) {
+            const double k_mm_jitter =
+                std::max(1e-10,
+                         1e-8 * K_mm.norm() / static_cast<double>(m));
+            K_mm.diagonal().array() += k_mm_jitter;
+        }
+    }
+
+    const double k_nm_fro2 = K_nm.squaredNorm();
+    const double sigma2_floor =
+        std::max(1e-12, 1e-8 * k_nm_fro2 / static_cast<double>(m));
+    const double sigma2 = std::max(sigma2_in_C, sigma2_floor);
+
+    auto factor =
+        std::make_unique<gpr::linalg::nystrom::NystromFactor>();
+    if (!factor->factorise(K_nm, K_mm, sigma2, m)) return out;
+
+    try {
+        out.alpha = factor->solve(y);
+        out.log_det = factor->log_det();
+        out.y_dot_alpha = y.dot(out.alpha);
+        if (build_inverse) {
+            out.invC = factor->solve_mat(EigenMatrix::Identity(n, n));
+        }
+    } catch (const std::exception&) {
+        return LocalNystromApproximation{};
+    }
+
+    if (!out.alpha.allFinite() || !std::isfinite(out.log_det) ||
+        !std::isfinite(out.y_dot_alpha) ||
+        (build_inverse && !out.invC.allFinite())) {
+        return LocalNystromApproximation{};
+    }
+    out.factor = std::move(factor);
+    out.ok = true;
+    return out;
+}
+
 double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
 {
     if (A.rows() != B.rows() || A.cols() != B.cols()) {
@@ -802,6 +901,36 @@ void GaussianProcessRegression::calculateVarianceLocal(
         VarEG_R.data() + n, n, D);
 }
 
+void GaussianProcessRegression::calculateVarianceLocal(
+    Observation& image1,
+    const gpr::linalg::nystrom::NystromFactor& nystrom_local)
+{
+    const Index_t n = image1.R.rows();
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    EigenMatrix KK, cov_matrix;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, KK,
+                             /*serial_per_rank=*/true);
+    evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
+                                     /*serial_per_rank=*/true);
+
+    const Eigen::VectorXd V = cov_matrix.diagonal();
+    const EigenMatrix Kinv_KK = nystrom_local.solve_mat(KK);
+    const Eigen::RowVectorXd diag_reduction =
+        (KK.array() * Kinv_KK.array()).colwise().sum();
+    const Eigen::VectorXd VarEG_R = V - diag_reduction.transpose();
+
+    const Index_t D = image1.R.cols();
+    image1.E.resize(1, n);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), n);
+    image1.G.resize(n, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        VarEG_R.data() + n, n, D);
+}
+
 GaussianProcessRegression::LaplacePosteriorSignature
 GaussianProcessRegression::currentLaplacePosteriorSignature() const
 {
@@ -908,6 +1037,7 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     factor.alpha.resize(0);
     factor.L.resize(0, 0);
     factor.hodlr.reset();
+    factor.nystrom.reset();
 
     if (!factor.owned || signature.y_train.size() == 0 ||
         factor.theta.size() == 0) {
@@ -974,6 +1104,31 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
                 }
             }
         }
+    }
+
+    if (signature.approx_mode == ApproxMode::NYSTROM) {
+        LocalNystromApproximation nystrom =
+            factoriseLocalNystromApproximation(
+                C_local, R_matrix, signature.y_train,
+                signature.likelihood_sigma2,
+                signature.jitter_sigma2_value, signature.nystrom_rank,
+                /*build_inverse=*/false);
+        if (!nystrom.ok) return false;
+
+        factor.alpha = std::move(nystrom.alpha);
+        factor.y_dot_alpha = nystrom.y_dot_alpha;
+        factor.phi =
+            0.5 * (static_cast<double>(signature.y_train.size()) *
+                       std::log(2.0 * M_PI) +
+                   nystrom.log_det + factor.y_dot_alpha) +
+            e_prior;
+        if (!std::isfinite(factor.phi) ||
+            !std::isfinite(factor.y_dot_alpha)) {
+            return false;
+        }
+        factor.nystrom = std::move(nystrom.factor);
+        factor.valid = true;
+        return true;
     }
 
     Eigen::LLT<EigenMatrix> llt(C_local);
@@ -1459,6 +1614,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
             Observation scratch_var = query;
             if (factor.hodlr) {
                 calculateVarianceLocal(scratch_var, *factor.hodlr);
+            } else if (factor.nystrom) {
+                calculateVarianceLocal(scratch_var, *factor.nystrom);
             } else {
                 calculateVarianceLocal(scratch_var, factor.L);
             }
@@ -1951,124 +2108,17 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     bool factorise_ok = true;
 
     if (approx_mode_ == ApproxMode::NYSTROM) {
-        // Pick the inducing rank: caller-pinned (nystrom_rank_ > 0) or
-        // the default min(64, n/2). 64 matches the production rank
-        // chosen in NystromFactor.h docs; n/2 keeps the SMW factor
-        // strictly cheaper than the dense LLT at small n.
-        std::size_t m = (nystrom_rank_ > 0)
-                            ? static_cast<std::size_t>(nystrom_rank_)
-                            : std::min<std::size_t>(64, static_cast<std::size_t>(n) / 2);
-        if (m > static_cast<std::size_t>(n)) m = static_cast<std::size_t>(n);
-        if (m == 0) {
+        const LocalNystromApproximation nystrom =
+            factoriseLocalNystromApproximation(
+                C_local, x, y, lik_gaussian ? lik_gaussian->getSigma2() : 0.0,
+                jitter_sigma2, nystrom_rank_,
+                /*build_inverse=*/true);
+        if (!nystrom.ok) {
             factorise_ok = false;
         } else {
-            // Inducing-point selection by farthest-point sampling on
-            // training rows. This gives a well-spread subset and
-            // (unlike random subsampling) is deterministic across
-            // ranks / runs. The training kernel rows of x are the
-            // natural feature vectors used by the SexpAt distance.
-            const auto idx =
-                gpr::linalg::nystrom::farthestPointSample(x, m);
-
-            // Build K_nm and K_mm by sub-extracting C_local rows /
-            // columns. C_local is the dense training kernel built
-            // above; we already paid the O(n^2) assembly cost to get
-            // it. K_nm = C_local[:, idx], K_mm = C_local[idx, idx].
-            // The SMW form needs K_nm (n x m) and K_mm (m x m), no
-            // separate kernel oracle required.
-            //
-            // The Williams-Seeger / Titsias Nystrom form approximates
-            // the SIGNAL kernel K, not the noisy C_local. C_local has
-            // the LikGaussian noise (sigma_lik^2 * I_n added uniformly
-            // to every row by LikGaussian::evaluateTrainingCovariance-
-            // Matrix) plus jitter on its diagonal. We extract
-            // K_signal = C_local - sigma^2 I to recover the true
-            // kernel, build Q = K_nm K_mm^{-1} K_nm^T from K_signal,
-            // then SMW-invert (Q + sigma^2 I) to recover the GP
-            // solution. Without this subtraction the SMW formula
-            // double-counts sigma^2 (it appears once on the diagonal
-            // of K_nm/K_mm via C_local and again as the SMW
-            // regulariser) and the Nystrom inverse becomes
-            // (K_signal + 2 sigma^2 I)^{-1} instead of
-            // (K_signal + sigma^2 I)^{-1}, biasing the gradient.
-            const double sigma2_lik =
-                lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
-            const double sigma2_in_C =
-                sigma2_lik + jitter_sigma2;
-            EigenMatrix K_mm(static_cast<Eigen::Index>(m),
-                             static_cast<Eigen::Index>(m));
-            EigenMatrix K_nm(static_cast<Eigen::Index>(n),
-                             static_cast<Eigen::Index>(m));
-            for (std::size_t j = 0; j < m; ++j) {
-                const Eigen::Index col_idx =
-                    static_cast<Eigen::Index>(idx[j]);
-                K_nm.col(static_cast<Eigen::Index>(j)) =
-                    C_local.col(col_idx);
-                for (std::size_t i = 0; i < m; ++i) {
-                    K_mm(static_cast<Eigen::Index>(i),
-                         static_cast<Eigen::Index>(j)) =
-                        C_local(static_cast<Eigen::Index>(idx[i]), col_idx);
-                }
-            }
-            // Subtract sigma^2 from K_signal positions: from the m
-            // diagonal entries of K_mm, and from the m sub-diagonal
-            // entries (i, idx[i]) of K_nm where i corresponds to the
-            // inducing rows. (K_nm[i, j] for i not in idx is
-            // K_signal[i, idx[j]] -- already noise-free since the
-            // noise diagonal only touches diagonal entries.)
-            for (std::size_t j = 0; j < m; ++j) {
-                K_mm(static_cast<Eigen::Index>(j),
-                     static_cast<Eigen::Index>(j)) -= sigma2_in_C;
-                K_nm(static_cast<Eigen::Index>(idx[j]),
-                     static_cast<Eigen::Index>(j)) -= sigma2_in_C;
-            }
-            // K_mm jitter: at saturated kernel hyperparameters
-            // (e.g. lengthScale >> distance) the SexpAt kernel
-            // collapses to the all-ones matrix and K_mm becomes
-            // rank-1 on which Cholesky fails. Probe with a trial
-            // Cholesky first; only if that fails add a small
-            // relative jitter (1e-10 * ||K_mm||_F / m). This keeps
-            // Q == K exactly in the m == n / well-conditioned-K_mm
-            // regime (inducing-equals-training Nystrom is supposed
-            // to be algebraically exact, A1 in
-            // python/tests/test_sympy_kernel_approximations.py)
-            // and only biases Q when the kernel itself has
-            // collapsed.
-            {
-                Eigen::LLT<EigenMatrix> trial(K_mm);
-                if (trial.info() != Eigen::Success) {
-                    const double k_mm_jitter = std::max(
-                        1e-10,
-                        1e-8 * K_mm.norm() / static_cast<double>(m));
-                    K_mm.diagonal().array() += k_mm_jitter;
-                }
-            }
-
-            // SMW regulariser sigma^2 = sigma2_in_C (the same noise
-            // we just subtracted out of K_nm/K_mm). With K_nm/K_mm
-            // now representing the noise-free signal kernel, the SMW
-            // form (Q + sigma^2 I)^{-1} reproduces the dense
-            // (K_signal + sigma^2 I)^{-1} = C_local^{-1} exactly when
-            // m == n (Q == K_signal) and approximates it for m < n.
-            //
-            // When sigma2_in_C is too small for the SMW arithmetic
-            // (1/sigma^4 amplifies A^{-1} rounding past the dominant
-            // term), we floor at K_nm.squaredNorm() / m * 1e-8 -- at
-            // kernel magnitude O(1) this gives sigma^2 floor ~ 1e-8,
-            // a benign bias far below the SVGD step-size budget.
-            const double k_nm_fro2 = K_nm.squaredNorm();
-            const double sigma2_floor = std::max(
-                1e-12, 1e-8 * k_nm_fro2 / static_cast<double>(m));
-            const double sigma2 = std::max(sigma2_in_C, sigma2_floor);
-
-            gpr::linalg::nystrom::NystromFactor nystrom;
-            if (!nystrom.factorise(K_nm, K_mm, sigma2, m)) {
-                factorise_ok = false;
-            } else {
-                alpha_local = nystrom.solve(y);
-                log_det = nystrom.log_det();
-                invC = nystrom.solve_mat(EigenMatrix::Identity(n, n));
-            }
+            alpha_local = nystrom.alpha;
+            log_det = nystrom.log_det;
+            invC = nystrom.invC;
         }
     } else if (approx_mode_ == ApproxMode::HODLR) {
         gpr::linalg::hodlr::HodlrFactor hodlr;
@@ -2852,6 +2902,74 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
     return true;
 }
 
+bool GaussianProcessRegression::assembleNystromHessianFiniteDifference(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
+{
+    const int p = n_hyperparameters;
+    H = Eigen::MatrixXd::Constant(p, p,
+                                  std::numeric_limits<double>::quiet_NaN());
+    if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
+        return false;
+    }
+
+    laplace::ScopedKernelState guard(*sexpat_cov_func, sigma2,
+                                     lik_gaussian.get());
+    const Eigen::VectorXd theta0 = packInlaHyperparameters();
+    if (theta0.size() != p || !theta0.allFinite()) return false;
+
+    const double f0 = evaluateEnergyLocalOnly(theta0, x, x_ind, y);
+    if (!std::isfinite(f0)) return false;
+
+    Eigen::VectorXd h(p);
+    for (int i = 0; i < p; ++i) {
+        h(i) = 1.0e-4 * std::max(1.0, std::abs(theta0(i)));
+    }
+
+    for (int i = 0; i < p; ++i) {
+        Eigen::VectorXd plus = theta0;
+        Eigen::VectorXd minus = theta0;
+        plus(i) += h(i);
+        minus(i) -= h(i);
+        const double f_plus = evaluateEnergyLocalOnly(plus, x, x_ind, y);
+        const double f_minus = evaluateEnergyLocalOnly(minus, x, x_ind, y);
+        if (!std::isfinite(f_plus) || !std::isfinite(f_minus)) return false;
+        H(i, i) = (f_plus - 2.0 * f0 + f_minus) / (h(i) * h(i));
+    }
+
+    for (int i = 0; i < p; ++i) {
+        for (int j = i + 1; j < p; ++j) {
+            Eigen::VectorXd pp = theta0;
+            Eigen::VectorXd pm = theta0;
+            Eigen::VectorXd mp = theta0;
+            Eigen::VectorXd mm = theta0;
+            pp(i) += h(i);
+            pp(j) += h(j);
+            pm(i) += h(i);
+            pm(j) -= h(j);
+            mp(i) -= h(i);
+            mp(j) += h(j);
+            mm(i) -= h(i);
+            mm(j) -= h(j);
+            const double f_pp = evaluateEnergyLocalOnly(pp, x, x_ind, y);
+            const double f_pm = evaluateEnergyLocalOnly(pm, x, x_ind, y);
+            const double f_mp = evaluateEnergyLocalOnly(mp, x, x_ind, y);
+            const double f_mm = evaluateEnergyLocalOnly(mm, x, x_ind, y);
+            if (!std::isfinite(f_pp) || !std::isfinite(f_pm) ||
+                !std::isfinite(f_mp) || !std::isfinite(f_mm)) {
+                return false;
+            }
+            const double hij =
+                (f_pp - f_pm - f_mp + f_mm) / (4.0 * h(i) * h(j));
+            H(i, j) = hij;
+            H(j, i) = hij;
+        }
+    }
+
+    H = 0.5 * (H + H.transpose());
+    return H.allFinite();
+}
+
 bool GaussianProcessRegression::fitSVGDFromScratch(
     const LaplaceINLA& laplace, laplace::SteinVariational& out)
 {
@@ -3360,8 +3478,9 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 {
 #ifdef GPR_LINALG_SCALAPACK
-    return approx_mode_ == ApproxMode::HODLR &&
-           uncertainty_mode_ == UncertaintyMode::SVGD;
+    return approx_mode_ == ApproxMode::NYSTROM ||
+           (approx_mode_ == ApproxMode::HODLR &&
+            uncertainty_mode_ == UncertaintyMode::SVGD);
 #else
     return false;
 #endif
@@ -3656,9 +3775,12 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     if (energy_and_gradient.size() > 0) y_for_curv = energy_and_gradient;
     else if (b.size() > 0) y_for_curv = b;  // legacy fallback
     Eigen::MatrixXd H;
-    if (!assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H)) {
-        return false;
-    }
+    const bool hessian_ok =
+        approx_mode_ == ApproxMode::NYSTROM
+            ? assembleNystromHessianFiniteDifference(
+                  R_indices, R_matrix, y_for_curv, p, H)
+            : assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
+    if (!hessian_ok) return false;
     if (!projectObservedInformationToSpd(H)) return false;
 
     try {
@@ -3732,6 +3854,30 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
                                      /*serial_per_rank=*/true);
     if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+
+    if (approx_mode_ == ApproxMode::NYSTROM) {
+        const LocalNystromApproximation nystrom =
+            factoriseLocalNystromApproximation(
+                C_local, x, y, lik_gaussian ? lik_gaussian->getSigma2() : 0.0,
+                jitter_sigma2, nystrom_rank_,
+                /*build_inverse=*/false);
+        if (!nystrom.ok) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+
+        const double e_data =
+            0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) +
+                   nystrom.log_det + nystrom.y_dot_alpha);
+        double e_prior = 0.0;
+        if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
+        if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
+        if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
+
+        const double energy = e_data + e_prior;
+        return std::isfinite(energy)
+                   ? energy
+                   : std::numeric_limits<double>::quiet_NaN();
+    }
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) {
@@ -4019,10 +4165,42 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         return inlaClipToLogBox(theta, lower, upper);
     };
     auto assemble_anchor_hessian = [&](Eigen::MatrixXd& H_out) {
+        if (approx_mode_ == ApproxMode::NYSTROM) {
+            return assembleNystromHessianFiniteDifference(x_ind, x, y, p,
+                                                          H_out);
+        }
         if (approx_mode_ == ApproxMode::HODLR) {
             return assembleExactHessianLocalDense(x_ind, x, y, p, H_out);
         }
         return assembleExactHessian(x_ind, x, y, p, H_out);
+    };
+    auto evaluate_local_energy_gradient_fd =
+        [&](const Eigen::VectorXd& theta, EnergyAndGradient& eg) -> bool {
+        laplace::ScopedKernelState fd_guard(*sexpat_cov_func, sigma2,
+                                            lik_gaussian.get());
+        const double f0 = evaluateEnergyLocalOnly(theta, x, x_ind, y);
+        if (!std::isfinite(f0)) return false;
+
+        Eigen::VectorXd grad = Eigen::VectorXd::Zero(p);
+        for (int i = 0; i < p; ++i) {
+            const double h =
+                1.0e-4 * std::max(1.0, std::abs(theta(i)));
+            Eigen::VectorXd plus = theta;
+            Eigen::VectorXd minus = theta;
+            plus(i) += h;
+            minus(i) -= h;
+            const double f_plus =
+                evaluateEnergyLocalOnly(plus, x, x_ind, y);
+            const double f_minus =
+                evaluateEnergyLocalOnly(minus, x, x_ind, y);
+            if (!std::isfinite(f_plus) || !std::isfinite(f_minus)) {
+                return false;
+            }
+            grad(i) = (f_plus - f_minus) / (2.0 * h);
+        }
+        eg.energy = f0;
+        eg.gradient = std::move(grad);
+        return true;
     };
 
     double phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
@@ -4034,7 +4212,11 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
-        if (approx_mode_ == ApproxMode::HODLR) {
+        if (approx_mode_ == ApproxMode::NYSTROM) {
+            if (!evaluate_local_energy_gradient_fd(theta_anchor, eg)) {
+                return false;
+            }
+        } else if (approx_mode_ == ApproxMode::HODLR) {
             const ApproxMode saved_approx_mode = approx_mode_;
             approx_mode_ = ApproxMode::NONE;
             evaluateEnergyAndGradientLocal(theta_anchor, x, x_ind, y, eg);
@@ -4082,13 +4264,16 @@ bool GaussianProcessRegression::computeInlaPosteriorMean(
     }
 
     setParameters(theta_anchor);
-    if (approx_mode_ == ApproxMode::HODLR) {
+    if (approx_mode_ == ApproxMode::HODLR ||
+        approx_mode_ == ApproxMode::NYSTROM) {
         phi_anchor = evaluateEnergyLocalOnly(theta_anchor, x, x_ind, y);
     } else {
         phi_anchor = evaluateEnergy(x, x_ind, y);
     }
     if (!std::isfinite(phi_anchor) ||
-        (approx_mode_ != ApproxMode::HODLR && !is_decomposed_succesfully)) {
+        (approx_mode_ != ApproxMode::HODLR &&
+         approx_mode_ != ApproxMode::NYSTROM &&
+         !is_decomposed_succesfully)) {
         return false;
     }
 
