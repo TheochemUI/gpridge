@@ -31,6 +31,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <vector>
 
+#include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/linalg/ScalapackState.h"
 #endif
