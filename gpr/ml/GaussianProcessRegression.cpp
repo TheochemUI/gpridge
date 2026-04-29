@@ -3347,11 +3347,10 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
     double trust_radius = 3.0;
-    constexpr int kMaxIterations = 3;
+    constexpr int kMaxIterations = 6;
     constexpr int kMaxDampingTrials = 6;
     constexpr int kMaxLineSearch = 12;
     constexpr double kArmijo = 1.0e-4;
-    constexpr double kFunctionTolerance = 1.0e-4;
     constexpr double kGradientTolerance = 1.0e-4;
     constexpr double kStepTolerance = 1.0e-6;
     constexpr double kMinTrustRadius = 1.0e-4;
@@ -3378,10 +3377,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
                 gradient.dot(actual_step);
             if (std::isfinite(directional_derivative) &&
                 directional_derivative < 0.0) {
-                setParameters(candidate);
-                const double phi_candidate = evaluateEnergy(x, x_ind, y);
+                const double phi_candidate =
+                    evaluateEnergyLocalOnly(candidate, x, x_ind, y);
                 if (std::isfinite(phi_candidate) &&
-                    is_decomposed_succesfully &&
                     phi_candidate <=
                         phi_current + kArmijo * directional_derivative) {
                     accepted_theta = candidate;
@@ -3472,16 +3470,11 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         }
         if (!accepted) break;
 
-        const double actual_decrease = phi_iter - accepted_phi;
         const double actual_step_norm = (accepted_theta - theta).norm();
         theta = accepted_theta;
         if (accepted_phi < best_phi) {
             best_phi = accepted_phi;
             best_theta = theta;
-        }
-        if (actual_decrease <=
-            kFunctionTolerance * (1.0 + std::abs(phi_iter))) {
-            break;
         }
         if (actual_step_norm <= kStepTolerance * (1.0 + theta.norm())) {
             break;
