@@ -167,17 +167,4 @@ for np in 16; do
     run_one petmad bma "${np}"
 done
 
-# HODLR-approx variants on PET-MAD. The small-data CuH2 fixture
-# (n_obs ~ 14) gets no benefit from a hierarchical factorisation
-# (the dense path is already in the leaf-block regime), so HODLR
-# is exercised only on PET-MAD where n_obs ~ 100-500 makes the
-# hierarchical decomposition worthwhile. Target wall: <= MAP wall
-# x 1.20 (matches the gate set in the vault note
-# Cache_Free_Redesign_2026_04.org -> Approximation follow-up:
-# Nystrom + HODLR -> Acceptance gates -> SVGD per-call <= MAP * 1.20).
-for np in 8 16; do
-    run_one petmad svgd "${np}" hodlr
-    run_one petmad laplace "${np}" hodlr
-done
-
 echo "Summary: ${SUMMARY}"

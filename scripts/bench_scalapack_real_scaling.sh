@@ -37,6 +37,14 @@ UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
 APPROX_MODE="${GPR_APPROX_MODE:-none}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
+case "${APPROX_MODE}" in
+    none|nystrom) ;;
+    *)
+        echo "Unsupported GPR_APPROX_MODE='${APPROX_MODE}'. Supported values: none, nystrom." >&2
+        exit 2
+        ;;
+esac
+
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
 PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-${PETMAD_DIR}/d016_direction.dat}"
 PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-${PETMAD_DIR}/d016_params.bin}"

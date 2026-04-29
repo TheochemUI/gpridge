@@ -14,6 +14,14 @@ MPI_PRELOAD="${GPR_MPI_LD_PRELOAD:-}"
 MPI_PROFILE_OPTS="${GPR_MPIP:-}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
+case "${APPROX_MODE}" in
+    none|nystrom) ;;
+    *)
+        echo "Unsupported GPR_APPROX_MODE='${APPROX_MODE}'. Supported values: none, nystrom." >&2
+        exit 2
+        ;;
+esac
+
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"

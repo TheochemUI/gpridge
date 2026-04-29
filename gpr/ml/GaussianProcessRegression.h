@@ -214,10 +214,12 @@ public:
 
     /// Select the kernel-Cholesky approximation backend used by local
     /// hyperparameter-posterior evaluations and the Laplace CCD predictive
-    /// grid. Default NONE keeps the dense LLT path. HODLR routes solves and
-    /// log-determinants through gpr/linalg/hodlr/ with dense fallback where
-    /// a local factorization cannot be built.
-    void setApproxMode(ApproxMode mode) noexcept { approx_mode_ = mode; }
+    /// grid. Default NONE keeps the dense LLT path. The active public modes
+    /// are NONE and NYSTROM; HODLR remains a standalone linalg backend.
+    void setApproxMode(ApproxMode mode) noexcept
+    {
+        approx_mode_ = (mode == ApproxMode::HODLR) ? ApproxMode::NONE : mode;
+    }
     [[nodiscard]] ApproxMode getApproxMode() const noexcept
     {
         return approx_mode_;
@@ -713,8 +715,8 @@ private:
     laplace::SteinVariationalConfig svgd_config_{};
 
     /// Per-call dense-Cholesky approximation backend selector.
-    /// Default NONE preserves the suite-default exact path; HODLR
-    /// routes through the gpr/linalg/hodlr/ backend.
+    /// Default NONE preserves the suite-default exact path; NYSTROM
+    /// routes through the gpr/linalg/nystrom/ backend.
     ApproxMode approx_mode_ = ApproxMode::NONE;
 
     /// Hutchinson stochastic trace estimator probe count for the

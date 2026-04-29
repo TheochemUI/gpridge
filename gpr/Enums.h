@@ -57,11 +57,9 @@ namespace gpr {
 ///
 ///   NONE    -- exact dense Eigen LLT. Suite-default, bit-equivalent
 ///              to pre-approx behaviour.
-///   HODLR   -- hierarchical off-diagonal low-rank factorisation
-///              (Ambikasaran-Darve 2013) with Hutchinson stochastic
-///              trace estimator on the gradient. O(n log^2 n) solve
-///              plus N=10-30 probes for the trace term, scaling
-///              O(N n log^2 n) per gradient component vs dense O(n^3).
+///   HODLR   -- standalone hierarchical off-diagonal low-rank backend
+///              retained for gpr/linalg validation. The public GPR
+///              dispatcher maps this selector to NONE.
 ///   NYSTROM -- Nystrom subset-of-data approximation (Williams-
 ///              Seeger 2001) with the Sherman-Morrison-Woodbury
 ///              identity collapsing the n x n inverse onto an
