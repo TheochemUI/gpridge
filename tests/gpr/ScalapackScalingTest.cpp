@@ -228,6 +228,83 @@ TEST_F(ScalapackScalingTest,
     check_theta(theta);
 }
 
+TEST_F(ScalapackScalingTest,
+       LaplaceTrainingGeometryMatchesDirectTrainingCovarianceWithPairtypes)
+{
+    buildProblem(4);
+    cfg_.type(0, 0) = 0;
+    cfg_.type(0, 1) = 1;
+    cfg_.atoms_mov.type(0, 0) = 0;
+    cfg_.atoms_mov.type(0, 1) = 1;
+    cfg_.pairtype.resize(2, 2);
+    cfg_.pairtype(0, 0) = 0;
+    cfg_.pairtype(0, 1) = 1;
+    cfg_.pairtype(1, 0) = 1;
+    cfg_.pairtype(1, 1) = 2;
+    cfg_.n_pt = 3;
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 0.0;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "INLA_opt";
+    params.max_iter.value = 1;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    ExposedGaussianProcessRegression::LaplaceTrainingCovarianceGeometry
+        geometry;
+    ASSERT_TRUE(gpr_model.buildLaplaceTrainingCovarianceGeometry(
+        gpr_model.getRMatrix(), gpr_model.getRIndices(), geometry));
+
+    auto check_theta = [&](const Eigen::VectorXd& theta) {
+        gpr_model.getSexpAtCovarianceFunction().setParameters(theta);
+
+        gpr::EigenMatrix direct;
+        gpr_model.evaluateTrainingCovarianceMatrix(
+            gpr_model.getRMatrix(), gpr_model.getRIndices(), direct,
+            /*serial_per_rank=*/true);
+
+        gpr::EigenMatrix assembled;
+        ASSERT_TRUE(gpr_model.assembleLaplaceTrainingCovarianceFromGeometry(
+            geometry, theta, assembled));
+        const gpr::EigenMatrix diff = assembled - direct;
+        Eigen::Index max_row = 0;
+        Eigen::Index max_col = 0;
+        const double max_abs =
+            diff.cwiseAbs().maxCoeff(&max_row, &max_col);
+        EXPECT_TRUE(assembled.isApprox(direct, 1.0e-10))
+            << "max_abs=" << max_abs << " at (" << max_row << ", "
+            << max_col << ") assembled=" << assembled(max_row, max_col)
+            << " direct=" << direct(max_row, max_col);
+    };
+
+    Eigen::VectorXd theta =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(theta.size(), 4);
+    check_theta(theta);
+
+    theta(0) += 0.2;
+    theta(1) -= 0.15;
+    theta(2) += 0.05;
+    theta(3) += 0.12;
+    check_theta(theta);
+}
+
 TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 {
     const int n_obs = readEnvInt("GPR_SCALAPACK_SCALING_NOBS", 20);
