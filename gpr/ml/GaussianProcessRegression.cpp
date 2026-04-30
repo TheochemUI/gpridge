@@ -169,6 +169,27 @@ void writePredictionVectorToObservation(const Observation& query,
         values.data() + n, n, D);
 }
 
+bool writeObservationPredictionToVector(const Observation& obs,
+                                        Eigen::VectorXd& values)
+{
+    const Index_t n = obs.R.rows();
+    const Index_t D = obs.R.cols();
+    const Eigen::Index expected =
+        static_cast<Eigen::Index>(n) * (static_cast<Eigen::Index>(D) + 1);
+    if (obs.E.size() != n || obs.G.rows() != n || obs.G.cols() != D) {
+        return false;
+    }
+    values.resize(expected);
+    for (Index_t i = 0; i < n; ++i) values(i) = obs.E(0, i);
+    Eigen::Index offset = n;
+    for (Index_t j = 0; j < D; ++j) {
+        for (Index_t i = 0; i < n; ++i) {
+            values(offset++) = obs.G(i, j);
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 struct GaussianProcessRegression::LaplacePosteriorSignature {
@@ -1245,7 +1266,8 @@ bool GaussianProcessRegression::calculateRankOwnedMapPosteriorMoments(
 bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     const LaplacePosteriorState& state, const Observation& query,
     Observation& mean_out,
-    std::vector<Eigen::VectorXd>* owned_factor_mean_vectors)
+    std::vector<Eigen::VectorXd>* owned_factor_mean_vectors,
+    const bool reduce_mean, Eigen::VectorXd* flat_mean_out)
 {
     if (!state.valid) return false;
     const Index_t N_im = query.R.rows();
@@ -1448,7 +1470,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (state.signature.mpi_size > 1) {
+    if (reduce_mean && state.signature.mpi_size > 1) {
         if (local_mean.size() > std::numeric_limits<int>::max()) {
             return false;
         }
@@ -1458,6 +1480,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     }
 #endif
 
+    if (flat_mean_out != nullptr) *flat_mean_out = local_mean;
     writePredictionVectorToObservation(query, local_mean, mean_out);
     return true;
 }
@@ -1471,43 +1494,39 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     const int D = static_cast<int>(query.R.cols());
     if (N_im <= 0 || D <= 0) return false;
 
-    auto allreduce_sum = [&](FieldMatrixd& values) -> bool {
-#ifdef GPR_LINALG_SCALAPACK
-        if (state.signature.mpi_size > 1) {
-            if (values.size() > std::numeric_limits<int>::max()) return false;
-            MPI_Allreduce(MPI_IN_PLACE, values.data(),
-                          static_cast<int>(values.size()), MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
-        }
-#endif
-        return true;
-    };
-
     std::vector<Eigen::VectorXd> owned_factor_mean_vectors;
     const bool need_factor_means = variance_out != nullptr;
+    Eigen::VectorXd flat_mean;
     if (!calculateLaplacePosteriorMean(
             state, query, mean_out,
-            need_factor_means ? &owned_factor_mean_vectors : nullptr)) {
+            need_factor_means ? &owned_factor_mean_vectors : nullptr,
+            /*reduce_mean=*/variance_out == nullptr,
+            need_factor_means ? &flat_mean : nullptr)) {
         return false;
     }
 
     if (variance_out != nullptr) {
+        if (flat_mean.size() !=
+            static_cast<Eigen::Index>(N_im) *
+                (static_cast<Eigen::Index>(D) + 1)) {
+            return false;
+        }
+        Eigen::VectorXd flat_second =
+            Eigen::VectorXd::Zero(flat_mean.size());
         variance_out->R = query.R;
-        variance_out->E = FieldMatrixd::Zero(1, N_im);
-        variance_out->G = FieldMatrixd::Zero(N_im, D);
 
         laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
                                                 lik_gaussian.get());
+        Eigen::VectorXd flat_var;
         for (std::size_t k = 0; k < state.factors.size(); ++k) {
             const auto& factor = state.factors[k];
             if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
                 continue;
             }
             kernel_guard.applyTheta(factor.theta);
-            Observation scratch_mu = query;
-            writePredictionVectorToObservation(query,
-                                               owned_factor_mean_vectors[k],
-                                               scratch_mu);
+            if (owned_factor_mean_vectors[k].size() != flat_mean.size()) {
+                return false;
+            }
 
             Observation scratch_var = query;
             calculateVarianceLocal(scratch_var, factor.L);
@@ -1520,21 +1539,38 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
             }
             scratch_var.E.array() *= variance_prefactor;
             scratch_var.G.array() *= variance_prefactor;
-
-            const FieldMatrixd dE = scratch_mu.E - mean_out.E;
-            const FieldMatrixd dG = scratch_mu.G - mean_out.G;
-            variance_out->E.noalias() +=
-                factor.weight * (scratch_var.E + dE.cwiseProduct(dE));
-            variance_out->G.noalias() +=
-                factor.weight * (scratch_var.G + dG.cwiseProduct(dG));
+            if (!writeObservationPredictionToVector(scratch_var,
+                                                    flat_var) ||
+                flat_var.size() != flat_mean.size()) {
+                return false;
+            }
+            flat_second.noalias() +=
+                factor.weight *
+                (flat_var.array() +
+                 owned_factor_mean_vectors[k].array().square())
+                    .matrix();
         }
 
-        if (!allreduce_sum(variance_out->E) ||
-            !allreduce_sum(variance_out->G)) {
+        Eigen::VectorXd moment_buffer(flat_mean.size() + flat_second.size());
+        moment_buffer << flat_mean, flat_second;
+        if (moment_buffer.size() > std::numeric_limits<int>::max()) {
             return false;
         }
-        variance_out->E = variance_out->E.cwiseMax(0.0);
-        variance_out->G = variance_out->G.cwiseMax(0.0);
+#ifdef GPR_LINALG_SCALAPACK
+        if (state.signature.mpi_size > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, moment_buffer.data(),
+                          static_cast<int>(moment_buffer.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+        }
+#endif
+        flat_mean = moment_buffer.head(flat_mean.size());
+        flat_second = moment_buffer.tail(flat_second.size());
+        Eigen::VectorXd flat_variance =
+            flat_second - flat_mean.array().square().matrix();
+        flat_variance = flat_variance.cwiseMax(0.0);
+        writePredictionVectorToObservation(query, flat_mean, mean_out);
+        writePredictionVectorToObservation(query, flat_variance,
+                                           *variance_out);
     }
 
     return true;
