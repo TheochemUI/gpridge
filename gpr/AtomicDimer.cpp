@@ -128,7 +128,7 @@ void AtomicDimer::optimizeGPRModel()
 void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
-    gpr_model->calculatePotential(obs);
+    gpr_model->calculatePotentialDispatched(obs);
     if (!profile_phase_timing_) return;
 
     gp_predict_seconds_ +=
@@ -270,7 +270,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         reduced_obs.E.resize(1, 1);
         reduced_obs.E(0, 0) = approx_obs.E(0, 1);
 
-        gpr_model->calculatePotentialDispatched(reduced_obs);
+        calculateApproximatePotential(reduced_obs);
 
         for (gpr::Index_t j = 0; j < approx_obs.R.cols(); ++j) {
             approx_obs.R(1, j) = reduced_obs.R(0, j);
@@ -586,7 +586,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         gpr::field::appendRows(approx_obs.R, temp);
-        gpr_model->calculatePotentialDispatched(approx_obs);
+        calculateApproximatePotential(approx_obs);
 
         // Stop the relaxation phase if converged
         // IMPROVE: move this convergence check to a method like
@@ -773,7 +773,7 @@ void AtomicDimer::writeLatticeData(gpr::Observation& middle_point)
             current_coord(2) = orig_coord(2) + k * debug_output_info.dz;
             gpr::coord::set(tmp_obs.R, 0, 0, current_coord);
 
-            gpr_model->calculatePotentialDispatched(tmp_obs);
+            calculateApproximatePotential(tmp_obs);
 
             loc_R.row(counter) = Eigen::Map<Eigen::RowVectorXd>(
                 tmp_obs.R.data(), tmp_obs.R.size());
@@ -1049,7 +1049,15 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // to avoid per-call heap allocations for .R / .E / .G on the hot
     // dimer path.
     variance_probe_scratch_.R = obs.R;
+    const auto variance_start = std::chrono::steady_clock::now();
     gpr_model->calculateVarianceDispatched(variance_probe_scratch_);
+    if (profile_phase_timing_) {
+        gp_predict_seconds_ +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          variance_start)
+                .count();
+        ++gp_predict_calls_;
+    }
     if (variance_probe_scratch_.E.size() == 0) return false;
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
@@ -1057,7 +1065,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
 
     // GP is confident; install the GPR mean prediction into obs (in
     // place of the true potential call).
-    gpr_model->calculatePotentialDispatched(obs);
+    calculateApproximatePotential(obs);
     ++variance_skipped_accurate_calls_;
     return true;
 }
@@ -1176,7 +1184,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
         gpr::field::appendRows(approx_obs.R, temp);
-        gpr_model->calculatePotentialDispatched(approx_obs);
+        calculateApproximatePotential(approx_obs);
 #ifdef WITH_HDF5
         if (file) {
             const std::string base =
