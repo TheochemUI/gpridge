@@ -413,6 +413,67 @@ TEST_F(ScalapackScalingTest,
               std::size_t{0});
 }
 
+TEST_F(ScalapackScalingTest,
+       LaplaceMeanBlockPartitionMatchesFactorOwnerPartition)
+{
+    buildProblem(8);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "INLA_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.setZero();
+    query.R(0, 5) = 3.1;
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+
+    gpr::Observation factor_owner = query;
+    gpr_model.setForceFactorOwnerLaplaceMeanForTesting(true);
+    gpr_model.calculatePotentialDispatched(factor_owner);
+
+    gpr::Observation block_partition = query;
+    gpr_model.setForceFactorOwnerLaplaceMeanForTesting(false);
+    gpr_model.resetLaplaceMeanBlockPartitionCallsForTesting();
+    gpr_model.calculatePotentialDispatched(block_partition);
+
+    EXPECT_EQ(gpr_model.laplaceMeanBlockPartitionCallsForTesting(),
+              std::size_t{1});
+    ASSERT_EQ(block_partition.E.rows(), factor_owner.E.rows());
+    ASSERT_EQ(block_partition.E.cols(), factor_owner.E.cols());
+    ASSERT_EQ(block_partition.G.rows(), factor_owner.G.rows());
+    ASSERT_EQ(block_partition.G.cols(), factor_owner.G.cols());
+    EXPECT_TRUE(block_partition.E.isApprox(factor_owner.E, 1.0e-10));
+    EXPECT_TRUE(block_partition.G.isApprox(factor_owner.G, 1.0e-10));
+}
+
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
 {
     buildProblem(20);
