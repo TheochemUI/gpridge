@@ -245,6 +245,7 @@ struct GaussianProcessRegression::LaplacePosteriorState {
     LaplacePosteriorSignature signature;
     LaplaceINLA laplace;
     std::vector<LaplacePosteriorFactor> factors;
+    bool has_factor_cholesky = false;
     bool valid = false;
 };
 
@@ -752,7 +753,8 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
     return signature;
 }
 
-bool GaussianProcessRegression::ensureLaplacePosterior()
+bool GaussianProcessRegression::ensureLaplacePosterior(
+    const bool require_factor_cholesky)
 {
     const LaplacePosteriorSignature signature =
         currentLaplacePosteriorSignature();
@@ -764,7 +766,9 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     if (laplace_posterior_ && laplace_posterior_->valid &&
-        laplace_posterior_->signature.matches(signature)) {
+        laplace_posterior_->signature.matches(signature) &&
+        (!require_factor_cholesky ||
+         laplace_posterior_->has_factor_cholesky)) {
         return true;
     }
 
@@ -782,7 +786,8 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     LaplacePosteriorState candidate;
-    if (!buildLaplacePosteriorState(local_laplace, signature, candidate)) {
+    if (!buildLaplacePosteriorState(local_laplace, signature, candidate,
+                                    require_factor_cholesky)) {
         laplace_posterior_.reset();
         return false;
     }
@@ -794,7 +799,7 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
 
 bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     const LaplacePosteriorSignature& signature,
-    LaplacePosteriorFactor& factor)
+    LaplacePosteriorFactor& factor, const bool store_cholesky)
 {
     factor.valid = false;
     factor.weight = 0.0;
@@ -832,16 +837,21 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) return false;
-    factor.L = llt.matrixL();
+    if (store_cholesky) {
+        factor.L = llt.matrixL();
+    } else {
+        factor.L.resize(0, 0);
+    }
+    const auto& matrix_llt = llt.matrixLLT();
+    const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
     const Eigen::VectorXd b_local =
-        factor.L.triangularView<Eigen::Lower>().solve(signature.y_train);
-    factor.alpha =
-        factor.L.triangularView<Eigen::Lower>().adjoint().solve(b_local);
+        lower.solve(signature.y_train);
+    factor.alpha = lower.adjoint().solve(b_local);
     factor.y_dot_alpha = signature.y_train.dot(factor.alpha);
     factor.phi =
         0.5 * (static_cast<double>(signature.y_train.size()) *
                    std::log(2.0 * M_PI) +
-               factor.L.diagonal().array().log().sum() * 2.0 +
+               matrix_llt.diagonal().array().log().sum() * 2.0 +
                factor.y_dot_alpha) +
         e_prior;
     if (!std::isfinite(factor.phi) ||
@@ -855,7 +865,7 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
 bool GaussianProcessRegression::buildLaplacePosteriorState(
     const LaplaceINLA& local_laplace,
     const LaplacePosteriorSignature& signature,
-    LaplacePosteriorState& state)
+    LaplacePosteriorState& state, const bool store_factor_cholesky)
 {
     const std::vector<Eigen::VectorXd>& theta_grid =
         local_laplace.gridPoints();
@@ -874,6 +884,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     state = LaplacePosteriorState{};
     state.signature = signature;
     state.laplace = local_laplace;
+    state.has_factor_cholesky = store_factor_cholesky;
     state.factors.resize(static_cast<std::size_t>(K));
     for (int k = 0; k < K; ++k) {
         state.factors[static_cast<std::size_t>(k)].theta = theta_grid[k];
@@ -889,7 +900,9 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 
     for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
-        if (!buildRankOwnedPosteriorFactor(signature, factor)) continue;
+        if (!buildRankOwnedPosteriorFactor(signature, factor,
+                                           store_factor_cholesky))
+            continue;
         phi_buf[static_cast<std::size_t>(k)] = factor.phi;
         valid_buf[static_cast<std::size_t>(k)] = 1;
     }
@@ -956,13 +969,14 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 bool GaussianProcessRegression::buildUniformParticlePosteriorState(
     const std::vector<Eigen::VectorXd>& particles,
     const LaplacePosteriorSignature& signature,
-    LaplacePosteriorState& state)
+    LaplacePosteriorState& state, const bool store_factor_cholesky)
 {
     const int K = static_cast<int>(particles.size());
     if (K == 0 || signature.y_train.size() == 0) return false;
 
     state = LaplacePosteriorState{};
     state.signature = signature;
+    state.has_factor_cholesky = store_factor_cholesky;
     state.factors.resize(static_cast<std::size_t>(K));
     for (int k = 0; k < K; ++k) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
@@ -974,7 +988,9 @@ bool GaussianProcessRegression::buildUniformParticlePosteriorState(
     std::vector<int> valid_buf(K, 0);
     for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
-        if (!buildRankOwnedPosteriorFactor(signature, factor)) continue;
+        if (!buildRankOwnedPosteriorFactor(signature, factor,
+                                           store_factor_cholesky))
+            continue;
         valid_buf[static_cast<std::size_t>(k)] = 1;
     }
 
@@ -1020,7 +1036,9 @@ bool GaussianProcessRegression::calculateRankOwnedMapPosteriorMoments(
     factor.owned = signature.mpi_rank == 0;
 
     int valid = 0;
-    if (factor.owned && buildRankOwnedPosteriorFactor(signature, factor)) {
+    if (factor.owned &&
+        buildRankOwnedPosteriorFactor(signature, factor,
+                                      variance_out != nullptr)) {
         valid = 1;
     }
 #ifdef GPR_LINALG_SCALAPACK
@@ -1299,6 +1317,9 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
             if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
                 continue;
             }
+            if (factor.L.rows() == 0 || factor.L.cols() == 0) {
+                return false;
+            }
             kernel_guard.applyTheta(factor.theta);
             Observation scratch_mu = query;
             writePredictionVectorToObservation(query,
@@ -1343,7 +1364,8 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
     const LaplacePosteriorSignature signature =
         currentLaplacePosteriorSignature();
     LaplacePosteriorState state;
-    if (!buildLaplacePosteriorState(local_laplace, signature, state)) {
+    if (!buildLaplacePosteriorState(local_laplace, signature, state,
+                                    variance_out != nullptr)) {
         return false;
     }
     return calculateLaplacePosteriorMoments(state, query, mean_out,
@@ -1352,7 +1374,7 @@ bool GaussianProcessRegression::calculateLaplaceGridMoments(
 
 void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 {
-    if (!ensureLaplacePosterior()) {
+    if (!ensureLaplacePosterior(true)) {
         calculateVariance(image1);
         return;
     }
@@ -2542,7 +2564,8 @@ void GaussianProcessRegression::calculatePotentialSVGD(Observation& image1)
     const LaplacePosteriorSignature signature =
         currentLaplacePosteriorSignature();
     LaplacePosteriorState state;
-    if (!buildUniformParticlePosteriorState(particles, signature, state)) {
+    if (!buildUniformParticlePosteriorState(particles, signature, state,
+                                            false)) {
         Observation mean_out = image1;
         if (usesRankOwnedMixturePosterior() &&
             calculateRankOwnedMapPosteriorMoments(image1, mean_out,
@@ -2622,7 +2645,8 @@ void GaussianProcessRegression::calculateVarianceSVGD(Observation& image1)
     const LaplacePosteriorSignature signature =
         currentLaplacePosteriorSignature();
     LaplacePosteriorState state;
-    if (!buildUniformParticlePosteriorState(particles, signature, state)) {
+    if (!buildUniformParticlePosteriorState(particles, signature, state,
+                                            true)) {
         Observation mean_out = image1;
         Observation variance_out = image1;
         if (usesRankOwnedMixturePosterior() &&
@@ -3217,7 +3241,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
 
 void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
 {
-    if (!ensureLaplacePosterior()) {
+    if (!ensureLaplacePosterior(false)) {
         calculatePotential(image1);
         return;
     }
