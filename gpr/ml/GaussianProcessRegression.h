@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
@@ -725,6 +726,33 @@ private:
         EigenMatrix L;
         bool valid = false;
     };
+
+protected:
+    struct LaplaceTrainingCovarianceGeometry {
+        struct Block {
+            Index_t row_value = 0;
+            Index_t col_value = 0;
+            Index_t mirror_row_value = 0;
+            Index_t mirror_col_value = 0;
+            bool has_transpose_mirror = false;
+            SexpatCF::CrossBlockGeometry sexpat;
+        };
+
+        Eigen::VectorXd indices;
+        Eigen::VectorXd unique_derivative_indices;
+        Eigen::Index rows = 0;
+        Index_t repetitive_block_size = 0;
+        std::vector<Block> blocks;
+        bool valid = false;
+    };
+    [[nodiscard]] bool buildLaplaceTrainingCovarianceGeometry(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        LaplaceTrainingCovarianceGeometry& geometry) const;
+    [[nodiscard]] bool assembleLaplaceTrainingCovarianceFromGeometry(
+        const LaplaceTrainingCovarianceGeometry& geometry,
+        const Eigen::VectorXd& theta, EigenMatrix& cov_matrix) const;
+
+private:
     struct LaplacePosteriorState;
     [[nodiscard]] LaplacePosteriorSignature
         currentLaplacePosteriorSignature() const;
@@ -735,7 +763,8 @@ private:
         LaplacePosteriorState& state);
     [[nodiscard]] bool buildRankOwnedPosteriorFactor(
         const LaplacePosteriorSignature& signature,
-        LaplacePosteriorFactor& factor);
+        LaplacePosteriorFactor& factor,
+        const LaplaceTrainingCovarianceGeometry* geometry = nullptr);
     [[nodiscard]] bool buildUniformParticlePosteriorState(
         const std::vector<Eigen::VectorXd>& particles,
         const LaplacePosteriorSignature& signature,
