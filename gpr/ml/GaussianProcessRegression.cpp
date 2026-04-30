@@ -903,11 +903,6 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     }
 #endif
 
-    if (!usesRankOwnedMixturePosterior()) {
-        if (!decomposeCovarianceMatrix(R_matrix, R_indices)) return false;
-        refreshPosteriorWeights(signature.y_train);
-    }
-
     if (!valid_buf.front() || !std::isfinite(phi_buf.front())) {
         return false;
     }
