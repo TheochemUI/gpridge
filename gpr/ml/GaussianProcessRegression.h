@@ -728,18 +728,18 @@ private:
     struct LaplacePosteriorState;
     [[nodiscard]] LaplacePosteriorSignature
         currentLaplacePosteriorSignature() const;
-    [[nodiscard]] bool ensureLaplacePosterior(bool require_factor_cholesky);
+    [[nodiscard]] bool ensureLaplacePosterior();
     [[nodiscard]] bool buildLaplacePosteriorState(
         const LaplaceINLA& laplace,
         const LaplacePosteriorSignature& signature,
-        LaplacePosteriorState& state, bool store_factor_cholesky);
+        LaplacePosteriorState& state);
     [[nodiscard]] bool buildRankOwnedPosteriorFactor(
         const LaplacePosteriorSignature& signature,
-        LaplacePosteriorFactor& factor, bool store_cholesky);
+        LaplacePosteriorFactor& factor);
     [[nodiscard]] bool buildUniformParticlePosteriorState(
         const std::vector<Eigen::VectorXd>& particles,
         const LaplacePosteriorSignature& signature,
-        LaplacePosteriorState& state, bool store_factor_cholesky);
+        LaplacePosteriorState& state);
     [[nodiscard]] bool calculateRankOwnedMapPosteriorMoments(
         const Observation& query, Observation& mean_out,
         Observation* variance_out);
