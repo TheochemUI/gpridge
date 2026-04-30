@@ -207,7 +207,15 @@ TEST_F(ScalapackScalingTest,
             geometry, theta, assembled));
         ASSERT_EQ(assembled.rows(), direct.rows());
         ASSERT_EQ(assembled.cols(), direct.cols());
-        EXPECT_TRUE(assembled.isApprox(direct, 1.0e-10));
+        const gpr::EigenMatrix diff = assembled - direct;
+        Eigen::Index max_row = 0;
+        Eigen::Index max_col = 0;
+        const double max_abs =
+            diff.cwiseAbs().maxCoeff(&max_row, &max_col);
+        EXPECT_TRUE(assembled.isApprox(direct, 1.0e-10))
+            << "max_abs=" << max_abs << " at (" << max_row << ", "
+            << max_col << ") assembled=" << assembled(max_row, max_col)
+            << " direct=" << direct(max_row, max_col);
     };
 
     Eigen::VectorXd theta =
