@@ -778,7 +778,8 @@ private:
     [[nodiscard]] bool calculateLaplacePosteriorMean(
         const LaplacePosteriorState& state, const Observation& query,
         Observation& mean_out,
-        std::vector<Eigen::VectorXd>* owned_factor_mean_vectors);
+        std::vector<Eigen::VectorXd>* owned_factor_mean_vectors,
+        bool reduce_mean = true, Eigen::VectorXd* flat_mean_out = nullptr);
     [[nodiscard]] bool usesRankOwnedMixturePosterior() const noexcept;
     void refreshPosteriorWeights(const Eigen::VectorXd& y);
 
