@@ -794,7 +794,8 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
 
 bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     const LaplacePosteriorSignature& signature,
-    LaplacePosteriorFactor& factor)
+    LaplacePosteriorFactor& factor,
+    const LaplaceTrainingCovarianceGeometry* geometry)
 {
     factor.valid = false;
     factor.weight = 0.0;
@@ -819,8 +820,15 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     kernel_guard.applyTheta(factor.theta);
 
     EigenMatrix C_local;
-    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
-                                     /*serial_per_rank=*/true);
+    if (geometry != nullptr && geometry->valid) {
+        if (!assembleLaplaceTrainingCovarianceFromGeometry(
+                *geometry, factor.theta, C_local)) {
+            return false;
+        }
+    } else {
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
+                                         /*serial_per_rank=*/true);
+    }
     if (jitter_sigma2 > 0.0) {
         C_local.diagonal().array() += jitter_sigma2;
     }
@@ -849,6 +857,153 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
         return false;
     }
     factor.valid = true;
+    return true;
+}
+
+bool GaussianProcessRegression::buildLaplaceTrainingCovarianceGeometry(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    LaplaceTrainingCovarianceGeometry& geometry) const
+{
+    geometry = LaplaceTrainingCovarianceGeometry{};
+    if (sexpat_cov_func == nullptr || x.rows() <= 0 ||
+        x.rows() != x_ind.rows() || x.cols() < 2) {
+        return false;
+    }
+
+    geometry.indices = x_ind;
+    geometry.rows = x.rows();
+    geometry.repetitive_block_size = getNumberOfRepetitiveIndices(x_ind);
+    if (geometry.repetitive_block_size <= 0) return false;
+    extractUniqueIndices(x_ind, geometry.unique_derivative_indices);
+
+    Eigen::Map<const Eigen::ArrayXd> ind_array(x_ind.data(), x_ind.size());
+    FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
+    FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    x_loc_0.resize((Index_t)(ind_array == 0).count(),
+                   (Index_t)x.cols() + 1);
+    x_loc_0.setZero();
+    if (x_loc_0.rows() <= 0) return false;
+    extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
+
+    auto append_block =
+        [&](const FieldMatrixd& left, const FieldMatrixd& right,
+            const Index_t row_value, const Index_t col_value,
+            const FieldMatrixIdx& left_dims, const FieldMatrixIdx& right_dims,
+            const uint8_t derivative_options,
+            const bool has_transpose_mirror,
+            const Index_t mirror_row_value,
+            const Index_t mirror_col_value) -> bool {
+        LaplaceTrainingCovarianceGeometry::Block block;
+        block.row_value = row_value;
+        block.col_value = col_value;
+        block.has_transpose_mirror = has_transpose_mirror;
+        block.mirror_row_value = mirror_row_value;
+        block.mirror_col_value = mirror_col_value;
+        if (!sexpat_cov_func->buildCrossBlockGeometry(
+                left, right, derivative_options, left_dims, right_dims,
+                block.sexpat)) {
+            return false;
+        }
+        geometry.blocks.push_back(std::move(block));
+        return true;
+    };
+
+    if (!append_block(x_loc_0, x_loc_0, 0, 0, dims1, dims2, 0,
+                      /*has_transpose_mirror=*/false, 0, 0)) {
+        return false;
+    }
+
+    for (Index_t n = 0; n < geometry.unique_derivative_indices.size(); ++n) {
+        const Index_t row_value =
+            static_cast<Index_t>(geometry.unique_derivative_indices[n]);
+        dims1(0, 0) = row_value;
+        x_loc_1.resize((Index_t)(ind_array == row_value).count(),
+                       (Index_t)x.cols() + 1);
+        x_loc_1.setZero();
+        extractCoordinatesByIndex(x, x_ind, row_value, x_loc_1);
+        if (x_loc_1.rows() <= 0) return false;
+
+        if (!append_block(x_loc_1, x_loc_0, row_value, 0, dims1, dims2,
+                          OptionsForGradCalculation::D1,
+                          /*has_transpose_mirror=*/true, 0, row_value)) {
+            return false;
+        }
+
+        if (!append_block(x_loc_1, x_loc_1, row_value, row_value, dims1,
+                          dims1,
+                          OptionsForGradCalculation::D1 |
+                              OptionsForGradCalculation::D2 |
+                              OptionsForGradCalculation::D12,
+                          /*has_transpose_mirror=*/false, row_value,
+                          row_value)) {
+            return false;
+        }
+
+        for (Index_t m = n + 1; m < geometry.unique_derivative_indices.size();
+             ++m) {
+            const Index_t col_value =
+                static_cast<Index_t>(geometry.unique_derivative_indices[m]);
+            dims2(0, 0) = col_value;
+            x_loc_2.resize((Index_t)(ind_array == col_value).count(),
+                           (Index_t)x.cols() + 1);
+            x_loc_2.setZero();
+            extractCoordinatesByIndex(x, x_ind, col_value, x_loc_2);
+            if (x_loc_2.rows() <= 0) return false;
+            if (!append_block(x_loc_1, x_loc_2, row_value, col_value, dims1,
+                              dims2,
+                              OptionsForGradCalculation::D1 |
+                                  OptionsForGradCalculation::D2 |
+                                  OptionsForGradCalculation::D12,
+                              /*has_transpose_mirror=*/true, col_value,
+                              row_value)) {
+                return false;
+            }
+        }
+    }
+
+    geometry.valid = true;
+    return true;
+}
+
+bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
+    const LaplaceTrainingCovarianceGeometry& geometry,
+    const Eigen::VectorXd& theta, EigenMatrix& cov_matrix) const
+{
+    cov_matrix.resize(0, 0);
+    if (!geometry.valid || sexpat_cov_func == nullptr || theta.size() < 2 ||
+        geometry.rows <= 0 || geometry.indices.rows() != geometry.rows) {
+        return false;
+    }
+
+    cov_matrix.resize(geometry.rows, geometry.rows);
+    cov_matrix.setZero();
+    addConstantCovarianceBlock(const_cov_fun.get(), geometry.indices,
+                               geometry.indices, cov_matrix);
+
+    FieldMatrixd block_covariance;
+    for (const auto& block: geometry.blocks) {
+        if (!sexpat_cov_func->evaluateCrossBlockGeometry(
+                block.sexpat, theta, block_covariance)) {
+            return false;
+        }
+        assignBlockToMatrix(geometry.indices, geometry.indices,
+                            block.row_value, block.col_value,
+                            block_covariance, cov_matrix);
+        if (block.has_transpose_mirror) {
+            assignBlockToMatrix(geometry.indices, geometry.indices,
+                                block.mirror_row_value,
+                                block.mirror_col_value, block_covariance,
+                                cov_matrix, /*transpose_field=*/true);
+        }
+    }
+
+    double noise = lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+    const Eigen::Index n_cov = covarianceParameterCount();
+    if (theta_includes_likelihood_noise_ && n_cov > 0 &&
+        theta.size() > n_cov) {
+        noise = std::exp(theta(theta.size() - 1));
+    }
+    if (noise != 0.0) cov_matrix.diagonal().array() += noise;
     return true;
 }
 
@@ -884,12 +1039,31 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
             signature.mpi_rank;
     }
 
+    bool rank_owns_factor = false;
+    for (const auto& factor: state.factors) {
+        if (factor.owned) {
+            rank_owns_factor = true;
+            break;
+        }
+    }
+
+    LaplaceTrainingCovarianceGeometry training_geometry;
+    const LaplaceTrainingCovarianceGeometry* training_geometry_ptr = nullptr;
+    if (rank_owns_factor &&
+        buildLaplaceTrainingCovarianceGeometry(R_matrix, R_indices,
+                                               training_geometry)) {
+        training_geometry_ptr = &training_geometry;
+    }
+
     std::vector<double> phi_buf(K, std::numeric_limits<double>::infinity());
     std::vector<int> valid_buf(K, 0);
 
     for (int k = signature.mpi_rank; k < K; k += signature.mpi_size) {
         auto& factor = state.factors[static_cast<std::size_t>(k)];
-        if (!buildRankOwnedPosteriorFactor(signature, factor)) continue;
+        if (!buildRankOwnedPosteriorFactor(signature, factor,
+                                           training_geometry_ptr)) {
+            continue;
+        }
         phi_buf[static_cast<std::size_t>(k)] = factor.phi;
         valid_buf[static_cast<std::size_t>(k)] = 1;
     }
