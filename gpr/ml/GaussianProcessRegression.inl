@@ -1073,6 +1073,8 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
 {
     jitter_sigma2 = value;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
 }
 
 inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
@@ -1085,6 +1087,8 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
         (parameters.optimization_alg == INLA_opt)
             ? HyperparameterOptimizationMode::INLA
             : HyperparameterOptimizationMode::SCG;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
 }
 
 inline LikGaussian& GaussianProcessRegression::getLikGaussian()
