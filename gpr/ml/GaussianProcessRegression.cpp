@@ -171,7 +171,56 @@ void writePredictionVectorToObservation(const Observation& query,
 
 }  // namespace
 
+struct GaussianProcessRegression::LaplacePosteriorStamp {
+    std::uint64_t model_revision = 0;
+    int mpi_rank = 0;
+    int mpi_size = 1;
+    bool theta_includes_likelihood_noise = false;
+    double sigma2_value = 0.0;
+    double likelihood_sigma2 = 0.0;
+    double jitter_sigma2_value = 0.0;
+    Index_t atom_n_pt = 0;
+    Eigen::Index R_rows = 0;
+    Eigen::Index R_cols = 0;
+    Eigen::Index R_indices_size = 0;
+    Eigen::Index y_train_size = 0;
+    Eigen::VectorXd theta_star;
+    Eigen::VectorXd const_parameters;
+    Eigen::VectorXd lik_parameters;
+    Eigen::Vector3d sexpat_gaussian_prior = Eigen::Vector3d::Zero();
+    Eigen::Vector3d sexpat_sqrtt_prior = Eigen::Vector3d::Zero();
+
+    [[nodiscard]] bool validForPosterior() const noexcept
+    {
+        return theta_star.size() > 0 && R_rows > 0 && R_cols > 0 &&
+               R_indices_size > 0 && y_train_size > 0;
+    }
+
+    [[nodiscard]] bool matches(const LaplacePosteriorStamp& other) const
+    {
+        return model_revision == other.model_revision &&
+               mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
+               theta_includes_likelihood_noise ==
+                   other.theta_includes_likelihood_noise &&
+               sigma2_value == other.sigma2_value &&
+               likelihood_sigma2 == other.likelihood_sigma2 &&
+               jitter_sigma2_value == other.jitter_sigma2_value &&
+               atom_n_pt == other.atom_n_pt &&
+               R_rows == other.R_rows && R_cols == other.R_cols &&
+               R_indices_size == other.R_indices_size &&
+               y_train_size == other.y_train_size &&
+               matrixExactlyEqual(theta_star, other.theta_star) &&
+               matrixExactlyEqual(const_parameters, other.const_parameters) &&
+               matrixExactlyEqual(lik_parameters, other.lik_parameters) &&
+               matrixExactlyEqual(sexpat_gaussian_prior,
+                                  other.sexpat_gaussian_prior) &&
+               matrixExactlyEqual(sexpat_sqrtt_prior,
+                                  other.sexpat_sqrtt_prior);
+    }
+};
+
 struct GaussianProcessRegression::LaplacePosteriorSignature {
+    LaplacePosteriorStamp stamp;
     int mpi_rank = 0;
     int mpi_size = 1;
     bool theta_includes_likelihood_noise = false;
@@ -202,7 +251,8 @@ struct GaussianProcessRegression::LaplacePosteriorSignature {
 
     [[nodiscard]] bool matches(const LaplacePosteriorSignature& other) const
     {
-        return mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
+        return stamp.matches(other.stamp) && mpi_rank == other.mpi_rank &&
+               mpi_size == other.mpi_size &&
                theta_includes_likelihood_noise ==
                    other.theta_includes_likelihood_noise &&
                sigma2_value == other.sigma2_value &&
@@ -446,6 +496,9 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     ceres_opt_settings.common.max_iter = parameters.max_iter.value;
     ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
     ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
+
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
 }
 
 // calculation for R_all2 should be moved out
@@ -505,6 +558,9 @@ void GaussianProcessRegression::setHyperparameters(
     prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
     prior_parameters.setS2(std::max(1., (range_x / 3.) * (range_x / 3.)));
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
 }
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
@@ -699,27 +755,64 @@ void GaussianProcessRegression::calculateVarianceLocal(
         VarEG_R.data() + n, n, D);
 }
 
-GaussianProcessRegression::LaplacePosteriorSignature
-GaussianProcessRegression::currentLaplacePosteriorSignature() const
+GaussianProcessRegression::LaplacePosteriorStamp
+GaussianProcessRegression::currentLaplacePosteriorStamp() const
 {
-    LaplacePosteriorSignature signature;
-    signature.theta_includes_likelihood_noise =
-        theta_includes_likelihood_noise_;
-    signature.sigma2_value = sigma2;
-    signature.likelihood_sigma2 =
+    LaplacePosteriorStamp stamp;
+    stamp.model_revision = laplace_model_revision_;
+    stamp.theta_includes_likelihood_noise = theta_includes_likelihood_noise_;
+    stamp.sigma2_value = sigma2;
+    stamp.likelihood_sigma2 =
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
-    signature.jitter_sigma2_value = jitter_sigma2;
-    signature.theta_star = packInlaHyperparameters();
-    signature.const_parameters =
+    stamp.jitter_sigma2_value = jitter_sigma2;
+    stamp.theta_star = packInlaHyperparameters();
+    stamp.const_parameters =
         const_cov_fun ? const_cov_fun->combineParameters() : Eigen::VectorXd{};
-    signature.lik_parameters =
+    stamp.lik_parameters =
         lik_gaussian ? lik_gaussian->combineParameters() : Eigen::VectorXd{};
     if (sexpat_cov_func) {
-        signature.sexpat_gaussian_prior =
+        stamp.sexpat_gaussian_prior =
             priorParametersVector(sexpat_cov_func->getPriorParametersGaussian());
-        signature.sexpat_sqrtt_prior =
+        stamp.sexpat_sqrtt_prior =
             priorParametersVector(sexpat_cov_func->getPriorParametersSqrtt());
     }
+    stamp.R_rows = R_matrix.rows();
+    stamp.R_cols = R_matrix.cols();
+    stamp.R_indices_size = R_indices.size();
+    stamp.y_train_size = energy_and_gradient.size();
+    stamp.atom_n_pt = atoms_config.n_pt;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_init = 0;
+    MPI_Initialized(&mpi_init);
+    if (mpi_init) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &stamp.mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &stamp.mpi_size);
+    }
+#endif
+
+    return stamp;
+}
+
+GaussianProcessRegression::LaplacePosteriorSignature
+GaussianProcessRegression::currentLaplacePosteriorSignature(
+    const LaplacePosteriorStamp& stamp) const
+{
+    ++laplace_posterior_signature_builds_for_testing_;
+    LaplacePosteriorSignature signature;
+    signature.stamp = stamp;
+    signature.mpi_rank = stamp.mpi_rank;
+    signature.mpi_size = stamp.mpi_size;
+    signature.theta_includes_likelihood_noise =
+        stamp.theta_includes_likelihood_noise;
+    signature.sigma2_value = stamp.sigma2_value;
+    signature.likelihood_sigma2 = stamp.likelihood_sigma2;
+    signature.jitter_sigma2_value = stamp.jitter_sigma2_value;
+    signature.theta_star = stamp.theta_star;
+    signature.const_parameters = stamp.const_parameters;
+    signature.lik_parameters = stamp.lik_parameters;
+    signature.sexpat_gaussian_prior = stamp.sexpat_gaussian_prior;
+    signature.sexpat_sqrtt_prior = stamp.sexpat_sqrtt_prior;
     signature.R_matrix_snapshot = R_matrix;
     signature.R_indices_snapshot = R_indices;
     signature.y_train = energy_and_gradient;
@@ -740,32 +833,35 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
     signature.atoms_mov_positions = atoms_config.atoms_mov.positions;
     signature.atoms_mov_type = atoms_config.atoms_mov.type;
 
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_init = 0;
-    MPI_Initialized(&mpi_init);
-    if (mpi_init) {
-        MPI_Comm_rank(MPI_COMM_WORLD, &signature.mpi_rank);
-        MPI_Comm_size(MPI_COMM_WORLD, &signature.mpi_size);
-    }
-#endif
-
     return signature;
+}
+
+GaussianProcessRegression::LaplacePosteriorSignature
+GaussianProcessRegression::currentLaplacePosteriorSignature() const
+{
+    return currentLaplacePosteriorSignature(currentLaplacePosteriorStamp());
 }
 
 bool GaussianProcessRegression::ensureLaplacePosterior()
 {
-    const LaplacePosteriorSignature signature =
-        currentLaplacePosteriorSignature();
-    if (signature.theta_star.size() == 0 ||
-        signature.R_matrix_snapshot.size() == 0 ||
-        signature.y_train.size() == 0) {
+    const LaplacePosteriorStamp stamp = currentLaplacePosteriorStamp();
+    if (!stamp.validForPosterior()) {
         laplace_posterior_.reset();
         return false;
     }
 
     if (laplace_posterior_ && laplace_posterior_->valid &&
-        laplace_posterior_->signature.matches(signature)) {
+        laplace_posterior_->signature.stamp.matches(stamp)) {
         return true;
+    }
+
+    const LaplacePosteriorSignature signature =
+        currentLaplacePosteriorSignature(stamp);
+    if (signature.theta_star.size() == 0 ||
+        signature.R_matrix_snapshot.size() == 0 ||
+        signature.y_train.size() == 0) {
+        laplace_posterior_.reset();
+        return false;
     }
 
     LaplaceINLA local_laplace;
@@ -4283,6 +4379,8 @@ void GaussianProcessRegression::updateModelWithFullData(
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
@@ -4317,9 +4415,9 @@ void GaussianProcessRegression::updateConfiguration(
         sexpat_cov_func->setConfInfo(conf_info);
     }
 
-    // Important: Invalidate the training covariance matrix so it gets
-    // recomputed with the new neighbors.
     is_training_cov_matrix_evaluated = false;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
 }
 
 void GaussianProcessRegression::optimizeFactorized(

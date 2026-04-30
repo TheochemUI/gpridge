@@ -15,6 +15,8 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <limits>
 #include <memory>
@@ -201,10 +203,9 @@ public:
      *
      * Equivalent to calculatePotential in API -- writes into image1.E and
      * image1.G -- but the predictive mean is the weighted-mixture mean over
-     * the CCD grid centred at the current MAP hyperparameters, plus the
-     * analytical 2nd-order TCOV correction. Builds the LaplaceINLA fit
-     * and the TCOV cache from scratch on every call (stack-locals, no
-     * across-call state).
+     * the CCD grid centred at the current MAP hyperparameters. The posterior
+     * factor state is keyed by the training-state stamp; query coordinates
+     * do not enter that stamp.
      *
      * Falls back to the standard calculatePotential if any precondition
      * fails (Hessian non-PD, directional oracle refuses, training data
@@ -226,6 +227,8 @@ public:
         optimization_alg = (mode == HyperparameterOptimizationMode::INLA)
                                ? INLA_opt
                                : SCG_opt;
+        ++laplace_model_revision_;
+        laplace_posterior_.reset();
     }
     [[nodiscard]] HyperparameterOptimizationMode
         getHyperparameterOptimizationMode() const noexcept
@@ -236,6 +239,15 @@ public:
     void setScgMaxIterationsForTesting(Index_t max_iter) noexcept
     {
         scg_opt_settings.common.max_iter = max_iter;
+    }
+    void resetLaplacePosteriorSignatureBuildsForTesting() const noexcept
+    {
+        laplace_posterior_signature_builds_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+        laplacePosteriorSignatureBuildsForTesting() const noexcept
+    {
+        return laplace_posterior_signature_builds_for_testing_;
     }
 
     /// Dispatched predict: routes to calculatePotential (MAP) or
@@ -714,6 +726,7 @@ private:
     /// LaplaceINLA::buildGrid throws); caller falls back to MAP.
     /// No across-call state.
     bool fitLaplaceFromScratch(LaplaceINLA& out);
+    struct LaplacePosteriorStamp;
     struct LaplacePosteriorSignature;
     struct LaplacePosteriorFactor {
         double weight = 0.0;
@@ -754,6 +767,9 @@ protected:
 
 private:
     struct LaplacePosteriorState;
+    [[nodiscard]] LaplacePosteriorStamp currentLaplacePosteriorStamp() const;
+    [[nodiscard]] LaplacePosteriorSignature currentLaplacePosteriorSignature(
+        const LaplacePosteriorStamp& stamp) const;
     [[nodiscard]] LaplacePosteriorSignature
         currentLaplacePosteriorSignature() const;
     [[nodiscard]] bool ensureLaplacePosterior();
@@ -851,6 +867,8 @@ private:
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
+    std::uint64_t laplace_model_revision_ = 0;
+    mutable std::size_t laplace_posterior_signature_builds_for_testing_ = 0;
 
     double sigma2;
     double jitter_sigma2;
