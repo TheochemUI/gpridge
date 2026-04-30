@@ -248,6 +248,19 @@ public:
     {
         return laplace_posterior_signature_builds_for_testing_;
     }
+    void setForceFactorOwnerLaplaceMeanForTesting(bool value) noexcept
+    {
+        force_factor_owner_laplace_mean_for_testing_ = value;
+    }
+    void resetLaplaceMeanBlockPartitionCallsForTesting() const noexcept
+    {
+        laplace_mean_block_partition_calls_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+        laplaceMeanBlockPartitionCallsForTesting() const noexcept
+    {
+        return laplace_mean_block_partition_calls_for_testing_;
+    }
 
     /// Dispatched predict: routes to calculatePotential (MAP) or
     /// calculatePotentialLaplace based on uncertainty_mode_. This is what
@@ -868,6 +881,8 @@ private:
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
     std::uint64_t laplace_model_revision_ = 0;
     mutable std::size_t laplace_posterior_signature_builds_for_testing_ = 0;
+    bool force_factor_owner_laplace_mean_for_testing_ = false;
+    mutable std::size_t laplace_mean_block_partition_calls_for_testing_ = 0;
 
     double sigma2;
     double jitter_sigma2;

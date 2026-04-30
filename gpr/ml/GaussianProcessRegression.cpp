@@ -1249,6 +1249,21 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     if (!(Z > 0.0)) return false;
     for (auto& factor: state.factors) factor.weight /= Z;
 
+#ifdef GPR_LINALG_SCALAPACK
+    if (signature.mpi_size > 1 &&
+        signature.y_train.size() <= std::numeric_limits<int>::max()) {
+        const int alpha_count = static_cast<int>(signature.y_train.size());
+        for (auto& factor: state.factors) {
+            if (!factor.valid) continue;
+            if (factor.alpha.size() != signature.y_train.size()) {
+                factor.alpha.resize(signature.y_train.size());
+            }
+            MPI_Bcast(factor.alpha.data(), alpha_count, MPI_DOUBLE,
+                      factor.owner_rank, MPI_COMM_WORLD);
+        }
+    }
+#endif
+
     state.valid = true;
     return true;
 }
@@ -1367,6 +1382,36 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             state.factors.size(), Eigen::VectorXd::Zero(R_mod.rows()));
     }
 
+    const Eigen::Index alpha_size = R_matrix.rows();
+    bool all_valid_alphas_available = alpha_size > 0;
+    for (const auto& factor: state.factors) {
+        if (factor.valid && factor.alpha.size() != alpha_size) {
+            all_valid_alphas_available = false;
+            break;
+        }
+    }
+    const bool use_block_partition =
+        owned_factor_mean_vectors == nullptr &&
+        !force_factor_owner_laplace_mean_for_testing_ &&
+        all_valid_alphas_available;
+    if (use_block_partition) {
+        ++laplace_mean_block_partition_calls_for_testing_;
+    }
+    std::size_t mean_block_index = 0;
+    auto rank_owns_mean_block = [&]() {
+        if (!use_block_partition) return true;
+        const bool owned =
+            static_cast<int>(mean_block_index % state.signature.mpi_size) ==
+            state.signature.mpi_rank;
+        ++mean_block_index;
+        return owned;
+    };
+    auto factor_contributes = [&](const LaplacePosteriorFactor& factor) {
+        if (!factor.valid || !(factor.weight > 0.0)) return false;
+        if (use_block_partition) return factor.alpha.size() == alpha_size;
+        return factor.owned;
+    };
+
     auto add_block_contribution =
         [&](const LaplacePosteriorFactor& factor,
             const std::size_t factor_idx, const Index_t row_val,
@@ -1422,16 +1467,16 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     extractCoordinatesByIndex(R_mod, R_mod_ind, 0, x2_loc_0);
 
     if (const_cov_fun && x1_loc_0.rows() > 0 && x2_loc_0.rows() > 0) {
-        const_cov_fun->calculateCovarianceMatrix(x1_loc_0, x2_loc_0,
-                                                 C_temp);
-        for (std::size_t k = 0; k < state.factors.size(); ++k) {
-            const auto& factor = state.factors[k];
-            if (!factor.owned || !factor.valid || !(factor.weight > 0.0)) {
-                continue;
-            }
-            if (!add_block_contribution(factor, k, 0, 0, C_temp,
-                                        /*transpose_field=*/false)) {
-                return false;
+        if (rank_owns_mean_block()) {
+            const_cov_fun->calculateCovarianceMatrix(x1_loc_0, x2_loc_0,
+                                                     C_temp);
+            for (std::size_t k = 0; k < state.factors.size(); ++k) {
+                const auto& factor = state.factors[k];
+                if (!factor_contributes(factor)) continue;
+                if (!add_block_contribution(factor, k, 0, 0, C_temp,
+                                            /*transpose_field=*/false)) {
+                    return false;
+                }
             }
         }
     }
@@ -1444,6 +1489,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 const uint8_t derivative_options,
                 const bool transpose_field) -> bool {
                 if (x_left.rows() == 0 || x_right.rows() == 0) return true;
+                if (!rank_owns_mean_block()) return true;
 
                 SexpatCF::CrossBlockGeometry block_geometry;
                 if (!sexpat_cov_func->buildCrossBlockGeometry(
@@ -1453,10 +1499,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 }
                 for (std::size_t k = 0; k < state.factors.size(); ++k) {
                     const auto& factor = state.factors[k];
-                    if (!factor.owned || !factor.valid ||
-                        !(factor.weight > 0.0)) {
-                        continue;
-                    }
+                    if (!factor_contributes(factor)) continue;
 
                     if (!sexpat_cov_func->evaluateCrossBlockGeometry(
                             block_geometry, factor.theta, C_temp)) {
