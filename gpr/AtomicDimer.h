@@ -257,6 +257,7 @@ private:
 
     void optimizeGPRModel();
     void calculateApproximatePotential(gpr::Observation& obs);
+    void calculateApproximateVariance(gpr::Observation& obs);
     void logPhaseTimingSummary(double elapsed_seconds);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
@@ -559,9 +560,13 @@ private:
     double accurate_potential_seconds_ = 0.0;
     double gp_optimize_seconds_ = 0.0;
     double gp_predict_seconds_ = 0.0;
+    double gp_predict_mean_seconds_ = 0.0;
+    double gp_predict_variance_seconds_ = 0.0;
     gpr::Index_t accurate_potential_calls_ = 0;
     gpr::Index_t gp_optimize_calls_ = 0;
     gpr::Index_t gp_predict_calls_ = 0;
+    gpr::Index_t gp_predict_mean_calls_ = 0;
+    gpr::Index_t gp_predict_variance_calls_ = 0;
 
     // Variance-gated acquisition: when GPR posterior variance at the
     // query point drops below `config_.accept_tau`, skip the accurate

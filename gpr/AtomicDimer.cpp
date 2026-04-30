@@ -108,9 +108,13 @@ void AtomicDimer::clear()
     accurate_potential_seconds_ = 0.0;
     gp_optimize_seconds_ = 0.0;
     gp_predict_seconds_ = 0.0;
+    gp_predict_mean_seconds_ = 0.0;
+    gp_predict_variance_seconds_ = 0.0;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
+    gp_predict_mean_calls_ = 0;
+    gp_predict_variance_calls_ = 0;
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -131,10 +135,28 @@ void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
     gpr_model->calculatePotentialDispatched(obs);
     if (!profile_phase_timing_) return;
 
-    gp_predict_seconds_ +=
+    const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
+    gp_predict_seconds_ += seconds;
+    gp_predict_mean_seconds_ += seconds;
     ++gp_predict_calls_;
+    ++gp_predict_mean_calls_;
+}
+
+void AtomicDimer::calculateApproximateVariance(gpr::Observation& obs)
+{
+    const auto start = std::chrono::steady_clock::now();
+    gpr_model->calculateVarianceDispatched(obs);
+    if (!profile_phase_timing_) return;
+
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    gp_predict_seconds_ += seconds;
+    gp_predict_variance_seconds_ += seconds;
+    ++gp_predict_calls_;
+    ++gp_predict_variance_calls_;
 }
 
 void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
@@ -152,6 +174,12 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << " across " << gp_optimize_calls_ << " calls\n";
     log_man << " GP predict: " << gp_predict_seconds_ << "s"
             << " across " << gp_predict_calls_ << " calls\n";
+    log_man << "   mean: " << gp_predict_mean_seconds_ << "s across "
+            << gp_predict_mean_calls_ << " calls\n";
+    log_man << "   variance: " << gp_predict_variance_seconds_ << "s across "
+            << gp_predict_variance_calls_ << " calls\n";
+    log_man << " Variance-gated skips: " << variance_skipped_accurate_calls_
+            << "\n";
     log_man << " Other/control: " << other_seconds << "s\n";
 }
 
@@ -1049,15 +1077,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // to avoid per-call heap allocations for .R / .E / .G on the hot
     // dimer path.
     variance_probe_scratch_.R = obs.R;
-    const auto variance_start = std::chrono::steady_clock::now();
-    gpr_model->calculateVarianceDispatched(variance_probe_scratch_);
-    if (profile_phase_timing_) {
-        gp_predict_seconds_ +=
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          variance_start)
-                .count();
-        ++gp_predict_calls_;
-    }
+    calculateApproximateVariance(variance_probe_scratch_);
     if (variance_probe_scratch_.E.size() == 0) return false;
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
