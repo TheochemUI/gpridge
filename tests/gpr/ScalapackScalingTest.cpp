@@ -409,7 +409,8 @@ TEST_F(ScalapackScalingTest,
 
     gpr_model.resetLaplacePosteriorSignatureBuildsForTesting();
     gpr_model.calculatePotentialDispatched(test_pt);
-    EXPECT_EQ(gpr_model.laplacePosteriorSignatureBuildsForTesting(), 0);
+    EXPECT_EQ(gpr_model.laplacePosteriorSignatureBuildsForTesting(),
+              std::size_t{0});
 }
 
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)

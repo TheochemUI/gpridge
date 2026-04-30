@@ -228,7 +228,6 @@ public:
                                ? INLA_opt
                                : SCG_opt;
         ++laplace_model_revision_;
-        laplace_posterior_.reset();
     }
     [[nodiscard]] HyperparameterOptimizationMode
         getHyperparameterOptimizationMode() const noexcept
