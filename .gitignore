@@ -297,6 +297,10 @@ bench_data/
 _apalache-out/
 gpr_trace.txt
 
+# Local profiler installs and reports (mpiP, TAU). Build via
+# `pixi run -e scalapack install-mpip` / `install-tau`.
+.pixi/profilers/
+
 
 # uv-managed lockfile (pixi.lock is the source of truth).
 uv.lock

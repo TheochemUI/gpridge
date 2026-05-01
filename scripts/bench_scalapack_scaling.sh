@@ -11,6 +11,8 @@ HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
 MPI_PRELOAD="${GPR_MPI_LD_PRELOAD:-}"
 MPI_PROFILE_OPTS="${GPR_MPIP:-}"
+MPI_BIN_PREFIX="${GPR_MPI_BIN_PREFIX:-}"
+TAU_PROFILEDIR="${GPR_TAU_PROFILEDIR:-}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
@@ -120,6 +122,11 @@ run_case() {
     if [[ -n "${MPI_PROFILE_OPTS}" ]]; then
         mpirun_args+=(-x "MPIP=${MPI_PROFILE_OPTS}")
     fi
+    if [[ -n "${TAU_PROFILEDIR}" ]]; then
+        local rank_dir="${TAU_PROFILEDIR}/np${rank}"
+        mkdir -p "${rank_dir}"
+        mpirun_args+=(-x "PROFILEDIR=${rank_dir}")
+    fi
     mpirun_args+=(-x PATH)
     if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
         mpirun_args+=(-x LD_LIBRARY_PATH)
@@ -129,6 +136,7 @@ run_case() {
     GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
     mpirun "${mpirun_args[@]}" -np "${rank}" --oversubscribe \
+        ${MPI_BIN_PREFIX} \
         "${build_dir}/tests/test_scalapack_scaling" \
         --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales"
 }
