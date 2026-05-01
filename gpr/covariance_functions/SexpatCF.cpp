@@ -519,6 +519,114 @@ bool SexpatCF::evaluateCrossBlockGeometry(
     return false;
 }
 
+bool SexpatCF::applyCrossBlockGeometryToVector(
+    const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+    const Eigen::VectorXd& weights, bool transpose_field,
+    Eigen::VectorXd& out) const
+{
+    out.resize(0);
+    if (!geometry.valid || geometry.distance.empty() || theta.size() < 2) {
+        return false;
+    }
+
+    const auto n_pairtypes =
+        static_cast<Eigen::Index>(geometry.distance.size());
+    const auto n_length_scales = lengthScale.size();
+    if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales) {
+        return false;
+    }
+    const bool scalar_length = n_length_scales == 1;
+    if (!scalar_length && n_length_scales != n_pairtypes) {
+        return false;
+    }
+
+    const Eigen::Index rows = geometry.distance[0].rows();
+    const Eigen::Index cols = geometry.distance[0].cols();
+    if (rows <= 0 || cols <= 0) return false;
+
+    const Eigen::Index expected_weights =
+        transpose_field ? cols : rows;
+    const Eigen::Index expected_out = transpose_field ? rows : cols;
+    if (weights.size() != expected_weights) return false;
+
+    const bool need_d1 =
+        geometry.derivative_options == OptionsForGradCalculation::D1 ||
+        geometry.derivative_options ==
+            (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+             OptionsForGradCalculation::D12);
+    const bool need_d2 =
+        geometry.derivative_options ==
+        (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+         OptionsForGradCalculation::D12);
+    if (!need_d1 && geometry.derivative_options != 0) return false;
+    if (need_d1 && geometry.d1.empty()) return false;
+    if (need_d2 && (geometry.d2.empty() || geometry.d12.empty())) return false;
+
+    std::vector<double> inv_length_sq(static_cast<std::size_t>(n_pairtypes),
+                                      0.0);
+    for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
+        const double log_length =
+            scalar_length ? theta(1) : theta(1 + pt);
+        inv_length_sq[static_cast<std::size_t>(pt)] = std::exp(-2.0 * log_length);
+    }
+
+    out.resize(expected_out);
+    out.setZero();
+    const double magn_sigma = std::exp(theta(0));
+
+    auto add_entry = [&](Eigen::Index row, Eigen::Index col, double value) {
+        if (transpose_field) {
+            out(row) += value * weights(col);
+        } else {
+            out(col) += value * weights(row);
+        }
+    };
+
+    for (Eigen::Index row = 0; row < rows; ++row) {
+        for (Eigen::Index col = 0; col < cols; ++col) {
+            double q = 0.0;
+            double d1 = 0.0;
+            double d2 = 0.0;
+            double d12 = 0.0;
+            for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
+                const double coeff =
+                    inv_length_sq[static_cast<std::size_t>(pt)];
+                const auto& dist =
+                    geometry.distance[static_cast<std::size_t>(pt)];
+                q += coeff * dist(row, col);
+                if (need_d1) {
+                    d1 += coeff * geometry.d1[static_cast<std::size_t>(pt)](
+                                       row, col);
+                }
+                if (need_d2) {
+                    d2 += coeff * geometry.d2[static_cast<std::size_t>(pt)](
+                                       row, col);
+                    d12 += coeff * geometry.d12[static_cast<std::size_t>(pt)](
+                                        row, col);
+                }
+            }
+
+            double value = magn_sigma * std::exp(-0.5 * q);
+            switch (geometry.derivative_options) {
+            case 0:
+                break;
+            case OptionsForGradCalculation::D1:
+                value *= -0.5 * d1;
+                break;
+            case OptionsForGradCalculation::D1 |
+                OptionsForGradCalculation::D2 |
+                OptionsForGradCalculation::D12:
+                value *= (-0.5 * d12 + 0.25 * d1 * d2);
+                break;
+            default:
+                return false;
+            }
+            add_entry(row, col, value);
+        }
+    }
+    return true;
+}
+
 void SexpatCF::truncateValue(double& value)
 {
     if (fabs(value) <= DBL_EPSILON) value = 0.;
