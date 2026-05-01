@@ -251,18 +251,6 @@ public:
         FieldMatrixd& out) const;
 
     /**
-     * @brief Accumulate a cross-block geometry directly into a matrix block.
-     *
-     * The evaluated block is added into the output matrix at
-     * [row_start, col_start]. When @p transpose_field is true, the transposed
-     * block is accumulated instead.
-     */
-    [[nodiscard]] bool applyCrossBlockGeometryToMatrix(
-        const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
-        EigenMatrix& out, Eigen::Index row_start, Eigen::Index col_start,
-        bool transpose_field) const;
-
-    /**
      * @brief Apply a cross-block geometry directly to a vector.
      *
      * When @p transpose_field is false, computes
