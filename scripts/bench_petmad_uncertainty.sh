@@ -87,6 +87,11 @@ fi
 if [[ -n "${GPR_MPIP:-}" ]]; then
     MPI_ENV_ARGS+=(-x "MPIP=${GPR_MPIP}")
 fi
+if [[ -n "${GPR_TAU_PROFILEDIR:-}" ]]; then
+    mkdir -p "${GPR_TAU_PROFILEDIR}"
+    MPI_ENV_ARGS+=(-x "PROFILEDIR=${GPR_TAU_PROFILEDIR}")
+fi
+MPI_BIN_PREFIX="${GPR_MPI_BIN_PREFIX:-}"
 
 echo "=== PetMAD MAP-vs-LAPLACE bench ==="
 echo "  modes : ${MODES}"
@@ -107,6 +112,7 @@ for rank in ${RANKS}; do
             run_log="${OUT_DIR}/run_${tag}.log"
             start_ns=$(date +%s%N)
             mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+                ${MPI_BIN_PREFIX} \
                 "${BUILD_DIR}/gprd" \
                 --pos "${PETMAD_POS}" \
                 --orient "${PETMAD_ORIENT}" \
