@@ -1076,48 +1076,27 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
     addConstantCovarianceBlock(const_cov_fun.get(), geometry.indices,
                                geometry.indices, cov_matrix);
 
-    auto add_geometry_block =
-        [&](const Index_t row_value, const Index_t col_value,
-            const FieldMatrixd& field, const bool transpose_field) -> bool {
+    for (const auto& block: geometry.blocks) {
         const Index_t block_size = geometry.repetitive_block_size;
-        const Index_t row_start = row_value * block_size;
-        const Index_t col_start = col_value * block_size;
+        const Index_t row_start = block.row_value * block_size;
+        const Index_t col_start = block.col_value * block_size;
         if (block_size <= 0 || row_start + block_size > cov_matrix.rows() ||
             col_start + block_size > cov_matrix.cols()) {
             return false;
         }
-        if (!transpose_field) {
-            if (field.rows() < block_size || field.cols() < block_size) {
-                return false;
-            }
-            cov_matrix.block(row_start, col_start, block_size, block_size)
-                .noalias() += field.block(0, 0, block_size, block_size);
-        } else {
-            if (field.rows() < block_size || field.cols() < block_size) {
-                return false;
-            }
-            cov_matrix.block(row_start, col_start, block_size, block_size)
-                .noalias() +=
-                field.block(0, 0, block_size, block_size).transpose();
-        }
-        return true;
-    };
-
-    FieldMatrixd block_covariance;
-    for (const auto& block: geometry.blocks) {
-        if (!sexpat_cov_func->evaluateCrossBlockGeometry(
-                block.sexpat, theta, block_covariance)) {
-            return false;
-        }
-        if (!add_geometry_block(block.row_value, block.col_value,
-                                block_covariance,
-                                /*transpose_field=*/false)) {
+        if (!sexpat_cov_func->applyCrossBlockGeometryToMatrix(
+                block.sexpat, theta, cov_matrix, row_start, col_start,
+                /*transpose_field=*/false)) {
             return false;
         }
         if (block.has_transpose_mirror) {
-            if (!add_geometry_block(block.mirror_row_value,
-                                    block.mirror_col_value, block_covariance,
-                                    /*transpose_field=*/true)) {
+            const Index_t mirror_row_start =
+                block.mirror_row_value * block_size;
+            const Index_t mirror_col_start =
+                block.mirror_col_value * block_size;
+            if (!sexpat_cov_func->applyCrossBlockGeometryToMatrix(
+                    block.sexpat, theta, cov_matrix, mirror_row_start,
+                    mirror_col_start, /*transpose_field=*/true)) {
                 return false;
             }
         }

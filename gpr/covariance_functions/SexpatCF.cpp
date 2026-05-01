@@ -187,6 +187,117 @@ inline FieldMatrixd evaluate_kernel_matrix(const SexpatCF& cov_func,
     return K;
 }
 
+bool accumulate_cross_block_geometry(
+    const SexpatCF::CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+    EigenMatrix& out, Eigen::Index row_start, Eigen::Index col_start,
+    Eigen::Index n_length_scales, bool transpose_field)
+{
+    if (!geometry.valid || geometry.distance.empty() || theta.size() < 2) {
+        return false;
+    }
+
+    const auto n_pairtypes =
+        static_cast<Eigen::Index>(geometry.distance.size());
+    if (theta.size() < 1 + n_length_scales) {
+        return false;
+    }
+    const bool scalar_length_scale = n_length_scales == 1;
+    if (!scalar_length_scale && n_length_scales != n_pairtypes) {
+        return false;
+    }
+
+    const Eigen::Index rows = geometry.distance[0].rows();
+    const Eigen::Index cols = geometry.distance[0].cols();
+    const Eigen::Index out_rows = transpose_field ? cols : rows;
+    const Eigen::Index out_cols = transpose_field ? rows : cols;
+    if (out.rows() < row_start + out_rows || out.cols() < col_start + out_cols) {
+        return false;
+    }
+
+    const bool need_d1 =
+        geometry.derivative_options == OptionsForGradCalculation::D1 ||
+        geometry.derivative_options ==
+            (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+             OptionsForGradCalculation::D12);
+    const bool need_d2 =
+        geometry.derivative_options ==
+        (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+         OptionsForGradCalculation::D12);
+    if (!need_d1 && geometry.derivative_options != 0) return false;
+    if (need_d1 && geometry.d1.empty()) return false;
+    if (need_d2 && (geometry.d2.empty() || geometry.d12.empty())) return false;
+
+    std::vector<double> inv_length_sq(static_cast<std::size_t>(n_pairtypes),
+                                      0.0);
+    for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
+        const double log_length =
+            scalar_length_scale ? theta(1) : theta(1 + pt);
+        inv_length_sq[static_cast<std::size_t>(pt)] =
+            std::exp(-2.0 * log_length);
+    }
+
+    FieldMatrixd q = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d1 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);
+    FieldMatrixd d12 = FieldMatrixd::Zero(rows, cols);
+    for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
+        const double coeff = inv_length_sq[static_cast<std::size_t>(pt)];
+        q.noalias() += coeff * geometry.distance[static_cast<std::size_t>(pt)];
+        if (need_d1) {
+            d1.noalias() += coeff * geometry.d1[static_cast<std::size_t>(pt)];
+        }
+        if (need_d2) {
+            d2.noalias() += coeff * geometry.d2[static_cast<std::size_t>(pt)];
+            d12.noalias() +=
+                coeff * geometry.d12[static_cast<std::size_t>(pt)];
+        }
+    }
+
+    auto out_block = out.block(row_start, col_start, out_rows, out_cols);
+    const FieldMatrixd kernel =
+        (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
+    switch (geometry.derivative_options) {
+    case 0:
+        if (transpose_field) {
+            out_block.noalias() +=
+                (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0)
+                    .transpose();
+        } else {
+            out_block.noalias() +=
+                (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+        }
+        return true;
+    case OptionsForGradCalculation::D1:
+        if (transpose_field) {
+            out_block.noalias() +=
+                (-0.5 * inv_length_sq[0] * kernel.array() * d1.array())
+                    .matrix()
+                    .transpose();
+        } else {
+            out_block.noalias() +=
+                (-0.5 * inv_length_sq[0] * kernel.array() * d1.array())
+                    .matrix();
+        }
+        return true;
+    case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+        OptionsForGradCalculation::D12:
+        if (transpose_field) {
+            out_block.noalias() +=
+                (kernel.array() *
+                 (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
+                    .matrix()
+                    .transpose();
+        } else {
+            out_block.noalias() +=
+                (kernel.array() *
+                 (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
+                    .matrix();
+        }
+        return true;
+    }
+    return false;
+}
+
 }  // namespace
 
 SexpatCF::SexpatCF()
@@ -517,6 +628,16 @@ bool SexpatCF::evaluateCrossBlockGeometry(
         return true;
     }
     return false;
+}
+
+bool SexpatCF::applyCrossBlockGeometryToMatrix(
+    const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+    EigenMatrix& out, Eigen::Index row_start, Eigen::Index col_start,
+    bool transpose_field) const
+{
+    return accumulate_cross_block_geometry(geometry, theta, out, row_start,
+                                           col_start, lengthScale.size(),
+                                           transpose_field);
 }
 
 bool SexpatCF::applyCrossBlockGeometryToVector(
