@@ -425,6 +425,24 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
                     << label;
                 expectMatrixNear(actual, expected, rel_tol, label);
 
+                gpr::FieldMatrixd assembled =
+                    gpr::FieldMatrixd::Zero(actual.rows(), actual.cols());
+                ASSERT_TRUE(sexpat.applyCrossBlockGeometryToMatrix(
+                    geometry, theta, assembled, /*row_start=*/0,
+                    /*col_start=*/0, /*transpose_field=*/false))
+                    << label;
+                expectMatrixNear(assembled, expected, rel_tol, label);
+
+                gpr::FieldMatrixd assembled_transposed =
+                    gpr::FieldMatrixd::Zero(actual.cols(), actual.rows());
+                ASSERT_TRUE(sexpat.applyCrossBlockGeometryToMatrix(
+                    geometry, theta, assembled_transposed,
+                    /*row_start=*/0, /*col_start=*/0,
+                    /*transpose_field=*/true))
+                    << label;
+                expectMatrixNear(assembled_transposed, expected.transpose(),
+                                 rel_tol, label);
+
                 Eigen::VectorXd weights_in =
                     Eigen::VectorXd::LinSpaced(actual.rows(), 1.0,
                                                static_cast<double>(actual.rows()));
