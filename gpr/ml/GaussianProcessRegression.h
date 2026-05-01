@@ -884,6 +884,17 @@ private:
     bool force_factor_owner_laplace_mean_for_testing_ = false;
     mutable std::size_t laplace_mean_block_partition_calls_for_testing_ = 0;
 
+    // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
+    // exit of a successful computeInlaPosteriorMode and reused as the
+    // seed (theta + inverse-Hessian) on the next call so the loop
+    // converges in a few BFGS steps rather than re-doing the full cold
+    // start from theta_seed + identity Hessian on each outer dimer iter.
+    Eigen::VectorXd inla_warm_theta_;
+    Eigen::MatrixXd inla_warm_inverse_hessian_;
+    bool inla_warm_valid_ = false;
+    mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
+    mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
+
     double sigma2;
     double jitter_sigma2;
     uint8_t optimization_alg;

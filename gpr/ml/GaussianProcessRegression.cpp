@@ -3714,13 +3714,32 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return inlaClipToLogBox(theta, lower, upper);
     };
 
-    Eigen::VectorXd theta = clip_to_bounds(theta_seed);
+    // Warm-start: if the previous successful call left a feasible
+    // (theta_star, H^{-1}) pair, seed the BFGS loop from it. Subsequent
+    // outer dimer iters add at most a handful of observations; the mode
+    // moves only slightly, so a near-optimal seed lets the gradient-norm
+    // check exit in one or two iterations instead of paying the full
+    // cold-start budget. Falls back to theta_seed + identity if cached
+    // state is unusable.
+    const bool can_warm_start = inla_warm_valid_ &&
+        inla_warm_theta_.size() == p && inla_warm_theta_.allFinite() &&
+        inla_warm_inverse_hessian_.rows() == p &&
+        inla_warm_inverse_hessian_.cols() == p &&
+        inla_warm_inverse_hessian_.allFinite();
+    Eigen::VectorXd theta = clip_to_bounds(
+        can_warm_start ? inla_warm_theta_ : theta_seed);
     if (theta.size() != p || !theta.allFinite()) return false;
+    if (can_warm_start) {
+        ++inla_warm_start_hits_for_testing_;
+    } else {
+        ++inla_warm_start_misses_for_testing_;
+    }
 
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
     Eigen::MatrixXd inverse_hessian =
-        Eigen::MatrixXd::Identity(p, p);
+        can_warm_start ? inla_warm_inverse_hessian_
+                       : Eigen::MatrixXd::Identity(p, p);
     Eigen::VectorXd pending_step;
     Eigen::VectorXd pending_gradient;
     bool has_pending_bfgs_update = false;
@@ -3866,6 +3885,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return false;
     }
     theta_mode = best_theta;
+    if (best_theta.size() == p && best_theta.allFinite() &&
+        inverse_hessian.rows() == p && inverse_hessian.cols() == p &&
+        inverse_hessian.allFinite()) {
+        inla_warm_theta_ = best_theta;
+        inla_warm_inverse_hessian_ = inverse_hessian;
+        inla_warm_valid_ = true;
+    }
     return true;
 }
 
