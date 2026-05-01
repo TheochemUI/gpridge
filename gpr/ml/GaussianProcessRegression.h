@@ -954,10 +954,10 @@ protected:
                                     double min_lengthscale,
                                     Eigen::VectorXd& lower,
                                     Eigen::VectorXd& upper) const;
-    bool computeInlaPosteriorMode(const EigenMatrix& x,
+    bool computeInlaPosteriorMean(const EigenMatrix& x,
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
-                                  Eigen::VectorXd& theta_mode);
+                                  Eigen::VectorXd& theta_mean);
     double evaluateEnergyLocalOnly(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
