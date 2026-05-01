@@ -2548,12 +2548,29 @@ bool GaussianProcessRegression::assembleExactHessian(
     // loop-invariants of the polarisation -- they depend on the
     // training-set Cholesky, not on the probe direction. They are
     // computed once at the top of this function and reused for every
-    // probe inside the inner loop. There is no across-call state;
-    // the entire Hessian is built from scratch each call.
+    // probe inside the batched-solve block below. There is no across-
+    // call state; the entire Hessian is built from scratch each call.
     //
     // The INLA curvature defines the hyperparameter quadrature geometry.
     // Keep this Hessian on the exact distributed Cholesky path even when
     // prediction uses a structured backend.
+    //
+    // BATCHED COLLECTIVE: Each probe's full kernel-derivative work
+    // (assembleDirectionalCovarianceDerivatives) is executed locally
+    // on every rank with serial_per_rank=true; this replicates O(p^2)
+    // kernel evaluations per call but eliminates the per-probe
+    // applyCovarianceFunction Allreduce that previously serialised
+    // ranks one probe at a time. The (first_k, second_k, v_k) tensors
+    // are concatenated into stacked matrices F, S, V. A single batched
+    //   K^{-1} F = back_solve_mat(L, forward_solve_mat(L, F))
+    // replaces n_probes calls to the same operator on n x n RHS each.
+    // For the trace(K^{-1} second_k) term used at np > 1 a second
+    // batched solve K^{-1} S replaces n_probes calls to
+    // trace_cholesky_solve_scalapack (each of which carried its own
+    // ordered_sum_bcast collective). The third batched solve K^{-1} V
+    // collapses n_probes 1-column back/forward solves into one. Per-
+    // probe trace_adad, trace_ae extraction (diagonal of K^{-1} S
+    // block), quad, and alpha_e_alpha are all local Eigen ops.
     const int p = n_hyperparameters;
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
@@ -2571,54 +2588,12 @@ bool GaussianProcessRegression::assembleExactHessian(
 #endif
 
     Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    const Eigen::Index n_train = alpha.size();
+    if (n_train <= 0) return false;
     EigenMatrix invC;
     if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
-
-    auto probe = [&](const Eigen::VectorXd& direction) -> double {
-        EigenMatrix first, second;
-        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
-                                                 first, second,
-                                                 /*serial_per_rank=*/false);
-        if (first.size() == 0 || second.size() == 0) {
-            return std::numeric_limits<double>::quiet_NaN();
-        }
-        if (hasTrainingPermutation()) {
-            first = gpr::permuteSymmetricMatrix(first, training_permutation_);
-            second = gpr::permuteSymmetricMatrix(second, training_permutation_);
-        }
-
-        const double prior_curvature =
-            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
-
-        const EigenMatrix solve_first =
-            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
-        const double trace_adad =
-            linalg::trace_product(solve_first, solve_first.transpose());
-        const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z =
-            linalg::back_solve(L, linalg::forward_solve(L, v));
-
-        double trace_ae = 0.0;
-        if (use_solve_based_trace) {
-#ifdef GPR_LINALG_SCALAPACK
-            trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
-#endif
-        } else {
-            trace_ae = linalg::trace_product(invC, second);
-        }
-
-        const double quad = v.dot(z);
-        const double alpha_e_alpha = alpha.dot(second * alpha);
-
-        const double curvature =
-            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
-            prior_curvature;
-        return std::isfinite(curvature)
-                   ? curvature
-                   : std::numeric_limits<double>::quiet_NaN();
-    };
 
     // Layout of the flat probe vector (length n_probes = p(p+1)/2):
     //   [0 .. p)               -> H(i, i) diagonal probes (one per i)
@@ -2651,30 +2626,82 @@ bool GaussianProcessRegression::assembleExactHessian(
         return direction;
     };
 
-    const std::function<double(int)> probe_by_index = [&](int probe_idx) {
-        return probe(direction_for_probe(probe_idx));
-    };
+    // Build per-probe (first, second, v) matrices, stacked horizontally
+    // for the batched solves. F, S have shape n_train x (n_probes *
+    // n_train); V has shape n_train x n_probes.
+    EigenMatrix F_stack(n_train, n_probes * n_train);
+    EigenMatrix S_stack(n_train, n_probes * n_train);
+    EigenMatrix V_stack(n_train, n_probes);
+    std::vector<Eigen::VectorXd> directions(n_probes);
+    std::vector<double> alpha_e_alpha(n_probes);
+    std::vector<double> prior_curv(n_probes);
 
-    linalg::MpiContext probe_ctx = linalg::MpiContext::local();
-    linalg::KernelInverse::Kind probe_kind =
-        linalg::KernelInverse::Kind::RankLocal;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        probe_ctx = linalg::MpiContext::world();
-        if (use_solve_based_trace) {
-            probe_kind = linalg::KernelInverse::Kind::Distributed;
+    for (int k = 0; k < n_probes; ++k) {
+        directions[k] = direction_for_probe(k);
+        EigenMatrix first_k, second_k;
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, directions[k],
+                                                 first_k, second_k,
+                                                 /*serial_per_rank=*/true);
+        if (first_k.size() == 0 || second_k.size() == 0) return false;
+        if (hasTrainingPermutation()) {
+            first_k =
+                gpr::permuteSymmetricMatrix(first_k, training_permutation_);
+            second_k =
+                gpr::permuteSymmetricMatrix(second_k, training_permutation_);
         }
+        F_stack.middleCols(static_cast<Eigen::Index>(k) * n_train, n_train) =
+            first_k;
+        S_stack.middleCols(static_cast<Eigen::Index>(k) * n_train, n_train) =
+            second_k;
+        V_stack.col(k).noalias() = first_k * alpha;
+        alpha_e_alpha[k] = alpha.dot(second_k * alpha);
+        prior_curv[k] =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(
+                directions[k]);
     }
-#endif
 
-    const linalg::ProbeExecutor probe_exec;
-    const Eigen::VectorXd probe_values =
-        probe_exec.run(n_probes, probe_by_index, probe_kind, probe_ctx);
-    if (probe_values.size() != n_probes || !probe_values.allFinite()) {
-        return false;
+    // Batched solves. Each replaces n_probes single-RHS solves.
+    const EigenMatrix solve_F =
+        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, F_stack));
+    EigenMatrix solve_S;
+    if (use_solve_based_trace) {
+        solve_S =
+            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, S_stack));
     }
+    const EigenMatrix Z_stack =
+        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, V_stack));
+
+    // Per-probe finalise: all local arithmetic.
+    Eigen::VectorXd probe_values(n_probes);
+    for (int k = 0; k < n_probes; ++k) {
+        const auto Mk = solve_F.middleCols(
+            static_cast<Eigen::Index>(k) * n_train, n_train);
+        const double trace_adad =
+            linalg::trace_product(Mk, Mk.transpose());
+
+        double trace_ae = 0.0;
+        if (use_solve_based_trace) {
+            const auto solve_Sk = solve_S.middleCols(
+                static_cast<Eigen::Index>(k) * n_train, n_train);
+            for (Eigen::Index i = 0; i < n_train; ++i) {
+                trace_ae += solve_Sk(i, i);
+            }
+        } else {
+            const auto Sk = S_stack.middleCols(
+                static_cast<Eigen::Index>(k) * n_train, n_train);
+            trace_ae = linalg::trace_product(invC, Sk);
+        }
+
+        const double quad = V_stack.col(k).dot(Z_stack.col(k));
+        const double curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha[k]) +
+            prior_curv[k];
+        probe_values(k) = std::isfinite(curvature)
+                              ? curvature
+                              : std::numeric_limits<double>::quiet_NaN();
+    }
+
+    if (!probe_values.allFinite()) return false;
 
     // Assemble the symmetric H from the flat probe vector.
     for (int i = 0; i < p; ++i) {
