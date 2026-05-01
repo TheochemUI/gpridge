@@ -21,7 +21,6 @@
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SteinVariational.h"
 #include "gpr/Enums.h"
-#include "gpr/prior/CovalentBondPrior.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/KernelInverse.h"
@@ -545,23 +544,9 @@ void GaussianProcessRegression::setHyperparameters(
             sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
         }
 
+        norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
         sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
-        // Cold-start regime (n_obs < 4): the data-driven range_x/3
-        // initialiser collapses or wanders on tiny training sets, so
-        // seed from Cordero 2008 covalent-radius sums per pairtype --
-        // the natural physical length scale of an SE kernel on atomic
-        // systems (Bartok 2010, Bertinetto 2018). Above the threshold
-        // the data-driven path is used unchanged.
-        if (all_obs.R.rows() < 4) {
-            const priors::CovalentBondPrior bond_prior(conf_info);
-            const Eigen::VectorXd ls = bond_prior.lengthScalePerPairtype();
-            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-                sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
-            }
-        } else {
-            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
-            sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
-        }
+        sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
     }
 
     if (update_sqrt_prior_param) {
