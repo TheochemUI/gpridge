@@ -1455,7 +1455,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
 
     auto build_coordinate_blocks =
         [&](const EigenMatrix& matrix, const Eigen::VectorXd& indices,
-            const Eigen::VectorXd& unique_indices) -> std::vector<FieldMatrixd> {
+            const Eigen::VectorXd& unique_indices,
+            const Index_t repetitive_count) -> std::vector<FieldMatrixd> {
         Index_t max_block = 0;
         for (Index_t i = 0; i < unique_indices.size(); ++i) {
             max_block = std::max(
@@ -1467,10 +1468,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         for (Index_t i = 0; i < unique_indices.size(); ++i) {
             const Index_t block_id = static_cast<Index_t>(unique_indices[i]);
             auto& block = blocks[static_cast<std::size_t>(block_id)];
-            const Index_t block_rows =
-                static_cast<Index_t>((indices.array() == block_id).count());
-            if (block_rows <= 0) continue;
-            block.resize(block_rows, matrix.cols() + 1);
+            block.resize(repetitive_count, matrix.cols() + 1);
             block.setZero();
             extractCoordinatesByIndex(matrix, indices, block_id, block);
         }
@@ -1483,9 +1481,9 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     };
 
     std::vector<FieldMatrixd> train_blocks =
-        build_coordinate_blocks(R_matrix, R_indices, uDdim);
+        build_coordinate_blocks(R_matrix, R_indices, uDdim, num_rep1);
     std::vector<FieldMatrixd> query_blocks =
-        build_coordinate_blocks(R_mod, R_mod_ind, uDdim2);
+        build_coordinate_blocks(R_mod, R_mod_ind, uDdim2, num_rep2);
 
     FieldMatrixd C_temp;
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
