@@ -1475,21 +1475,21 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         return blocks;
     };
     auto get_coordinate_block =
-        [](std::vector<FieldMatrixd>& blocks,
-           const Index_t block_id) -> FieldMatrixd& {
+        [](const std::vector<FieldMatrixd>& blocks,
+           const Index_t block_id) -> const FieldMatrixd& {
         return blocks[static_cast<std::size_t>(block_id)];
     };
 
-    std::vector<FieldMatrixd> train_blocks =
+    const std::vector<FieldMatrixd> train_blocks =
         build_coordinate_blocks(R_matrix, R_indices, uDdim, num_rep1);
-    std::vector<FieldMatrixd> query_blocks =
+    const std::vector<FieldMatrixd> query_blocks =
         build_coordinate_blocks(R_mod, R_mod_ind, uDdim2, num_rep2);
 
     FieldMatrixd C_temp;
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
 
-    FieldMatrixd& x1_loc_0 = get_coordinate_block(train_blocks, 0);
-    FieldMatrixd& x2_loc_0 = get_coordinate_block(query_blocks, 0);
+    const FieldMatrixd& x1_loc_0 = get_coordinate_block(train_blocks, 0);
+    const FieldMatrixd& x2_loc_0 = get_coordinate_block(query_blocks, 0);
 
     if (const_cov_fun && x1_loc_0.rows() > 0 && x2_loc_0.rows() > 0) {
         if (rank_owns_mean_block()) {
@@ -1547,7 +1547,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             for (Index_t i = 0; i < uDdim2.size(); ++i) {
                 const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
                 dims2(0, 0) = pred_block;
-                FieldMatrixd& x2_loc_1 =
+                const FieldMatrixd& x2_loc_1 =
                     get_coordinate_block(query_blocks, pred_block);
                 if (!process_sexpat_block(
                         x2_loc_1, x1_loc_0, 0, pred_block, dims2, dims1,
@@ -1562,7 +1562,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             for (Index_t i = 0; i < uDdim.size(); ++i) {
                 const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
                 dims1(0, 0) = obs_block;
-                FieldMatrixd& x1_loc_1 =
+                const FieldMatrixd& x1_loc_1 =
                     get_coordinate_block(train_blocks, obs_block);
                 if (!process_sexpat_block(
                         x1_loc_1, x2_loc_0, obs_block, 0, dims1, dims2,
@@ -1576,12 +1576,12 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         for (Index_t i = 0; i < uDdim.size(); ++i) {
             const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
             dims1(0, 0) = obs_block;
-            FieldMatrixd& x1_loc_1 =
+            const FieldMatrixd& x1_loc_1 =
                 get_coordinate_block(train_blocks, obs_block);
             for (Index_t j = 0; j < uDdim2.size(); ++j) {
                 const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
                 dims2(0, 0) = pred_block;
-                FieldMatrixd& x2_loc_1 =
+                const FieldMatrixd& x2_loc_1 =
                     get_coordinate_block(query_blocks, pred_block);
                 if (!process_sexpat_block(
                         x1_loc_1, x2_loc_1, obs_block, pred_block, dims1,
