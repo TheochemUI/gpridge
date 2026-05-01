@@ -1501,13 +1501,27 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                     const auto& factor = state.factors[k];
                     if (!factor_contributes(factor)) continue;
 
-                    if (!sexpat_cov_func->evaluateCrossBlockGeometry(
-                            block_geometry, factor.theta, C_temp)) {
+                    const Index_t row_start = row_val * num_rep1;
+                    const Index_t col_start = col_val * num_rep2;
+                    if (row_start + num_rep1 > factor.alpha.size() ||
+                        col_start + num_rep2 > local_mean.size()) {
                         return false;
                     }
-                    if (!add_block_contribution(factor, k, row_val, col_val,
-                                                C_temp, transpose_field)) {
+
+                    const Eigen::Map<const Eigen::VectorXd> weight_block(
+                        factor.alpha.data() + row_start, num_rep1);
+                    Eigen::VectorXd contribution;
+                    if (!sexpat_cov_func->applyCrossBlockGeometryToVector(
+                            block_geometry, factor.theta, weight_block,
+                            transpose_field, contribution)) {
                         return false;
+                    }
+                    local_mean.segment(col_start, num_rep2).noalias() +=
+                        factor.weight * contribution;
+                    if (owned_factor_mean_vectors != nullptr) {
+                        (*owned_factor_mean_vectors)[k]
+                            .segment(col_start, num_rep2)
+                            .noalias() += contribution;
                     }
                 }
                 return true;

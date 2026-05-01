@@ -251,6 +251,18 @@ public:
         FieldMatrixd& out) const;
 
     /**
+     * @brief Apply a cross-block geometry directly to a vector.
+     *
+     * When @p transpose_field is false, computes
+     * out = A(theta)^T * weights. When it is true, computes
+     * out = A(theta) * weights.
+     */
+    [[nodiscard]] bool applyCrossBlockGeometryToVector(
+        const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+        const Eigen::VectorXd& weights, bool transpose_field,
+        Eigen::VectorXd& out) const;
+
+    /**
      * @brief Calculates covariances between the derivatives
      *
      * @param x1 Matrix of coordinates

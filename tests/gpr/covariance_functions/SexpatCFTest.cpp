@@ -424,6 +424,30 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
                     sexpat.evaluateCrossBlockGeometry(geometry, theta, actual))
                     << label;
                 expectMatrixNear(actual, expected, rel_tol, label);
+
+                Eigen::VectorXd weights_in =
+                    Eigen::VectorXd::LinSpaced(actual.rows(), 1.0,
+                                               static_cast<double>(actual.rows()));
+                Eigen::VectorXd contracted_out;
+                ASSERT_TRUE(sexpat.applyCrossBlockGeometryToVector(
+                    geometry, theta, weights_in, /*transpose_field=*/false,
+                    contracted_out))
+                    << label;
+                EXPECT_TRUE(contracted_out.isApprox(actual.transpose() *
+                                                     weights_in,
+                                                     rel_tol))
+                    << label;
+
+                Eigen::VectorXd weights_out =
+                    Eigen::VectorXd::LinSpaced(actual.cols(), 1.0,
+                                               static_cast<double>(actual.cols()));
+                ASSERT_TRUE(sexpat.applyCrossBlockGeometryToVector(
+                    geometry, theta, weights_out, /*transpose_field=*/true,
+                    contracted_out))
+                    << label;
+                EXPECT_TRUE(contracted_out.isApprox(actual * weights_out,
+                                                     rel_tol))
+                    << label;
             }
         };
 
