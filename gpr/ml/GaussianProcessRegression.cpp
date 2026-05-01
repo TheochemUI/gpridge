@@ -1253,13 +1253,50 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
     if (signature.mpi_size > 1 &&
         signature.y_train.size() <= std::numeric_limits<int>::max()) {
         const int alpha_count = static_cast<int>(signature.y_train.size());
-        for (auto& factor: state.factors) {
-            if (!factor.valid) continue;
-            if (factor.alpha.size() != signature.y_train.size()) {
-                factor.alpha.resize(signature.y_train.size());
+        for (int owner = 0; owner < signature.mpi_size; ++owner) {
+            std::vector<int> owned_indices;
+            for (int k = 0; k < K; ++k) {
+                const auto& factor = state.factors[static_cast<std::size_t>(k)];
+                if (factor.valid && factor.owner_rank == owner) {
+                    owned_indices.push_back(k);
+                }
             }
-            MPI_Bcast(factor.alpha.data(), alpha_count, MPI_DOUBLE,
-                      factor.owner_rank, MPI_COMM_WORLD);
+            if (owned_indices.empty()) continue;
+
+            const std::size_t packed_count =
+                static_cast<std::size_t>(alpha_count) * owned_indices.size();
+            if (packed_count >
+                static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+                return false;
+            }
+
+            std::vector<double> packed_alpha(packed_count, 0.0);
+            if (signature.mpi_rank == owner) {
+                for (std::size_t i = 0; i < owned_indices.size(); ++i) {
+                    const auto& factor = state.factors[static_cast<std::size_t>(
+                        owned_indices[i])];
+                    if (factor.alpha.size() != signature.y_train.size()) {
+                        return false;
+                    }
+                    std::copy(factor.alpha.data(),
+                              factor.alpha.data() + alpha_count,
+                              packed_alpha.data() + i * alpha_count);
+                }
+            }
+
+            MPI_Bcast(packed_alpha.data(), static_cast<int>(packed_count),
+                      MPI_DOUBLE, owner, MPI_COMM_WORLD);
+
+            for (std::size_t i = 0; i < owned_indices.size(); ++i) {
+                auto& factor = state.factors[static_cast<std::size_t>(
+                    owned_indices[i])];
+                if (factor.alpha.size() != signature.y_train.size()) {
+                    factor.alpha.resize(signature.y_train.size());
+                }
+                std::copy(packed_alpha.data() + i * alpha_count,
+                          packed_alpha.data() + (i + 1) * alpha_count,
+                          factor.alpha.data());
+            }
         }
     }
 #endif
