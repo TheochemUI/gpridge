@@ -3759,9 +3759,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
-        evaluateEnergyAndGradientLocal(theta, x, x_ind, y, eg);
-        if (!std::isfinite(phi_iter) || eg.gradient.size() != p ||
-            !eg.gradient.allFinite()) {
+        evaluateEnergyAndGradient(theta, x, x_ind, y, eg);
+        if (!std::isfinite(phi_iter) || !is_decomposed_succesfully ||
+            eg.gradient.size() != p || !eg.gradient.allFinite()) {
             return false;
         }
         gradient_iter = eg.gradient;
