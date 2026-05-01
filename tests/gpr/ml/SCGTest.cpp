@@ -540,7 +540,7 @@ void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
     EXPECT_LT(final_energy, seed_energy);
 }
 
-TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
+TEST_F(SCGTest, inlaOptimizerCcdGridEscapesTinyHeuristicLengthscaleSeed)
 {
     ScgFixtureData data;
     setupScgFixture(data);
