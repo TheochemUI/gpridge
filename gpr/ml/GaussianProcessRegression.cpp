@@ -3705,19 +3705,15 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
-    Eigen::MatrixXd inverse_hessian =
-        Eigen::MatrixXd::Identity(p, p);
-    Eigen::VectorXd pending_step;
-    Eigen::VectorXd pending_gradient;
-    bool has_pending_bfgs_update = false;
     double trust_radius = 3.0;
-    constexpr int kMaxIterations = 10;
+    constexpr int kMaxIterations = 3;
     constexpr int kMaxLineSearch = 12;
     constexpr double kArmijo = 1.0e-4;
     constexpr double kGradientTolerance = 1.0e-4;
     constexpr double kStepTolerance = 1.0e-6;
     constexpr double kMinTrustRadius = 1.0e-4;
     constexpr double kMaxTrustRadius = 6.0;
+    constexpr double kNewtonRelativeFloor = 1.0e-4;
 
     auto bounded_line_search =
         [&](const Eigen::VectorXd& theta_current, const double phi_current,
@@ -3755,6 +3751,32 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         return false;
     };
 
+    auto exact_newton_step =
+        [&](const Eigen::VectorXd& gradient,
+            Eigen::VectorXd& step) -> bool {
+        Eigen::MatrixXd H;
+        if (!assembleExactHessian(x_ind, x, y, p, H) ||
+            !symmetrizeObservedInformation(H)) {
+            return false;
+        }
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H);
+        if (solver.info() != Eigen::Success) return false;
+        Eigen::VectorXd lambda = solver.eigenvalues();
+        const double lambda_max = lambda.maxCoeff();
+        if (!(lambda_max > 0.0) || !std::isfinite(lambda_max)) return false;
+        const double lambda_floor =
+            std::max(1.0e-8, kNewtonRelativeFloor * lambda_max);
+        Eigen::VectorXd scaled_gradient =
+            solver.eigenvectors().transpose() * gradient;
+        for (Eigen::Index i = 0; i < scaled_gradient.size(); ++i) {
+            const double denom = std::max(lambda(i), lambda_floor);
+            scaled_gradient(i) /= denom;
+        }
+        step = -solver.eigenvectors() * scaled_gradient;
+        return step.size() == p && step.allFinite() &&
+               gradient.dot(step) < 0.0;
+    };
+
     for (int iter = 0; iter < kMaxIterations; ++iter) {
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
@@ -3775,40 +3797,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             break;
         }
 
-        if (has_pending_bfgs_update) {
-            const Eigen::VectorXd y_update =
-                gradient_iter - pending_gradient;
-            const double sy = pending_step.dot(y_update);
-            const double scale =
-                pending_step.norm() * y_update.norm();
-            if (std::isfinite(sy) && std::isfinite(scale) &&
-                sy > 1.0e-10 * std::max(1.0, scale)) {
-                const double rho = 1.0 / sy;
-                const Eigen::MatrixXd identity =
-                    Eigen::MatrixXd::Identity(p, p);
-                const Eigen::MatrixXd V =
-                    identity - rho * pending_step * y_update.transpose();
-                inverse_hessian =
-                    V * inverse_hessian * V.transpose() +
-                    rho * pending_step * pending_step.transpose();
-                inverse_hessian =
-                    0.5 * (inverse_hessian + inverse_hessian.transpose());
-                if (!inverse_hessian.allFinite()) {
-                    inverse_hessian =
-                        Eigen::MatrixXd::Identity(p, p);
-                }
-            } else {
-                inverse_hessian = Eigen::MatrixXd::Identity(p, p);
-            }
-            has_pending_bfgs_update = false;
-        }
-
-        Eigen::VectorXd step = -inverse_hessian * gradient_iter;
-        if (step.size() != p || !step.allFinite() ||
-            !(gradient_iter.dot(step) < 0.0)) {
-            step = -gradient_iter;
-            inverse_hessian = Eigen::MatrixXd::Identity(p, p);
-        }
+        Eigen::VectorXd step;
+        if (!exact_newton_step(gradient_iter, step)) return false;
         const double step_norm = step.norm();
         if (!(step_norm > 0.0) || !std::isfinite(step_norm)) break;
         if (step_norm > trust_radius) {
@@ -3823,9 +3813,6 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         if (!accepted) break;
 
         const double actual_step_norm = (accepted_theta - theta).norm();
-        pending_step = accepted_theta - theta;
-        pending_gradient = gradient_iter;
-        has_pending_bfgs_update = true;
         theta = accepted_theta;
         if (accepted_phi < best_phi) {
             best_phi = accepted_phi;
