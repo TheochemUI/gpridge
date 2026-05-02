@@ -100,6 +100,7 @@ gpr_optim_sources = files(
     'gpr/ml/laplace/TCovSecondOrder.cpp',
     'gpr/ml/laplace/SteinVariational.cpp',
     'gpr/ml/laplace/SliceSampler.cpp',
+    'gpr/ml/laplace/PsisLaplace.cpp',
     'gpr/ml/ObservationLikelihood.cpp',
     'gpr/ml/RandomFourierFeatures.cpp',
     'gpr/ml/StudentTProcessRegression.cpp',
