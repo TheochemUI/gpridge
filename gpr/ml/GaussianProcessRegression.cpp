@@ -310,6 +310,18 @@ struct GaussianProcessRegression::SliceLaplaceState {
     // is the cached predict-side coefficient.
     std::vector<Eigen::VectorXd> theta_samples;
     std::vector<Eigen::VectorXd> alpha_samples;
+    // Lower-triangular Cholesky factor of K(theta_k) + jitter, cached
+    // per accepted sample (Commit S, vissue GPOptim-z1r2). Used by the
+    // proper law-of-total-variance estimator in
+    // calculateVarianceLaplaceSlice: each per-sample within-sample
+    // variance sigma^2_k(x*) = k_diag - k_cross^T K(theta_k)^-1 k_cross
+    // is computed via two triangular solves on L_k -- O(n^2) per query
+    // per sample vs O(n^3) full Cholesky if we recomputed.
+    //
+    // Memory: M * n^2 * 8B doubles. At PET-MAD M = 16, n_eff ~ 1080
+    // this is ~150 MB; bounded by the per-fit cache lifetime (cleared
+    // when the LaplacePosteriorStamp invalidates).
+    std::vector<EigenMatrix> L_samples;
     // Sampling diagnostics (target-eval count, accepted/stuck counts,
     // total slice steps). Surfaced via getter for the test harness; not
     // load-bearing for predict correctness.
@@ -3654,7 +3666,17 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // (the common case) -- 2 Cholesky factorisations per accepted
     // sample collapse to 1, additive on top of Commit P's chain
     // distribution.
-    auto alpha_fn = [this, &y_train](const Eigen::VectorXd& theta) {
+    //
+    // Side channel L_per_sample (Commit S, GPOptim-z1r2): per accepted
+    // sample we also push the lower-triangular Cholesky factor used
+    // for the alpha solve into a parallel vector. Consumed downstream
+    // for the law-of-total-variance estimator in
+    // calculateVarianceLaplaceSlice (within-sample variance term needs
+    // K^{-1} k_cross per query, computed via two triangular solves
+    // against the cached L_k).
+    std::vector<EigenMatrix> L_per_sample;
+    auto alpha_fn = [this, &y_train, &L_per_sample](
+                        const Eigen::VectorXd& theta) {
         if (local_llt_cache_valid_ &&
             local_llt_cached_theta_.size() == theta.size() &&
             local_llt_cached_L_.rows() == y_train.size() &&
@@ -3669,6 +3691,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
                 local_llt_cached_L_.transpose()
                     .template triangularView<Eigen::Upper>()
                     .solve(b);
+            L_per_sample.push_back(local_llt_cached_L_);
             return alpha;
         }
         // Cache miss: fall back to a full local Cholesky.
@@ -3683,6 +3706,9 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         if (llt.info() != Eigen::Success) {
             return Eigen::VectorXd();  // signals failure to the sampler
         }
+        EigenMatrix L =
+            llt.matrixLLT().template triangularView<Eigen::Lower>();
+        L_per_sample.push_back(L);
         return Eigen::VectorXd(llt.solve(y_train));
     };
 
@@ -3805,10 +3831,20 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     }
 #endif
 
+    // L_samples (Commit S, GPOptim-z1r2): kept LOCAL only (per rank),
+    // not Allgathered (each L is n x n doubles -- gathering across
+    // ranks would cost mpi_size * M_per_rank * n^2 bytes Bcast, which
+    // dominates the slice burst itself at PET-MAD scale). Each rank
+    // owns L's for its OWN slice samples (theta_samples indices
+    // [mpi_rank * M_per_rank, (mpi_rank+1) * M_per_rank)) and computes
+    // its piece of the within-sample variance during predict, then
+    // Reduce-averages across ranks. theta/alpha are globally
+    // available everywhere; L's are partitioned.
     auto state = std::make_unique<SliceLaplaceState>();
     state->stamp = stamp;
     state->theta_samples = std::move(sampler_state.theta_samples);
     state->alpha_samples = std::move(sampler_state.alpha_cache);
+    state->L_samples = std::move(L_per_sample);
     state->n_target_evals = sampler_state.n_target_evals;
     state->n_accepted = sampler_state.n_accepted;
     state->n_stuck = sampler_state.n_stuck;
@@ -3879,16 +3915,101 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     const Eigen::VectorXd mu_avg = inv_M * mu_sum;
 
     if (want_variance) {
-        // Between-sample variance of the posterior mean. The within-
-        // sample variance E_theta[var(theta)] is left for a follow-up
-        // (requires K^-1 k_cross per sample per query, doubling per-
-        // predict cost). For broad hyperparameter posteriors -- the
-        // only regime where LAPLACE differs from MAP -- the between-
-        // sample term dominates, so this is fit-for-purpose for
-        // variance-gated acquisition. Documented in vault note
-        // Slice_Sampling_Laplace_Design_2026_05.org.
-        Eigen::VectorXd var_avg =
+        // Law-of-total-variance estimator (Commit S, GPOptim-z1r2):
+        //   Var(y* | y) = E_theta[ Var(y* | y, theta) ]
+        //              + Var_theta[ E(y* | y, theta) ]
+        // The first term (within-sample) needs K(theta_k)^-1 k_cross
+        // per cached theta per query point; computed via two
+        // triangular solves on the cached L_k (Commit S extends
+        // SliceLaplaceState to hold L per local sample). The second
+        // term (between-sample) is the same one Commit J computed.
+        //
+        // Within-sample term is partitioned across MPI ranks: each
+        // rank owns L_samples for its M_per_rank local slice samples
+        // and contributes its piece of the average; MPI_Allreduce
+        // sum + divide by M_global gives the global average. Between-
+        // sample term uses the global theta/alpha already Allgathered
+        // by Commit P, so each rank can compute it independently.
+        const auto& L_local = slice_laplace_state_->L_samples;
+        const std::size_t M_local = L_local.size();
+
+        // Local within-sample accumulator. Each rank's L_local[i]
+        // corresponds to global theta_samples[mpi_rank * M_per_rank + i]
+        // (per the partitioning convention in ensureSliceLaplacePosterior).
+        Eigen::VectorXd within_sample_local =
+            Eigen::VectorXd::Zero(n_query);
+        int mpi_rank = 0;
+        int mpi_size = 1;
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+            MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+        }
+#endif
+        const std::size_t M_per_rank = (M + static_cast<std::size_t>(mpi_size) - 1) /
+                                       static_cast<std::size_t>(mpi_size);
+        const std::size_t local_base =
+            static_cast<std::size_t>(mpi_rank) * M_per_rank;
+
+        for (std::size_t i = 0; i < M_local; ++i) {
+            const std::size_t k_global = local_base + i;
+            if (k_global >= M) break;
+            const auto& theta_k = thetas[k_global];
+            const auto& L_k = L_local[i];
+            if (theta_k.size() == 0 || L_k.rows() == 0) continue;
+            setParameters(theta_k);
+
+            // Cross-cov K(X_train, X_query; theta_k): n_train x n_query.
+            EigenMatrix K_train_query;
+            evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
+                                     K_train_query);
+
+            // Within-sample variance per query point:
+            //   sigma2_k(x*) = k(x*, x*; theta_k)
+            //                - k_cross^T K(theta_k)^-1 k_cross
+            // Compute K(theta_k)^-1 k_cross via two triangular solves
+            // on cached L_k. Then take per-column squared norms of the
+            // intermediate forward-solve vector for the quadratic
+            // term: ||L^-1 k_cross||^2 = k_cross^T K^-1 k_cross.
+            const EigenMatrix beta = L_k
+                .template triangularView<Eigen::Lower>()
+                .solve(K_train_query);
+            // Per query point j: k_diag(j) - sum_i beta(i,j)^2
+            const Eigen::VectorXd quad_form =
+                beta.colwise().squaredNorm().transpose();
+
+            // Diagonal kernel evaluation at the query points.
+            EigenMatrix K_query_query;
+            evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, K_query_query,
+                                             /*serial_per_rank=*/true);
+            const Eigen::VectorXd k_diag = K_query_query.diagonal();
+
+            const Eigen::VectorXd sigma2_k =
+                (k_diag - quad_form).cwiseMax(0.0);
+            within_sample_local += sigma2_k;
+        }
+
+#ifdef GPR_LINALG_SCALAPACK
+        // Sum-reduce the per-rank within-sample contribution. The
+        // alpha + theta global cache means every rank computes the
+        // same between-sample variance independently below; only the
+        // within-sample term needs a collective.
+        if (mpi_up && mpi_size > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, within_sample_local.data(),
+                          static_cast<int>(n_query), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+        }
+#endif
+        Eigen::VectorXd within_sample_avg = inv_M * within_sample_local;
+
+        // Between-sample variance: Var_theta[ E(y* | y, theta) ].
+        Eigen::VectorXd between_sample =
             inv_M * mu_sq_sum - mu_avg.array().square().matrix();
+        between_sample = between_sample.cwiseMax(0.0);
+
+        Eigen::VectorXd var_avg = within_sample_avg + between_sample;
         var_avg = var_avg.cwiseMax(0.0);  // clip round-off negatives
         writeBMAOutput(var_avg, N_im, D, image1);
     } else {
