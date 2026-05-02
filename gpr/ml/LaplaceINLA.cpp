@@ -131,7 +131,7 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     fitted_ = false;
 }
 
-void LaplaceINLA::buildGrid(double f0)
+void LaplaceINLA::buildGrid(double f0, bool include_corners)
 {
     if (theta_star_.size() == 0) {
         throw std::runtime_error("LaplaceINLA::buildGrid: setTheta0 first");
@@ -162,7 +162,13 @@ void LaplaceINLA::buildGrid(double f0)
     // 2^p factorial corners at radius f0 in L2 (each axis at +/- f0/sqrt(p)).
     // Skip when p == 1 because corner and axial points coincide (both at
     // z = +/- f0) -- adding them would inflate the grid with duplicates.
-    if (p >= 2) {
+    // Skipped when include_corners == false to bound the per-call BMA /
+    // LAPLACE-CCD wall to the K = 1 + 2p axial subset (vault note
+    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org). The
+    // axial subset preserves the eigendecomposition geometry (one
+    // sample on each principal axis) but loses the off-diagonal
+    // covariance information the corners carry.
+    if (include_corners && p >= 2) {
         const int n_corner = 1 << p;
         const double corner_axis = f0 / std::sqrt(static_cast<double>(p));
         for (int bits = 0; bits < n_corner; ++bits) {
