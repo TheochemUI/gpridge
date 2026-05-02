@@ -31,6 +31,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
+#include "laplace/SliceSampler.h"  // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 
 namespace gpr {
@@ -212,6 +213,29 @@ public:
      * absent). Always safe to call.
      */
     void calculatePotentialLaplace(Observation& image1);
+
+    /// Slice-sampling Laplace marginalisation (UncertaintyMode::
+    /// LAPLACE_SLICE). Caches M = slice_laplace_opts_.n_samples
+    /// posterior samples (theta_k, alpha_k = K(theta_k)^-1 y) on the
+    /// first call after a training-data or theta_* change, then averages
+    /// per-sample mean predictions across the cache. No new Cholesky on
+    /// hot calls; per-call cost is O(M * n_train * n_query). Falls back
+    /// to MAP if the slice burst fails (signature-invalid, NaN initial
+    /// log-target, kernel state inconsistent). See Murray & Adams 2010
+    /// NIPS, arxiv 1006.0868.
+    void calculatePotentialLaplaceSlice(Observation& image1);
+
+    /// Variance counterpart to calculatePotentialLaplaceSlice. Reports
+    /// the between-sample variance of the per-sample mean predictions
+    /// (Var_theta[mu(theta; x*)]); the within-sample variance is left
+    /// for a follow-up since it requires K^-1 k_cross per sample per
+    /// query (one extra triangular solve each, doubling per-predict
+    /// cost). The between-sample variance is the dominant component
+    /// when the hyperparameter posterior is broad (which is the only
+    /// regime where LAPLACE differs meaningfully from MAP), so the
+    /// approximation is fit-for-purpose for the variance-gated
+    /// acquisition path.
+    void calculateVarianceLaplaceSlice(Observation& image1);
 
     /// Select which predictive path consumers should use. Default MAP
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
@@ -879,6 +903,20 @@ private:
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
+
+    // Slice-sampling Laplace cache. Populated by ensureSliceLaplacePosterior
+    // on the first calculatePotentialLaplaceSlice / calculateVarianceLaplace-
+    // Slice call after a training-data or theta_* change; reused across all
+    // subsequent predicts within the same outer dimer iter. Invalidated on
+    // the same boundaries as laplace_posterior_ (LaplacePosteriorStamp
+    // matches; see ensureSliceLaplacePosterior in the .cpp). Defined out
+    // of line because it embeds LaplacePosteriorStamp by value.
+    struct SliceLaplaceState;
+    std::unique_ptr<SliceLaplaceState> slice_laplace_state_;
+    laplace::SliceSamplerOptions slice_laplace_opts_;
+    [[nodiscard]] bool ensureSliceLaplacePosterior();
+    [[nodiscard]] bool runSliceLaplacePredict(Observation& image1,
+                                              bool want_variance);
     std::uint64_t laplace_model_revision_ = 0;
     mutable std::size_t laplace_posterior_signature_builds_for_testing_ = 0;
     bool force_factor_owner_laplace_mean_for_testing_ = false;
