@@ -146,6 +146,19 @@ for np in 8 16; do
     run_one petmad laplace "${np}"
 done
 
+# Slice-sampling Laplace marginalisation. Per-fit cost is M ~ 100
+# Cholesky decompositions upfront (Neal 2003 doubling slice on
+# -NLML), per-predict cost is O(M * n_train * n_query) with no new
+# Cholesky -- replacing the K = 25 Cholesky per CCD predict. Above
+# ~20 predicts per outer dimer iter the slice arm wins on wall;
+# below that CCD wins. Bench captures the actual crossover under
+# variance-gated acquisition. See vault note
+# Slice_Sampling_Laplace_Design_2026_05.org for the cost analysis.
+# Skipped on cuh2 for the same V8 reason as CCD-LAPLACE.
+for np in 8 16; do
+    run_one petmad laplace-slice "${np}"
+done
+
 # BMA reference path. Per-call cost is intentionally heavier (n_grid
 # = 25 noiseless Cholesky decompositions per call) since BMA is the
 # validation reference for the LAPLACE mixture in the paper, not the
