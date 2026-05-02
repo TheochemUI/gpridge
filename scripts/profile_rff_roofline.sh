@@ -101,15 +101,21 @@ profile_one() {
     local extra=("$@")
     local stat_file="${OUT_DIR}/perf_stat_${label}.txt"
     local stdout_log="${OUT_DIR}/run_${label}.log"
+    # Each config gets its own working dir to avoid HDF5 file-lock
+    # contention with concurrent gprd runs; gpr_optim_out.h5 is
+    # hard-coded to cwd.
+    local work_dir="${OUT_DIR}/work_${label}"
+    mkdir -p "${work_dir}"
 
     echo ">>> roofline ${label}" >&2
-    perf stat -x , -e "${PERF_EVENT_LIST}" -o "${stat_file}" -- \
+    ( cd "${work_dir}" && \
+      perf stat -x , -e "${PERF_EVENT_LIST}" -o "${stat_file}" -- \
         mpirun -np "${NP}" --bind-to none \
             "${BUILD_DIR}/gprd" \
             "${PETMAD_ARGS[@]}" \
             --hyperparameter-mode scg \
             "${extra[@]}" \
-        > "${stdout_log}" 2>&1 || true
+        > "${stdout_log}" 2>&1 ) || true
     echo "    wrote ${stat_file}" >&2
 }
 

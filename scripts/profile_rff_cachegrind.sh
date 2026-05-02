@@ -76,9 +76,15 @@ profile_one() {
     local annot_file="${OUT_DIR}/cachegrind.annot.${label}.txt"
     local summary_file="${OUT_DIR}/cachegrind.summary.${label}.txt"
     local stdout_log="${OUT_DIR}/run_${label}.log"
+    # Per-config working dir keeps gpr_optim_out.h5 (hard-coded to cwd
+    # in AtomicDimer::writeHDF5) from colliding with concurrent gprd
+    # runs.
+    local work_dir="${OUT_DIR}/work_${label}"
+    mkdir -p "${work_dir}"
 
     echo ">>> cachegrind ${label} (slowdown ~10-50x; this will take a while)" >&2
-    mpirun -np "${NP}" --bind-to none \
+    ( cd "${work_dir}" && \
+      mpirun -np "${NP}" --bind-to none \
         valgrind --tool=cachegrind \
             --cache-sim=yes \
             --branch-sim=no \
@@ -87,7 +93,7 @@ profile_one() {
             "${PETMAD_ARGS[@]}" \
             --hyperparameter-mode scg \
             "${extra[@]}" \
-        > "${stdout_log}" 2>&1 || true
+        > "${stdout_log}" 2>&1 ) || true
 
     if command -v cg_annotate >/dev/null 2>&1; then
         cg_annotate --auto=yes "${out_file}" > "${annot_file}" 2>/dev/null || true
