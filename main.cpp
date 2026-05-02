@@ -372,20 +372,6 @@ int main(int argc, char** argv)
     if (cli.variance_accept_tau_relative > 0.0) {
         atomic_dimer.setVarianceAcceptTauRelative(
             cli.variance_accept_tau_relative);
-    } else if (cli.variance_accept_tau_relative < 0.0 &&
-               cli.uncertainty_mode &&
-               (std::strcmp(cli.uncertainty_mode, "laplace") == 0 ||
-                std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
-                std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0 ||
-                std::strcmp(cli.uncertainty_mode, "eb") == 0 ||
-                std::strcmp(cli.uncertainty_mode, "svgd") == 0)) {
-        // Auto-enable the relative gate for calibrated-variance modes
-        // (per the comment at variance_accept_tau_relative). Without
-        // this, calculateVarianceDispatched is never called, the slice
-        // cache never gets built, and the slice-variance SCG-skip
-        // (Commit R) cannot fire. Set 1e-4 as the auto default
-        // (matches the policy comment in CliArgs).
-        atomic_dimer.setVarianceAcceptTauRelative(1.0e-4);
     }
 
     if (cli.pos_file) {
