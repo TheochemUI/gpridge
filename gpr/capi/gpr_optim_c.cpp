@@ -10,6 +10,14 @@
 #include <string>
 #include <vector>
 
+#if defined(GPR_LINALG_SCALAPACK)
+#include <mpi.h>
+#endif
+
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
+
 #include "../AtomicDimer.h"
 #include "../ml/GaussianProcessRegression.h"
 #include "../ml/StudentTProcessRegression.h"
@@ -245,6 +253,82 @@ gpr_model_config_t gpr_model_config_defaults(void)
     return c;
 }
 
+// ----- Build / runtime introspection ---------------------------------
+// Static info (linalg backend) is compile-time; MPI / OMP queries are
+// runtime. Implemented as straightforward forwards so binding callers
+// don't have to link MPI / OpenMP themselves to ask basic
+// "am I in a distributed context" questions.
+
+const char* gpr_backend_name(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    return "scalapack";
+#elif defined(GPR_LINALG_KOKKOS)
+    return "kokkos";
+#elif defined(GPR_LINALG_CUSOLVER)
+    return "cusolver";
+#else
+    return "eigen";
+#endif
+}
+
+int gpr_backend_requires_mpi(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+int gpr_mpi_initialized(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    int flag = 0;
+    if (MPI_Initialized(&flag) == MPI_SUCCESS) return flag ? 1 : 0;
+    return 0;
+#else
+    return 0;
+#endif
+}
+
+int gpr_mpi_world_rank(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
+        return 0;
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    return rank;
+#else
+    return 0;
+#endif
+}
+
+int gpr_mpi_world_size(void)
+{
+#if defined(GPR_LINALG_SCALAPACK)
+    int initialized = 0;
+    if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
+        return 1;
+    int size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+    return size;
+#else
+    return 1;
+#endif
+}
+
+int gpr_omp_max_threads(void)
+{
+#if defined(_OPENMP)
+    return omp_get_max_threads();
+#else
+    return 1;
+#endif
+}
+
 gpr_dimer_config_t gpr_dimer_config_defaults(void)
 {
     gpr_dimer_config_t c;
@@ -275,6 +359,8 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.gp_sigma2 = 1e-8;
     c.gp_jitter = 1e-5;
     c.gp_max_iter = 400;
+    c.uncertainty_mode = 0;        // GPR_UQ_MAP (matches main bit-identically)
+    c.variance_accept_tau = 0.0;   // gate off (no skipping accurate evals)
     c.report_level = 0;
     return c;
 }
@@ -504,7 +590,7 @@ int gpr_model_predict(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculatePotential(query);
+    model->model->calculatePotentialDispatched(query);
 
     *E_out = query.E(0, 0);
     std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
@@ -524,7 +610,7 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
 
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculateVariance(query);
+    model->model->calculateVarianceDispatched(query);
 
     *var_E_out = query.E(0, 0);
     std::memcpy(var_G_out, query.G.data(), n_coords * sizeof(double));
@@ -545,15 +631,15 @@ int gpr_model_predict_full(gpr_model_t model, const double* R_query,
     // Predict mean
     gpr::Observation query;
     query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculatePotential(query);
+    model->model->calculatePotentialDispatched(query);
 
     if (E_out) *E_out = query.E(0, 0);
     if (G_out) std::memcpy(G_out, query.G.data(), n_coords * sizeof(double));
 
-    // Predict variance
+    // Predict variance (dispatched: MAP or Laplace mixture)
     gpr::Observation var_query;
     var_query.R = Eigen::Map<const gpr::FieldMatrixd>(R_query, 1, n_coords);
-    model->model->calculateVariance(var_query);
+    model->model->calculateVarianceDispatched(var_query);
 
     if (var_E_out) *var_E_out = var_query.E(0, 0);
     if (var_G_out) std::memcpy(var_G_out, var_query.G.data(),
@@ -580,7 +666,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
 
         gpr::Observation query;
         query.R = Eigen::Map<const gpr::FieldMatrixd>(rq, 1, n_coords);
-        model->model->calculatePotential(query);
+        model->model->calculatePotentialDispatched(query);
 
         E_out[q] = query.E(0, 0);
         std::memcpy(G_out + q * n_coords, query.G.data(),
@@ -589,7 +675,7 @@ int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
         if (var_E_out || var_G_out) {
             gpr::Observation vq;
             vq.R = Eigen::Map<const gpr::FieldMatrixd>(rq, 1, n_coords);
-            model->model->calculateVariance(vq);
+            model->model->calculateVarianceDispatched(vq);
 
             if (var_E_out) var_E_out[q] = vq.E(0, 0);
             if (var_G_out) {
@@ -896,6 +982,23 @@ int gpr_dimer_search(
     atmd::AtomicDimer dimer;
     dimer.initialize(params, init_obs, mid_obs, orient_coord,
                      atoms->config);
+
+    // Apply uncertainty-quantification mode + variance-gate config
+    // from the C-API caller. Both default to MAP / no-gate which is
+    // bit-identical to main; setting them is opt-in.
+    if (auto* gpr = dimer.getGPRModel()) {
+        switch (config->uncertainty_mode) {
+        case 1: gpr->setUncertaintyMode(gpr::UncertaintyMode::BMA); break;
+        case 2: gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE); break;
+        case 3: gpr->setUncertaintyMode(gpr::UncertaintyMode::EB); break;
+        case 4: gpr->setUncertaintyMode(gpr::UncertaintyMode::SVGD); break;
+        case 0: default: gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        }
+    }
+    if (config->variance_accept_tau > 0.0) {
+        dimer.setVarianceAcceptTau(config->variance_accept_tau);
+    }
+
     dimer.execute(wrapper);
 
     // Extract results

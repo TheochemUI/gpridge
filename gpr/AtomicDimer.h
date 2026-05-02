@@ -247,8 +247,17 @@ private:
     void evaluateAccurateEnergyAndForce(
         gpr::Observation& obs, pot::PotentialWrapper& general_potential);
 
+    /// Variance-gated acquisition helper: checks whether the GPR
+    /// posterior variance at obs.R is below variance_accept_tau_, and
+    /// if so installs the GPR mean prediction into obs (skipping the
+    /// accurate potential evaluation). Returns true on skip, false
+    /// otherwise. The caller is responsible for invoking the accurate
+    /// potential when this returns false.
+    bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+
     void optimizeGPRModel();
     void calculateApproximatePotential(gpr::Observation& obs);
+    void calculateApproximateVariance(gpr::Observation& obs);
     void logPhaseTimingSummary(double elapsed_seconds);
 
     void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
@@ -551,9 +560,88 @@ private:
     double accurate_potential_seconds_ = 0.0;
     double gp_optimize_seconds_ = 0.0;
     double gp_predict_seconds_ = 0.0;
+    double gp_predict_mean_seconds_ = 0.0;
+    double gp_predict_variance_seconds_ = 0.0;
     gpr::Index_t accurate_potential_calls_ = 0;
     gpr::Index_t gp_optimize_calls_ = 0;
     gpr::Index_t gp_predict_calls_ = 0;
+    gpr::Index_t gp_predict_mean_calls_ = 0;
+    gpr::Index_t gp_predict_variance_calls_ = 0;
+
+    // Variance-gated acquisition: when GPR posterior variance at the
+    // query point drops below `config_.accept_tau`, skip the accurate
+    // potential evaluation and trust the GP prediction. A zero or
+    // negative `accept_tau` disables the gate entirely (preserves the
+    // MAP default behaviour). The LAPLACE path provides a calibrated
+    // posterior variance that accounts for hyperparameter uncertainty;
+    // MAP provides the point-estimate variance.
+public:
+    struct VarianceGateConfig {
+        /// Absolute threshold (in eV^2) below which the posterior
+        /// variance at a query triggers a GP-only prediction
+        /// (skipping the accurate potential call). <= 0 leaves the
+        /// absolute gate disabled and defers to `accept_tau_relative`.
+        double accept_tau = 0.0;
+
+        /// Relative threshold expressed as a fraction of the GP signal
+        /// variance (magnSigma2). At gate time the effective absolute
+        /// threshold is `accept_tau_relative * magnSigma2(now)`. This
+        /// makes the gate system-adaptive: the same relative knob
+        /// works on cuh2 (small magnSigma2) and PETMAD (larger
+        /// magnSigma2) without per-fixture tuning. Active only when
+        /// `accept_tau <= 0` AND `accept_tau_relative > 0`. A sensible
+        /// default for calibrated-variance modes (SVGD/LAPLACE/EB) is
+        /// 1e-4 -- posterior standard deviation < 1% of signal
+        /// standard deviation triggers the GP-only branch.
+        double accept_tau_relative = 0.0;
+    };
+
+    void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
+    {
+        variance_gate_ = cfg;
+    }
+    [[nodiscard]] const VarianceGateConfig& getVarianceGateConfig() const noexcept
+    {
+        return variance_gate_;
+    }
+
+    /// Convenience setter for the absolute accept_tau alone; other
+    /// fields of the default-constructed VarianceGateConfig are
+    /// preserved.
+    void setVarianceAcceptTau(double tau) noexcept
+    {
+        variance_gate_.accept_tau = tau;
+    }
+    [[nodiscard]] double getVarianceAcceptTau() const noexcept
+    {
+        return variance_gate_.accept_tau;
+    }
+
+    /// Convenience setter for the relative accept_tau alone. The
+    /// effective absolute threshold is recomputed on every gate call
+    /// from the current magnSigma2, so this setter need not be
+    /// re-invoked when SCG re-fits the hyperparameters between outer
+    /// iterations.
+    void setVarianceAcceptTauRelative(double tau_relative) noexcept
+    {
+        variance_gate_.accept_tau_relative = tau_relative;
+    }
+    [[nodiscard]] double getVarianceAcceptTauRelative() const noexcept
+    {
+        return variance_gate_.accept_tau_relative;
+    }
+    [[nodiscard]] gpr::Index_t getVarianceSkippedAccurateCalls() const noexcept
+    {
+        return variance_skipped_accurate_calls_;
+    }
+private:
+    VarianceGateConfig variance_gate_{};
+    gpr::Index_t variance_skipped_accurate_calls_ = 0;
+    // Reusable scratch observation for the variance probe inside
+    // maybeSkipAccurateViaVariance. Keeping it as a member avoids
+    // per-call heap allocations for the probe's R / E / G buffers on
+    // the hot dimer path.
+    gpr::Observation variance_probe_scratch_;
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;

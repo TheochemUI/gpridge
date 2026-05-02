@@ -13,6 +13,33 @@
 namespace gpr {
 namespace tests {
 
+namespace {
+
+Eigen::VectorXd logTheta(double sigma2, std::initializer_list<double> lengths,
+                         double noise = 0.0)
+{
+    const Eigen::Index theta_size =
+        1 + static_cast<Eigen::Index>(lengths.size()) + (noise > 0.0 ? 1 : 0);
+    Eigen::VectorXd theta(theta_size);
+    theta(0) = std::log(sigma2);
+    Eigen::Index idx = 1;
+    for (double length: lengths) theta(idx++) = std::log(length);
+    if (noise > 0.0) theta(idx) = std::log(noise);
+    return theta;
+}
+
+void expectMatrixNear(const gpr::FieldMatrixd& actual,
+                      const gpr::FieldMatrixd& expected,
+                      const double rel_tol, const char* label)
+{
+    ASSERT_EQ(actual.rows(), expected.rows()) << label;
+    ASSERT_EQ(actual.cols(), expected.cols()) << label;
+    const double denom = std::max(1.0, expected.norm());
+    EXPECT_LE((actual - expected).norm() / denom, rel_tol) << label;
+}
+
+}  // namespace
+
 SexpAtTest::SexpAtTest()
 {
     threshold = 1e3 * DBL_EPSILON;  // The reference values in F_rot_ref
@@ -339,6 +366,119 @@ TEST_F(SexpAtTest, sexpat_ginput3)
                 << "]` is not equal to the expected one.";
         }
     }
+}
+
+TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
+{
+    constexpr double rel_tol = 1e-12;
+    gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    dims1(0, 0) = 1;
+    dims2(0, 0) = 2;
+    gpr::FieldMatrixIdx dims2_same = dims1;
+
+    sexpat.setConfInfo(conf_info);
+
+    const auto check_block =
+        [&](uint8_t derivative_options, const gpr::FieldMatrixIdx& rhs_dims,
+            const std::vector<Eigen::VectorXd>& theta_points,
+            const char* label) {
+            gpr::SexpatCF::CrossBlockGeometry geometry;
+            ASSERT_TRUE(sexpat.buildCrossBlockGeometry(
+                x1, x2, derivative_options, dims1, rhs_dims, geometry))
+                << label;
+
+            for (const auto& theta: theta_points) {
+                sexpat.setParameters(theta);
+
+                gpr::Coord x2_ref = x2;
+                gpr::FieldMatrixd expected;
+                std::vector<gpr::FieldMatrixd> blocks;
+                switch (derivative_options) {
+                case 0:
+                    sexpat.calculateCovarianceMatrix(x1, x2_ref, expected);
+                    break;
+                case OptionsForGradCalculation::D1:
+                    sexpat.ginput4(x1, x2_ref, dims1, blocks);
+                    ASSERT_EQ(blocks.size(), 1U) << label;
+                    expected = blocks[0];
+                    break;
+                case OptionsForGradCalculation::D1 |
+                    OptionsForGradCalculation::D2 |
+                    OptionsForGradCalculation::D12:
+                    if ((dims1.array() == rhs_dims.array()).all()) {
+                        sexpat.ginput2(x1, x2_ref, dims1, blocks);
+                    } else {
+                        gpr::FieldMatrixIdx rhs_dims_copy = rhs_dims;
+                        sexpat.ginput3(x1, x2_ref, dims1, rhs_dims_copy,
+                                       blocks);
+                    }
+                    ASSERT_EQ(blocks.size(), 1U) << label;
+                    expected = blocks[0];
+                    break;
+                default:
+                    FAIL() << "unsupported test derivative bitmask";
+                }
+
+                gpr::FieldMatrixd actual;
+                ASSERT_TRUE(
+                    sexpat.evaluateCrossBlockGeometry(geometry, theta, actual))
+                    << label;
+                expectMatrixNear(actual, expected, rel_tol, label);
+
+                Eigen::VectorXd weights_in =
+                    Eigen::VectorXd::LinSpaced(actual.rows(), 1.0,
+                                               static_cast<double>(actual.rows()));
+                Eigen::VectorXd contracted_out;
+                ASSERT_TRUE(sexpat.applyCrossBlockGeometryToVector(
+                    geometry, theta, weights_in, /*transpose_field=*/false,
+                    contracted_out))
+                    << label;
+                EXPECT_TRUE(contracted_out.isApprox(actual.transpose() *
+                                                     weights_in,
+                                                     rel_tol))
+                    << label;
+
+                Eigen::VectorXd weights_out =
+                    Eigen::VectorXd::LinSpaced(actual.cols(), 1.0,
+                                               static_cast<double>(actual.cols()));
+                ASSERT_TRUE(sexpat.applyCrossBlockGeometryToVector(
+                    geometry, theta, weights_out, /*transpose_field=*/true,
+                    contracted_out))
+                    << label;
+                EXPECT_TRUE(contracted_out.isApprox(actual * weights_out,
+                                                     rel_tol))
+                    << label;
+            }
+        };
+
+    const auto check_all_blocks =
+        [&](const std::vector<Eigen::VectorXd>& theta_points,
+            const char* label) {
+            check_block(0, dims2, theta_points, label);
+            check_block(OptionsForGradCalculation::D1, dims2, theta_points,
+                        label);
+            check_block(OptionsForGradCalculation::D1 |
+                            OptionsForGradCalculation::D2 |
+                            OptionsForGradCalculation::D12,
+                        dims2_same, theta_points, label);
+            check_block(OptionsForGradCalculation::D1 |
+                            OptionsForGradCalculation::D2 |
+                            OptionsForGradCalculation::D12,
+                        dims2, theta_points, label);
+        };
+
+    sexpat.getLengthScaleRef().resize(1, 2);
+    check_all_blocks({logTheta(6.93874748072254e-009,
+                               {888.953211438594e-006,
+                                888.953211438594e-006}),
+                      logTheta(2.2e-008, {1.7e-003, 3.1e-003}, 4.0e-006)},
+                     "ard");
+
+    sexpat.getLengthScaleRef().resize(1, 1);
+    check_all_blocks({logTheta(6.93874748072254e-009,
+                               {888.953211438594e-006}),
+                      logTheta(2.2e-008, {1.7e-003}, 4.0e-006)},
+                     "scalar");
 }
 
 TEST_F(SexpAtTest, sexpat_cfdg2)

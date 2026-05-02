@@ -24,6 +24,38 @@
 
 namespace gpr {
 
+/// Thread-local switch for the local-oracle gradient region: when true
+/// the per-pair OpenMP pragma inside SexpatCF::calculateGradOfCov-
+/// MatrixWithDerivatives* activates. Set to true ONLY inside the SVGD
+/// per-particle oracle (which runs serial_per_rank=true with no
+/// MPI/ScaLAPACK collectives); SCG/MAP/Laplace paths leave it false
+/// so the distributed Cholesky doesn't get nested OMP teams that
+/// would oversubscribe the host.
+extern thread_local bool sexpat_local_oracle_active;
+
+/// RAII guard: flips sexpat_local_oracle_active to true on
+/// construction and restores the previous value on destruction.
+/// Used by GaussianProcessRegression::fitSVGDFromScratch's grad_oracle
+/// lambda so the per-particle gradient compute picks up the OpenMP
+/// parallelism gated by use_openmp_local_oracle.
+struct SexpatLocalOracleScope {
+    bool prev_;
+    SexpatLocalOracleScope() noexcept : prev_(sexpat_local_oracle_active)
+    {
+        sexpat_local_oracle_active = true;
+    }
+    ~SexpatLocalOracleScope() noexcept
+    {
+        sexpat_local_oracle_active = prev_;
+    }
+    SexpatLocalOracleScope(const SexpatLocalOracleScope&) = delete;
+    SexpatLocalOracleScope& operator=(const SexpatLocalOracleScope&) = delete;
+};
+
+}  // namespace gpr
+
+namespace gpr {
+
 /**
  * @brief Squared exponential covariance function.
  */
@@ -190,6 +222,46 @@ public:
         FieldMatrixd& first, FieldMatrixd& second);
 
     // NOTE: ginput2/3/4 share logic; merging tracked as future cleanup
+    struct CrossBlockGeometry {
+        uint8_t derivative_options = 0;
+        std::vector<FieldMatrixd> distance;
+        std::vector<FieldMatrixd> d1;
+        std::vector<FieldMatrixd> d2;
+        std::vector<FieldMatrixd> d12;
+        bool valid = false;
+    };
+
+    /**
+     * @brief Build theta-independent pairtype geometry for a covariance block.
+     *
+     * The stored fields are raw pairtype contributions. They can be evaluated
+     * at any packed Sexpat log-parameter vector without re-walking atomic
+     * coordinates.
+     */
+    [[nodiscard]] bool buildCrossBlockGeometry(
+        const Coord& x1, const Coord& x2, uint8_t derivative_options,
+        const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
+        CrossBlockGeometry& geometry) const;
+
+    /**
+     * @brief Evaluate a cross-block geometry at packed Sexpat log parameters.
+     */
+    [[nodiscard]] bool evaluateCrossBlockGeometry(
+        const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+        FieldMatrixd& out) const;
+
+    /**
+     * @brief Apply a cross-block geometry directly to a vector.
+     *
+     * When @p transpose_field is false, computes
+     * out = A(theta)^T * weights. When it is true, computes
+     * out = A(theta) * weights.
+     */
+    [[nodiscard]] bool applyCrossBlockGeometryToVector(
+        const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+        const Eigen::VectorXd& weights, bool transpose_field,
+        Eigen::VectorXd& out) const;
+
     /**
      * @brief Calculates covariances between the derivatives
      *

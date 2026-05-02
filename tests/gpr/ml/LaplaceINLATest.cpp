@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+
+#include "../../../backend/Macros.h"
+#include "../../../gpr/ml/BayesianModelAveraging.h"
+#include "../../../gpr/ml/LaplaceINLA.h"
+
+namespace gpr {
+namespace tests {
+
+class LaplaceINLATest : public ::testing::Test {
+protected:
+    Eigen::Vector3d y;
+    Eigen::Vector3d x;
+
+    void SetUp() override
+    {
+        x << 0.0, 1.0, 3.0;
+        y << 1.0, -0.5, 0.3;
+    }
+
+    // Raw-theta builder for LaplaceINLA. Contract: theta = (log_ls, log_noise)
+    // in natural log; kernel is computed from exp(log_ls) only (noise is
+    // added to K_XX in LaplaceINLA::predict).
+    gpr::LaplaceINLA::KernelBuilder makeBuilder()
+    {
+        return [this](const Eigen::VectorXd& theta)
+            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+            const double ls = std::exp(theta(0));
+            const int n = 3;
+            gpr::EigenMatrix K(n, n);
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double d = (x[i] - x[j]);
+                    K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+                }
+            }
+            return {K, K, Eigen::VectorXd::Ones(n)};
+        };
+    }
+
+    // Separate BMA-flavoured builder that takes (ls_linear, noise_linear).
+    // No silent coercion between the two conventions; the test holds both
+    // classes' API surfaces side-by-side without cross-contamination.
+    gpr::BayesianModelAveraging::KernelBuilder makeBmaBuilder()
+    {
+        return [this](double ls, double noise)
+            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+            (void)noise;
+            const int n = 3;
+            gpr::EigenMatrix K(n, n);
+            for (int i = 0; i < n; ++i) {
+                for (int j = 0; j < n; ++j) {
+                    const double d = (x[i] - x[j]);
+                    K(i, j) = std::exp(-0.5 * d * d / (ls * ls));
+                }
+            }
+            return {K, K, Eigen::VectorXd::Ones(n)};
+        };
+    }
+};
+
+TEST_F(LaplaceINLATest, GridSizeMatchesCCDFormulaForP2)
+{
+    // p = 2, Rue default f0 = sqrt(p+2) = 2. Expect 1 + 2p + 2^p = 9 points.
+    gpr::LaplaceINLA inla;
+    inla.setTheta0(Eigen::Vector2d(0.0, -5.0));  // (log_ls, log_noise)
+    Eigen::Matrix2d H;
+    H << 2.0, 0.1, 0.1, 3.0;
+    inla.setHessian(H);
+    inla.buildGrid();
+
+    EXPECT_EQ(inla.nGridPoints(), 9);
+    EXPECT_EQ(inla.p(), 2);
+}
+
+TEST_F(LaplaceINLATest, GridWeightsSumToOneAndMatchRueMoments)
+{
+    // test_ccd_grid_moments_p2 in python/tests/test_sympy_laplace.py
+    // validates sum w_k = 1, sum w_k z_k = 0, sum w_k z_k z_k^T = I
+    // symbolically. Confirm the C++ grid weights hit the same moments.
+    gpr::LaplaceINLA inla;
+    inla.setTheta0(Eigen::Vector2d(0.0, -5.0));
+    Eigen::Matrix2d H = Eigen::Matrix2d::Identity();  // isotropic => z = theta - theta*
+    inla.setHessian(H);
+    inla.buildGrid();
+
+    const Eigen::VectorXd& w = inla.gridWeights();
+    EXPECT_NEAR(w.sum(), 1.0, 1e-12);
+
+    Eigen::Vector2d first_moment = Eigen::Vector2d::Zero();
+    Eigen::Matrix2d second_moment = Eigen::Matrix2d::Zero();
+    for (int k = 0; k < inla.nGridPoints(); ++k) {
+        // Isotropic H so z_k = theta_k - theta*.
+        Eigen::Vector2d z = inla.gridPoints()[k] - Eigen::Vector2d(0.0, -5.0);
+        first_moment += w(k) * z;
+        second_moment += w(k) * z * z.transpose();
+    }
+    EXPECT_NEAR(first_moment.norm(), 0.0, 1e-10);
+    EXPECT_NEAR((second_moment - Eigen::Matrix2d::Identity()).norm(), 0.0,
+                1e-10);
+}
+
+TEST_F(LaplaceINLATest, FinalWeightsSumToOneAfterFit)
+{
+    gpr::LaplaceINLA inla;
+    // Use realistic-ish hyperparameters near the MAP for the 3-point toy.
+    inla.setTheta0(Eigen::Vector2d(0.0, -6.0));
+    Eigen::Matrix2d H;
+    H << 5.0, 0.0, 0.0, 5.0;
+    inla.setHessian(H);
+    inla.buildGrid();
+
+    auto builder = makeBuilder();
+    auto flat_prior = [](const Eigen::VectorXd&) { return 0.0; };
+    inla.fit(y, builder, flat_prior);
+
+    const Eigen::VectorXd& w = inla.finalWeights();
+    EXPECT_NEAR(w.sum(), 1.0, 1e-10);
+    // No weight should be negative (rho_k >= 0, w_k^grid has one possibly
+    // negative center weight for some p/f0 combos, but the center weight
+    // for p=2, f0=2 computed below comes out positive).
+    for (Eigen::Index k = 0; k < w.size(); ++k) {
+        EXPECT_GT(w(k), -1e-15);
+    }
+}
+
+TEST_F(LaplaceINLATest, PredictionIsFiniteAndMatchesBMAOrder)
+{
+    // Sanity: INLA predictive mean + variance are finite and have the same
+    // order of magnitude as BMA on a dense grid around the same MAP.
+    gpr::LaplaceINLA inla;
+    inla.setTheta0(Eigen::Vector2d(0.0, -6.0));
+    Eigen::Matrix2d H;
+    H << 5.0, 0.0, 0.0, 5.0;
+    inla.setHessian(H);
+    inla.buildGrid();
+    auto builder = makeBuilder();
+    auto flat_prior = [](const Eigen::VectorXd&) { return 0.0; };
+    inla.fit(y, builder, flat_prior);
+    auto inla_pred = inla.predict(y, builder);
+
+    EXPECT_EQ(inla_pred.mean.size(), 3);
+    EXPECT_EQ(inla_pred.variance.size(), 3);
+    EXPECT_EQ(inla_pred.n_grid_points, 9);
+    for (Eigen::Index i = 0; i < inla_pred.mean.size(); ++i) {
+        EXPECT_TRUE(std::isfinite(inla_pred.mean(i)));
+        EXPECT_GE(inla_pred.variance(i), 0.0);
+    }
+
+    // BMA uses its own (ls, noise) builder convention (log10 internally via
+    // pow(10, .)). Set its grid so its MAP-ish centre lies near the Laplace
+    // MAP (theta_star = (log_ls=0, log_noise=-6) in natural log).
+    gpr::BayesianModelAveraging bma;
+    bma.setGrid(-0.5, 0.5, 11, std::log10(std::exp(-7.0)),
+                std::log10(std::exp(-5.0)), 11);
+    auto bma_builder = makeBmaBuilder();
+    bma.fit(y, bma_builder);
+    auto bma_pred = bma.predict(y, bma_builder);
+
+    // 5% tolerance on this 3-point synthetic toy. The real accuracy gate is
+    // the CuH2 real-systems test (GPOptim-fgx).
+    for (Eigen::Index i = 0; i < bma_pred.mean.size(); ++i) {
+        const double scale = std::max(
+            {1.0, std::fabs(bma_pred.mean(i)), std::fabs(inla_pred.mean(i))});
+        EXPECT_NEAR(inla_pred.mean(i), bma_pred.mean(i), 0.05 * scale)
+            << "INLA mean at point " << i
+            << " deviates more than 5% from BMA reference";
+    }
+}
+
+TEST_F(LaplaceINLATest, ThrowsOnNonPositiveDefiniteHessian)
+{
+    gpr::LaplaceINLA inla;
+    inla.setTheta0(Eigen::Vector2d(0.0, -5.0));
+    Eigen::Matrix2d H_bad;
+    // Indefinite: eigenvalues have opposite signs.
+    H_bad << 1.0, 2.0, 2.0, 1.0;
+    EXPECT_THROW(inla.setHessian(H_bad), std::runtime_error);
+}
+
+}  // namespace tests
+}  // namespace gpr

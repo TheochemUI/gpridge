@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "ScalapackPDPotrfInverse.h"
+
+#ifdef GPR_LINALG_SCALAPACK
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+#include "Backend.h"
+#include "ScalapackState.h"
+
+// All four virtuals operate directly on the distributed L factor owned by
+// this object. Each pdtrsm is one triangular solve; KernelInverse::solve is
+// K x = b under K = L L^T, so it costs the pair (L y = b then L^T x = y),
+// not a single triangular solve:
+//
+//   solve(b)            -> two pdtrsm's over an n x 1 RHS
+//                          (two pdtrsm's: L y = b, L^T x = y => x = K^{-1} b)
+//   solve_mat(B)        -> two pdtrsm's over an n x nrhs RHS
+//                          (two pdtrsm's, matrix RHS)
+//   log_det()           -> diagonal traversal of owned distributed L
+//                          (diag traversal of L with ordered_sum_bcast,
+//                          times 2 to convert sum log L_ii into log|K|)
+//   trace_inv_times(A)  -> two pdtrsm's over A's distributed buffer
+//                          pdtrsm's + diag-of-Z reduction; Z = K^{-1} A)
+//
+// None of the four go through Eigen LLT or ScalapackState's singleton factor
+// storage. ScalapackState supplies the BLACS grid, descriptors, and scatter /
+// gather helpers; numerical kernels consume L_dist_/L_desc_ directly.
+
+namespace gpr {
+namespace linalg {
+
+bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
+                                        const int desc[9], int n)
+{
+    // Reset to the unfactored state up-front. Prevents a partial-failure
+    // path (n <= 0, cholesky_distributed returns false, future exception
+    // out of the in-place pdpotrf) from leaving the operator silently
+    // re-using a stale L from a prior successful factorise on a different
+    // K. Subsequent solve/log_det/trace_inv_times will then throw via the
+    // factored_ guard rather than return numerically wrong answers.
+    factored_ = false;
+    L_dist_.clear();
+    n_ = 0;
+    std::fill_n(L_desc_, 9, 0);
+
+    if (n <= 0) return false;
+
+    int local_desc[9];
+    std::copy_n(desc, 9, local_desc);
+    int info = 0;
+    int one = 1;
+    pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
+    if (info != 0) {
+        return false;
+    }
+
+    L_dist_ = std::move(K_distributed);
+    std::copy_n(local_desc, 9, L_desc_);
+    n_ = n;
+    factored_ = true;
+    return true;
+}
+
+Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
+{
+    if (!factored_) {
+        throw std::logic_error(
+            "ScalapackPDPotrfInverse: solve called before factorise");
+    }
+    // K x = b with K = L L^T factors as: solve L y = b (forward, pdtrsm
+    // with trans=N), then L^T x = y (back, pdtrsm with trans=T).
+    auto& st = ScalapackState::instance();
+    int desc_b[9];
+    int ncols = 1;
+    int one = 1;
+    std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    return st.gather_colvector_root(work.data(), desc_b, n_);
+}
+
+EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
+{
+    if (!factored_) {
+        throw std::logic_error(
+            "ScalapackPDPotrfInverse: solve_mat called before factorise");
+    }
+    // Solve K X = B via L L^T X = B: forward solve L Y = B, then back
+    // solve L^T X = Y. At np=1 this matches DenseLLT to 1e-10.
+    auto& st = ScalapackState::instance();
+    int desc_b[9];
+    int ncols = static_cast<int>(B.cols());
+    int one = 1;
+    std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_b);
+    return st.gather(work.data(), desc_b, n_, ncols);
+}
+
+double ScalapackPDPotrfInverse::log_det() const
+{
+    if (!factored_) {
+        throw std::logic_error(
+            "ScalapackPDPotrfInverse: log_det called before factorise");
+    }
+    auto& st = ScalapackState::instance();
+    const int local_rows = st.local_rows(n_);
+    double local_sum = 0.0;
+    for (int i = 0; i < n_; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(
+            i, st.block_size(), st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(
+            i, st.block_size(), st.mycol(), st.npcol());
+        local_sum += std::log(L_dist_[static_cast<size_t>(local_i) +
+                                      static_cast<size_t>(local_j) *
+                                          static_cast<size_t>(local_rows)]);
+    }
+    if (st.nprocs() > 1) ordered_sum_bcast(&local_sum, 1);
+    return 2.0 * local_sum;
+}
+
+double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
+{
+    if (!factored_) {
+        throw std::logic_error(
+            "ScalapackPDPotrfInverse: trace_inv_times called before factorise");
+    }
+    // Scatter A through the BLACS layout, apply two pdtrsm's
+    // (L Y = A, L^T Z = Y so Z = K^{-1} A), then sum the diagonal via
+    // owner-aware local extraction + ordered_sum_bcast. No symmetry
+    // exploitation on A; matches the base KernelInverse contract.
+    auto& st = ScalapackState::instance();
+    int desc_a[9];
+    int ncols = static_cast<int>(A.cols());
+    int one = 1;
+    std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
+    double alpha = 1.0;
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_a);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
+            L_dist_.data(), &one, &one, L_desc_,
+            work.data(), &one, &one, desc_a);
+
+    const int diag_n = std::min(n_, ncols);
+    const int local_rows = st.local_rows(n_);
+    double local_trace = 0.0;
+    for (int i = 0; i < diag_n; ++i) {
+        const int owner_row = (i / st.block_size()) % st.nprow();
+        const int owner_col = (i / st.block_size()) % st.npcol();
+        if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
+
+        const int local_i = st.local_index_for_global(
+            i, st.block_size(), st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(
+            i, st.block_size(), st.mycol(), st.npcol());
+        local_trace += work[static_cast<size_t>(local_i) +
+                            static_cast<size_t>(local_j) *
+                                static_cast<size_t>(local_rows)];
+    }
+    if (st.nprocs() > 1) ordered_sum_bcast(&local_trace, 1);
+    return local_trace;
+}
+
+}  // namespace linalg
+}  // namespace gpr
+
+#endif  // GPR_LINALG_SCALAPACK

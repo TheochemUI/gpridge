@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(
+    git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel 2>/dev/null ||
+        git rev-parse --show-toplevel 2>/dev/null ||
+        pwd
+)"
 OUT_DIR="${GPR_SCALAPACK_REAL_OUT_DIR:-${ROOT}/bench_data/scalapack_scaling/raw}"
 BUILD_DIR="${GPR_SCALAPACK_REAL_BUILD_DIR:-${ROOT}/build-scalapack-real}"
 PETMAD_DIR="${GPR_SCALAPACK_PETMAD_DIR:-${ROOT}/bench_data/petmad}"
@@ -27,6 +32,8 @@ else
 fi
 OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
+HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
+UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
@@ -40,6 +47,8 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 export BLIS_NUM_THREADS="${BLIS_NUM_THREADS:-1}"
 export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
+export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
+export GPR_UNCERTAINTY_MODE="${UNCERTAINTY_MODE}"
 
 # readcon-core expects cbindgen during configure. On shared hosts it is
 # often installed with cargo into ~/.cargo/bin without being on PATH in
@@ -53,7 +62,7 @@ mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9
 
-MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS)
+MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE)
 if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
     MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
 fi
@@ -89,12 +98,14 @@ write_header() {
     cat > "${log_path}" <<EOF
 # benchmark ${label}
 # host $(hostname)
-# commit $(git rev-parse HEAD)
+# commit $(git -C "${ROOT}" rev-parse HEAD)
 # block_size ${GPR_SCALAPACK_BLOCK_SIZE:-auto}
 # nprow ${GPR_SCALAPACK_NPROW:-auto}
 # omp_threads ${OMP_NUM_THREADS}
 # openblas_threads ${OPENBLAS_NUM_THREADS}
 # mkl_threads ${MKL_NUM_THREADS}
+# hyperparameter_mode ${HYPERPARAMETER_MODE}
+# uncertainty_mode ${UNCERTAINTY_MODE}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -245,7 +256,7 @@ run_synthetic_case() {
     local nobs="$1"
     local log_path="${OUT_DIR}/synth_n${nobs}.log"
     write_header "${log_path}" "synthetic_n${nobs}"
-    printf '# ranks train_ms predict_ms variance_ms\n' >> "${log_path}"
+    printf '# ranks optimize_ms train_ms predict_ms variance_ms\n' >> "${log_path}"
 
     for rank in ${SYNTH_RANKS}; do
         echo ">>> synthetic n_obs=${nobs} np=${rank}" >&2
@@ -256,14 +267,15 @@ run_synthetic_case() {
             GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
             mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" \
             "${BUILD_DIR}/tests/test_scalapack_scaling" \
-            --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales" \
+            --gtest_filter="ScalapackScalingTest.OptimizeTimingScales:ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales" \
             2>&1
         )"
         while IFS= read -r line; do
             printf '# %s\n' "${line}" >> "${log_path}"
         done <<< "${output}"
-        printf '%s %s %s %s\n' \
+        printf '%s %s %s %s %s\n' \
             "${rank}" \
+            "$(extract_metric "${output}" "optimize")" \
             "$(extract_metric "${output}" "trainstep")" \
             "$(extract_metric "${output}" "predict")" \
             "$(extract_metric "${output}" "variance")" \
@@ -289,7 +301,9 @@ run_cuh2_cases() {
         echo ">>> cuh2 np=${rank}" >&2
         run_real_case "${log_path}" "${rank}" \
             "${BUILD_DIR}/gprd" \
-            --potential cuh2
+            --potential cuh2 \
+            --uncertainty-mode "${UNCERTAINTY_MODE}" \
+            --hyperparameter-mode "${HYPERPARAMETER_MODE}"
     done
 }
 
@@ -322,7 +336,9 @@ run_petmad_cases() {
             --orient "${PETMAD_ORIENT}" \
             --config "${PETMAD_CONFIG}" \
             --potential metatomic \
-            --model "${PETMAD_MODEL}"
+            --model "${PETMAD_MODEL}" \
+            --uncertainty-mode "${UNCERTAINTY_MODE}" \
+            --hyperparameter-mode "${HYPERPARAMETER_MODE}"
     done
 }
 

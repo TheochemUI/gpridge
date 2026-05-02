@@ -38,6 +38,21 @@ test_array = [  #
     ['test_tp', files('gpr/ml/StudentTProcessRegressionTest.cpp')],
     ['test_factorized', files('gpr/ml/FactorizedLikelihoodTest.cpp')],
     ['test_bma', files('gpr/ml/BayesianModelAveragingTest.cpp')],
+    ['test_bma_dispatch',
+        files('gpr/ml/BayesianModelAveragingDispatchTest.cpp')],
+    ['test_laplace_inla', files('gpr/ml/LaplaceINLATest.cpp')],
+    ['test_tcov_second_order',
+        files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
+    ['test_stein_variational',
+        files('gpr/ml/laplace/SteinVariationalTest.cpp')],
+    ['test_slice_sampler',
+        files('gpr/ml/laplace/SliceSamplerTest.cpp')],
+    ['test_psis_laplace',
+        files('gpr/ml/laplace/PsisLaplaceTest.cpp')],
+    ['test_cache_free_fit_cost',
+        files('gpr/ml/laplace/CacheFreeFitCostTest.cpp')],
+    ['test_observation_lik',
+        files('gpr/ml/ObservationLikelihoodTest.cpp')],
     ['test_parallel', files('gpr/ml/ParallelCorrectnessTest.cpp')],
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
@@ -48,6 +63,7 @@ test_array = [  #
     ['test_cuh2pot', files('gpr/potentials/CuH2PotTest.cpp')],
     ['test_potentialwrapper', files('gpr/potentials/PotentialWrapperTest.cpp')],
     ['test_prior_gauss', files('gpr/prior/PriorGaussianTest.cpp')],
+    ['test_prior_covalent', files('gpr/prior/PriorCovalentBondTest.cpp')],
     ['test_prior_lognormal', files('gpr/prior/PriorLogNormalTest.cpp')],
     ['test_prior_logunif', files('gpr/prior/PriorLogUnifTest.cpp')],
     ['test_prior_sqrtt', files('gpr/prior/PriorSqrttTest.cpp')],
@@ -61,7 +77,23 @@ test_array = [  #
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
+    ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
 ]
+
+# KernelInverseTest.cpp under -Dlinalg_backend=scalapack gates four
+# distributed tests on GPR_LINALG_SCALAPACK and routes through pdpotrf /
+# pdtrsm / ordered_sum_bcast collectives. Those calls need an MPI launch
+# (MPI_Init via ScalapackState::initialize works at np=1 without
+# mpiexec on most impls but the pattern across the rest of this file is
+# explicit launch via mpiexec, and integration with the upstream multi-
+# rank tests requires the same launcher). Under the scalapack backend
+# the test is registered as an MPI-launched executable below; under
+# every other backend it stays in the regular test_array.
+if linalg_backend != 'scalapack'
+    test_array += [
+        ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
+    ]
+endif
 
 if linalg_backend == 'scalapack'
     mpiexec = find_program('mpiexec', 'mpirun', required: true)
@@ -111,6 +143,53 @@ if linalg_backend == 'scalapack'
          args: ['-np', '4', '--oversubscribe', scaling_test_exe],
          workdir: meson.project_source_root(),
          env: test_env, timeout: 120)
+
+    # KernelInverseTest.cpp distributed tests for ScalapackPDPotrfInverse.
+    # The tests gated on GPR_LINALG_SCALAPACK call pdpotrf / pdtrsm /
+    # ordered_sum_bcast under the BLACS grid. The same executable is launched
+    # twice:
+    #   - np=1 pins the routing layer against DenseLLT to 1e-10 rel error
+    #     on the kFixtureN = 200 PSD fixture (BLACS grid is 1x1, so pdpotrf
+    #     and pdtrsm degenerate to serial LAPACK calls).
+    #   - np=4 pins the genuine 2x2 BLACS grid path on the kFixtureNp4 = 256
+    #     tile-aligned PSD fixture; cross-rank pdpotrf Schur updates and
+    #     pdtrsm row/col propagation execute non-trivially. The
+    #     MultiOperatorInterleavedNp4 case is the regression lock for owned
+    #     distributed factors under real distribution.
+    kernel_inverse_test_exe = executable(
+        'test_scalapack_kernel_inverse',
+        sources: files('gpr/linalg/KernelInverseTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_scalapack_kernel_inverse', mpiexec,
+         args: ['-np', '1', '--oversubscribe', kernel_inverse_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+    test('test_scalapack_kernel_inverse_np4', mpiexec,
+         args: ['-np', '4', '--oversubscribe', kernel_inverse_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
+
+    # ProbeExecutor np=4 launch. Same source as the sequential
+    # test_probe_executor in test_array, but launched under mpiexec so the
+    # round-robin partition / Allreduce-SUM / OR-flag failure path can
+    # actually exercise multi-rank dispatch. Tests 1 and 5 (local context)
+    # also run on every rank harmlessly via MpiContext::local().
+    probe_executor_test_exe = executable(
+        'test_probe_executor_mpi',
+        sources: files('gpr/linalg/ProbeExecutorTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+    )
+    test('test_probe_executor_mpi', mpiexec,
+         args: ['-np', '4', '--oversubscribe', probe_executor_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
 endif
 
 foreach test : test_array

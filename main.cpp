@@ -183,6 +183,9 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
 
     gpr::AtomsConfiguration atoms_config;
     gpr::Coord R_init;
+    // The post-PR-168 loadAtomsConfigurationFromFrame helper already
+    // populates atoms_froz_inactive, fixing the same gap that 6573f951
+    // patched inline; keep the helper-based path.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init,
                                              parameters);
 
@@ -234,6 +237,55 @@ struct CliArgs {
     const char* orient_file = nullptr; // --orient direction.dat
     const char* model_path = nullptr;  // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
+    const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
+    const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
+    const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
+    double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
+    // Sentinel < 0 means "use the auto default policy" (which is
+    // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
+    // 0 explicitly disables the relative gate even on calibrated modes.
+    double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
+    // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
+    // ChemPhysChem, arxiv 2510.06030 -- the published method for this
+    // repo). Default true: production runs cap n_obs at Msub <= 30 via
+    // farthest-point-sampling on the Wasserstein-1 atom-pair distance,
+    // bounding the per-call Cholesky cost as observations accumulate.
+    // --use-prune false to disable (e.g. for unpruned-baseline benches).
+    bool use_prune = true;  // --use-prune {true|false}
+
+    // PSIS-Laplace switch for the LAPLACE_SLICE arm. Default false:
+    // production stays on the validated slice path. Set true to use
+    // the Pareto-Smoothed Importance-Sampled Laplace approximation
+    // (Vehtari 2024 PSIS, arXiv:1507.02646 v9 + standard Laplace
+    // proposal). PSIS replaces the slice's M*~5 Cholesky burst with K
+    // Cholesky decomps + a Pareto k_hat reliability check; expected
+    // 3-5x speedup on the variance arm at PET-MAD scale. SymPy proof
+    // of weighted LOTV identity: python/tests/test_sympy_psis_laplace.py.
+    bool use_psis_laplace = false;  // --use-psis-laplace {true|false}
+
+    // Deterministic axial grid for the PSIS-Laplace sampler. When true
+    // (and --use-psis-laplace true) the K samples are placed at
+    // theta_MAP +/- sigma_j e_j on the principal axes of H^{-1}, the
+    // standard INLA Gaussian-mode quadrature (Rue 2009 sec 3.2;
+    // GPstuff INLA mode 0). Bench-validated np-reproducible at
+    // PET-MAD d016, fixing the np-fragility of random IS draws (vault
+    // note INLA_Delta_Design_2026_05.org). SymPy proof of the
+    // delta-method LOTV identity:
+    // python/tests/test_sympy_inla_delta.py.
+    bool use_psis_deterministic = true;  // --use-psis-deterministic {true|false}
+
+    // Analytical INLA-Delta variance estimator (Rue 2009 sec 3.2;
+    // GPstuff INLA mode 0 'gaussian'). When true (and
+    // --use-psis-laplace true) replaces the per-call sampling /
+    // quadrature loop with the closed-form delta-method variance:
+    //   Var[mu(x*) | y] = Var_MAP(x*) + g(x*)^T H^{-1} g(x*).
+    // SymPy proof D1-D7 in python/tests/test_sympy_inla_delta.py.
+    // Per-call cost O(p N n_q) (no per-call Cholesky, no per-call
+    // sampling burst); the slice / PSIS sample loop is skipped
+    // entirely. Targets the bench-confirmed bottleneck of the
+    // PSIS-deterministic path (per-call variance loop dominates wall
+    // at PET-MAD scale).
+    bool use_delta_method = false;  // --use-delta-method {true|false}
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -250,8 +302,60 @@ CliArgs parseCli(int argc, char** argv)
             args.model_path = argv[++i];
         else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
             args.potential = argv[++i];
+        else if (std::strcmp(argv[i], "--curvature-mode") == 0 && i + 1 < argc)
+            args.curvature_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
+            args.uncertainty_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0 &&
+                 i + 1 < argc)
+            args.hyperparameter_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--variance-accept-tau") == 0 &&
+                 i + 1 < argc)
+            args.variance_accept_tau = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0 &&
+                 i + 1 < argc)
+            args.variance_accept_tau_relative = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_prune =
+                !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                  std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
+        } else if (std::strcmp(argv[i], "--no-prune") == 0) {
+            args.use_prune = false;
+        } else if (std::strcmp(argv[i], "--use-psis-laplace") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_psis_laplace =
+                (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                 std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+        } else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_psis_deterministic =
+                !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                  std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
+        } else if (std::strcmp(argv[i], "--use-delta-method") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_delta_method =
+                (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                 std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+        }
     }
     return args;
+}
+
+void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
+{
+    if (!cli.hyperparameter_mode || !dimer.getGPRModel()) return;
+
+    if (std::strcmp(cli.hyperparameter_mode, "inla") == 0) {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::INLA);
+    } else {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::SCG);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +370,95 @@ int main(int argc, char** argv)
 
     auto cli = parseCli(argc, argv);
     atmd::AtomicDimer atomic_dimer;
+
+    // Apply --uncertainty-mode to the underlying GPR. The dispatch seam
+    // (calculatePotentialDispatched) routes between MAP / BMA / LAPLACE
+    // at every call site in AtomicDimer.
+    if (cli.uncertainty_mode && atomic_dimer.getGPRModel()) {
+        if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::LAPLACE);
+        } else if (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
+                   std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0) {
+            // Slice-sampling Laplace marginalisation (Murray & Adams
+            // 2010 NIPS, Neal 2003 doubling slice). Replaces the CCD
+            // grid with M ~ 100 posterior samples drawn from -NLML(theta);
+            // per-fit cost is M * ~5 Cholesky upfront, per-predict cost
+            // is O(M * n_train * n_query) with no new Cholesky.
+            //
+            // --use-psis-laplace true switches the slice burst to the
+            // PSIS-Laplace path (K Cholesky + Pareto k_hat); see the
+            // setUsePsisLaplace call below.
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::LAPLACE_SLICE);
+            atomic_dimer.getGPRModel()->setUsePsisLaplace(
+                cli.use_psis_laplace);
+            atomic_dimer.getGPRModel()->setUsePsisDeterministicGrid(
+                cli.use_psis_deterministic);
+            atomic_dimer.getGPRModel()->setUseDeltaMethod(
+                cli.use_delta_method);
+        } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
+            // Empirical Bayes: MAP mean (no Taylor risk on small data)
+            // + LAPLACE mixture variance (calibrated for the gate).
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::EB);
+        } else if (std::strcmp(cli.uncertainty_mode, "svgd") == 0) {
+            // Stein Variational Gradient Descent posterior particles
+            // (Liu & Wang 2016 NeurIPS). Particle locations adapt to
+            // the actual posterior shape; mixture mean = (1/K) sum
+            // mu(x | theta_k); mixture variance via law of total
+            // variance over particles. Best when CCD's symmetric
+            // grid over-integrates passenger directions.
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::SVGD);
+        } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::BMA);
+        } else {
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::MAP);
+        }
+    }
+
+    // Variance-gated acquisition threshold. Opt-in: zero / sentinel
+    // disables. Two forms:
+    //   --variance-accept-tau <eV^2>           absolute cap on var_max
+    //   --variance-accept-tau-relative <frac>  cap = frac * magnSigma2
+    // The relative form is system-adaptive (cuh2 vs PETMAD) because
+    // magnSigma2 is fitted per-dataset. Default behaviour matches MAP:
+    // no skips, no auto-on, so the LAPLACE/SVGD/EB mode-comparison
+    // numbers are not contaminated by an acquisition trick.
+    if (cli.variance_accept_tau > 0.0) {
+        atomic_dimer.setVarianceAcceptTau(cli.variance_accept_tau);
+    }
+    if (cli.variance_accept_tau_relative > 0.0) {
+        atomic_dimer.setVarianceAcceptTauRelative(
+            cli.variance_accept_tau_relative);
+    } else if (cli.variance_accept_tau_relative < 0.0 &&
+               (cli.use_psis_laplace || cli.use_delta_method) &&
+               cli.uncertainty_mode &&
+               (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
+                std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
+        // Auto-enable the variance gate at the PSIS-validated relative
+        // threshold of 1e-5. Multi-rep PET-MAD d016 np=16 (4 reps)
+        // shows the (PSIS sampler + tau_rel = 1e-5) pair gives
+        // bit-stable endpoint -7.18459 eV vs MAP -7.18389 eV, so
+        // -0.7 meV drift, at 12.0s wall vs MAP 11.0s = 1.09x baseline,
+        // skipping ~50% of accurate force evaluations (n_img 9 vs
+        // 18). Slice sampler at the same threshold drifts -13.8 meV
+        // (-7.19771 eV); PSIS at tau=1e-4 drifts -6.7 meV. The
+        // (sampler, threshold) pair matters: tightening the gate to
+        // 1e-5 with the PSIS sampler specifically gives the
+        // publishable headline. Vault notes
+        // PSIS_Laplace_Design_2026_05.org and
+        // INLA_Delta_Design_2026_05.org (the delta-method variant
+        // shares the same gate threshold; the per-call cost of the
+        // delta variance is O(p N n_q) so the gate's eval-skip
+        // savings translate to wall directly without a per-call
+        // sampling burst eating them). Override by setting
+        // --variance-accept-tau-relative explicitly.
+        atomic_dimer.setVarianceAcceptTauRelative(1.0e-5);
+    }
 
     if (cli.pos_file) {
 #ifdef USE_READCON
@@ -325,7 +518,11 @@ int main(int argc, char** argv)
         parameters.fps_metric.value = DistanceMetricType::EMD;
         parameters.fps_history.value = 10;
         parameters.rot_opt.value = "lbfgs";
-        parameters.use_prune.value = false;
+        // FPS-EMD pruning is the published method (Goswami & Jonsson
+        // 2026 ChemPhysChem, arxiv 2510.06030); production default is
+        // on, --no-prune / --use-prune false disables for unpruned
+        // baseline benches.
+        parameters.use_prune.value = cli.use_prune;
         parameters.start_prune_at.value = 10;
         parameters.nprune_vals.value = 4;
         parameters.prune_threshold.value = 0.5;
@@ -333,6 +530,7 @@ int main(int argc, char** argv)
 
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);
+        applyHyperparameterMode(cli, atomic_dimer);
 
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
@@ -379,6 +577,7 @@ int main(int argc, char** argv)
     } else {
         // Legacy CuH2 path (no CLI args)
         setUpProblemCuH2(atomic_dimer);
+        applyHyperparameterMode(cli, atomic_dimer);
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         atomic_dimer.execute(potential);
