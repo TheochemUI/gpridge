@@ -3646,11 +3646,32 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         return -e;  // log p(theta | y) = -NLML
     };
 
-    // alpha_fn: K(theta_k)^-1 y at the accepted theta_k. Re-runs the
-    // local Cholesky (~one extra factorisation per accepted sample);
-    // sharing state with log_target would couple the slice sampler
-    // to the LLT internals and is not worth the abstraction cost.
+    // alpha_fn: K(theta_k)^-1 y at the accepted theta_k. Slice
+    // sampler's accept path always calls this immediately after a
+    // log_target(theta) evaluation that succeeded with the SAME
+    // theta. evaluateEnergyLocalOnly stashes the L factor into
+    // local_llt_cached_* (Commit Q); reuse it here when theta matches
+    // (the common case) -- 2 Cholesky factorisations per accepted
+    // sample collapse to 1, additive on top of Commit P's chain
+    // distribution.
     auto alpha_fn = [this, &y_train](const Eigen::VectorXd& theta) {
+        if (local_llt_cache_valid_ &&
+            local_llt_cached_theta_.size() == theta.size() &&
+            local_llt_cached_L_.rows() == y_train.size() &&
+            local_llt_cached_theta_.isApprox(theta)) {
+            // Same theta as the most recent successful local LLT;
+            // reuse the cached L factor for K^{-1} y.
+            const Eigen::VectorXd b =
+                local_llt_cached_L_
+                    .template triangularView<Eigen::Lower>()
+                    .solve(y_train);
+            const Eigen::VectorXd alpha =
+                local_llt_cached_L_.transpose()
+                    .template triangularView<Eigen::Upper>()
+                    .solve(b);
+            return alpha;
+        }
+        // Cache miss: fall back to a full local Cholesky.
         setParameters(theta);
         EigenMatrix C_local;
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
@@ -3978,6 +3999,7 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
 
     Eigen::LLT<EigenMatrix> llt(C_local);
     if (llt.info() != Eigen::Success) {
+        local_llt_cache_valid_ = false;
         return std::numeric_limits<double>::quiet_NaN();
     }
 
@@ -3987,6 +4009,14 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
         lower.solve(y);
     const double y_dot_alpha = b_local.squaredNorm();
     const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
+
+    // Stash the L factor so a subsequent same-theta alpha_fn call
+    // (slice sampler's accept path) can skip its own Cholesky. Cleared
+    // on any LLT failure above. Vault note
+    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org.
+    local_llt_cached_theta_ = w;
+    local_llt_cached_L_ = matrix_llt.template triangularView<Eigen::Lower>();
+    local_llt_cache_valid_ = true;
 
     const double e_data =
         0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) + log_det
