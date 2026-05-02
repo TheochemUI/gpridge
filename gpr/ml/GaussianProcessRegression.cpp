@@ -4359,41 +4359,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         return;
     }
 
-    // Steady-state SCG-skip (Commit R / vissue GPOptim-qld9). Per the
-    // OTGPD paper (Goswami & Jonsson 2026 ChemPhysChem, arxiv
-    // 2510.06030), hyperparameters stabilise fast in the dimer's outer-
-    // iter loop. Once n_consecutive_stable_scg_outputs_ >=
-    // min_stable_runs_to_skip_ we have evidence that consecutive SCG
-    // fits converge to similar thetas; subsequent outer iters can
-    // reuse the last SCG output for max_skip_iters_when_stable_ rounds
-    // before re-checking with a full SCG fit. The skipped iters still
-    // refresh the model with the new training data via
-    // updateModelWithFullData; just the SCG NLML evaluations
-    // (~3 per iter post-Commit L cap) are bypassed.
-    const bool steady_state_skip_eligible =
-        last_scg_output_theta_.size() > 0 &&
-        n_consecutive_stable_scg_outputs_ >= min_stable_runs_to_skip_ &&
-        iters_since_last_full_scg_ < max_skip_iters_when_stable_;
-    if (steady_state_skip_eligible) {
-        if (report_level >= 1) {
-            log_man << "Steady-state SCG-skip: reusing last theta_*; "
-                       "iters_since_last_full_scg="
-                    << iters_since_last_full_scg_ << "/"
-                    << max_skip_iters_when_stable_ << ".\n";
-        }
-        setParameters(last_scg_output_theta_);
-        updateModelWithFullData(observation);
-        ++iters_since_last_full_scg_;
-        if (is_decomposed_succesfully) return;
-        // Cholesky failed under the reused theta -- fall through to
-        // full SCG to re-fit.
-        if (report_level >= 1) {
-            log_man << "Reused theta failed Cholesky; falling back to "
-                       "full SCG.\n";
-        }
-        n_consecutive_stable_scg_outputs_ = 0;
-    }
-
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
     const Eigen::VectorXd fallback_parameters =
@@ -4523,43 +4488,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // One successful re-run with the full budget clears the recent-
         // failure flag so the next call gets the warm-start cap again.
         warm_start_recently_failed_ = false;
-
-        // Steady-state stability tracking (Commit R / GPOptim-qld9).
-        // Compare the new SCG output to the previous one; if relative
-        // norm change is below stable_theta_tol_ count it as a stable
-        // run. min_stable_runs_to_skip_ consecutive stable runs unlock
-        // the steady-state skip path on the next call.
-        const Eigen::VectorXd new_theta =
-            sexpat_cov_func->combineParameters();
-        if (last_scg_output_theta_.size() == new_theta.size() &&
-            last_scg_output_theta_.size() > 0) {
-            const double drift =
-                (new_theta - last_scg_output_theta_).norm() /
-                std::max(last_scg_output_theta_.norm(), 1.0e-10);
-            if (drift < stable_theta_tol_) {
-                ++n_consecutive_stable_scg_outputs_;
-            } else {
-                n_consecutive_stable_scg_outputs_ = 0;
-            }
-            if (report_level >= 2) {
-                log_man << "SCG output drift " << drift
-                        << " (tol " << stable_theta_tol_
-                        << "); consecutive stable runs = "
-                        << n_consecutive_stable_scg_outputs_ << ".\n";
-            }
-        } else if (last_scg_output_theta_.size() == 0) {
-            // Bootstrap: first successful SCG, no prior to compare.
-            n_consecutive_stable_scg_outputs_ = 1;
-        } else {
-            // Theta-shape change (e.g. n_pt updated). Reset stability
-            // tracking; need fresh evidence at the new shape.
-            n_consecutive_stable_scg_outputs_ = 0;
-        }
-        last_scg_output_theta_ = new_theta;
-        iters_since_last_full_scg_ = 0;
     } else {
         prev_optimization_succeeded_ = false;
-        n_consecutive_stable_scg_outputs_ = 0;
     }
 }
 
