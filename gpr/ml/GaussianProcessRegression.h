@@ -916,6 +916,20 @@ private:
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
 
+    // Steady-state SCG-skip (Commit R, vissue GPOptim-qld9). Per the
+    // OTGPD paper observation, hyperparameters stabilise fast in the
+    // dimer's outer-iter loop; once two consecutive SCG fits return
+    // theta values within ``stable_theta_tol_`` (5% relative norm),
+    // subsequent outer iters can reuse the last SCG output for
+    // ``max_skip_iters_when_stable_`` rounds before re-checking. Saves
+    // ~10-15 of the ~17 SCG fits in a full PET-MAD dimer run.
+    Eigen::VectorXd last_scg_output_theta_;
+    int n_consecutive_stable_scg_outputs_ = 0;
+    int iters_since_last_full_scg_ = 0;
+    int max_skip_iters_when_stable_ = 3;
+    int min_stable_runs_to_skip_ = 2;
+    double stable_theta_tol_ = 0.05;
+
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
     // jitter). The slice sampler's alpha_fn (ensureSliceLaplacePosterior)
