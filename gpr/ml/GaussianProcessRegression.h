@@ -31,6 +31,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
+#include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "laplace/PsisLaplace.h"  // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"  // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
@@ -286,6 +287,34 @@ public:
     [[nodiscard]] bool getUseDeltaMethod() const noexcept
     {
         return use_delta_method_;
+    }
+
+    /// Random Fourier Features (RFF) layered predict path. Approximates
+    /// the SE kernel with D_rff random cosine features, then solves
+    /// Bayesian linear regression in the feature space. Per-call predict
+    /// cost drops from O(N (D+1)) (cached MAP cross-cov + matvec) to
+    /// O(D_rff D) (constant in N). Layered ON TOP of the LAPLACE_SLICE +
+    /// INLA-Delta variance: the RFF mean replaces the cheap-mean MAP
+    /// path; INLA-Delta still provides the calibrated variance for the
+    /// gate. D_rff = 0 disables RFF (default; bit-identical to main).
+    void buildRFFModel(const Observation& training_data, int D_rff);
+    void calculatePotentialRFF(Observation& image);
+    void calculateVarianceRFF(Observation& image);
+    [[nodiscard]] int getRFFFeatures() const noexcept { return rff_features_; }
+    [[nodiscard]] bool isRFFBuilt() const noexcept { return rff_model_.isBuilt(); }
+
+    /// Configure the layered RFF predict path. D_rff > 0 enables;
+    /// optimize() rebuilds the RFF model on the full observation
+    /// after each successful SCG fit (matches the LaplacePosteriorStamp
+    /// invalidation policy: theta_MAP changes -> rebuild). 0 disables
+    /// (default; bit-identical to main).
+    void setRFFFeaturesRequested(int D_rff) noexcept
+    {
+        rff_features_requested_ = D_rff;
+    }
+    [[nodiscard]] int getRFFFeaturesRequested() const noexcept
+    {
+        return rff_features_requested_;
     }
 
     void setHyperparameterOptimizationMode(
@@ -1055,6 +1084,17 @@ private:
         int latest_points;
         DistanceMetricType metric;
     } fps_options;
+
+    // Random Fourier Features (RFF) layered predict cache. Built once
+    // per outer dimer iter via buildRFFModel after the MAP fit; the
+    // per-call predict cost drops from O(N (D+1)) to O(D_rff D)
+    // (constant in the training-set size). Used by
+    // calculatePotentialRFF when the LAPLACE_SLICE arm is active and
+    // rff_features_ > 0; INLA-Delta variance is unchanged. Vault note
+    // RFF_LayeredPredict_2026_05.org.
+    RFFModel rff_model_;
+    int rff_features_ = 0;  // 0 = exact GP (default; bit-identical to main)
+    int rff_features_requested_ = 0;  // user-requested D_rff; rebuild trigger
 
 protected:
     EigenMatrix C;      // Auxiliary matrix
