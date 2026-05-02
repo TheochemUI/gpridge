@@ -71,8 +71,19 @@ struct PsisLaplaceOptions {
     /// passenger direction; bump up to this much before declaring
     /// the proposal singular.
     double hessian_jitter_max = 1.0e-3;
-    /// RNG seed for sample generation.
+    /// RNG seed for sample generation. Used only when
+    /// `deterministic_axial_grid == false`.
     uint64_t seed = 42;
+    /// Use a deterministic axial grid (CCD-style) instead of random
+    /// IS draws. With this true, the K samples are placed at
+    /// (theta_MAP, theta_MAP +/- sigma_j e_j for j = 1..p) on the
+    /// principal axes of H^{-1}, where e_j is the j-th eigenvector.
+    /// K = 1 + 2 p deterministic nodes -- np-reproducible because no
+    /// per-rank seed offset, no Monte Carlo variance. Trades sampling
+    /// freedom for reproducibility. Recommended for production
+    /// LAPLACE_SLICE; the random IS draws (`false`) are kept for
+    /// research / unit-test coverage of the PSIS smoothing path.
+    bool deterministic_axial_grid = false;
 };
 
 /// State and diagnostics from one PSIS-Laplace fit. Mirrors
