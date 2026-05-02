@@ -141,13 +141,24 @@ void RFFModel::build(SexpatCF& kernel,
     }
 
     // alpha = A^{-1} * Z^T * diag(prec) * y
-    // Assemble y vector in blocked layout: [E; G]
+    // Assemble y vector in blocked layout: [E; G]. Energies are
+    // CENTERED on training_data.E(0, 0) before fit (mirror of
+    // ChemGP's chemgp-core/src/predict.rs build_pred_model_full).
+    // The reference is added back to predict means in
+    // calculatePotential. Centering keeps the BLR coefficients
+    // small and avoids the overfit / NaN-gradient pathology
+    // observed when the absolute energy magnitude (~ -7 eV per
+    // atom) had to be fit by the cosine features alone.
+    e_ref_ = (training_data.E.rows() > 0 && training_data.E.cols() > 0)
+                 ? training_data.E(0, 0)
+                 : 0.0;
     Eigen::VectorXd y(n_obs);
     for (Eigen::Index i = 0; i < N; ++i) {
-        y(i) = training_data.E(i, 0);
+        y(i) = training_data.E(i, 0) - e_ref_;
     }
     for (Eigen::Index i = 0; i < N; ++i) {
         for (Eigen::Index d = 0; d < D; ++d) {
+            // Gradients are not centered (no offset on derivatives).
             y(N + i * D + d) = training_data.G(i, d);
         }
     }
@@ -163,7 +174,16 @@ void RFFModel::calculatePotential(Observation& image) const {
     Eigen::Index N_test = image.R.rows();
     Eigen::Index D = image.R.cols();
 
-    image.E.resize(N_test, 1);
+    // Layout matches the rest of the GPR predict path
+    // (writeBMAOutput / calculatePotential MAP convention):
+    //   image.E is (1, N_test) row vector -- caller indexes E(0, k)
+    //   image.G is (N_test, D)            -- caller indexes G(k, d)
+    // The dimer reads approx_obs.E(0, 1) for the second image during
+    // rotation/translation steps; the previous (N_test, 1) shape from
+    // the PR transposed E and made the dimer read uninitialised /
+    // out-of-bounds entries (NaN downstream of the curvature
+    // finite-difference).
+    image.E.resize(1, N_test);
     image.G.resize(N_test, D);
 
     Eigen::VectorXd phi;
@@ -188,8 +208,12 @@ void RFFModel::calculatePotential(Observation& image) const {
         Eigen::VectorXd u = W_ * phi + b_;
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
 
-        // Energy prediction: cosine-feature contribution + constant offset
-        image.E(i, 0) = z.dot(alpha_cos) + alpha_const;
+        // Energy prediction: cosine-feature contribution + constant
+        // offset + reference energy added back (mirror of ChemGP's
+        // apply_prior_to_prediction with PriorMeanConfig::Zero;
+        // prior_e = reference_energy in that branch). E is the
+        // (1, N_test) row vector laid out by the resize above.
+        image.E(0, i) = z.dot(alpha_cos) + alpha_const + e_ref_;
 
         // Gradient prediction: G_d = J_z[:,d]^T * alpha_cos
         // (constant kernel has zero spatial derivative)
@@ -207,7 +231,9 @@ void RFFModel::calculateVariance(Observation& image) const {
     Eigen::Index N_test = image.R.rows();
     Eigen::Index D = image.R.cols();
 
-    image.E.resize(N_test, 1);
+    // (1, N_test) layout to match the rest of the GPR predict path
+    // (see calculatePotential above for the rationale).
+    image.E.resize(1, N_test);
     image.G.resize(N_test, D);
 
     Eigen::VectorXd phi;
@@ -230,8 +256,9 @@ void RFFModel::calculateVariance(Observation& image) const {
         z_eff(D_rff) = 1.0;
 
         // Energy variance: var(E) = z^T A^{-1} z = ||L^{-1} z||^2
+        // (1, N_test) row-vector layout per the resize above.
         Eigen::VectorXd v = linalg::forward_solve(L_chol_, z_eff);
-        image.E(i, 0) = v.dot(v);
+        image.E(0, i) = v.dot(v);
 
         // Gradient variance: constant column has zero spatial
         // derivative, so the gradient feature vector is
