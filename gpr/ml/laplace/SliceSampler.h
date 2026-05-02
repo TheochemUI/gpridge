@@ -40,9 +40,15 @@ namespace laplace {
 /// `gpr_optim`).
 struct SliceSamplerOptions {
     /// Total number of posterior samples to retain after burn-in.
-    int n_samples = 100;
+    /// At p = 4 the marginal posterior is sharply peaked once SCG
+    /// converges, so M = 16 captures the spread well; the
+    /// per-fit-burst cost is M * ~5 Cholesky each, which on PET-MAD
+    /// (n_obs * (D + 1) ~ 500) is the dominant per-outer-iter cost.
+    /// Keep small unless the bench shows the cached slice spread is
+    /// undersampled.
+    int n_samples = 16;
     /// Number of leading samples to discard for chain warm-up.
-    int n_burnin = 20;
+    int n_burnin = 4;
     /// Initial step-out width in theta-space (units: nat-log of
     /// hyperparameter). Doubled at each step-out iteration. The default
     /// 0.5 corresponds to roughly +/- 1.5x in raw kernel parameters,
