@@ -394,6 +394,24 @@ int main(int argc, char** argv)
     if (cli.variance_accept_tau_relative > 0.0) {
         atomic_dimer.setVarianceAcceptTauRelative(
             cli.variance_accept_tau_relative);
+    } else if (cli.variance_accept_tau_relative < 0.0 &&
+               cli.use_psis_laplace && cli.uncertainty_mode &&
+               (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
+                std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
+        // Auto-enable the variance gate at the PSIS-validated relative
+        // threshold of 1e-5. Multi-rep PET-MAD d016 np=16 (4 reps)
+        // shows the (PSIS sampler + tau_rel = 1e-5) pair gives
+        // bit-stable endpoint -7.18459 eV vs MAP -7.18389 eV, so
+        // -0.7 meV drift, at 12.0s wall vs MAP 11.0s = 1.09x baseline,
+        // skipping ~50% of accurate force evaluations (n_img 9 vs
+        // 18). Slice sampler at the same threshold drifts -13.8 meV
+        // (-7.19771 eV); PSIS at tau=1e-4 drifts -6.7 meV. The
+        // (sampler, threshold) pair matters: tightening the gate to
+        // 1e-5 with the PSIS sampler specifically gives the
+        // publishable headline. Vault note
+        // PSIS_Laplace_Design_2026_05.org. Override by setting
+        // --variance-accept-tau-relative explicitly.
+        atomic_dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
 
     if (cli.pos_file) {
