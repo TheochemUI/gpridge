@@ -3421,7 +3421,20 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
         calculatePotentialLaplace(image1);
         return;
     case UncertaintyMode::LAPLACE_SLICE:
-        calculatePotentialLaplaceSlice(image1);
+        // Cheap-mean path (vault note
+        // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org).
+        // The dimer's mean predict gets called many times per outer
+        // iter (rotation/translation steps) but the variance-gated
+        // acquisition only consults variance. Route the mean through
+        // MAP (single Cholesky-solve on the trained model, no
+        // M-burst) and keep calibrated Bayesian variance via the
+        // slice cache in calculateVarianceLaplaceSlice. Mirror of the
+        // EB pattern at line 3429.
+        //
+        // calculatePotentialLaplaceSlice() (the slice mixture mean)
+        // is kept reachable for off-dispatch benches and the unit
+        // test fixture; it just isn't on the production hot path.
+        calculatePotential(image1);
         return;
     case UncertaintyMode::SVGD:
         calculatePotentialSVGD(image1);
