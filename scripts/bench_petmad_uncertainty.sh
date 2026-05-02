@@ -110,6 +110,15 @@ for rank in ${RANKS}; do
             echo ">>> mode=${mode} ranks=${rank} rep=${rep}" >&2
             tag="${mode}_np${rank}_rep${rep}"
             run_log="${OUT_DIR}/run_${tag}.log"
+            # PSIS pseudo-mode: laplace-slice with --use-psis-laplace true,
+            # routed through the auto-enable in main.cpp (sets the
+            # variance gate at tau=1e-5, the bench-validated value).
+            cli_mode="${mode}"
+            extra_args=()
+            if [[ "${mode}" == "psis" || "${mode}" == "psis-laplace" ]]; then
+                cli_mode="laplace-slice"
+                extra_args+=(--use-psis-laplace true)
+            fi
             start_ns=$(date +%s%N)
             mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
                 ${MPI_BIN_PREFIX} \
@@ -120,7 +129,8 @@ for rank in ${RANKS}; do
                 --potential metatomic \
                 --model "${PETMAD_MODEL}" \
                 --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
-                --uncertainty-mode "${mode}" \
+                --uncertainty-mode "${cli_mode}" \
+                "${extra_args[@]}" \
                 > "${run_log}" 2>&1 || true
             end_ns=$(date +%s%N)
 
