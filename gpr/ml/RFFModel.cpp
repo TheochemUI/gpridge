@@ -68,8 +68,21 @@ void RFFModel::build(SexpatCF& kernel,
     // Layout: [energy rows (N); gradient rows (N*D)]
     // Gradient rows are in column-major order within each point:
     //   row N + (i-1)*D + d for point i, dimension d (0-indexed: N + i*D + d)
+    //
+    // Constant-feature column (D_eff = D_rff + 1, last column): the
+    // ConstantCF kernel adds a constant offset to the GP energy that
+    // a pure cosine-feature RFF cannot represent (cos(W phi + b)
+    // has zero mean over the random b ~ U(0, 2 pi) for a generic
+    // input). Without this column the BLR cannot fit the data's
+    // constant component and the predict mean produces large errors
+    // (downstream the dimer's curvature finite-difference goes NaN).
+    // Mirror of the Rust ChemGP implementation
+    // (rg_main/Rust/ChemGP/crates/chemgp-core/src/rff.rs lines 91-93).
+    // The constant feature is 1.0 on energy rows and 0.0 on gradient
+    // rows (the constant kernel has no spatial derivative).
+    const Eigen::Index D_eff = D_rff + 1;
     Eigen::Index n_obs = N * (1 + D);
-    EigenMatrix Z(n_obs, D_rff);
+    EigenMatrix Z(n_obs, D_eff);
     Z.setZero();
 
     Eigen::VectorXd phi;
@@ -86,18 +99,21 @@ void RFFModel::build(SexpatCF& kernel,
         // u = W * phi + b
         Eigen::VectorXd u = W_ * phi + b_;
 
-        // Energy feature row: z = c * cos(u)
+        // Energy feature row: z = c * cos(u), then constant 1.0
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
-        Z.row(i) = z.transpose();
+        Z.row(i).head(D_rff) = z.transpose();
+        Z(i, D_rff) = 1.0;
 
         // Gradient feature rows: J_z = -c * sin(u) .* (W * J_phi)
-        // J_z is (D_rff x D), each column d gives the gradient feature row
+        // J_z is (D_rff x D), each column d gives the gradient feature row.
+        // Constant column stays 0 (no spatial derivative).
         Eigen::VectorXd sin_u = u.array().sin().matrix();
         EigenMatrix WJ = W_ * J_phi;  // (D_rff x D)
         for (Eigen::Index d = 0; d < D; ++d) {
             // Row index: N + i*D + d
-            Z.row(N + i * D + d) =
+            Z.row(N + i * D + d).head(D_rff) =
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix().transpose();
+            // Z(N + i*D + d, D_rff) = 0;  // already set by setZero()
         }
     }
 
@@ -153,6 +169,15 @@ void RFFModel::calculatePotential(Observation& image) const {
     Eigen::VectorXd phi;
     EigenMatrix J_phi;
 
+    // alpha layout matches the constant-feature build: alpha[0..D_rff)
+    // are the cosine-feature weights, alpha[D_rff] is the constant
+    // offset. Predict separately so the constant always contributes
+    // to energy but never to the gradient.
+    const Eigen::Index D_rff = W_.rows();
+    const auto alpha_cos = alpha_.head(D_rff);
+    const double alpha_const =
+        (alpha_.size() > D_rff) ? alpha_(D_rff) : 0.0;
+
     for (Eigen::Index i = 0; i < N_test; ++i) {
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
@@ -163,16 +188,17 @@ void RFFModel::calculatePotential(Observation& image) const {
         Eigen::VectorXd u = W_ * phi + b_;
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
 
-        // Energy prediction
-        image.E(i, 0) = z.dot(alpha_);
+        // Energy prediction: cosine-feature contribution + constant offset
+        image.E(i, 0) = z.dot(alpha_cos) + alpha_const;
 
-        // Gradient prediction: G_d = J_z[:,d]^T * alpha
+        // Gradient prediction: G_d = J_z[:,d]^T * alpha_cos
+        // (constant kernel has zero spatial derivative)
         Eigen::VectorXd sin_u = u.array().sin().matrix();
         EigenMatrix WJ = W_ * J_phi;  // (D_rff x D)
         for (Eigen::Index d = 0; d < D; ++d) {
             Eigen::VectorXd jz_d =
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
-            image.G(i, d) = jz_d.dot(alpha_);
+            image.G(i, d) = jz_d.dot(alpha_cos);
         }
     }
 }
@@ -195,19 +221,29 @@ void RFFModel::calculateVariance(Observation& image) const {
             xi, conf_info_, phi, J_phi);
 
         Eigen::VectorXd u = W_ * phi + b_;
-        Eigen::VectorXd z = c_ * u.array().cos().matrix();
+
+        // Energy feature vector with the constant column at index
+        // D_rff (matches the build's D_eff = D_rff + 1 layout).
+        const Eigen::Index D_rff = W_.rows();
+        Eigen::VectorXd z_eff(D_rff + 1);
+        z_eff.head(D_rff) = c_ * u.array().cos().matrix();
+        z_eff(D_rff) = 1.0;
 
         // Energy variance: var(E) = z^T A^{-1} z = ||L^{-1} z||^2
-        Eigen::VectorXd v = linalg::forward_solve(L_chol_, z);
+        Eigen::VectorXd v = linalg::forward_solve(L_chol_, z_eff);
         image.E(i, 0) = v.dot(v);
 
-        // Gradient variance
+        // Gradient variance: constant column has zero spatial
+        // derivative, so the gradient feature vector is
+        // (-c sin(u) * W J_phi[:,d]) padded with a trailing 0.
         Eigen::VectorXd sin_u = u.array().sin().matrix();
         EigenMatrix WJ = W_ * J_phi;
         for (Eigen::Index d = 0; d < D; ++d) {
-            Eigen::VectorXd jz_d =
+            Eigen::VectorXd jz_d_eff(D_rff + 1);
+            jz_d_eff.head(D_rff) =
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
-            Eigen::VectorXd v_d = linalg::forward_solve(L_chol_, jz_d);
+            jz_d_eff(D_rff) = 0.0;
+            Eigen::VectorXd v_d = linalg::forward_solve(L_chol_, jz_d_eff);
             image.G(i, d) = v_d.dot(v_d);
         }
     }
