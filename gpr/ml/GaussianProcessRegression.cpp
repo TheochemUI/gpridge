@@ -3739,12 +3739,6 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     }
 #endif
 
-    log_man << "[slice-diag] ok_local=" << ok_local
-            << " local_samples="
-            << sampler_state.theta_samples.size()
-            << " local_alpha=" << sampler_state.alpha_cache.size()
-            << " any_failed=" << any_failed << "\n";
-
     if (any_failed) {
         slice_laplace_state_.reset();
         return false;
