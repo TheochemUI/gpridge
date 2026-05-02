@@ -51,10 +51,14 @@ namespace laplace {
 struct PsisLaplaceOptions {
     /// Number K of importance samples drawn from the Laplace proposal.
     /// Default 16 matches SliceSamplerOptions::n_samples for a fair
-    /// per-fit-cache comparison; Vehtari 2024 recommends K >= 32 for
+    /// per-fit-cache comparison. Vehtari 2024 recommends K >= 32 for
     /// stable PSIS smoothing but at K = 16 the self-normalised IS
     /// estimator still has bounded variance (the smoothing matters
-    /// mainly above K = 100).
+    /// mainly above K = 100). Reducing K to 8 was empirically a
+    /// no-op on PET-MAD np=16 wall: the per-call variance loop is
+    /// not the dominant cost; the per-fit assembleExactHessian (10
+    /// directional curvatures via Williams-Rasmussen 5.9
+    /// polarisation) is.
     int n_samples = 16;
     /// Vehtari 2024 reliability threshold on the fitted Pareto shape
     /// k_hat: > 0.7 marks the proposal as missing the posterior tail
