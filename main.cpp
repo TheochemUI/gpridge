@@ -262,6 +262,17 @@ struct CliArgs {
     // 3-5x speedup on the variance arm at PET-MAD scale. SymPy proof
     // of weighted LOTV identity: python/tests/test_sympy_psis_laplace.py.
     bool use_psis_laplace = false;  // --use-psis-laplace {true|false}
+
+    // Deterministic axial grid for the PSIS-Laplace sampler. When true
+    // (and --use-psis-laplace true) the K samples are placed at
+    // theta_MAP +/- sigma_j e_j on the principal axes of H^{-1}, the
+    // standard INLA Gaussian-mode quadrature (Rue 2009 sec 3.2;
+    // GPstuff INLA mode 0). Bench-validated np-reproducible at
+    // PET-MAD d016, fixing the np-fragility of random IS draws (vault
+    // note INLA_Delta_Design_2026_05.org). SymPy proof of the
+    // delta-method LOTV identity:
+    // python/tests/test_sympy_inla_delta.py.
+    bool use_psis_deterministic = true;  // --use-psis-deterministic {true|false}
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -304,6 +315,12 @@ CliArgs parseCli(int argc, char** argv)
             args.use_psis_laplace =
                 (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
                  std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+        } else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_psis_deterministic =
+                !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                  std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
         }
     }
     return args;
@@ -357,6 +374,8 @@ int main(int argc, char** argv)
                 gpr::UncertaintyMode::LAPLACE_SLICE);
             atomic_dimer.getGPRModel()->setUsePsisLaplace(
                 cli.use_psis_laplace);
+            atomic_dimer.getGPRModel()->setUsePsisDeterministicGrid(
+                cli.use_psis_deterministic);
         } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
             // Empirical Bayes: MAP mean (no Taylor risk on small data)
             // + LAPLACE mixture variance (calibrated for the gate).

@@ -129,7 +129,40 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
     out.theta_map = theta_map;
     out.proposal_cov_chol = L;
 
-    const int K = std::max(1, opts_.n_samples);
+    // Sample-position generator: random N(theta_MAP, H^{-1}) draws by
+    // default, or a deterministic axial grid (CCD-style: theta_MAP and
+    // theta_MAP +/- sigma_j e_j on the principal axes of H^{-1}) when
+    // opts_.deterministic_axial_grid is true. The axial grid gives
+    // K = 1 + 2 p reproducible samples regardless of MPI rank topology
+    // -- the per-rank seed offset that made random PSIS np-fragile is
+    // absent. SymPy proof of axial-grid-LOTV identity:
+    // python/tests/test_sympy_inla_delta.py P6 (quadratic form delta
+    // method). The IS weights are still computed under the same
+    // proposal q = N(theta_MAP, H^{-1}); the only thing that changes
+    // is the sample positions.
+    int K = std::max(1, opts_.n_samples);
+    std::vector<Eigen::VectorXd> sample_positions;
+    if (opts_.deterministic_axial_grid) {
+        K = 1 + 2 * static_cast<int>(p);
+        sample_positions.reserve(K);
+        sample_positions.push_back(theta_map);
+        for (Eigen::Index j = 0; j < p; ++j) {
+            Eigen::VectorXd e_j = Eigen::VectorXd::Zero(p);
+            e_j(j) = 1.0;
+            const Eigen::VectorXd step = L * e_j;
+            sample_positions.push_back(theta_map + step);
+            sample_positions.push_back(theta_map - step);
+        }
+    } else {
+        sample_positions.reserve(K);
+        std::normal_distribution<double> normal_init(0.0, 1.0);
+        for (int k = 0; k < K; ++k) {
+            Eigen::VectorXd z(p);
+            for (Eigen::Index j = 0; j < p; ++j) z(j) = normal_init(rng_);
+            sample_positions.push_back(theta_map + L * z);
+        }
+    }
+
     out.theta_samples.clear();
     out.theta_samples.reserve(K);
     out.alpha_samples.clear();
@@ -137,14 +170,11 @@ bool PsisLaplace::fit(const Eigen::VectorXd& theta_map,
     out.log_weights_raw.clear();
     out.log_weights_raw.reserve(K);
 
-    std::normal_distribution<double> normal(0.0, 1.0);
-
-    // Draw K samples from N(theta_map, H^{-1}). Each sample
-    // theta_k = theta_map + L * z_k for z_k ~ N(0, I_p).
+    // Iterate the precomputed sample positions and evaluate
+    // log_target / alpha_fn at each. The same code path serves both
+    // the random IS draws and the deterministic axial grid.
     for (int k = 0; k < K; ++k) {
-        Eigen::VectorXd z(p);
-        for (Eigen::Index j = 0; j < p; ++j) z(j) = normal(rng_);
-        Eigen::VectorXd theta_k = theta_map + L * z;
+        Eigen::VectorXd theta_k = sample_positions[k];
 
         const double log_p_target = log_target(theta_k);
         if (!std::isfinite(log_p_target)) {

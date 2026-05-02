@@ -256,6 +256,22 @@ public:
         return use_psis_laplace_;
     }
 
+    /// Switch the PSIS-Laplace sampler between random IS draws
+    /// (default, false) and a deterministic axial CCD-style grid
+    /// (true) of K = 1 + 2 p nodes placed at theta_MAP +/- sigma_j
+    /// e_j on the principal axes of H^{-1}. Deterministic grid is
+    /// np-reproducible; random IS retains MC variance per rank.
+    /// Standard INLA Gaussian-mode quadrature (Rue 2009 sec 3.2,
+    /// GPstuff INLA mode 0). Vault note INLA_Delta_Design_2026_05.org.
+    void setUsePsisDeterministicGrid(bool use) noexcept
+    {
+        psis_laplace_opts_.deterministic_axial_grid = use;
+    }
+    [[nodiscard]] bool getUsePsisDeterministicGrid() const noexcept
+    {
+        return psis_laplace_opts_.deterministic_axial_grid;
+    }
+
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept
     {

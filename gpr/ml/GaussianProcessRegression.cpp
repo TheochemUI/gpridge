@@ -3992,13 +3992,28 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     }
 #endif
 
+    // Sample distribution: random IS draws split across ranks for
+    // ideal scaling; deterministic axial grid runs the same K = 1 +
+    // 2 p samples on every rank (no Allgather, no per-rank seed
+    // offset) so the predict variance is bit-stable across np. The
+    // np-fragility of the random PSIS path was traced to the rank
+    // seed offset producing different sample sets at np=4 vs np=16
+    // that fired the variance gate on different points. With a
+    // deterministic grid every rank computes the SAME 9 NLML values
+    // and gets the SAME variance gate decision -- np-reproducible by
+    // construction.
+    const bool deterministic = psis_laplace_opts_.deterministic_axial_grid;
     const int K_total = std::max(1, psis_laplace_opts_.n_samples);
-    const int K_per_rank = (K_total + mpi_size - 1) / mpi_size;
+    const int K_per_rank =
+        deterministic ? K_total : (K_total + mpi_size - 1) / mpi_size;
 
     laplace::PsisLaplaceOptions per_rank_opts = psis_laplace_opts_;
     per_rank_opts.n_samples = K_per_rank;
-    per_rank_opts.seed = psis_laplace_opts_.seed +
-                         static_cast<std::uint64_t>(mpi_rank) * 1009ULL;
+    per_rank_opts.seed =
+        deterministic
+            ? psis_laplace_opts_.seed
+            : (psis_laplace_opts_.seed +
+               static_cast<std::uint64_t>(mpi_rank) * 1009ULL);
 
     laplace::PsisLaplace sampler(per_rank_opts);
     laplace::PsisLaplaceState psis_state;
@@ -4033,7 +4048,7 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     state->L_samples = std::move(L_per_sample);
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (mpi_up && mpi_size > 1) {
+    if (!deterministic && mpi_up && mpi_size > 1) {
         const Eigen::Index p_h = theta_map.size();
         const Eigen::Index n_y = y_train.size();
         // Allgather theta, alpha, and log-weights across ranks. Same
@@ -4226,10 +4241,25 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
         }
 #endif
-        const std::size_t M_per_rank = (M + static_cast<std::size_t>(mpi_size) - 1) /
-                                       static_cast<std::size_t>(mpi_size);
+        // Deterministic-grid mode: every rank holds ALL M samples
+        // (no rank partition; each rank has the same L_local), so
+        // the within-sample loop iterates ALL M samples on every
+        // rank. The kernel evaluation runs distributed (do_reduce =
+        // true) with consistent iteration counts across ranks. The
+        // trailing Allreduce on within_sample_local is skipped --
+        // all ranks already compute the same value redundantly.
+        const bool deterministic_layout =
+            use_psis_laplace_ &&
+            psis_laplace_opts_.deterministic_axial_grid;
+        const std::size_t M_per_rank =
+            deterministic_layout
+                ? M
+                : (M + static_cast<std::size_t>(mpi_size) - 1) /
+                      static_cast<std::size_t>(mpi_size);
         const std::size_t local_base =
-            static_cast<std::size_t>(mpi_rank) * M_per_rank;
+            deterministic_layout
+                ? 0
+                : static_cast<std::size_t>(mpi_rank) * M_per_rank;
 
         for (std::size_t i = 0; i < M_local; ++i) {
             const std::size_t k_global = local_base + i;
@@ -4276,8 +4306,11 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         // Sum-reduce the per-rank within-sample contribution. The
         // alpha + theta global cache means every rank computes the
         // same between-sample variance independently below; only the
-        // within-sample term needs a collective.
-        if (mpi_up && mpi_size > 1) {
+        // within-sample term needs a collective. Skipped in
+        // deterministic-grid layout because every rank already
+        // computed the same total over all M samples (no rank
+        // partition).
+        if (!deterministic_layout && mpi_up && mpi_size > 1) {
             MPI_Allreduce(MPI_IN_PLACE, within_sample_local.data(),
                           static_cast<int>(n_query), MPI_DOUBLE,
                           MPI_SUM, MPI_COMM_WORLD);
