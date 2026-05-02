@@ -3819,7 +3819,14 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     try {
         out.setTheta0(theta_star);
         out.setHessian(H);
-        out.buildGrid();
+        // Axial-only CCD grid (1 + 2p points = 9 at p = 4) instead of
+        // the full 1 + 2p + 2^p (= 25) grid. Drops 16 of the 25
+        // per-call Cholesky factorisations the LAPLACE-mixture predict
+        // path used to do, at the cost of the off-diagonal covariance
+        // information the corner points carry. Vault note
+        // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org;
+        // Commit M of the K -> L -> M chain.
+        out.buildGrid(/*f0=*/-1.0, /*include_corners=*/false);
         // fit() needs a KernelBuilder + y; the predict-site does that
         // step so the closure captures the right training data at call
         // time. The structural setup (theta0 + H + CCD grid) is enough
