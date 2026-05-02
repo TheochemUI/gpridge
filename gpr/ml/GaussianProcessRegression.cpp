@@ -322,6 +322,17 @@ struct GaussianProcessRegression::SliceLaplaceState {
     // this is ~150 MB; bounded by the per-fit cache lifetime (cleared
     // when the LaplacePosteriorStamp invalidates).
     std::vector<EigenMatrix> L_samples;
+    // Per-sample posterior weights, summing to 1. The slice arm leaves
+    // this empty (uniform 1/M is implied); the PSIS-Laplace arm
+    // populates it with the self-normalised importance weights from
+    // q = N(theta_MAP, H^{-1}) so the predict path forms the weighted
+    // LOTV (sympy proof: python/tests/test_sympy_psis_laplace.py).
+    std::vector<double> sample_weights;
+    // Pareto k_hat diagnostic from the PSIS arm (Vehtari 2024). 0 for
+    // the slice arm. > 0.7 means the proposal under-covers the
+    // posterior tails and the predict should fall back to MAP.
+    double k_hat = 0.0;
+    bool psis_reliable = true;
     // Sampling diagnostics (target-eval count, accepted/stuck counts,
     // total slice steps). Surfaced via getter for the test harness; not
     // load-bearing for predict correctness.
@@ -3607,6 +3618,14 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
 
 bool GaussianProcessRegression::ensureSliceLaplacePosterior()
 {
+    // Route to the PSIS-Laplace path when use_psis_laplace_ is set.
+    // Same cache, same downstream predict, different sampler. The
+    // PSIS path produces the same SliceLaplaceState shape (theta /
+    // alpha / L per sample) plus the per-sample importance weights
+    // and the Pareto k_hat diagnostic. Vault note
+    // PSIS_Laplace_Design_2026_05.org.
+    if (use_psis_laplace_) return ensurePsisLaplacePosterior();
+
     // Reuse the LAPLACE-CCD arm's stamp/signature so the slice cache and
     // the CCD cache invalidate at the same boundaries (training-data
     // change, theta_* shift, kernel-state mutation, MPI rank change).
@@ -3854,6 +3873,253 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     return true;
 }
 
+bool GaussianProcessRegression::ensurePsisLaplacePosterior()
+{
+    // PSIS-Laplace path: replaces the slice burst with K importance
+    // samples drawn from the standard Laplace proposal q(theta) =
+    // N(theta_MAP, H^{-1}). PSIS smooths the upper tail of the
+    // weights and reports k_hat as the reliability diagnostic. SymPy
+    // proof of the weighted LOTV identity used downstream:
+    // python/tests/test_sympy_psis_laplace.py (P1-P6).
+    //
+    // Same cache-validity machinery as the slice path so the same
+    // invalidation triggers (training-data, theta_*, kernel-state,
+    // MPI rank) wipe both.
+    const LaplacePosteriorStamp stamp = currentLaplacePosteriorStamp();
+    if (!stamp.validForPosterior()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    if (slice_laplace_state_ && slice_laplace_state_->valid &&
+        slice_laplace_state_->stamp.matches(stamp)) {
+        return true;
+    }
+
+    if (R_matrix.size() == 0 || sexpat_cov_func == nullptr) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    const Eigen::VectorXd theta_map = packInlaHyperparameters();
+    if (theta_map.size() == 0 || !theta_map.allFinite()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    Eigen::VectorXd y_train = energy_and_gradient;
+    if (y_train.size() == 0) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    // Hessian H = -d^2 log p(theta | y) / dtheta^2 |_{theta_MAP}.
+    // Use the same assembleExactHessian path the LAPLACE-CCD arm
+    // uses (Williams-Rasmussen 5.9 directional curvature with
+    // polarisation-identity recovery of the off-diagonal entries).
+    const int p_dim = static_cast<int>(theta_map.size());
+    Eigen::VectorXd y_for_curv =
+        energy_and_gradient.size() > 0 ? energy_and_gradient : b;
+    Eigen::MatrixXd H;
+    if (!assembleExactHessian(R_indices, R_matrix, y_for_curv, p_dim, H)) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    if (!symmetrizeObservedInformation(H)) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    // Snapshot kernel state; log_target / alpha_fn mutate the kernel
+    // per-sample and the dtor restores at scope exit.
+    laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
+                                         lik_gaussian.get());
+    const bool saved_theta_includes_noise =
+        theta_includes_likelihood_noise_;
+
+    auto log_target = [this, &y_train](const Eigen::VectorXd& theta) {
+        const double e = evaluateEnergyLocalOnly(theta, R_matrix,
+                                                 R_indices, y_train);
+        if (!std::isfinite(e)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return -e;  // log p(theta | y) = -NLML(theta)
+    };
+
+    std::vector<EigenMatrix> L_per_sample;
+    auto alpha_fn = [this, &y_train, &L_per_sample](
+                        const Eigen::VectorXd& theta) {
+        if (local_llt_cache_valid_ &&
+            local_llt_cached_theta_.size() == theta.size() &&
+            local_llt_cached_L_.rows() == y_train.size() &&
+            local_llt_cached_theta_.isApprox(theta)) {
+            const Eigen::VectorXd b_solve =
+                local_llt_cached_L_
+                    .template triangularView<Eigen::Lower>()
+                    .solve(y_train);
+            const Eigen::VectorXd alpha =
+                local_llt_cached_L_.transpose()
+                    .template triangularView<Eigen::Upper>()
+                    .solve(b_solve);
+            L_per_sample.push_back(local_llt_cached_L_);
+            return alpha;
+        }
+        setParameters(theta);
+        EigenMatrix C_local;
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
+                                         /*serial_per_rank=*/true);
+        if (jitter_sigma2 > 0.0) {
+            C_local.diagonal().array() += jitter_sigma2;
+        }
+        Eigen::LLT<EigenMatrix> llt(C_local);
+        if (llt.info() != Eigen::Success) return Eigen::VectorXd();
+        EigenMatrix L =
+            llt.matrixLLT().template triangularView<Eigen::Lower>();
+        L_per_sample.push_back(L);
+        return Eigen::VectorXd(llt.solve(y_train));
+    };
+
+    // Distribute the K samples across MPI ranks the same way the
+    // slice burst does: each rank draws K_per_rank samples with a
+    // distinct RNG seed (rank * 1009 offset), evaluates them locally,
+    // then Allgathers theta + alpha + log_w. L_samples stay local
+    // (memory: avoid mpi_size * K_per_rank * n^2 Bcast).
+    int mpi_rank = 0;
+    int mpi_size = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    }
+#endif
+
+    const int K_total = std::max(1, psis_laplace_opts_.n_samples);
+    const int K_per_rank = (K_total + mpi_size - 1) / mpi_size;
+
+    laplace::PsisLaplaceOptions per_rank_opts = psis_laplace_opts_;
+    per_rank_opts.n_samples = K_per_rank;
+    per_rank_opts.seed = psis_laplace_opts_.seed +
+                         static_cast<std::uint64_t>(mpi_rank) * 1009ULL;
+
+    laplace::PsisLaplace sampler(per_rank_opts);
+    laplace::PsisLaplaceState psis_state;
+    const bool ok_local =
+        sampler.fit(theta_map, H, log_target, alpha_fn, psis_state);
+
+    fit_guard.restore();
+    theta_includes_likelihood_noise_ = saved_theta_includes_noise;
+
+    bool any_failed = !ok_local || !psis_state.valid ||
+                      psis_state.theta_samples.empty();
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_up && mpi_size > 1) {
+        int local_fail = any_failed ? 1 : 0;
+        int global_fail = 0;
+        MPI_Allreduce(&local_fail, &global_fail, 1, MPI_INT, MPI_MAX,
+                      MPI_COMM_WORLD);
+        any_failed = (global_fail != 0);
+    }
+#endif
+
+    if (any_failed) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    auto state = std::make_unique<SliceLaplaceState>();
+    state->stamp = stamp;
+    state->theta_samples = std::move(psis_state.theta_samples);
+    state->alpha_samples = std::move(psis_state.alpha_samples);
+    state->L_samples = std::move(L_per_sample);
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_up && mpi_size > 1) {
+        const Eigen::Index p_h = theta_map.size();
+        const Eigen::Index n_y = y_train.size();
+        // Allgather theta, alpha, and log-weights across ranks. Same
+        // pattern as the slice path.
+        std::vector<double> theta_send(static_cast<size_t>(K_per_rank) *
+                                       static_cast<size_t>(p_h));
+        std::vector<double> alpha_send(static_cast<size_t>(K_per_rank) *
+                                       static_cast<size_t>(n_y));
+        std::vector<double> logw_send(static_cast<size_t>(K_per_rank));
+        for (int k = 0; k < K_per_rank; ++k) {
+            const auto& theta_k = state->theta_samples[k];
+            const auto& alpha_k = state->alpha_samples[k];
+            std::copy(theta_k.data(), theta_k.data() + p_h,
+                      theta_send.data() + static_cast<size_t>(k) * p_h);
+            if (alpha_k.size() == n_y) {
+                std::copy(
+                    alpha_k.data(), alpha_k.data() + n_y,
+                    alpha_send.data() + static_cast<size_t>(k) * n_y);
+            }
+            logw_send[k] = psis_state.log_weights_raw[k];
+        }
+        std::vector<double> theta_recv(static_cast<size_t>(K_per_rank) *
+                                       static_cast<size_t>(mpi_size) *
+                                       static_cast<size_t>(p_h));
+        std::vector<double> alpha_recv(static_cast<size_t>(K_per_rank) *
+                                       static_cast<size_t>(mpi_size) *
+                                       static_cast<size_t>(n_y));
+        std::vector<double> logw_recv(static_cast<size_t>(K_per_rank) *
+                                      static_cast<size_t>(mpi_size));
+        MPI_Allgather(theta_send.data(),
+                      static_cast<int>(K_per_rank * p_h), MPI_DOUBLE,
+                      theta_recv.data(),
+                      static_cast<int>(K_per_rank * p_h), MPI_DOUBLE,
+                      MPI_COMM_WORLD);
+        MPI_Allgather(alpha_send.data(),
+                      static_cast<int>(K_per_rank * n_y), MPI_DOUBLE,
+                      alpha_recv.data(),
+                      static_cast<int>(K_per_rank * n_y), MPI_DOUBLE,
+                      MPI_COMM_WORLD);
+        MPI_Allgather(logw_send.data(), K_per_rank, MPI_DOUBLE,
+                      logw_recv.data(), K_per_rank, MPI_DOUBLE,
+                      MPI_COMM_WORLD);
+
+        const int K_global = K_per_rank * mpi_size;
+        state->theta_samples.clear();
+        state->alpha_samples.clear();
+        state->theta_samples.reserve(K_global);
+        state->alpha_samples.reserve(K_global);
+        std::vector<double> log_w_global(K_global);
+        for (int k = 0; k < K_global; ++k) {
+            Eigen::VectorXd theta_k(p_h);
+            Eigen::VectorXd alpha_k(n_y);
+            std::copy(theta_recv.data() + static_cast<size_t>(k) * p_h,
+                      theta_recv.data() + static_cast<size_t>(k + 1) * p_h,
+                      theta_k.data());
+            std::copy(alpha_recv.data() + static_cast<size_t>(k) * n_y,
+                      alpha_recv.data() + static_cast<size_t>(k + 1) * n_y,
+                      alpha_k.data());
+            log_w_global[k] = logw_recv[k];
+            state->theta_samples.push_back(std::move(theta_k));
+            state->alpha_samples.push_back(std::move(alpha_k));
+        }
+        // Re-normalise weights across the global K. PSIS k_hat is
+        // computed locally on each rank's K_per_rank; for the cache
+        // we re-derive it from the global weights.
+        state->sample_weights = laplace::selfNormalisedWeights(log_w_global);
+        std::vector<double> w_sorted = state->sample_weights;
+        std::sort(w_sorted.begin(), w_sorted.end(),
+                  std::greater<double>());
+        const int M_pareto = std::min(
+            std::max(K_global / 5, 4), K_global - 1);
+        state->k_hat =
+            laplace::estimateParetoKHat(w_sorted, M_pareto);
+    } else
+#endif
+    {
+        state->sample_weights = std::move(psis_state.weights);
+        state->k_hat = psis_state.k_hat;
+    }
+    state->psis_reliable = (state->k_hat <= psis_laplace_opts_.k_hat_threshold);
+    state->n_target_evals = psis_state.n_target_evals;
+    state->valid = true;
+    slice_laplace_state_ = std::move(state);
+    return true;
+}
+
 bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
                                                        bool want_variance)
 {
@@ -3883,11 +4149,23 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     const std::size_t M = thetas.size();
     if (M == 0 || alphas.size() != M) return false;
 
+    // Per-sample posterior weights. Slice arm leaves sample_weights
+    // empty -> treat as uniform 1/M (the unweighted LOTV form). PSIS
+    // arm provides the importance weights from N(theta_MAP, H^{-1});
+    // sympy proof of the weighted LOTV identity P2/P3 in
+    // python/tests/test_sympy_psis_laplace.py.
+    const auto& w_in = slice_laplace_state_->sample_weights;
+    std::vector<double> w(M);
+    if (w_in.size() == M) {
+        std::copy(w_in.begin(), w_in.end(), w.begin());
+    } else {
+        std::fill(w.begin(), w.end(), 1.0 / static_cast<double>(M));
+    }
+
     // Per-sample mean: mu_k = K_train_query(theta_k)^T * alpha_k.
-    // Posterior predictive mean = (1/M) sum_k mu_k.
-    // For variance: also accumulate sum_k mu_k.cwiseProduct(mu_k) so
-    // we can form the between-sample variance Var_theta[mu(theta)] in
-    // one pass over M.
+    // Weighted posterior predictive mean = sum_k w_k mu_k.
+    // For variance: also accumulate sum_k w_k mu_k^2 so we can form
+    // the between-sample variance Var_theta[mu(theta)] in one pass.
     Eigen::VectorXd mu_sum = Eigen::VectorXd::Zero(n_query);
     Eigen::VectorXd mu_sq_sum =
         want_variance ? Eigen::VectorXd::Zero(n_query)
@@ -3907,12 +4185,12 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             K_train_query.transpose() * alphas[k];
         if (mu_k.size() != n_query) continue;
 
-        mu_sum += mu_k;
-        if (want_variance) mu_sq_sum.array() += mu_k.array().square();
+        mu_sum += w[k] * mu_k;
+        if (want_variance)
+            mu_sq_sum.array() += w[k] * mu_k.array().square();
     }
 
-    const double inv_M = 1.0 / static_cast<double>(M);
-    const Eigen::VectorXd mu_avg = inv_M * mu_sum;
+    const Eigen::VectorXd mu_avg = mu_sum;
 
     if (want_variance) {
         // Law-of-total-variance estimator (Commit S, GPOptim-z1r2):
@@ -3988,7 +4266,10 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
 
             const Eigen::VectorXd sigma2_k =
                 (k_diag - quad_form).cwiseMax(0.0);
-            within_sample_local += sigma2_k;
+            // Weighted sum: w_k * sigma_k^2. Slice arm w_k = 1/M
+            // recovers the unweighted average post-Allreduce. PSIS arm
+            // uses the per-sample importance weight directly.
+            within_sample_local += w[k_global] * sigma2_k;
         }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -4002,11 +4283,15 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
                           MPI_SUM, MPI_COMM_WORLD);
         }
 #endif
-        Eigen::VectorXd within_sample_avg = inv_M * within_sample_local;
+        // Weights already contain the 1/M factor (uniform when slice,
+        // PSIS-normalised when PSIS) so the within_sample_local sum is
+        // already the weighted average after Allreduce.
+        Eigen::VectorXd within_sample_avg = within_sample_local;
 
-        // Between-sample variance: Var_theta[ E(y* | y, theta) ].
+        // Between-sample variance: sum_k w_k mu_k^2 - (sum_k w_k mu_k)^2.
+        // Sympy proof: test_P2_weighted_LOTV_identity_K3.
         Eigen::VectorXd between_sample =
-            inv_M * mu_sq_sum - mu_avg.array().square().matrix();
+            mu_sq_sum - mu_avg.array().square().matrix();
         between_sample = between_sample.cwiseMax(0.0);
 
         Eigen::VectorXd var_avg = within_sample_avg + between_sample;
