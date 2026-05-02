@@ -216,6 +216,8 @@ profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 profile-rff-mpip = { cmd = "GPR_PETMAD_UQ_MODES='map delta rff_512' GPR_PETMAD_UQ_REPS=1 GPR_PETMAD_UQ_RANKS=8 GPR_MPIP_OUT_DIR=.pixi/profilers/reports/mpip-rff bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }
 profile-rff-tau = { cmd = "GPR_PETMAD_UQ_MODES='map delta rff_512' GPR_PETMAD_UQ_REPS=1 GPR_PETMAD_UQ_RANKS=8 bash scripts/profile_petmad_uncertainty_tau.sh", depends-on = ["install-tau"] }
 profile-rff-flamegraph = { cmd = "bash scripts/profile_rff_flamegraph.sh" }
+profile-rff-roofline = { cmd = "bash scripts/profile_rff_roofline.sh" }
+profile-rff-cachegrind = { cmd = "bash scripts/profile_rff_cachegrind.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
