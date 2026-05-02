@@ -4391,12 +4391,14 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         const double rel_std =
             std::sqrt(var_acc / static_cast<double>(samples.size())) /
             std::max(mean.norm(), 1.0e-10);
+        // Always log the gate decision so the bench can characterise
+        // the empirical posterior spread distribution.
+        log_man << "Slice-variance gate: rel_std=" << rel_std
+                << " tol=" << slice_variance_skip_tol_
+                << " M=" << samples.size()
+                << " skip=" << (rel_std < slice_variance_skip_tol_ ? 1 : 0)
+                << "\n";
         if (rel_std < slice_variance_skip_tol_) {
-            if (report_level >= 1) {
-                log_man << "Slice-variance SCG-skip: rel_std=" << rel_std
-                        << " < tol=" << slice_variance_skip_tol_
-                        << "; reusing last theta_*.\n";
-            }
             setParameters(last_scg_output_theta_);
             updateModelWithFullData(observation);
             if (is_decomposed_succesfully) return;
