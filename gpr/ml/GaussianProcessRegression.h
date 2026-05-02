@@ -915,6 +915,21 @@ private:
     int warm_start_max_iter_ = 3;
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
+
+    // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
+    // every successful LLT (theta + lower-triangular factor of K(theta) +
+    // jitter). The slice sampler's alpha_fn (ensureSliceLaplacePosterior)
+    // can then short-circuit its Cholesky when called with the same
+    // theta as the immediately-preceding log_target evaluation -- the
+    // common case for accepted slice samples (log_target(prop) is
+    // followed by alpha_fn(prop) for every accepted step). Per-sample
+    // Cholesky cost on the slice burst drops from 2 to 1 in the
+    // common-case path, additive on top of Commit P's chain
+    // distribution. Vault note Cheap_Mean_Bounded_INLA_Adaptive_
+    // Quadrature_2026_05.org.
+    mutable Eigen::VectorXd local_llt_cached_theta_;
+    mutable EigenMatrix local_llt_cached_L_;
+    mutable bool local_llt_cache_valid_ = false;
     std::unique_ptr<LaplacePosteriorState> laplace_posterior_;
 
     // Slice-sampling Laplace cache. Populated by ensureSliceLaplacePosterior
