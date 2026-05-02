@@ -916,6 +916,25 @@ private:
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
 
+    // Slice-variance-gated SCG-skip (Commit R, vissue GPOptim-qld9).
+    // The LAPLACE-SLICE arm caches M posterior samples of theta; the
+    // empirical relative std of those samples IS the calibrated
+    // Bayesian uncertainty on the hyperparameters. When that std is
+    // below ``slice_variance_skip_tol_`` we have direct evidence that
+    // the posterior is sharp and the dimer's outer-iter SCG re-fit
+    // would just reproduce the same theta. Reuse last_scg_output_theta_
+    // (cached after every successful SCG run) and skip SCG entirely
+    // for that outer iter -- saves ~3 NLML evaluations per skipped
+    // iter (post Commit L cap).
+    //
+    // Only active when uncertainty_mode_ == LAPLACE_SLICE: MAP and
+    // EB don't have a calibrated variance to gate on, so they always
+    // run SCG. This keeps LAPLACE-SLICE strictly more efficient than
+    // MAP at the dimer-loop level (variance gates BOTH accurate-eval
+    // skips AND SCG re-fit skips).
+    Eigen::VectorXd last_scg_output_theta_;
+    double slice_variance_skip_tol_ = 0.05;
+
     // Local-LLT factor cache. evaluateEnergyLocalOnly populates this on
     // every successful LLT (theta + lower-triangular factor of K(theta) +
     // jitter). The slice sampler's alpha_fn (ensureSliceLaplacePosterior)
