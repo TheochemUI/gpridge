@@ -31,6 +31,7 @@
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "gpr/Enums.h"
+#include "laplace/PsisLaplace.h"  // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"  // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 
@@ -243,6 +244,17 @@ public:
     /// for the reference path (not yet wired).
     void setUncertaintyMode(UncertaintyMode mode) { uncertainty_mode_ = mode; }
     UncertaintyMode getUncertaintyMode() const { return uncertainty_mode_; }
+
+    /// Switch the LAPLACE_SLICE arm between the doubling slice sampler
+    /// (default, false) and the PSIS-Laplace sampler (Vehtari 2024,
+    /// arXiv:1507.02646 v9, vault note PSIS_Laplace_Design_2026_05.org).
+    /// PSIS-Laplace replaces the slice's M*~5 Cholesky burst with K
+    /// Cholesky decomps + a Pareto k_hat reliability check.
+    void setUsePsisLaplace(bool use) noexcept { use_psis_laplace_ = use; }
+    [[nodiscard]] bool getUsePsisLaplace() const noexcept
+    {
+        return use_psis_laplace_;
+    }
 
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept
@@ -942,7 +954,19 @@ private:
     struct SliceLaplaceState;
     std::unique_ptr<SliceLaplaceState> slice_laplace_state_;
     laplace::SliceSamplerOptions slice_laplace_opts_;
+    laplace::PsisLaplaceOptions psis_laplace_opts_;
+    // When true, ensureSliceLaplacePosterior routes to the PSIS-Laplace
+    // sampler (Vehtari 2024 PSIS, arXiv:1507.02646 v9 + standard
+    // Laplace proposal) instead of the doubling slice sampler. The
+    // resulting SliceLaplaceState has the same shape (theta_samples,
+    // alpha_samples, L_samples populated) plus the per-sample
+    // importance weights in `sample_weights` and the Pareto k_hat
+    // diagnostic in `k_hat`. Switched on via setUsePsisLaplace().
+    // Default false: production stays on the validated slice path
+    // until the PSIS bench shows a real wall + endpoint win.
+    bool use_psis_laplace_ = false;
     [[nodiscard]] bool ensureSliceLaplacePosterior();
+    [[nodiscard]] bool ensurePsisLaplacePosterior();
     [[nodiscard]] bool runSliceLaplacePredict(Observation& image1,
                                               bool want_variance);
     std::uint64_t laplace_model_revision_ = 0;

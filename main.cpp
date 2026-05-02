@@ -252,6 +252,16 @@ struct CliArgs {
     // bounding the per-call Cholesky cost as observations accumulate.
     // --use-prune false to disable (e.g. for unpruned-baseline benches).
     bool use_prune = true;  // --use-prune {true|false}
+
+    // PSIS-Laplace switch for the LAPLACE_SLICE arm. Default false:
+    // production stays on the validated slice path. Set true to use
+    // the Pareto-Smoothed Importance-Sampled Laplace approximation
+    // (Vehtari 2024 PSIS, arXiv:1507.02646 v9 + standard Laplace
+    // proposal). PSIS replaces the slice's M*~5 Cholesky burst with K
+    // Cholesky decomps + a Pareto k_hat reliability check; expected
+    // 3-5x speedup on the variance arm at PET-MAD scale. SymPy proof
+    // of weighted LOTV identity: python/tests/test_sympy_psis_laplace.py.
+    bool use_psis_laplace = false;  // --use-psis-laplace {true|false}
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -288,6 +298,12 @@ CliArgs parseCli(int argc, char** argv)
                   std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
         } else if (std::strcmp(argv[i], "--no-prune") == 0) {
             args.use_prune = false;
+        } else if (std::strcmp(argv[i], "--use-psis-laplace") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_psis_laplace =
+                (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                 std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
         }
     }
     return args;
@@ -333,8 +349,14 @@ int main(int argc, char** argv)
             // grid with M ~ 100 posterior samples drawn from -NLML(theta);
             // per-fit cost is M * ~5 Cholesky upfront, per-predict cost
             // is O(M * n_train * n_query) with no new Cholesky.
+            //
+            // --use-psis-laplace true switches the slice burst to the
+            // PSIS-Laplace path (K Cholesky + Pareto k_hat); see the
+            // setUsePsisLaplace call below.
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::LAPLACE_SLICE);
+            atomic_dimer.getGPRModel()->setUsePsisLaplace(
+                cli.use_psis_laplace);
         } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
             // Empirical Bayes: MAP mean (no Taylor risk on small data)
             // + LAPLACE mixture variance (calibrated for the gate).
