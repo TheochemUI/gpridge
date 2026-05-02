@@ -4562,12 +4562,15 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
                              K_train_query);
 
-    // Layout note: K_train_query is (n_train x n_query). For the
-    // gate, image1.E indexes only the energy-variance entries (per
-    // atom), which correspond to the first N_im rows of K_train_query
-    // when assembleMatrixOfRepetitiveCoordinates lays out columns as
-    // (N_im energies, then N_im * D gradient components). The gate
-    // consumes image1.E only, so we only need to update those entries.
+    // Layout note: K_train_query is (n_train x n_query). The query
+    // axis (columns) is what assembleMatrixOfRepetitiveCoordinates
+    // lays out as (N_im energies, then N_im * D gradient components,
+    // col-major) -- so the first N_im entries of delta_var (a
+    // n_query-length vector) are the per-atom energy variance and
+    // the trailing N_im * D entries are the per-atom-component
+    // gradient variance. The gate consumes image1.E only, but
+    // image1.G is updated alongside for consistency with the slice/
+    // PSIS predict path's writeBMAOutput convention.
     const Eigen::Index n_query = K_train_query.cols();
 
     // g matrix (n_query x p): g(:, j) = K_train_query^T dalpha_dtheta[j].
