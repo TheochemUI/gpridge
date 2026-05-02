@@ -118,6 +118,19 @@ for rank in ${RANKS}; do
             if [[ "${mode}" == "psis" || "${mode}" == "psis-laplace" ]]; then
                 cli_mode="laplace-slice"
                 extra_args+=(--use-psis-laplace true)
+            elif [[ "${mode}" == "delta" ]]; then
+                # LAPLACE-SLICE + INLA-Delta variance (PR #174 winner).
+                # Auto-enables variance gate at tau_rel=1e-5.
+                cli_mode="laplace-slice"
+                extra_args+=(--use-psis-laplace true --use-delta-method true)
+            elif [[ "${mode}" == rff_* ]]; then
+                # rff_<D_rff> e.g. rff_512 -- LAPLACE-SLICE + INLA-Delta
+                # variance + RFF predict mean at the requested D_rff
+                # (PR #167 third layer).
+                cli_mode="laplace-slice"
+                d_rff="${mode#rff_}"
+                extra_args+=(--use-psis-laplace true --use-delta-method true
+                             --rff-features "${d_rff}")
             fi
             start_ns=$(date +%s%N)
             mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
