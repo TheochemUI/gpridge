@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "RFFModel.h"
+
+#include <random>
+
+#include "../auxiliary/InverseDistanceDescriptor.h"
+#include "../linalg/Backend.h"
+
+namespace gpr {
+
+void RFFModel::build(SexpatCF& kernel,
+                     const AtomsConfiguration& conf_info,
+                     const Observation& training_data, int D_rff,
+                     double noise_var, double grad_noise_var) {
+    D_rff_ = D_rff;
+    conf_info_.copy(conf_info);
+
+    int d_feat = InverseDistanceDescriptor::featureDimension(conf_info);
+    Eigen::Index N = training_data.R.rows();
+    Eigen::Index D = training_data.R.cols();  // 3 * N_mov
+
+    // --- Sample frequencies from spectral density ---
+    // The SE kernel with dist_at convention has effective per-feature
+    // variance 1/(2*l^2), giving spectral density N(0, 2/l^2).
+    // s2 = 1/l^2, so std_dev = sqrt(2 * s2) = sqrt(2) / l.
+    FieldMatrixd& ls = kernel.getLengthScaleRef();
+    std::vector<int> pt =
+        InverseDistanceDescriptor::featurePairtypes(conf_info);
+
+    // s2 per pairtype: s2[p] = 1/l_p^2
+    Eigen::Index n_pt = ls.size();
+    Eigen::VectorXd s2(n_pt);
+    for (Eigen::Index p = 0; p < n_pt; ++p) {
+        double l = *(ls.data() + p);
+        s2(p) = 1.0 / (l * l);
+    }
+    // If single lengthscale (non-ARD), replicate to all pairtypes
+    if (n_pt == 1 && conf_info.n_pt > 1) {
+        double ref = s2(0);
+        s2.resize(conf_info.n_pt);
+        s2.setConstant(ref);
+    }
+
+    // Sample W: each column f has std_dev = sqrt(2 * s2[pt[f]])
+    std::mt19937 rng(42);  // fixed seed for reproducibility
+    std::normal_distribution<double> normal(0.0, 1.0);
+    std::uniform_real_distribution<double> uniform(0.0, 2.0 * M_PI);
+
+    W_.resize(D_rff, d_feat);
+    b_.resize(D_rff);
+    for (int f = 0; f < d_feat; ++f) {
+        double std_dev = std::sqrt(2.0 * s2(pt[f]));
+        for (int r = 0; r < D_rff; ++r) {
+            W_(r, f) = normal(rng) * std_dev;
+        }
+    }
+    for (int r = 0; r < D_rff; ++r) {
+        b_(r) = uniform(rng);
+    }
+
+    double sigma = std::sqrt(kernel.getMagnSigma2());
+    c_ = sigma * std::sqrt(2.0 / D_rff);
+
+    // --- Build design matrix Z ---
+    // Layout: [energy rows (N); gradient rows (N*D)]
+    // Gradient rows are in column-major order within each point:
+    //   row N + (i-1)*D + d for point i, dimension d (0-indexed: N + i*D + d)
+    Eigen::Index n_obs = N * (1 + D);
+    EigenMatrix Z(n_obs, D_rff);
+    Z.setZero();
+
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+
+    for (Eigen::Index i = 0; i < N; ++i) {
+        // Extract coordinates for point i as (1 x D) Coord
+        Coord xi(1, D);
+        xi.row(0) = training_data.R.row(i);
+
+        InverseDistanceDescriptor::computeWithJacobian(
+            xi, conf_info, phi, J_phi);
+
+        // u = W * phi + b
+        Eigen::VectorXd u = W_ * phi + b_;
+
+        // Energy feature row: z = c * cos(u)
+        Eigen::VectorXd z = c_ * u.array().cos().matrix();
+        Z.row(i) = z.transpose();
+
+        // Gradient feature rows: J_z = -c * sin(u) .* (W * J_phi)
+        // J_z is (D_rff x D), each column d gives the gradient feature row
+        Eigen::VectorXd sin_u = u.array().sin().matrix();
+        EigenMatrix WJ = W_ * J_phi;  // (D_rff x D)
+        for (Eigen::Index d = 0; d < D; ++d) {
+            // Row index: N + i*D + d
+            Z.row(N + i * D + d) =
+                (-c_ * sin_u.array() * WJ.col(d).array()).matrix().transpose();
+        }
+    }
+
+    // --- Noise precision vector ---
+    Eigen::VectorXd prec(n_obs);
+    prec.head(N).setConstant(1.0 / noise_var);
+    prec.tail(N * D).setConstant(1.0 / grad_noise_var);
+
+    // --- BLR: A = Z^T diag(prec) Z + I ---
+    // ZtP = Z^T * diag(prec), shape (D_rff x n_obs)
+    EigenMatrix ZtP = Z.transpose();
+    for (Eigen::Index j = 0; j < n_obs; ++j) {
+        ZtP.col(j) *= prec(j);
+    }
+
+    EigenMatrix A = ZtP * Z;
+    A.diagonal().array() += 1.0;
+
+    // Cholesky decomposition
+    bool ok = linalg::cholesky(A, L_chol_);
+    if (!ok) {
+        // Fallback: add more regularization
+        A.diagonal().array() += 1e-6;
+        ok = linalg::cholesky(A, L_chol_);
+    }
+
+    // alpha = A^{-1} * Z^T * diag(prec) * y
+    // Assemble y vector in blocked layout: [E; G]
+    Eigen::VectorXd y(n_obs);
+    for (Eigen::Index i = 0; i < N; ++i) {
+        y(i) = training_data.E(i, 0);
+    }
+    for (Eigen::Index i = 0; i < N; ++i) {
+        for (Eigen::Index d = 0; d < D; ++d) {
+            y(N + i * D + d) = training_data.G(i, d);
+        }
+    }
+
+    Eigen::VectorXd rhs = ZtP * y;
+    Eigen::VectorXd tmp = linalg::forward_solve(L_chol_, rhs);
+    alpha_ = linalg::back_solve(L_chol_, tmp);
+
+    built_ = true;
+}
+
+void RFFModel::calculatePotential(Observation& image) const {
+    Eigen::Index N_test = image.R.rows();
+    Eigen::Index D = image.R.cols();
+
+    image.E.resize(N_test, 1);
+    image.G.resize(N_test, D);
+
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+
+    for (Eigen::Index i = 0; i < N_test; ++i) {
+        Coord xi(1, D);
+        xi.row(0) = image.R.row(i);
+
+        InverseDistanceDescriptor::computeWithJacobian(
+            xi, conf_info_, phi, J_phi);
+
+        Eigen::VectorXd u = W_ * phi + b_;
+        Eigen::VectorXd z = c_ * u.array().cos().matrix();
+
+        // Energy prediction
+        image.E(i, 0) = z.dot(alpha_);
+
+        // Gradient prediction: G_d = J_z[:,d]^T * alpha
+        Eigen::VectorXd sin_u = u.array().sin().matrix();
+        EigenMatrix WJ = W_ * J_phi;  // (D_rff x D)
+        for (Eigen::Index d = 0; d < D; ++d) {
+            Eigen::VectorXd jz_d =
+                (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
+            image.G(i, d) = jz_d.dot(alpha_);
+        }
+    }
+}
+
+void RFFModel::calculateVariance(Observation& image) const {
+    Eigen::Index N_test = image.R.rows();
+    Eigen::Index D = image.R.cols();
+
+    image.E.resize(N_test, 1);
+    image.G.resize(N_test, D);
+
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+
+    for (Eigen::Index i = 0; i < N_test; ++i) {
+        Coord xi(1, D);
+        xi.row(0) = image.R.row(i);
+
+        InverseDistanceDescriptor::computeWithJacobian(
+            xi, conf_info_, phi, J_phi);
+
+        Eigen::VectorXd u = W_ * phi + b_;
+        Eigen::VectorXd z = c_ * u.array().cos().matrix();
+
+        // Energy variance: var(E) = z^T A^{-1} z = ||L^{-1} z||^2
+        Eigen::VectorXd v = linalg::forward_solve(L_chol_, z);
+        image.E(i, 0) = v.dot(v);
+
+        // Gradient variance
+        Eigen::VectorXd sin_u = u.array().sin().matrix();
+        EigenMatrix WJ = W_ * J_phi;
+        for (Eigen::Index d = 0; d < D; ++d) {
+            Eigen::VectorXd jz_d =
+                (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
+            Eigen::VectorXd v_d = linalg::forward_solve(L_chol_, jz_d);
+            image.G(i, d) = v_d.dot(v_d);
+        }
+    }
+}
+
+}  // namespace gpr

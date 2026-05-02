@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_ML_RFFMODEL_H_
+#define GPR_ML_RFFMODEL_H_
+
+#include <Eigen/Dense>
+
+#include "../../backend/Macros.h"
+#include "../../structures/Structures.h"
+#include "../covariance_functions/SexpatCF.h"
+
+namespace gpr {
+
+/**
+ * @brief Random Fourier Features (RFF) approximation to the SE kernel.
+ *
+ * Approximates the SexpatCF kernel with D_rff random cosine features,
+ * then solves Bayesian linear regression in the feature space. Training
+ * cost is O(N * D * D_rff + D_rff^3), prediction is O(D_rff * D) per
+ * test point -- compared to O((N*(D+1))^3) for exact GP.
+ *
+ * The spectral density of the SE kernel with effective variance
+ * 1/(2*l^2) per feature is N(0, 2/l^2). Per-pairtype ARD lengthscales
+ * are applied: each feature f has pairtype p(f), and
+ * W[:,f] ~ N(0, 2/l_p^2).
+ *
+ * Workflow:
+ *   1. Train exact GP on subset to optimize hyperparameters
+ *   2. Call build() with trained kernel and all training data
+ *   3. Call calculatePotential() / calculateVariance() for prediction
+ *
+ * @note The factor-of-2 convention: dist_at computes
+ *   d = sqrt(sum 2*s2*delta^2), and the kernel is k = sigma^2 * exp(-0.5*d^2).
+ *   Expanding: k = sigma^2 * exp(-sum s2*delta^2) where s2 = 1/l^2.
+ *   This is an SE kernel with effective variance 1/(2*l^2) per feature,
+ *   so the spectral density is N(0, 2*s2*I) = N(0, 2/l^2 * I).
+ *
+ * @see InverseDistanceDescriptor for the feature map from Cartesian
+ *   coordinates to inverse distances.
+ * @see SexpatCF for the exact kernel this approximates.
+ */
+class RFFModel {
+public:
+    /**
+     * @brief Build the RFF model from trained hyperparameters and data.
+     *
+     * @param kernel Trained SexpatCF with optimized magnSigma2 and
+     *   lengthScale values.
+     * @param conf_info Atom configuration (for descriptor computation).
+     * @param training_data All training observations (R, E, G).
+     * @param D_rff Number of random features.
+     * @param noise_var Energy observation noise variance.
+     * @param grad_noise_var Gradient observation noise variance.
+     */
+    void build(SexpatCF& kernel,
+               const AtomsConfiguration& conf_info,
+               const Observation& training_data,
+               int D_rff,
+               double noise_var = 1e-6,
+               double grad_noise_var = 1e-4);
+
+    /**
+     * @brief Predict energy and gradient at test configurations.
+     *
+     * Fills image.E and image.G from the RFF model.
+     *
+     * @param[in,out] image Observation with R set; E and G are filled.
+     */
+    void calculatePotential(Observation& image) const;
+
+    /**
+     * @brief Predict energy/gradient variance at test configurations.
+     *
+     * Fills image.E and image.G with predictive variances.
+     *
+     * @param[in,out] image Observation with R set; E and G filled with
+     *   variances.
+     */
+    void calculateVariance(Observation& image) const;
+
+    bool isBuilt() const { return built_; }
+
+private:
+    bool built_ = false;
+    int D_rff_ = 0;
+
+    EigenMatrix W_;            // (D_rff x d_feat) frequency matrix
+    Eigen::VectorXd b_;        // (D_rff,) random phases
+    double c_ = 0.0;          // sigma * sqrt(2/D_rff)
+
+    Eigen::VectorXd alpha_;    // (D_rff,) BLR weights
+    EigenMatrix L_chol_;       // (D_rff x D_rff) Cholesky factor of A
+
+    AtomsConfiguration conf_info_;
+};
+
+}  // namespace gpr
+
+#endif  // GPR_ML_RFFMODEL_H_
