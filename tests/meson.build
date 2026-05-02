@@ -45,6 +45,8 @@ test_array = [  #
         files('gpr/ml/laplace/TCovSecondOrderTest.cpp')],
     ['test_stein_variational',
         files('gpr/ml/laplace/SteinVariationalTest.cpp')],
+    ['test_slice_sampler',
+        files('gpr/ml/laplace/SliceSamplerTest.cpp')],
     ['test_cache_free_fit_cost',
         files('gpr/ml/laplace/CacheFreeFitCostTest.cpp')],
     ['test_observation_lik',
