@@ -173,10 +173,13 @@ def main() -> None:
     parser.add_argument(
         "--out-dir",
         type=pathlib.Path,
-        default=pathlib.Path(
-            "/home/rgoswami/Git/Github/TeX/gpr_optim_jcim/src/figures"
+        default=pathlib.Path("bench_data/inla_delta/figures"),
+        help=(
+            "Directory to write paper-ready PDF figures. Default is the "
+            "in-tree bench_data/inla_delta/figures/; the JCIM build copies "
+            "from there into TeX/gpr_optim_jcim/src/figures/ at paper-build "
+            "time."
         ),
-        help="Directory to write paper-ready PDF figures",
     )
     args = parser.parse_args()
 
