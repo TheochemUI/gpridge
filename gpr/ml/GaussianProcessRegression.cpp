@@ -3665,19 +3665,124 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         return Eigen::VectorXd(llt.solve(y_train));
     };
 
-    laplace::SliceSampler sampler(slice_laplace_opts_);
+    // Distribute M slice chains round-robin across MPI ranks (mirror of
+    // Commit D's per-particle SVGD distribution). Each rank runs an
+    // independent slice chain (different seed = different sample
+    // trajectory; chains are independent by construction) producing
+    // ~M / mpi_size samples; an Allgatherv at the end collects them
+    // into the global cache. Per-rank wall on the slice burst drops
+    // from M * burst to (M / mpi_size) * burst -- ideal mpi_size-x
+    // speedup since chains have no cross-dependencies.
+    int mpi_rank = 0;
+    int mpi_size = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    }
+#endif
+
+    const int M_total = std::max(1, slice_laplace_opts_.n_samples);
+    const int M_per_rank =
+        (M_total + mpi_size - 1) / mpi_size;  // ceil(M / mpi_size)
+
+    laplace::SliceSamplerOptions per_rank_opts = slice_laplace_opts_;
+    per_rank_opts.n_samples = M_per_rank;
+    // Distinct seed per rank so chains diverge into different parts of
+    // the posterior. Same logic as Commit D's seed offset by rank.
+    per_rank_opts.seed = slice_laplace_opts_.seed +
+                         static_cast<std::uint64_t>(mpi_rank) * 1009ULL;
+
+    laplace::SliceSampler sampler(per_rank_opts);
     laplace::SliceSamplerState sampler_state;
-    const bool ok = sampler.sample(theta_init, log_target, alpha_fn,
-                                   sampler_state);
+    const bool ok_local = sampler.sample(theta_init, log_target, alpha_fn,
+                                         sampler_state);
     fit_guard.restore();
     theta_includes_likelihood_noise_ = saved_theta_includes_noise;
 
-    if (!ok || sampler_state.theta_samples.empty() ||
-        sampler_state.alpha_cache.size() !=
-            sampler_state.theta_samples.size()) {
+    bool any_failed = !ok_local || sampler_state.theta_samples.empty() ||
+                      sampler_state.alpha_cache.size() !=
+                          sampler_state.theta_samples.size();
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_up && mpi_size > 1) {
+        // OR-reduce per-rank failure flag so any rank's failure aborts
+        // the whole Allgather (avoids gathering uninitialised buffers).
+        int local_fail = any_failed ? 1 : 0;
+        int global_fail = 0;
+        MPI_Allreduce(&local_fail, &global_fail, 1, MPI_INT, MPI_MAX,
+                      MPI_COMM_WORLD);
+        any_failed = (global_fail != 0);
+    }
+#endif
+
+    if (any_failed) {
         slice_laplace_state_.reset();
         return false;
     }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_up && mpi_size > 1) {
+        const Eigen::Index p = theta_init.size();
+        const Eigen::Index n = y_train.size();
+        // Stack all M_per_rank theta and alpha samples into contiguous
+        // buffers, then Allgatherv into the global stack. Use Allgather
+        // (fixed M_per_rank per rank) -- the M_total = M_per_rank *
+        // mpi_size convention pads up to the next multiple of mpi_size
+        // so all ranks contribute the same count. The trailing
+        // overshoot (if M_total > slice_laplace_opts_.n_samples) is
+        // accepted; it just gives a slightly larger cache than asked.
+        std::vector<double> theta_send(static_cast<size_t>(M_per_rank) *
+                                       static_cast<size_t>(p));
+        std::vector<double> alpha_send(static_cast<size_t>(M_per_rank) *
+                                       static_cast<size_t>(n));
+        for (int k = 0; k < M_per_rank; ++k) {
+            const auto& theta_k = sampler_state.theta_samples[k];
+            const auto& alpha_k = sampler_state.alpha_cache[k];
+            std::copy(theta_k.data(), theta_k.data() + p,
+                      theta_send.data() + static_cast<size_t>(k) * p);
+            std::copy(alpha_k.data(), alpha_k.data() + n,
+                      alpha_send.data() + static_cast<size_t>(k) * n);
+        }
+
+        std::vector<double> theta_recv(static_cast<size_t>(M_per_rank) *
+                                       static_cast<size_t>(mpi_size) *
+                                       static_cast<size_t>(p));
+        std::vector<double> alpha_recv(static_cast<size_t>(M_per_rank) *
+                                       static_cast<size_t>(mpi_size) *
+                                       static_cast<size_t>(n));
+        MPI_Allgather(theta_send.data(),
+                      static_cast<int>(M_per_rank * p), MPI_DOUBLE,
+                      theta_recv.data(),
+                      static_cast<int>(M_per_rank * p), MPI_DOUBLE,
+                      MPI_COMM_WORLD);
+        MPI_Allgather(alpha_send.data(),
+                      static_cast<int>(M_per_rank * n), MPI_DOUBLE,
+                      alpha_recv.data(),
+                      static_cast<int>(M_per_rank * n), MPI_DOUBLE,
+                      MPI_COMM_WORLD);
+
+        const int M_global = M_per_rank * mpi_size;
+        sampler_state.theta_samples.clear();
+        sampler_state.alpha_cache.clear();
+        sampler_state.theta_samples.reserve(M_global);
+        sampler_state.alpha_cache.reserve(M_global);
+        for (int k = 0; k < M_global; ++k) {
+            Eigen::VectorXd theta_k(p);
+            Eigen::VectorXd alpha_k(n);
+            std::copy(theta_recv.data() + static_cast<size_t>(k) * p,
+                      theta_recv.data() + static_cast<size_t>(k + 1) * p,
+                      theta_k.data());
+            std::copy(alpha_recv.data() + static_cast<size_t>(k) * n,
+                      alpha_recv.data() + static_cast<size_t>(k + 1) * n,
+                      alpha_k.data());
+            sampler_state.theta_samples.push_back(std::move(theta_k));
+            sampler_state.alpha_cache.push_back(std::move(alpha_k));
+        }
+    }
+#endif
 
     auto state = std::make_unique<SliceLaplaceState>();
     state->stamp = stamp;
