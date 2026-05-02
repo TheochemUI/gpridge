@@ -311,6 +311,15 @@ int main(int argc, char** argv)
         if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::LAPLACE);
+        } else if (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
+                   std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0) {
+            // Slice-sampling Laplace marginalisation (Murray & Adams
+            // 2010 NIPS, Neal 2003 doubling slice). Replaces the CCD
+            // grid with M ~ 100 posterior samples drawn from -NLML(theta);
+            // per-fit cost is M * ~5 Cholesky upfront, per-predict cost
+            // is O(M * n_train * n_query) with no new Cholesky.
+            atomic_dimer.getGPRModel()->setUncertaintyMode(
+                gpr::UncertaintyMode::LAPLACE_SLICE);
         } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
             // Empirical Bayes: MAP mean (no Taylor risk on small data)
             // + LAPLACE mixture variance (calibrated for the gate).

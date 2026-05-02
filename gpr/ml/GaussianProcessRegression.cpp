@@ -19,6 +19,7 @@
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
 #include "laplace/ScopedKernelState.h"
+#include "laplace/SliceSampler.h"
 #include "laplace/SteinVariational.h"
 #include "gpr/Enums.h"
 #include "gpr/prior/CovalentBondPrior.h"
@@ -296,6 +297,26 @@ struct GaussianProcessRegression::LaplacePosteriorState {
     LaplacePosteriorSignature signature;
     LaplaceINLA laplace;
     std::vector<LaplacePosteriorFactor> factors;
+    bool valid = false;
+};
+
+struct GaussianProcessRegression::SliceLaplaceState {
+    // Stamp used for cache-validity checks. Defined out of line because
+    // LaplacePosteriorStamp is private to the .cpp.
+    LaplacePosteriorStamp stamp;
+    // M = slice_laplace_opts_.n_samples posterior samples drawn by the
+    // doubling slice (Neal 2003) on the GP NLML target. theta_samples[k]
+    // is the hyperparameter sample, alpha_samples[k] = K(theta_k)^-1 y
+    // is the cached predict-side coefficient.
+    std::vector<Eigen::VectorXd> theta_samples;
+    std::vector<Eigen::VectorXd> alpha_samples;
+    // Sampling diagnostics (target-eval count, accepted/stuck counts,
+    // total slice steps). Surfaced via getter for the test harness; not
+    // load-bearing for predict correctness.
+    int n_target_evals = 0;
+    int n_accepted = 0;
+    int n_stuck = 0;
+    int n_steps = 0;
     bool valid = false;
 };
 
@@ -1764,6 +1785,9 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
         // is unreliable but the K-grid mixture variance is still
         // informative.
         calculateVarianceLaplace(image1);
+        return;
+    case UncertaintyMode::LAPLACE_SLICE:
+        calculateVarianceLaplaceSlice(image1);
         return;
     case UncertaintyMode::BMA:
         calculateVarianceBMA(image1);
@@ -3396,6 +3420,9 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
     case UncertaintyMode::LAPLACE:
         calculatePotentialLaplace(image1);
         return;
+    case UncertaintyMode::LAPLACE_SLICE:
+        calculatePotentialLaplaceSlice(image1);
+        return;
     case UncertaintyMode::SVGD:
         calculatePotentialSVGD(image1);
         return;
@@ -3551,6 +3578,203 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
     // produce small negatives near zero-uncertainty query points.
     Eigen::VectorXd v = pred.variance.cwiseMax(0.0);
     writeBMAOutput(v, N_im, D, image1);
+}
+
+bool GaussianProcessRegression::ensureSliceLaplacePosterior()
+{
+    // Reuse the LAPLACE-CCD arm's stamp/signature so the slice cache and
+    // the CCD cache invalidate at the same boundaries (training-data
+    // change, theta_* shift, kernel-state mutation, MPI rank change).
+    // Mirrors ensureLaplacePosterior structurally.
+    const LaplacePosteriorStamp stamp = currentLaplacePosteriorStamp();
+    if (!stamp.validForPosterior()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    if (slice_laplace_state_ && slice_laplace_state_->valid &&
+        slice_laplace_state_->stamp.matches(stamp)) {
+        return true;
+    }
+
+    if (R_matrix.size() == 0 || sexpat_cov_func == nullptr) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    const Eigen::VectorXd theta_init = packInlaHyperparameters();
+    if (theta_init.size() == 0 || !theta_init.allFinite()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    Eigen::VectorXd y_train = energy_and_gradient;
+    if (y_train.size() == 0) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    // Snapshot kernel state; both log-target and alpha_fn mutate
+    // (magn, ls, sigma2) per slice step. Restored at scope exit so
+    // MAP-path callers see the original kernel.
+    laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
+                                         lik_gaussian.get());
+    const bool saved_theta_includes_noise =
+        theta_includes_likelihood_noise_;
+
+    // log-target: -NLML(theta). evaluateEnergyLocalOnly does an Eigen
+    // LLT internally (no MPI collectives). Slice burst must be local-
+    // per-rank like the SVGD per-particle oracle in
+    // fitSVGDFromScratch -- the slice chain on rank k diverges from
+    // rank k+1, so a collective inside the target would deadlock.
+    auto log_target = [this, &y_train](const Eigen::VectorXd& theta) {
+        const double e = evaluateEnergyLocalOnly(theta, R_matrix,
+                                                 R_indices, y_train);
+        if (!std::isfinite(e)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return -e;  // log p(theta | y) = -NLML
+    };
+
+    // alpha_fn: K(theta_k)^-1 y at the accepted theta_k. Re-runs the
+    // local Cholesky (~one extra factorisation per accepted sample);
+    // sharing state with log_target would couple the slice sampler
+    // to the LLT internals and is not worth the abstraction cost.
+    auto alpha_fn = [this, &y_train](const Eigen::VectorXd& theta) {
+        setParameters(theta);
+        EigenMatrix C_local;
+        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
+                                         /*serial_per_rank=*/true);
+        if (jitter_sigma2 > 0.0) {
+            C_local.diagonal().array() += jitter_sigma2;
+        }
+        Eigen::LLT<EigenMatrix> llt(C_local);
+        if (llt.info() != Eigen::Success) {
+            return Eigen::VectorXd();  // signals failure to the sampler
+        }
+        return Eigen::VectorXd(llt.solve(y_train));
+    };
+
+    laplace::SliceSampler sampler(slice_laplace_opts_);
+    laplace::SliceSamplerState sampler_state;
+    const bool ok = sampler.sample(theta_init, log_target, alpha_fn,
+                                   sampler_state);
+    fit_guard.restore();
+    theta_includes_likelihood_noise_ = saved_theta_includes_noise;
+
+    if (!ok || sampler_state.theta_samples.empty() ||
+        sampler_state.alpha_cache.size() !=
+            sampler_state.theta_samples.size()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    auto state = std::make_unique<SliceLaplaceState>();
+    state->stamp = stamp;
+    state->theta_samples = std::move(sampler_state.theta_samples);
+    state->alpha_samples = std::move(sampler_state.alpha_cache);
+    state->n_target_evals = sampler_state.n_target_evals;
+    state->n_accepted = sampler_state.n_accepted;
+    state->n_stuck = sampler_state.n_stuck;
+    state->n_steps = sampler_state.n_steps;
+    state->valid = true;
+    slice_laplace_state_ = std::move(state);
+    return true;
+}
+
+bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
+                                                       bool want_variance)
+{
+    if (!ensureSliceLaplacePosterior()) return false;
+    if (!slice_laplace_state_ || !slice_laplace_state_->valid) return false;
+
+    const Index_t N_im = static_cast<Index_t>(image1.R.rows());
+    const Index_t D = static_cast<Index_t>(image1.R.cols());
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+
+    const Eigen::Index n_query = R_mod.rows();
+    const Eigen::Index expected =
+        static_cast<Eigen::Index>(N_im) * (D + 1);
+    if (n_query != expected) return false;
+
+    // Snapshot kernel state; per-sample setParameters mutates and we
+    // restore at scope exit so subsequent MAP-path predicts see the
+    // original kernel.
+    laplace::ScopedKernelState predict_guard(*sexpat_cov_func, sigma2,
+                                             lik_gaussian.get());
+
+    const auto& thetas = slice_laplace_state_->theta_samples;
+    const auto& alphas = slice_laplace_state_->alpha_samples;
+    const std::size_t M = thetas.size();
+    if (M == 0 || alphas.size() != M) return false;
+
+    // Per-sample mean: mu_k = K_train_query(theta_k)^T * alpha_k.
+    // Posterior predictive mean = (1/M) sum_k mu_k.
+    // For variance: also accumulate sum_k mu_k.cwiseProduct(mu_k) so
+    // we can form the between-sample variance Var_theta[mu(theta)] in
+    // one pass over M.
+    Eigen::VectorXd mu_sum = Eigen::VectorXd::Zero(n_query);
+    Eigen::VectorXd mu_sq_sum =
+        want_variance ? Eigen::VectorXd::Zero(n_query)
+                      : Eigen::VectorXd();
+
+    for (std::size_t k = 0; k < M; ++k) {
+        if (thetas[k].size() == 0 || alphas[k].size() == 0) continue;
+        setParameters(thetas[k]);
+
+        EigenMatrix K_train_query;
+        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
+                                 K_train_query);
+        // K_train_query is (n_train x n_query); align dims with alpha_k.
+        if (K_train_query.rows() != alphas[k].size()) continue;
+
+        const Eigen::VectorXd mu_k =
+            K_train_query.transpose() * alphas[k];
+        if (mu_k.size() != n_query) continue;
+
+        mu_sum += mu_k;
+        if (want_variance) mu_sq_sum.array() += mu_k.array().square();
+    }
+
+    const double inv_M = 1.0 / static_cast<double>(M);
+    const Eigen::VectorXd mu_avg = inv_M * mu_sum;
+
+    if (want_variance) {
+        // Between-sample variance of the posterior mean. The within-
+        // sample variance E_theta[var(theta)] is left for a follow-up
+        // (requires K^-1 k_cross per sample per query, doubling per-
+        // predict cost). For broad hyperparameter posteriors -- the
+        // only regime where LAPLACE differs from MAP -- the between-
+        // sample term dominates, so this is fit-for-purpose for
+        // variance-gated acquisition. Documented in vault note
+        // Slice_Sampling_Laplace_Design_2026_05.org.
+        Eigen::VectorXd var_avg =
+            inv_M * mu_sq_sum - mu_avg.array().square().matrix();
+        var_avg = var_avg.cwiseMax(0.0);  // clip round-off negatives
+        writeBMAOutput(var_avg, N_im, D, image1);
+    } else {
+        writeBMAOutput(mu_avg, N_im, D, image1);
+    }
+    return true;
+}
+
+void GaussianProcessRegression::calculatePotentialLaplaceSlice(
+    Observation& image1)
+{
+    if (!runSliceLaplacePredict(image1, /*want_variance=*/false)) {
+        calculatePotential(image1);
+        return;
+    }
+    ++num_of_potential_calls;
+}
+
+void GaussianProcessRegression::calculateVarianceLaplaceSlice(
+    Observation& image1)
+{
+    if (!runSliceLaplacePredict(image1, /*want_variance=*/true)) {
+        calculateVariance(image1);
+        return;
+    }
 }
 
 bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
