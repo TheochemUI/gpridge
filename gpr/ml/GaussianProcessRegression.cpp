@@ -4222,6 +4222,29 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
 
+    // Bounded INLA-style trust update via SCG cap. Once we have a
+    // previous accepted optimisation (post-warmup), cap SCG's NLML
+    // budget to warm_start_max_iter_ (default 3) so each subsequent
+    // outer dimer iter does at most 2-3 NLML evaluations instead of
+    // the full ~10. The previous theta_* is the warm-start seed; SCG
+    // refines it with a small budget. If SCG returns failedOptimizer
+    // the cap is dropped once and we retry with the original budget
+    // (warm_start_recently_failed_ stays high for the next call so we
+    // don't oscillate). Vault note
+    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org.
+    const int saved_max_iter = scg_opt_settings.common.max_iter;
+    bool warm_start_capped = false;
+    if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
+        warm_start_max_iter_ > 0 &&
+        warm_start_max_iter_ < saved_max_iter) {
+        scg_opt_settings.common.max_iter = warm_start_max_iter_;
+        warm_start_capped = true;
+        if (report_level >= 1) {
+            log_man << "Warm-start trust update active: SCG capped at "
+                    << warm_start_max_iter_ << " iters.\n";
+        }
+    }
+
     while (retry_count <= max_retries) {
         // 1. Select a subset of data for efficient optimization based on the
         // current history size.
@@ -4237,6 +4260,22 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Eigen::VectorXd optimized_parameters =
             performHyperparameterOptimization(optimization_observation);
         sexpat_cov_func->clearDistanceCache();
+
+        // Warm-start retry: if the cap was active and SCG failed,
+        // drop the cap once and rerun with the full max_iter budget
+        // before falling through to the FPS-history retry below.
+        if (failedOptimizer && warm_start_capped) {
+            warm_start_capped = false;
+            warm_start_recently_failed_ = true;
+            scg_opt_settings.common.max_iter = saved_max_iter;
+            failedOptimizer = false;
+            if (report_level >= 1) {
+                log_man << "Warm-start trust step failed; retrying SCG with "
+                           "full max_iter = "
+                        << saved_max_iter << ".\n";
+            }
+            continue;  // do not increment retry_count
+        }
 
         // If the numerical optimization itself fails, retrying with more data
         // is unlikely to help. We break the loop and proceed with the failed
@@ -4297,6 +4336,18 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         }
         setParameters(fallback_parameters);
         updateModelWithFullData(observation);
+    }
+
+    // Restore the SCG max_iter override (if any) and update the
+    // warm-start eligibility flags for the next call.
+    scg_opt_settings.common.max_iter = saved_max_iter;
+    if (!failedOptimizer && is_decomposed_succesfully) {
+        prev_optimization_succeeded_ = true;
+        // One successful re-run with the full budget clears the recent-
+        // failure flag so the next call gets the warm-start cap again.
+        warm_start_recently_failed_ = false;
+    } else {
+        prev_optimization_succeeded_ = false;
     }
 }
 
