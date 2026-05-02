@@ -4377,16 +4377,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // arxiv 2510.06030) hyperparameters stabilise fast; this lets us
     // act on that observation in a calibrated way rather than via
     // an ad-hoc theta-drift heuristic.
-    log_man << "[R-diag] optimize entered: mode="
-            << static_cast<int>(uncertainty_mode_)
-            << " last_scg_size=" << last_scg_output_theta_.size()
-            << " slice_state="
-            << (slice_laplace_state_ ? "yes" : "no")
-            << " slice_valid="
-            << (slice_laplace_state_ && slice_laplace_state_->valid ? "yes" : "no")
-            << " M="
-            << (slice_laplace_state_ ? slice_laplace_state_->theta_samples.size() : 0)
-            << "\n";
     if (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
         last_scg_output_theta_.size() > 0 && slice_laplace_state_ &&
         slice_laplace_state_->valid &&
