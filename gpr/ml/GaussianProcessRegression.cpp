@@ -333,6 +333,24 @@ struct GaussianProcessRegression::SliceLaplaceState {
     // posterior tails and the predict should fall back to MAP.
     double k_hat = 0.0;
     bool psis_reliable = true;
+    // Delta-method INLA cache (Rue 2009 sec 3.2; GPstuff INLA mode 0
+    // 'gaussian'). Populated by ensureLaplaceDeltaCache when the
+    // delta_method flag is set; replaces the LOTV sampling loop with
+    // the analytical formula
+    //   Var[mu(x*) | y] = Var_MAP(x*) + g(x*)^T H^{-1} g(x*),
+    //   g(x*)_j = k_cross^T * dalpha/dtheta_j  (j = 1..p)
+    // SymPy proof D1-D7 in python/tests/test_sympy_inla_delta.py.
+    bool delta_method = false;
+    // Upper-triangular Cholesky factor U of the Hessian H = U^T U at
+    // theta_MAP. The between-sample variance per query x* is
+    // ||U^{-T} g(x*)||^2; precomputing U avoids per-query Cholesky.
+    EigenMatrix hessian_chol_U;
+    // dalpha/dtheta_j = -K^{-1} (dK/dtheta_j) alpha for j = 1..p,
+    // computed once at theta_MAP via the cached training-cov
+    // Cholesky L. Per-query g_j = k_cross^T dalpha_dtheta[j] is a
+    // single matvec, so per-call delta-method cost is O(p N n_q)
+    // (no per-call Cholesky, no per-call sampling loop).
+    std::vector<Eigen::VectorXd> dalpha_dtheta;
     // Sampling diagnostics (target-eval count, accepted/stuck counts,
     // total slice steps). Surfaced via getter for the test harness; not
     // load-bearing for predict correctness.
@@ -1810,7 +1828,11 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
         calculateVarianceLaplace(image1);
         return;
     case UncertaintyMode::LAPLACE_SLICE:
-        calculateVarianceLaplaceSlice(image1);
+        if (use_delta_method_) {
+            calculateVarianceLaplaceDelta(image1);
+        } else {
+            calculateVarianceLaplaceSlice(image1);
+        }
         return;
     case UncertaintyMode::BMA:
         calculateVarianceBMA(image1);
@@ -4352,6 +4374,245 @@ void GaussianProcessRegression::calculateVarianceLaplaceSlice(
     if (!runSliceLaplacePredict(image1, /*want_variance=*/true)) {
         calculateVariance(image1);
         return;
+    }
+}
+
+bool GaussianProcessRegression::ensureLaplaceDeltaCache()
+{
+    // INLA Gaussian-mode delta-method variance cache (Rue 2009 sec
+    // 3.2; GPstuff INLA mode 0 'gaussian'). Stores at theta_MAP:
+    //   - U_H : upper-triangular Cholesky of the Hessian H = U^T U
+    //   - dalpha_dtheta[j] = -K^{-1} (dK/dtheta_j) alpha for j=1..p
+    // Per-call delta variance per query x*:
+    //   g(x*)_j = k_cross(X, x*; theta_MAP)^T dalpha_dtheta[j]
+    //   delta_var = ||U^{-T} g||^2
+    // (Drops the (dk_cross/dtheta)^T alpha term; this is exact for
+    // noise hyperparameters and a controlled approximation for
+    // length-scale hyperparameters in the sharply-peaked-posterior
+    // regime that the Laplace approximation already assumes.)
+    //
+    // Cache is keyed on the same LaplacePosteriorStamp as the slice/
+    // PSIS path so it invalidates on training-data, theta_MAP, kernel
+    // state, or MPI rank changes.
+
+    const LaplacePosteriorStamp stamp = currentLaplacePosteriorStamp();
+    if (!stamp.validForPosterior()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    if (slice_laplace_state_ && slice_laplace_state_->valid &&
+        slice_laplace_state_->delta_method &&
+        slice_laplace_state_->stamp.matches(stamp)) {
+        return true;
+    }
+
+    if (R_matrix.size() == 0 || sexpat_cov_func == nullptr) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    const Eigen::VectorXd theta_map = packInlaHyperparameters();
+    if (theta_map.size() == 0 || !theta_map.allFinite()) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    const Eigen::Index p = theta_map.size();
+
+    // Need MAP-side training Cholesky L and alpha (b). Both are
+    // populated by the standard MAP fit path. If they are missing,
+    // call calculateMeanPrediction to populate b.
+    if (energy_and_gradient.size() == 0) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    if (b.size() != energy_and_gradient.size() || L.rows() == 0) {
+        calculateMeanPrediction(energy_and_gradient);
+    }
+    if (b.size() == 0 || L.rows() == 0) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    // Hessian H = -d^2 log p(theta | y) / dtheta^2 |_{theta_MAP}.
+    Eigen::MatrixXd H;
+    if (!assembleExactHessian(R_indices, R_matrix, energy_and_gradient,
+                              static_cast<int>(p), H)) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+    if (!symmetrizeObservedInformation(H)) {
+        slice_laplace_state_.reset();
+        return false;
+    }
+
+    // Cholesky H = U^T U, with jitter retry for borderline-PD H.
+    Eigen::LLT<Eigen::MatrixXd> llt_H(H);
+    if (llt_H.info() != Eigen::Success) {
+        double jitter = 1.0e-9;
+        bool ok = false;
+        while (jitter <= 1.0e-3) {
+            Eigen::MatrixXd Hj = H;
+            Hj.diagonal().array() += jitter;
+            llt_H.compute(Hj);
+            if (llt_H.info() == Eigen::Success) { ok = true; break; }
+            jitter *= 10.0;
+        }
+        if (!ok) {
+            slice_laplace_state_.reset();
+            return false;
+        }
+    }
+    const Eigen::MatrixXd U_H = llt_H.matrixU();
+
+    // dK/dtheta_j on training cov. calculateGradOfCovMatrix returns
+    // the analytical kernel partials in log-space (matching the SCG
+    // gradient convention). Note: this uses the value-only cov
+    // gradient; for derivative-augmented training observations the
+    // partial w.r.t. the value-block dominates and the derivative-
+    // block correction is small in the well-conditioned regime
+    // (sympy proof D2: delta method is the leading O(sigma^2) Taylor
+    // term, higher-order corrections are O(sigma^4)).
+    laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
+                                         lik_gaussian.get());
+    setParameters(theta_map);
+    // calculateGradOfCovMatrix returns FieldMatrixd (RowMajor) per
+    // parameter; the matvec dKj * b works regardless of storage
+    // since Eigen handles mixed-layout binary ops.
+    std::vector<FieldMatrixd> dK_dtheta;
+    {
+        Coord R_train_coord = R_matrix;
+        Coord R_train_coord_copy = R_matrix;
+        sexpat_cov_func->calculateGradOfCovMatrix(R_train_coord,
+                                                  R_train_coord_copy,
+                                                  dK_dtheta);
+    }
+
+    // dalpha/dtheta_j = -L^{-T} L^{-1} (dK/dtheta_j alpha).
+    // Cached training Cholesky L gives both solves in O(N^2) each.
+    std::vector<Eigen::VectorXd> dalpha_dtheta;
+    dalpha_dtheta.reserve(dK_dtheta.size());
+    const Eigen::Index n_train = b.size();
+    const auto L_lower = L.template triangularView<Eigen::Lower>();
+    const auto L_upper_T = L.transpose().template triangularView<Eigen::Upper>();
+    for (std::size_t j = 0; j < dK_dtheta.size(); ++j) {
+        const FieldMatrixd& dKj = dK_dtheta[j];
+        if (dKj.rows() != n_train || dKj.cols() != n_train) {
+            // Kernel partial dim mismatch (likely a derivative-aware
+            // kernel that uses a different layout); fall back to MAP.
+            slice_laplace_state_.reset();
+            return false;
+        }
+        const Eigen::VectorXd v = dKj * b;          // (dK/dtheta_j) alpha
+        const Eigen::VectorXd t = L_lower.solve(v);  // L^{-1} v
+        Eigen::VectorXd dalpha_j = L_upper_T.solve(t);  // L^{-T} L^{-1} v
+        dalpha_j *= -1.0;
+        dalpha_dtheta.push_back(std::move(dalpha_j));
+    }
+    fit_guard.restore();
+
+    auto state = std::make_unique<SliceLaplaceState>();
+    state->stamp = stamp;
+    state->delta_method = true;
+    state->theta_samples = {theta_map};
+    state->alpha_samples = {b};
+    state->L_samples = {L};
+    state->hessian_chol_U = U_H;
+    state->dalpha_dtheta = std::move(dalpha_dtheta);
+    state->valid = true;
+    slice_laplace_state_ = std::move(state);
+    return true;
+}
+
+void GaussianProcessRegression::calculateVarianceLaplaceDelta(
+    Observation& image1)
+{
+    // Step 1: standard MAP within-sample variance (writes per-query
+    // variance into image1.E and image1.G). This is the sigma^2 at
+    // theta_MAP, accounting for the GP's epistemic uncertainty given
+    // a fixed theta.
+    calculateVariance(image1);
+
+    // Step 2: add the delta-method between-sample variance from the
+    // INLA Gaussian quadrature. Cheap analytical formula -- per-query
+    // cost is p matvecs of size n_train against cached
+    // dalpha/dtheta_j vectors plus a p^2 quadratic form via U_H.
+    if (!ensureLaplaceDeltaCache()) {
+        // Cache build failed (e.g. derivative-aware kernel partial
+        // not supported); fall back to within-sample-only variance,
+        // already written by calculateVariance above.
+        return;
+    }
+    const auto& state = *slice_laplace_state_;
+    const std::size_t p = state.dalpha_dtheta.size();
+    if (p == 0) return;
+
+    // Cross-covariance K(X_train, X_query; theta_MAP). Reuse the
+    // standard predict path to assemble.
+    Index_t N_im = static_cast<Index_t>(image1.R.rows());
+    Index_t D = static_cast<Index_t>(image1.R.cols());
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux::AuxiliaryFunctionality aux_func;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+
+    laplace::ScopedKernelState predict_guard(*sexpat_cov_func, sigma2,
+                                             lik_gaussian.get());
+    setParameters(state.theta_samples[0]);
+
+    EigenMatrix K_train_query;
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
+                             K_train_query);
+
+    // Layout note: K_train_query is (n_train x n_query). For the
+    // gate, image1.E indexes only the energy-variance entries (per
+    // atom), which correspond to the first N_im rows of K_train_query
+    // when assembleMatrixOfRepetitiveCoordinates lays out columns as
+    // (N_im energies, then N_im * D gradient components). The gate
+    // consumes image1.E only, so we only need to update those entries.
+    const Eigen::Index n_query = K_train_query.cols();
+
+    // g matrix (n_query x p): g(:, j) = K_train_query^T dalpha_dtheta[j].
+    // Per-query g_q is a p-vector; delta_var_q = ||U_H^{-T} g_q||^2.
+    Eigen::MatrixXd G(n_query, p);
+    for (std::size_t j = 0; j < p; ++j) {
+        const auto& da = state.dalpha_dtheta[j];
+        if (da.size() != K_train_query.rows()) return;
+        G.col(static_cast<Eigen::Index>(j)) = K_train_query.transpose() * da;
+    }
+
+    // Solve U_H^T u = g(q, :) for each query q. Equivalently, solve
+    // the entire (n_query x p) system at once: U_H^T U_dummy^T = G^T,
+    // i.e. (U_H_lower) X = G^T  -> X has same shape as G^T (p x n_q).
+    // Then delta_var(q) = ||X(:, q)||^2.
+    const auto U_H_T_lower =
+        state.hessian_chol_U.transpose().template triangularView<Eigen::Lower>();
+    const Eigen::MatrixXd X = U_H_T_lower.solve(G.transpose());  // (p x n_q)
+    Eigen::VectorXd delta_var =
+        X.colwise().squaredNorm().transpose();  // (n_query)
+    delta_var = delta_var.cwiseMax(0.0);
+
+    // Add delta_var to image1.E (energy variance per atom) and
+    // image1.G (gradient variance per atom-component). The gate
+    // currently only consults image1.E but image1.G stays consistent.
+    // Layout follows the BMA writer: first N_im entries = energy,
+    // next N_im * D entries = gradient (col-major).
+    if (delta_var.size() < static_cast<Eigen::Index>(N_im)) return;
+    for (Index_t i = 0; i < N_im; ++i) {
+        image1.E(0, i) += delta_var(static_cast<Eigen::Index>(i));
+    }
+    if (delta_var.size() ==
+        static_cast<Eigen::Index>(N_im) * (D + 1)) {
+        for (Index_t i = 0; i < N_im; ++i) {
+            for (Index_t d = 0; d < D; ++d) {
+                const Eigen::Index idx =
+                    static_cast<Eigen::Index>(N_im) +
+                    static_cast<Eigen::Index>(d) *
+                        static_cast<Eigen::Index>(N_im) +
+                    static_cast<Eigen::Index>(i);
+                if (idx < delta_var.size()) {
+                    image1.G(i, d) += delta_var(idx);
+                }
+            }
+        }
     }
 }
 

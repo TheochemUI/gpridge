@@ -272,6 +272,22 @@ public:
         return psis_laplace_opts_.deterministic_axial_grid;
     }
 
+    /// Switch the LAPLACE_SLICE arm to the analytical INLA-Delta
+    /// variance estimator (Rue 2009 sec 3.2; GPstuff INLA mode 0
+    /// 'gaussian'). Replaces the per-call sampling/quadrature loop
+    /// with the closed-form formula:
+    ///   Var[mu(x*) | y] = Var_MAP(x*) + g(x*)^T H^{-1} g(x*),
+    ///   g(x*)_j ~= k_cross^T dalpha/dtheta_j.
+    /// SymPy proof D1-D7 in python/tests/test_sympy_inla_delta.py.
+    /// Per-call cost O(p N n_q) (no per-call Cholesky); the slice/
+    /// PSIS sampling burst is skipped entirely. Vault note
+    /// INLA_Delta_Design_2026_05.org.
+    void setUseDeltaMethod(bool use) noexcept { use_delta_method_ = use; }
+    [[nodiscard]] bool getUseDeltaMethod() const noexcept
+    {
+        return use_delta_method_;
+    }
+
     void setHyperparameterOptimizationMode(
         HyperparameterOptimizationMode mode) noexcept
     {
@@ -981,8 +997,11 @@ private:
     // Default false: production stays on the validated slice path
     // until the PSIS bench shows a real wall + endpoint win.
     bool use_psis_laplace_ = false;
+    bool use_delta_method_ = false;
     [[nodiscard]] bool ensureSliceLaplacePosterior();
     [[nodiscard]] bool ensurePsisLaplacePosterior();
+    [[nodiscard]] bool ensureLaplaceDeltaCache();
+    void calculateVarianceLaplaceDelta(Observation& image1);
     [[nodiscard]] bool runSliceLaplacePredict(Observation& image1,
                                               bool want_variance);
     std::uint64_t laplace_model_revision_ = 0;

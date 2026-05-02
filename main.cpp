@@ -273,6 +273,19 @@ struct CliArgs {
     // delta-method LOTV identity:
     // python/tests/test_sympy_inla_delta.py.
     bool use_psis_deterministic = true;  // --use-psis-deterministic {true|false}
+
+    // Analytical INLA-Delta variance estimator (Rue 2009 sec 3.2;
+    // GPstuff INLA mode 0 'gaussian'). When true (and
+    // --use-psis-laplace true) replaces the per-call sampling /
+    // quadrature loop with the closed-form delta-method variance:
+    //   Var[mu(x*) | y] = Var_MAP(x*) + g(x*)^T H^{-1} g(x*).
+    // SymPy proof D1-D7 in python/tests/test_sympy_inla_delta.py.
+    // Per-call cost O(p N n_q) (no per-call Cholesky, no per-call
+    // sampling burst); the slice / PSIS sample loop is skipped
+    // entirely. Targets the bench-confirmed bottleneck of the
+    // PSIS-deterministic path (per-call variance loop dominates wall
+    // at PET-MAD scale).
+    bool use_delta_method = false;  // --use-delta-method {true|false}
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -321,6 +334,12 @@ CliArgs parseCli(int argc, char** argv)
             args.use_psis_deterministic =
                 !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
                   std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
+        } else if (std::strcmp(argv[i], "--use-delta-method") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_delta_method =
+                (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                 std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
         }
     }
     return args;
@@ -376,6 +395,8 @@ int main(int argc, char** argv)
                 cli.use_psis_laplace);
             atomic_dimer.getGPRModel()->setUsePsisDeterministicGrid(
                 cli.use_psis_deterministic);
+            atomic_dimer.getGPRModel()->setUseDeltaMethod(
+                cli.use_delta_method);
         } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
             // Empirical Bayes: MAP mean (no Taylor risk on small data)
             // + LAPLACE mixture variance (calibrated for the gate).
@@ -414,7 +435,8 @@ int main(int argc, char** argv)
         atomic_dimer.setVarianceAcceptTauRelative(
             cli.variance_accept_tau_relative);
     } else if (cli.variance_accept_tau_relative < 0.0 &&
-               cli.use_psis_laplace && cli.uncertainty_mode &&
+               (cli.use_psis_laplace || cli.use_delta_method) &&
+               cli.uncertainty_mode &&
                (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
                 std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
         // Auto-enable the variance gate at the PSIS-validated relative
@@ -427,8 +449,13 @@ int main(int argc, char** argv)
         // (-7.19771 eV); PSIS at tau=1e-4 drifts -6.7 meV. The
         // (sampler, threshold) pair matters: tightening the gate to
         // 1e-5 with the PSIS sampler specifically gives the
-        // publishable headline. Vault note
-        // PSIS_Laplace_Design_2026_05.org. Override by setting
+        // publishable headline. Vault notes
+        // PSIS_Laplace_Design_2026_05.org and
+        // INLA_Delta_Design_2026_05.org (the delta-method variant
+        // shares the same gate threshold; the per-call cost of the
+        // delta variance is O(p N n_q) so the gate's eval-skip
+        // savings translate to wall directly without a per-call
+        // sampling burst eating them). Override by setting
         // --variance-accept-tau-relative explicitly.
         atomic_dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
