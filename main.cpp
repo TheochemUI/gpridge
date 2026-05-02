@@ -245,6 +245,13 @@ struct CliArgs {
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
+    // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
+    // ChemPhysChem, arxiv 2510.06030 -- the published method for this
+    // repo). Default true: production runs cap n_obs at Msub <= 30 via
+    // farthest-point-sampling on the Wasserstein-1 atom-pair distance,
+    // bounding the per-call Cholesky cost as observations accumulate.
+    // --use-prune false to disable (e.g. for unpruned-baseline benches).
+    bool use_prune = true;  // --use-prune {true|false}
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -274,6 +281,14 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0 &&
                  i + 1 < argc)
             args.variance_accept_tau_relative = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
+            const char* v = argv[++i];
+            args.use_prune =
+                !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                  std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
+        } else if (std::strcmp(argv[i], "--no-prune") == 0) {
+            args.use_prune = false;
+        }
     }
     return args;
 }
@@ -417,7 +432,11 @@ int main(int argc, char** argv)
         parameters.fps_metric.value = DistanceMetricType::EMD;
         parameters.fps_history.value = 10;
         parameters.rot_opt.value = "lbfgs";
-        parameters.use_prune.value = false;
+        // FPS-EMD pruning is the published method (Goswami & Jonsson
+        // 2026 ChemPhysChem, arxiv 2510.06030); production default is
+        // on, --no-prune / --use-prune false disables for unpruned
+        // baseline benches.
+        parameters.use_prune.value = cli.use_prune;
         parameters.start_prune_at.value = 10;
         parameters.nprune_vals.value = 4;
         parameters.prune_threshold.value = 0.5;
