@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <memory>
 
 #include "../managers/io/FileManager.h"
 #include "Enums.h"
@@ -107,9 +108,13 @@ void AtomicDimer::clear()
     accurate_potential_seconds_ = 0.0;
     gp_optimize_seconds_ = 0.0;
     gp_predict_seconds_ = 0.0;
+    gp_predict_mean_seconds_ = 0.0;
+    gp_predict_variance_seconds_ = 0.0;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
+    gp_predict_mean_calls_ = 0;
+    gp_predict_variance_calls_ = 0;
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -127,13 +132,31 @@ void AtomicDimer::optimizeGPRModel()
 void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
-    gpr_model->calculatePotential(obs);
+    gpr_model->calculatePotentialDispatched(obs);
     if (!profile_phase_timing_) return;
 
-    gp_predict_seconds_ +=
+    const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
+    gp_predict_seconds_ += seconds;
+    gp_predict_mean_seconds_ += seconds;
     ++gp_predict_calls_;
+    ++gp_predict_mean_calls_;
+}
+
+void AtomicDimer::calculateApproximateVariance(gpr::Observation& obs)
+{
+    const auto start = std::chrono::steady_clock::now();
+    gpr_model->calculateVarianceDispatched(obs);
+    if (!profile_phase_timing_) return;
+
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    gp_predict_seconds_ += seconds;
+    gp_predict_variance_seconds_ += seconds;
+    ++gp_predict_calls_;
+    ++gp_predict_variance_calls_;
 }
 
 void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
@@ -151,6 +174,12 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << " across " << gp_optimize_calls_ << " calls\n";
     log_man << " GP predict: " << gp_predict_seconds_ << "s"
             << " across " << gp_predict_calls_ << " calls\n";
+    log_man << "   mean: " << gp_predict_mean_seconds_ << "s across "
+            << gp_predict_mean_calls_ << " calls\n";
+    log_man << "   variance: " << gp_predict_variance_seconds_ << "s across "
+            << gp_predict_variance_calls_ << " calls\n";
+    log_man << " Variance-gated skips: " << variance_skipped_accurate_calls_
+            << "\n";
     log_man << " Other/control: " << other_seconds << "s\n";
 }
 
@@ -619,6 +648,27 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         curvature = performRotationAndTranslationPure(
             middle_point, approx_obs, orient, R_new, rot_info, trans_info);
 
+        // Bail out cleanly on degenerate GP states. A non-finite curvature
+        // (e.g. harmonic-no-saddle test fixtures, or a near-singular GP
+        // Hessian on tiny training sets) cascades into NaN R_new via the
+        // LBFGS rotor/translator, which then hangs the Hungarian-algorithm
+        // EMD solve in isInterAtomicDistanceTooBig (std::abs(NaN) < 1e-9
+        // is false, so the Kuhn-Munkres `match` lambda never returns true
+        // and `delta = min(delta, NaN)` stays NaN forever). Treat as if
+        // the relaxation phase reached its iteration cap.
+        if (!std::isfinite(curvature) || !R_new.allFinite()) {
+            log_man << "Stopped relaxation phase: non-finite curvature ("
+                    << curvature << ") or non-finite step from the GP "
+                       "surrogate after "
+                    << inner_iter + 1 << " inner iterations.\n";
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
+            ++num_esmax;
+            break;
+        }
+
         // Check if new active frozen atoms and update 'atoms_config' and
         // 'atoms_config'
         if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
@@ -682,6 +732,16 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
+#ifdef GPR_LINALG_SCALAPACK
+    // Rank-gate so concurrent ranks do not race on the shared H5 file.
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        if (rank != 0) return;
+    }
+#endif
     gpr::io::H5Dumper file("gpr_optim_out.h5",
                            gpr::io::H5Dumper::Mode::OpenOrCreate);
     const std::string base = "/" + addl_group + "/" + std::to_string(idx);
@@ -978,6 +1038,58 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
 }
 
+bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
+{
+    // Returns true iff the GPR posterior variance at obs.R is below
+    // the configured acceptance threshold. On skip, the obs is filled
+    // with the GPR mean prediction (so the caller sees a valid
+    // middle_point / image1 Observation without having invoked the
+    // true potential). Non-skip preserves obs unchanged.
+    //
+    // Threshold resolution order:
+    //   1. variance_gate_.accept_tau > 0          -> absolute eV^2 cap
+    //   2. variance_gate_.accept_tau_relative > 0 -> tau_rel * magnSigma2
+    //   3. neither set                            -> gate disabled
+    //
+    // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
+    // outer iteration, so the effective cap tracks the current GP
+    // signal variance without operator intervention.
+    if (gpr_model == nullptr) return false;
+    double tau = variance_gate_.accept_tau;
+    if (tau <= 0.0) {
+        const double tau_rel = variance_gate_.accept_tau_relative;
+        if (tau_rel <= 0.0) return false;
+        const double magn_sigma2 =
+            gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
+        if (!(magn_sigma2 > 0.0)) return false;
+        tau = tau_rel * magn_sigma2;
+    }
+
+    // Probe variance at the query. calculateVarianceDispatched writes
+    // variance (not mean) into the Observation's E / G fields -- MAP
+    // writes the point-estimate variance, LAPLACE writes the mixture
+    // variance (calibrated posterior including hyperparameter
+    // uncertainty). We only gate on the energy-variance max over the
+    // image(s); gradient variance is a higher-moment contribution and
+    // currently not consumed by the gate.
+    //
+    // Uses a reusable member scratch buffer (`variance_probe_scratch_`)
+    // to avoid per-call heap allocations for .R / .E / .G on the hot
+    // dimer path.
+    variance_probe_scratch_.R = obs.R;
+    calculateApproximateVariance(variance_probe_scratch_);
+    if (variance_probe_scratch_.E.size() == 0) return false;
+
+    const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
+    if (var_max >= tau) return false;
+
+    // GP is confident; install the GPR mean prediction into obs (in
+    // place of the true potential call).
+    calculateApproximatePotential(obs);
+    ++variance_skipped_accurate_calls_;
+    return true;
+}
+
 void AtomicDimer::evaluateAccurateEnergyAndForce(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential)
 {
@@ -1045,8 +1157,26 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
 
 #ifdef WITH_HDF5
-    gpr::io::H5Dumper file("gpr_optim_out.h5",
-                           gpr::io::H5Dumper::Mode::Overwrite);
+    // Rank-gate the H5 trace: only rank 0 writes; other ranks keep `file`
+    // null and skip the dump calls below. Avoids concurrent ranks racing
+    // on H5Fcreate / H5Gopen2 against the same on-disk file.
+    bool h5_writer = true;
+#ifdef GPR_LINALG_SCALAPACK
+    {
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            int rank = 0;
+            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+            h5_writer = (rank == 0);
+        }
+    }
+#endif
+    std::unique_ptr<gpr::io::H5Dumper> file;
+    if (h5_writer) {
+        file = std::make_unique<gpr::io::H5Dumper>(
+            "gpr_optim_out.h5", gpr::io::H5Dumper::Mode::Overwrite);
+    }
 #endif
     for (outer_iter = 0; outer_iter < max_iter_init_rot.outer; ++outer_iter) {
         log_man << "Outer rotational iteration: " << outer_iter << "\n";
@@ -1059,6 +1189,12 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             break;
         }
 
+        // Every outer iter pays a full SCG re-fit + per-call Laplace /
+        // SVGD / BMA fit. The per-call fit cost is bounded by the
+        // distributed collectives (Commits C, D in the cache-free
+        // redesign); the wall-time win for non-MAP modes comes from
+        // variance-gated acquisition skipping accurate force evaluations,
+        // not from skipping per-iter hyperparameter optimisation.
         gpr_model->setHyperparameters(all_obs, atoms_config);
         optimizeGPRModel();
 
@@ -1070,15 +1206,15 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         gpr::field::appendRows(approx_obs.R, temp);
         calculateApproximatePotential(approx_obs);
 #ifdef WITH_HDF5
-        {
+        if (file) {
             const std::string base =
                 "/initial_rotations/" + std::to_string(outer_iter);
-            file.dump(base + "/positions", approx_obs.R.data(),
-                      approx_obs.R.size());
-            file.dump(base + "/gradients", approx_obs.G.data(),
-                      approx_obs.G.size());
-            file.dump(base + "/energy", approx_obs.E.data(),
-                      approx_obs.E.size());
+            file->dump(base + "/positions", approx_obs.R.data(),
+                       approx_obs.R.size());
+            file->dump(base + "/gradients", approx_obs.G.data(),
+                       approx_obs.G.size());
+            file->dump(base + "/energy", approx_obs.E.data(),
+                       approx_obs.E.size());
         }
 #endif
 
@@ -1121,7 +1257,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                 }
             }
             updateLocation(orient, middle_point.R, image1.R);
-            evaluateAccurateEnergyAndForce(image1, potential);
+            if (!maybeSkipAccurateViaVariance(image1)) {
+                evaluateAccurateEnergyAndForce(image1, potential);
+            }
         }
     }
     checkIfMaxIterReachedAndPrintWarning(outer_iter, max_iter_init_rot.outer,
@@ -1157,6 +1295,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
+        // Every outer iter pays a full SCG re-fit + per-call Laplace /
+        // SVGD / BMA fit. The per-call fit cost is bounded by the
+        // distributed collectives in the cache-free redesign; the wall-
+        // time win for non-MAP modes comes from variance-gated
+        // acquisition skipping accurate force evaluations.
         gpr_model->setHyperparameters(
             all_obs, atoms_config, reinitialize_hyperparameters,
             reinitialize_hyperparameters, reinitialize_hyperparameters);
@@ -1182,7 +1325,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
 
-        evaluateAccurateEnergyAndForce(middle_point, potential);
+        if (!maybeSkipAccurateViaVariance(middle_point)) {
+            evaluateAccurateEnergyAndForce(middle_point, potential);
+        }
 
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
             log_man << "Final convergence obtained after " << outer_iter + 1

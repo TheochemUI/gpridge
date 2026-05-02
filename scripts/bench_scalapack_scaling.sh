@@ -7,8 +7,12 @@ RANKS="${GPR_SCALAPACK_BENCH_RANKS:-2 4 8 16}"
 NOBS="${GPR_SCALAPACK_SCALING_NOBS:-40}"
 OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
+HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
+UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
 MPI_PRELOAD="${GPR_MPI_LD_PRELOAD:-}"
 MPI_PROFILE_OPTS="${GPR_MPIP:-}"
+MPI_BIN_PREFIX="${GPR_MPI_BIN_PREFIX:-}"
+TAU_PROFILEDIR="${GPR_TAU_PROFILEDIR:-}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
@@ -17,11 +21,18 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
 export BLIS_NUM_THREADS="${BLIS_NUM_THREADS:-1}"
 export VECLIB_MAXIMUM_THREADS="${VECLIB_MAXIMUM_THREADS:-1}"
 export NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS:-1}"
+export GPR_HYPERPARAMETER_MODE="${HYPERPARAMETER_MODE}"
+export GPR_UNCERTAINTY_MODE="${UNCERTAINTY_MODE}"
 
-if git rev-parse --show-toplevel >/dev/null 2>&1; then
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel >/dev/null 2>&1; then
+    ROOT="$(git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel)"
+    HEAD_SHA="$(git -C "${ROOT}" rev-parse --short=8 HEAD)"
+    HEAD_BRANCH="$(git -C "${ROOT}" branch --show-current)"
+elif git rev-parse --show-toplevel >/dev/null 2>&1; then
     ROOT="$(git rev-parse --show-toplevel)"
-    HEAD_SHA="$(git rev-parse --short=8 HEAD)"
-    HEAD_BRANCH="$(git branch --show-current)"
+    HEAD_SHA="$(git -C "${ROOT}" rev-parse --short=8 HEAD)"
+    HEAD_BRANCH="$(git -C "${ROOT}" branch --show-current)"
 else
     ROOT="$(pwd)"
     HEAD_SHA="nogit"
@@ -53,15 +64,19 @@ if [[ "${MODE}" == "--self" ]]; then
     echo "  head : ${HEAD_BRANCH} (${HEAD_SHA})"
     echo "  nobs : ${NOBS}"
     echo "  ranks: 1 ${RANKS}"
+    echo "  hopt : ${HYPERPARAMETER_MODE}"
+    echo "  uq   : ${UNCERTAINTY_MODE}"
 else
-    BASE_SHA="$(git rev-parse --short=8 "${BASE_REF}")"
+    BASE_SHA="$(git -C "${ROOT}" rev-parse --short=8 "${BASE_REF}")"
     echo "=== MPI scaling comparison ==="
     echo "  base : ${BASE_REF} (${BASE_SHA})"
     echo "  head : ${HEAD_BRANCH} (${HEAD_SHA})"
     echo "  nobs : ${NOBS}"
     echo "  ranks: ${RANKS}"
+    echo "  hopt : ${HYPERPARAMETER_MODE}"
+    echo "  uq   : ${UNCERTAINTY_MODE}"
     rm -rf "${BASE_WORKTREE}"
-    git worktree add --detach "${BASE_WORKTREE}" "${BASE_REF}" >/dev/null
+    git -C "${ROOT}" worktree add --detach "${BASE_WORKTREE}" "${BASE_REF}" >/dev/null
 fi
 
 configure_build() {
@@ -107,15 +122,21 @@ run_case() {
     if [[ -n "${MPI_PROFILE_OPTS}" ]]; then
         mpirun_args+=(-x "MPIP=${MPI_PROFILE_OPTS}")
     fi
+    if [[ -n "${TAU_PROFILEDIR}" ]]; then
+        local rank_dir="${TAU_PROFILEDIR}/np${rank}"
+        mkdir -p "${rank_dir}"
+        mpirun_args+=(-x "PROFILEDIR=${rank_dir}")
+    fi
     mpirun_args+=(-x PATH)
     if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
         mpirun_args+=(-x LD_LIBRARY_PATH)
     fi
-    mpirun_args+=(-x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS)
+    mpirun_args+=(-x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS -x GPR_HYPERPARAMETER_MODE -x GPR_UNCERTAINTY_MODE)
     GPR_SCALAPACK_SCALING_NOBS="${NOBS}" \
     GPR_SCALAPACK_SCALING_OPT_REPEATS="${OPT_REPEATS}" \
     GPR_SCALAPACK_SCALING_PRED_REPEATS="${PRED_REPEATS}" \
     mpirun "${mpirun_args[@]}" -np "${rank}" --oversubscribe \
+        ${MPI_BIN_PREFIX} \
         "${build_dir}/tests/test_scalapack_scaling" \
         --gtest_filter="ScalapackScalingTest.TrainingStepTimingScales:ScalapackScalingTest.PredictionTimingScales:ScalapackScalingTest.VarianceTimingScales"
 }

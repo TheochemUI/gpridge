@@ -70,6 +70,92 @@ TEST(GPNEBTest, OIEMode)
     EXPECT_TRUE(std::isfinite(result.barrier_energy));
 }
 
+// Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
+// instead of the legacy 1.0 placeholder. Stub variance is a spike at one
+// specific image (midpoint); under MaxVariance the oracle should be called
+// on that image's positions first. This pins the wiring end-to-end from
+// GPNEBConfig::variance_estimator through selectNextImage into the oracle.
+TEST(GPNEBTest, OIEUsesVarianceEstimator)
+{
+    Eigen::VectorXd min1(2), min2(2);
+    min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
+            gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+    min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
+            gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+
+    const int n_imgs = 5;  // 3 intermediate images
+    const int target_idx = 2;  // middle intermediate image
+
+    // Record positions of every oracle call after the initial endpoint +
+    // intermediate eval phase. The first MaxVariance-driven pick should
+    // hit `target_idx`'s positions.
+    std::vector<Eigen::VectorXd> oracle_positions;
+    auto recording_oracle = [&oracle_positions](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        oracle_positions.push_back(x);
+        std::vector<double> xy = {x(0), x(1)};
+        auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
+        return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
+    };
+
+    // Intermediate image positions are interpolated between min1 and min2
+    // at (i+1)/(n_imgs-1) for i in 0..n_int-1. Stubbed variance is 10 at
+    // image (target_idx+1), 0 elsewhere.
+    auto stub_variance = [&](const Eigen::VectorXd& x) -> double {
+        const double t =
+            static_cast<double>(target_idx + 1) / (n_imgs - 1);
+        Eigen::VectorXd target = min1 + t * (min2 - min1);
+        return (x - target).norm() < 1e-6 ? 10.0 : 0.0;
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::OIE;
+    cfg.max_outer_iter = 1;        // only need the first OIE pick
+    cfg.conv_tol = 1e-9;
+    cfg.evals_per_iter = 1;
+    cfg.inner_step_size = 1e-6;    // tiny: positions ~= interpolation
+    cfg.acquisition = gpr::neb::AcquisitionType::MaxVariance;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.variance_estimator = stub_variance;
+
+    auto result = gpr::neb::gpNEB(recording_oracle, min1, min2, n_imgs, cfg);
+    (void)result;
+
+    // First n_imgs calls: endpoints + 3 intermediate initial evals
+    // (indices 0 = min1, 1 = target-2-intermediate, ..., 4 = min2 in
+    // evaluation order). The OIE-picked image is the (n_imgs+1)-th call.
+    ASSERT_GT(static_cast<int>(oracle_positions.size()), n_imgs)
+        << "OIE did not perform any acquisition-driven call";
+
+    // gpNEB applies one steepest-descent step before the OIE pick (see the
+    // "Step on the surface" block in GPNEB.cpp's outer loop), so the picked
+    // image has drifted from its initial interpolation position. Rather
+    // than hard-coding a drift tolerance, check that the picked position
+    // is closer to the target image's initial interpolation than to any
+    // non-target intermediate image -- identity of the picked image, not
+    // its post-step location, is what pins the variance-driven pick.
+    const Eigen::VectorXd& picked = oracle_positions[n_imgs];
+    double target_dist = std::numeric_limits<double>::infinity();
+    double best_other_dist = std::numeric_limits<double>::infinity();
+    int n_int = n_imgs - 2;
+    for (int idx = 0; idx < n_int; ++idx) {
+        const double ti = static_cast<double>(idx + 1) / (n_imgs - 1);
+        Eigen::VectorXd pos_i = min1 + ti * (min2 - min1);
+        const double di = (picked - pos_i).norm();
+        if (idx == target_idx) {
+            target_dist = di;
+        } else {
+            best_other_dist = std::min(best_other_dist, di);
+        }
+    }
+    EXPECT_LT(target_dist, best_other_dist)
+        << "MaxVariance picked an image other than target " << target_idx
+        << "; picked_pos=" << picked.transpose()
+        << " target_dist=" << target_dist
+        << " best_other_dist=" << best_other_dist;
+}
+
 TEST(GPNEBTest, OracleCallsOIELessThanStandard)
 {
     Eigen::VectorXd min1(2), min2(2);

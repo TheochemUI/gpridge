@@ -41,6 +41,23 @@ enum class NEBMode {
 };
 
 /**
+ * @brief Posterior variance estimator: positions -> scalar predictive
+ *        variance of the energy (or any monotonic proxy for "how uncertain
+ *        is my current surrogate at these positions"). Consumed by
+ *        OIE acquisition strategies (MaxVariance, UCB, ThompsonSampling).
+ *
+ * Default binding: returns 1.0 (constant) which degrades MaxVariance/UCB/
+ * ThompsonSampling to MaxForce + random noise -- the legacy behaviour.
+ *
+ * Production bindings wrap GaussianProcessRegression::calculateVarianceDispatched
+ * so the Laplace mixture variance drives OIE image selection (more force
+ * calls on genuinely uncertain images, fewer where the GP is already
+ * confident).
+ */
+using VarianceEstimator =
+    std::function<double(const Eigen::VectorXd& positions)>;
+
+/**
  * @brief Configuration for GP-NEB.
  */
 struct GPNEBConfig {
@@ -60,6 +77,13 @@ struct GPNEBConfig {
     bool use_triplet = false;         // evaluate i-1, i, i+1
     unsigned int seed = 42;
     bool verbose = true;
+
+    /// Optional variance estimator for OIE. If unset, variances default to
+    /// 1.0 (legacy placeholder). When wired to a GP with uncertainty_mode
+    /// set to LAPLACE, the OIE loop picks images by proper predictive
+    /// variance instead of a constant -- which is what makes MaxVariance,
+    /// UCB, and ThompsonSampling actually do their jobs.
+    VarianceEstimator variance_estimator;
 };
 
 /**

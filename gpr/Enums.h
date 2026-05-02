@@ -27,7 +27,7 @@ enum OptionsForGradCalculation {
 
 enum Directions { x = 0, y = 1, z = 2 };
 
-enum OptimizationAlgorithms { SCG_opt };
+enum OptimizationAlgorithms { SCG_opt, INLA_opt };
 
 enum DimerAlgorithm { LBFGS_alg };
 
@@ -46,5 +46,11 @@ enum DebugLevels {
 enum class DistanceMetricType { MAX_1D_LOG, RMSD, EMD };
 
 enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
+
+namespace gpr {
+
+enum class HyperparameterOptimizationMode { SCG, INLA };
+
+}  // namespace gpr
 
 #endif /* GPR_ENUMS_H_ */

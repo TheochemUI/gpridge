@@ -30,6 +30,7 @@ openblas = ">=0.3.32,<0.4"
 
 [environments]
 analysis = {features = ["analysis"]}
+bench = {features = ["bench", "scalapack"], solve-group = "default"}
 docs = {features = ["docs"]}
 petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
@@ -131,6 +132,7 @@ pytest = ">=9.0.2,<10"
 derive-scg = { cmd = "pytest --noconftest python/tests/test_sympy_scg_exact_curvature.py -v" }
 derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy_scalapack_gradient_blocks.py -v" }
 derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_feasible_start_projection.py -v" }
+derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
@@ -147,6 +149,14 @@ coq-approx = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs Gpr
 coq-dimer = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprDimerConvergence.v", depends-on = ["coq-approx"] }
 coq-neb = { cmd = "eval $(opam env --switch=gpr_proofs) && coqc -Q proofs GprOptim proofs/GprNEBConvergence.v", depends-on = ["coq-approx"] }
 coq-all = { depends-on = ["coq-kernel", "coq-deriv", "coq-posterior", "coq-approx", "coq-dimer", "coq-neb"] }
+
+# Lean 4 / lake. Mirror of the install-mpip pattern: bash script
+# downloads elan into .pixi/lean-tools/, no system writes; lake build
+# pulls Mathlib v4.15.0 on first invocation (~5 min on cosmolab),
+# subsequent builds are incremental. Network access required for
+# install + first build.
+install-lean = { cmd = "bash scripts/install_lean_pixi.sh" }
+lean-build = { cmd = "bash scripts/build_lean_proofs.sh", depends-on = ["install-lean"] }
 
 [feature.scalapack]
 platforms = ["linux-64"]
@@ -171,15 +181,66 @@ vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
 
 [feature.scalapack.tasks]
-install-cbindgen = { cmd = "cargo install cbindgen --version 0.29.2" }
+install-cbindgen = { cmd = "test -x \"$CONDA_PREFIX/bin/cbindgen\" || cargo install cbindgen --version 0.29.2 --root \"$CONDA_PREFIX\"" }
 bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
 bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
 bench-mpi-scaling-real = { cmd = "bash scripts/run_scalapack_real_scaling_task.sh" }
+bench-mpi-mim = { cmd = "bash scripts/bench_scalapack_mim.sh" }
+bench-mpi-mim-self = { cmd = "bash scripts/bench_scalapack_mim.sh --self" }
+bench-mpi-mim-real = { cmd = "bash scripts/bench_scalapack_real_mim.sh" }
+bench-mpi-omp = { cmd = "bash scripts/bench_scalapack_omp.sh" }
+bench-mpi-omp-self = { cmd = "bash scripts/bench_scalapack_omp.sh --self" }
+bench-mpi-omp-real = { cmd = "bash scripts/bench_scalapack_real_omp.sh" }
 bench-omp-scaling = { cmd = "bash scripts/bench_omp_scaling.sh" }
+bench-petmad-uncertainty = { cmd = "bash scripts/bench_petmad_uncertainty.sh" }
+bench-variance-gate = { cmd = "bash scripts/bench_variance_gate.sh" }
+bench-acceptance = { cmd = "bash scripts/bench_acceptance.sh" }
+bench-modes = { cmd = "bash scripts/bench_modes.sh" }
+bench-psis-laplace = { cmd = "bash scripts/bench_psis_laplace.sh" }
+bench-psis-autoenable = { cmd = "bash scripts/bench_psis_autoenable.sh" }
+bench-psis-repro = { cmd = "bash scripts/bench_psis_repro.sh" }
+bench-inla-delta = { cmd = "bash scripts/bench_inla_delta.sh" }
+bench-uq-npscan = { cmd = "GPR_PETMAD_UQ_MODES='map psis delta' GPR_PETMAD_UQ_REPS=2 GPR_PETMAD_UQ_RANKS='4 8 16' bash scripts/bench_petmad_uncertainty.sh" }
+fig-uq-modes = { cmd = "pixi run -e analysis python scripts/fig_uq_modes.py" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }
+profile-petmad-laplace = { cmd = "bash scripts/profile_petmad_uncertainty_mpip.sh", depends-on = ["install-mpip"] }
+install-tau = { cmd = "bash scripts/install_tau_pixi.sh" }
+profile-mpi-training-tau = { cmd = "bash scripts/profile_mpi_training_tau.sh", depends-on = ["install-tau"] }
+profile-petmad-laplace-tau = { cmd = "bash scripts/profile_petmad_uncertainty_tau.sh", depends-on = ["install-tau"] }
 profile-cachegrind = { cmd = "bash scripts/profile_cachegrind.sh" }
 
 [feature.docs.tasks]
 srv_docs = {cmd = "python -m http.server -d docs/build"}
 docdel = {cwd = "docs", cmd = "rm -rf build doctrees source/xml source/api source/contributing source/*.rst"}
+
+# ----------------------------------------------------------------------------
+# bench: paper-grade lifetime benchmarking via asv (airspeed velocity).
+# Composed with the scalapack feature so the benchmark drives the
+# distributed gprd binary; matplotlib pulls in the asv plotting deps.
+# ----------------------------------------------------------------------------
+[feature.bench]
+platforms = ["linux-64"]
+
+[feature.bench.dependencies]
+python = ">=3.11,<3.13"
+matplotlib-base = ">=3.10,<4"
+numpy = ">=2.0,<3"
+
+[feature.bench.pypi-dependencies]
+asv = ">=0.6.4,<0.7"
+asv-spyglass = ">=0.1,<0.2"
+virtualenv = ">=20"  # asv requires this even for environment_type=existing
+
+[feature.bench.tasks]
+asv-machine = { cmd = "asv machine --yes" }
+# Run the full benchmark suite for HEAD against the existing pixi env.
+# --record-samples lets asv-spyglass do statistical comparisons later.
+asv-run = { cmd = "asv run -E existing:python --record-samples --quick HEAD^!", depends-on = ["asv-machine"] }
+# Compare HEAD against the merge base on main. Useful for PR sanity checks.
+asv-compare-main = { cmd = "asv continuous -E existing:python -f 1.05 main HEAD" }
+asv-publish = { cmd = "asv publish" }
+asv-preview = { cmd = "asv preview" }
+# End-to-end mode comparison via the existing shell driver -- preserves
+# the bench_data/modes/summary.txt artefact alongside the asv timeseries.
+asv-modes = { cmd = "bash scripts/bench_modes.sh" }

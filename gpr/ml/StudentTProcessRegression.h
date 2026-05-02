@@ -63,6 +63,13 @@ protected:
                           const Eigen::VectorXd& y,
                           Eigen::VectorXd& gradient) override;
 
+    void refreshVariancePrefactor(const Eigen::VectorXd& y_train) override;
+    double localVariancePrefactor(
+        const Eigen::VectorXd& y_train,
+        const Eigen::VectorXd& b_local) const override;
+    double localVariancePrefactorFromQuadratic(
+        const Eigen::VectorXd& y_train, double y_dot_alpha) const override;
+
 private:
     double hp_a_ = 1e-20;
     double hp_b_ = 1e-20;

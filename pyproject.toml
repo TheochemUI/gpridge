@@ -38,6 +38,9 @@ Issues = "https://github.com/TheochemUI/gpr_optim/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["python/tests"]
+markers = [
+    "laplace_inner: Inner-Laplace (non-Gaussian observation likelihood) tests; opt-in, skipped by default",
+]
 
 [tool.meson-python.args]
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',

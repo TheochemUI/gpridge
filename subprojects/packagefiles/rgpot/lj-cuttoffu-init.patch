@@ -1,0 +1,30 @@
+diff --git i/CppCore/rgpot/LennardJones/LJPot.hpp w/CppCore/rgpot/LennardJones/LJPot.hpp
+index f009ad9..eb297b3 100644
+--- i/CppCore/rgpot/LennardJones/LJPot.hpp
++++ w/CppCore/rgpot/LennardJones/LJPot.hpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ // clang-format off
++#include <cmath>
+ #include <utility>
+ #include <vector>
+ #include <stdexcept>
+@@ -29,8 +30,16 @@ class LJPot : public Potential<LJPot> {
+ public:
+   /**
+    * @brief Default constructor initializing parameters.
++   *
++   * cuttOffU is the energy of the unshifted LJ at r = cuttOffR; subtracting
++   * it from the per-pair energy in forceImpl gives a continuous shifted
++   * potential. Without this initialiser cuttOffU was an uninitialised
++   * double, propagating NaN/garbage into every LJ energy evaluation.
+    */
+-  LJPot() : Potential(PotType::LJ), u0{1.0}, cuttOffR{15.0}, psi{1.0} {}
++  LJPot() : Potential(PotType::LJ), u0{1.0}, cuttOffR{15.0}, psi{1.0} {
++    const double a = std::pow(psi / cuttOffR, 6);
++    cuttOffU = 4.0 * u0 * a * (a - 1.0);
++  }
+ 
+   /**
+    * @brief Computes the forces and energy for a given configuration.

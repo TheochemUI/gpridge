@@ -20,6 +20,8 @@
 
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
+#include "../../gpr/linalg/ScalapackState.h"
 #endif
 
 namespace {
@@ -140,6 +142,24 @@ protected:
     };
 
     DimerResult runDimer() {
+#ifdef GPR_LINALG_SCALAPACK
+        // Force MPI_Init early via ScalapackState's idempotent initialiser.
+        // The dimer's H5 trace path (AtomicDimer.cpp:736 / :1163) is
+        // rank-gated by MPI_Initialized; without this the gate sees
+        // mpi_up=0 at np=4 and every rank races to open the same
+        // gpr_optim_out.h5 file. The race produced TIMEOUT runs at np=4
+        // because HDF5 file locking returns EAGAIN under concurrent open
+        // and the H5Dumper constructor throws, which trips gtest's
+        // exception handler one rank at a time until the mpiexec watchdog
+        // kills the run.
+        //
+        // Routing through ScalapackState (rather than calling MPI_Init
+        // directly) hands the singleton ownership of the MPI lifecycle:
+        // its destructor calls MPI_Finalize on the same process exit
+        // that gtest_main initiates, so prterun does not see an
+        // unbalanced Init/Finalize at np=4.
+        gpr::linalg::ScalapackState::instance().initialize();
+#endif
         auto params = makeParams();
         auto atoms_config = makeConfig();
 

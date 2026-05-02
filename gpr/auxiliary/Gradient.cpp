@@ -57,8 +57,10 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                          conf_info.atoms_mov.type(0, ind.j));
 
-    double lengtScale2_rec =
-        1. / (*(lengthScale.data() + pt) * *(lengthScale.data() + pt));
+    const double length_scale =
+        lengthScale.size() == 1 ? lengthScale(0, 0)
+                                : *(lengthScale.data() + pt);
+    double lengtScale2_rec = 1. / (length_scale * length_scale);
 
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
@@ -119,8 +121,10 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                            conf_info.atoms_froz_active.type(0, ind.j));
 
-    double lengtScale2_rec =
-        1. / (*(lengthScale.data() + pt) * *(lengthScale.data() + pt));
+    const double length_scale =
+        lengthScale.size() == 1 ? lengthScale(0, 0)
+                                : *(lengthScale.data() + pt);
+    double lengtScale2_rec = 1. / (length_scale * length_scale);
 
     Eigen::Vector3d froz_active_pos =
         gpr::coord::at(conf_info.atoms_froz_active.positions, 0, ind.j);

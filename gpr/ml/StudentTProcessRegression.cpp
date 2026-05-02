@@ -155,6 +155,12 @@ void StudentTProcessRegression::evaluateGradient(
                 gradient(elt) += correction_factor * Bdl;
             }
         }
+        if (currentThetaIncludesLikelihoodNoise() &&
+            gradient.size() > covarianceParameterCount()) {
+            const double Bdl_noise =
+                likelihoodNoiseVariance() * alpha.squaredNorm();
+            gradient(gradient.size() - 1) += correction_factor * Bdl_noise;
+        }
     }
 }
 
@@ -166,6 +172,48 @@ void StudentTProcessRegression::calculateVariance(Observation& image1)
     // Scale by TP prefactor
     image1.E.array() *= tp_prefactor_;
     image1.G.array() *= tp_prefactor_;
+}
+
+void StudentTProcessRegression::refreshVariancePrefactor(
+    const Eigen::VectorXd& y_train)
+{
+    // calculateMeanPrediction has just been called upstream, so b = L^{-1} y
+    // is current for theta_k. Recompute S_k and the TP prefactor so the
+    // subsequent calculateVariance (virtual-dispatched back into this class)
+    // uses a prefactor consistent with the current grid point.
+    //
+    // TP prefactor (Shah/Wilson/Ghahramani, eq. 7):
+    //     tp_prefactor = (2 hp_b + S) / (2 hp_a + n - 2)
+    // where S = y^T K_y^{-1} y = b.dot(b) with b = L^{-1} y.
+    if (b.size() == 0) {
+        return;
+    }
+    const double n = static_cast<double>(y_train.size());
+    const double n_adj = (n > 2.0) ? (n - 2.0) : 0.0;
+    const double denom = 2.0 * hp_a_ + n_adj;
+    if (!(denom > 0.0)) {
+        return;
+    }
+    const double S_k = b.dot(b);
+    tp_prefactor_ = (2.0 * hp_b_ + S_k) / denom;
+}
+
+double StudentTProcessRegression::localVariancePrefactor(
+    const Eigen::VectorXd& y_train, const Eigen::VectorXd& b_local) const
+{
+    if (b_local.size() == 0) return 1.0;
+    return localVariancePrefactorFromQuadratic(y_train, b_local.dot(b_local));
+}
+
+double StudentTProcessRegression::localVariancePrefactorFromQuadratic(
+    const Eigen::VectorXd& y_train, const double y_dot_alpha) const
+{
+    if (!std::isfinite(y_dot_alpha)) return 1.0;
+    const double n = static_cast<double>(y_train.size());
+    const double n_adj = (n > 2.0) ? (n - 2.0) : 0.0;
+    const double denom = 2.0 * hp_a_ + n_adj;
+    if (!(denom > 0.0)) return 1.0;
+    return (2.0 * hp_b_ + y_dot_alpha) / denom;
 }
 
 }  // namespace gpr

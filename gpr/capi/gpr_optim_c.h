@@ -229,8 +229,83 @@ typedef struct {
     double gp_jitter;          /**< GP jitter. Default: 1e-5 */
     int gp_max_iter;           /**< GP SCG iterations. Default: 400 */
 
+    /* Uncertainty quantification mode for the dimer GP predict path.
+     * Default: GPR_UQ_MAP (matches main, no LAPLACE overhead).
+     * - GPR_UQ_MAP     : MAP point estimate.
+     * - GPR_UQ_EB      : Empirical Bayes (MAP mean + LAPLACE mixture
+     *                    variance). Safe small-data fallback.
+     * - GPR_UQ_LAPLACE : LAPLACE-INLA mixture mean + variance with
+     *                    analytical 2nd-order TCOV correction. Wins
+     *                    on multi-pair-type systems with sufficient
+     *                    training data. Wanders on small-data systems.
+     * - GPR_UQ_SVGD    : Stein Variational Gradient Descent particle
+     *                    posterior (Liu & Wang 2016). Particles adapt
+     *                    to actual posterior shape; safe everywhere.
+     */
+    int uncertainty_mode;      /**< Default: 0 (GPR_UQ_MAP) */
+
+    /* Variance-gated acquisition: when posterior variance at the dimer
+     * midpoint drops below this threshold (eV^2), skip the accurate
+     * potential evaluation and use the GP mean. Zero or negative
+     * disables the gate (default, MAP-equivalent behaviour). The
+     * LAPLACE / EB / SVGD variance is the calibrated choice. Tested
+     * sweet spot on d016 PET-MAD: 1e-5. */
+    double variance_accept_tau; /**< Default: 0.0 (gate off) */
+
     int report_level;          /**< 0=silent, 1=summary. Default: 0 */
 } gpr_dimer_config_t;
+
+/**
+ * @name Build / runtime introspection
+ * @brief Query the linalg backend, MPI status, and OpenMP thread budget
+ *        without re-compiling the caller against gpr_optim_config.h.
+ *
+ * Binding callers (eOn, ASE wrappers, Python ctypes) need to know:
+ *  - which linalg backend was compiled in (ScaLAPACK requires MPI init,
+ *    Eigen does not, Kokkos / cuSolver have GPU prerequisites);
+ *  - whether MPI is initialised on this rank (and the rank/size if so);
+ *  - what OpenMP thread budget the GPR will use (driven by env vars
+ *    OMP_NUM_THREADS / OPENBLAS_NUM_THREADS at construction time).
+ * @{
+ */
+
+/** Returns a static C string naming the compiled linalg backend:
+ *  "scalapack", "eigen", "kokkos", "cusolver", or "unknown". Caller
+ *  must NOT free. */
+const char* gpr_backend_name(void);
+
+/** Returns 1 if the compiled linalg backend requires MPI to be
+ *  initialised before any GPR call (e.g. ScaLAPACK), 0 otherwise. */
+int gpr_backend_requires_mpi(void);
+
+/** Returns 1 if MPI_Init has been called on this process (queries
+ *  MPI_Initialized). Returns 0 if MPI is not compiled in OR not
+ *  initialised. Safe to call before any GPR construction. */
+int gpr_mpi_initialized(void);
+
+/** Returns the MPI rank in MPI_COMM_WORLD on this process, or 0 if
+ *  MPI is not initialised / not compiled in. */
+int gpr_mpi_world_rank(void);
+
+/** Returns the MPI size of MPI_COMM_WORLD on this process, or 1 if
+ *  MPI is not initialised / not compiled in. */
+int gpr_mpi_world_size(void);
+
+/** Returns the OpenMP thread budget for this process (omp_get_max_threads).
+ *  Returns 1 if OpenMP is not compiled in. */
+int gpr_omp_max_threads(void);
+
+/** @} */
+
+/* Uncertainty mode constants matching gpr::UncertaintyMode in
+ * structures/Structures.h. Use these with gpr_dimer_config_t.uncertainty_mode. */
+typedef enum {
+    GPR_UQ_MAP = 0,
+    GPR_UQ_BMA = 1,
+    GPR_UQ_LAPLACE = 2,
+    GPR_UQ_EB = 3,
+    GPR_UQ_SVGD = 4
+} gpr_uncertainty_mode_t;
 
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 

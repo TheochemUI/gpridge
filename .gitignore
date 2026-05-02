@@ -266,6 +266,7 @@ scripts/bench_compare
 # Benchmark temporaries
 .bench-worktree/
 .bench-venv-*/
+.bench-scalapack-real-native.ini
 .asv/
 
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
@@ -287,3 +288,22 @@ eessi/.pixi/
 # Side-by-side benchmark reference build (see eessi/scripts/bench_compare.sh)
 bench-pixi-release/
 repro-debug/
+
+# Bench output trees: raw logs, summary tables, fetched model fixtures.
+# Reproducible via scripts/bench_*.sh; never committed.
+bench_data/
+
+# Stray exploration artifacts.
+_apalache-out/
+gpr_trace.txt
+
+# Local profiler installs and reports (mpiP, TAU). Build via
+# `pixi run -e scalapack install-mpip` / `install-tau`.
+.pixi/profilers/
+
+
+# uv-managed lockfile (pixi.lock is the source of truth).
+uv.lock
+
+# Stray build subtree some workflows drop here.
+/gpr_optim/
