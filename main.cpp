@@ -286,6 +286,16 @@ struct CliArgs {
     // PSIS-deterministic path (per-call variance loop dominates wall
     // at PET-MAD scale).
     bool use_delta_method = false;  // --use-delta-method {true|false}
+
+    // Random Fourier Features (RFF) layered predict path. When > 0
+    // and the LAPLACE_SLICE arm is active, replaces the cheap-mean
+    // MAP cross-cov + matvec with a Bayesian linear regression in a
+    // D_rff-dimensional random cosine feature space. Per-call cost
+    // drops from O(N (D+1)) to O(D_rff D) (constant in N). Layered
+    // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta -- see vault
+    // note RFF_LayeredPredict_2026_05.org. Default 0 (RFF off,
+    // bit-identical to main).
+    int rff_features = 0;  // --rff-features <D_rff>
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -340,6 +350,9 @@ CliArgs parseCli(int argc, char** argv)
             args.use_delta_method =
                 (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
                  std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+        } else if (std::strcmp(argv[i], "--rff-features") == 0 &&
+                   i + 1 < argc) {
+            args.rff_features = std::atoi(argv[++i]);
         }
     }
     return args;
@@ -397,6 +410,13 @@ int main(int argc, char** argv)
                 cli.use_psis_deterministic);
             atomic_dimer.getGPRModel()->setUseDeltaMethod(
                 cli.use_delta_method);
+            // RFF layered predict: when --rff-features > 0 the GPR
+            // optimize() rebuilds the RFFModel on every successful
+            // SCG fit; the LAPLACE_SLICE dispatch routes mean
+            // predicts through it instead of the MAP cross-cov +
+            // matvec. INLA-Delta variance is unchanged.
+            atomic_dimer.getGPRModel()->setRFFFeaturesRequested(
+                cli.rff_features);
         } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
             // Empirical Bayes: MAP mean (no Taylor risk on small data)
             // + LAPLACE mixture variance (calibrated for the gate).
