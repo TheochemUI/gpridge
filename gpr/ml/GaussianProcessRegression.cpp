@@ -3476,10 +3476,24 @@ void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1
         // slice cache in calculateVarianceLaplaceSlice. Mirror of the
         // EB pattern at line 3429.
         //
+        // RFF layered path: when rff_features_ > 0 and the model is
+        // built (buildRFFModel ran post-fit), route mean predicts
+        // through the RFF model instead of MAP. The per-call cost
+        // drops from O(N (D+1)) (MAP cross-cov + matvec) to
+        // O(D_rff D) (constant in N). INLA-Delta variance is
+        // unchanged; only the predict-mean hot path is replaced.
+        // RFF is the third layer on top of EMD pruning + LAPLACE_SLICE
+        // INLA-Delta -- see vault note
+        // RFF_LayeredPredict_2026_05.org.
+        //
         // calculatePotentialLaplaceSlice() (the slice mixture mean)
         // is kept reachable for off-dispatch benches and the unit
         // test fixture; it just isn't on the production hot path.
-        calculatePotential(image1);
+        if (rff_features_ > 0 && rff_model_.isBuilt()) {
+            calculatePotentialRFF(image1);
+        } else {
+            calculatePotential(image1);
+        }
         return;
     case UncertaintyMode::SVGD:
         calculatePotentialSVGD(image1);
@@ -5183,6 +5197,59 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         updateModelWithFullData(observation);
     }
 
+    // RFF layered predict: rebuild the random-feature model on the
+    // freshly-fit kernel hyperparameters. Per-fit cost O(N D D_rff +
+    // D_rff^3); per-call mean predict cost then drops from O(N (D+1))
+    // to O(D_rff D), constant in N. Skipped when D_rff <= 0
+    // (default; bit-identical to main). The LaplacePosteriorStamp
+    // policy invalidates the slice/PSIS cache on the same boundary
+    // so RFF stays in sync with the variance arm. Vault note
+    // RFF_LayeredPredict_2026_05.org.
+    if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
+        observation.E.size() > 0) {
+        // Overdetermined-BLR guard: the RFF design matrix has
+        // n_obs * (1 + D) rows and D_rff columns. The Bayesian linear
+        // regression needs the system to be at least 2x overdetermined
+        // for the BLR posterior mean to be well-conditioned (otherwise
+        // the predict mean is dominated by the prior and produces NaN
+        // gradients downstream of the dimer). Skip the build until
+        // the observation count crosses that threshold; the dispatch
+        // then falls back to the cheap-mean MAP predict for the
+        // early outer iters (when N is small enough that MAP is
+        // already cheap anyway).
+        const Eigen::Index n_obs = observation.R.rows();
+        const Eigen::Index D = observation.R.cols();
+        const Eigen::Index n_design = n_obs * (1 + D);
+        if (n_design < 2 * static_cast<Eigen::Index>(rff_features_requested_)) {
+            if (report_level >= 1) {
+                log_man << "RFF layered predict: skipping build (n_design="
+                        << n_design << " < 2 * D_rff="
+                        << 2 * rff_features_requested_
+                        << "); MAP cross-cov path retained for this iter.\n";
+            }
+            rff_features_ = 0;
+        } else {
+            try {
+                buildRFFModel(observation, rff_features_requested_);
+                if (report_level >= 1) {
+                    log_man << "RFF layered predict: built D_rff="
+                            << rff_features_requested_
+                            << " features on " << n_obs
+                            << " observations (n_design=" << n_design
+                            << ").\n";
+                }
+            } catch (const std::exception& ex) {
+                // RFF build failure is non-fatal: the dispatch falls
+                // back to MAP cross-cov + matvec. Log and continue.
+                rff_features_ = 0;
+                if (report_level >= 1) {
+                    log_man << "RFF build failed: " << ex.what()
+                            << "; falling back to exact GP predict.\n";
+                }
+            }
+        }
+    }
+
     // Restore the SCG max_iter override (if any) and update the
     // warm-start eligibility flags for the next call.
     scg_opt_settings.common.max_iter = saved_max_iter;
@@ -5708,6 +5775,55 @@ void GaussianProcessRegression::optimizeFactorized(
 
     // Rebuild the model with optimal parameters using the full dataset
     updateModelWithFullData(observation);
+}
+
+void GaussianProcessRegression::buildRFFModel(
+    const Observation& training_data, int D_rff)
+{
+    // Layered RFF predict: build the random-feature model on the
+    // SCG-trained kernel hyperparameters. Per-fit cost O(N D D_rff +
+    // D_rff^3), per-predict cost O(D_rff D) -- constant in N. The
+    // LAPLACE_SLICE arm's INLA-Delta variance is unchanged; only the
+    // predict-mean cost path is replaced. Caller is expected to call
+    // this after optimize() so magnSigma2 / lengthScale are set, and
+    // before the first calculatePotentialRFF.
+    // ChemGP-tuned BLR noise: noise_e = 1e-6, noise_g = 1e-4 (per
+    // crates/chemgp-core/src/predict.rs build_pred_model defaults).
+    // The C++ GPR's sigma2 / jitter_sigma2 are tuned for the exact-GP
+    // Cholesky (typically sigma2 ~ 1e-7, jitter ~ 1e-6) which is too
+    // tight for the RFF BLR -- the Bayesian posterior mean overfits
+    // the random features and produces noisy gradient predictions
+    // that the dimer's curvature finite-difference step turns into
+    // NaN. Floor the noise at the ChemGP-validated values; if the
+    // GP's own noise estimate is larger (rare), use that.
+    constexpr double kRFFNoiseEFloor = 1e-6;
+    constexpr double kRFFNoiseGFloor = 1e-4;
+    const double rff_noise_e = std::max(sigma2, kRFFNoiseEFloor);
+    const double rff_noise_g = std::max(jitter_sigma2, kRFFNoiseGFloor);
+    rff_model_.build(*sexpat_cov_func, atoms_config, training_data, D_rff,
+                     rff_noise_e, rff_noise_g);
+    rff_features_ = D_rff;
+}
+
+void GaussianProcessRegression::calculatePotentialRFF(Observation& image1)
+{
+    // Pass-through: RFFModel writes the predict mean (energy +
+    // gradient) into image1.E / image1.G via Bayesian linear
+    // regression in the random-feature space. Bumps the GP's call
+    // counter to keep diagnostic parity with the exact-GP predict.
+    rff_model_.calculatePotential(image1);
+    ++num_of_potential_calls;
+}
+
+void GaussianProcessRegression::calculateVarianceRFF(Observation& image1)
+{
+    // Pass-through: RFFModel writes the BLR predictive variance into
+    // image1.E / image1.G. For the LAPLACE_SLICE + INLA-Delta arm the
+    // dispatch routes variance through calculateVarianceLaplaceDelta
+    // instead (calibrated hyperparameter posterior) and only uses the
+    // RFF variance on the bare-GP arm. Kept for completeness so the
+    // RFF path is self-contained.
+    rff_model_.calculateVariance(image1);
 }
 
 } /* namespace gpr */
