@@ -3595,11 +3595,17 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
 
 bool GaussianProcessRegression::ensureSliceLaplacePosterior()
 {
+    log_man << "[slice-entry] called\n";
     // Reuse the LAPLACE-CCD arm's stamp/signature so the slice cache and
     // the CCD cache invalidate at the same boundaries (training-data
     // change, theta_* shift, kernel-state mutation, MPI rank change).
     // Mirrors ensureLaplacePosterior structurally.
     const LaplacePosteriorStamp stamp = currentLaplacePosteriorStamp();
+    log_man << "[slice-entry] stamp.valid=" << stamp.validForPosterior()
+            << " theta_star_size=" << stamp.theta_star.size()
+            << " R_rows=" << stamp.R_rows
+            << " R_cols=" << stamp.R_cols
+            << " y_train_size=" << stamp.y_train_size << "\n";
     if (!stamp.validForPosterior()) {
         slice_laplace_state_.reset();
         return false;
