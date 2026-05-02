@@ -90,8 +90,12 @@ private:
     Eigen::VectorXd b_;        // (D_rff,) random phases
     double c_ = 0.0;          // sigma * sqrt(2/D_rff)
 
-    Eigen::VectorXd alpha_;    // (D_rff,) BLR weights
-    EigenMatrix L_chol_;       // (D_rff x D_rff) Cholesky factor of A
+    Eigen::VectorXd alpha_;    // (D_rff + 1,) BLR weights (last entry = const)
+    EigenMatrix L_chol_;       // (D_rff + 1)^2 Cholesky factor of A
+    double e_ref_ = 0.0;       // training_data.E(0, 0); subtracted before
+                               // BLR fit, added back to predict mean for
+                               // numerical stability (matches ChemGP's
+                               // RFF integration in chemgp-core/src/predict.rs).
 
     AtomsConfiguration conf_info_;
 };
