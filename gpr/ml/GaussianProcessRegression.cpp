@@ -3595,17 +3595,11 @@ void GaussianProcessRegression::calculateVarianceBMA(Observation& image1)
 
 bool GaussianProcessRegression::ensureSliceLaplacePosterior()
 {
-    log_man << "[slice-entry] called\n";
     // Reuse the LAPLACE-CCD arm's stamp/signature so the slice cache and
     // the CCD cache invalidate at the same boundaries (training-data
     // change, theta_* shift, kernel-state mutation, MPI rank change).
     // Mirrors ensureLaplacePosterior structurally.
     const LaplacePosteriorStamp stamp = currentLaplacePosteriorStamp();
-    log_man << "[slice-entry] stamp.valid=" << stamp.validForPosterior()
-            << " theta_star_size=" << stamp.theta_star.size()
-            << " R_rows=" << stamp.R_rows
-            << " R_cols=" << stamp.R_cols
-            << " y_train_size=" << stamp.y_train_size << "\n";
     if (!stamp.validForPosterior()) {
         slice_laplace_state_.reset();
         return false;
@@ -3744,12 +3738,6 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         any_failed = (global_fail != 0);
     }
 #endif
-
-    log_man << "[slice-diag] ok_local=" << ok_local
-            << " local_samples="
-            << sampler_state.theta_samples.size()
-            << " local_alpha=" << sampler_state.alpha_cache.size()
-            << " any_failed=" << any_failed << "\n";
 
     if (any_failed) {
         slice_laplace_state_.reset();
@@ -4389,16 +4377,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // arxiv 2510.06030) hyperparameters stabilise fast; this lets us
     // act on that observation in a calibrated way rather than via
     // an ad-hoc theta-drift heuristic.
-    log_man << "[R-diag] optimize entered: mode="
-            << static_cast<int>(uncertainty_mode_)
-            << " last_scg_size=" << last_scg_output_theta_.size()
-            << " slice_state="
-            << (slice_laplace_state_ ? "yes" : "no")
-            << " slice_valid="
-            << (slice_laplace_state_ && slice_laplace_state_->valid ? "yes" : "no")
-            << " M="
-            << (slice_laplace_state_ ? slice_laplace_state_->theta_samples.size() : 0)
-            << "\n";
     if (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
         last_scg_output_theta_.size() > 0 && slice_laplace_state_ &&
         slice_laplace_state_->valid &&
@@ -4413,14 +4391,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         const double rel_std =
             std::sqrt(var_acc / static_cast<double>(samples.size())) /
             std::max(mean.norm(), 1.0e-10);
-        // Always log the gate decision so the bench can characterise
-        // the empirical posterior spread distribution.
-        log_man << "Slice-variance gate: rel_std=" << rel_std
-                << " tol=" << slice_variance_skip_tol_
-                << " M=" << samples.size()
-                << " skip=" << (rel_std < slice_variance_skip_tol_ ? 1 : 0)
-                << "\n";
         if (rel_std < slice_variance_skip_tol_) {
+            if (report_level >= 1) {
+                log_man << "Slice-variance SCG-skip: rel_std=" << rel_std
+                        << " < tol=" << slice_variance_skip_tol_
+                        << "; reusing last theta_*.\n";
+            }
             setParameters(last_scg_output_theta_);
             updateModelWithFullData(observation);
             if (is_decomposed_succesfully) return;
