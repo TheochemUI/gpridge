@@ -4359,54 +4359,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         return;
     }
 
-    // Slice-variance-gated SCG-skip (Commit R / vissue GPOptim-qld9).
-    // When LAPLACE_SLICE is active and the cached M slice samples'
-    // empirical relative std is below slice_variance_skip_tol_, the
-    // hyperparameter posterior is calibrated-sharp; reuse the last
-    // accepted theta_* and skip SCG for this outer iter. The skipped
-    // iter still calls updateModelWithFullData so the new training
-    // observation enters the model. Falls through to full SCG if the
-    // reused theta produces a non-PD covariance (Cholesky failure).
-    //
-    // Tied to the LAPLACE-SLICE arm specifically: MAP and EB don't
-    // produce a calibrated variance over hyperparameters, so they
-    // can't gate SCG-skip on it. This makes LAPLACE-SLICE strictly
-    // more wall-efficient than MAP at the dimer-loop level (variance
-    // gates BOTH accurate-eval skips AND SCG re-fit skips). Per the
-    // OTGPD paper observation (Goswami & Jonsson 2026 ChemPhysChem,
-    // arxiv 2510.06030) hyperparameters stabilise fast; this lets us
-    // act on that observation in a calibrated way rather than via
-    // an ad-hoc theta-drift heuristic.
-    if (uncertainty_mode_ == UncertaintyMode::LAPLACE_SLICE &&
-        last_scg_output_theta_.size() > 0 && slice_laplace_state_ &&
-        slice_laplace_state_->valid &&
-        !slice_laplace_state_->theta_samples.empty()) {
-        const auto& samples = slice_laplace_state_->theta_samples;
-        const Eigen::Index p = samples.front().size();
-        Eigen::VectorXd mean = Eigen::VectorXd::Zero(p);
-        for (const auto& s : samples) mean += s;
-        mean /= static_cast<double>(samples.size());
-        double var_acc = 0.0;
-        for (const auto& s : samples) var_acc += (s - mean).squaredNorm();
-        const double rel_std =
-            std::sqrt(var_acc / static_cast<double>(samples.size())) /
-            std::max(mean.norm(), 1.0e-10);
-        if (rel_std < slice_variance_skip_tol_) {
-            if (report_level >= 1) {
-                log_man << "Slice-variance SCG-skip: rel_std=" << rel_std
-                        << " < tol=" << slice_variance_skip_tol_
-                        << "; reusing last theta_*.\n";
-            }
-            setParameters(last_scg_output_theta_);
-            updateModelWithFullData(observation);
-            if (is_decomposed_succesfully) return;
-            if (report_level >= 1) {
-                log_man << "Reused theta failed Cholesky; falling back "
-                           "to full SCG.\n";
-            }
-        }
-    }
-
     const int max_retries = 3;  // To prevent potential infinite loops
     int retry_count = 0;
     const Eigen::VectorXd fallback_parameters =
@@ -4536,10 +4488,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // One successful re-run with the full budget clears the recent-
         // failure flag so the next call gets the warm-start cap again.
         warm_start_recently_failed_ = false;
-        // Snapshot theta_* for the slice-variance SCG-skip path
-        // (Commit R). Reused on subsequent outer iters when the
-        // LAPLACE-SLICE empirical posterior std is below tol.
-        last_scg_output_theta_ = sexpat_cov_func->combineParameters();
     } else {
         prev_optimization_succeeded_ = false;
     }
