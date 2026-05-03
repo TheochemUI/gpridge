@@ -6,10 +6,49 @@
 
 #include <random>
 
-#include "../auxiliary/InverseDistanceDescriptor.h"
-#include "../linalg/Backend.h"
+#include <Eigen/Cholesky>
 
+#include "../auxiliary/InverseDistanceDescriptor.h"
+
+// RFFModel does NOT include ../linalg/Backend.h on purpose. The BLR system is
+// (D_rff + 1) x (D_rff + 1), per-rank-local, and identical on every rank
+// (deterministic feature seeds, replicated training data). Routing the
+// Cholesky and triangular solves through gpr::linalg::* would dispatch into
+// the ScaLAPACK backend in scalapack-real builds and clobber the singleton
+// ScalapackState L cache that the GP's distributed training Cholesky relies
+// on -- next caller of GP-side calculateVariance then tries to re-scatter a
+// 0x0 dense L (cholesky_distributed always sets L.resize(0,0)) and Cpdgemr2d
+// SEGVs on the rank-0 stack pointer. See vault note
+// RFF_LayeredPredict_2026_05.org "ScaLAPACK cache pollution" entry.
 namespace gpr {
+
+namespace {
+
+// Per-rank dense Cholesky for the small RFF BLR system. Eigen-only on
+// purpose; see file-level comment above for why this must NOT route through
+// gpr::linalg in the SCALAPACK build.
+inline bool denseCholesky(const EigenMatrix& A, EigenMatrix& L)
+{
+    Eigen::LLT<EigenMatrix> llt;
+    llt.compute(A);
+    if (llt.info() != Eigen::Success) return false;
+    L = llt.matrixL();
+    return true;
+}
+
+inline Eigen::VectorXd denseForwardSolve(const EigenMatrix& L,
+                                         const Eigen::VectorXd& b)
+{
+    return L.template triangularView<Eigen::Lower>().solve(b);
+}
+
+inline Eigen::VectorXd denseBackSolve(const EigenMatrix& L,
+                                      const Eigen::VectorXd& b)
+{
+    return L.transpose().template triangularView<Eigen::Upper>().solve(b);
+}
+
+}  // namespace
 
 void RFFModel::build(SexpatCF& kernel,
                      const AtomsConfiguration& conf_info,
@@ -132,12 +171,14 @@ void RFFModel::build(SexpatCF& kernel,
     EigenMatrix A = ZtP * Z;
     A.diagonal().array() += 1.0;
 
-    // Cholesky decomposition
-    bool ok = linalg::cholesky(A, L_chol_);
+    // Cholesky decomposition. Per-rank dense Eigen LLT (see file-level
+    // comment): the BLR system is small and replicated, and routing through
+    // the ScaLAPACK backend would corrupt the GP's cached training-cov L.
+    bool ok = denseCholesky(A, L_chol_);
     if (!ok) {
         // Fallback: add more regularization
         A.diagonal().array() += 1e-6;
-        ok = linalg::cholesky(A, L_chol_);
+        ok = denseCholesky(A, L_chol_);
     }
 
     // alpha = A^{-1} * Z^T * diag(prec) * y
@@ -164,8 +205,9 @@ void RFFModel::build(SexpatCF& kernel,
     }
 
     Eigen::VectorXd rhs = ZtP * y;
-    Eigen::VectorXd tmp = linalg::forward_solve(L_chol_, rhs);
-    alpha_ = linalg::back_solve(L_chol_, tmp);
+    // Per-rank dense triangular solves; do NOT route through gpr::linalg.
+    Eigen::VectorXd tmp = denseForwardSolve(L_chol_, rhs);
+    alpha_ = denseBackSolve(L_chol_, tmp);
 
     built_ = true;
 }
@@ -257,7 +299,8 @@ void RFFModel::calculateVariance(Observation& image) const {
 
         // Energy variance: var(E) = z^T A^{-1} z = ||L^{-1} z||^2
         // (1, N_test) row-vector layout per the resize above.
-        Eigen::VectorXd v = linalg::forward_solve(L_chol_, z_eff);
+        // Dense Eigen solve per the file-level ScaLAPACK-cache rationale.
+        Eigen::VectorXd v = denseForwardSolve(L_chol_, z_eff);
         image.E(0, i) = v.dot(v);
 
         // Gradient variance: constant column has zero spatial
@@ -270,7 +313,7 @@ void RFFModel::calculateVariance(Observation& image) const {
             jz_d_eff.head(D_rff) =
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
             jz_d_eff(D_rff) = 0.0;
-            Eigen::VectorXd v_d = linalg::forward_solve(L_chol_, jz_d_eff);
+            Eigen::VectorXd v_d = denseForwardSolve(L_chol_, jz_d_eff);
             image.G(i, d) = v_d.dot(v_d);
         }
     }
