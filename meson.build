@@ -398,6 +398,18 @@ if get_option('with_tests')
         install: true,
     )
 
+    # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
+    # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
+    # atmd::AtomicDimer::execute. See main_neb.cpp.
+    executable(
+        'gprn',
+        'main_neb.cpp',
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args,
+        install: true,
+    )
+
     run_command(
         'bash',
         '-c',
