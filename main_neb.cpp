@@ -526,12 +526,35 @@ int main(int argc, char** argv)
     std::cout << "Max-energy image index: " << result.max_energy_image << "\n";
     std::cout << "Converged: " << (result.converged ? "yes" : "no") << "\n";
 
+    // HDF5 single-writer: only rank 0 writes the converged-path file.
+    // The other ranks previously raced rank 0 for the same path and threw
+    // std::runtime_error("H5Dump: failed to open/create file ...") which
+    // libstdc++ unhandled-exception code surfaced as exit 134
+    // (SIGABRT, AFTER the rank-0 'Path written to:' message).
+    // Result content is rank-replicated, so rank 0 has the canonical copy.
+    int writer_rank = 0;
+    bool mpi_active = false;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    mpi_active = (mpi_up != 0);
+    if (mpi_active) MPI_Comm_rank(MPI_COMM_WORLD, &writer_rank);
+#endif
 #ifdef WITH_HDF5
-    writePathH5(cli.output, result);
-    std::cout << "Path written to: " << cli.output << "\n";
+    if (writer_rank == 0) {
+        writePathH5(cli.output, result);
+        std::cout << "Path written to: " << cli.output << "\n";
+    }
 #else
     (void)cli.output;
-    std::cout << "(WITH_HDF5 not set; no .h5 output)\n";
+    if (writer_rank == 0)
+        std::cout << "(WITH_HDF5 not set; no .h5 output)\n";
+#endif
+#ifdef GPR_LINALG_SCALAPACK
+    // Synchronise on the rank-0 HDF5 write before MPI_Finalize so the other
+    // ranks do not tear down the BLACS grid (and the underlying MPI
+    // communicator) while rank 0 is still flushing the file.
+    if (mpi_active) MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
     (void)oracle_calls;
