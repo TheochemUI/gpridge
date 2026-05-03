@@ -12,6 +12,9 @@
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/StudentTProcessRegression.h"
+#include "gpr/neb/AcquisitionStrategy.h"
+#include "gpr/neb/GPNEB.h"
+#include "gpr/neb/NEBPath.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
@@ -660,4 +663,185 @@ NB_MODULE(_core, m) {
       m, "PriorLogUnif",
       "Log-uniform prior on exp(x).")
       .def(nb::init<>());
+
+  // ========================================================================
+  // NEB driver bindings -- gpr::neb::gpNEB and friends
+  // ========================================================================
+  // Lets users build + run a GP-NEB chain from Python without shelling
+  // out to the gprn binary. Pairs with the GPRCalculator wrapper so the
+  // oracle can be any ASE-style callable (positions -> (energy, gradient)).
+
+  nb::enum_<gpr::neb::NEBMode>(m, "NEBMode", nb::is_arithmetic(),
+                               "NEB execution branch in gpr::neb::gpNEB.")
+      .value("Standard", gpr::neb::NEBMode::Standard)
+      .value("AIE", gpr::neb::NEBMode::AIE)
+      .value("OIE", gpr::neb::NEBMode::OIE)
+      .value("GP_AIE", gpr::neb::NEBMode::GP_AIE);
+
+  nb::enum_<gpr::neb::AcquisitionType>(m, "AcquisitionType",
+                                       nb::is_arithmetic(),
+                                       "OIE worst-image acquisition strategy.")
+      .value("MaxForce", gpr::neb::AcquisitionType::MaxForce)
+      .value("MaxVariance", gpr::neb::AcquisitionType::MaxVariance)
+      .value("UCB", gpr::neb::AcquisitionType::UCB)
+      .value("ThompsonSampling",
+             gpr::neb::AcquisitionType::ThompsonSampling);
+
+  nb::class_<gpr::neb::GPNEBConfig>(
+      m, "GPNEBConfig",
+      "Configuration for gp_neb. Defaults match the gprn binary; layered\n"
+      "chain knobs (uncertainty_mode etc.) only matter for mode = GP_AIE.")
+      .def(nb::init<>())
+      .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
+      .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
+      .def_rw("max_outer_iter", &gpr::neb::GPNEBConfig::max_outer_iter)
+      .def_rw("max_inner_iter", &gpr::neb::GPNEBConfig::max_inner_iter)
+      .def_rw("inner_step_size", &gpr::neb::GPNEBConfig::inner_step_size)
+      .def_rw("spring_constant", &gpr::neb::GPNEBConfig::spring_constant)
+      .def_rw("climbing_image", &gpr::neb::GPNEBConfig::climbing_image)
+      .def_rw("ci_activation_tol",
+              &gpr::neb::GPNEBConfig::ci_activation_tol)
+      .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
+      .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
+      .def_rw("acquisition", &gpr::neb::GPNEBConfig::acquisition)
+      .def_rw("ucb_kappa", &gpr::neb::GPNEBConfig::ucb_kappa)
+      .def_rw("evals_per_iter", &gpr::neb::GPNEBConfig::evals_per_iter)
+      .def_rw("use_triplet", &gpr::neb::GPNEBConfig::use_triplet)
+      .def_rw("seed", &gpr::neb::GPNEBConfig::seed)
+      .def_rw("verbose", &gpr::neb::GPNEBConfig::verbose)
+      // Layered-chain knobs (post Stream A)
+      .def_rw("uncertainty_mode",
+              &gpr::neb::GPNEBConfig::uncertainty_mode)
+      .def_rw("use_psis_laplace",
+              &gpr::neb::GPNEBConfig::use_psis_laplace)
+      .def_rw("use_psis_deterministic",
+              &gpr::neb::GPNEBConfig::use_psis_deterministic)
+      .def_rw("use_delta_method",
+              &gpr::neb::GPNEBConfig::use_delta_method)
+      .def_rw("rff_features", &gpr::neb::GPNEBConfig::rff_features)
+      .def_rw("hyperparameter_mode",
+              &gpr::neb::GPNEBConfig::hyperparameter_mode)
+      .def_rw("max_inner_iter_gp",
+              &gpr::neb::GPNEBConfig::max_inner_iter_gp)
+      .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol);
+
+  // Image and NEBPath are returned by reference inside GPNEBResult.path;
+  // we expose just enough API for users to extract per-image energies +
+  // positions after the run.
+  nb::class_<gpr::neb::Image>(m, "Image",
+                              "One image in a NEB path: positions, energy, gradient.")
+      .def(nb::init<>())
+      .def_rw("positions", &gpr::neb::Image::positions)
+      .def_rw("energy", &gpr::neb::Image::energy)
+      .def_rw("gradient", &gpr::neb::Image::gradient)
+      .def_rw("is_endpoint", &gpr::neb::Image::is_endpoint)
+      .def_rw("is_climbing", &gpr::neb::Image::is_climbing)
+      .def_rw("evaluated", &gpr::neb::Image::evaluated);
+
+  nb::class_<gpr::neb::NEBPath>(
+      m, "NEBPath",
+      "NEB chain of images between two endpoints.")
+      .def(nb::init<const Eigen::VectorXd&, const Eigen::VectorXd&,
+                    int, double>(),
+           "initial"_a, "final_state"_a, "n_images"_a,
+           "spring_constant"_a = 0.1)
+      .def("num_images", &gpr::neb::NEBPath::numImages)
+      .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate)
+      .def("image",
+           [](gpr::neb::NEBPath& self, int i) -> gpr::neb::Image& {
+               return self.image(i);
+           },
+           "i"_a, nb::rv_policy::reference_internal,
+           "Get image i (0 = reactant, num_images-1 = product).")
+      .def("compute_neb_forces",
+           [](gpr::neb::NEBPath& self) { self.computeNEBForces(); },
+           "Recompute spring + tangent + climbing forces given current "
+           "image energies/gradients.")
+      .def("highest_energy_image_index",
+           &gpr::neb::NEBPath::highestEnergyImageIndex);
+
+  // GPNEBResult holds a unique_ptr<NEBPath>; expose the relevant
+  // getters and a helper that materialises the per-image energies as
+  // a numpy array (the common downstream consumer).
+  nb::class_<gpr::neb::GPNEBResult>(
+      m, "GPNEBResult",
+      "Result of a gp_neb run. The .path holds the converged image chain.")
+      .def_ro("converged", &gpr::neb::GPNEBResult::converged)
+      .def_ro("oracle_calls", &gpr::neb::GPNEBResult::oracle_calls)
+      .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
+      .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
+      .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
+      .def_ro("max_force_history",
+              &gpr::neb::GPNEBResult::max_force_history)
+      .def_prop_ro("path",
+                   [](gpr::neb::GPNEBResult& self) -> gpr::neb::NEBPath* {
+                       return self.path.get();
+                   },
+                   nb::rv_policy::reference_internal,
+                   "The relaxed NEB path (NEBPath instance).")
+      .def("image_energies",
+           [](const gpr::neb::GPNEBResult& self) -> Eigen::VectorXd {
+               if (!self.path) return Eigen::VectorXd();
+               const int n = self.path->numImages();
+               Eigen::VectorXd out(n);
+               for (int i = 0; i < n; ++i) {
+                   out[i] = self.path->image(i).energy;
+               }
+               return out;
+           },
+           "Return the per-image energies as a 1D numpy array.")
+      .def("image_positions",
+           [](const gpr::neb::GPNEBResult& self, int i) -> Eigen::VectorXd {
+               if (!self.path) return Eigen::VectorXd();
+               return self.path->image(i).positions;
+           },
+           "i"_a, "Return the positions of image i as a 1D numpy array.");
+
+  // The actual entry point. Wraps the C++ NEBOracle in a Python
+  // callable that takes a 1D positions array and returns a
+  // (float energy, 1D gradient array) pair. Releases the GIL during
+  // the inner-loop call so Python potentials can be threaded if they
+  // hold the GIL only inside the user code.
+  m.def("gp_neb",
+        [](nb::callable py_oracle,
+           const Eigen::VectorXd& initial,
+           const Eigen::VectorXd& final_state,
+           int n_images, const gpr::neb::GPNEBConfig& config)
+            -> gpr::neb::GPNEBResult {
+            gpr::neb::NEBOracle cpp_oracle =
+                [py_oracle](const Eigen::VectorXd& pos)
+                    -> std::pair<double, Eigen::VectorXd> {
+                    nb::gil_scoped_acquire acquire;
+                    nb::object result = py_oracle(pos);
+                    auto t = nb::cast<std::tuple<double, Eigen::VectorXd>>(
+                        result);
+                    return {std::get<0>(t), std::get<1>(t)};
+                };
+            nb::gil_scoped_release release;
+            return gpr::neb::gpNEB(cpp_oracle, initial, final_state,
+                                   n_images, config);
+        },
+        "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
+        "config"_a = gpr::neb::GPNEBConfig(),
+        "Run the gpr::neb::gpNEB driver.\n\n"
+        "Parameters\n"
+        "----------\n"
+        "oracle : callable(positions: 1D ndarray) -> (energy: float,\n"
+        "                                              gradient: 1D ndarray)\n"
+        "    The expensive force/energy callback. Called once per oracle\n"
+        "    eval inside the GP-AIE loop.\n"
+        "initial, final_state : 1D ndarray, len 3*N_atoms\n"
+        "    Reactant + product positions (already minimised on the same\n"
+        "    PES the oracle returns).\n"
+        "n_images : int\n"
+        "    Number of intermediate images (excluding endpoints).\n"
+        "config : GPNEBConfig, optional\n"
+        "    Defaults match the gprn binary; flip uncertainty_mode +\n"
+        "    use_psis_laplace + use_delta_method + rff_features to step\n"
+        "    through the layered chain.\n\n"
+        "Returns\n"
+        "-------\n"
+        "GPNEBResult\n"
+        "    Holds .converged, .oracle_calls, .barrier_energy, and the\n"
+        "    relaxed .path of NEBImages.");
 }
