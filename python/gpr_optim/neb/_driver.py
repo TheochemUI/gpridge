@@ -113,7 +113,14 @@ class GPNEB:
         inner_conv_tol: float = 1e-3,
     ) -> bool:
         """Run the GP-NEB outer loop. Returns True if ``fmax`` was hit."""
-        from gpr_optim._core import GPNEBConfig, NEBMode, gp_neb
+        from gpr_optim._core import (
+            AtomsConfiguration,
+            GPNEBConfig,
+            NEBMode,
+            gp_neb,
+            initialize_atoms_config,
+        )
+        from gpr_optim._api import default_gpr_parameters
 
         n_atoms = len(self.images[0])
         template = self.images[0].copy()
@@ -155,9 +162,29 @@ class GPNEB:
             np.float64
         )
 
+        # Build the (gp_params, atoms_config) pair the GP_AIE branch
+        # needs for its internal GP. Without these the C++ gpNEB falls
+        # back to legacy AIE (oracle every image every iter, no GP).
+        gp_params = default_gpr_parameters()
+        atom_types = template.get_atomic_numbers().tolist()
+        unique_types = sorted(set(atom_types))
+        type_map = {t: i for i, t in enumerate(unique_types)}
+        mapped = np.array([type_map[t] for t in atom_types], dtype=np.uint32)
+        ac = AtomsConfiguration()
+        ac.positions = template.get_positions().reshape(1, -1).astype(np.float64)
+        ac.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
+        ac.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
+        ac.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(1, n_atoms)
+        initialize_atoms_config(
+            ac, mapped, ac.positions.copy(),
+            float(gp_params.get("actdist_fro", -1.0)),
+            len(unique_types),
+        )
+
         t0 = time.time()
         result = gp_neb(
-            _oracle, R_initial, R_final, self.n_intermediate, cfg
+            _oracle, R_initial, R_final, self.n_intermediate, cfg,
+            gp_params, ac,
         )
         self.elapsed_s = time.time() - t0
 
