@@ -5,11 +5,14 @@
 #ifndef GPR_ML_RFFMODEL_H_
 #define GPR_ML_RFFMODEL_H_
 
+#include <memory>
+
 #include <Eigen/Dense>
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
 #include "../covariance_functions/SexpatCF.h"
+#include "../linalg/KernelInverse.h"
 
 namespace gpr {
 
@@ -91,7 +94,23 @@ private:
     double c_ = 0.0;          // sigma * sqrt(2/D_rff)
 
     Eigen::VectorXd alpha_;    // (D_rff + 1,) BLR weights (last entry = const)
-    EigenMatrix L_chol_;       // (D_rff + 1)^2 Cholesky factor of A
+
+    // KernelInverse over the BLR system A = sum_r Z_r^T diag(prec_r) Z_r + I.
+    // Held by unique_ptr so the concrete impl is selected at build()-time:
+    //   * scalapack build, np > 1 -> ScalapackPDPotrfInverse: A is scattered
+    //     through the BLACS grid, factorised via pdpotrf, and consumed by
+    //     pdtrsm-distributed solves. Per-instance L_dist_ keeps the RFF
+    //     factorisation off the ScalapackState singleton L cache that the
+    //     GP-side cholesky_distributed owns (the cache pollution that
+    //     SEGV'd calculateVarianceLaplaceDelta in PR-pre-A6).
+    //   * eigen build OR np == 1 -> DenseLLTInverse: rank-local Eigen LLT
+    //     on the (already Allreduce'd) replicated A, threaded BLAS via
+    //     EIGEN_USE_BLAS gives single-rank parallelism.
+    // Both impls satisfy the same interface (solve / solve_mat / log_det /
+    // trace_inv_times); calculatePotential / calculateVariance consume them
+    // through the abstract base, no #ifdef leakage into the predict path.
+    std::unique_ptr<linalg::KernelInverse> inverse_;
+
     double e_ref_ = 0.0;       // training_data.E(0, 0); subtracted before
                                // BLR fit, added back to predict mean for
                                // numerical stability (matches ChemGP's

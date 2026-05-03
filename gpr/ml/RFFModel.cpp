@@ -5,54 +5,31 @@
 #include "RFFModel.h"
 
 #include <random>
-
-#include <Eigen/Cholesky>
+#include <stdexcept>
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
 #endif
 
 #include "../auxiliary/InverseDistanceDescriptor.h"
+#include "../linalg/DenseLLTInverse.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/ScalapackPDPotrfInverse.h"
+#include "../linalg/ScalapackState.h"
+#endif
 
-// RFFModel does NOT include ../linalg/Backend.h on purpose. The BLR system is
-// (D_rff + 1) x (D_rff + 1), per-rank-local, and identical on every rank
-// (deterministic feature seeds, replicated training data). Routing the
-// Cholesky and triangular solves through gpr::linalg::* would dispatch into
-// the ScaLAPACK backend in scalapack-real builds and clobber the singleton
-// ScalapackState L cache that the GP's distributed training Cholesky relies
-// on -- next caller of GP-side calculateVariance then tries to re-scatter a
-// 0x0 dense L (cholesky_distributed always sets L.resize(0,0)) and Cpdgemr2d
-// SEGVs on the rank-0 stack pointer. See vault note
-// RFF_LayeredPredict_2026_05.org "ScaLAPACK cache pollution" entry.
+// Per-instance Cholesky/solve via the KernelInverse interface keeps the RFF
+// BLR factorisation isolated from the GP's training-cov factorisation.
+// Earlier file-local denseCholesky / denseForwardSolve helpers existed to
+// dodge gpr::linalg::cholesky's singleton ScalapackState L cache (that
+// cache is owned by the GP-side decomposeCovarianceMatrixScalapack and
+// is the subject of the Cpdgemr2d SEGV documented in vault note
+// RFF_LayeredPredict_2026_05.org "ScaLAPACK cache pollution"). The
+// KernelInverse hierarchy gives each factorisation its own L state by
+// design (DenseLLTInverse holds an Eigen::LLT, ScalapackPDPotrfInverse
+// holds its own L_dist_), which is the proper resolution -- not the
+// "skip the abstraction" workaround the file-local helpers were.
 namespace gpr {
-
-namespace {
-
-// Per-rank dense Cholesky for the small RFF BLR system. Eigen-only on
-// purpose; see file-level comment above for why this must NOT route through
-// gpr::linalg in the SCALAPACK build.
-inline bool denseCholesky(const EigenMatrix& A, EigenMatrix& L)
-{
-    Eigen::LLT<EigenMatrix> llt;
-    llt.compute(A);
-    if (llt.info() != Eigen::Success) return false;
-    L = llt.matrixL();
-    return true;
-}
-
-inline Eigen::VectorXd denseForwardSolve(const EigenMatrix& L,
-                                         const Eigen::VectorXd& b)
-{
-    return L.template triangularView<Eigen::Lower>().solve(b);
-}
-
-inline Eigen::VectorXd denseBackSolve(const EigenMatrix& L,
-                                      const Eigen::VectorXd& b)
-{
-    return L.transpose().template triangularView<Eigen::Upper>().solve(b);
-}
-
-}  // namespace
 
 void RFFModel::build(SexpatCF& kernel,
                      const AtomsConfiguration& conf_info,
@@ -255,29 +232,65 @@ void RFFModel::build(SexpatCF& kernel,
 #endif
 
     // BLR ridge: A <- A + I (regularises the small-D_rff overdetermined
-    // system; same coefficient as the original serial code).
+    // system; same coefficient as the original serial code). Energies
+    // were already centered on training_data.E(0, 0) when y_loc was
+    // assembled per rank above (centering keeps BLR coefficients small
+    // and avoids the overfit / NaN-gradient pathology observed when the
+    // absolute energy magnitude ~ -7 eV per atom had to be fit by the
+    // cosine features alone; mirror of ChemGP's chemgp-core/src/predict.rs
+    // build_pred_model_full).
     A.diagonal().array() += 1.0;
 
-    // Cholesky decomposition. Per-rank dense Eigen LLT (see file-level
-    // comment): the BLR system is small and rank-replicated after the
-    // Allreduce, and routing through the ScaLAPACK backend would corrupt
-    // the GP's cached training-cov L. Energies were already centered on
-    // training_data.E(0, 0) when y_loc was assembled per rank above
-    // (centering keeps BLR coefficients small and avoids the overfit /
-    // NaN-gradient pathology observed when absolute energy magnitude
-    // ~ -7 eV per atom had to be fit by the cosine features alone;
-    // mirror of ChemGP's chemgp-core/src/predict.rs build_pred_model_full).
-    bool ok = denseCholesky(A, L_chol_);
+    // Factorise A = L L^T through the build-selected KernelInverse impl.
+    // ScalapackPDPotrfInverse scatters A through the BLACS grid and runs
+    // pdpotrf on the distributed slab so the (D_eff x D_eff) Cholesky and
+    // every downstream solve is a real ScaLAPACK collective -- matching
+    // the dimer / GP training-cov factorisation pattern. DenseLLTInverse
+    // is the rank-local Eigen LLT fallback for the eigen backend or for
+    // the np == 1 single-rank case.
+    //
+    // Per-instance L state in both impls is the explicit reason the RFF
+    // factorisation does NOT pollute ScalapackState's singleton L cache,
+    // which the GP-side decomposeCovarianceMatrixScalapack owns and
+    // reuses via cached_L() across hot-path calculateVariance calls.
+    auto try_factor = [&](double ridge_bump) -> bool {
+        if (ridge_bump > 0.0) A.diagonal().array() += ridge_bump;
+
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_nprocs > 1) {
+            auto& st = linalg::ScalapackState::instance();
+            st.initialize();
+            int desc[9];
+            std::vector<double> A_dist =
+                st.scatter(A, static_cast<int>(D_eff),
+                           static_cast<int>(D_eff), desc);
+            auto inv = std::make_unique<linalg::ScalapackPDPotrfInverse>();
+            if (!inv->factorise(std::move(A_dist), desc,
+                                static_cast<int>(D_eff))) {
+                return false;
+            }
+            inverse_ = std::move(inv);
+            return true;
+        }
+#endif
+        auto inv = std::make_unique<linalg::DenseLLTInverse>();
+        if (!inv->factorise(A)) return false;
+        inverse_ = std::move(inv);
+        return true;
+    };
+
+    bool ok = try_factor(0.0);
+    if (!ok) ok = try_factor(1e-6);
     if (!ok) {
-        A.diagonal().array() += 1e-6;
-        ok = denseCholesky(A, L_chol_);
+        throw std::runtime_error(
+            "RFFModel::build: Cholesky failed even after 1e-6 ridge bump");
     }
 
     // alpha = A^{-1} rhs, where rhs = sum_r Z_r^T diag(prec_r) y_r was
-    // already Allreduce'd above. Per-rank dense triangular solves; do
-    // NOT route through gpr::linalg.
-    Eigen::VectorXd tmp = denseForwardSolve(L_chol_, rhs);
-    alpha_ = denseBackSolve(L_chol_, tmp);
+    // already Allreduce'd above. Single solve through the per-instance
+    // KernelInverse -- pdtrsm collectives under scalapack, Eigen LLT
+    // solve_mat under eigen.
+    alpha_ = inverse_->solve(rhs);
 
     built_ = true;
 }
@@ -348,6 +361,11 @@ void RFFModel::calculateVariance(Observation& image) const {
     image.E.resize(1, N_test);
     image.G.resize(N_test, D);
 
+    if (!inverse_) {
+        throw std::logic_error(
+            "RFFModel::calculateVariance called before build()");
+    }
+
     Eigen::VectorXd phi;
     EigenMatrix J_phi;
 
@@ -367,11 +385,13 @@ void RFFModel::calculateVariance(Observation& image) const {
         z_eff.head(D_rff) = c_ * u.array().cos().matrix();
         z_eff(D_rff) = 1.0;
 
-        // Energy variance: var(E) = z^T A^{-1} z = ||L^{-1} z||^2
-        // (1, N_test) row-vector layout per the resize above.
-        // Dense Eigen solve per the file-level ScaLAPACK-cache rationale.
-        Eigen::VectorXd v = denseForwardSolve(L_chol_, z_eff);
-        image.E(0, i) = v.dot(v);
+        // Energy variance: var(E) = z^T A^{-1} z. The KernelInverse
+        // .solve() returns A^{-1} z; one z.dot(...) finishes the
+        // quadratic form. Under scalapack this is two pdtrsm collectives
+        // on a single-column RHS through the per-instance L_dist_;
+        // under eigen it's an Eigen::LLT solve.
+        const Eigen::VectorXd Ainv_z = inverse_->solve(z_eff);
+        image.E(0, i) = z_eff.dot(Ainv_z);
 
         // Gradient variance: constant column has zero spatial
         // derivative, so the gradient feature vector is
@@ -383,8 +403,8 @@ void RFFModel::calculateVariance(Observation& image) const {
             jz_d_eff.head(D_rff) =
                 (-c_ * sin_u.array() * WJ.col(d).array()).matrix();
             jz_d_eff(D_rff) = 0.0;
-            Eigen::VectorXd v_d = denseForwardSolve(L_chol_, jz_d_eff);
-            image.G(i, d) = v_d.dot(v_d);
+            const Eigen::VectorXd Ainv_jz = inverse_->solve(jz_d_eff);
+            image.G(i, d) = jz_d_eff.dot(Ainv_jz);
         }
     }
 }
