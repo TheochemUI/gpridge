@@ -49,30 +49,36 @@ def test_gprn_lj_chain_smoke(tmp_path: Path) -> None:
 
     # Minimal CON file (spec v2): cell, angles, JSON metadata,
     # then two-line header + atom block.
-    cell_block = textwrap.dedent("""\
-        Random Number Seed
-        Time
-        20.000000  20.000000  20.000000
-        90.000000  90.000000  90.000000
-        {"con_spec_version": 2}
-        Random Number Seed Time
-        1
-        3
-        Ne
-        20.180000
-        Coordinates of Component 1
-        """)
-
-    def _atoms(z2_offset: float) -> str:
-        # Three Ne atoms in a line near (10, 10, 10), atom 2 displaced.
+    # Standard CON v1 frame (Hermes / nebmmf style):
+    #   1-2: free-form header
+    #   3:   cell a, b, c
+    #   4:   cell alpha, beta, gamma
+    #   5-6: more header
+    #   7:   number of element components
+    #   8:   per-component atom counts
+    #   9:   per-component masses
+    #   then per-component: element symbol, "Coordinates of Component N",
+    #        atom lines "x y z fixed_flag atom_index"
+    def _frame(x3: float) -> str:
         return (
+            "Smoke header line 1\n"
+            "Smoke header line 2\n"
+            "20.000000   20.000000   20.000000\n"
+            "90.000000   90.000000   90.000000\n"
+            "header3\n"
+            "header4\n"
+            "1\n"
+            "3\n"
+            "20.180\n"
+            "Ne\n"
+            "Coordinates of Component 1\n"
             "10.0000000 10.0000000 10.0000000 0 0\n"
             "12.0000000 10.0000000 10.0000000 0 1\n"
-            f"14.{int(z2_offset * 1e7):07d} 10.0000000 10.0000000 0 2\n"
+            f"{x3:.7f} 10.0000000 10.0000000 0 2\n"
         )
 
-    reactant.write_text(cell_block + _atoms(0.0))
-    product.write_text(cell_block + _atoms(0.5))
+    reactant.write_text(_frame(14.0))
+    product.write_text(_frame(14.5))
 
     out_h5 = tmp_path / "gpr_neb_out.h5"
     cmd = [
