@@ -368,8 +368,8 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
 gpr_neb_config_t gpr_neb_config_defaults(void)
 {
     gpr_neb_config_t c;
-    c.mode = GPR_NEB_AIE;
-    c.conv_tol = 0.01;
+    c.mode = GPR_NEB_GP_AIE;        /* matches gprn binary's default */
+    c.conv_tol = 0.05;              /* eV/A; standard NEB tolerance */
     c.max_outer_iter = 50;
     c.max_inner_iter = 100;
     c.inner_step_size = 0.01;
@@ -384,6 +384,18 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_triplet = 0;
     c.seed = 42;
     c.verbose = 1;
+    /* Layered-chain defaults match the gprd defaults so gpr_neb_search
+     * with mode=GPR_NEB_GP_AIE + uncertainty_mode=GPR_UQ_MAP is the
+     * "vanilla GP-NEB" entrypoint; flip individual flags to step
+     * through the chain. */
+    c.uncertainty_mode = GPR_UQ_MAP;
+    c.use_psis_laplace = 0;
+    c.use_psis_deterministic = 1;
+    c.use_delta_method = 0;
+    c.rff_features = 0;
+    c.hyperparameter_mode = GPR_HOPT_SCG;
+    c.max_inner_iter_gp = 50;
+    c.inner_conv_tol = 1e-3;
     return c;
 }
 
@@ -1096,6 +1108,22 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.use_triplet = (config->use_triplet != 0);
     neb_cfg.seed = config->seed;
     neb_cfg.verbose = (config->verbose != 0);
+    /* Layered-chain knobs (only honoured for mode == GP_AIE; the
+     * legacy AIE / OIE / Standard branches in gpr::neb::gpNEB ignore
+     * them). The cast from the plain C enums to the C++ scoped enums
+     * relies on the value layouts being identical, which is enforced
+     * by the comments next to the enum decls in this header. */
+    neb_cfg.uncertainty_mode =
+        static_cast<gpr::UncertaintyMode>(config->uncertainty_mode);
+    neb_cfg.use_psis_laplace = (config->use_psis_laplace != 0);
+    neb_cfg.use_psis_deterministic = (config->use_psis_deterministic != 0);
+    neb_cfg.use_delta_method = (config->use_delta_method != 0);
+    neb_cfg.rff_features = config->rff_features;
+    neb_cfg.hyperparameter_mode =
+        static_cast<gpr::HyperparameterOptimizationMode>(
+            config->hyperparameter_mode);
+    neb_cfg.max_inner_iter_gp = config->max_inner_iter_gp;
+    neb_cfg.inner_conv_tol = config->inner_conv_tol;
 
     // Endpoints
     Eigen::VectorXd initial = Eigen::Map<const Eigen::VectorXd>(
