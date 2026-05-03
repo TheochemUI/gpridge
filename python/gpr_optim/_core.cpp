@@ -305,6 +305,28 @@ NB_MODULE(_core, m) {
       .value("MOVING_ATOM", MOVING_ATOM)
       .value("FROZEN_ATOM", FROZEN_ATOM);
 
+  // --- Layered-chain enums ----------------------------------------
+  // These mirror the gprd / gprn CLI flags so an ASE workflow built
+  // on GPRCalculator can flip between MAP / LAPLACE_SLICE / +PSIS /
+  // +INLA-Delta / +RFF without rebuilding gpr_optim or hopping out
+  // to the gprd binary.
+  nb::enum_<gpr::UncertaintyMode>(
+      m, "UncertaintyMode", nb::is_arithmetic(),
+      "Posterior estimator that GaussianProcessRegression dispatches "
+      "calculate_potential / calculate_variance through.")
+      .value("MAP", gpr::UncertaintyMode::MAP)
+      .value("BMA", gpr::UncertaintyMode::BMA)
+      .value("LAPLACE", gpr::UncertaintyMode::LAPLACE)
+      .value("LAPLACE_SLICE", gpr::UncertaintyMode::LAPLACE_SLICE)
+      .value("EB", gpr::UncertaintyMode::EB)
+      .value("SVGD", gpr::UncertaintyMode::SVGD);
+
+  nb::enum_<gpr::HyperparameterOptimizationMode>(
+      m, "HyperparameterOptimizationMode", nb::is_arithmetic(),
+      "Hyperparameter optimiser the GP runs to fit theta.")
+      .value("SCG", gpr::HyperparameterOptimizationMode::SCG)
+      .value("INLA", gpr::HyperparameterOptimizationMode::INLA);
+
   // --- Observation ---
   nb::class_<gpr::Observation>(
       m, "Observation",
@@ -538,7 +560,34 @@ NB_MODULE(_core, m) {
               "True if the hyperparameter optimizer failed to converge.")
       .def("get_num_potential_calls",
            &gpr::GaussianProcessRegression::getNumberOfPotentialCalls,
-           "Return the number of potential evaluations during optimization.");
+           "Return the number of potential evaluations during optimization.")
+      // ---- Layered chain setters (mirror of gprd/gprn CLI) -------
+      .def("set_uncertainty_mode",
+           &gpr::GaussianProcessRegression::setUncertaintyMode, "mode"_a,
+           "Select MAP / BMA / LAPLACE / LAPLACE_SLICE / EB / SVGD as the "
+           "posterior estimator.")
+      .def("set_use_psis_laplace",
+           &gpr::GaussianProcessRegression::setUsePsisLaplace, "enabled"_a,
+           "Enable PSIS-Laplace importance-weighted variance mixture inside "
+           "the LAPLACE_SLICE arm.")
+      .def("set_use_psis_deterministic_grid",
+           &gpr::GaussianProcessRegression::setUsePsisDeterministicGrid,
+           "enabled"_a,
+           "Use the deterministic axial-grid sampler for PSIS-Laplace "
+           "(np-reproducible).")
+      .def("set_use_delta_method",
+           &gpr::GaussianProcessRegression::setUseDeltaMethod, "enabled"_a,
+           "Enable the analytical INLA-Delta variance estimator (replaces "
+           "per-call slice / sampling burst).")
+      .def("set_rff_features_requested",
+           &gpr::GaussianProcessRegression::setRFFFeaturesRequested,
+           "n_features"_a,
+           "Set the Random Fourier Feature count for the RFF-routed mean "
+           "predict path (0 disables; layered ON TOP of LAPLACE_SLICE).")
+      .def("set_hyperparameter_optimization_mode",
+           &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
+           "mode"_a,
+           "Select SCG (default) or INLA hyperparameter optimiser.");
 
   // --- Student-t Process Regression ---
   nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(
