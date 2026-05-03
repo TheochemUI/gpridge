@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+"""GP-centric class API smoke tests.
+
+Exercises the architecture redesign: GaussianProcess as the
+first-class object, GPNEB / GPDimer as drivers that consume it.
+"""
+from __future__ import annotations
+
+import pytest
+
+
+def _has_core() -> bool:
+    try:
+        import gpr_optim._core  # noqa
+        return True
+    except ImportError:
+        return False
+
+
+def _has_ase() -> bool:
+    try:
+        import ase  # noqa
+        return True
+    except ImportError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _has_core(), reason="gpr_optim._core (nanobind module) not built"
+)
+
+
+# ---- Surrogate (config) -------------------------------------------------
+
+def test_surrogate_fluent_chain_is_immutable():
+    from gpr_optim.surrogate import Surrogate
+
+    base = Surrogate.laplace_slice()
+    with_delta = base.delta()
+    with_rff = with_delta.rff(512)
+
+    # Each call returns a new instance; base is unchanged
+    assert base.use_delta_method is False
+    assert with_delta.use_delta_method is True
+    assert with_rff.use_delta_method is True
+    assert with_rff.rff_features == 512
+    assert base.rff_features == 0
+    assert with_delta.rff_features == 0
+
+
+def test_surrogate_label_is_compact():
+    from gpr_optim.surrogate import Surrogate
+
+    assert Surrogate.map().label == "map"
+    assert Surrogate.laplace_slice().label == "lapslice+psis"
+    assert (
+        Surrogate.laplace_slice().delta().rff(512).label
+        == "lapslice+psis+delta+rff512"
+    )
+
+
+def test_surrogate_chain_validation():
+    from gpr_optim.surrogate import Surrogate
+
+    # delta() / rff() require laplace_slice base
+    with pytest.raises(ValueError, match="requires Surrogate.laplace_slice"):
+        Surrogate.map().delta()
+    with pytest.raises(ValueError, match="requires Surrogate.laplace_slice"):
+        Surrogate.map().rff(256)
+
+    # rff(0) is OK on any chain (it just disables)
+    Surrogate.map().rff(0)
+    Surrogate.laplace_slice().rff(0)
+
+    # negative rff features rejected
+    with pytest.raises(ValueError, match="rff features must be >= 0"):
+        Surrogate.laplace_slice().rff(-1)
+
+
+# ---- GaussianProcess (first-class object) -------------------------------
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_constructable_with_chain():
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.surrogate import Surrogate
+
+    gp = GaussianProcess(chain=Surrogate.laplace_slice().delta().rff(256))
+    assert gp.chain.label == "lapslice+psis+delta+rff256"
+    assert gp.is_fit is False
+    assert gp.n_observations == 0
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_is_an_ase_calculator():
+    """GaussianProcess inherits from ase.calculators.Calculator."""
+    from ase.calculators.calculator import Calculator
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    assert isinstance(gp, Calculator)
+    assert "energy" in gp.implemented_properties
+    assert "forces" in gp.implemented_properties
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_predict_before_fit_raises():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                  cell=[10, 10, 10])
+    with pytest.raises(RuntimeError, match="GP not fit yet"):
+        gp.predict(atoms)
+
+
+# ---- GPNEB driver shape -------------------------------------------------
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_constructor_accepts_image_list():
+    """GPNEB takes a list of Atoms (matches ase.mep.NEB pattern)."""
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                     cell=[10, 10, 10])
+    product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]],
+                    cell=[10, 10, 10])
+    intermediates = [reactant.copy() for _ in range(3)]
+    images = [reactant] + intermediates + [product]
+
+    class _DummyOracle:
+        pass  # we won't call .run(), just check constructor wiring
+
+    gp = GaussianProcess()
+    neb = GPNEB(images, oracle=_DummyOracle(), gp=gp, climb=True)
+    assert neb.n_images == 5
+    assert neb.n_intermediate == 3
+    assert neb.gp is gp           # GP shared (not copied)
+    assert neb.climb is True
+    assert "<not yet run>" in repr(neb)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_rejects_image_count_mismatch():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    images = [
+        Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]]),
+        Atoms("Cu3", positions=[[0, 0, 0], [2, 0, 0], [3, 0, 0]]),  # bad
+        Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]]),
+    ]
+    with pytest.raises(ValueError, match="atoms"):
+        GPNEB(images, oracle=None, gp=GaussianProcess())
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_minimum_image_count():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    images = [Atoms("Cu", positions=[[0, 0, 0]]),
+              Atoms("Cu", positions=[[1, 0, 0]])]  # only 2; need >=3
+    with pytest.raises(ValueError, match="needs >= 3"):
+        GPNEB(images, oracle=None, gp=GaussianProcess())
+
+
+# ---- GPDimer driver shape -----------------------------------------------
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_constructor_shapes_match_neb():
+    """Same constructor pattern as GPNEB: atoms + oracle + gp."""
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    saddle = Atoms("Cu3", positions=[[0, 0, 0], [2, 0, 0], [4, 0, 0]],
+                   cell=[10, 10, 10])
+    gp = GaussianProcess()
+    dimer = GPDimer(saddle, oracle=None, gp=gp)
+    assert dimer.gp is gp
+    assert dimer.warm_started is False  # gp wasn't pre-fit
+    assert "<not yet run>" in repr(dimer)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_neb_dimer_share_same_gp_instance():
+    """The handoff is just: pass the same GaussianProcess object."""
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.surrogate import Surrogate
+
+    images = [
+        Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
+        for _ in range(4)
+    ]
+    saddle = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                   cell=[10, 10, 10])
+
+    gp = GaussianProcess(chain=Surrogate.laplace_slice().delta())
+
+    neb = GPNEB(images, oracle=None, gp=gp)
+    dimer = GPDimer(saddle, oracle=None, gp=gp)
+
+    # Same object, NOT copies
+    assert neb.gp is dimer.gp
+    assert neb.gp.chain is dimer.gp.chain
