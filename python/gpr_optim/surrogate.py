@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+"""Layered-chain configuration for the GP surrogate.
+
+`Surrogate` is an immutable fluent builder describing which arm of the
+layered chain (MAP / +PSIS-Laplace / +INLA-Delta / +RFF) the underlying
+GP uses. Composable via ``.delta()``, ``.rff(D)``, ``.psis()``,
+``.with_hyperparameter_mode('inla')``.
+
+Example::
+
+    Surrogate.map()
+    Surrogate.laplace_slice()
+    Surrogate.laplace_slice().delta()
+    Surrogate.laplace_slice().delta().rff(512)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True)
+class Surrogate:
+    """Immutable, hashable layered-chain config."""
+
+    uncertainty_mode: str = "map"
+    use_psis_laplace: bool = False
+    use_psis_deterministic: bool = True
+    use_delta_method: bool = False
+    rff_features: int = 0
+    hyperparameter_mode: str = "scg"
+
+    # ---- Factory entrypoints -------------------------------------------
+
+    @classmethod
+    def map(cls) -> "Surrogate":
+        return cls(uncertainty_mode="map")
+
+    @classmethod
+    def laplace_slice(cls, *, deterministic: bool = True) -> "Surrogate":
+        return cls(
+            uncertainty_mode="laplace-slice",
+            use_psis_laplace=True,
+            use_psis_deterministic=bool(deterministic),
+        )
+
+    # ---- Chain modifiers ----------------------------------------------
+
+    def delta(self) -> "Surrogate":
+        if self.uncertainty_mode != "laplace-slice":
+            raise ValueError(
+                "delta() requires Surrogate.laplace_slice() base"
+            )
+        return replace(self, use_delta_method=True)
+
+    def psis(self, *, deterministic: bool = True) -> "Surrogate":
+        if self.uncertainty_mode != "laplace-slice":
+            raise ValueError("psis() requires Surrogate.laplace_slice() base")
+        return replace(self, use_psis_laplace=True,
+                       use_psis_deterministic=bool(deterministic))
+
+    def rff(self, n_features: int) -> "Surrogate":
+        if n_features < 0:
+            raise ValueError(
+                f"rff features must be >= 0, got {n_features}"
+            )
+        if n_features > 0 and self.uncertainty_mode != "laplace-slice":
+            raise ValueError(
+                "rff() requires Surrogate.laplace_slice() base"
+            )
+        return replace(self, rff_features=int(n_features))
+
+    def with_hyperparameter_mode(self, mode: str) -> "Surrogate":
+        if mode not in ("scg", "inla"):
+            raise ValueError(f"unknown hyperparameter_mode {mode!r}")
+        return replace(self, hyperparameter_mode=mode)
+
+    # ---- Introspection -------------------------------------------------
+
+    @property
+    def label(self) -> str:
+        if self.uncertainty_mode == "map":
+            return "map"
+        if self.uncertainty_mode == "laplace-slice":
+            parts = ["lapslice"]
+            if self.use_psis_laplace:
+                parts.append("psis")
+            if self.use_delta_method:
+                parts.append("delta")
+            if self.rff_features:
+                parts.append(f"rff{self.rff_features}")
+            return "+".join(parts)
+        return self.uncertainty_mode
+
+    def __repr__(self) -> str:
+        return f"Surrogate({self.label!r})"
+
+    # ---- Internal: project onto bound C++ enums -----------------------
+
+    def _apply_to_neb_config(self, cfg) -> None:
+        """Populate a `gpr_optim._core.GPNEBConfig` instance."""
+        umode_map, hopt_map = self._enum_tables()
+        cfg.uncertainty_mode = umode_map[self.uncertainty_mode]
+        cfg.use_psis_laplace = self.use_psis_laplace
+        cfg.use_psis_deterministic = self.use_psis_deterministic
+        cfg.use_delta_method = self.use_delta_method
+        cfg.rff_features = self.rff_features
+        cfg.hyperparameter_mode = hopt_map[self.hyperparameter_mode]
+
+    def _apply_to_gpr_model(self, gp) -> None:
+        """Apply the layered chain to a fresh GaussianProcessRegression."""
+        umode_map, hopt_map = self._enum_tables()
+        gp.set_uncertainty_mode(umode_map[self.uncertainty_mode])
+        gp.set_use_psis_laplace(self.use_psis_laplace)
+        gp.set_use_psis_deterministic_grid(self.use_psis_deterministic)
+        gp.set_use_delta_method(self.use_delta_method)
+        gp.set_rff_features_requested(self.rff_features)
+        gp.set_hyperparameter_optimization_mode(
+            hopt_map[self.hyperparameter_mode]
+        )
+
+    @staticmethod
+    def _enum_tables():
+        from gpr_optim._core import (
+            HyperparameterOptimizationMode,
+            UncertaintyMode,
+        )
+        return (
+            {
+                "map": UncertaintyMode.MAP,
+                "bma": UncertaintyMode.BMA,
+                "laplace": UncertaintyMode.LAPLACE,
+                "laplace-slice": UncertaintyMode.LAPLACE_SLICE,
+                "eb": UncertaintyMode.EB,
+                "svgd": UncertaintyMode.SVGD,
+            },
+            {
+                "scg": HyperparameterOptimizationMode.SCG,
+                "inla": HyperparameterOptimizationMode.INLA,
+            },
+        )

@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+"""GaussianProcess: first-class GP surrogate, ASE-Calculator-shaped.
+
+The class wraps `gpr_optim._core.GaussianProcessRegression` (the
+nanobind-bound C++ object) with ASE-friendly affordances:
+
+  - ``predict(atoms) -> (energy, forces)``        -- vector ndarray
+  - ``get_variance(atoms) -> float``               -- predictive var
+  - ``add_observation(atoms)``                     -- append (R, E, G)
+  - ``fit(retrain=True)``                          -- refit theta
+  - ``calculate(atoms, properties, system_changes)`` -- ASE protocol
+  - ``implemented_properties = ['energy', 'forces']`` -- ASE marker
+
+All state lives on the Python instance; the C++ GP is rebuilt on
+each ``fit()`` call (cache-free per the project's "no hidden state"
+rule). Layered-chain config is supplied at construction via
+``chain=`` and re-applied on every fit so flipping flags between
+runs is a no-op restart.
+"""
+from __future__ import annotations
+
+from typing import Iterable, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+# Inherit from ASE Calculator when available so drivers that key off
+# isinstance(calc, Calculator) accept the GP transparently.
+try:
+    from ase.calculators.calculator import Calculator as _AseCalculator
+    _CALC_BASE = _AseCalculator
+except ImportError:  # pragma: no cover
+    _CALC_BASE = object
+
+
+class GaussianProcess(_CALC_BASE):
+    """First-class GP surrogate. Acts as an ASE Calculator + a trainable model.
+
+    Parameters
+    ----------
+    chain : Surrogate, optional
+        Layered-chain configuration. Defaults to ``Surrogate.map()``.
+        Pass ``Surrogate.laplace_slice().delta().rff(512)`` etc.
+    template_atoms : ase.Atoms, optional
+        Reference structure used to materialise the GP's
+        AtomsConfiguration. If omitted, the first call to
+        ``add_observation`` / ``predict`` infers it from the supplied
+        atoms.
+    gpr_params : dict, optional
+        Override for the underlying GPR parameter dict (rare; the
+        defaults match the gprd binary).
+    """
+
+    implemented_properties: List[str] = ["energy", "forces"]
+    name: str = "GaussianProcess"
+
+    def __init__(
+        self,
+        *,
+        chain=None,
+        template_atoms=None,
+        gpr_params: Optional[dict] = None,
+    ):
+        if _CALC_BASE is not object:
+            super().__init__()
+
+        from gpr_optim._api import default_gpr_parameters
+        from gpr_optim.surrogate import Surrogate
+
+        self.chain = chain or Surrogate.map()
+        self._gpr_params = gpr_params or default_gpr_parameters()
+        self._template_atoms = (
+            template_atoms.copy() if template_atoms is not None else None
+        )
+
+        # Accumulated training observations
+        self._positions: List[np.ndarray] = []  # each (3 * n_atoms,)
+        self._energies: List[float] = []
+        self._gradients: List[np.ndarray] = []  # each (3 * n_atoms,)
+
+        # Underlying nanobind C++ object; rebuilt on each fit()
+        self._gp = None
+        self._atoms_config = None
+        self._is_fit = False
+
+    # ---- Trainable-model API ---------------------------------------
+
+    def add_observation(self, atoms) -> None:
+        """Append (positions, energy, forces) from an ASE Atoms object.
+
+        ``atoms.get_potential_energy()`` and ``atoms.get_forces()`` are
+        called; the caller is responsible for having the oracle
+        Calculator attached. Subsequent ``fit()`` will pick up the new
+        sample.
+        """
+        if self._template_atoms is None:
+            self._template_atoms = atoms.copy()
+        e = float(atoms.get_potential_energy())
+        forces = atoms.get_forces().copy()
+        self._positions.append(
+            atoms.get_positions().reshape(-1).astype(np.float64)
+        )
+        self._energies.append(e)
+        self._gradients.append((-forces).reshape(-1).astype(np.float64))
+
+    def fit_from_atoms(self, atoms_list: Sequence) -> None:
+        """Convenience: ``add_observation`` for each + ``fit``.
+
+        Each Atoms in the iterable must already have been evaluated by
+        the oracle Calculator (i.e. ``get_potential_energy`` returns).
+        """
+        for atoms in atoms_list:
+            self.add_observation(atoms)
+        self.fit()
+
+    def fit(self) -> None:
+        """Refit hyperparameters on the accumulated observations.
+
+        Cache-free: re-creates the underlying GP each call so flipping
+        layered-chain flags between runs has no hidden state.
+        """
+        from gpr_optim._core import (
+            AtomsConfiguration,
+            GaussianProcessRegression,
+            Observation,
+            initialize_atoms_config,
+        )
+
+        if not self._positions:
+            raise RuntimeError(
+                "no observations accumulated; call add_observation()"
+            )
+        if self._template_atoms is None:
+            raise RuntimeError(
+                "template_atoms unknown; pass at __init__ or via "
+                "add_observation"
+            )
+
+        n_obs = len(self._positions)
+        obs = Observation()
+        obs.R = np.array(self._positions, dtype=np.float64)
+        obs.E = np.array(self._energies, dtype=np.float64).reshape(n_obs, 1)
+        obs.G = np.array(self._gradients, dtype=np.float64)
+
+        # Build the AtomsConfiguration from the template
+        atoms = self._template_atoms
+        n_atoms = len(atoms)
+        atom_types = atoms.get_atomic_numbers().tolist()
+        unique_types = sorted(set(atom_types))
+        type_map = {t: i for i, t in enumerate(unique_types)}
+        mapped = np.array(
+            [type_map[t] for t in atom_types], dtype=np.uint32
+        )
+
+        cfg = AtomsConfiguration()
+        cfg.positions = atoms.get_positions().reshape(1, -1).astype(
+            np.float64
+        )
+        cfg.is_frozen = np.zeros((1, n_atoms), dtype=np.uint8)
+        cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
+        cfg.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(
+            1, n_atoms
+        )
+        initialize_atoms_config(
+            cfg, mapped,
+            cfg.positions.copy(),
+            float(self._gpr_params.get("actdist_fro", -1.0)),
+            len(unique_types),
+        )
+        self._atoms_config = cfg
+
+        gp = GaussianProcessRegression()
+        gp.initialize(self._gpr_params, cfg)
+        gp.set_hyperparameters(obs, cfg)
+        self.chain._apply_to_gpr_model(gp)
+        gp.optimize(obs)
+
+        self._gp = gp
+        self._is_fit = True
+
+    # ---- Prediction API --------------------------------------------
+
+    def predict(self, atoms) -> Tuple[float, np.ndarray]:
+        """Return (energy, forces) predicted by the GP at ``atoms``."""
+        if not self._is_fit:
+            raise RuntimeError(
+                "GP not fit yet; call add_observation()+fit() first"
+            )
+        from gpr_optim._core import Observation
+        n_atoms = len(atoms)
+        obs = Observation()
+        obs.R = atoms.get_positions().reshape(1, -1).astype(np.float64)
+        obs.E = np.zeros((1, 1), dtype=np.float64)
+        obs.G = np.zeros((1, 3 * n_atoms), dtype=np.float64)
+        self._gp.calculate_potential(obs)
+        e = float(obs.E[0, 0])
+        # GP returns gradient; ASE convention is force = -gradient
+        forces = -obs.G.reshape(n_atoms, 3)
+        return e, forces
+
+    def get_variance(self, atoms) -> float:
+        """Return predictive variance at ``atoms``. Routes through the
+        layered-chain variance arm (MAP within-sample, INLA-Delta when
+        configured, etc.)."""
+        if not self._is_fit:
+            raise RuntimeError(
+                "GP not fit yet; call add_observation()+fit() first"
+            )
+        from gpr_optim._core import Observation
+        n_atoms = len(atoms)
+        obs = Observation()
+        obs.R = atoms.get_positions().reshape(1, -1).astype(np.float64)
+        obs.E = np.zeros((1, 1), dtype=np.float64)
+        obs.G = np.zeros((1, 3 * n_atoms), dtype=np.float64)
+        self._gp.calculate_variance(obs)
+        return float(obs.E[0, 0])
+
+    # ---- ASE Calculator protocol -----------------------------------
+
+    def calculate(self, atoms=None, properties=None, system_changes=None):
+        if atoms is None:
+            atoms = self.atoms
+        if atoms is None:
+            raise ValueError("atoms required")
+        e, forces = self.predict(atoms)
+        self.results = {"energy": e, "forces": forces}
+
+    # ---- Introspection ---------------------------------------------
+
+    @property
+    def n_observations(self) -> int:
+        return len(self._positions)
+
+    @property
+    def is_fit(self) -> bool:
+        return self._is_fit
+
+    def __repr__(self) -> str:
+        return (
+            f"GaussianProcess(chain={self.chain.label!r}, "
+            f"n_obs={self.n_observations}, "
+            f"fit={self._is_fit})"
+        )

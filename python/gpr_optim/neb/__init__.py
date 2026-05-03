@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+"""GPNEB driver. Uses a `GaussianProcess` (does not own it).
+
+Pattern matches `ase.mep.NEB(images, ...)`: takes a list of Atoms,
+exposes ``.run(fmax, steps)``, and surfaces the relaxed chain on
+``.images``. The GP it consumes carries the layered-chain config; the
+driver itself just runs the outer loop and passes new observations
+back into the GP for warm-start handoff to a downstream Dimer
+refinement.
+"""
+from gpr_optim.neb._driver import GPNEB
+
+__all__ = ["GPNEB"]
