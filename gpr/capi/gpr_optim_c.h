@@ -64,8 +64,9 @@ typedef enum {
 /** NEB evaluation mode. */
 typedef enum {
     GPR_NEB_STANDARD = 0,  /**< All images, no GP acceleration */
-    GPR_NEB_AIE      = 1,  /**< All Images Evaluated, GP inner relaxation */
-    GPR_NEB_OIE      = 2   /**< One Image Evaluated per outer iteration */
+    GPR_NEB_AIE      = 1,  /**< Legacy AIE (oracle every image, every iter) */
+    GPR_NEB_OIE      = 2,  /**< One Image Evaluated per outer iteration */
+    GPR_NEB_GP_AIE   = 3   /**< Real GP-accelerated AIE (default in modern gprn) */
 } gpr_neb_mode_t;
 
 /** OIE acquisition strategy for image selection. */
@@ -298,25 +299,38 @@ int gpr_omp_max_threads(void);
 /** @} */
 
 /* Uncertainty mode constants matching gpr::UncertaintyMode in
- * structures/Structures.h. Use these with gpr_dimer_config_t.uncertainty_mode. */
+ * structures/Structures.h. Use with gpr_dimer_config_t.uncertainty_mode
+ * and gpr_neb_config_t.uncertainty_mode. */
 typedef enum {
     GPR_UQ_MAP = 0,
     GPR_UQ_BMA = 1,
     GPR_UQ_LAPLACE = 2,
     GPR_UQ_EB = 3,
-    GPR_UQ_SVGD = 4
+    GPR_UQ_SVGD = 4,
+    GPR_UQ_LAPLACE_SLICE = 5  /* PSIS-Laplace + INLA-Delta variance arm */
 } gpr_uncertainty_mode_t;
+
+/* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode. */
+typedef enum {
+    GPR_HOPT_SCG = 0,
+    GPR_HOPT_INLA = 1
+} gpr_hyperparameter_mode_t;
 
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
 /**
  * NEB search configuration.
+ *
+ * The layered-chain knobs (uncertainty_mode, use_psis_laplace,
+ * use_psis_deterministic, use_delta_method, rff_features,
+ * hyperparameter_mode, max_inner_iter_gp, inner_conv_tol) only matter
+ * for mode == GPR_NEB_MODE_GP_AIE. Standard / AIE / OIE ignore them.
  */
 typedef struct {
-    gpr_neb_mode_t mode;           /**< Evaluation mode. Default: AIE */
-    double conv_tol;               /**< Max force convergence. Default: 0.01 */
+    gpr_neb_mode_t mode;           /**< Evaluation mode. Default: GP_AIE */
+    double conv_tol;               /**< Max force convergence. Default: 0.05 */
     int max_outer_iter;            /**< Default: 50 */
-    int max_inner_iter;            /**< GP inner relaxation iters. Default: 100 */
+    int max_inner_iter;            /**< Legacy AIE inner step count. Default: 100 */
     double inner_step_size;        /**< Steepest descent step. Default: 0.01 */
     double spring_constant;        /**< NEB spring constant. Default: 0.1 */
     int climbing_image;            /**< 0=off, 1=on. Default: 1 */
@@ -329,6 +343,16 @@ typedef struct {
     int use_triplet;               /**< OIE: eval i-1,i,i+1. Default: 0 */
     unsigned int seed;             /**< RNG seed. Default: 42 */
     int verbose;                   /**< Default: 1 */
+
+    /* ---- Layered-chain knobs (GP_AIE mode only) ----------------- */
+    gpr_uncertainty_mode_t uncertainty_mode;     /**< Default: GPR_UQ_MAP */
+    int use_psis_laplace;                        /**< 0=off, 1=on. Default: 0 */
+    int use_psis_deterministic;                  /**< Axial-grid sampler. Default: 1 */
+    int use_delta_method;                        /**< INLA-Delta variance. Default: 0 */
+    int rff_features;                            /**< 0=off, >0 enables RFF. Default: 0 */
+    gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
+    int max_inner_iter_gp;                       /**< GP-only inner steps. Default: 50 */
+    double inner_conv_tol;                       /**< Inner GP-force tol. Default: 1e-3 */
 } gpr_neb_config_t;
 
 gpr_neb_config_t gpr_neb_config_defaults(void);
