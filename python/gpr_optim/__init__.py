@@ -39,6 +39,7 @@ from gpr_optim._adapters import (
     observation_from_ase,
 )
 from gpr_optim._calculator import GPRCalculator
+from gpr_optim._neb import gp_neb_from_ase, NEBResult
 
 __all__ = [
     "AtomicDimer",
@@ -48,6 +49,7 @@ __all__ = [
     "FrozenAndMovingAtoms",
     "GaussianProcessRegression",
     "HyperparameterOptimizationMode",
+    "NEBResult",
     "Observation",
     "OptimizationAlgorithms",
     "PotentialWrapper",
@@ -59,6 +61,7 @@ __all__ = [
     "PriorT",
     "PriorUnif",
     "UncertaintyMode",
+    "gp_neb_from_ase",
     "ase_potential",
     "atoms_config_from_ase",
     "default_gpr_parameters",
