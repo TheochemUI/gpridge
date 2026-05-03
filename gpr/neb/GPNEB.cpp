@@ -78,6 +78,46 @@ void applyClippedGpStep(NEBPath& path, double step_size, double max_step)
     }
 }
 
+// QuickMin inner step (Sheppard, Terrell, Henkelman 2008; standard
+// optimizer for NEB inner loops in eOn / VTST / ASE). Per image:
+//
+//   F . v > 0  ->  v <- (F . v / |F|^2) * F + dt * F   (keep aligned
+//                  component, accelerate)
+//   F . v <= 0 ->  v <- dt * F                          (zero out
+//                  velocity, restart from rest)
+//   x <- x + dt * v   (clipped at max_step)
+//
+// Per-image velocities are caller-managed so an outer-iter reset (the
+// GP just changed; the surrogate momentum is invalid) is one
+// `velocities[i].setZero()` call away. A pure SD step at the legacy
+// inner_step_size = 0.01 oscillates in narrow valleys and never
+// converges within the 50-step inner cap; QuickMin with dt = 0.05
+// halves the surrogate fixed-point iters in our HCN / Mueller-Brown
+// smokes.
+void applyQuickMinStep(NEBPath& path,
+                       std::vector<Eigen::VectorXd>& velocities,
+                       double dt, double max_step)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const Eigen::VectorXd& F = path.nebForce(i);
+        const double F_norm_sq = F.squaredNorm();
+        if (F_norm_sq < 1e-20) {
+            velocities[i].setZero();
+            continue;
+        }
+        const double F_dot_v = F.dot(velocities[i]);
+        if (F_dot_v > 0.0) {
+            velocities[i] = (F_dot_v / F_norm_sq) * F + dt * F;
+        } else {
+            velocities[i] = dt * F;
+        }
+        Eigen::VectorXd step = dt * velocities[i];
+        const double sn = step.norm();
+        if (sn > max_step) step *= max_step / sn;
+        path.image(i).positions += step;
+    }
+}
+
 // Pick the oracle-eval target. With a calibrated variance estimator
 // (LAPLACE / LAPLACE_SLICE / EB / SVGD with non-MAP variance) probe
 // each intermediate image's GP-relaxed position and pick max-variance.
@@ -208,12 +248,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         gp.setHyperparameters(training_obs, atoms_config);
         gp.optimize(training_obs);
 
+        // Per-image QuickMin velocity buffer. Reset to zero at the start
+        // of every outer iter (the GP surrogate just changed; carrying
+        // velocity from the previous surrogate's fixed-point search would
+        // overshoot the new surface). Allocated once outside the outer
+        // loop to avoid per-iter heap traffic.
+        std::vector<Eigen::VectorXd> velocities(path.numImages());
+        for (auto& v : velocities) {
+            v = Eigen::VectorXd::Zero(initial.size());
+        }
+        const double quickmin_dt = 0.05;
+        const double quickmin_max_step = 0.1;
+
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            for (auto& v : velocities) v.setZero();
+
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
             // until the max GP NEB-force across the path drops below
             // inner_conv_tol or the inner cap is hit. Reaching the tol
             // means the path is a GP fixed point at this iteration.
+            // Optimizer: QuickMin (per-image velocity, projected onto
+            // force direction every step, zeroed when force-velocity
+            // dot becomes negative). Pure clipped-SD never converges
+            // here within the 50-iter cap because the GP surface has
+            // narrow valleys around the saddle.
             int inner;
             bool inner_converged = false;
             double max_inner = std::numeric_limits<double>::infinity();
@@ -253,7 +312,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_converged = true;
                     break;
                 }
-                applyClippedGpStep(path, config.inner_step_size, 0.1);
+                applyQuickMinStep(path, velocities, quickmin_dt,
+                                  quickmin_max_step);
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
@@ -313,8 +373,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
 
-        // Bookkeeping (matches the post-loop block at the end of the
-        // legacy branches).
+        // Final oracle pass over every intermediate image. The inner
+        // loop overwrites image energies with GP predictions every step,
+        // so without this pass `highestEnergyImageIndex()` would pick
+        // the max GP-predicted image (off by O(GP fit error) from the
+        // real PES) and `barrier_energy` would inherit that bias. The
+        // pass costs one oracle call per intermediate (~n_int more),
+        // which is small relative to the typical total of one oracle per
+        // outer iter accumulated across the run, and it's the only way
+        // to make the reported barrier comparable to the reference eOn
+        // / classical-NEB number on the same fixture.
+        for (int i = 1; i < path.numImages() - 1; ++i) {
+            auto [e_final, g_final] = oracle(path.image(i).positions);
+            path.image(i).energy = e_final;
+            path.image(i).gradient = g_final;
+            path.image(i).evaluated = true;
+            result.oracle_calls++;
+        }
+        path.computeNEBForces();
+
         result.max_energy_image = path.highestEnergyImageIndex();
         result.barrier_energy = path.image(result.max_energy_image).energy -
                                 std::min(path.image(0).energy,
