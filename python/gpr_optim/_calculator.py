@@ -70,9 +70,24 @@ class GPRCalculator:
         try:
             from ase.calculators.calculator import Calculator
 
-            Calculator.__init__(self)
+            # Modern ASE (>=3.27) Calculator.__init__ touches several
+            # attributes (`_deprecated`, `_directory`, `parameters`,
+            # `results`, `atoms`) that aren't class defaults. Run the
+            # base init properly so ASE drivers (Dimer, NEB, BFGS)
+            # don't AttributeError on calculator state.
+            Calculator.__init__(
+                self,
+                restart=None,
+                ignore_bad_restart_file=Calculator._deprecated,
+                label=None,
+                atoms=None,
+            )
         except ImportError:
-            pass
+            # Without ASE, GPRCalculator is still usable as a callable
+            # surrogate; just initialise the attributes ASE would.
+            self.results = {}
+            self.atoms = None
+            self.parameters = {}
 
         self.inner_calc = inner_calc
         self.variance_threshold = variance_threshold
