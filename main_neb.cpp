@@ -27,9 +27,8 @@
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/potentials/PotentialWrapper.h"
-#include "gpr/structures/Structures.h"
 #include "managers/io/H5Dump.h"
-#include "managers/io/ReadConLoader.h"
+#include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
