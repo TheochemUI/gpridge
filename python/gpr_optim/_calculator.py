@@ -56,6 +56,16 @@ class GPRCalculator:
         max_training_points=100,
         gpr_params=None,
         retrain_interval=5,
+        # ---- Layered-chain knobs (mirror of gprd / gprn CLI) ------
+        # Strings to keep the API conda-packageable without forcing
+        # the user to import the underlying enum; mapped to the
+        # bound enum at GP construct time.
+        uncertainty_mode="map",       # map | bma | laplace | laplace-slice | eb | svgd
+        use_psis_laplace=False,       # only honoured for laplace-slice
+        use_psis_deterministic=True,  # axial-grid sampler (np-reproducible)
+        use_delta_method=False,       # analytical INLA-Delta variance
+        rff_features=0,               # 0 = off; >0 enables RFF predict mean
+        hyperparameter_mode="scg",    # scg | inla
     ):
         try:
             from ase.calculators.calculator import Calculator
@@ -68,6 +78,15 @@ class GPRCalculator:
         self.variance_threshold = variance_threshold
         self.max_training_points = max_training_points
         self.retrain_interval = retrain_interval
+
+        # Layered-chain config; resolved against the bound enums in
+        # _train_gpr (after the GP object is constructed).
+        self.uncertainty_mode = uncertainty_mode
+        self.use_psis_laplace = use_psis_laplace
+        self.use_psis_deterministic = use_psis_deterministic
+        self.use_delta_method = use_delta_method
+        self.rff_features = int(rff_features)
+        self.hyperparameter_mode = hyperparameter_mode
 
         from gpr_optim._api import default_gpr_parameters
 
@@ -191,8 +210,57 @@ class GPRCalculator:
         self._gpr_model = GaussianProcessRegression()
         self._gpr_model.initialize(self.gpr_params, self._atoms_config)
         self._gpr_model.set_hyperparameters(obs, self._atoms_config)
+        self._apply_layered_chain(self._gpr_model)
         self._gpr_model.optimize(obs)
         self._is_trained = True
+
+    def _apply_layered_chain(self, gp):
+        """Apply the layered-chain CLI-mirror knobs to a freshly-built GP.
+
+        Centralised here so both _train_gpr and any future warm-restart
+        path agree on the configuration order. Resolves the user-facing
+        string labels against the bound enum values from gpr_optim._core.
+        """
+        from gpr_optim._core import (
+            HyperparameterOptimizationMode,
+            UncertaintyMode,
+        )
+
+        mode_map = {
+            "map": UncertaintyMode.MAP,
+            "bma": UncertaintyMode.BMA,
+            "laplace": UncertaintyMode.LAPLACE,
+            "laplace-slice": UncertaintyMode.LAPLACE_SLICE,
+            "laplace_slice": UncertaintyMode.LAPLACE_SLICE,
+            "eb": UncertaintyMode.EB,
+            "svgd": UncertaintyMode.SVGD,
+        }
+        if self.uncertainty_mode not in mode_map:
+            raise ValueError(
+                f"unknown uncertainty_mode {self.uncertainty_mode!r}; "
+                f"valid: {sorted(mode_map)}"
+            )
+        gp.set_uncertainty_mode(mode_map[self.uncertainty_mode])
+
+        # PSIS / Delta / RFF only matter inside the LAPLACE_SLICE arm,
+        # but it's safe (no-op) to set them regardless. RFF=0 disables.
+        gp.set_use_psis_laplace(bool(self.use_psis_laplace))
+        gp.set_use_psis_deterministic_grid(bool(self.use_psis_deterministic))
+        gp.set_use_delta_method(bool(self.use_delta_method))
+        gp.set_rff_features_requested(self.rff_features)
+
+        hopt_map = {
+            "scg": HyperparameterOptimizationMode.SCG,
+            "inla": HyperparameterOptimizationMode.INLA,
+        }
+        if self.hyperparameter_mode not in hopt_map:
+            raise ValueError(
+                f"unknown hyperparameter_mode {self.hyperparameter_mode!r}; "
+                f"valid: {sorted(hopt_map)}"
+            )
+        gp.set_hyperparameter_optimization_mode(
+            hopt_map[self.hyperparameter_mode]
+        )
 
     def _predict_gpr(self, positions, atoms):
         """Get GP prediction for given positions.
