@@ -46,6 +46,13 @@ markers = [
 setup = ['-Dwrap_mode=forcefallback', '-Ddefault_library=static',
          '-Dwith_python=true', '-Dwith_tests=false', '-Ddo_install=false',
          '-Duse_hdf5=false', '-Duse_capnp=false', '-Duse_chemfiles=false',
-         '-Duse_highs=false', '-Duse_ceres=false']
+         '-Duse_highs=false', '-Duse_ceres=false',
+         # HPC defaults: openblas threaded GEMM and OpenMP for the
+         # eigen-backend RFF / kernel hot loops, plus MPI so RFF's BLR
+         # build distributes across mpirun ranks (A14). All three are
+         # gated at runtime, so a python invocation without mpirun
+         # transparently runs on a single rank with whatever
+         # OMP_NUM_THREADS the caller set.
+         '-Duse_openblas=true', '-Duse_openmp=true', '-Duse_mpi=true']
 install = ['--skip-subprojects']
 dist = ['--include-subprojects']
