@@ -213,13 +213,15 @@ class GPRCalculator(_CALC_BASE):
         atom_types = atoms.get_atomic_numbers().tolist()
         unique_types = sorted(set(atom_types))
         type_map = {t: i for i, t in enumerate(unique_types)}
-        mapped_types = [type_map[t] for t in atom_types]
+        mapped_types = np.array(
+            [type_map[t] for t in atom_types], dtype=np.uint32
+        )
 
         initialize_atoms_config(
             self._atoms_config,
             mapped_types,
-            self._positions_history[0],
-            self.gpr_params.get("actdist_fro", -1),
+            np.atleast_2d(np.asarray(self._positions_history[0], dtype=np.float64)),
+            float(self.gpr_params.get("actdist_fro", -1.0)),
             len(unique_types),
         )
 
