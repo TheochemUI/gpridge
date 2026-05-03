@@ -12,7 +12,7 @@ authors = [
 ]
 description = "Python bindings for GPR atomic dimer saddle point searches"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = ["numpy"]
 license = {text = "MIT"}
 classifiers = [
