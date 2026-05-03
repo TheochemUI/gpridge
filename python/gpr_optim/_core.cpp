@@ -726,7 +726,13 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("max_inner_iter_gp",
               &gpr::neb::GPNEBConfig::max_inner_iter_gp)
-      .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol);
+      .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
+      .def_rw("gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
+              "Callback void(InputParameters&, AtomsConfiguration&) that "
+              "populates the (parameters, atoms_config) pair gpNEB needs to "
+              "initialize() the GP for the GP_AIE branch. When unset (None), "
+              "GP_AIE falls back to legacy AIE (oracle-eval every image "
+              "every iter; no GP).");
 
   // Image and NEBPath are returned by reference inside GPNEBResult.path;
   // we expose just enough API for users to extract per-image energies +
@@ -809,8 +815,25 @@ NB_MODULE(_core, m) {
         [](nb::callable py_oracle,
            const Eigen::VectorXd& initial,
            const Eigen::VectorXd& final_state,
-           int n_images, const gpr::neb::GPNEBConfig& config)
+           int n_images, gpr::neb::GPNEBConfig config,
+           nb::object gp_params,
+           nb::object atoms_config)
             -> gpr::neb::GPNEBResult {
+            // Synthesize gp_setup callback when params + atoms_config
+            // are supplied; required for the GP_AIE branch (without it
+            // gpNEB falls back to legacy AIE which evaluates every
+            // image every iter).
+            if (!gp_params.is_none() && !atoms_config.is_none()) {
+                auto p_dict = nb::cast<nb::dict>(gp_params);
+                auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
+                auto built = make_input_parameters(p_dict);
+                config.gp_setup =
+                    [built, a_cfg](gpr::InputParameters& out_params,
+                                   gpr::AtomsConfiguration& out_cfg) {
+                        out_params = built;
+                        out_cfg = a_cfg;
+                    };
+            }
             gpr::neb::NEBOracle cpp_oracle =
                 [py_oracle](const Eigen::VectorXd& pos)
                     -> std::pair<double, Eigen::VectorXd> {
@@ -824,6 +847,8 @@ NB_MODULE(_core, m) {
         },
         "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
         "config"_a = gpr::neb::GPNEBConfig(),
+        "gp_params"_a = nb::none(),
+        "atoms_config"_a = nb::none(),
         "Run the gpr::neb::gpNEB driver.\n\n"
         "Parameters\n"
         "----------\n"
