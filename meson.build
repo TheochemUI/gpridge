@@ -73,6 +73,19 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += scalapack_dep
 endif
 
+# MPI link gate. ScaLAPACK already pulls MPI in above; use_mpi=true is the
+# eigen-backend path -- distribute RFF Z assembly + ZtP*Z across ranks
+# without requiring the full ScaLAPACK distributed Cholesky machinery.
+# Both paths define GPR_HAVE_MPI so the per-rank hot kernels can branch
+# on `MPI_Initialized()` at runtime instead of compiling two separate
+# trees.
+if linalg_backend == 'scalapack' or get_option('use_mpi')
+    gpr_optim_args += ['-DGPR_HAVE_MPI']
+    if linalg_backend != 'scalapack'
+        gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    endif
+endif
+
 gpr_optim_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
