@@ -280,8 +280,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const double quickmin_dt = 0.02;
         const double quickmin_max_step = 0.04;
 
+        // Per-outer trust-region radius (Angstrom). Inner GP relaxation
+        // halts if any image moves more than this from its position at
+        // the start of the outer iter. This is the only check that
+        // prevents the inner loop from driving the chain into a GP
+        // mean-low-energy basin that is far from any training data --
+        // MAP has no posterior variance penalty, and the layered-chain
+        // (LAPLACE_SLICE / DELTA / RFF) modes only use variance to pick
+        // the next oracle target, not to constrain the inner descent.
+        // Without this clamp the GP says "image X has very low energy
+        // at position Y", QuickMin happily walks there, the oracle
+        // confirms +O(10-100) eV at Y, but the next outer iter's GP
+        // still says "low at Y" since one observation isn't enough to
+        // re-shape the kernel response. Empirically 0.3 A keeps the
+        // chain within the GP's reasonable extrapolation range.
+        const double trust_radius = 0.3;
+        std::vector<Eigen::VectorXd> outer_start_positions(path.numImages());
+
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v : velocities) v.setZero();
+            for (int i = 0; i < path.numImages(); ++i) {
+                outer_start_positions[i] = path.image(i).positions;
+            }
 
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
@@ -334,6 +354,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
+
+                // Trust-region halt: stop the inner loop the first time
+                // any intermediate image strays more than trust_radius A
+                // from its outer-iter start position. The chain still
+                // gets oracle-evaluated at this point and the next
+                // outer iter's retrained GP starts from the new
+                // training data, so the trust region tightens around
+                // genuinely supported geometries instead of letting the
+                // surrogate's mean drag the chain into hallucinated
+                // low-energy holes.
+                bool out_of_trust = false;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const double drift =
+                        (path.image(i).positions
+                         - outer_start_positions[i]).norm();
+                    if (drift > trust_radius) {
+                        out_of_trust = true;
+                        break;
+                    }
+                }
+                if (out_of_trust) break;
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
