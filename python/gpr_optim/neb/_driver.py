@@ -101,7 +101,8 @@ class GPNEB:
         (``'linear'`` or ``'idpp'``).
         """
         from ase.mep import NEB
-        ase_neb = NEB(self.images, k=self.spring_constant)
+        ase_neb = NEB(self.images, k=self.spring_constant,
+                      method="improvedtangent")
         ase_neb.interpolate(method=method)
 
     def run(

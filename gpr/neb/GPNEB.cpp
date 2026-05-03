@@ -113,7 +113,18 @@ void applyQuickMinStep(NEBPath& path,
         }
         Eigen::VectorXd step = dt * velocities[i];
         const double sn = step.norm();
-        if (sn > max_step) step *= max_step / sn;
+        if (sn > max_step) {
+            // Clip the actual displacement AND scale velocity down by
+            // the same factor so the next step doesn't keep accumulating
+            // a velocity the system never actually realised. Without the
+            // velocity rescale, max_step caps the displacement but
+            // velocities[i] keeps growing each iter, which manifests as
+            // the chain saturating at max_step every step indefinitely
+            // and never tightening on the GP fixed point.
+            const double scale = max_step / sn;
+            step *= scale;
+            velocities[i] *= scale;
+        }
         path.image(i).positions += step;
     }
 }
@@ -257,8 +268,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         for (auto& v : velocities) {
             v = Eigen::VectorXd::Zero(initial.size());
         }
-        const double quickmin_dt = 0.05;
-        const double quickmin_max_step = 0.1;
+        // QuickMin tuning: small dt + small max_step keep the chain in
+        // physically reasonable territory. The earlier (dt=0.05,
+        // max_step=0.1) tuning let velocities accumulate over the 50
+        // inner-iter cap and shot images through extreme geometries
+        // (e.g. atoms overlapping) -- the GP would dutifully predict an
+        // O(1000 eV) potential there and the final oracle pass would
+        // confirm it. dt=0.02 with max_step=0.04 A is the eOn dimer /
+        // ASE QuickMin default for atomic systems and keeps the per-
+        // step displacement < typical bond-length sensitivity.
+        const double quickmin_dt = 0.02;
+        const double quickmin_max_step = 0.04;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v : velocities) v.setZero();
