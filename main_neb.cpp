@@ -72,7 +72,7 @@ struct CliArgs {
     int n_images = 8;                      // --nimages
     std::string potential = "lj";          // --potential
     const char* model_path = nullptr;      // --model
-    std::string nebmode = "aie";           // --nebmode standard|aie|oie
+    std::string nebmode = "gp_aie";        // --nebmode standard|aie|oie|gp_aie
     bool climbing_image = true;            // --climbing-image
     double converged_force = 0.05;         // --converged-force eV/A
     int max_iterations = 200;              // --max-iterations
@@ -81,6 +81,28 @@ struct CliArgs {
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
     const char* output = "gpr_neb_out.h5"; // --output
+
+    // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
+    // The gprn binary forwards each of these onto the GP_AIE GPNEBConfig
+    // so the bench downstream can flip between MAP / LAPLACE_SLICE /
+    // PSIS-Laplace / INLA-Delta / RFF arms via the same flag spelling
+    // it uses with gprd.
+    const char* uncertainty_mode = nullptr;     // --uncertainty-mode
+    const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
+    bool use_psis_laplace = false;              // --use-psis-laplace
+    bool use_psis_deterministic = true;         // --use-psis-deterministic
+    bool use_delta_method = false;              // --use-delta-method
+    int rff_features = 0;                       // --rff-features
+    bool use_prune = true;                      // --use-prune (forwarded
+                                                // into InputParameters via
+                                                // the gp_setup callback)
+    double variance_accept_tau = 0.0;           // --variance-accept-tau
+    double variance_accept_tau_relative = -1.0; // --variance-accept-tau-relative
+                                                // (Sentinel < 0 = auto.
+                                                // Currently informational
+                                                // for gprn; gates only
+                                                // active in gprd's
+                                                // AtomicDimer path.)
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -126,6 +148,30 @@ CliArgs parseCli(int argc, char** argv)
             a.seed = static_cast<unsigned int>(std::atoi(next("--seed")));
         else if (std::strcmp(argv[i], "--output") == 0)
             a.output = next("--output");
+        // --- Mirror of gprd CLI flags (see main.cpp parseCli) ----------
+        else if (std::strcmp(argv[i], "--uncertainty-mode") == 0)
+            a.uncertainty_mode = next("--uncertainty-mode");
+        else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0)
+            a.hyperparameter_mode = next("--hyperparameter-mode");
+        else if (std::strcmp(argv[i], "--use-psis-laplace") == 0)
+            a.use_psis_laplace = bopt(next("--use-psis-laplace"));
+        else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0)
+            a.use_psis_deterministic =
+                bopt(next("--use-psis-deterministic"));
+        else if (std::strcmp(argv[i], "--use-delta-method") == 0)
+            a.use_delta_method = bopt(next("--use-delta-method"));
+        else if (std::strcmp(argv[i], "--rff-features") == 0)
+            a.rff_features = std::atoi(next("--rff-features"));
+        else if (std::strcmp(argv[i], "--use-prune") == 0)
+            a.use_prune = bopt(next("--use-prune"));
+        else if (std::strcmp(argv[i], "--no-prune") == 0)
+            a.use_prune = false;
+        else if (std::strcmp(argv[i], "--variance-accept-tau") == 0)
+            a.variance_accept_tau =
+                std::atof(next("--variance-accept-tau"));
+        else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0)
+            a.variance_accept_tau_relative =
+                std::atof(next("--variance-accept-tau-relative"));
     }
     if (!a.reactant_file || !a.product_file) {
         std::cerr << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -231,8 +277,96 @@ gpr::neb::NEBMode parseNebMode(const std::string& s)
 {
     if (s == "standard") return gpr::neb::NEBMode::Standard;
     if (s == "oie") return gpr::neb::NEBMode::OIE;
-    return gpr::neb::NEBMode::AIE;  // default
+    if (s == "aie") return gpr::neb::NEBMode::AIE;
+    return gpr::neb::NEBMode::GP_AIE;  // default (real GP-accelerated AIE)
 }
+
+// Mirror of main.cpp's --uncertainty-mode dispatch (lines 387-441).
+// Returns the resolved enum so the caller can wire it onto the
+// GPNEBConfig + the GP. nullptr / unknown -> MAP (legacy default).
+gpr::UncertaintyMode parseUncertaintyMode(const char* s)
+{
+    if (s == nullptr) return gpr::UncertaintyMode::MAP;
+    if (std::strcmp(s, "laplace") == 0) return gpr::UncertaintyMode::LAPLACE;
+    if (std::strcmp(s, "laplace-slice") == 0 ||
+        std::strcmp(s, "laplace_slice") == 0)
+        return gpr::UncertaintyMode::LAPLACE_SLICE;
+    if (std::strcmp(s, "eb") == 0) return gpr::UncertaintyMode::EB;
+    if (std::strcmp(s, "svgd") == 0) return gpr::UncertaintyMode::SVGD;
+    if (std::strcmp(s, "bma") == 0) return gpr::UncertaintyMode::BMA;
+    return gpr::UncertaintyMode::MAP;
+}
+
+gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
+{
+    if (s != nullptr && std::strcmp(s, "inla") == 0) {
+        return gpr::HyperparameterOptimizationMode::INLA;
+    }
+    return gpr::HyperparameterOptimizationMode::SCG;
+}
+
+// Build the gp_setup callback that GPNEB will invoke once on entry to
+// the GP_AIE branch. Reloads the reactant .con frame to populate
+// (parameters, atoms_config) -- the same pair gprd builds via
+// loadAtomsConfigurationFromFrame + the canonical GP-default block.
+// Defaults mirror main.cpp lines 487-549.
+#ifdef USE_READCON
+std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
+    makeGpSetup(const char* reactant_path, bool use_prune)
+{
+    return [reactant_path, use_prune](gpr::InputParameters& params,
+                                      gpr::AtomsConfiguration& atoms) {
+        readcon::RKRConFrame* frame =
+            readcon::rkr_read_first_frame(reactant_path);
+        if (!frame) {
+            std::cerr << "gp_setup: could not read .con: "
+                      << reactant_path << "\n";
+            std::exit(1);
+        }
+        readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+        if (!cf) {
+            readcon::free_rkr_frame(frame);
+            std::cerr << "gp_setup: could not parse frame from: "
+                      << reactant_path << "\n";
+            std::exit(1);
+        }
+        gpr::Coord R_init;
+        gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms, R_init, params);
+        readcon::free_c_frame(cf);
+        readcon::free_rkr_frame(frame);
+
+        // Canonical GP defaults (mirror main.cpp setUpProblemFromCon
+        // block at lines 487-549). These are the same hyperparameter
+        // priors / SCG settings the dimer uses; the gprn binary
+        // re-uses them so the layered chain has the same numerical
+        // baseline as gprd.
+        params.gp_sigma2.value = 1e-5;
+        params.jitter_sigma2.value = 0.0;
+        params.sigma2.value = 1e-7;
+        params.magnSigma2.value = 0.0;
+        params.constSigma2.value = 0.0;
+        params.prior_mu.value = 0;
+        params.prior_nu.value = 20;
+        params.prior_s2.value = 1;
+        params.optimization_alg.value = "SCG_opt";
+        params.max_iter.value = 400;
+        params.tolerance_func.value = 1e-3;
+        params.tolerance_sol.value = 1e-3;
+        params.lambda_limit.value = 1e16;
+        params.lambda.value = 100.0;
+        params.check_derivative.value = "false";
+        params.report_level.value = 0;
+        params.es_dist_metric.value = DistanceMetricType::EMD;
+        params.fps_metric.value = DistanceMetricType::EMD;
+        params.fps_history.value = 10;
+        params.use_prune.value = use_prune;
+        params.start_prune_at.value = 10;
+        params.nprune_vals.value = 4;
+        params.prune_threshold.value = 0.5;
+        params.rotation_removal_projection_threshold.value = 50000;
+    };
+}
+#endif
 
 
 // ---- HDF5 writer for the converged path -----------------------------
@@ -355,6 +489,28 @@ int main(int argc, char** argv)
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
+
+    // Layered-chain knobs (mirror gprd's main.cpp block at lines
+    // 387-441). All forwarded onto the freshly built GP inside
+    // gpr::neb::gpNEB's GP_AIE branch via applyConfigToGP.
+    config.uncertainty_mode = parseUncertaintyMode(cli.uncertainty_mode);
+    config.use_psis_laplace = cli.use_psis_laplace;
+    config.use_psis_deterministic = cli.use_psis_deterministic;
+    config.use_delta_method = cli.use_delta_method;
+    config.rff_features = cli.rff_features;
+    config.hyperparameter_mode = parseHyperparameterMode(cli.hyperparameter_mode);
+
+    // Build the GP-setup callback only when GP_AIE is requested.
+    // Standard / AIE / OIE legacy branches don't touch the GP and
+    // shouldn't pay the .con re-load cost.
+    if (config.mode == gpr::neb::NEBMode::GP_AIE) {
+        config.gp_setup = makeGpSetup(cli.reactant_file, cli.use_prune);
+    }
+    // The variance gate is only consumed by AtomicDimer (gprd); accept
+    // the flag here so bench scripts can pass identical CLI to both
+    // binaries, but we don't wire it into gprn.
+    (void)cli.variance_accept_tau;
+    (void)cli.variance_accept_tau_relative;
 
     auto t_start = std::chrono::steady_clock::now();
     auto result = gpr::neb::gpNEB(oracle, reactant.positions,

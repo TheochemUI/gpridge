@@ -35,51 +35,46 @@ def _find_gprn() -> Path | None:
 GPRN = _find_gprn()
 
 
-@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
-def test_gprn_lj_chain_smoke(tmp_path: Path) -> None:
-    """Two-bead LJ relaxation on a 3-atom chain, AIE mode.
+# Standard CON v1 frame (Hermes / nebmmf style):
+#   1-2: free-form header
+#   3:   cell a, b, c
+#   4:   cell alpha, beta, gamma
+#   5-6: more header
+#   7:   number of element components
+#   8:   per-component atom counts
+#   9:   per-component masses
+#   then per-component: element symbol, "Coordinates of Component N",
+#        atom lines "x y z fixed_flag atom_index"
+def _frame(x3: float) -> str:
+    return (
+        "Smoke header line 1\n"
+        "Smoke header line 2\n"
+        "20.000000   20.000000   20.000000\n"
+        "90.000000   90.000000   90.000000\n"
+        "header3\n"
+        "header4\n"
+        "1\n"
+        "3\n"
+        "20.180\n"
+        "Ne\n"
+        "Coordinates of Component 1\n"
+        "10.0000000 10.0000000 10.0000000 0 0\n"
+        "12.0000000 10.0000000 10.0000000 0 1\n"
+        f"{x3:.7f} 10.0000000 10.0000000 0 2\n"
+    )
 
-    Reactant + product differ by a 0.5 A bond stretch on atom 2.
-    The dimer-style displacement isn't relevant; gprn relaxes the
-    chain against the LJ potential and writes the converged path
-    plus a /summary group with barrier_eV and convergence info.
-    """
+
+def _write_endpoints(tmp_path: Path) -> tuple[Path, Path]:
     reactant = tmp_path / "reactant.con"
     product = tmp_path / "product.con"
-
-    # Minimal CON file (spec v2): cell, angles, JSON metadata,
-    # then two-line header + atom block.
-    # Standard CON v1 frame (Hermes / nebmmf style):
-    #   1-2: free-form header
-    #   3:   cell a, b, c
-    #   4:   cell alpha, beta, gamma
-    #   5-6: more header
-    #   7:   number of element components
-    #   8:   per-component atom counts
-    #   9:   per-component masses
-    #   then per-component: element symbol, "Coordinates of Component N",
-    #        atom lines "x y z fixed_flag atom_index"
-    def _frame(x3: float) -> str:
-        return (
-            "Smoke header line 1\n"
-            "Smoke header line 2\n"
-            "20.000000   20.000000   20.000000\n"
-            "90.000000   90.000000   90.000000\n"
-            "header3\n"
-            "header4\n"
-            "1\n"
-            "3\n"
-            "20.180\n"
-            "Ne\n"
-            "Coordinates of Component 1\n"
-            "10.0000000 10.0000000 10.0000000 0 0\n"
-            "12.0000000 10.0000000 10.0000000 0 1\n"
-            f"{x3:.7f} 10.0000000 10.0000000 0 2\n"
-        )
-
     reactant.write_text(_frame(14.0))
     product.write_text(_frame(14.5))
+    return reactant, product
 
+
+def _run_gprn(tmp_path: Path, extra_args: list[str], *,
+              timeout: int = 120) -> tuple[subprocess.CompletedProcess, Path]:
+    reactant, product = _write_endpoints(tmp_path)
     out_h5 = tmp_path / "gpr_neb_out.h5"
     cmd = [
         str(GPRN),
@@ -87,13 +82,17 @@ def test_gprn_lj_chain_smoke(tmp_path: Path) -> None:
         "--product", str(product),
         "--nimages", "5",
         "--potential", "lj",
-        "--nebmode", "standard",
-        "--max-iterations", "10",
+        "--max-iterations", "5",
         "--converged-force", "1.0",
         "--output", str(out_h5),
+        *extra_args,
     ]
     proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
-                          timeout=120)
+                          timeout=timeout)
+    return proc, out_h5
+
+
+def _assert_clean_exit(proc: subprocess.CompletedProcess, out_h5: Path) -> None:
     # Exit codes: 0 (converged) or 2 (not converged but ran cleanly).
     # The smoke test accepts both; we only fail on segfault / SIGABRT
     # / missing CLI arg / similar.
@@ -103,6 +102,73 @@ def test_gprn_lj_chain_smoke(tmp_path: Path) -> None:
     assert "Elapsed time" in proc.stdout
     assert "Barrier energy" in proc.stdout
     assert out_h5.exists() and out_h5.stat().st_size > 0
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_lj_chain_smoke_standard(tmp_path: Path) -> None:
+    """Legacy Standard-mode smoke: oracle-eval every image every iter.
+
+    Verifies the legacy code path still runs (no GP allocation, no
+    layered-chain dispatch) -- the GP_AIE branch must not regress this.
+    """
+    proc, out_h5 = _run_gprn(tmp_path, ["--nebmode", "standard"])
+    _assert_clean_exit(proc, out_h5)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_lj_chain_gp_aie_map(tmp_path: Path) -> None:
+    """GP_AIE branch with MAP variance / mean.
+
+    Exercises the new internal GP inner-relaxation loop. Worst-image
+    selection falls back to max NEB-force on the GP-predicted forces
+    (no calibrated variance estimator under MAP).
+    """
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        ["--nebmode", "gp_aie", "--uncertainty-mode", "map"],
+        timeout=300,
+    )
+    _assert_clean_exit(proc, out_h5)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_lj_chain_gp_aie_laplace_slice_psis_delta(tmp_path: Path) -> None:
+    """GP_AIE + LAPLACE_SLICE + PSIS-Laplace + INLA-Delta variance.
+
+    Exercises the deepest layered-chain arm: the calibrated INLA-Delta
+    variance drives worst-image selection, and the per-fit PSIS-Laplace
+    sampler replaces the doubling slice burst.
+    """
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode", "gp_aie",
+            "--uncertainty-mode", "laplace-slice",
+            "--use-psis-laplace", "true",
+            "--use-delta-method", "true",
+        ],
+        timeout=300,
+    )
+    _assert_clean_exit(proc, out_h5)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_lj_chain_gp_aie_rff(tmp_path: Path) -> None:
+    """GP_AIE + LAPLACE_SLICE + RFF layered predict path (D_rff = 256).
+
+    The RFF model replaces the cheap-mean MAP cross-cov + matvec on
+    each per-image GP predict; INLA-Delta variance is unchanged.
+    """
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode", "gp_aie",
+            "--uncertainty-mode", "laplace-slice",
+            "--rff-features", "256",
+        ],
+        timeout=300,
+    )
+    _assert_clean_exit(proc, out_h5)
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")

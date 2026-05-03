@@ -7,10 +7,120 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
+
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "structures/Structures.h"
 
 namespace gpr {
 namespace neb {
+
+namespace {
+
+// Append one (positions, energy, gradient) triple to a growing
+// Observation. Each row of obs.R holds positions for one image; obs.E
+// is shaped (n_obs, 1) and obs.G is shaped (n_obs, D). Layout matches
+// AtomicDimer's all_obs accumulation pattern (gpr::field::appendRows).
+void appendObservation(gpr::Observation& obs,
+                       const Eigen::VectorXd& positions,
+                       double energy,
+                       const Eigen::VectorXd& gradient)
+{
+    const Eigen::Index D = positions.size();
+    const Eigen::Index n0 = obs.R.rows();
+    if (n0 == 0) {
+        obs.R.resize(1, D);
+        obs.E.resize(1, 1);
+        obs.G.resize(1, D);
+    } else {
+        // Append one row in place. Mirror of gpr::field::appendRows
+        // semantics for the (R, E, G) triple; row-major storage keeps
+        // the existing rows contiguous after the resize.
+        obs.R.conservativeResize(n0 + 1, D);
+        obs.E.conservativeResize(n0 + 1, 1);
+        obs.G.conservativeResize(n0 + 1, D);
+    }
+    const Eigen::Index k = obs.R.rows() - 1;
+    for (Eigen::Index j = 0; j < D; ++j) obs.R(k, j) = positions(j);
+    obs.E(k, 0) = energy;
+    for (Eigen::Index j = 0; j < D; ++j) obs.G(k, j) = gradient(j);
+}
+
+// Wire the layered-chain knobs from a GPNEBConfig onto a freshly built
+// GaussianProcessRegression. Mirrors main.cpp's applyHyperparameterMode +
+// the uncertainty-mode dispatch in main() lines 387-441 exactly so the
+// gprn binary exposes the same layered semantics as gprd.
+void applyConfigToGP(const GPNEBConfig& config,
+                     gpr::GaussianProcessRegression& gp)
+{
+    gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
+    gp.setUncertaintyMode(config.uncertainty_mode);
+    if (config.uncertainty_mode == gpr::UncertaintyMode::LAPLACE_SLICE) {
+        gp.setUsePsisLaplace(config.use_psis_laplace);
+        gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
+        gp.setUseDeltaMethod(config.use_delta_method);
+        gp.setRFFFeaturesRequested(config.rff_features);
+    }
+}
+
+// GP_AIE inner loop step clip: bound each image's coordinate update so
+// no single relaxation step displaces an atom by more than max_step
+// Angstrom (matches the legacy AIE clip at line 90 of the original
+// gpNEB body).
+void applyClippedGpStep(NEBPath& path, double step_size, double max_step)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        Eigen::VectorXd step = step_size * path.nebForce(i);
+        const double sn = step.norm();
+        if (sn > max_step) step *= max_step / sn;
+        path.image(i).positions += step;
+    }
+}
+
+// Pick the oracle-eval target. With a calibrated variance estimator
+// (LAPLACE / LAPLACE_SLICE / EB / SVGD with non-MAP variance) probe
+// each intermediate image's GP-relaxed position and pick max-variance.
+// Otherwise fall back to max-NEB-force on the GP-predicted forces --
+// the same heuristic the legacy OIE branch uses without an estimator.
+int pickWorstImage(NEBPath& path,
+                   const GPNEBConfig& config,
+                   gpr::GaussianProcessRegression& gp)
+{
+    const int n_im = path.numImages();
+    const bool use_variance =
+        (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
+
+    int best = 1;
+    double best_score = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < n_im - 1; ++i) {
+        double score;
+        if (use_variance) {
+            // Single-image probe: 1xD positions in, variance in
+            // probe.E(0,0). calculateVarianceDispatched falls back to
+            // MAP variance when LAPLACE preconditions fail, so this
+            // path is always safe.
+            gpr::Observation probe;
+            probe.R.resize(1, path.image(i).positions.size());
+            for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
+                probe.R(0, j) = path.image(i).positions(j);
+            }
+            gp.calculateVarianceDispatched(probe);
+            score = (probe.E.size() > 0) ? std::abs(probe.E(0, 0))
+                                         : path.nebForce(i).norm();
+            if (!std::isfinite(score)) score = path.nebForce(i).norm();
+        } else {
+            score = path.nebForce(i).norm();
+        }
+        if (score > best_score) {
+            best_score = score;
+            best = i;
+        }
+    }
+    return best;
+}
+
+}  // namespace
 
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
@@ -57,6 +167,136 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Compute initial NEB forces
     path.computeNEBForces();
 
+    // ------------------------------------------------------------------
+    // GP_AIE branch: real GP-accelerated AIE.
+    //
+    // Outer iter:
+    //   1. Build a fresh GP (no across-iter cache state per the cache-
+    //      free post-PR-redesign rule); apply layered-chain knobs;
+    //      train on accumulated obs.
+    //   2. Inner GP-relaxation loop: predict (E, G) at each
+    //      intermediate image's current position from the GP, recompute
+    //      NEB forces, take a clipped steepest-descent step. Break on
+    //      max_inner_iter_gp or when max GP NEB force < inner_conv_tol.
+    //   3. Pick the worst image (max variance with non-MAP modes, max
+    //      GP force otherwise), oracle-eval it, append to the training
+    //      set, then check the oracle-force convergence condition.
+    //
+    // Falls back to the legacy AIE loop if the caller didn't supply
+    // gp_setup (in-process unit tests, callers without a .con frame).
+    // ------------------------------------------------------------------
+    if (config.mode == NEBMode::GP_AIE && config.gp_setup) {
+        gpr::InputParameters parameters;
+        gpr::AtomsConfiguration atoms_config;
+        config.gp_setup(parameters, atoms_config);
+
+        gpr::GaussianProcessRegression gp;
+        gp.initialize(parameters, atoms_config);
+        applyConfigToGP(config, gp);
+
+        // Initial training set: all already-evaluated images
+        // (endpoints + intermediates from the block above).
+        gpr::Observation training_obs;
+        training_obs.clear();
+        for (int i = 0; i < path.numImages(); ++i) {
+            if (path.image(i).evaluated) {
+                appendObservation(training_obs, path.image(i).positions,
+                                  path.image(i).energy,
+                                  path.image(i).gradient);
+            }
+        }
+        gp.setHyperparameters(training_obs, atoms_config);
+        gp.optimize(training_obs);
+
+        for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            // ---- Inner GP relaxation ------------------------------------
+            int inner;
+            for (inner = 0; inner < config.max_inner_iter_gp; ++inner) {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    gpr::Observation single_pt;
+                    single_pt.R.resize(1, path.image(i).positions.size());
+                    for (Eigen::Index j = 0;
+                         j < path.image(i).positions.size(); ++j) {
+                        single_pt.R(0, j) = path.image(i).positions(j);
+                    }
+                    gp.calculatePotentialDispatched(single_pt);
+                    if (single_pt.E.size() == 0 ||
+                        !std::isfinite(single_pt.E(0, 0))) {
+                        // GP returned a NaN (e.g. Cholesky failure on
+                        // first-iter cold start). Skip the inner loop;
+                        // outer loop will retrain after the oracle eval.
+                        inner = config.max_inner_iter_gp;
+                        break;
+                    }
+                    path.image(i).energy = single_pt.E(0, 0);
+                    path.image(i).gradient =
+                        single_pt.G.row(0).transpose();
+                }
+                path.computeNEBForces();
+                double max_inner = 0.0;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    max_inner =
+                        std::max(max_inner, path.nebForce(i).norm());
+                }
+                if (max_inner < config.inner_conv_tol) break;
+                applyClippedGpStep(path, config.inner_step_size, 0.1);
+            }
+
+            // ---- Pick worst image, oracle-eval, retrain -----------------
+            int worst_idx = pickWorstImage(path, config, gp);
+            auto [e_oracle, g_oracle] =
+                oracle(path.image(worst_idx).positions);
+            result.oracle_calls++;
+            path.image(worst_idx).energy = e_oracle;
+            path.image(worst_idx).gradient = g_oracle;
+            path.image(worst_idx).evaluated = true;
+            appendObservation(training_obs,
+                              path.image(worst_idx).positions, e_oracle,
+                              g_oracle);
+            gp.setHyperparameters(training_obs, atoms_config);
+            gp.optimize(training_obs);
+
+            // ---- Convergence check on oracle-truth forces --------------
+            // Recompute NEB forces using the latest oracle-truth
+            // gradient at the just-evaluated image and the GP predicts
+            // at the others (set in the inner loop). The convergence
+            // gate is the max NEB force across the path; the
+            // ci_activation_tol gate uses the same quantity.
+            path.computeNEBForces();
+            double max_oracle_force = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (path.image(i).evaluated) {
+                    max_oracle_force = std::max(max_oracle_force,
+                                                path.nebForce(i).norm());
+                }
+            }
+            result.max_force_history.push_back(max_oracle_force);
+            result.outer_iterations = outer + 1;
+
+            if (max_oracle_force < config.conv_tol) {
+                result.converged = true;
+                break;
+            }
+            if (config.climbing_image && !ci_active &&
+                max_oracle_force < config.ci_activation_tol) {
+                path.enableClimbingImage();
+                ci_active = true;
+            }
+        }
+
+        // Bookkeeping (matches the post-loop block at the end of the
+        // legacy branches).
+        result.max_energy_image = path.highestEnergyImageIndex();
+        result.barrier_energy = path.image(result.max_energy_image).energy -
+                                std::min(path.image(0).energy,
+                                         path.image(path.numImages() - 1).energy);
+        result.path = std::move(path_ptr);
+        return result;
+    }
+    // ------------------------------------------------------------------
+    // Legacy Standard / AIE / OIE branches (unchanged behaviour).
+    // ------------------------------------------------------------------
+
     // Main outer loop
     for (int outer = 0; outer < config.max_outer_iter; ++outer) {
         // Check convergence
@@ -96,7 +336,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Re-evaluate based on mode
         switch (config.mode) {
             case NEBMode::Standard:
-            case NEBMode::AIE: {
+            case NEBMode::AIE:
+            case NEBMode::GP_AIE: {  // GP_AIE w/o gp_setup degrades to AIE
                 // Evaluate all intermediate images
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     auto [e, g] = oracle(path.image(i).positions);
