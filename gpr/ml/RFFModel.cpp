@@ -8,6 +8,10 @@
 
 #include <Eigen/Cholesky>
 
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
+
 #include "../auxiliary/InverseDistanceDescriptor.h"
 
 // RFFModel does NOT include ../linalg/Backend.h on purpose. The BLR system is
@@ -120,92 +124,158 @@ void RFFModel::build(SexpatCF& kernel,
     // The constant feature is 1.0 on energy rows and 0.0 on gradient
     // rows (the constant kernel has no spatial derivative).
     const Eigen::Index D_eff = D_rff + 1;
-    Eigen::Index n_obs = N * (1 + D);
-    EigenMatrix Z(n_obs, D_eff);
-    Z.setZero();
 
-    Eigen::VectorXd phi;
-    EigenMatrix J_phi;
-
-    for (Eigen::Index i = 0; i < N; ++i) {
-        // Extract coordinates for point i as (1 x D) Coord
-        Coord xi(1, D);
-        xi.row(0) = training_data.R.row(i);
-
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info, phi, J_phi);
-
-        // u = W * phi + b
-        Eigen::VectorXd u = W_ * phi + b_;
-
-        // Energy feature row: z = c * cos(u), then constant 1.0
-        Eigen::VectorXd z = c_ * u.array().cos().matrix();
-        Z.row(i).head(D_rff) = z.transpose();
-        Z(i, D_rff) = 1.0;
-
-        // Gradient feature rows: J_z = -c * sin(u) .* (W * J_phi)
-        // J_z is (D_rff x D), each column d gives the gradient feature row.
-        // Constant column stays 0 (no spatial derivative).
-        Eigen::VectorXd sin_u = u.array().sin().matrix();
-        EigenMatrix WJ = W_ * J_phi;  // (D_rff x D)
-        for (Eigen::Index d = 0; d < D; ++d) {
-            // Row index: N + i*D + d
-            Z.row(N + i * D + d).head(D_rff) =
-                (-c_ * sin_u.array() * WJ.col(d).array()).matrix().transpose();
-            // Z(N + i*D + d, D_rff) = 0;  // already set by setZero()
+    // --- MPI distribution of Z assembly + ZtP*Z ----------------------
+    //
+    // Without MPI: every rank does the full N-point sweep + N*(1+D) x
+    // D_eff matrix multiply. Single hot thread per process leaves the
+    // other np-1 ranks idle (this was task A14: "RFF not wired into
+    // HPC paths").
+    //
+    // With MPI (GPR_HAVE_MPI build + MPI_Initialized at runtime + np
+    // > 1): partition the N training points across ranks via a contig
+    // [my_lo, my_hi) slab. Each rank assembles its local Z_loc
+    // (n_loc_rows x D_eff with n_loc_rows = (my_hi - my_lo) * (1 + D)),
+    // forms its partial A_loc = Z_loc^T diag(prec_loc) Z_loc and
+    // rhs_loc = Z_loc^T diag(prec_loc) y_loc, then a single
+    // MPI_Allreduce sums each into the full A and rhs on every rank.
+    // Cholesky and the (D_eff x D_eff) triangular solves stay
+    // per-rank-replicated (tiny work, communication-free).
+    //
+    // Why Allreduce on A + rhs rather than on Z: the global Z is
+    // n_obs x D_eff = O(N * D * D_rff) entries, vs A which is fixed at
+    // D_eff^2 = O(D_rff^2). For N >> D_rff (the regime where RFF wins
+    // over exact GP) the reduction volume drops from O(N * D * D_rff)
+    // to O(D_rff^2) -- 4-5 orders of magnitude smaller for the smoke
+    // sizes (~200 obs * 15 dim * 256 features vs 257^2).
+    int mpi_nprocs = 1;
+    int mpi_rank = 0;
+#ifdef GPR_HAVE_MPI
+    {
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) {
+            MPI_Comm_size(MPI_COMM_WORLD, &mpi_nprocs);
+            MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
         }
     }
+#endif
 
-    // --- Noise precision vector ---
-    Eigen::VectorXd prec(n_obs);
-    prec.head(N).setConstant(1.0 / noise_var);
-    prec.tail(N * D).setConstant(1.0 / grad_noise_var);
+    // Contig slab partition: rank r owns points [N*r/np, N*(r+1)/np).
+    // Falls back to the full range when np == 1, so the serial path is
+    // covered by the same code below (no separate uniprocessor branch).
+    const Eigen::Index my_lo = (N * mpi_rank) / mpi_nprocs;
+    const Eigen::Index my_hi = (N * (mpi_rank + 1)) / mpi_nprocs;
+    const Eigen::Index n_loc = my_hi - my_lo;
 
-    // --- BLR: A = Z^T diag(prec) Z + I ---
-    // ZtP = Z^T * diag(prec), shape (D_rff x n_obs)
-    EigenMatrix ZtP = Z.transpose();
-    for (Eigen::Index j = 0; j < n_obs; ++j) {
-        ZtP.col(j) *= prec(j);
+    // Per-rank A_loc, rhs_loc accumulators. Both stay D_eff^2 / D_eff
+    // sized so the Allreduce volume below is independent of N.
+    EigenMatrix A_loc = EigenMatrix::Zero(D_eff, D_eff);
+    Eigen::VectorXd rhs_loc = Eigen::VectorXd::Zero(D_eff);
+
+    // --- Energy reference (rank-replicated, set above by MPI-uniform
+    //     training_data.E(0,0) read; identical on every rank) -------
+    e_ref_ = (training_data.E.rows() > 0 && training_data.E.cols() > 0)
+                 ? training_data.E(0, 0)
+                 : 0.0;
+
+    // Local Z block: (n_loc * (1 + D)) rows x D_eff cols. Allocated
+    // even when n_loc == 0 (rank may have an empty slab if np > N) so
+    // the sizes downstream stay consistent; the GEMMs against an
+    // empty matrix are no-ops and still contribute zero to the
+    // Allreduce.
+    if (n_loc > 0) {
+        const Eigen::Index n_loc_rows = n_loc * (1 + D);
+        EigenMatrix Z_loc(n_loc_rows, D_eff);
+        Z_loc.setZero();
+        Eigen::VectorXd y_loc(n_loc_rows);
+        Eigen::VectorXd prec_loc(n_loc_rows);
+
+        Eigen::VectorXd phi;
+        EigenMatrix J_phi;
+
+        for (Eigen::Index i_loc = 0; i_loc < n_loc; ++i_loc) {
+            const Eigen::Index i = my_lo + i_loc;
+
+            Coord xi(1, D);
+            xi.row(0) = training_data.R.row(i);
+
+            InverseDistanceDescriptor::computeWithJacobian(
+                xi, conf_info, phi, J_phi);
+
+            Eigen::VectorXd u = W_ * phi + b_;
+            Eigen::VectorXd z = c_ * u.array().cos().matrix();
+
+            // Energy row: i_loc within the local energy block.
+            Z_loc.row(i_loc).head(D_rff) = z.transpose();
+            Z_loc(i_loc, D_rff) = 1.0;
+            y_loc(i_loc) = training_data.E(i, 0) - e_ref_;
+            prec_loc(i_loc) = 1.0 / noise_var;
+
+            // Gradient rows: n_loc + i_loc*D + d. Constant column 0
+            // already set by setZero().
+            Eigen::VectorXd sin_u = u.array().sin().matrix();
+            EigenMatrix WJ = W_ * J_phi;
+            for (Eigen::Index d = 0; d < D; ++d) {
+                const Eigen::Index row = n_loc + i_loc * D + d;
+                Z_loc.row(row).head(D_rff) =
+                    (-c_ * sin_u.array() * WJ.col(d).array())
+                        .matrix().transpose();
+                y_loc(row) = training_data.G(i, d);
+                prec_loc(row) = 1.0 / grad_noise_var;
+            }
+        }
+
+        // Fold the precision into Z^T once (same trick as the serial
+        // code, just on the local slab). ZtP_loc is D_eff x n_loc_rows.
+        EigenMatrix ZtP_loc = Z_loc.transpose();
+        for (Eigen::Index j = 0; j < n_loc_rows; ++j) {
+            ZtP_loc.col(j) *= prec_loc(j);
+        }
+
+        // GEMM the local contributions; threaded BLAS will saturate
+        // OMP_NUM_THREADS within each rank, so the np * OMP_NUM_THREADS
+        // product effectively scales the build phase.
+        A_loc.noalias() = ZtP_loc * Z_loc;
+        rhs_loc.noalias() = ZtP_loc * y_loc;
     }
 
-    EigenMatrix A = ZtP * Z;
+    // --- Allreduce A and rhs across ranks (no-op when np == 1) -----
+    EigenMatrix A = A_loc;
+    Eigen::VectorXd rhs = rhs_loc;
+#ifdef GPR_HAVE_MPI
+    if (mpi_nprocs > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, A.data(),
+                      static_cast<int>(D_eff * D_eff),
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        MPI_Allreduce(MPI_IN_PLACE, rhs.data(),
+                      static_cast<int>(D_eff),
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+
+    // BLR ridge: A <- A + I (regularises the small-D_rff overdetermined
+    // system; same coefficient as the original serial code).
     A.diagonal().array() += 1.0;
 
     // Cholesky decomposition. Per-rank dense Eigen LLT (see file-level
-    // comment): the BLR system is small and replicated, and routing through
-    // the ScaLAPACK backend would corrupt the GP's cached training-cov L.
+    // comment): the BLR system is small and rank-replicated after the
+    // Allreduce, and routing through the ScaLAPACK backend would corrupt
+    // the GP's cached training-cov L. Energies were already centered on
+    // training_data.E(0, 0) when y_loc was assembled per rank above
+    // (centering keeps BLR coefficients small and avoids the overfit /
+    // NaN-gradient pathology observed when absolute energy magnitude
+    // ~ -7 eV per atom had to be fit by the cosine features alone;
+    // mirror of ChemGP's chemgp-core/src/predict.rs build_pred_model_full).
     bool ok = denseCholesky(A, L_chol_);
     if (!ok) {
-        // Fallback: add more regularization
         A.diagonal().array() += 1e-6;
         ok = denseCholesky(A, L_chol_);
     }
 
-    // alpha = A^{-1} * Z^T * diag(prec) * y
-    // Assemble y vector in blocked layout: [E; G]. Energies are
-    // CENTERED on training_data.E(0, 0) before fit (mirror of
-    // ChemGP's chemgp-core/src/predict.rs build_pred_model_full).
-    // The reference is added back to predict means in
-    // calculatePotential. Centering keeps the BLR coefficients
-    // small and avoids the overfit / NaN-gradient pathology
-    // observed when the absolute energy magnitude (~ -7 eV per
-    // atom) had to be fit by the cosine features alone.
-    e_ref_ = (training_data.E.rows() > 0 && training_data.E.cols() > 0)
-                 ? training_data.E(0, 0)
-                 : 0.0;
-    Eigen::VectorXd y(n_obs);
-    for (Eigen::Index i = 0; i < N; ++i) {
-        y(i) = training_data.E(i, 0) - e_ref_;
-    }
-    for (Eigen::Index i = 0; i < N; ++i) {
-        for (Eigen::Index d = 0; d < D; ++d) {
-            // Gradients are not centered (no offset on derivatives).
-            y(N + i * D + d) = training_data.G(i, d);
-        }
-    }
-
-    Eigen::VectorXd rhs = ZtP * y;
-    // Per-rank dense triangular solves; do NOT route through gpr::linalg.
+    // alpha = A^{-1} rhs, where rhs = sum_r Z_r^T diag(prec_r) y_r was
+    // already Allreduce'd above. Per-rank dense triangular solves; do
+    // NOT route through gpr::linalg.
     Eigen::VectorXd tmp = denseForwardSolve(L_chol_, rhs);
     alpha_ = denseBackSolve(L_chol_, tmp);
 
