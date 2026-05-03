@@ -210,8 +210,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             // ---- Inner GP relaxation ------------------------------------
+            // Relaxes every intermediate image on the GP mean surface
+            // until the max GP NEB-force across the path drops below
+            // inner_conv_tol or the inner cap is hit. Reaching the tol
+            // means the path is a GP fixed point at this iteration.
             int inner;
+            bool inner_converged = false;
+            double max_inner = std::numeric_limits<double>::infinity();
             for (inner = 0; inner < config.max_inner_iter_gp; ++inner) {
+                bool gp_failed = false;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     gpr::Observation single_pt;
                     single_pt.R.resize(1, path.image(i).positions.size());
@@ -223,57 +230,79 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (single_pt.E.size() == 0 ||
                         !std::isfinite(single_pt.E(0, 0))) {
                         // GP returned a NaN (e.g. Cholesky failure on
-                        // first-iter cold start). Skip the inner loop;
-                        // outer loop will retrain after the oracle eval.
-                        inner = config.max_inner_iter_gp;
+                        // first-iter cold start). Bail out of inner;
+                        // outer loop will oracle-eval and retrain.
+                        gp_failed = true;
                         break;
                     }
                     path.image(i).energy = single_pt.E(0, 0);
                     path.image(i).gradient =
                         single_pt.G.row(0).transpose();
                 }
+                if (gp_failed) {
+                    inner = config.max_inner_iter_gp;
+                    break;
+                }
                 path.computeNEBForces();
-                double max_inner = 0.0;
+                max_inner = 0.0;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     max_inner =
                         std::max(max_inner, path.nebForce(i).norm());
                 }
-                if (max_inner < config.inner_conv_tol) break;
+                if (max_inner < config.inner_conv_tol) {
+                    inner_converged = true;
+                    break;
+                }
                 applyClippedGpStep(path, config.inner_step_size, 0.1);
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
+            // worst_idx is selected at the GP-relaxed positions: max
+            // posterior variance with a calibrated estimator (LAPLACE /
+            // LAPLACE_SLICE), max GP NEB-force otherwise.
             int worst_idx = pickWorstImage(path, config, gp);
-            auto [e_oracle, g_oracle] =
-                oracle(path.image(worst_idx).positions);
+            const Eigen::VectorXd worst_positions =
+                path.image(worst_idx).positions;
+            auto [e_oracle, g_oracle] = oracle(worst_positions);
             result.oracle_calls++;
             path.image(worst_idx).energy = e_oracle;
             path.image(worst_idx).gradient = g_oracle;
             path.image(worst_idx).evaluated = true;
-            appendObservation(training_obs,
-                              path.image(worst_idx).positions, e_oracle,
+            appendObservation(training_obs, worst_positions, e_oracle,
                               g_oracle);
             gp.setHyperparameters(training_obs, atoms_config);
             gp.optimize(training_obs);
 
-            // ---- Convergence check on oracle-truth forces --------------
-            // Recompute NEB forces using the latest oracle-truth
-            // gradient at the just-evaluated image and the GP predicts
-            // at the others (set in the inner loop). The convergence
-            // gate is the max NEB force across the path; the
-            // ci_activation_tol gate uses the same quantity.
+            // ---- Convergence check (Garrido Torres 2019, cheap proxy) ---
+            //
+            // True saddle <=> the GP-relaxed path is a fixed point of the
+            // surrogate AND the oracle agrees at the worst image. The
+            // first half is the inner-loop tolerance (max GP NEB-force <
+            // inner_conv_tol). The second half is the worst-image oracle
+            // NEB-force at the position where the oracle was just called.
+            //
+            // The previous semantics mixed stale `evaluated` flags with
+            // freshly overwritten GP gradients, so the gate compared
+            // GP-predicted forces (from the inner loop) at images that
+            // happened to have evaluated == true, plus the freshly
+            // oracle-eval'd one image. Two failure modes: (a) the GP
+            // forces sat below inner_conv_tol << conv_tol so the gate
+            // collapsed to "single oracle force at worst image", which
+            // chases the worst-image label round-robin and never
+            // converges; (b) the gate also relied on stale gradients
+            // from cold-start positions for any image that had
+            // evaluated == true but was never re-touched. Both fixed
+            // by computing the worst-image NEB-force *with the fresh
+            // oracle gradient* at the relaxed position and gating on
+            // (inner converged) AND (oracle force small).
             path.computeNEBForces();
-            double max_oracle_force = 0.0;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (path.image(i).evaluated) {
-                    max_oracle_force = std::max(max_oracle_force,
-                                                path.nebForce(i).norm());
-                }
-            }
+            double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
-            if (max_oracle_force < config.conv_tol) {
+            const bool oracle_force_ok =
+                max_oracle_force < config.conv_tol;
+            if (inner_converged && oracle_force_ok) {
                 result.converged = true;
                 break;
             }
