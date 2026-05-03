@@ -9,7 +9,7 @@ py.extension_module(
     cpp_args: gpr_optim_args,
     install: true,
     subdir: 'gpr_optim',
-    limited_api: '3.12',
+    limited_api: '3.11',
 )
 
 py.install_sources(
