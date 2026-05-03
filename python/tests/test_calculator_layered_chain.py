@@ -50,19 +50,35 @@ def test_hyperparameter_mode_enum_exposed():
     assert {m.name for m in HyperparameterOptimizationMode} >= {"SCG", "INLA"}
 
 
+def _build_minimal_atoms_config():
+    """Build a 2-atom config the GP can be initialize()'d against.
+
+    Mirrors python/tests/test_core.py::TestInitializeAtomsConfig::
+    test_all_moving on a tiny Cu2 system; just enough state for GP
+    setter wiring tests, not a meaningful chemistry fixture.
+    """
+    import numpy as np
+    from gpr_optim import AtomsConfiguration, initialize_atoms_config
+    cfg = AtomsConfiguration()
+    cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
+    cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
+    cfg.id = np.array([[0, 1]], dtype=np.uint32)
+    cfg.atomic_nrs = np.array([[29, 29]], dtype=np.int32)
+    initialize_atoms_config(cfg, np.array([0, 0], dtype=np.uint32),
+                            cfg.positions.copy(), 5.0, 1)
+    return cfg
+
+
 def test_gp_setters_callable_after_initialize():
     """After GP.initialize(...), the layered-chain setters accept the bound enums."""
     from gpr_optim import (
-        AtomsConfiguration,
         GaussianProcessRegression,
         HyperparameterOptimizationMode,
         UncertaintyMode,
         default_gpr_parameters,
-        initialize_atoms_config,
     )
 
-    conf = AtomsConfiguration()
-    initialize_atoms_config(conf, [0, 1, 2], [0.0] * 9, -1, 3)
+    conf = _build_minimal_atoms_config()
     gp = GaussianProcessRegression()
     gp.initialize(default_gpr_parameters(), conf)
 
@@ -103,11 +119,9 @@ def test_calculator_accepts_layered_chain_kwargs():
 def test_calculator_rejects_unknown_uncertainty_mode():
     """Bad uncertainty_mode raises at _apply_layered_chain (not __init__)."""
     from gpr_optim import (
-        AtomsConfiguration,
         GaussianProcessRegression,
         GPRCalculator,
         default_gpr_parameters,
-        initialize_atoms_config,
     )
 
     class _NoopInner:
@@ -117,8 +131,7 @@ def test_calculator_rejects_unknown_uncertainty_mode():
         inner_calc=_NoopInner(),
         uncertainty_mode="not-a-real-mode",
     )
-    conf = AtomsConfiguration()
-    initialize_atoms_config(conf, [0], [0.0, 0.0, 0.0], -1, 1)
+    conf = _build_minimal_atoms_config()
     gp = GaussianProcessRegression()
     gp.initialize(default_gpr_parameters(), conf)
     with pytest.raises(ValueError, match="unknown uncertainty_mode"):
