@@ -13,7 +13,18 @@ infrastructure (dimer, NEB, BFGS, etc.).
 import numpy as np
 
 
-class GPRCalculator:
+# Inherit from ASE's Calculator when ASE is installed (the standard
+# drop-in path: GPRCalculator IS-A ASE Calculator and plugs into
+# ase.mep.NEB / DimerControl / BFGS unchanged). Fall back to plain
+# object when ASE is missing so the C++ test path can still build.
+try:
+    from ase.calculators.calculator import Calculator as _AseCalculator
+    _CALC_BASE = _AseCalculator
+except ImportError:  # pragma: no cover - ase is in the python feature
+    _CALC_BASE = object  # type: ignore[assignment]
+
+
+class GPRCalculator(_CALC_BASE):
     """ASE-compatible calculator with GPR surrogate acceleration.
 
     Wraps an inner calculator (e.g. EMT, VASP) and trains a Gaussian
@@ -67,24 +78,14 @@ class GPRCalculator:
         rff_features=0,               # 0 = off; >0 enables RFF predict mean
         hyperparameter_mode="scg",    # scg | inla
     ):
-        try:
-            from ase.calculators.calculator import Calculator
-
-            # Modern ASE (>=3.27) Calculator.__init__ touches several
-            # attributes (`_deprecated`, `_directory`, `parameters`,
-            # `results`, `atoms`) that aren't class defaults. Run the
-            # base init properly so ASE drivers (Dimer, NEB, BFGS)
-            # don't AttributeError on calculator state.
-            Calculator.__init__(
-                self,
-                restart=None,
-                ignore_bad_restart_file=Calculator._deprecated,
-                label=None,
-                atoms=None,
-            )
-        except ImportError:
-            # Without ASE, GPRCalculator is still usable as a callable
-            # surrogate; just initialise the attributes ASE would.
+        if _CALC_BASE is not object:
+            # Real ASE base class -- super().__init__() resolves the
+            # _deprecated sentinel through MRO.
+            super().__init__()
+        else:
+            # No ASE installed: hand-initialise the attributes ASE
+            # would, so downstream ASE-aware code that imports later
+            # finds a sensible state.
             self.results = {}
             self.atoms = None
             self.parameters = {}
