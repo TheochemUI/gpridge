@@ -4,7 +4,10 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/function.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
+#include <nanobind/stl/vector.h>
 
 #include "backend/Macros.h"
 #include "gpr/AtomicDimer.h"
@@ -812,10 +815,8 @@ NB_MODULE(_core, m) {
                 [py_oracle](const Eigen::VectorXd& pos)
                     -> std::pair<double, Eigen::VectorXd> {
                     nb::gil_scoped_acquire acquire;
-                    nb::object result = py_oracle(pos);
-                    auto t = nb::cast<std::tuple<double, Eigen::VectorXd>>(
-                        result);
-                    return {std::get<0>(t), std::get<1>(t)};
+                    return nb::cast<
+                        std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
                 };
             nb::gil_scoped_release release;
             return gpr::neb::gpNEB(cpp_oracle, initial, final_state,
