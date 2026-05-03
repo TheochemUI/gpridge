@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
+# See LICENSE for details.
+
+"""GPNEB driver: list-of-images + oracle calculator + a GP."""
+from __future__ import annotations
+
+import time
+from typing import List, Optional, Sequence
+
+import numpy as np
+
+
+class GPNEB:
+    """GP-accelerated NEB chain driver.
+
+    Parameters
+    ----------
+    images : list[ase.Atoms]
+        ``images[0]`` is the reactant, ``images[-1]`` is the product;
+        the rest are intermediates. Same convention as
+        ``ase.mep.NEB(images, ...)``.
+    oracle : ase.calculators.Calculator
+        The expensive force/energy provider. Called only when the GP
+        decides it needs a ground-truth sample.
+    gp : gpr_optim.gp.GaussianProcess
+        The shared GP surrogate. Carries the layered-chain config and
+        accumulates observations from this run; pass the SAME instance
+        to a downstream `GPDimer` for warm-started refinement. Must be
+        constructed BEFORE the driver:
+
+            from gpr_optim.gp import GaussianProcess
+            from gpr_optim.surrogate import Surrogate
+            gp = GaussianProcess(chain=Surrogate.laplace_slice().delta())
+            neb = GPNEB(images, oracle=petmad, gp=gp)
+            neb.run(fmax=0.05)
+
+    climb : bool, default True
+    spring_constant : float, default 0.1
+    seed : int, default 42
+    use_idpp : bool, default True
+    """
+
+    def __init__(
+        self,
+        images: Sequence,
+        *,
+        oracle,
+        gp,
+        climb: bool = True,
+        spring_constant: float = 0.1,
+        seed: int = 42,
+        use_idpp: bool = True,
+        verbose: bool = True,
+    ):
+        if len(images) < 3:
+            raise ValueError(
+                f"NEB needs >= 3 images; got {len(images)}"
+            )
+        n_atoms = len(images[0])
+        for i, img in enumerate(images):
+            if len(img) != n_atoms:
+                raise ValueError(
+                    f"images[{i}] has {len(img)} atoms, "
+                    f"images[0] has {n_atoms}"
+                )
+
+        self.images = list(images)
+        self.oracle = oracle
+        self.gp = gp
+        self.climb = bool(climb)
+        self.spring_constant = float(spring_constant)
+        self.seed = int(seed)
+        self.use_idpp = bool(use_idpp)
+        self.verbose = bool(verbose)
+
+        # Populated by .run()
+        self.converged = False
+        self.oracle_calls = 0
+        self.outer_iterations = 0
+        self.max_energy_image = -1
+        self.barrier_eV = float("nan")
+        self.max_force_history: List[float] = []
+        self.elapsed_s = float("nan")
+
+    # ---- ASE-style affordances ------------------------------------
+
+    @property
+    def n_images(self) -> int:
+        return len(self.images)
+
+    @property
+    def n_intermediate(self) -> int:
+        return len(self.images) - 2
+
+    def interpolate(self, method: str = "idpp") -> None:
+        """Replace intermediate images with interpolated chain.
+
+        Wraps ``ase.mep.NEB.interpolate``. Same vocabulary
+        (``'linear'`` or ``'idpp'``).
+        """
+        from ase.mep import NEB
+        ase_neb = NEB(self.images, k=self.spring_constant)
+        ase_neb.interpolate(method=method)
+
+    def run(
+        self,
+        fmax: float = 0.05,
+        steps: int = 500,
+        *,
+        max_inner_iter_gp: int = 50,
+        inner_conv_tol: float = 1e-3,
+    ) -> bool:
+        """Run the GP-NEB outer loop. Returns True if ``fmax`` was hit."""
+        from gpr_optim._core import GPNEBConfig, NEBMode, gp_neb
+
+        n_atoms = len(self.images[0])
+        template = self.images[0].copy()
+
+        # Wire the ASE Calculator (the oracle) into the GP-NEB callback.
+        # As a SIDE EFFECT, also append every oracle eval into the
+        # shared GP -- so when the run finishes, the GP carries the
+        # accumulated training set ready for a downstream driver.
+        def _oracle(positions_flat):
+            atoms = template.copy()
+            atoms.set_positions(
+                np.asarray(positions_flat, dtype=np.float64)
+                .reshape(n_atoms, 3)
+            )
+            atoms.calc = self.oracle
+            self.gp.add_observation(atoms)
+            e = float(atoms.get_potential_energy())
+            forces = atoms.get_forces().copy()
+            return e, (-forces).reshape(-1).astype(np.float64)
+
+        cfg = GPNEBConfig()
+        cfg.mode = NEBMode.GP_AIE
+        cfg.conv_tol = float(fmax)
+        cfg.max_outer_iter = int(steps)
+        cfg.max_inner_iter_gp = int(max_inner_iter_gp)
+        cfg.inner_conv_tol = float(inner_conv_tol)
+        cfg.spring_constant = self.spring_constant
+        cfg.climbing_image = self.climb
+        cfg.use_idpp = self.use_idpp
+        cfg.n_atoms = n_atoms
+        cfg.seed = self.seed
+        cfg.verbose = self.verbose
+        self.gp.chain._apply_to_neb_config(cfg)
+
+        R_initial = self.images[0].get_positions().reshape(-1).astype(
+            np.float64
+        )
+        R_final = self.images[-1].get_positions().reshape(-1).astype(
+            np.float64
+        )
+
+        t0 = time.time()
+        result = gp_neb(
+            _oracle, R_initial, R_final, self.n_intermediate, cfg
+        )
+        self.elapsed_s = time.time() - t0
+
+        # Push relaxed geometries back into self.images
+        for i in range(self.n_images):
+            positions = result.image_positions(i)
+            self.images[i].set_positions(positions.reshape(-1, 3))
+            self.images[i].info["energy"] = float(
+                result.image_energies()[i]
+            )
+            self.images[i].info["image_index"] = i
+            self.images[i].info["is_endpoint"] = (
+                i == 0 or i == self.n_images - 1
+            )
+
+        self.converged = bool(result.converged)
+        self.oracle_calls = int(result.oracle_calls)
+        self.outer_iterations = int(result.outer_iterations)
+        self.max_energy_image = int(result.max_energy_image)
+        self.barrier_eV = float(result.barrier_energy)
+        self.max_force_history = list(result.max_force_history)
+
+        # Final fit so the shared GP reflects the post-NEB state.
+        # add_observation appended one row per oracle eval inside
+        # _oracle above; fit() retrains theta on the full set so the
+        # GP is immediately usable as a Calculator + by downstream
+        # drivers.
+        if self.gp.n_observations > 0:
+            self.gp.fit()
+
+        return self.converged
+
+    def __repr__(self) -> str:
+        if np.isfinite(self.barrier_eV):
+            return (
+                f"GPNEB(n_images={self.n_images}, "
+                f"chain={self.gp.chain.label!r}, "
+                f"barrier_eV={self.barrier_eV:.4f}, "
+                f"oracle_calls={self.oracle_calls}, "
+                f"converged={self.converged})"
+            )
+        return (
+            f"GPNEB(n_images={self.n_images}, "
+            f"chain={self.gp.chain.label!r}, <not yet run>)"
+        )

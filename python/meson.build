@@ -17,5 +17,23 @@ py.install_sources(
     'gpr_optim/_api.py',
     'gpr_optim/_adapters.py',
     'gpr_optim/_calculator.py',
+    'gpr_optim/surrogate.py',
     subdir: 'gpr_optim',
+)
+
+# New class-based API submodules: gp, neb, dimer.
+py.install_sources(
+    'gpr_optim/gp/__init__.py',
+    'gpr_optim/gp/_model.py',
+    subdir: 'gpr_optim/gp',
+)
+py.install_sources(
+    'gpr_optim/neb/__init__.py',
+    'gpr_optim/neb/_driver.py',
+    subdir: 'gpr_optim/neb',
+)
+py.install_sources(
+    'gpr_optim/dimer/__init__.py',
+    'gpr_optim/dimer/_driver.py',
+    subdir: 'gpr_optim/dimer',
 )

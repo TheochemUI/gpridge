@@ -1,9 +1,49 @@
 # SPDX-License-Identifier: MIT
-# Copyright (c) 2022 Theochem @ Háskóli Íslands
+# Copyright (c) 2026 Theochem @ Háskóli Íslands
 # See LICENSE for details.
 
-"""Python bindings for GPR atomic dimer saddle point searches."""
+"""Python API for gpr_optim.
 
+Three idiomatic ASE-style entrypoints:
+
+  - ``gpr_optim.gp.GaussianProcess`` -- the first-class GP surrogate.
+    ASE Calculator, trainable model, and handoff token in one.
+  - ``gpr_optim.neb.GPNEB`` -- list-of-images driver. Mirrors
+    ``ase.mep.NEB``'s constructor, takes a shared ``GaussianProcess``.
+  - ``gpr_optim.dimer.GPDimer`` -- single-saddle driver. Same shape;
+    accepts the same ``GaussianProcess`` for warm-start handoff
+    after a NEB run.
+
+Layered-chain configuration lives on the GP via
+``gpr_optim.surrogate.Surrogate`` (immutable fluent builder).
+
+Example::
+
+    from ase.io import read
+    from metatomic.torch.ase_calculator import MetatomicCalculator
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.surrogate import Surrogate
+    from gpr_optim.neb import GPNEB
+    from gpr_optim.dimer import GPDimer
+
+    petmad = MetatomicCalculator('pet-mad-s-v1.5.0.pt')
+    gp = GaussianProcess(chain=Surrogate.laplace_slice().delta().rff(512))
+
+    # NEB: builds + fits gp
+    images = [read('reactant.con')] + [read('reactant.con').copy()
+                                        for _ in range(8)] + [read('product.con')]
+    neb = GPNEB(images, oracle=petmad, gp=gp, climb=True)
+    neb.interpolate('idpp')
+    neb.run(fmax=0.05, steps=500)
+
+    # Dimer: SAME gp, warm-started
+    dimer = GPDimer(neb.images[neb.max_energy_image], oracle=petmad, gp=gp)
+    dimer.run(fmax=0.01)
+
+The low-level nanobind objects (``GaussianProcessRegression``,
+``AtomicDimer``, ``Observation``, etc.) remain available for users
+who need direct C++ access; see the ``_core`` module.
+"""
 from gpr_optim._core import (
     AtomicDimer,
     AtomsConfiguration,
@@ -38,10 +78,26 @@ from gpr_optim._adapters import (
     atoms_config_from_ase,
     observation_from_ase,
 )
+
+# Public class-based API
+from gpr_optim.surrogate import Surrogate
+from gpr_optim.gp import GaussianProcess
+from gpr_optim.neb import GPNEB
+from gpr_optim.dimer import GPDimer
+
+# Legacy GPRCalculator stays for now (some code paths still reference
+# it). New code should construct GaussianProcess directly.
 from gpr_optim._calculator import GPRCalculator
-from gpr_optim._neb import gp_neb_from_ase, NEBResult
 
 __all__ = [
+    # New class-based API (preferred)
+    "GaussianProcess",
+    "GPDimer",
+    "GPNEB",
+    "Surrogate",
+    # Legacy
+    "GPRCalculator",
+    # Low-level nanobind bindings
     "AtomicDimer",
     "AtomsConfiguration",
     "DebugLevels",
@@ -49,7 +105,6 @@ __all__ = [
     "FrozenAndMovingAtoms",
     "GaussianProcessRegression",
     "HyperparameterOptimizationMode",
-    "NEBResult",
     "Observation",
     "OptimizationAlgorithms",
     "PotentialWrapper",
@@ -60,17 +115,16 @@ __all__ = [
     "PriorSqrtt",
     "PriorT",
     "PriorUnif",
+    "StudentTProcessRegression",
     "UncertaintyMode",
-    "gp_neb_from_ase",
+    # Functional helpers
     "ase_potential",
     "atoms_config_from_ase",
     "default_gpr_parameters",
     "default_parameters",
-    "GPRCalculator",
+    "initialize_atoms_config",
     "observation_from_ase",
     "preset_parameters",
-    "_validate_parameters",
-    "initialize_atoms_config",
     "run_dimer",
-    "StudentTProcessRegression",
+    "_validate_parameters",
 ]
