@@ -573,8 +573,8 @@ int main(int argc, char** argv)
     std::cout << "Max-energy image index: " << result.max_energy_image << "\n";
     std::cout << "Converged: " << (result.converged ? "yes" : "no") << "\n";
 
-    // HDF5 single-writer: only rank 0 writes the converged-path file. Result
-    // content is rank-replicated, so rank 0 has the canonical copy.
+    // HDF5 single-writer: only rank 0 performs the filesystem side effect.
+    // Other MPI ranks wait below before finalizing MPI.
     int writer_rank = 0;
     bool mpi_active = false;
 #ifdef GPR_LINALG_SCALAPACK
