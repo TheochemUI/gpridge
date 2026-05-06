@@ -200,13 +200,13 @@ extern "C" {
 
 const char* gpr_version(void)
 {
-    return "0.2.0";
+    return "0.3.0";
 }
 
 void gpr_version_components(int* major, int* minor, int* patch)
 {
     if (major) *major = 0;
-    if (minor) *minor = 2;
+    if (minor) *minor = 3;
     if (patch) *patch = 0;
 }
 
@@ -361,6 +361,10 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.gp_max_iter = 400;
     c.uncertainty_mode = 0;        // GPR_UQ_MAP (matches main bit-identically)
     c.variance_accept_tau = 0.0;   // gate off (no skipping accurate evals)
+    c.variance_accept_tau_relative = 0.0;  // gate off; auto-set per mode
+    c.use_psis_laplace = 0;        // false; LAPLACE_SLICE uses doubling slice by default
+    c.use_psis_deterministic = 1;  // true; only fires when use_psis_laplace=1
+    c.use_delta_method = 0;        // false; opt-in for INLA-Delta variance
     c.report_level = 0;
     return c;
 }
@@ -994,7 +998,7 @@ int gpr_dimer_search(
                      atoms->config);
 
     // Apply uncertainty-quantification mode + variance-gate config
-    // from the C-API caller. Both default to MAP / no-gate which is
+    // from the C-API caller. All default to MAP / no-gate which is
     // bit-identical to main; setting them is opt-in.
     if (auto* gpr = dimer.getGPRModel()) {
         switch (config->uncertainty_mode) {
@@ -1002,11 +1006,40 @@ int gpr_dimer_search(
         case 2: gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE); break;
         case 3: gpr->setUncertaintyMode(gpr::UncertaintyMode::EB); break;
         case 4: gpr->setUncertaintyMode(gpr::UncertaintyMode::SVGD); break;
+        case 5:
+            gpr->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+            // LAPLACE_SLICE-only flags: PSIS sampler, deterministic
+            // axial grid, INLA-Delta analytical variance. All
+            // independent toggles; the production-validated
+            // combination is use_psis_laplace=1 + use_delta_method=1
+            // (INLA-Delta variance), which auto-enables the relative
+            // gate at 1e-5 below.
+            gpr->setUsePsisLaplace(config->use_psis_laplace != 0);
+            gpr->setUsePsisDeterministicGrid(
+                config->use_psis_deterministic != 0);
+            gpr->setUseDeltaMethod(config->use_delta_method != 0);
+            break;
         case 0: default: gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
         }
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
+    }
+    if (config->variance_accept_tau_relative > 0.0) {
+        dimer.setVarianceAcceptTauRelative(
+            config->variance_accept_tau_relative);
+    } else if (config->variance_accept_tau_relative <= 0.0 &&
+               config->variance_accept_tau <= 0.0 &&
+               config->uncertainty_mode == 5 &&
+               config->use_psis_laplace != 0) {
+        // Auto-enable the variance gate at the PSIS / INLA-Delta
+        // bench-validated value of 1e-5 (mirrors main.cpp's auto-
+        // enable). The PSIS sampler + tau_rel=1e-5 pair is the
+        // bench-validated configuration; INLA-Delta inherits it.
+        // Caller can opt out by setting variance_accept_tau_relative
+        // to a small positive number (e.g. 1e-12) to leave the gate
+        // numerically off.
+        dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
 
     dimer.execute(wrapper);
