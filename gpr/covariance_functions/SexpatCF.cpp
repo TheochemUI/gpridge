@@ -807,7 +807,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrix(
 {
     first.resize(0, 0);
     second.resize(0, 0);
-    if (lengthScale.size() <= 1) return;
+    if (lengthScale.size() == 0) return;
 
     FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
     std::vector<FieldMatrixd> dist_pt;
@@ -829,7 +829,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
 {
     first.resize(0, 0);
     second.resize(0, 0);
-    if (lengthScale.size() <= 1) return;
+    if (lengthScale.size() == 0) return;
 
     if (x2.size() == 0) x2 = x1;
 
@@ -874,7 +874,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
 {
     first.resize(0, 0);
     second.resize(0, 0);
-    if (lengthScale.size() <= 1) return;
+    if (lengthScale.size() == 0) return;
 
     if (x2.size() == 0) x2 = x1;
 
