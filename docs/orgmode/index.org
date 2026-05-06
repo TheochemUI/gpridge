@@ -76,6 +76,7 @@ point searches on potential energy surfaces.  It provides:
    :caption: Reference
 
    contributing/index
+   design/cutlass_rff_kernelinverse
    changelog
 #+end_export
 

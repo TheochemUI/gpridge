@@ -1,0 +1,172 @@
+#+TITLE: CUTLASS backend design for RFF and KernelInverse
+#+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
+
+* Scope
+
+The CUTLASS integration targets the dense GEMM portions of the layered
+RFF path and the matrix-matrix portions of =KernelInverse=.  It is not a
+replacement for the solver backend.  Cholesky factorisation and
+triangular solves stay in =DenseLLTInverse=, =ScalapackPDPotrfInverse=,
+or a CUDA solver implementation that uses cuSOLVER/cuBLAS for the
+operations CUTLASS does not provide as first-class solver primitives.
+
+Tracking:
+
+- =GPOptim-s41g=: map CUTLASS GEMM kernels into RFF =KernelInverse=.
+- =GPOptim-da8= / =GPOptim-2md= / =GPOptim-ixur=: RFF solver and
+  =KernelInverse= abstraction tasks that this design depends on.
+
+* Documentation inputs
+
+NVIDIA's CUTLASS C++ quickstart documents two integration facts that
+matter for this repository:
+
+- Client applications include CUTLASS headers directly, use C++17 or
+  newer, and instantiate device GEMM types in normal C++ host code.
+- Build size and compile time are controlled by compiling only the SM
+  architectures and kernel filters that are needed, e.g.
+  =CUTLASS_NVCC_ARCHS= and =CUTLASS_LIBRARY_KERNELS= in the CUTLASS
+  CMake flow.
+
+The CUTLASS 3.x compatibility documentation identifies
+=cutlass::gemm::device::GemmUniversalAdapter= as the common host-side
+entry point for both 2.x and 3.x kernels.  New kernels should compose a
+=cutlass::gemm::kernel::GemmUniversal= with that adapter.  For this
+codebase that means the backend wrapper should hide the exact CUTLASS
+kernel type behind a small project-local GEMM API instead of exposing
+CUTLASS template types through =RFFModel= or =KernelInverse= headers.
+
+References:
+
+- https://docs.nvidia.com/cutlass/media/docs/cpp/quickstart.html
+- https://docs.nvidia.com/cutlass/media/docs/cpp/cutlass_3x_backwards_compatibility.html
+
+* Existing hot paths
+
+=RFFModel::build= owns the largest GEMM-shaped work:
+
+- =ZtP_loc = Z_loc.transpose()= with per-row precision scaling.
+- =A_loc = ZtP_loc * Z_loc=, producing the BLR normal matrix.
+- =rhs_loc = ZtP_loc * y_loc=, producing the BLR right-hand side.
+
+=RFFModel::calculatePotential= and =calculateVariance= also perform
+small repeated GEMM/GEMV work:
+
+- =u = W_ * phi + b_= for each query.
+- =WJ = W_ * J_phi= for each query.
+- variance quadratics through =KernelInverse::solve= for one RHS at a
+  time.
+
+=KernelInverse= currently exposes only solver-level operations:
+=solve=, =solve_mat=, =log_det=, and =trace_inv_times=.  The CUTLASS
+entry point belongs below that interface as a GEMM utility used by
+specific implementations, not as a new method on the abstract base.
+
+* Backend contract
+
+Add a private CUDA/CUTLASS utility layer with a narrow C++ surface:
+
+#+begin_src cpp
+namespace gpr::linalg::cutlass {
+
+struct DeviceMatrixView {
+    double* data;
+    int rows;
+    int cols;
+    int ld;
+};
+
+bool available() noexcept;
+
+void gemm_nn(DeviceMatrixView A,
+             DeviceMatrixView B,
+             DeviceMatrixView C,
+             double alpha,
+             double beta,
+             cudaStream_t stream);
+
+}
+#+end_src
+
+The public CPU ABI stays unchanged.  =RFFModel= and concrete
+=KernelInverse= implementations call the wrapper through compile-time
+=GPR_HAVE_CUTLASS= guards.  Header-only callers keep building without
+CUDA headers unless the CUTLASS option is enabled.
+
+* Build integration
+
+Meson should gain explicit CUDA/CUTLASS options instead of overloading
+the existing CPU/MPI backend choices:
+
+- =use_cutlass=: boolean, default =false=.
+- =cutlass_arch=: string or array, e.g. =80=, =90a=, =100a=.
+- =cutlass_kernel_filter=: string, default to the smallest GEMM set used
+  by the project.
+
+When =use_cutlass=true=:
+
+- call =add_languages('cuda', required: true)=;
+- add a CUTLASS include dependency from a wrap/subproject or a system
+  include path;
+- define =GPR_HAVE_CUTLASS=;
+- compile CUDA translation units such as
+  =gpr/linalg/CutlassGemm.cu= and =gpr/ml/RFFCutlassNormalEquations.cu=;
+- keep Python wheels on the existing Eigen/OpenMP path unless the user
+  explicitly requests the CUDA build.
+
+The current =linalg_backend=cusolver= path uses runtime CUDA loading for
+cuSOLVER/cuBLAS.  CUTLASS kernel compilation is a separate build-time
+CUDA requirement, so it should be opt-in and documented as such.
+
+* RFF integration
+
+The first RFF CUTLASS slice is the BLR normal-equation builder:
+
+1. Assemble =Z_loc= on the host using the existing descriptor/Jacobian
+   code.
+2. Upload =Z_loc=, =prec_loc=, and =y_loc= to device memory.
+3. Apply precision scaling into a device-side =ZtP_loc= buffer.
+4. Run CUTLASS GEMM for =A_loc = ZtP_loc * Z_loc=.
+5. Run CUTLASS GEMM/GEMV for =rhs_loc = ZtP_loc * y_loc=.
+6. Copy =A_loc= and =rhs_loc= back to the existing MPI Allreduce and
+   =KernelInverse= flow.
+
+This keeps MPI semantics unchanged: ranks still own contiguous training
+slabs, and the reduction volume remains =O(D_rff^2)=.  The device path
+only replaces rank-local dense products.
+
+Use FP64 kernels for the initial implementation.  Tensor-core FP32/TF32
+variants need explicit tolerance and acceptance benchmarks because the
+BLR solve feeds forces and curvature estimates.
+
+* KernelInverse integration
+
+A CUTLASS-aware =KernelInverse= implementation should be a CUDA solver
+implementation with a CUTLASS GEMM helper, not a pure CUTLASS solver:
+
+- =factorise=: cuSOLVER =potrf= or an equivalent CUDA solver path.
+- =solve= / =solve_mat=: cuBLAS/cuSOLVER triangular solve path.
+- =trace_inv_times=: use =solve_mat= for =K^{-1} A=, then reduce the
+  diagonal; CUTLASS is useful when the implementation materialises
+  intermediate dense products.
+- =kind()=: =RankLocal= until a multi-GPU collective implementation
+  exists.
+
+The =KernelInverse= abstraction stays the ownership boundary.  =RFFModel=
+selects a concrete inverse at build time exactly as it does for
+=DenseLLTInverse= and =ScalapackPDPotrfInverse=.
+
+* Verification
+
+Add CUTLASS parity tests beside the existing CPU tests:
+
+- =RandomFourierFeaturesTest=: deterministic =W= / =phi= GEMM parity.
+- =RFFModelTest=: compare =A=, =rhs=, energy, gradient, and variance
+  against the Eigen implementation on a small fixed molecule.
+- =KernelInverseTest=: compare =solve=, =solve_mat=, =log_det=, and
+  =trace_inv_times= against =DenseLLTInverse=.
+- smoke: =gprn --nebmode gp_oie --rff-features 256= on the LJ chain
+  with =use_cutlass=true=.
+
+The non-CUDA build must continue compiling the same public headers and
+tests without CUDA headers in the include graph.
