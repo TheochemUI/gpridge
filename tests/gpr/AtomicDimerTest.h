@@ -27,6 +27,9 @@ public:
                          const gpr::Index_t outer_iter_idx,
                          gpr::Coord& R_previous, gpr::Coord& orient_previous,
                          gpr::Observation& middle_point, gpr::Coord& orient);
+    bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                     const gpr::Coord& R_all,
+                                     gpr::Index_t& num_es1);
 
     atmd::AtomicDimer dimer;
 
