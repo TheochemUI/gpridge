@@ -300,6 +300,9 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
         def get_final_energy(self):
             return -1.5
 
+        def get_final_coord_of_mid_point(self):
+            return np.array([0.25, 0.5, 0.75, 2.25, 2.5, 2.75])
+
         def get_converged(self):
             return True
 
@@ -314,3 +317,7 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
     assert dimer.oracle_calls == 4
     assert dimer.outer_iterations == 2
     assert dimer.energy_eV == -1.5
+    np.testing.assert_allclose(
+        dimer.atoms.positions,
+        [[0.25, 0.5, 0.75], [2.25, 2.5, 2.75]],
+    )
