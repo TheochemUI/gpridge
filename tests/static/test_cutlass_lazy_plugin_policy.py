@@ -28,6 +28,7 @@ def test_cutlass_build_uses_lazy_plugin_library():
     assert "'gpr_cutlass_gemm'" in block
     assert "gpr/linalg/CutlassGemm.cpp" in block
     assert "gpr/linalg/CutlassGemm.cu" in block
+    assert "link_language: 'cpp'" in block
 
 
 def test_cutlass_facade_uses_gpulite_runtime_loader():
