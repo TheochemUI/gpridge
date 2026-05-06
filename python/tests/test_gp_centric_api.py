@@ -272,3 +272,45 @@ def test_neb_dimer_share_same_gp_instance():
     # Same object, NOT copies
     assert neb.gp is dimer.gp
     assert neb.gp.chain is dimer.gp.chain
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_run_propagates_core_convergence(monkeypatch):
+    from ase import Atoms
+    import gpr_optim._core as core
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class _ConvergedCoreDimer:
+        def initialize(self, params, init_obs, init_middle, orient, cfg):
+            self.init_middle = init_middle
+
+        def get_gpr_model(self):
+            return None
+
+        def execute(self, potential):
+            return None
+
+        def get_total_force_calls(self):
+            return 4
+
+        def get_iterations(self):
+            return 2
+
+        def get_final_energy(self):
+            return -1.5
+
+        def get_converged(self):
+            return True
+
+    monkeypatch.setattr(core, "AtomicDimer", _ConvergedCoreDimer)
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
+                  cell=[10, 10, 10])
+    dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
+
+    assert dimer.run(fmax=0.1, steps=2) is True
+    assert dimer.converged is True
+    assert dimer.oracle_calls == 4
+    assert dimer.outer_iterations == 2
+    assert dimer.energy_eV == -1.5
