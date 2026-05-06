@@ -31,6 +31,7 @@ openblas = ">=0.3.32,<0.4"
 [environments]
 analysis = {features = ["analysis"]}
 bench = {features = ["bench", "scalapack"], solve-group = "default"}
+cutlass = {features = ["cutlass"], solve-group = "default"}
 docs = {features = ["docs"]}
 petmad-assets = {features = ["petmad_assets"]}
 python = {features = ["python"]}
@@ -122,6 +123,14 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
+
+[feature.cutlass.dependencies]
+cutlass = ">=4.4.2,<5"
+cuda-nvcc = ">=13,<14"
+ninja = ">=1.13,<2"
+
+[feature.cutlass.tasks]
+test-cutlass-gemm = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include && meson compile -C bld-cutlass-gemm test_cutlass_gemm && meson test -C bld-cutlass-gemm test_cutlass_gemm --print-errorlogs" }
 
 [feature.sympy_derivation.dependencies]
 python = ">=3.11,<3.13"

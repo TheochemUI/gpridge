@@ -9,6 +9,7 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
+gpr_optim_cutlass_sources = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 
 # Handle Eigen dependencies gracefully
@@ -73,6 +74,42 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += scalapack_dep
 endif
 
+if get_option('use_cutlass')
+    add_languages('cuda', native: false, required: true)
+    cpp_compiler = meson.get_compiler('cpp')
+    gpr_optim_args += ['-DGPR_HAVE_CUTLASS']
+    gpr_optim_deps += dependency('cuda', version: '>=10',
+                                  required: true, static: false)
+    add_project_arguments('-DGPR_HAVE_CUTLASS', language: 'cuda')
+    add_project_arguments('-std=c++17', language: 'cuda')
+    add_project_arguments('--expt-relaxed-constexpr', language: 'cuda')
+
+    cutlass_include_dir = get_option('cutlass_include_dir')
+    cutlass_header_args = []
+    if cutlass_include_dir != ''
+        cutlass_header_args += ['-I' + cutlass_include_dir]
+        add_project_arguments('-I' + cutlass_include_dir, language: 'cuda')
+    endif
+    if not cpp_compiler.has_header(
+        'cutlass/gemm/device/gemm.h',
+        args: cutlass_header_args,
+    )
+        error(
+            'use_cutlass=true requires CUTLASS headers. Pass '
+            + '-Dcutlass_include_dir=/path/to/cutlass/include or install '
+            + 'CUTLASS on the CUDA compiler include path.',
+        )
+    endif
+
+    cutlass_cuda_arch = get_option('cutlass_cuda_arch')
+    if cutlass_cuda_arch != ''
+        add_project_arguments('-arch=sm_' + cutlass_cuda_arch,
+                              language: 'cuda')
+    endif
+
+    gpr_optim_cutlass_sources += files('gpr/linalg/CutlassGemm.cu')
+endif
+
 # MPI link gate. ScaLAPACK already pulls MPI in above; use_mpi=true is the
 # eigen-backend path -- distribute RFF Z assembly + ZtP*Z across ranks
 # without requiring the full ScaLAPACK distributed Cholesky machinery.
@@ -132,6 +169,7 @@ gpr_optim_sources = files(
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
 )
+gpr_optim_sources += gpr_optim_cutlass_sources
 
 if linalg_backend == 'scalapack'
     # ScalapackPDPotrfInverse routes KernelInverse ops through distributed
@@ -348,6 +386,7 @@ libgpr_optim = library(
     gpr_optim_sources,
     dependencies: gpr_optim_deps,
     cpp_args: gpr_optim_args,
+    link_language: 'cpp',
     install: get_option('do_install'),
 )
 

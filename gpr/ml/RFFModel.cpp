@@ -12,6 +12,7 @@
 #endif
 
 #include "../auxiliary/InverseDistanceDescriptor.h"
+#include "../linalg/CutlassGemm.h"
 #include "../linalg/DenseLLTInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/ScalapackPDPotrfInverse.h"
@@ -210,11 +211,25 @@ void RFFModel::build(SexpatCF& kernel,
             ZtP_loc.col(j) *= prec_loc(j);
         }
 
-        // GEMM the local contributions; threaded BLAS will saturate
-        // OMP_NUM_THREADS within each rank, so the np * OMP_NUM_THREADS
-        // product effectively scales the build phase.
-        A_loc.noalias() = ZtP_loc * Z_loc;
-        rhs_loc.noalias() = ZtP_loc * y_loc;
+        // GEMM the local contributions.  CUTLASS builds route the dense
+        // rank-local products through CUDA when a device is visible; CPU
+        // builds and GPU-less runs keep the existing Eigen/BLAS path.
+        bool used_cutlass = false;
+#ifdef GPR_HAVE_CUTLASS
+        if (linalg::cutlass::available()) {
+            A_loc = linalg::cutlass::gemm_nn(ZtP_loc, Z_loc);
+            EigenMatrix y_mat(y_loc.rows(), 1);
+            y_mat.col(0) = y_loc;
+            const EigenMatrix rhs_mat =
+                linalg::cutlass::gemm_nn(ZtP_loc, y_mat);
+            rhs_loc = rhs_mat.col(0);
+            used_cutlass = true;
+        }
+#endif
+        if (!used_cutlass) {
+            A_loc.noalias() = ZtP_loc * Z_loc;
+            rhs_loc.noalias() = ZtP_loc * y_loc;
+        }
     }
 
     // --- Allreduce A and rhs across ranks (no-op when np == 1) -----

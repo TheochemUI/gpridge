@@ -14,3 +14,6 @@ option('use_openmp', type: 'boolean', value: false, description: 'Use OpenMP for
 option('use_openmp_local_oracle', type: 'boolean', value: false, description: 'Carve-out: enable OpenMP only for the per-rank local-oracle gradient regions (serial_per_rank=true). Compatible with linalg_backend=scalapack: those regions never enter MPI/ScaLAPACK collectives, so the OMP team does not contend with pdpotrf/pdtrsm or oversubscribe MPI ranks.')
 option('use_readcon', type: 'boolean', value: false, description: 'Use readcon-core for .con file I/O in gprd')
 option('use_mpi', type: 'boolean', value: false, description: 'Link MPI and enable MPI-distributed code paths (RFFModel BLR build, future hot kernels). Activated automatically when linalg_backend=scalapack; toggle on for the eigen backend to get RFF Z assembly distributed across mpirun ranks.')
+option('use_cutlass', type: 'boolean', value: false, description: 'Compile optional CUDA/CUTLASS GEMM kernels for rank-local dense products.')
+option('cutlass_include_dir', type: 'string', value: '', description: 'Optional absolute path to CUTLASS headers. Empty means the CUDA compiler include path must already provide cutlass/gemm/device/gemm.h.')
+option('cutlass_cuda_arch', type: 'string', value: '', description: 'Optional nvcc SM architecture suffix, e.g. 80, 90a, 100a. Empty leaves architecture selection to nvcc.')
