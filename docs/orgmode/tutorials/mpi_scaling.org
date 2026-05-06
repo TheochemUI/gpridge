@@ -183,10 +183,10 @@ The GP pipeline distributes work across MPI ranks at three levels:
    trace term is computed locally per rank and a single
    =ordered_sum_bcast= reduces all =n_hp= traces in one collective.
 
-The force evaluations (PET-MAD inference) are replicated on all ranks. For
-systems where force evaluation is cheap relative to GP operations (e.g. ML
-potentials on small molecules), the MPI scaling is dominated by the GP
-linear algebra.
+Force evaluations (including PET-MAD inference) are evaluated on rank 0 and
+broadcast to the other ranks. For systems where force evaluation is cheap
+relative to GP operations (e.g. ML potentials on small molecules), the MPI
+scaling is dominated by the GP linear algebra.
 
 * Scaling results
 
