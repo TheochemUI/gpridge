@@ -105,12 +105,13 @@ void RFFModel::build(SexpatCF& kernel,
     // [my_lo, my_hi) slab. Each rank assembles its local Z_loc
     // (n_loc_rows x D_eff with n_loc_rows = (my_hi - my_lo) * (1 + D)),
     // forms its partial A_loc = Z_loc^T diag(prec_loc) Z_loc and
-    // rhs_loc = Z_loc^T diag(prec_loc) y_loc, then a single
-    // MPI_Allreduce sums each into the full A and rhs on every rank.
-    // Cholesky and the (D_eff x D_eff) triangular solves stay
-    // per-rank-replicated (tiny work, communication-free).
+    // rhs_loc = Z_loc^T diag(prec_loc) y_loc. ScaLAPACK builds reduce
+    // the compact normal equations to rank 0, scatter A into the BLACS
+    // grid, and factor the distributed matrix through KernelInverse.
+    // Non-ScaLAPACK MPI builds use a compact Allreduce fallback because
+    // DenseLLTInverse is rank-local by construction.
     //
-    // Why Allreduce on A + rhs rather than on Z: the global Z is
+    // Why collect A + rhs rather than Z: the global Z is
     // n_obs x D_eff = O(N * D * D_rff) entries, vs A which is fixed at
     // D_eff^2 = O(D_rff^2). For N >> D_rff (the regime where RFF wins
     // over exact GP) the reduction volume drops from O(N * D * D_rff)
@@ -137,12 +138,11 @@ void RFFModel::build(SexpatCF& kernel,
     const Eigen::Index n_loc = my_hi - my_lo;
 
     // Per-rank A_loc, rhs_loc accumulators. Both stay D_eff^2 / D_eff
-    // sized so the Allreduce volume below is independent of N.
+    // sized so the collective volume below is independent of N.
     EigenMatrix A_loc = EigenMatrix::Zero(D_eff, D_eff);
     Eigen::VectorXd rhs_loc = Eigen::VectorXd::Zero(D_eff);
 
-    // --- Energy reference (rank-replicated, set above by MPI-uniform
-    //     training_data.E(0,0) read; identical on every rank) -------
+    // --- Energy reference (MPI-uniform training_data.E(0,0) read) ---
     e_ref_ = (training_data.E.rows() > 0 && training_data.E.cols() > 0)
                  ? training_data.E(0, 0)
                  : 0.0;
@@ -151,7 +151,7 @@ void RFFModel::build(SexpatCF& kernel,
     // even when n_loc == 0 (rank may have an empty slab if np > N) so
     // the sizes downstream stay consistent; the GEMMs against an
     // empty matrix are no-ops and still contribute zero to the
-    // Allreduce.
+    // collective.
     if (n_loc > 0) {
         const Eigen::Index n_loc_rows = n_loc * (1 + D);
         EigenMatrix Z_loc(n_loc_rows, D_eff);
@@ -222,17 +222,33 @@ void RFFModel::build(SexpatCF& kernel,
         }
     }
 
-    // --- Allreduce A and rhs across ranks (no-op when np == 1) -----
+    // --- Reduce A and rhs across ranks (no-op when np == 1) ---------
     EigenMatrix A = A_loc;
     Eigen::VectorXd rhs = rhs_loc;
 #ifdef GPR_HAVE_MPI
     if (mpi_nprocs > 1) {
+#ifdef GPR_LINALG_SCALAPACK
+        if (mpi_rank == 0) {
+            A = EigenMatrix::Zero(D_eff, D_eff);
+            rhs = Eigen::VectorXd::Zero(D_eff);
+        } else {
+            A.resize(0, 0);
+            rhs.resize(0);
+        }
+        MPI_Reduce(A_loc.data(), mpi_rank == 0 ? A.data() : nullptr,
+                   static_cast<int>(D_eff * D_eff), MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
+        MPI_Reduce(rhs_loc.data(), mpi_rank == 0 ? rhs.data() : nullptr,
+                   static_cast<int>(D_eff), MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
+#else
         MPI_Allreduce(MPI_IN_PLACE, A.data(),
                       static_cast<int>(D_eff * D_eff),
                       MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
         MPI_Allreduce(MPI_IN_PLACE, rhs.data(),
                       static_cast<int>(D_eff),
                       MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+#endif
     }
 #endif
 
@@ -246,12 +262,12 @@ void RFFModel::build(SexpatCF& kernel,
     A.diagonal().array() += 1.0;
 
     // Factorise A = L L^T through the build-selected KernelInverse impl.
-    // ScalapackPDPotrfInverse scatters A through the BLACS grid and runs
-    // pdpotrf on the distributed slab so the (D_eff x D_eff) Cholesky and
-    // every downstream solve is a real ScaLAPACK collective -- matching
-    // the dimer / GP training-cov factorisation pattern. DenseLLTInverse
-    // is the rank-local Eigen LLT fallback for the eigen backend or for
-    // the np == 1 single-rank case.
+    // ScalapackPDPotrfInverse scatters rank 0's A through the BLACS grid
+    // and runs pdpotrf on the distributed slab so the (D_eff x D_eff)
+    // Cholesky and every downstream solve is a real ScaLAPACK collective,
+    // matching the dimer / GP training-cov factorisation pattern.
+    // DenseLLTInverse is the rank-local Eigen LLT fallback for the eigen
+    // backend or for the np == 1 single-rank case.
     //
     // Per-instance L state in both impls is the explicit reason the RFF
     // factorisation does not pollute ScalapackState's singleton L cache,
@@ -290,7 +306,7 @@ void RFFModel::build(SexpatCF& kernel,
             "RFFModel::build: Cholesky failed even after 1e-6 ridge bump");
     }
 
-    // alpha = A^{-1} rhs, where rhs is the Allreduce'd
+    // alpha = A^{-1} rhs, where rhs is the collective
     // sum_r Z_r^T diag(prec_r) y_r. Single solve through the per-instance
     // KernelInverse -- pdtrsm collectives under scalapack, Eigen LLT
     // solve_mat under eigen.
