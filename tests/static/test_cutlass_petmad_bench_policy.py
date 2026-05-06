@@ -38,3 +38,11 @@ def test_capnp_loader_keeps_cpp_linker_with_cutlass_enabled():
     )[0]
 
     assert "link_language: 'cpp'" in capnp_block
+
+
+def test_real_drivers_keep_cpp_linker_with_cutlass_enabled():
+    meson = (ROOT / "meson.build").read_text()
+
+    for target in ("gprd", "gprn"):
+        block = meson.split(f"'{target}',", 1)[1].split(")", 1)[0]
+        assert "link_language: 'cpp'" in block
