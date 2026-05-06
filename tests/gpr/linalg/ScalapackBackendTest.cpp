@@ -234,6 +234,7 @@ TEST(ScalapackBackendTest, TraceProduct)
 #ifdef GPR_LINALG_SCALAPACK
 TEST(ScalapackBackendTest, RecommendedGridKeepsDerivativeTilesPanelWide)
 {
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 64), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 79), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 128), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
@@ -318,6 +319,6 @@ TEST(ScalapackBackendTest, RecommendedProcessGridFavorsTallTwoRankSplit)
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 7), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 7), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 64), 4);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
 }
 #endif
