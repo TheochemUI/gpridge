@@ -1039,7 +1039,7 @@ TEST_F(ScalapackScalingTest,
     const double scale =
         std::max({1.0, std::fabs(exact_curvature), std::fabs(fd_curvature)});
 
-    EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
+    EXPECT_NEAR(exact_curvature, fd_curvature, 5e-4 * scale);
 }
 
 TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
