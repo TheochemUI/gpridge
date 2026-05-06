@@ -2260,6 +2260,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     extractUniqueIndices(x_ind, uDdim_local);
 
     Eigen::VectorXd alpha_local;
+    Eigen::VectorXd b_local;
     EigenMatrix invC;
     double log_det = 0.0;
     bool factorise_ok = true;
@@ -2270,11 +2271,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     } else {
         const auto& matrix_llt = llt.matrixLLT();
         const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
-        const Eigen::VectorXd b_local =
-            lower.solve(y);
+        b_local = lower.solve(y);
         alpha_local =
             lower.adjoint().solve(b_local);
-        log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
+        log_det = matrix_llt.diagonal().array().log().sum();
         // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
         const EigenMatrix L_inv =
             lower.solve(EigenMatrix::Identity(n, n));
@@ -2291,11 +2291,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         return;
     }
 
-    // log marginal likelihood: 0.5 [n log(2 pi) + log_det + y^T alpha]
-    //                          - log p(theta).
+    // log marginal likelihood: 0.5 n log(2 pi) + sum(log diag(L))
+    //                          + 0.5 ||L^{-1} y||^2 - log p(theta).
     const double e_data =
-        0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) + log_det
-               + y.dot(alpha_local));
+        0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) + log_det +
+        0.5 * b_local.squaredNorm();
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
