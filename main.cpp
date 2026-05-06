@@ -548,6 +548,9 @@ int main(int argc, char** argv)
         parameters.lambda_limit.value = 1e16;
         parameters.lambda.value = 100.0;
         parameters.check_derivative.value = "false";
+        if (cli.curvature_mode) {
+            parameters.curvature_mode.value = cli.curvature_mode;
+        }
         parameters.i_dist.value = 0;
         parameters.i_run.value = 0;
         parameters.dist_sp.value[0] = 0.02;
