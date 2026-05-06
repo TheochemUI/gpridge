@@ -145,11 +145,15 @@ class GPDimer:
         dimer.execute(potential)
         self.elapsed_s = time.time() - t0
 
-        # Pull back the relaxed geometry. The dimer modifies
-        # init_middle.R in-place; copy it onto self.atoms.
-        if init_middle.R.shape[0] > 0:
-            self.atoms.set_positions(
-                init_middle.R[-1].reshape(n_atoms, 3)
+        final_coord = np.asarray(
+            dimer.get_final_coord_of_mid_point(), dtype=np.float64
+        ).reshape(-1)
+        if final_coord.size == 3 * n_atoms:
+            self.atoms.set_positions(final_coord.reshape(n_atoms, 3))
+        elif final_coord.size != 0:
+            raise RuntimeError(
+                "AtomicDimer returned a final coordinate vector with "
+                f"{final_coord.size} entries for {n_atoms} atoms"
             )
 
         for attr, target in (
