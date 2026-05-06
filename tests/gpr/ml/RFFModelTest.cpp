@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../../../gpr/auxiliary/InverseDistanceDescriptor.h"
+#include "../../../gpr/linalg/CutlassGemm.h"
 #include "../../../gpr/ml/RFFModel.h"
 #include "../../../structures/Structures.h"
 
@@ -191,6 +192,46 @@ TEST(RFFModel, Build) {
     rff.build(kernel, conf, train, 100);
 
     EXPECT_TRUE(rff.isBuilt());
+}
+
+TEST(RFFModel, ReportsCutlassNormalEquationBackendWhenAvailable) {
+    auto conf = makeSimpleConfig3();
+
+    Observation train;
+    train.R.resize(3, 9);
+    train.E.resize(3, 1);
+    train.G.resize(3, 9);
+
+    train.R.row(0) << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0;
+    train.E(0, 0) = -1.0;
+    train.G.row(0).setZero();
+
+    train.R.row(1) << 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 1.1, 0.0;
+    train.E(1, 0) = -0.9;
+    train.G.row(1).setZero();
+
+    train.R.row(2) << 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.9, 0.0;
+    train.E(2, 0) = -1.1;
+    train.G.row(2).setZero();
+
+    SexpatCF kernel;
+    kernel.setMagnSigma2(1.0);
+    kernel.getLengthScaleRef().resize(1, 1);
+    kernel.setLengthScale(1.0);
+    kernel.setConfInfo(conf);
+
+    RFFModel rff;
+    rff.build(kernel, conf, train, 128);
+
+#ifdef GPR_HAVE_CUTLASS
+    if (gpr::linalg::cutlass::available()) {
+        EXPECT_EQ(rff.normalEquationBackend(),
+                  RFFModel::NormalEquationBackend::Cutlass);
+        return;
+    }
+#endif
+    EXPECT_EQ(rff.normalEquationBackend(),
+              RFFModel::NormalEquationBackend::Eigen);
 }
 
 TEST(RFFModel, PredictEnergy) {
