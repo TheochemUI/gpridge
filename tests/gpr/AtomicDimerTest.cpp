@@ -260,7 +260,7 @@ TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
 
     EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
                                              num_es1));
-    EXPECT_EQ(num_es1, 0);
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
@@ -310,7 +310,7 @@ TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
 
     EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
                                              num_es1));
-    EXPECT_EQ(num_es1, 0);
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)

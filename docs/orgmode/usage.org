@@ -14,13 +14,41 @@ GPR-accelerated transition state searches.
 
 #+begin_src python
 import numpy as np
-from gpr_optim import AtomicDimer, validate_parameters, default_parameters
+from gpr_optim import (
+    AtomicDimer,
+    DistanceMetricType,
+    default_parameters,
+    validate_parameters,
+)
 
 params = default_parameters()
 validate_parameters(params)
 
 dimer = AtomicDimer()
 #+end_src
+
+The dimer inner relaxation uses a trust gate against observed geometries
+before accepting GP-surface steps. By default this gate uses
+permutation-aware EMD with the fixed GPRD threshold
+~es_threshold = 1.2~. The adaptive GP-NEB/OIE-style schedule is opt-in:
+
+#+begin_src python
+params.update({
+    "es_dist_metric": DistanceMetricType.EMD,
+    "es_threshold": 1.2,
+    "es_use_adaptive_threshold": True,
+    "es_t_min": 0.15,
+    "es_delta_explore": 0.35,
+    "es_half_life": 50,
+    "es_adaptive_A": 1.3,
+    "es_adaptive_floor": 0.25,
+})
+#+end_src
+
+With adaptive trust enabled, the threshold is capped by
+~max(es_adaptive_floor, es_adaptive_A / sqrt(n_atoms))~ and grows from
+~es_t_min~ by ~es_delta_explore~ over the configured observation
+half-life.
 
 ** Standalone Gaussian Process
 
