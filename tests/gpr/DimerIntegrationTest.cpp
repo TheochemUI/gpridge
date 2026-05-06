@@ -347,6 +347,22 @@ TEST_F(DimerIntegrationTest, FirstGPRStepHonorsEMDTrustThreshold)
 
     gpr::Observation init_obs;
     init_obs.clear();
+    for (const double z : {2.8, 3.0, 3.2, 3.8}) {
+        gpr::Observation obs;
+        obs.R.resize(1, 6);
+        obs.R.setZero();
+        obs.R(0, 5) = z;
+
+        obs.E.resize(1, 1);
+        obs.G.resize(1, 6);
+        const double k = 1.0, r0 = 2.9;
+        const double dr = z - r0;
+        obs.E(0, 0) = 0.5 * k * dr * dr;
+        obs.G.setZero();
+        obs.G(0, 2) = -k * dr;
+        obs.G(0, 5) = k * dr;
+        init_obs.append(obs);
+    }
 
     gpr::Coord orient(1, 6);
     orient.setZero();
