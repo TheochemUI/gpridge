@@ -234,6 +234,7 @@ TEST(ScalapackBackendTest, TraceProduct)
 #ifdef GPR_LINALG_SCALAPACK
 TEST(ScalapackBackendTest, RecommendedGridKeepsDerivativeTilesPanelWide)
 {
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 43), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 64), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 79), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 128), 2);
