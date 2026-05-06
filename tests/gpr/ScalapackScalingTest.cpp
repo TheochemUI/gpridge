@@ -433,7 +433,7 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
-       LaplaceMeanBlockPartitionMatchesFactorOwnerPartition)
+       LaplaceMeanDefaultPathMatchesFactorOwnerPartition)
 {
     buildProblem(8);
 
@@ -483,8 +483,15 @@ TEST_F(ScalapackScalingTest,
     gpr_model.resetLaplaceMeanBlockPartitionCallsForTesting();
     gpr_model.calculatePotentialDispatched(block_partition);
 
+#ifdef GPR_LINALG_SCALAPACK
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    EXPECT_EQ(gpr_model.laplaceMeanBlockPartitionCallsForTesting(),
+              nprocs > 1 ? std::size_t{0} : std::size_t{1});
+#else
     EXPECT_EQ(gpr_model.laplaceMeanBlockPartitionCallsForTesting(),
               std::size_t{1});
+#endif
     ASSERT_EQ(block_partition.E.rows(), factor_owner.E.rows());
     ASSERT_EQ(block_partition.E.cols(), factor_owner.E.cols());
     ASSERT_EQ(block_partition.G.rows(), factor_owner.G.rows());
