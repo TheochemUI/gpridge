@@ -80,6 +80,13 @@ void AtomicDimerTest::defineStartPath(const gpr::Coord& R_latest_conv,
                           middle_point, orient);
 }
 
+bool AtomicDimerTest::isInterAtomicDistanceTooBig(
+    const gpr::Coord& R_new, const gpr::Coord& R_all,
+    gpr::Index_t& num_es1)
+{
+    return dimer.isInterAtomicDistanceTooBig(R_new, R_all, num_es1);
+}
+
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
 {
     gpr::Observation middle_point;
@@ -209,6 +216,51 @@ TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
     // state (Assuming we add a getter or friend access for testing) For this
     // test, let's assume we added `getAtomsConfig()` to GPR for inspection.
     EXPECT_EQ(gpr->getAtomsConfig().atoms_froz_active.positions.size(), 3);
+}
+
+TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
+{
+    gpr::InputParameters params;
+    params.num_iter.value = 5;
+    params.num_bigiter.value = 5;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 2.0;
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {1.0, 0.0, 0.0});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 0) = 1.0;
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    gpr::Coord R_new(1, 6);
+    R_new << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
+    gpr::Index_t num_es1 = 0;
+
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
+                                             num_es1));
+    EXPECT_EQ(num_es1, 0);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
