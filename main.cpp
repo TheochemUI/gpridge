@@ -13,6 +13,7 @@
 
 #include "data_types/EigenHelpers.h"
 #include "gpr/AtomicDimer.h"
+#include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/PotentialWrapper.h"
@@ -45,6 +46,24 @@
 #ifdef USE_READCON
 #include "readcon-core.h"
 #endif
+
+namespace {
+
+bool shouldReportProcessStatus()
+{
+#ifdef GPR_LINALG_SCALAPACK
+    int initialized = 0;
+    MPI_Initialized(&initialized);
+    if (initialized != 0) {
+        int rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        return rank == 0;
+    }
+#endif
+    return true;
+}
+
+}  // namespace
 
 #ifdef RGPOT_HAS_METATOMIC
 namespace {
@@ -603,9 +622,19 @@ int main(int argc, char** argv)
         atomic_dimer.execute(potential);
     }
 
+    const int exit_code = atmd::convergenceExitCode(atomic_dimer);
+    if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
+        const double final_max_force =
+            atomic_dimer.getFinalForceAtMidPoint().cwiseAbs().maxCoeff();
+        std::cerr << "Error: dimer search did not converge after "
+                  << atomic_dimer.getIterations()
+                  << " relaxation phases; final max force = "
+                  << final_max_force << '\n';
+    }
+
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Finalize();
 #endif
 
-    return 0;
+    return exit_code;
 }
