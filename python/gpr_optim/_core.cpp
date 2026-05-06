@@ -773,7 +773,7 @@ NB_MODULE(_core, m) {
                     int, double>(),
            "initial"_a, "final_state"_a, "n_images"_a,
            "spring_constant"_a = 0.1)
-      .def(nb::init<const EigenMatrix&, double>(),
+      .def(nb::init<const gpr::EigenMatrix&, double>(),
            "image_positions"_a, "spring_constant"_a = 0.1)
       .def("num_images", &gpr::neb::NEBPath::numImages)
       .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate)
