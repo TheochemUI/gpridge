@@ -226,20 +226,9 @@ public:
     // Scatter a global ColMajor matrix (meaningful on rank 0) into a
     // block-cyclic distributed buffer. Returns local buffer; fills desc.
     //
-    // For small matrices, dispatch to the Bcast-based scatter_root_bcast to
-    // avoid Cpdgemr2d's MPI datatype churn (Type_commit / Type_free pairs
-    // mpiP attributed to this routine at np=16). The 65 536-element
-    // threshold (m*n bytes ~= 512 KB at double precision) keeps PET-MAD's
-    // 68x68 L cache scatter on the latency-friendly path while leaving
-    // larger problems on Cpdgemr2d's bandwidth-friendly targeted send.
     std::vector<double> scatter(const EigenMatrix& global,
                                 int m, int n, int* desc) const
     {
-        if (nprocs_ > 1 && static_cast<size_t>(m) * static_cast<size_t>(n) <=
-                               65536) {
-            return scatter_root_bcast(global, m, n, desc);
-        }
-
         make_desc(m, n, desc);
         int lr = local_rows(m);
         int lc = local_cols(n);
@@ -274,59 +263,6 @@ public:
                   global_data, 1, 1, desc_g,
                   local.data(), 1, 1, desc,
                   ictxt_);
-        return local;
-    }
-
-    // Broadcast a replicated root matrix and pack the owned entries directly
-    // into the distributed (m x n) block-cyclic layout. This avoids
-    // Cpdgemr2d's datatype/communicator churn (Type_commit / Type_free pairs
-    // visible in mpiP at np=16) for the L-cache initial scatter that hits
-    // every training-set-size change. Trade-off: tree-broadcast moves
-    // m*n*log(np) bytes total vs Cpdgemr2d's m*n targeted, so this wins on
-    // latency-dominated configurations and at small m*n; loses at very
-    // large m*n where bandwidth dominates.
-    std::vector<double> scatter_root_bcast(const EigenMatrix& global,
-                                           int m, int n, int* desc) const
-    {
-        make_desc(m, n, desc);
-        const int lr = local_rows(m);
-        const int lc = local_cols(n);
-        std::vector<double> local(static_cast<size_t>(lr) * lc, 0.0);
-
-        if (nprocs_ == 1) {
-            assert(lr == m && lc == n);
-            if (global.size() > 0)
-                std::copy_n(global.data(), static_cast<size_t>(m) * n,
-                            local.data());
-            return local;
-        }
-
-        EigenMatrix replicated =
-            (is_root() && global.size() == static_cast<Eigen::Index>(m) * n)
-                ? global
-                : EigenMatrix::Zero(m, n);
-        if (replicated.rows() != m || replicated.cols() != n)
-            replicated = EigenMatrix::Zero(m, n);
-        MPI_Bcast(replicated.data(), m * n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
-
-        // Local block-cyclic extraction: each rank pulls only the entries it
-        // owns under the descriptor's MB x NB tiling on (nprow_ x npcol_).
-        for (int gj = 0; gj < n; ++gj) {
-            const int owner_col = (gj / mb_) % npcol_;
-            if (owner_col != mycol_) continue;
-            const int local_j =
-                local_index_for_global(gj, mb_, mycol_, npcol_);
-            const size_t col_offset =
-                static_cast<size_t>(local_j) * static_cast<size_t>(lr);
-            for (int gi = 0; gi < m; ++gi) {
-                const int owner_row = (gi / mb_) % nprow_;
-                if (owner_row != myrow_) continue;
-                const int local_i =
-                    local_index_for_global(gi, mb_, myrow_, nprow_);
-                local[static_cast<size_t>(local_i) + col_offset] =
-                    replicated(gi, gj);
-            }
-        }
         return local;
     }
 
