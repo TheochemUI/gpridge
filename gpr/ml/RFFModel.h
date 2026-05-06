@@ -103,9 +103,8 @@ private:
     //     factorisation off the ScalapackState singleton L cache that the
     //     GP-side cholesky_distributed owns (the cache pollution that
     //     SEGV'd calculateVarianceLaplaceDelta in PR-pre-A6).
-    //   * eigen build OR np == 1 -> DenseLLTInverse: rank-local Eigen LLT
-    //     on the (already Allreduce'd) replicated A, threaded BLAS via
-    //     EIGEN_USE_BLAS gives single-rank parallelism.
+    //   * eigen build OR np == 1 -> DenseLLTInverse: rank-local Eigen LLT;
+    //     threaded BLAS via EIGEN_USE_BLAS gives single-rank parallelism.
     // Both impls satisfy the same interface (solve / solve_mat / log_det /
     // trace_inv_times); calculatePotential / calculateVariance consume them
     // through the abstract base, no #ifdef leakage into the predict path.
