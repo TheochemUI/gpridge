@@ -177,10 +177,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             }
 
             const double boundary_gap = max_log_magnSigma2 - w(0);
-            const double barrier_curvature =
+            double barrier_curvature =
                 boundary_gap > 1e-9 ? barrier_strength * p(0) * p(0) /
                                           (boundary_gap * boundary_gap)
                                     : std::numeric_limits<double>::infinity();
+            if (settings.use_tail_lower_barrier && w.size() > 1) {
+                for (Eigen::Index i = 1; i < w.size(); ++i) {
+                    const double gap = w(i) - settings.tail_lower_barrier;
+                    if (gap <= 1e-9) {
+                        barrier_curvature =
+                            std::numeric_limits<double>::infinity();
+                        break;
+                    }
+                    barrier_curvature +=
+                        barrier_strength * p(i) * p(i) / (gap * gap);
+                }
+            }
 
             double exact_curvature = std::numeric_limits<double>::quiet_NaN();
             if (settings.curvature_mode == gpr::ScgCurvatureMode::EXACT &&
