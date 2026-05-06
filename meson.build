@@ -445,6 +445,7 @@ if get_option('use_capnp')
         dependencies: [gpr_optim_deps, capnp_rpc_dep, gpr_optim_dep],
         cpp_args: gpr_optim_args,
         link_with: param_capnp,
+        link_language: 'cpp',
         install: get_option('do_install'),
     )
 endif
