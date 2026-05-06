@@ -1460,9 +1460,21 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     if (num_rep1 <= 0 || num_rep2 <= 0) return false;
 
     Eigen::VectorXd local_mean = Eigen::VectorXd::Zero(R_mod.rows());
-    if (owned_factor_mean_vectors != nullptr) {
-        owned_factor_mean_vectors->assign(
-            state.factors.size(), Eigen::VectorXd::Zero(R_mod.rows()));
+    std::vector<Eigen::VectorXd> deterministic_factor_mean_vectors;
+    std::vector<Eigen::VectorXd>* factor_mean_vectors =
+        owned_factor_mean_vectors;
+#ifdef GPR_LINALG_SCALAPACK
+    const bool reduce_factor_means_in_grid_order =
+        state.signature.mpi_size > 1 && owned_factor_mean_vectors == nullptr;
+    if (reduce_factor_means_in_grid_order) {
+        factor_mean_vectors = &deterministic_factor_mean_vectors;
+    }
+#else
+    const bool reduce_factor_means_in_grid_order = false;
+#endif
+    if (factor_mean_vectors != nullptr) {
+        factor_mean_vectors->assign(state.factors.size(),
+                                    Eigen::VectorXd::Zero(R_mod.rows()));
     }
 
     const Eigen::Index alpha_size = R_matrix.rows();
@@ -1474,7 +1486,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         }
     }
     const bool use_block_partition =
-        owned_factor_mean_vectors == nullptr &&
+        factor_mean_vectors == nullptr &&
         !force_factor_owner_laplace_mean_for_testing_ &&
         all_valid_alphas_available;
     if (use_block_partition) {
@@ -1523,8 +1535,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             }
             local_mean.segment(col_start, num_rep2).noalias() +=
                 factor.weight * contribution;
-            if (owned_factor_mean_vectors != nullptr) {
-                (*owned_factor_mean_vectors)[factor_idx]
+            if (factor_mean_vectors != nullptr) {
+                (*factor_mean_vectors)[factor_idx]
                     .segment(col_start, num_rep2)
                     .noalias() += contribution;
             }
@@ -1601,8 +1613,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                     }
                     local_mean.segment(col_start, num_rep2).noalias() +=
                         factor.weight * contribution;
-                    if (owned_factor_mean_vectors != nullptr) {
-                        (*owned_factor_mean_vectors)[k]
+                    if (factor_mean_vectors != nullptr) {
+                        (*factor_mean_vectors)[k]
                             .segment(col_start, num_rep2)
                             .noalias() += contribution;
                     }
@@ -1685,12 +1697,45 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (state.signature.mpi_size > 1) {
-        if (local_mean.size() > std::numeric_limits<int>::max()) {
-            return false;
+        if (reduce_factor_means_in_grid_order) {
+            const Eigen::Index n_rows = R_mod.rows();
+            const Eigen::Index n_factors =
+                static_cast<Eigen::Index>(state.factors.size());
+            const Eigen::Index n_values = n_rows * n_factors;
+            if (n_values > std::numeric_limits<int>::max()) return false;
+
+            std::vector<double> factor_mean_buffer(
+                static_cast<std::size_t>(n_values), 0.0);
+            for (Eigen::Index k = 0; k < n_factors; ++k) {
+                const auto factor_idx = static_cast<std::size_t>(k);
+                const Eigen::VectorXd& values =
+                    deterministic_factor_mean_vectors[factor_idx];
+                if (values.size() != n_rows) return false;
+                std::copy_n(values.data(), static_cast<std::size_t>(n_rows),
+                            factor_mean_buffer.data() +
+                                static_cast<std::size_t>(k * n_rows));
+            }
+
+            linalg::ordered_sum_bcast(
+                factor_mean_buffer.data(), static_cast<int>(n_values));
+            local_mean.setZero();
+            for (Eigen::Index k = 0; k < n_factors; ++k) {
+                const auto& factor =
+                    state.factors[static_cast<std::size_t>(k)];
+                if (!factor.valid || !(factor.weight > 0.0)) continue;
+                const Eigen::Map<const Eigen::VectorXd> factor_mean(
+                    factor_mean_buffer.data() +
+                        static_cast<std::size_t>(k * n_rows),
+                    n_rows);
+                local_mean.noalias() += factor.weight * factor_mean;
+            }
+        } else {
+            if (local_mean.size() > std::numeric_limits<int>::max()) {
+                return false;
+            }
+            linalg::ordered_sum_bcast(local_mean.data(),
+                                      static_cast<int>(local_mean.size()));
         }
-        MPI_Allreduce(MPI_IN_PLACE, local_mean.data(),
-                      static_cast<int>(local_mean.size()), MPI_DOUBLE,
-                      MPI_SUM, MPI_COMM_WORLD);
     }
 #endif
 
