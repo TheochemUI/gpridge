@@ -12,6 +12,7 @@ NOT convergence tests -- the bench harness handles those.
 """
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 
@@ -136,3 +137,71 @@ def test_calculator_rejects_unknown_uncertainty_mode():
     gp.initialize(default_gpr_parameters(), conf)
     with pytest.raises(ValueError, match="unknown uncertainty_mode"):
         calc._apply_layered_chain(gp)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_calculator_stores_core_gradients_not_ase_forces():
+    from gpr_optim import GPRCalculator
+
+    class _NoopInner:
+        pass
+
+    calc = GPRCalculator(inner_calc=_NoopInner())
+    forces = np.array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]])
+    calc.results = {"energy": -3.5, "forces": forces}
+
+    calc._store_observation(np.zeros((2, 3)), atoms=None)
+
+    np.testing.assert_allclose(calc._forces_history[0], -forces.reshape(-1))
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_calculator_predict_returns_ase_forces_from_core_gradient():
+    from gpr_optim import GPRCalculator
+
+    class _NoopInner:
+        pass
+
+    class _GradientModel:
+        def calculate_potential(self, obs):
+            obs.E[0, 0] = 2.5
+            obs.G[0, :] = np.array([1.0, -2.0, 3.0, -4.0, 5.0, -6.0])
+
+        def calculate_variance(self, obs):
+            obs.E[0, 0] = 0.125
+
+    calc = GPRCalculator(inner_calc=_NoopInner())
+    calc._gpr_model = _GradientModel()
+
+    energy, forces, variance = calc._predict_gpr(np.zeros((2, 3)), atoms=None)
+
+    assert energy == 2.5
+    assert variance == 0.125
+    np.testing.assert_allclose(
+        forces,
+        [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]],
+    )
+
+
+def test_observation_from_ase_stores_core_gradients():
+    from gpr_optim._adapters import observation_from_ase
+
+    class _Atoms:
+        def __len__(self):
+            return 2
+
+        def get_positions(self):
+            return np.array([[0.0, 0.1, 0.2], [1.0, 1.1, 1.2]])
+
+        def get_potential_energy(self):
+            return -1.25
+
+        def get_forces(self):
+            return np.array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]])
+
+    obs = observation_from_ase([_Atoms()])
+
+    np.testing.assert_allclose(
+        obs.G,
+        [[-1.0, 2.0, -3.0, 4.0, -5.0, 6.0]],
+    )
