@@ -29,3 +29,12 @@ def test_cutlass_petmad_task_uses_shell_driver_for_defaults():
     cmd = pixi["feature"]["cutlass"]["tasks"]["bench-cutlass-rff-petmad"]["cmd"]
 
     assert cmd == "bash scripts/bench_cutlass_rff_petmad.sh"
+
+
+def test_capnp_loader_keeps_cpp_linker_with_cutlass_enabled():
+    meson = (ROOT / "meson.build").read_text()
+    capnp_block = meson.split("capnp_fileloader = library(", 1)[1].split(
+        "if get_option('with_tests')", 1
+    )[0]
+
+    assert "link_language: 'cpp'" in capnp_block
