@@ -186,7 +186,7 @@ includes.
 
 #+BEGIN_SRC bash
 pixi install -e cutlass
-pixi run -e cutlass test-cutlass-gemm
+pixi run -e cutlass test-cutlass-rff
 #+END_SRC
 
 The Meson switches are:
