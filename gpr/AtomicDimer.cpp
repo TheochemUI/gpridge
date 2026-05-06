@@ -63,7 +63,7 @@ AtomicDimer::AtomicDimer()
     num_of_gen_potential_calls = 0;
     profile_phase_timing_ = std::getenv("GPR_PROFILE_DIMER_TIMES") != nullptr;
     early_params._threshold = 0.4;
-    early_params._use_adaptive_threshold = true;
+    early_params._use_adaptive_threshold = false;
     early_params._adaptive_A = 1.3;
     early_params._adaptive_floor = 0.25;
     early_params._dist_metric = DistanceMetricType::EMD;
