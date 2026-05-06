@@ -263,6 +263,56 @@ TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
     EXPECT_EQ(num_es1, 0);
 }
 
+TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
+{
+    gpr::InputParameters params;
+    params.num_iter.value = 5;
+    params.num_bigiter.value = 5;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_use_adaptive_threshold.value = true;
+    params.es_t_min.value = 1.25;
+    params.es_delta_explore.value = 0.0;
+    params.es_half_life.value = 1;
+    params.es_adaptive_A.value = 10.0;
+    params.es_adaptive_floor.value = 0.0;
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {1.0, 0.0, 0.0});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 0) = 1.0;
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    gpr::Coord R_new(1, 6);
+    R_new << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
+    gpr::Index_t num_es1 = 0;
+
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
+                                             num_es1));
+    EXPECT_EQ(num_es1, 0);
+}
+
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
 {
     gpr::Coord R_latest_conv(1, 3);
