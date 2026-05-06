@@ -16,6 +16,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -471,29 +472,25 @@ int main(int argc, char** argv)
     }
 
     int oracle_calls = 0;
-    // pot::PotentialWrapper::from_rgpot captures the rgpot object by
-    // reference, so the rgpot instance must outlive the wrapper.
-    // Heap-allocate (and leak) the rgpot for the duration of the NEB
-    // run; this is a single-shot CLI binary, no leak concern.
     pot::PotentialWrapper potential = [&] {
         if (cli.potential == "lj") {
-            auto* p = new rgpot::LJPot();
-            return pot::PotentialWrapper::from_rgpot(*p);
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::LJPot>());
         }
         if (cli.potential == "cuh2") {
-            auto* p = new rgpot::CuH2Pot();
-            return pot::PotentialWrapper::from_rgpot(*p);
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::CuH2Pot>());
         }
 #ifdef RGPOT_HAS_XTB
         if (cli.potential == "xtb" || cli.potential == "gfn2") {
-            auto* p = new rgpot::XTBPot();
-            return pot::PotentialWrapper::from_rgpot(*p);
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::XTBPot>());
         }
         if (cli.potential == "gfnff") {
             rgpot::XTBConfig cfg;
             cfg.method = rgpot::GFNMethod::GFNFF;
-            auto* p = new rgpot::XTBPot(cfg);
-            return pot::PotentialWrapper::from_rgpot(*p);
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::XTBPot>(cfg));
         }
 #endif
 #ifdef RGPOT_HAS_METATOMIC
@@ -506,8 +503,8 @@ int main(int argc, char** argv)
             rgpot::MetatomicConfig mcfg;
             mcfg.model_path = cli.model_path;
             mcfg.device = "cpu";
-            auto* p = new rgpot::MetatomicPot(mcfg);
-            return pot::PotentialWrapper::from_rgpot(*p);
+            return pot::PotentialWrapper::from_rgpot(
+                std::make_shared<rgpot::MetatomicPot>(mcfg));
         }
 #endif
         std::cerr << "unknown potential: " << cli.potential << "\n";

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <memory>
 
 #include "../../../gpr/potentials/PotentialWrapper.h"
 #include "rgpot/LennardJones/LJPot.hpp"
@@ -86,6 +87,26 @@ TEST(RgpotWrapperTest, LJPotConsistencyWithDirect)
                 forces_direct(static_cast<size_t>(i), static_cast<size_t>(j)))
                 << "Force mismatch at atom " << i << " component " << j;
         }
+    }
+}
+
+TEST(RgpotWrapperTest, OwnedRgpotWrapperKeepsPotentialAlive)
+{
+    pot::PotentialWrapper wrapped =
+        pot::PotentialWrapper::from_rgpot(std::make_shared<rgpot::LJPot>());
+
+    const long N = 2;
+    double R[6] = {0., 0., 0., 0., 0., 1.5};
+    int atomicNrs[2] = {1, 1};
+    double F[6] = {};
+    double U = 0.;
+    double box[9] = {20., 0., 0., 0., 20., 0., 0., 0., 20.};
+
+    wrapped.force(N, R, atomicNrs, F, &U, nullptr, box);
+
+    EXPECT_TRUE(std::isfinite(U));
+    for (double component : F) {
+        EXPECT_TRUE(std::isfinite(component));
     }
 }
 
