@@ -8,6 +8,8 @@
 
 #include "AtomicDimerTest.h"
 
+#include <limits>
+
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
@@ -53,6 +55,103 @@ void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
     dimer.initialize(params, init_obs, middle_point_init, orient_init, config);
 }
 
+void appendHarmonicBondObservation(gpr::Observation& observed_data,
+                                   const double z)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, 6);
+    obs.R.setZero();
+    obs.R(0, 5) = z;
+
+    obs.E.resize(1, 1);
+    obs.G.resize(1, 6);
+    const double k = 1.0;
+    const double r0 = 2.9;
+    const double dr = z - r0;
+    obs.E(0, 0) = 0.5 * k * dr * dr;
+    obs.G.setZero();
+    obs.G(0, 2) = k * dr;
+    obs.G(0, 5) = -k * dr;
+
+    observed_data.append(obs);
+}
+
+void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer)
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = 0.05;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.num_iter_rot_gp.value = 2;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.5;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 1;
+    params.num_iter.value = 2;
+    params.islarge_num_iter.value = 2;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 10;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1e-14;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.rot_opt.value = "lbfgs";
+    params.use_prune.value = false;
+    params.rotation_removal_projection_threshold.value =
+        std::numeric_limits<double>::infinity();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+}
+
 }  // namespace
 
 AtomicDimerTest::AtomicDimerTest()
@@ -85,6 +184,28 @@ bool AtomicDimerTest::isInterAtomicDistanceTooBig(
     gpr::Index_t& num_es1)
 {
     return dimer.isInterAtomicDistanceTooBig(R_new, R_all, num_es1);
+}
+
+void AtomicDimerTest::setObservedDataAndFitGPR(
+    const gpr::Observation& observed_data)
+{
+    dimer.all_obs = observed_data;
+    dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config,
+                                         true, true, true);
+    dimer.optimizeGPRModel();
+}
+
+double AtomicDimerTest::performRotationAndTranslationWithGPR(
+    const double stop_dimer_gp, gpr::Observation& middle_point,
+    gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+    gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+    gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+    const size_t& outer_iter_idx)
+{
+    return dimer.performRotationAndTranslationWithGPR(
+        stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
+        outer_iter_idx);
 }
 
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
@@ -311,6 +432,45 @@ TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
     EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
                                              num_es1));
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z : {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    EXPECT_TRUE(middle_point.R.isApprox(initial_R, 1e-12))
+        << "The EMD trust gate must reject the first surrogate step before "
+           "the relaxation accepts it.";
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
