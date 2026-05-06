@@ -144,6 +144,12 @@ struct RunSelector {
 struct EarlyStopping{
   distMetric @0 :DistanceMetric;
   threshold  @1 :Float64;
+  useAdaptiveThreshold @2 :Bool = false;
+  adaptiveA @3 :Float64 = 1.3;
+  adaptiveFloor @4 :Float64 = 0.25;
+  tMin @5 :Float64 = 0.15;
+  deltaExplore @6 :Float64 = 0.35;
+  halfLife @7 :Int32 = 50;
 }
 
 # --- Top-Level Configuration Struct ---

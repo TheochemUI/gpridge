@@ -77,6 +77,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.num_iter.value = nb::cast<int>(val_obj);
     } else if (key == "islarge_num_iter") {
       p.islarge_num_iter.value = nb::cast<int>(val_obj);
+    } else if (key == "es_half_life") {
+      p.es_half_life.value = nb::cast<int>(val_obj);
     } else if (key == "debug_level") {
       p.debug_level.value = nb::cast<int>(val_obj);
     } else if (key == "report_level") {
@@ -121,6 +123,14 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.prior_s2.value = nb::cast<double>(val_obj);
     } else if (key == "es_threshold") {
       p.es_threshold.value = nb::cast<double>(val_obj);
+    } else if (key == "es_adaptive_A") {
+      p.es_adaptive_A.value = nb::cast<double>(val_obj);
+    } else if (key == "es_adaptive_floor") {
+      p.es_adaptive_floor.value = nb::cast<double>(val_obj);
+    } else if (key == "es_t_min") {
+      p.es_t_min.value = nb::cast<double>(val_obj);
+    } else if (key == "es_delta_explore") {
+      p.es_delta_explore.value = nb::cast<double>(val_obj);
     } else if (key == "tolerance_func") {
       p.tolerance_func.value = nb::cast<double>(val_obj);
     } else if (key == "tolerance_sol") {
@@ -157,6 +167,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
     // bool fields
     else if (key == "use_prune") {
       p.use_prune.value = nb::cast<bool>(val_obj);
+    } else if (key == "es_use_adaptive_threshold") {
+      p.es_use_adaptive_threshold.value = nb::cast<bool>(val_obj);
     } else if (key == "amsgrad") {
       p.amsgrad.value = nb::cast<bool>(val_obj);
     }

@@ -91,6 +91,14 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
+    early_params._use_adaptive_threshold =
+        parameters.es_use_adaptive_threshold.value;
+    early_params._adaptive_A = parameters.es_adaptive_A.value;
+    early_params._adaptive_floor = parameters.es_adaptive_floor.value;
+    early_params._adaptive_t_min = parameters.es_t_min.value;
+    early_params._adaptive_delta_explore =
+        parameters.es_delta_explore.value;
+    early_params._adaptive_half_life = parameters.es_half_life.value;
 
     debug_output_info.out_dir = parameters.debug_output_dir.value;
     debug_output_info.file_name_E = parameters.debug_output_file_E.value;

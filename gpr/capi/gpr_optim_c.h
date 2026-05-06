@@ -214,6 +214,13 @@ typedef struct {
     double max_step_length;    /**< Max translation step. Default: 0.2 */
     double disp_max;           /**< Max displacement from nearest obs. Default: 0.5 */
     double ratio_at_limit;     /**< Inter-atomic distance ratio limit. Default: 0.4 */
+    int es_use_adaptive_threshold; /**< 0=fixed EMD threshold, 1=adaptive. Default: 0 */
+    double es_threshold;       /**< Fixed EMD/RMSD trust threshold. Default: 1.2 */
+    double es_adaptive_A;      /**< Adaptive physical cap scale. Default: 1.3 */
+    double es_adaptive_floor;  /**< Adaptive physical cap floor. Default: 0.25 */
+    double es_t_min;           /**< Adaptive initial threshold. Default: 0.15 */
+    double es_delta_explore;   /**< Adaptive threshold growth span. Default: 0.35 */
+    int es_half_life;          /**< Adaptive threshold half-life in observations. Default: 50 */
 
     /* Iterations */
     int num_bigiter;           /**< Max outer iterations. Default: 100 */
