@@ -46,3 +46,16 @@ def test_real_drivers_keep_cpp_linker_with_cutlass_enabled():
     for target in ("gprd", "gprn"):
         block = meson.split(f"'{target}',", 1)[1].split(")", 1)[0]
         assert "link_language: 'cpp'" in block
+
+
+def test_benchmarks_keep_cpp_linker_with_cutlass_enabled():
+    meson = (ROOT / "benchmarks/meson.build").read_text()
+
+    for target in (
+        "bench_distance",
+        "bench_sexpatcf",
+        "bench_scg_curvature",
+        "bench_laplace_vs_bma",
+    ):
+        block = meson.split(f"'{target}',", 1)[1].split(")", 1)[0]
+        assert "link_language: 'cpp'" in block
