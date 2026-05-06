@@ -957,7 +957,21 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
     ASSERT_TRUE(distributed.gradient.allFinite());
     ASSERT_TRUE(local.gradient.allFinite());
 
-    EXPECT_NEAR(distributed.energy, local.energy, 1e-10);
+    const double energy_diff =
+        std::abs(distributed.energy - local.energy);
+    const double energy_scale =
+        std::max({1.0, std::abs(distributed.energy),
+                  std::abs(local.energy)});
+    EXPECT_LE(energy_diff, 2e-13 * energy_scale);
+#ifdef GPR_LINALG_SCALAPACK
+    double energy_min = distributed.energy;
+    double energy_max = distributed.energy;
+    MPI_Allreduce(MPI_IN_PLACE, &energy_min, 1, MPI_DOUBLE, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &energy_max, 1, MPI_DOUBLE, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_NEAR(energy_min, energy_max, 1e-12);
+#endif
     const Eigen::VectorXd gradient_diff =
         distributed.gradient - local.gradient;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
