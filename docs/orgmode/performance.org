@@ -43,6 +43,9 @@ Optimizer loop (ADAM / SCG)
 
 * Optimisation Techniques Applied
 
+For the planned CUDA GEMM path, see
+[[file:design/cutlass_rff_kernelinverse.org][CUTLASS backend design for RFF and KernelInverse]].
+
 ** 1. Pre-compute loop-invariant x2 quantities
 In ~dist_at~, ~dist_at_vec~, and ~Gradient~ inner loops, the x2-dependent
 inverse distances are invariant across the outer n-loop (x1 observations).

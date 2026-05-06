@@ -216,6 +216,7 @@ docs/build/
 # Generated RST from org-mode (tracked in orgmode/)
 docs/source/*.rst
 docs/source/contributing/
+docs/source/design/
 
 # Coq build artifacts
 proofs/*.vo
