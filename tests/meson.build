@@ -79,6 +79,7 @@ test_array = [  #
     ['test_readcon_loader', files('managers/io/ReadConLoaderTest.cpp')],
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
+    ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
 ]
