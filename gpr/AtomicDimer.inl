@@ -76,6 +76,11 @@ inline double AtomicDimer::getFinalCurvature() const
     return curvature_final;
 }
 
+inline bool AtomicDimer::getConverged() const
+{
+    return final_converged_;
+}
+
 inline const gpr::Coord& AtomicDimer::getFinalOrientation() const
 {
     return orient_final;

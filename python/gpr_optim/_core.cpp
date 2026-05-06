@@ -521,6 +521,8 @@ NB_MODULE(_core, m) {
            "Potential energy at the converged saddle point.")
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
+      .def("get_converged", &atmd::AtomicDimer::getConverged,
+           "True if the final force convergence criterion was met.")
       .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
            nb::rv_policy::reference_internal,
            "Internal GaussianProcessRegression model owned by the dimer.")

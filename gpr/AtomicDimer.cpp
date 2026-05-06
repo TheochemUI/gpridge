@@ -103,6 +103,8 @@ void AtomicDimer::clear()
     num_bigiter_initloc = 0;
 
     curvature_final = 0.;
+    final_converged_ = false;
+    totalIterations = 0;
 
     gpr_model.reset();
     accurate_potential_seconds_ = 0.0;
@@ -369,18 +371,17 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
         if (atoms_were_updated) {
             log_man << "More frozen atoms activated. Syncing GPR.\n";
 
-            // --- FIX START ---
-            // Propagate the updated configuration to the GPR model
+            // Keep the GPR model descriptor tables aligned with the
+            // active/frozen atom partition used by the dimer.
             gpr_model->updateConfiguration(atoms_config);
-            // --- FIX END ---
 
-            // Existing logic to reset optimizer history
+            // The optimizer histories depend on the active coordinate
+            // subspace and are reset when that subspace changes.
             rot_info.clear();
             trans_info.clear();
 
-            // Re-optimize hyperparameters with new neighborhood
-            // (This is already called in performRotationAndTranslationWithGPR,
-            // but ensuring the config is correct beforehand is key).
+            // Hyperparameters are re-optimized after the configuration is
+            // synchronized in performRotationAndTranslationWithGPR.
         }
     }
     return atoms_were_updated;
@@ -475,8 +476,7 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
         // early_params._adaptive_t_min;  // e.g., 0.2
         const double delta_t_explore = 0.35;  // 0.35
         // early_params._adaptive_delta_t_explore;           // e.g., 0.4
-        const int n_half = 50;  // early_params._adaptive_n_half;  // e.g., 20.0
-        // used to be 50
+        const int n_half = 50;  // early_params._adaptive_n_half
 
         // Calculate the rate constant k from N_half.
         const double k = std::log(2.0) / n_half;
@@ -576,7 +576,7 @@ void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
     } else {
         middle_point.R = R_previous;
         orient = orient_previous;
-        log_man << "Started relaxation phase where the previous one stopped.\n";
+        log_man << "Started relaxation phase from the stored stop point.\n";
         R_previous.resize(0, 0);
         orient_previous.resize(0, 0);
     }
@@ -948,8 +948,7 @@ void AtomicDimer::callGeneralPotentialFromEON(
     // Energy at middle point
     U = mid_point.E.data();
 
-    // Atom types: use the proper atomicNrs field (FieldMatrixi) instead of
-    // reinterpret_cast from is_frozen (uint8_t), which was undefined behavior.
+    // Atom types live in atomicNrs; is_frozen is the mobility mask.
     atomicNrs = atoms_config.atomicNrs.data();
 
     // Call for the potential calculations
@@ -1330,6 +1329,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
 
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
+            final_converged_ = true;
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";
@@ -1362,6 +1362,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
             << "Error! The structure of atoms configuration is incorrect!\n";
         return;
     }
+    final_converged_ = false;
 
     gpr::coord::normalizeRow(orient_init, 0);
     middle_point.R = middle_point_init.R;
@@ -1372,6 +1373,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
 
     // 2) Check final convergence using accurate force F0
     if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
+        final_converged_ = true;
         log_man << "Final convergence obtained in the beginning ("
                 << getNumEvaluations() << " image evaluations).\n";
         eigen_data.first = 0;

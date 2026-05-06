@@ -160,10 +160,11 @@ class GPDimer:
             setattr(self, attr, type(getattr(self, attr))(
                 getattr(dimer, target)()
             ))
+        self.converged = bool(dimer.get_converged())
 
         # Refit the shared GP on the post-Dimer observation set so
-        # downstream code (e.g. a follow-up NEB stage, a free-energy
-        # analysis) sees a fully-trained surrogate.
+        # downstream NEB stages and free-energy analyses see a
+        # fully-trained surrogate.
         if self.gp.n_observations > 0:
             self.gp.fit()
 

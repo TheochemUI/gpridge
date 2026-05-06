@@ -21,15 +21,10 @@
 
 // Per-instance Cholesky/solve via the KernelInverse interface keeps the RFF
 // BLR factorisation isolated from the GP's training-cov factorisation.
-// Earlier file-local denseCholesky / denseForwardSolve helpers existed to
-// dodge gpr::linalg::cholesky's singleton ScalapackState L cache (that
-// cache is owned by the GP-side decomposeCovarianceMatrixScalapack and
-// is the subject of the Cpdgemr2d SEGV documented in vault note
-// RFF_LayeredPredict_2026_05.org "ScaLAPACK cache pollution"). The
-// KernelInverse hierarchy gives each factorisation its own L state by
-// design (DenseLLTInverse holds an Eigen::LLT, ScalapackPDPotrfInverse
-// holds its own L_dist_), which is the proper resolution -- not the
-// "skip the abstraction" workaround the file-local helpers were.
+// The GP-side decomposeCovarianceMatrixScalapack path owns
+// ScalapackState::cached_L(); RFF factorisations therefore keep their L
+// state on the KernelInverse instance (DenseLLTInverse holds an Eigen::LLT,
+// ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
 void RFFModel::build(SexpatCF& kernel,
@@ -104,11 +99,6 @@ void RFFModel::build(SexpatCF& kernel,
     const Eigen::Index D_eff = D_rff + 1;
 
     // --- MPI distribution of Z assembly + ZtP*Z ----------------------
-    //
-    // Without MPI: every rank does the full N-point sweep + N*(1+D) x
-    // D_eff matrix multiply. Single hot thread per process leaves the
-    // other np-1 ranks idle (this was task A14: "RFF not wired into
-    // HPC paths").
     //
     // With MPI (GPR_HAVE_MPI build + MPI_Initialized at runtime + np
     // > 1): partition the N training points across ranks via a contig
@@ -190,8 +180,8 @@ void RFFModel::build(SexpatCF& kernel,
             y_loc(i_loc) = training_data.E(i, 0) - e_ref_;
             prec_loc(i_loc) = 1.0 / noise_var;
 
-            // Gradient rows: n_loc + i_loc*D + d. Constant column 0
-            // already set by setZero().
+            // Gradient rows: n_loc + i_loc*D + d. Constant column stays
+            // zero from the Z_loc initialisation.
             Eigen::VectorXd sin_u = u.array().sin().matrix();
             EigenMatrix WJ = W_ * J_phi;
             for (Eigen::Index d = 0; d < D; ++d) {
@@ -247,12 +237,11 @@ void RFFModel::build(SexpatCF& kernel,
 #endif
 
     // BLR ridge: A <- A + I (regularises the small-D_rff overdetermined
-    // system; same coefficient as the original serial code). Energies
-    // were already centered on training_data.E(0, 0) when y_loc was
-    // assembled per rank above (centering keeps BLR coefficients small
-    // and avoids the overfit / NaN-gradient pathology observed when the
-    // absolute energy magnitude ~ -7 eV per atom had to be fit by the
-    // cosine features alone; mirror of ChemGP's chemgp-core/src/predict.rs
+    // system; same coefficient as the serial BLR path). The energy rows
+    // are centered on training_data.E(0, 0) during y_loc assembly so the
+    // BLR coefficients stay small
+    // when the absolute energy magnitude must be represented by random
+    // cosine features; mirror of ChemGP's chemgp-core/src/predict.rs
     // build_pred_model_full).
     A.diagonal().array() += 1.0;
 
@@ -265,7 +254,7 @@ void RFFModel::build(SexpatCF& kernel,
     // the np == 1 single-rank case.
     //
     // Per-instance L state in both impls is the explicit reason the RFF
-    // factorisation does NOT pollute ScalapackState's singleton L cache,
+    // factorisation does not pollute ScalapackState's singleton L cache,
     // which the GP-side decomposeCovarianceMatrixScalapack owns and
     // reuses via cached_L() across hot-path calculateVariance calls.
     auto try_factor = [&](double ridge_bump) -> bool {
@@ -301,8 +290,8 @@ void RFFModel::build(SexpatCF& kernel,
             "RFFModel::build: Cholesky failed even after 1e-6 ridge bump");
     }
 
-    // alpha = A^{-1} rhs, where rhs = sum_r Z_r^T diag(prec_r) y_r was
-    // already Allreduce'd above. Single solve through the per-instance
+    // alpha = A^{-1} rhs, where rhs is the Allreduce'd
+    // sum_r Z_r^T diag(prec_r) y_r. Single solve through the per-instance
     // KernelInverse -- pdtrsm collectives under scalapack, Eigen LLT
     // solve_mat under eigen.
     alpha_ = inverse_->solve(rhs);
@@ -319,10 +308,7 @@ void RFFModel::calculatePotential(Observation& image) const {
     //   image.E is (1, N_test) row vector -- caller indexes E(0, k)
     //   image.G is (N_test, D)            -- caller indexes G(k, d)
     // The dimer reads approx_obs.E(0, 1) for the second image during
-    // rotation/translation steps; the previous (N_test, 1) shape from
-    // the PR transposed E and made the dimer read uninitialised /
-    // out-of-bounds entries (NaN downstream of the curvature
-    // finite-difference).
+    // rotation/translation steps, so E uses the row-vector layout here.
     image.E.resize(1, N_test);
     image.G.resize(N_test, D);
 
