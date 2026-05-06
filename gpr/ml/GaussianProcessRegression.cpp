@@ -171,6 +171,45 @@ void writePredictionVectorToObservation(const Observation& query,
         values.data() + n, n, D);
 }
 
+template <typename EigenObject>
+bool reduce_laplace_factor_vectors_in_grid_order(
+    std::vector<EigenObject>& factor_values)
+{
+    if (factor_values.empty()) return true;
+
+    const Eigen::Index n_values = factor_values.front().size();
+    for (const auto& values: factor_values) {
+        if (values.size() != n_values) return false;
+    }
+    const Eigen::Index n_factors =
+        static_cast<Eigen::Index>(factor_values.size());
+    const Eigen::Index n_total = n_values * n_factors;
+    if (n_total > std::numeric_limits<int>::max()) return false;
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (gpr::linalg::ScalapackState::instance().nprocs() > 1 &&
+        n_total > 0) {
+        std::vector<double> buffer(static_cast<std::size_t>(n_total), 0.0);
+        for (Eigen::Index k = 0; k < n_factors; ++k) {
+            std::copy_n(factor_values[static_cast<std::size_t>(k)].data(),
+                        static_cast<std::size_t>(n_values),
+                        buffer.data() +
+                            static_cast<std::size_t>(k * n_values));
+        }
+
+        linalg::ordered_sum_bcast(buffer.data(), static_cast<int>(n_total));
+
+        for (Eigen::Index k = 0; k < n_factors; ++k) {
+            std::copy_n(buffer.data() + static_cast<std::size_t>(k * n_values),
+                        static_cast<std::size_t>(n_values),
+                        factor_values[static_cast<std::size_t>(k)].data());
+        }
+    }
+#endif
+
+    return true;
+}
+
 }  // namespace
 
 struct GaussianProcessRegression::LaplacePosteriorStamp {
@@ -1464,9 +1503,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     std::vector<Eigen::VectorXd>* factor_mean_vectors =
         owned_factor_mean_vectors;
 #ifdef GPR_LINALG_SCALAPACK
-    const bool reduce_factor_means_in_grid_order =
-        state.signature.mpi_size > 1 && owned_factor_mean_vectors == nullptr;
-    if (reduce_factor_means_in_grid_order) {
+    const bool reduce_factor_means_in_grid_order = state.signature.mpi_size > 1;
+    if (reduce_factor_means_in_grid_order && factor_mean_vectors == nullptr) {
         factor_mean_vectors = &deterministic_factor_mean_vectors;
     }
 #else
@@ -1698,36 +1736,18 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
 #ifdef GPR_LINALG_SCALAPACK
     if (state.signature.mpi_size > 1) {
         if (reduce_factor_means_in_grid_order) {
-            const Eigen::Index n_rows = R_mod.rows();
-            const Eigen::Index n_factors =
-                static_cast<Eigen::Index>(state.factors.size());
-            const Eigen::Index n_values = n_rows * n_factors;
-            if (n_values > std::numeric_limits<int>::max()) return false;
-
-            std::vector<double> factor_mean_buffer(
-                static_cast<std::size_t>(n_values), 0.0);
-            for (Eigen::Index k = 0; k < n_factors; ++k) {
-                const auto factor_idx = static_cast<std::size_t>(k);
-                const Eigen::VectorXd& values =
-                    deterministic_factor_mean_vectors[factor_idx];
-                if (values.size() != n_rows) return false;
-                std::copy_n(values.data(), static_cast<std::size_t>(n_rows),
-                            factor_mean_buffer.data() +
-                                static_cast<std::size_t>(k * n_rows));
+            if (factor_mean_vectors == nullptr ||
+                !reduce_laplace_factor_vectors_in_grid_order(
+                    *factor_mean_vectors)) {
+                return false;
             }
-
-            linalg::ordered_sum_bcast(
-                factor_mean_buffer.data(), static_cast<int>(n_values));
             local_mean.setZero();
-            for (Eigen::Index k = 0; k < n_factors; ++k) {
+            for (std::size_t k = 0; k < state.factors.size(); ++k) {
                 const auto& factor =
                     state.factors[static_cast<std::size_t>(k)];
                 if (!factor.valid || !(factor.weight > 0.0)) continue;
-                const Eigen::Map<const Eigen::VectorXd> factor_mean(
-                    factor_mean_buffer.data() +
-                        static_cast<std::size_t>(k * n_rows),
-                    n_rows);
-                local_mean.noalias() += factor.weight * factor_mean;
+                local_mean.noalias() += factor.weight *
+                                        (*factor_mean_vectors)[k];
             }
         } else {
             if (local_mean.size() > std::numeric_limits<int>::max()) {
@@ -1752,18 +1772,6 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
     const int D = static_cast<int>(query.R.cols());
     if (N_im <= 0 || D <= 0) return false;
 
-    auto allreduce_sum = [&](FieldMatrixd& values) -> bool {
-#ifdef GPR_LINALG_SCALAPACK
-        if (state.signature.mpi_size > 1) {
-            if (values.size() > std::numeric_limits<int>::max()) return false;
-            MPI_Allreduce(MPI_IN_PLACE, values.data(),
-                          static_cast<int>(values.size()), MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
-        }
-#endif
-        return true;
-    };
-
     std::vector<Eigen::VectorXd> owned_factor_mean_vectors;
     const bool need_factor_means = variance_out != nullptr;
     if (!calculateLaplacePosteriorMean(
@@ -1776,6 +1784,10 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
         variance_out->R = query.R;
         variance_out->E = FieldMatrixd::Zero(1, N_im);
         variance_out->G = FieldMatrixd::Zero(N_im, D);
+        std::vector<FieldMatrixd> factor_variance_E(
+            state.factors.size(), FieldMatrixd::Zero(1, N_im));
+        std::vector<FieldMatrixd> factor_variance_G(
+            state.factors.size(), FieldMatrixd::Zero(N_im, D));
 
         laplace::ScopedKernelState kernel_guard(*sexpat_cov_func, sigma2,
                                                 lik_gaussian.get());
@@ -1804,15 +1816,21 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
 
             const FieldMatrixd dE = scratch_mu.E - mean_out.E;
             const FieldMatrixd dG = scratch_mu.G - mean_out.G;
-            variance_out->E.noalias() +=
-                factor.weight * (scratch_var.E + dE.cwiseProduct(dE));
-            variance_out->G.noalias() +=
-                factor.weight * (scratch_var.G + dG.cwiseProduct(dG));
+            factor_variance_E[k].noalias() =
+                scratch_var.E + dE.cwiseProduct(dE);
+            factor_variance_G[k].noalias() =
+                scratch_var.G + dG.cwiseProduct(dG);
         }
 
-        if (!allreduce_sum(variance_out->E) ||
-            !allreduce_sum(variance_out->G)) {
+        if (!reduce_laplace_factor_vectors_in_grid_order(factor_variance_E) ||
+            !reduce_laplace_factor_vectors_in_grid_order(factor_variance_G)) {
             return false;
+        }
+        for (std::size_t k = 0; k < state.factors.size(); ++k) {
+            const auto& factor = state.factors[k];
+            if (!factor.valid || !(factor.weight > 0.0)) continue;
+            variance_out->E.noalias() += factor.weight * factor_variance_E[k];
+            variance_out->G.noalias() += factor.weight * factor_variance_G[k];
         }
         variance_out->E = variance_out->E.cwiseMax(0.0);
         variance_out->G = variance_out->G.cwiseMax(0.0);
