@@ -250,9 +250,35 @@ typedef struct {
      * midpoint drops below this threshold (eV^2), skip the accurate
      * potential evaluation and use the GP mean. Zero or negative
      * disables the gate (default, MAP-equivalent behaviour). The
-     * LAPLACE / EB / SVGD variance is the calibrated choice. Tested
-     * sweet spot on d016 PET-MAD: 1e-5. */
+     * LAPLACE / EB / SVGD / LAPLACE_SLICE variance is the calibrated
+     * choice. Tested sweet spot on d016 PET-MAD: 1e-5. */
     double variance_accept_tau; /**< Default: 0.0 (gate off) */
+
+    /* Relative variance gate: skip accurate eval when posterior
+     * variance at the dimer midpoint drops below this fraction of
+     * the kernel signal variance (magnSigma2). Magn-invariant version
+     * of variance_accept_tau, recommended for production. Defaults
+     * are auto-set per uncertainty mode (PSIS-Laplace / INLA-Delta
+     * auto-enable at 1e-5 if this and variance_accept_tau are both
+     * <= 0); set explicitly to override. */
+    double variance_accept_tau_relative; /**< Default: 0.0 (auto) */
+
+    /* PSIS-Laplace / INLA-Delta switches for the LAPLACE_SLICE arm.
+     * Non-zero is true. All default to 0 (false) so the LAPLACE_SLICE
+     * mode runs the doubling slice sampler (Murray-Adams 2010), which
+     * is the validated baseline. Set use_psis_laplace=1 to switch to
+     * the Pareto-Smoothed Importance-Sampled Laplace approximation
+     * (Vehtari et al 2024 PSIS, arXiv:1507.02646 v9 + standard
+     * Laplace proposal). Then:
+     *   use_psis_deterministic=1 places K = 1 + 2 p samples on the
+     *     principal axes of H^{-1} (CCD axial grid; np-reproducible);
+     *     0 keeps the random IS draws (np-fragile, research only).
+     *   use_delta_method=1 replaces the per-call sampling loop with
+     *     the analytical INLA-Delta variance (Rue 2009 sec 3.2; bench
+     *     1.20-1.30x faster than MAP at np in {4, 8, 16}). */
+    int use_psis_laplace;        /**< Default: 0 (false) */
+    int use_psis_deterministic;  /**< Default: 1 (true; only fires when use_psis_laplace) */
+    int use_delta_method;        /**< Default: 0 (false) */
 
     int report_level;          /**< 0=silent, 1=summary. Default: 0 */
 } gpr_dimer_config_t;
@@ -301,7 +327,13 @@ int gpr_omp_max_threads(void);
 
 /* Uncertainty mode constants matching gpr::UncertaintyMode in
  * structures/Structures.h. Use with gpr_dimer_config_t.uncertainty_mode
- * and gpr_neb_config_t.uncertainty_mode. */
+ * and gpr_neb_config_t.uncertainty_mode.
+ *
+ * GPR_UQ_LAPLACE_SLICE is the slice-sampling Laplace marginalisation
+ * (Murray & Adams 2010 NIPS, Neal 2003 doubling slice). Combined with
+ * use_psis_laplace=1 + use_delta_method=1 it enables the analytical
+ * INLA-Delta variance (Rue 2009 sec 3.2; bench-validated 1.20-1.30x
+ * faster than MAP). */
 typedef enum {
     GPR_UQ_MAP = 0,
     GPR_UQ_BMA = 1,
@@ -325,9 +357,9 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * The layered-chain knobs (uncertainty_mode, use_psis_laplace,
  * use_psis_deterministic, use_delta_method, rff_features,
  * hyperparameter_mode, max_inner_iter_gp, inner_conv_tol) only matter
-     * for mode == GPR_NEB_GP_OIE / GPR_NEB_GP_AIE when a GP setup is supplied.
-     * The high-level C entry point does not carry GP setup state, so it uses
-     * the non-GP OIE branch by default.
+ * for mode == GPR_NEB_GP_OIE / GPR_NEB_GP_AIE when a GP setup is supplied.
+ * The high-level C entry point does not carry GP setup state, so it uses
+ * the non-GP OIE branch by default.
  */
 typedef struct {
     gpr_neb_mode_t mode;           /**< Evaluation mode. Default: OIE */
