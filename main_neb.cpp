@@ -72,7 +72,7 @@ struct CliArgs {
     int n_images = 8;                      // --nimages
     std::string potential = "lj";          // --potential
     const char* model_path = nullptr;      // --model
-    std::string nebmode = "gp_aie";        // --nebmode standard|aie|oie|gp_aie
+    std::string nebmode = "gp_oie";        // --nebmode standard|aie|oie|gp_oie
     bool climbing_image = true;            // --climbing-image
     double converged_force = 0.05;         // --converged-force eV/A
     int max_iterations = 200;              // --max-iterations
@@ -83,7 +83,7 @@ struct CliArgs {
     const char* output = "gpr_neb_out.h5"; // --output
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
-    // The gprn binary forwards each of these onto the GP_AIE GPNEBConfig
+    // The gprn binary forwards each of these onto the GP-OIE GPNEBConfig
     // so the bench downstream can flip between MAP / LAPLACE_SLICE /
     // PSIS-Laplace / INLA-Delta / RFF arms via the same flag spelling
     // it uses with gprd.
@@ -176,7 +176,7 @@ CliArgs parseCli(int argc, char** argv)
     if (!a.reactant_file || !a.product_file) {
         std::cerr << "Usage: gprn --reactant <r.con> --product <p.con> "
                      "[--nimages N] --potential <name> [--model path.pt] "
-                     "[--nebmode standard|aie|oie] [--converged-force eV/A] "
+                     "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
                      "[--max-iterations N] [--output gpr_neb_out.h5]\n";
         std::exit(1);
     }
@@ -278,7 +278,8 @@ gpr::neb::NEBMode parseNebMode(const std::string& s)
     if (s == "standard") return gpr::neb::NEBMode::Standard;
     if (s == "oie") return gpr::neb::NEBMode::OIE;
     if (s == "aie") return gpr::neb::NEBMode::AIE;
-    return gpr::neb::NEBMode::GP_AIE;  // default (real GP-accelerated AIE)
+    if (s == "gp_aie") return gpr::neb::NEBMode::GP_AIE;
+    return gpr::neb::NEBMode::GP_OIE;
 }
 
 // Mirror of main.cpp's --uncertainty-mode dispatch (lines 387-441).
@@ -306,7 +307,7 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
 }
 
 // Build the gp_setup callback that GPNEB will invoke once on entry to
-// the GP_AIE branch. Reloads the reactant .con frame to populate
+// the GP-OIE branch. Reloads the reactant .con frame to populate
 // (parameters, atoms_config) -- the same pair gprd builds via
 // loadAtomsConfigurationFromFrame + the canonical GP-default block.
 // Defaults mirror main.cpp lines 487-549.
@@ -492,7 +493,7 @@ int main(int argc, char** argv)
 
     // Layered-chain knobs (mirror gprd's main.cpp block at lines
     // 387-441). All forwarded onto the freshly built GP inside
-    // gpr::neb::gpNEB's GP_AIE branch via applyConfigToGP.
+    // gpr::neb::gpNEB's GP-OIE branch via applyConfigToGP.
     config.uncertainty_mode = parseUncertaintyMode(cli.uncertainty_mode);
     config.use_psis_laplace = cli.use_psis_laplace;
     config.use_psis_deterministic = cli.use_psis_deterministic;
@@ -500,10 +501,11 @@ int main(int argc, char** argv)
     config.rff_features = cli.rff_features;
     config.hyperparameter_mode = parseHyperparameterMode(cli.hyperparameter_mode);
 
-    // Build the GP-setup callback only when GP_AIE is requested.
+    // Build the GP-setup callback only when a GP-OIE spelling is requested.
     // Standard / AIE / OIE legacy branches don't touch the GP and
     // shouldn't pay the .con re-load cost.
-    if (config.mode == gpr::neb::NEBMode::GP_AIE) {
+    if (config.mode == gpr::neb::NEBMode::GP_AIE ||
+        config.mode == gpr::neb::NEBMode::GP_OIE) {
         config.gp_setup = makeGpSetup(cli.reactant_file, cli.use_prune);
     }
     // The variance gate is only consumed by AtomicDimer (gprd); accept

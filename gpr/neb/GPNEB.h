@@ -41,11 +41,8 @@ enum class NEBMode {
     AIE,       // All Images Evaluated with GP inner relaxation
                 // (legacy: every iter retrains, oracle every image)
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
-    GP_AIE,    // True GP-accelerated AIE with internal GP inner relaxation;
-               // each outer iter does a GP relaxation of all intermediate
-               // images then a single oracle eval at the worst image
-               // (max variance with non-MAP modes, max GP force otherwise).
-               // Default for the gprn driver post layered-chain merge.
+    GP_AIE,    // Compatibility spelling for the GP-OIE branch.
+    GP_OIE,    // GP inner relaxation, then one oracle eval at the selected image.
 };
 
 /**
@@ -69,7 +66,7 @@ using VarianceEstimator =
  * @brief Configuration for GP-NEB.
  */
 struct GPNEBConfig {
-    NEBMode mode = NEBMode::GP_AIE;
+    NEBMode mode = NEBMode::GP_OIE;
     double conv_tol = 0.01;           // max force convergence
     int max_outer_iter = 50;
     int max_inner_iter = 100;         // GP inner relaxation iterations
@@ -86,14 +83,16 @@ struct GPNEBConfig {
     bool use_triplet = false;         // evaluate i-1, i, i+1
     unsigned int seed = 42;
     bool verbose = true;
+    bool has_initial_path = false;
+    EigenMatrix initial_path;
 
-    // ---- GP_AIE-specific knobs (mirror gprd CLI surface) ----------------
+    // ---- GP-OIE-specific knobs (mirror gprd CLI surface) ----------------
     //
     // Mirror of the dimer's --uncertainty-mode / --use-psis-laplace /
     // --use-delta-method / --rff-features chain so the gprn driver can
     // exercise the same layered MAP / LAPLACE_SLICE / RFF arms as gprd.
     // Each knob is forwarded one-to-one onto the freshly built
-    // GaussianProcessRegression in the GP_AIE branch (see GPNEB.cpp).
+    // GaussianProcessRegression in the GP-OIE branch (see GPNEB.cpp).
     //
     // No hidden across-iter cache state on the GP: each outer iter
     // retrains from scratch on the accumulated training observations
@@ -105,16 +104,25 @@ struct GPNEBConfig {
     int rff_features = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 50;       // GP_AIE inner relaxation steps
-    double inner_conv_tol = 1e-3;     // GP_AIE inner-loop GP-force tolerance
+    int max_inner_iter_gp = 50;       // GP-OIE inner relaxation steps
+    double inner_conv_tol = 1e-3;     // GP-OIE inner-loop GP-force tolerance
+    DistanceMetricType trust_metric = DistanceMetricType::EMD;
+    bool use_adaptive_trust = true;
+    double trust_radius = 0.5;
+    double trust_adaptive_A = 1.3;
+    double trust_adaptive_floor = 0.25;
+    double trust_t_min = 0.15;
+    double trust_delta_explore = 0.35;
+    int trust_half_life = 50;
+    double trust_ratio_at_limit = 0.4;
 
-    // GP_AIE handoff bridge: caller supplies a callback that builds the
+    // GP-OIE handoff bridge: caller supplies a callback that builds the
     // (parameters, atoms_config) pair the GP needs to .initialize().
     // Kept as a callback rather than holding a copy of those structures
     // so the lightweight GPNEBConfig stays POD-ish; the callback is
     // populated by main_neb.cpp from the loaded .con frame. Empty in
-    // unit tests / direct in-process callers, in which case GP_AIE
-    // falls back to the legacy AIE path.
+    // unit tests / direct in-process callers, in which case GP-OIE
+    // uses acquisition without an internal GP.
     std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
         gp_setup;
 

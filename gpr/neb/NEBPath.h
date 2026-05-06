@@ -55,6 +55,14 @@ public:
             int n_images, double spring_constant = 0.1);
 
     /**
+     * @brief Initialize path from explicit image positions.
+     *
+     * @param image_positions Matrix with one image per row, endpoints included.
+     * @param spring_constant NEB spring constant k
+     */
+    NEBPath(const EigenMatrix& image_positions, double spring_constant = 0.1);
+
+    /**
      * @brief Initialize from IDPP (image dependent pair potential) interpolation.
      *
      * Better initial path than linear interpolation for molecular systems.

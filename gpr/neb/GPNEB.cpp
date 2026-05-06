@@ -11,6 +11,7 @@
 #include <random>
 
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/TrustRadius.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -64,7 +65,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
 }
 
-// GP_AIE inner loop step clip: bound each image's coordinate update so
+// GP-OIE inner loop step clip: bound each image's coordinate update so
 // no single relaxation step displaces an atom by more than max_step
 // Angstrom (matches the legacy AIE clip at line 90 of the original
 // gpNEB body).
@@ -171,6 +172,30 @@ int pickWorstImage(NEBPath& path,
     return best;
 }
 
+bool isGpOieMode(NEBMode mode)
+{
+    return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
+}
+
+double gpOieTrustThreshold(const GPNEBConfig& config, int n_training)
+{
+    if (config.trust_metric == DistanceMetricType::MAX_1D_LOG) {
+        return std::abs(std::log(config.trust_ratio_at_limit));
+    }
+    if (!config.use_adaptive_trust) return config.trust_radius;
+
+    const double half_life =
+        std::max(1.0, static_cast<double>(config.trust_half_life));
+    const double n = std::max(0, n_training);
+    const double adaptive =
+        config.trust_t_min +
+        config.trust_delta_explore * (1.0 - std::exp(-std::log(2.0) * n /
+                                                     half_life));
+    const double earned =
+        config.trust_adaptive_A * adaptive + config.trust_adaptive_floor;
+    return std::min(earned, config.trust_radius);
+}
+
 }  // namespace
 
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
@@ -180,10 +205,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     GPNEBResult result;
 
     // Initialize path
-    auto path_ptr = std::make_unique<NEBPath>(initial, final_state, n_images,
-                                              config.spring_constant);
+    std::unique_ptr<NEBPath> path_ptr;
+    if (config.has_initial_path) {
+        path_ptr = std::make_unique<NEBPath>(config.initial_path,
+                                             config.spring_constant);
+    } else {
+        path_ptr = std::make_unique<NEBPath>(initial, final_state, n_images,
+                                             config.spring_constant);
+    }
     NEBPath& path = *path_ptr;
-    if (config.use_idpp && config.n_atoms > 0) {
+    if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         path.initializeIDPP(config.n_atoms, false);
     }
 
@@ -206,20 +237,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.oracle_calls++;
     }
 
-    // Initial evaluation of all intermediate images
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        auto [e, g] = oracle(path.image(i).positions);
-        path.image(i).energy = e;
-        path.image(i).gradient = g;
-        path.image(i).evaluated = true;
-        result.oracle_calls++;
+    const bool uses_one_image_eval =
+        config.mode == NEBMode::OIE || isGpOieMode(config.mode);
+
+    if (!uses_one_image_eval) {
+        for (int i = 1; i < path.numImages() - 1; ++i) {
+            auto [e, g] = oracle(path.image(i).positions);
+            path.image(i).energy = e;
+            path.image(i).gradient = g;
+            path.image(i).evaluated = true;
+            result.oracle_calls++;
+        }
     }
 
     // Compute initial NEB forces
     path.computeNEBForces();
 
     // ------------------------------------------------------------------
-    // GP_AIE branch: real GP-accelerated AIE.
+    // GP-OIE branch: GP inner relaxation with one oracle acquisition.
     //
     // Outer iter:
     //   1. Build a fresh GP (no across-iter cache state per the cache-
@@ -236,7 +271,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Falls back to the legacy AIE loop if the caller didn't supply
     // gp_setup (in-process unit tests, callers without a .con frame).
     // ------------------------------------------------------------------
-    if (config.mode == NEBMode::GP_AIE && config.gp_setup) {
+    if (isGpOieMode(config.mode) && config.gp_setup) {
         gpr::InputParameters parameters;
         gpr::AtomsConfiguration atoms_config;
         config.gp_setup(parameters, atoms_config);
@@ -245,8 +280,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         gp.initialize(parameters, atoms_config);
         applyConfigToGP(config, gp);
 
-        // Initial training set: all already-evaluated images
-        // (endpoints + intermediates from the block above).
+        // Initial training set: evaluated path images.
         gpr::Observation training_obs;
         training_obs.clear();
         for (int i = 0; i < path.numImages(); ++i) {
@@ -268,40 +302,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         for (auto& v : velocities) {
             v = Eigen::VectorXd::Zero(initial.size());
         }
-        // QuickMin tuning: small dt + small max_step keep the chain in
-        // physically reasonable territory. The earlier (dt=0.05,
-        // max_step=0.1) tuning let velocities accumulate over the 50
-        // inner-iter cap and shot images through extreme geometries
-        // (e.g. atoms overlapping) -- the GP would dutifully predict an
-        // O(1000 eV) potential there and the final oracle pass would
-        // confirm it. dt=0.02 with max_step=0.04 A is the eOn dimer /
-        // ASE QuickMin default for atomic systems and keeps the per-
-        // step displacement < typical bond-length sensitivity.
         const double quickmin_dt = 0.02;
         const double quickmin_max_step = 0.04;
 
-        // Per-outer trust-region radius (Angstrom). Inner GP relaxation
-        // halts if any image moves more than this from its position at
-        // the start of the outer iter. This is the only check that
-        // prevents the inner loop from driving the chain into a GP
-        // mean-low-energy basin that is far from any training data --
-        // MAP has no posterior variance penalty, and the layered-chain
-        // (LAPLACE_SLICE / DELTA / RFF) modes only use variance to pick
-        // the next oracle target, not to constrain the inner descent.
-        // Without this clamp the GP says "image X has very low energy
-        // at position Y", QuickMin happily walks there, the oracle
-        // confirms +O(10-100) eV at Y, but the next outer iter's GP
-        // still says "low at Y" since one observation isn't enough to
-        // re-shape the kernel response. Empirically 0.3 A keeps the
-        // chain within the GP's reasonable extrapolation range.
-        const double trust_radius = 0.3;
-        std::vector<Eigen::VectorXd> outer_start_positions(path.numImages());
+        TrustRadius trust;
+        trust.setAtomsConfiguration(atoms_config);
+        trust.setDistanceMetric(config.trust_metric);
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v : velocities) v.setZero();
-            for (int i = 0; i < path.numImages(); ++i) {
-                outer_start_positions[i] = path.image(i).positions;
-            }
+            trust.setTrainingData(training_obs.R);
+            const double trust_threshold = gpOieTrustThreshold(
+                config, static_cast<int>(training_obs.R.rows()));
 
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
@@ -315,6 +327,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // narrow valleys around the saddle.
             int inner;
             bool inner_converged = false;
+            int trust_stop_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
             for (inner = 0; inner < config.max_inner_iter_gp; ++inner) {
                 bool gp_failed = false;
@@ -355,33 +368,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
 
-                // Trust-region halt: stop the inner loop the first time
-                // any intermediate image strays more than trust_radius A
-                // from its outer-iter start position. The chain still
-                // gets oracle-evaluated at this point and the next
-                // outer iter's retrained GP starts from the new
-                // training data, so the trust region tightens around
-                // genuinely supported geometries instead of letting the
-                // surrogate's mean drag the chain into hallucinated
-                // low-energy holes.
-                bool out_of_trust = false;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double drift =
-                        (path.image(i).positions
-                         - outer_start_positions[i]).norm();
-                    if (drift > trust_radius) {
-                        out_of_trust = true;
+                    const double d =
+                        trust.distanceToTraining(path.image(i).positions);
+                    if (d > trust_threshold) {
+                        trust_stop_idx = i;
                         break;
                     }
                 }
-                if (out_of_trust) break;
+                if (trust_stop_idx > 0) break;
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
             // worst_idx is selected at the GP-relaxed positions: max
             // posterior variance with a calibrated estimator (LAPLACE /
             // LAPLACE_SLICE), max GP NEB-force otherwise.
-            int worst_idx = pickWorstImage(path, config, gp);
+            int worst_idx = trust_stop_idx > 0 ? trust_stop_idx
+                                               : pickWorstImage(path, config, gp);
             const Eigen::VectorXd worst_positions =
                 path.image(worst_idx).positions;
             auto [e_oracle, g_oracle] = oracle(worst_positions);
@@ -503,9 +506,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Re-evaluate based on mode
         switch (config.mode) {
             case NEBMode::Standard:
-            case NEBMode::AIE:
-            case NEBMode::GP_AIE: {  // GP_AIE w/o gp_setup degrades to AIE
-                // Evaluate all intermediate images
+            case NEBMode::AIE: {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     auto [e, g] = oracle(path.image(i).positions);
                     path.image(i).energy = e;
@@ -515,6 +516,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 break;
             }
 
+            case NEBMode::GP_AIE:
+            case NEBMode::GP_OIE:
             case NEBMode::OIE: {
                 // Select image(s) to evaluate via acquisition strategy.
                 int n_int = path.numIntermediate();

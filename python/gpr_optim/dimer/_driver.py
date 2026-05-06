@@ -76,18 +76,24 @@ class GPDimer:
         """True if the GP came in pre-fit (typically from a GPNEB run)."""
         return bool(self.gp.is_fit)
 
+    def _make_force_callback(self):
+        def _force_callback(positions, atomic_numbers, forces, box):
+            local_atoms = self.atoms.copy()
+            local_atoms.set_positions(np.asarray(positions, dtype=np.float64))
+            local_atoms.calc = self.oracle
+            energy = float(local_atoms.get_potential_energy())
+            forces[...] = local_atoms.get_forces()
+            self.gp.add_observation(local_atoms)
+            return energy
+
+        return _force_callback
+
     def run(self, fmax: float = 0.05, steps: int = 200) -> bool:
         """Run dimer until convergence or step cap.
 
-        The current implementation is the bind-and-call path: it
-        invokes the C++ ``atmd::AtomicDimer`` through the nanobind
-        binding with the GP's chain config applied. Warm-start
-        (inheriting the GP's accumulated observations) requires the
-        ``atmd::AtomicDimer::initializeFromSurrogate`` C++ entry that
-        the handoff design doc identifies as Phase 3 -- until then
-        warm-start runs perform the same cold SCG fit as a fresh
-        GPDimer; the inherited GP's observations seed the next
-        oracle eval but don't bypass the SCG.
+        The driver invokes the C++ ``atmd::AtomicDimer`` through the
+        nanobind binding, seeds it with the shared GP observations, and
+        applies the GP's layered-chain config to the dimer's internal model.
 
         Returns
         -------
@@ -111,10 +117,13 @@ class GPDimer:
         positions_flat = self.atoms.get_positions().reshape(1, -1).astype(
             np.float64
         )
-        init_obs = Observation()
-        init_obs.R = np.zeros((0, 3 * n_atoms), dtype=np.float64)
-        init_obs.E = np.zeros((0, 1), dtype=np.float64)
-        init_obs.G = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+        if self.gp.n_observations > 0:
+            init_obs = self.gp.to_observation()
+        else:
+            init_obs = Observation()
+            init_obs.R = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+            init_obs.E = np.zeros((0, 1), dtype=np.float64)
+            init_obs.G = np.zeros((0, 3 * n_atoms), dtype=np.float64)
 
         init_middle = Observation()
         init_middle.R = positions_flat
@@ -126,33 +135,11 @@ class GPDimer:
         dimer = AtomicDimer()
         dimer.initialize(params, init_obs, init_middle, orient_flat, cfg)
         # Apply the layered chain to the dimer's internal GP
-        dimer_gp = dimer.get_gpr_model() if hasattr(
-            dimer, "get_gpr_model"
-        ) else None
+        dimer_gp = dimer.get_gpr_model()
         if dimer_gp is not None:
             self.gp.chain._apply_to_gpr_model(dimer_gp)
 
-        # Wire the ASE Calculator in through PotentialWrapper.
-        # Each oracle call also gets pushed into the shared GP via
-        # add_observation so post-Dimer the GP reflects the full
-        # NEB+Dimer accumulated state.
-        def _force_callback(N, R_ptr, atomicNrs_ptr, F_ptr, U_ptr,
-                            variance_ptr, box_ptr):
-            R = np.frombuffer(R_ptr, dtype=np.float64,
-                              count=int(N) * 3).reshape(int(N), 3)
-            local_atoms = self.atoms.copy()
-            local_atoms.set_positions(R)
-            local_atoms.calc = self.oracle
-            U = float(local_atoms.get_potential_energy())
-            F = local_atoms.get_forces().copy()
-            np_F = np.frombuffer(F_ptr, dtype=np.float64,
-                                 count=int(N) * 3).reshape(int(N), 3)
-            np_F[...] = F
-            np_U = np.frombuffer(U_ptr, dtype=np.float64, count=1)
-            np_U[0] = U
-            self.gp.add_observation(local_atoms)
-
-        potential = PotentialWrapper(_force_callback)
+        potential = PotentialWrapper(self._make_force_callback())
 
         t0 = time.time()
         dimer.execute(potential)
@@ -165,25 +152,14 @@ class GPDimer:
                 init_middle.R[-1].reshape(n_atoms, 3)
             )
 
-        # Hook bindings (planned, not yet wired in nanobind):
-        #   dimer.is_converged() / .get_oracle_calls() /
-        #   .get_outer_iterations() / .get_energy()
         for attr, target in (
-            ("converged", "is_converged"),
-            ("oracle_calls", "get_oracle_calls"),
-            ("outer_iterations", "get_outer_iterations"),
-            ("energy_eV", "get_energy"),
+            ("oracle_calls", "get_total_force_calls"),
+            ("outer_iterations", "get_iterations"),
+            ("energy_eV", "get_final_energy"),
         ):
-            if hasattr(dimer, target):
-                setattr(self, attr, type(getattr(self, attr))(
-                    getattr(dimer, target)()
-                ))
-            else:
-                # Fallback: dimer didn't bind the getter; leave the
-                # default. We DO have an accurate count from the GP's
-                # observation tally though.
-                if attr == "oracle_calls":
-                    self.oracle_calls = self.gp.n_observations
+            setattr(self, attr, type(getattr(self, attr))(
+                getattr(dimer, target)()
+            ))
 
         # Refit the shared GP on the post-Dimer observation set so
         # downstream code (e.g. a follow-up NEB stage, a free-energy

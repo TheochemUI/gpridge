@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
 
 namespace gpr {
 namespace neb {
@@ -38,6 +39,30 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
     for (auto& f : neb_forces_) {
         f.resize(initial.size());
         f.setZero();
+    }
+}
+
+NEBPath::NEBPath(const EigenMatrix& image_positions, double spring_constant)
+    : spring_constant_(spring_constant)
+{
+    if (image_positions.rows() < 2 || image_positions.cols() == 0) {
+        throw std::invalid_argument(
+            "NEBPath image_positions must contain at least two non-empty rows");
+    }
+
+    const int total = static_cast<int>(image_positions.rows());
+    const int n_coords = static_cast<int>(image_positions.cols());
+    images_.resize(total);
+    neb_forces_.resize(total);
+
+    for (int i = 0; i < total; ++i) {
+        images_[i].positions = image_positions.row(i).transpose();
+        images_[i].gradient = Eigen::VectorXd::Zero(n_coords);
+        images_[i].is_endpoint = (i == 0 || i == total - 1);
+    }
+
+    for (auto& f : neb_forces_) {
+        f = Eigen::VectorXd::Zero(n_coords);
     }
 }
 
