@@ -128,6 +128,14 @@ def populate_message_from_toml(config: dict, schema_module):
         early = config["early_stopping"]
         params.earlyStopping.distMetric = early.get("dist_metric", "emd")
         params.earlyStopping.threshold = early.get("threshold", 1.2)
+        params.earlyStopping.useAdaptiveThreshold = early.get(
+            "use_adaptive_threshold", False
+        )
+        params.earlyStopping.adaptiveA = early.get("adaptive_A", 1.3)
+        params.earlyStopping.adaptiveFloor = early.get("adaptive_floor", 0.25)
+        params.earlyStopping.tMin = early.get("t_min", 0.15)
+        params.earlyStopping.deltaExplore = early.get("delta_explore", 0.35)
+        params.earlyStopping.halfLife = early.get("half_life", 50)
 
     if "pruning" in config:
         pruning = config["pruning"]
