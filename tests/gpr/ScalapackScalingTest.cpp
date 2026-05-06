@@ -957,6 +957,87 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
         << "max |gradient diff| = " << gradient_diff.cwiseAbs().maxCoeff();
 }
 
+TEST_F(ScalapackScalingTest,
+       PetmadTileExactCurvatureMatchesDenseLocalFiniteDifference)
+{
+    buildProblem(5, 14);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double energy0 = 0.0;
+    Eigen::VectorXd gradient0;
+    gpr::EnergyAndGradient eg0(energy0, gradient0);
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg0);
+    ASSERT_TRUE(std::isfinite(eg0.energy));
+    ASSERT_EQ(gradient0.size(), w.size());
+    ASSERT_TRUE(gradient0.allFinite());
+
+    const Eigen::VectorXd direction = -gradient0;
+    ASSERT_GT(direction.norm(), 0.0);
+
+    double exact_curvature = 0.0;
+    ASSERT_TRUE(gpr_model.evaluateDirectionalCurvature(
+        x_ind, x, y, direction, exact_curvature));
+    ASSERT_TRUE(std::isfinite(exact_curvature));
+
+    const double sigma = 1e-4 / std::sqrt(direction.dot(direction));
+    Eigen::VectorXd grad_plus;
+    Eigen::VectorXd grad_minus;
+    double energy_plus = 0.0;
+    double energy_minus = 0.0;
+    gpr::EnergyAndGradient eg_plus(energy_plus, grad_plus);
+    gpr::EnergyAndGradient eg_minus(energy_minus, grad_minus);
+    gpr_model.evaluateEnergyAndGradientLocal(w + sigma * direction, x, x_ind,
+                                             y, eg_plus);
+    gpr_model.evaluateEnergyAndGradientLocal(w - sigma * direction, x, x_ind,
+                                             y, eg_minus);
+    ASSERT_TRUE(std::isfinite(eg_plus.energy));
+    ASSERT_TRUE(std::isfinite(eg_minus.energy));
+    ASSERT_EQ(grad_plus.size(), direction.size());
+    ASSERT_EQ(grad_minus.size(), direction.size());
+    ASSERT_TRUE(grad_plus.allFinite());
+    ASSERT_TRUE(grad_minus.allFinite());
+
+    const double fd_curvature =
+        direction.dot(grad_plus - grad_minus) / (2.0 * sigma);
+    const double scale =
+        std::max({1.0, std::fabs(exact_curvature), std::fabs(fd_curvature)});
+
+    EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
+}
+
 TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
 {
     buildProblem(12);
