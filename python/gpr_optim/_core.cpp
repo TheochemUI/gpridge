@@ -439,10 +439,9 @@ NB_MODULE(_core, m) {
               nb::object result = fn(pos, atnrs, forces_py, box_arr);
               double energy = nb::cast<double>(result);
 
-              // Ensure forces reach the C++ buffer.  If the numpy
-              // array exported by nanobind is already a view of F
-              // the memcpy is a harmless no-op; if DLPack produced
-              // a copy, this writes the actual forces back.
+              // Ensure forces reach the C++ buffer. The memcpy is a
+              // harmless no-op when nanobind exports a view of F; if
+              // DLPack produces a copy, this writes the forces back.
               auto f_out =
                   nb::cast<nb::ndarray<const double, nb::numpy>>(forces_py);
               if (f_out.data() != F)
@@ -534,7 +533,7 @@ NB_MODULE(_core, m) {
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
       .def("get_converged", &atmd::AtomicDimer::getConverged,
-           "True if the final force convergence criterion was met.")
+           "True when the final force convergence criterion is met.")
       .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
            nb::rv_policy::reference_internal,
            "Internal GaussianProcessRegression model owned by the dimer.")
@@ -891,7 +890,7 @@ NB_MODULE(_core, m) {
         "    The expensive force/energy callback. Called once per oracle\n"
         "    eval inside the GP-AIE loop.\n"
         "initial, final_state : 1D ndarray, len 3*N_atoms\n"
-        "    Reactant + product positions (already minimised on the same\n"
+        "    Reactant + product positions (minimised on the same\n"
         "    PES the oracle returns).\n"
         "n_images : int\n"
         "    Number of intermediate images (excluding endpoints).\n"

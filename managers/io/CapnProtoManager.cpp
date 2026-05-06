@@ -44,8 +44,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     capnp::FlatArrayMessageReader reader(wordPtr);
     auto paramsReader = reader.getRoot<::InputParameters>();
 
-    // --- Adapt from Cap'n Proto Reader to legacy gpr::InputParameters struct
-    // ---
+    // --- Adapt from Cap'n Proto reader to gpr::InputParameters ---
 
     // --- Run Selector ---
     auto runSelectorReader = paramsReader.getRunSelector();
@@ -95,14 +94,11 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         relaxationReader.getWarmupFromInitHyperparameters();
     parameters.islarge_num_iter.value =
         relaxationReader.getAssumeManyIterations() ? 1 : 0;
-    // Note: 'inittrans_nogp' is not present in the legacy struct, but if it
-    // were, the logic would be:
-    // !relaxationReader.getUseGprForInitialTranslation()
+    // 'inittrans_nogp' has no gpr::InputParameters field.
 
     auto relaxationConvergenceReader = relaxationReader.getConvergence();
     parameters.T_anglerot_gp.value = relaxationConvergenceReader.getAngle();
-    // The legacy code re-used T_dimer for the relaxation force criterion.
-    // If you had a separate legacy variable, you'd map `getForce()` to it here.
+    // gpr::InputParameters uses T_dimer for the relaxation force criterion.
 
     // Other problem parameters
     parameters.divisor_T_dimer_gp.value = problemReader.getDivisorTdimerGP();
@@ -186,8 +182,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             break;
         }
         case HyperparameterOptimizer::ADAM: {
-            parameters.optimization_alg.value =
-                "ADAM_opt";  // Assuming this legacy string
+            parameters.optimization_alg.value = "ADAM_opt";
             auto adamReader = optimizerReader.getAdam();
             parameters.learning_rate.value = adamReader.getLr();
             parameters.learning_rate_decay.value = adamReader.getLrd();

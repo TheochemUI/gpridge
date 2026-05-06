@@ -307,7 +307,7 @@ private:
      * @brief Check if the rotational convergence reached.
      *
      * @param orient Orientation of the dimer at the current step
-     * @param orient_old Orientation of the dimer at the previous step
+     * @param orient_old Reference orientation of the dimer
      * @param stop_criteria Stop criteria
      * @return True if the convergence reached, false otherwise
      */
@@ -415,8 +415,7 @@ private:
     bool final_converged_ = false;
 
     /**
-     * @brief Number of initial observations (used to compute how many
-     * new evaluations were added during the optimization).
+     * @brief Number of initial observations for counting new evaluations.
      */
     gpr::Index_t N_obs_init = 0;
 
@@ -465,10 +464,8 @@ private:
     double actdist_fro;
 
     /**
-     * Number of outer iterations where the hyperparameter optimization is
-     * started from values initialized based on the range of the current data
-     * (after that, the optimization is started from the values of the previous
-     * round)
+     * Number of outer iterations where the hyperparameter optimization starts
+     * from values initialized from the current data range.
      */
     gpr::Index_t num_bigiter_initparam;
 
@@ -493,7 +490,7 @@ private:
      */
     struct early_stopping_t {
         /**
-         * @brief The distance metric (e.g., EMD, RMSD) used to quantify the
+         * @brief The distance metric (e.g., EMD, RMSD) for quantifying the
          * change between two atomic configurations.
          */
         DistanceMetricType _dist_metric;

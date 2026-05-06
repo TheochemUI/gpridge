@@ -303,7 +303,7 @@ typedef struct {
  *        without re-compiling the caller against gpr_optim_config.h.
  *
  * Binding callers (eOn, ASE wrappers, Python ctypes) need to know:
- *  - which linalg backend was compiled in (ScaLAPACK requires MPI init,
+ *  - the active linalg backend (ScaLAPACK requires MPI init,
  *    Eigen does not, Kokkos / cuSolver have GPU prerequisites);
  *  - whether MPI is initialised on this rank (and the rank/size if so);
  *  - what OpenMP thread budget the GPR will use (driven by env vars
