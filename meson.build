@@ -132,6 +132,7 @@ if get_option('use_cutlass')
         'gpr_cutlass_gemm',
         files('gpr/linalg/CutlassGemm.cu'),
         dependencies: [cuda_dep],
+        link_language: 'cpp',
         install: get_option('do_install'),
     )
 endif
