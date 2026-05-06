@@ -18,6 +18,7 @@ extensions = [
     "autoapi.extension",
     "sphinx.ext.intersphinx",
     "sphinx_sitemap",
+    "myst_parser",
 ]
 
 templates_path = ["_templates"]

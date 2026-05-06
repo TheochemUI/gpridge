@@ -61,6 +61,7 @@ sphinx-sitemap = ">=2.6,<3"
 doxyrest = ">=2.1.2,<3"
 emacs = ">=30.2,<31"
 sphinx-autoapi = ">=3.8.0,<4"
+myst-parser = ">=4.0,<5"
 
 [feature.docs.tasks.setup-doxyrest]
 description = "Clone doxyrest into subprojects"

@@ -113,6 +113,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         Eigen::VectorXd g_pred = query.G.row(0).transpose();
         double g_norm = g_pred.norm();
+        if (!g_pred.allFinite() || !std::isfinite(g_norm)) {
+            break;
+        }
 
         // Check convergence
         if (g_norm < config.conv_tol) {
@@ -123,6 +126,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         // Simple steepest descent step on GP surface, clipped to max_move
         Eigen::VectorXd step = -g_pred;
         double step_norm = step.norm();
+        if (!step.allFinite() || !std::isfinite(step_norm)) {
+            break;
+        }
         if (step_norm > config.max_move) {
             step *= config.max_move / step_norm;
         }
@@ -138,15 +144,18 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         result.total_iterations = outer + 1;
 
-        if (min_dist <= config.trust_radius) {
+        if (min_dist < config.trust_radius) {
             x_curr = x_new;
-            result.x_final = x_curr;
             Observation accepted_query;
             accepted_query.R.resize(1, d);
             accepted_query.R.row(0) = x_curr.transpose();
             gp.calculatePotential(accepted_query);
-            result.e_final = accepted_query.E(0, 0);
-            result.g_final = accepted_query.G.row(0).transpose();
+            if (std::isfinite(accepted_query.E(0, 0)) &&
+                accepted_query.E(0, 0) < result.e_final) {
+                result.x_final = x_curr;
+                result.e_final = accepted_query.E(0, 0);
+                result.g_final = accepted_query.G.row(0).transpose();
+            }
             continue;
         }
 
