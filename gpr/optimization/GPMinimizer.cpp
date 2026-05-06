@@ -38,6 +38,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     result.e_final = e_init;
     result.g_final = g_init;
     double best_observed_energy = e_init;
+    Eigen::VectorXd best_observed_x = x_init;
+    Eigen::VectorXd best_observed_g = g_init;
 
     // Perturb initial point for GP diversity
     std::mt19937 rng(config.seed);
@@ -58,6 +60,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
                 result.x_final = x_p;
                 result.e_final = e_p;
                 result.g_final = g_p;
+                best_observed_x = x_p;
+                best_observed_g = g_p;
             }
         }
     }
@@ -114,7 +118,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
         Eigen::VectorXd g_pred = query.G.row(0).transpose();
         double g_norm = g_pred.norm();
         if (!g_pred.allFinite() || !std::isfinite(g_norm)) {
-            break;
+            x_curr = best_observed_x;
+            g_pred = best_observed_g;
+            g_norm = g_pred.norm();
+            if (!g_pred.allFinite() || !std::isfinite(g_norm)) {
+                break;
+            }
         }
 
         // Check convergence
@@ -172,6 +181,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             result.x_final = x_new;
             result.e_final = e_new;
             result.g_final = g_new;
+            best_observed_x = x_new;
+            best_observed_g = g_new;
         }
     }
 
