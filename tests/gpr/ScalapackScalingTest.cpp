@@ -1012,26 +1012,30 @@ TEST_F(ScalapackScalingTest,
         x_ind, x, y, direction, exact_curvature));
     ASSERT_TRUE(std::isfinite(exact_curvature));
 
-    const double sigma = 1e-4 / std::sqrt(direction.dot(direction));
-    Eigen::VectorXd grad_plus;
-    Eigen::VectorXd grad_minus;
-    double energy_plus = 0.0;
-    double energy_minus = 0.0;
-    gpr::EnergyAndGradient eg_plus(energy_plus, grad_plus);
-    gpr::EnergyAndGradient eg_minus(energy_minus, grad_minus);
-    gpr_model.evaluateEnergyAndGradientLocal(w + sigma * direction, x, x_ind,
-                                             y, eg_plus);
-    gpr_model.evaluateEnergyAndGradientLocal(w - sigma * direction, x, x_ind,
-                                             y, eg_minus);
-    ASSERT_TRUE(std::isfinite(eg_plus.energy));
-    ASSERT_TRUE(std::isfinite(eg_minus.energy));
-    ASSERT_EQ(grad_plus.size(), direction.size());
-    ASSERT_EQ(grad_minus.size(), direction.size());
-    ASSERT_TRUE(grad_plus.allFinite());
-    ASSERT_TRUE(grad_minus.allFinite());
+    auto finite_difference_curvature = [&](const double sigma) {
+        Eigen::VectorXd grad_plus;
+        Eigen::VectorXd grad_minus;
+        double energy_plus = 0.0;
+        double energy_minus = 0.0;
+        gpr::EnergyAndGradient eg_plus(energy_plus, grad_plus);
+        gpr::EnergyAndGradient eg_minus(energy_minus, grad_minus);
+        gpr_model.evaluateEnergyAndGradientLocal(w + sigma * direction, x,
+                                                 x_ind, y, eg_plus);
+        gpr_model.evaluateEnergyAndGradientLocal(w - sigma * direction, x,
+                                                 x_ind, y, eg_minus);
+        EXPECT_TRUE(std::isfinite(eg_plus.energy));
+        EXPECT_TRUE(std::isfinite(eg_minus.energy));
+        EXPECT_EQ(grad_plus.size(), direction.size());
+        EXPECT_EQ(grad_minus.size(), direction.size());
+        EXPECT_TRUE(grad_plus.allFinite());
+        EXPECT_TRUE(grad_minus.allFinite());
+        return direction.dot(grad_plus - grad_minus) / (2.0 * sigma);
+    };
 
-    const double fd_curvature =
-        direction.dot(grad_plus - grad_minus) / (2.0 * sigma);
+    const double sigma = 1e-4 / std::sqrt(direction.dot(direction));
+    const double fd_full = finite_difference_curvature(sigma);
+    const double fd_half = finite_difference_curvature(0.5 * sigma);
+    const double fd_curvature = (4.0 * fd_half - fd_full) / 3.0;
     const double scale =
         std::max({1.0, std::fabs(exact_curvature), std::fabs(fd_curvature)});
 
