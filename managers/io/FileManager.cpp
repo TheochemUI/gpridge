@@ -165,6 +165,13 @@ void FileManager::readInputFile(const std::string file_name,
     convertStringToValue(input_data, parameters.start_prune_at);
     convertStringToValue(input_data, parameters.nprune_vals);
     convertStringToValue(input_data, parameters.prune_threshold);
+    convertStringToValue(input_data, parameters.es_threshold);
+    convertStringToValue(input_data, parameters.es_use_adaptive_threshold);
+    convertStringToValue(input_data, parameters.es_adaptive_A);
+    convertStringToValue(input_data, parameters.es_adaptive_floor);
+    convertStringToValue(input_data, parameters.es_t_min);
+    convertStringToValue(input_data, parameters.es_delta_explore);
+    convertStringToValue(input_data, parameters.es_half_life);
 
     convertStringToString(input_data, parameters.method_rot);
     convertStringToString(input_data, parameters.method_trans);

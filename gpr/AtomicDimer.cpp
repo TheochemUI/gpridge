@@ -12,6 +12,7 @@
 
 #include "AtomicDimer.h"
 
+#include <algorithm>
 #include <cmath>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -66,6 +67,9 @@ AtomicDimer::AtomicDimer()
     early_params._use_adaptive_threshold = false;
     early_params._adaptive_A = 1.3;
     early_params._adaptive_floor = 0.25;
+    early_params._adaptive_t_min = 0.15;
+    early_params._adaptive_delta_explore = 0.35;
+    early_params._adaptive_half_life = 50;
     early_params._dist_metric = DistanceMetricType::EMD;
 }
 
@@ -459,42 +463,24 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
     double __dist{0};
     double thresh{0};
     if (early_params._use_adaptive_threshold) {
-        // thresh = std::max(early_params._adaptive_floor,
-        //                   early_params._adaptive_A / sqrt(num_atoms));
-
-        // This block implements an adaptive threshold that grows with the
-        // number of data points but is capped by a physically motivated,
-        // size-dependent upper limit. This prevents the step from becoming too
-        // large, even with many data points, and enforces a stricter learning
-        // curve at the beginning of the search.
-
-        // Assumption: Get the current number of data points in the history.
         const int num_data_points = static_cast<int>(all_obs.E.size());
 
-        // Unpack parameters for clarity.
-        const double t_min = 0.15;
-        // early_params._adaptive_t_min;  // e.g., 0.2
-        const double delta_t_explore = 0.35;  // 0.35
-        // early_params._adaptive_delta_t_explore;           // e.g., 0.4
-        const int n_half = 50;  // early_params._adaptive_n_half
+        const double t_min = early_params._adaptive_t_min;
+        const double delta_t_explore =
+            early_params._adaptive_delta_explore;
+        const int n_half = std::max(1, early_params._adaptive_half_life);
 
-        // Calculate the rate constant k from N_half.
         const double k = std::log(2.0) / n_half;
         const double earned_thresh =
             t_min + delta_t_explore * (1.0 - std::exp(-k * num_data_points));
 
-        const int num_atoms =
-            static_cast<int>(atoms_config.atoms_mov.type.size());
-        const double adaptive_A = early_params._adaptive_A;  // e.g., 1.3
-        const double adaptive_floor =
-            early_params._adaptive_floor;  // e.g., 0.2
+        const double num_atoms = std::max(
+            1.0, static_cast<double>(atoms_config.atoms_mov.type.size()));
+        const double adaptive_A = early_params._adaptive_A;
+        const double adaptive_floor = early_params._adaptive_floor;
         const double physical_limit =
             std::max(adaptive_floor, adaptive_A / std::sqrt(num_atoms));
-        // const double physical_limit = 10000;
 
-        // Part 3: The final threshold is the minimum of the two.
-        // The step can be as large as the data allows, but never larger than
-        // the physical limit.
         thresh = std::min(earned_thresh, physical_limit);
 
     } else {

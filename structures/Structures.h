@@ -473,6 +473,13 @@ struct InputParameters {
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};
     KeyValuePair<double> es_threshold = {"es_threshold", 1.2};
+    KeyValuePair<bool> es_use_adaptive_threshold = {
+        "es_use_adaptive_threshold", false};
+    KeyValuePair<double> es_adaptive_A = {"es_adaptive_A", 1.3};
+    KeyValuePair<double> es_adaptive_floor = {"es_adaptive_floor", 0.25};
+    KeyValuePair<double> es_t_min = {"es_t_min", 0.15};
+    KeyValuePair<double> es_delta_explore = {"es_delta_explore", 0.35};
+    KeyValuePair<int> es_half_life = {"es_half_life", 50};
 
     KeyValuePair<DistanceMetricType> fps_metric = {"fps_metric",
                                                    DistanceMetricType::EMD};

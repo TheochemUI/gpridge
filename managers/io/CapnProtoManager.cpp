@@ -151,6 +151,15 @@ void loadParametersFromCapnp(const std::string& binary_filename,
             throw("Shouldn't be here");
     }
     parameters.es_threshold.value = earlyStoppingReader.getThreshold();
+    parameters.es_use_adaptive_threshold.value =
+        earlyStoppingReader.getUseAdaptiveThreshold();
+    parameters.es_adaptive_A.value = earlyStoppingReader.getAdaptiveA();
+    parameters.es_adaptive_floor.value =
+        earlyStoppingReader.getAdaptiveFloor();
+    parameters.es_t_min.value = earlyStoppingReader.getTMin();
+    parameters.es_delta_explore.value =
+        earlyStoppingReader.getDeltaExplore();
+    parameters.es_half_life.value = earlyStoppingReader.getHalfLife();
 
     // --- Hyperparameter Optimizer ---
     auto optimizerReader = paramsReader.getOptimizer();

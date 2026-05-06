@@ -534,6 +534,10 @@ private:
          */
         double _adaptive_floor;
 
+        double _adaptive_t_min;
+        double _adaptive_delta_explore;
+        int _adaptive_half_life;
+
     } early_params;
 
     /**

@@ -79,6 +79,12 @@ curvatureMode = "exact"
 [early_stopping]
 dist_metric = "emd"
 threshold = 1.2
+use_adaptive_threshold = false
+adaptive_A = 1.3
+adaptive_floor = 0.25
+t_min = 0.15
+delta_explore = 0.35
+half_life = 50
 
 # --- Ancillary Modules ---
 [pruning]

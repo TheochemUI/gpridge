@@ -176,6 +176,14 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         cfg = config["early_stopping"]
         params.earlyStopping.distMetric = cfg.get("dist_metric", "emd")
         params.earlyStopping.threshold = cfg.get("threshold", 1.2)
+        params.earlyStopping.useAdaptiveThreshold = cfg.get(
+            "use_adaptive_threshold", False
+        )
+        params.earlyStopping.adaptiveA = cfg.get("adaptive_A", 1.3)
+        params.earlyStopping.adaptiveFloor = cfg.get("adaptive_floor", 0.25)
+        params.earlyStopping.tMin = cfg.get("t_min", 0.15)
+        params.earlyStopping.deltaExplore = cfg.get("delta_explore", 0.35)
+        params.earlyStopping.halfLife = cfg.get("half_life", 50)
 
     if "pruning" in config:
         cfg = config["pruning"]
