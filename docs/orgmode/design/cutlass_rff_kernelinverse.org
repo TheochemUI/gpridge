@@ -81,6 +81,12 @@ CUDA headers unless the CUTLASS option is enabled. The fallback header
 reports =compiled() == false= and throws from =gemm_nn= so CPU builds
 exercise the same facade without linking CUDA.
 
+CUTLASS builds keep CUDA off the core =gpr_optim= link line.  The
+facade uses =gpulite= to probe the CUDA runtime lazily, then opens the
+project-local =libgpr_cutlass_gemm= plugin only when an active RFF build
+actually requests a GEMM.  This prevents ScaLAPACK/MPI paths that skip
+RFF from paying CUDA runtime load/context overhead.
+
 * Build integration
 
 Meson uses explicit CUDA/CUTLASS options instead of overloading the
@@ -98,7 +104,10 @@ When =use_cutlass=true=:
 - add a CUTLASS include dependency from a wrap/subproject or a system
   include path;
 - define =GPR_HAVE_CUTLASS=;
-- compile =gpr/linalg/CutlassGemm.cu=;
+- compile =gpr/linalg/CutlassGemm.cpp= into the core library with
+  =gpulite=;
+- compile =gpr/linalg/CutlassGemm.cu= into the
+  =libgpr_cutlass_gemm= plugin;
 - select the CUTLASS architecture tag from =cutlass_cuda_arch=;
 - keep Python wheels on the existing Eigen/OpenMP path unless the user
   explicitly requests the CUDA build.
