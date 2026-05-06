@@ -68,10 +68,9 @@ public:
     {
         int nprow = static_cast<int>(std::sqrt(static_cast<double>(nprocs)));
         // Dimer/derivative kernels use compact observation tiles. A square
-        // BLACS grid over-fragments these panels at >=16 ranks; PET-MAD
-        // derivative tiles in the 64-128 row range stay stable on a 2-row
-        // process grid.
-        if (block_size <= 16 || (block_size >= 64 && block_size <= 128)) {
+        // BLACS grid over-fragments these panels at >=16 ranks; compact
+        // derivative tiles up to 128 rows stay stable on a 2-row process grid.
+        if (block_size <= 128) {
             if (nprocs == 2) {
                 nprow = 2;
             } else if (nprocs > 4) {
