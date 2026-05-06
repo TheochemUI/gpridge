@@ -9,6 +9,7 @@
 
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
+#include <cmath>
 #include <limits>
 
 namespace gpr {
@@ -108,6 +109,28 @@ void setupScgFixture(ScgFixtureData& data)
 
 }
 
+struct BarrierCurvatureProbe {
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.energy = 0.0;
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&,
+                                      double& curvature)
+    {
+        curvature = 0.0;
+        return true;
+    }
+};
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -179,6 +202,48 @@ TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
         std::max({1.0, std::fabs(exact_curvature), std::fabs(fd_curvature)});
 
     EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
+}
+
+TEST_F(SCGTest, exactCurvatureIncludesTailLowerBarrier)
+{
+    BarrierCurvatureProbe holder;
+    Eigen::VectorXd w(2);
+    w << 0.0, 0.1;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+    settings.lambda = 10.0;
+    settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+    settings.use_tail_lower_barrier = true;
+    settings.tail_lower_barrier = 0.0;
+
+    const double barrier_strength = 0.25;
+    const double gap0 = std::log(2.0) - w(0);
+    const double gap1 = w(1) - settings.tail_lower_barrier;
+    const double r0 = barrier_strength / gap0;
+    const double r1 = -barrier_strength / gap1;
+    const double p0 = -r0;
+    const double p1 = -r1;
+    const double kappa = p0 * p0 + p1 * p1;
+    const double gamma =
+        barrier_strength * p0 * p0 / (gap0 * gap0) +
+        barrier_strength * p1 * p1 / (gap1 * gap1);
+    const double alpha = kappa / (gamma + settings.lambda * kappa);
+    const Eigen::Vector2d expected(w(0) + alpha * p0, w(1) + alpha * p1);
+
+    scg.setAlgorithmSettings(settings);
+    scg.optimize(x, x_ind, y, w,
+                 &BarrierCurvatureProbe::evaluateEnergyAndGradient, holder,
+                 barrier_strength);
+
+    EXPECT_NEAR(w(0), expected(0), 1e-12);
+    EXPECT_NEAR(w(1), expected(1), 1e-12);
 }
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
