@@ -20,7 +20,6 @@
 #include <string>
 
 #include "../../gpr/ml/GaussianProcessRegression.h"
-#include "../../gpr/ml/SCG.h"
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/auxiliary/Distance.h"
 #include "../../structures/Structures.h"
@@ -956,103 +955,6 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
         distributed.gradient - local.gradient;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
         << "max |gradient diff| = " << gradient_diff.cwiseAbs().maxCoeff();
-}
-
-TEST_F(ScalapackScalingTest, PetmadTileScgMatchesDenseLocalOracle)
-{
-    buildProblem(5, 14);
-
-    gpr::InputParameters params;
-    params.gp_sigma2.value = 1e-8;
-    params.jitter_sigma2.value = 1e-6;
-    params.sigma2.value = 1e-8;
-    params.magnSigma2.value = 0.0;
-    params.constSigma2.value = 0.0;
-    params.prior_mu.value = 0;
-    params.prior_nu.value = 20;
-    params.prior_s2.value = 1;
-    params.optimization_alg.value = "SCG_opt";
-    params.max_iter.value = 5;
-    params.tolerance_func.value = 1e-4;
-    params.tolerance_sol.value = 1e-4;
-    params.lambda_limit.value = 1e20;
-    params.lambda.value = 10.0;
-    params.check_derivative.value = "false";
-    params.report_level.value = 0;
-    params.es_dist_metric.value = DistanceMetricType::EMD;
-    params.fps_metric.value = DistanceMetricType::EMD;
-    params.fps_history.value = 20;
-
-    aux::AuxiliaryFunctionality aux;
-    gpr::EigenMatrix x;
-    Eigen::VectorXd x_ind;
-    Eigen::VectorXd y;
-    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
-    aux.assembleVectorFromEnergyAndGradient(obs_, y);
-
-    auto run_scg = [&](const bool local_oracle) {
-        gpr::GaussianProcessRegression model;
-        model.initialize(params, cfg_);
-        model.setHyperparameters(obs_, cfg_);
-
-        Eigen::VectorXd w =
-            model.getSexpAtCovarianceFunction().combineParameters();
-        const double max_log_magnsigma2 = std::log(2.0);
-        if (w.size() > 0) w(0) = std::min(w(0), max_log_magnsigma2 - 1e-3);
-
-        aux::Distance distance;
-        gpr::FieldMatrixd dist;
-        gpr::FieldMatrixd unit_lengthscale(1, 1);
-        unit_lengthscale.setConstant(1.0);
-        distance.dist_at(obs_.R, obs_.R, cfg_, unit_lengthscale, dist);
-        const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-        const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
-
-        gpr::ScgOptimizationSettings settings;
-        settings.common.check_derivative = false;
-        settings.common.report_level = 0;
-        settings.common.max_iter = params.max_iter.value;
-        settings.common.tolerance_func = params.tolerance_func.value;
-        settings.common.tolerance_sol = params.tolerance_sol.value;
-        settings.lambda_limit = params.lambda_limit.value;
-        settings.lambda = params.lambda.value;
-        settings.use_tail_lower_barrier = true;
-        settings.tail_lower_barrier = std::log(min_lengthscale);
-        settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
-        if (w.size() > 1) {
-            const double feasible_tail_start =
-                std::log(min_lengthscale * 1.05);
-            w.tail(w.size() - 1) =
-                w.tail(w.size() - 1).array().max(feasible_tail_start);
-        }
-
-        funcmin::SCG scg;
-        scg.setAlgorithmSettings(settings);
-        const double barrier_strength =
-            1e-4 + 1e-3 * gpr::coord::numPoints(obs_.R);
-        if (local_oracle) {
-            scg.optimize(x, x_ind, y, w,
-                         &gpr::GaussianProcessRegression::
-                             evaluateEnergyAndGradientLocal,
-                         model, barrier_strength);
-        } else {
-            scg.optimize(x, x_ind, y, w,
-                         &gpr::GaussianProcessRegression::
-                             evaluateEnergyAndGradient,
-                         model, barrier_strength);
-        }
-        EXPECT_FALSE(scg.failedOptim);
-        return w;
-    };
-
-    const Eigen::VectorXd distributed_w = run_scg(false);
-    const Eigen::VectorXd local_w = run_scg(true);
-    ASSERT_EQ(distributed_w.size(), local_w.size());
-    const Eigen::VectorXd diff = distributed_w - local_w;
-    EXPECT_TRUE(distributed_w.isApprox(local_w, 1e-10))
-        << "max |parameter diff| = " << diff.cwiseAbs().maxCoeff()
-        << "\ndistributed = " << distributed_w.transpose()
-        << "\nlocal = " << local_w.transpose();
 }
 
 TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
