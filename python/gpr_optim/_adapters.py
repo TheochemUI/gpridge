@@ -133,7 +133,7 @@ def observation_from_ase(atoms_list):
     for i, atoms in enumerate(atoms_list):
         R[i, :] = atoms.get_positions().flatten()
         E[i, 0] = atoms.get_potential_energy()
-        G[i, :] = atoms.get_forces().flatten()
+        G[i, :] = -atoms.get_forces().flatten()
 
     obs = Observation()
     obs.R = R
