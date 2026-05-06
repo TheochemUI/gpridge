@@ -468,6 +468,7 @@ if get_option('with_tests')
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
+        link_language: 'cpp',
         install: true,
     )
 
@@ -480,6 +481,7 @@ if get_option('with_tests')
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
+        link_language: 'cpp',
         install: true,
     )
 
