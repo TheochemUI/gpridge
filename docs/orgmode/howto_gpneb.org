@@ -53,7 +53,7 @@ The OIE mode selects which image to evaluate next. Four strategies:
 |----------+----------+----------|
 | MaxVariance | Highest GP uncertainty | Exploration |
 | MaxForce | Highest NEB force | Exploitation |
-| UCB | |F| + kappa * sigma | Balanced |
+| UCB | Force norm plus kappa * sigma | Balanced |
 | ThompsonSampling | Sample from GP posterior | Adaptive |
 
 =ThompsonSampling= is recommended for most cases. It naturally transitions
