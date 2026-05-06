@@ -204,8 +204,8 @@ constexpr double kScalapackRelTol = 1e-10;
 
 // Assemble the tile-distributed K buffer from a dense fixture by routing
 // through ScalapackState::scatter. At np=1 this is a memcpy under a 1x1
-// BLACS grid; at np>1 it would use Cpdgemr2d / Bcast as wired in
-// ScalapackState. The descriptor is filled in-place by scatter().
+// BLACS grid; at np>1 Cpdgemr2d redistributes root-owned dense input into the
+// block-cyclic layout. The descriptor is filled in-place by scatter().
 std::vector<double> makeDistributedK(const gpr::EigenMatrix& K,
                                      int* desc_out)
 {
