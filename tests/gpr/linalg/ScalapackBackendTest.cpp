@@ -232,6 +232,13 @@ TEST(ScalapackBackendTest, TraceProduct)
 }
 
 #ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, RecommendedGridKeepsDerivativeTilesPanelWide)
+{
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 79), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 128), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
+}
+
 TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
 {
     auto& st = gpr::linalg::ScalapackState::instance();
