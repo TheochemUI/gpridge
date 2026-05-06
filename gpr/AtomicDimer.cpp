@@ -542,7 +542,7 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
 {
     if (iter_counter == iter_limit - 1) {
         log_man << "WARNING: Maximum number of iterations " << iter_counter
-                << " was reached during the " << message << ".\n";
+                << " is reached during the " << message << ".\n";
     }
 }
 

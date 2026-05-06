@@ -120,12 +120,12 @@ class GPRCalculator(_CALC_BASE):
 
     @property
     def total_inner_calls(self):
-        """Number of times the inner calculator was called."""
+        """Number of inner-calculator evaluations."""
         return self._inner_calls
 
     @property
     def total_gpr_calls(self):
-        """Number of times the GP surrogate was used."""
+        """Number of GP surrogate evaluations."""
         return self._gpr_calls
 
     def calculate(self, atoms=None, properties=None, system_changes=None):
@@ -233,7 +233,7 @@ class GPRCalculator(_CALC_BASE):
         self._is_trained = True
 
     def _apply_layered_chain(self, gp):
-        """Apply the layered-chain CLI-mirror knobs to a freshly-built GP.
+        """Apply the layered-chain CLI-mirror knobs to a GP model.
 
         Centralised here so all training paths agree on the configuration
         order. Resolves the user-facing string labels against the bound enum
