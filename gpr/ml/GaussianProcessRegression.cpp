@@ -2255,30 +2255,50 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
                                      /*serial_per_rank=*/true);
-    if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+    prepareTrainingPermutation(x_ind);
+    EigenMatrix C_factor = C_local;
+    Eigen::VectorXd y_factor = y;
+    if (hasTrainingPermutation()) {
+        C_factor = gpr::permuteSymmetricMatrix(C_factor,
+                                               training_permutation_);
+        y_factor = permuteTrainingVector(y_factor);
+    }
+    if (jitter_sigma2 > 0.0) C_factor.diagonal().array() += jitter_sigma2;
     Eigen::VectorXd uDdim_local;
     extractUniqueIndices(x_ind, uDdim_local);
 
     Eigen::VectorXd alpha_local;
+    Eigen::VectorXd alpha_factor;
     Eigen::VectorXd b_local;
     EigenMatrix invC;
+    EigenMatrix invC_factor;
     double log_det = 0.0;
     bool factorise_ok = true;
 
-    Eigen::LLT<EigenMatrix> llt(C_local);
+    Eigen::LLT<EigenMatrix> llt(C_factor);
     if (llt.info() != Eigen::Success) {
         factorise_ok = false;
     } else {
         const auto& matrix_llt = llt.matrixLLT();
         const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
-        b_local = lower.solve(y);
-        alpha_local =
+        b_local = lower.solve(y_factor);
+        alpha_factor =
             lower.adjoint().solve(b_local);
         log_det = matrix_llt.diagonal().array().log().sum();
         // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
         const EigenMatrix L_inv =
-            lower.solve(EigenMatrix::Identity(n, n));
-        invC.noalias() = L_inv.transpose() * L_inv;
+            lower.solve(EigenMatrix::Identity(C_factor.rows(),
+                                              C_factor.cols()));
+        invC_factor.noalias() = L_inv.transpose() * L_inv;
+        if (hasTrainingPermutation()) {
+            alpha_local =
+                gpr::unpermuteVector(alpha_factor, training_permutation_);
+            invC = gpr::unpermuteSymmetricMatrix(invC_factor,
+                                                 training_permutation_);
+        } else {
+            alpha_local = alpha_factor;
+            invC = invC_factor;
+        }
     }
 
     if (!factorise_ok) {
