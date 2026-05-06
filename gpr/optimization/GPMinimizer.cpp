@@ -153,7 +153,8 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
 
         result.total_iterations = outer + 1;
 
-        if (min_dist < config.trust_radius) {
+        const double trusted_inner_radius = 0.95 * config.trust_radius;
+        if (min_dist < trusted_inner_radius) {
             x_curr = x_new;
             Observation accepted_query;
             accepted_query.R.resize(1, d);
