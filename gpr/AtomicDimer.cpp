@@ -679,18 +679,15 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // inter-atomic distance of the observed data point, i.e.,
         // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055
         // )
-        if (inner_iter > 0) {
-            if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
-                if (!assume_many_iterations) {
-                    R_previous = middle_point.R;
-                    orient_previous = orient;
-                }
-                log_man
-                    << "Stopped the relaxation phase after " << inner_iter + 1
+        if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+            if (!assume_many_iterations) {
+                R_previous = middle_point.R;
+                orient_previous = orient;
+            }
+            log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
-                break;
-            }
+            break;
         }
 
         // Otherwise accept the step and continue the relaxation
