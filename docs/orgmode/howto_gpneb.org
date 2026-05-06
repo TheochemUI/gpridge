@@ -88,6 +88,12 @@ from =trust_t_min= by =trust_delta_explore= with the configured
 training-data half-life. =--trust-metric max1dlog= uses
 =abs(log(trust_ratio_at_limit))= as the threshold.
 
+Atomic dimer uses the same EMD trust calculation through
+=es_use_adaptive_threshold=, =es_t_min=, =es_delta_explore=,
+=es_half_life=, =es_adaptive_A=, and =es_adaptive_floor=. The fixed
+GPRD path remains the default: =es_dist_metric= is =EMD= and
+=es_threshold= is =1.2=.
+
 ** IDPP path initialization
 
 For molecular systems, use IDPP instead of linear interpolation:

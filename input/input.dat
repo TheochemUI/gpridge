@@ -85,6 +85,19 @@ disp_max = 0.5
 % distance of the observed data point.
 ratio_at_limit = 0.666666666666667
 
+% EMD/RMSD early stopping trust threshold for GP-surface dimer steps.
+% With es_use_adaptive_threshold = false, es_threshold is used directly.
+% With es_use_adaptive_threshold = true, the threshold grows from es_t_min
+% by es_delta_explore and is capped by max(es_adaptive_floor,
+% es_adaptive_A/sqrt(num_atoms)).
+es_threshold = 1.2
+es_use_adaptive_threshold = false
+es_t_min = 0.15
+es_delta_explore = 0.35
+es_half_life = 50
+es_adaptive_A = 1.3
+es_adaptive_floor = 0.25
+
 % 'num_bigiter_initloc' defines the number of outer iterations started from the initial location 'R_init'.
 % After that, each relaxation phase is started from the latest converged dimer.
 % Starting each round from the initial location may improve stability (and decrease outer iterations),
