@@ -130,7 +130,7 @@ cuda-nvcc = ">=13,<14"
 ninja = ">=1.13,<2"
 
 [feature.cutlass.tasks]
-test-cutlass-gemm = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include && meson compile -C bld-cutlass-gemm test_cutlass_gemm && meson test -C bld-cutlass-gemm test_cutlass_gemm --print-errorlogs" }
+test-cutlass-gemm = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include -Dcutlass_cuda_arch=89 && meson compile -C bld-cutlass-gemm test_cutlass_gemm && meson test -C bld-cutlass-gemm test_cutlass_gemm --print-errorlogs" }
 
 [feature.sympy_derivation.dependencies]
 python = ">=3.11,<3.13"

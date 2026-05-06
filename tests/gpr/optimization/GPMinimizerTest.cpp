@@ -92,4 +92,39 @@ TEST(GPMinimizerTest, TrajectoryTracked)
         << "Oracle calls should be >= trajectory entries";
 }
 
+TEST(GPMinimizerTest, InsideTrustStepDoesNotForceOracleEvaluation)
+{
+    Eigen::VectorXd x_init(6);
+    x_init << 0.0, 0.0, 0.0, 3.0, 0.0, 0.0;
+
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 2);
+    atoms_config.atoms_mov.type.setConstant(0);
+    atoms_config.pairtype.resize(1, 1);
+    atoms_config.pairtype(0, 0) = 0;
+    atoms_config.n_pt = 1;
+
+    int oracle_calls = 0;
+    auto counting_oracle = [&oracle_calls](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++oracle_calls;
+        return harmonic_oracle(x);
+    };
+
+    gpr::optim::MinimizationConfig config;
+    config.max_iter = 1;
+    config.max_oracle_calls = 10;
+    config.gp_train_iter = 5;
+    config.n_initial_perturb = 0;
+    config.trust_radius = 100.0;
+    config.conv_tol = -1.0;
+    config.verbose = false;
+
+    auto result = gpr::optim::gp_minimize(counting_oracle, x_init,
+                                           atoms_config, config);
+
+    EXPECT_EQ(oracle_calls, 1);
+    EXPECT_EQ(result.oracle_calls, 1);
+}
+
 }  // namespace

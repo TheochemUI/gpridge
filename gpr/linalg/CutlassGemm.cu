@@ -7,6 +7,7 @@
 #include <cuda_runtime_api.h>
 
 #include <cutlass/cutlass.h>
+#include <cutlass/arch/arch.h>
 #include <cutlass/gemm/device/gemm.h>
 #include <cutlass/layout/matrix.h>
 
@@ -30,9 +31,23 @@ void checkCutlass(::cutlass::Status status, const char* where)
 {
     if (status != ::cutlass::Status::kSuccess) {
         throw std::runtime_error(std::string(where) + ": CUTLASS status " +
-                                 std::to_string(static_cast<int>(status)));
+                                 ::cutlass::cutlassGetStatusString(status));
     }
 }
+
+#if defined(GPR_CUTLASS_ARCH_SM90)
+using CutlassArchTag = ::cutlass::arch::Sm90;
+#elif defined(GPR_CUTLASS_ARCH_SM89)
+using CutlassArchTag = ::cutlass::arch::Sm89;
+#elif defined(GPR_CUTLASS_ARCH_SM86)
+using CutlassArchTag = ::cutlass::arch::Sm86;
+#elif defined(GPR_CUTLASS_ARCH_SM80)
+using CutlassArchTag = ::cutlass::arch::Sm80;
+#elif defined(GPR_CUTLASS_ARCH_SM75)
+using CutlassArchTag = ::cutlass::arch::Sm75;
+#else
+using CutlassArchTag = ::cutlass::arch::Sm70;
+#endif
 
 template <typename T>
 class DeviceBuffer {
@@ -74,7 +89,19 @@ bool available() noexcept
         cudaGetLastError();
         return false;
     }
-    return device_count > 0;
+    if (device_count <= 0) return false;
+    int device = 0;
+    if (cudaGetDevice(&device) != cudaSuccess) {
+        cudaGetLastError();
+        return false;
+    }
+    cudaDeviceProp props{};
+    if (cudaGetDeviceProperties(&props, device) != cudaSuccess) {
+        cudaGetLastError();
+        return false;
+    }
+    const int cc = props.major * 10 + props.minor;
+    return cc >= CutlassArchTag::kMinComputeCapability;
 }
 
 EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B)
@@ -110,7 +137,8 @@ EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B)
     using Gemm = ::cutlass::gemm::device::Gemm<
         double, ::cutlass::layout::ColumnMajor,
         double, ::cutlass::layout::ColumnMajor,
-        double, ::cutlass::layout::ColumnMajor>;
+        double, ::cutlass::layout::ColumnMajor,
+        double, ::cutlass::arch::OpClassSimt, CutlassArchTag>;
 
     typename Gemm::Arguments args(
         {m, n, k},
@@ -121,6 +149,8 @@ EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B)
         {1.0, 0.0});
 
     Gemm gemm;
+    checkCutlass(gemm.can_implement(args),
+                 "cutlass::gemm::device::Gemm::can_implement");
     checkCutlass(gemm(args), "cutlass::gemm::device::Gemm");
     checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
 

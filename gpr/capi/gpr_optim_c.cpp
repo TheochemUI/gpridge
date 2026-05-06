@@ -398,6 +398,15 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.hyperparameter_mode = GPR_HOPT_SCG;
     c.max_inner_iter_gp = 50;
     c.inner_conv_tol = 1e-3;
+    c.trust_metric = GPR_DIST_EMD;
+    c.use_adaptive_trust = 1;
+    c.trust_radius = 0.5;
+    c.trust_adaptive_A = 1.3;
+    c.trust_adaptive_floor = 0.25;
+    c.trust_t_min = 0.15;
+    c.trust_delta_explore = 0.35;
+    c.trust_half_life = 50;
+    c.trust_ratio_at_limit = 0.4;
     return c;
 }
 
@@ -1156,6 +1165,16 @@ gpr_neb_t gpr_neb_search(
             config->hyperparameter_mode);
     neb_cfg.max_inner_iter_gp = config->max_inner_iter_gp;
     neb_cfg.inner_conv_tol = config->inner_conv_tol;
+    neb_cfg.trust_metric =
+        static_cast<DistanceMetricType>(config->trust_metric);
+    neb_cfg.use_adaptive_trust = (config->use_adaptive_trust != 0);
+    neb_cfg.trust_radius = config->trust_radius;
+    neb_cfg.trust_adaptive_A = config->trust_adaptive_A;
+    neb_cfg.trust_adaptive_floor = config->trust_adaptive_floor;
+    neb_cfg.trust_t_min = config->trust_t_min;
+    neb_cfg.trust_delta_explore = config->trust_delta_explore;
+    neb_cfg.trust_half_life = config->trust_half_life;
+    neb_cfg.trust_ratio_at_limit = config->trust_ratio_at_limit;
 
     // Endpoints
     Eigen::VectorXd initial = Eigen::Map<const Eigen::VectorXd>(

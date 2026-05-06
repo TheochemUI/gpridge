@@ -103,8 +103,26 @@ if get_option('use_cutlass')
 
     cutlass_cuda_arch = get_option('cutlass_cuda_arch')
     if cutlass_cuda_arch != ''
-        add_project_arguments('-arch=sm_' + cutlass_cuda_arch,
-                              language: 'cuda')
+        add_project_arguments(
+            '-arch=sm_' + cutlass_cuda_arch,
+            language: 'cuda',
+        )
+        if cutlass_cuda_arch.startswith('90')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM90',
+                                  language: 'cuda')
+        elif cutlass_cuda_arch.startswith('89')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM89',
+                                  language: 'cuda')
+        elif cutlass_cuda_arch.startswith('86')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM86',
+                                  language: 'cuda')
+        elif cutlass_cuda_arch.startswith('80')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM80',
+                                  language: 'cuda')
+        elif cutlass_cuda_arch.startswith('75')
+            add_project_arguments('-DGPR_CUTLASS_ARCH_SM75',
+                                  language: 'cuda')
+        endif
     endif
 
     gpr_optim_cutlass_sources += files('gpr/linalg/CutlassGemm.cu')
@@ -141,6 +159,7 @@ gpr_optim_sources = files(
     'gpr/neb/GPNEB.cpp',
     'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',
+    'gpr/neb/TrustGuard.cpp',
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',

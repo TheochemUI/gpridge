@@ -4,6 +4,7 @@
 
 #include "GPNEB.h"
 #include "IDPP.h"
+#include "TrustGuard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -156,7 +157,9 @@ bool isGpOieMode(NEBMode mode)
     return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
 }
 
-double gpOieTrustThreshold(const GPNEBConfig& config, int n_training)
+double gpOieTrustThreshold(const GPNEBConfig& config,
+                           int n_training,
+                           int n_atoms)
 {
     if (config.trust_metric == DistanceMetricType::MAX_1D_LOG) {
         return std::abs(std::log(config.trust_ratio_at_limit));
@@ -170,9 +173,11 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training)
         config.trust_t_min +
         config.trust_delta_explore * (1.0 - std::exp(-std::log(2.0) * n /
                                                      half_life));
-    const double earned =
-        config.trust_adaptive_A * adaptive + config.trust_adaptive_floor;
-    return std::min(earned, config.trust_radius);
+    const double physical_limit =
+        std::max(config.trust_adaptive_floor,
+                 config.trust_adaptive_A /
+                     std::sqrt(std::max(1.0, static_cast<double>(n_atoms))));
+    return std::min(adaptive, physical_limit);
 }
 
 }  // namespace
@@ -292,7 +297,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             for (auto& v : velocities) v.setZero();
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
-                config, static_cast<int>(training_obs.R.rows()));
+                config, static_cast<int>(training_obs.R.rows()),
+                config.n_atoms);
 
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
@@ -344,17 +350,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_converged = true;
                     break;
                 }
+                std::vector<Eigen::VectorXd> pre_step_positions(
+                    path.numImages());
+                for (int i = 0; i < path.numImages(); ++i) {
+                    pre_step_positions[i] = path.image(i).positions;
+                }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
-
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double d =
-                        trust.distanceToTraining(path.image(i).positions);
-                    if (d > trust_threshold) {
-                        trust_stop_idx = i;
-                        break;
-                    }
-                }
+                trust_stop_idx = rejectUntrustedStep(
+                    path, pre_step_positions, trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
             }
 
