@@ -1,0 +1,23 @@
+import tomllib
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_scalapack_cutlass_env_composes_real_petmad_stack():
+    pixi = tomllib.loads((ROOT / "pixi.toml").read_text())
+
+    env = pixi["environments"]["scalapack-cutlass"]
+
+    assert env["solve-group"] == "default"
+    assert set(env["features"]) == {"scalapack", "cutlass"}
+
+
+def test_real_scalapack_bench_accepts_cutlass_and_gprd_extra_args():
+    script = (ROOT / "scripts/bench_scalapack_real_scaling.sh").read_text()
+
+    assert "GPR_SCALAPACK_EXTRA_MESON_ARGS" in script
+    assert '"${extra_meson_args[@]}"' in script
+    assert "GPR_SCALAPACK_GPRD_EXTRA_ARGS" in script
+    assert '"${GPRD_EXTRA_ARGS[@]}"' in script
