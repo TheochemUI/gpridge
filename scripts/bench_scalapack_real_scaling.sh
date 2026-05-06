@@ -34,6 +34,7 @@ OPT_REPEATS="${GPR_SCALAPACK_SCALING_OPT_REPEATS:-3}"
 PRED_REPEATS="${GPR_SCALAPACK_SCALING_PRED_REPEATS:-20}"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 UNCERTAINTY_MODE="${GPR_UNCERTAINTY_MODE:-map}"
+CURVATURE_MODE="${GPR_SCALAPACK_CURVATURE_MODE:-}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
@@ -106,6 +107,7 @@ write_header() {
 # mkl_threads ${MKL_NUM_THREADS}
 # hyperparameter_mode ${HYPERPARAMETER_MODE}
 # uncertainty_mode ${UNCERTAINTY_MODE}
+# curvature_mode ${CURVATURE_MODE:-default}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -287,10 +289,15 @@ run_real_case() {
     local log_path="$1"
     local rank="$2"
     shift 2
+    local curvature_args=()
+    if [[ -n "${CURVATURE_MODE}" ]]; then
+        curvature_args=(--curvature-mode "${CURVATURE_MODE}")
+    fi
 
     printf 'np=%s\n' "${rank}" >> "${log_path}"
     /usr/bin/time -f 'WALL %e' \
-        mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" "$@" \
+        mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+        "$@" "${curvature_args[@]}" \
         >> "${log_path}" 2>&1
 }
 
