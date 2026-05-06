@@ -180,7 +180,7 @@ class GPRCalculator(_CALC_BASE):
         """Add current evaluation to training history."""
         self._positions_history.append(positions.flatten())
         self._energies_history.append(self.results["energy"])
-        self._forces_history.append(self.results["forces"].flatten())
+        self._forces_history.append(-self.results["forces"].flatten())
 
         # Trim to max training points
         if len(self._positions_history) > self.max_training_points:
@@ -235,9 +235,9 @@ class GPRCalculator(_CALC_BASE):
     def _apply_layered_chain(self, gp):
         """Apply the layered-chain CLI-mirror knobs to a freshly-built GP.
 
-        Centralised here so both _train_gpr and any future warm-restart
-        path agree on the configuration order. Resolves the user-facing
-        string labels against the bound enum values from gpr_optim._core.
+        Centralised here so all training paths agree on the configuration
+        order. Resolves the user-facing string labels against the bound enum
+        values from gpr_optim._core.
         """
         from gpr_optim._core import (
             HyperparameterOptimizationMode,
@@ -297,7 +297,7 @@ class GPRCalculator(_CALC_BASE):
         self._gpr_model.calculate_potential(pred)
 
         energy = float(pred.E[0, 0])
-        forces = pred.G[0, :].reshape(-1, 3).copy()
+        forces = -pred.G[0, :].reshape(-1, 3).copy()
 
         # Get variance (separate Observation -- calculate_variance overwrites E and G)
         var_obs = Observation()
