@@ -211,6 +211,10 @@ bench-psis-autoenable = { cmd = "bash scripts/bench_psis_autoenable.sh" }
 bench-psis-repro = { cmd = "bash scripts/bench_psis_repro.sh" }
 bench-inla-delta = { cmd = "bash scripts/bench_inla_delta.sh" }
 bench-uq-npscan = { cmd = "GPR_PETMAD_UQ_MODES='map psis delta' GPR_PETMAD_UQ_REPS=2 GPR_PETMAD_UQ_RANKS='4 8 16' bash scripts/bench_petmad_uncertainty.sh" }
+setup-gprn-external = { cmd = "bash scripts/setup_gprn_external.sh setup" }
+build-gprn-external = { cmd = "bash scripts/setup_gprn_external.sh build" }
+smoke-gprn-lj = { cmd = "bash scripts/setup_gprn_external.sh smoke-lj" }
+smoke-gprn-xtb = { cmd = "bash scripts/setup_gprn_external.sh smoke-xtb" }
 fig-uq-modes = { cmd = "pixi run -e analysis python scripts/fig_uq_modes.py" }
 install-mpip = { cmd = "bash scripts/install_mpip_pixi.sh" }
 profile-mpi-training = { cmd = "bash scripts/profile_mpi_training_mpip.sh", depends-on = ["install-mpip"] }

@@ -22,6 +22,7 @@ import pytest
 def _find_gprn() -> Path | None:
     repo = Path(__file__).resolve().parents[2]
     for cand in (
+        repo / "bld-gprn" / "gprn",
         repo / "build-scalapack-real" / "gprn",
         repo / "build" / "gprn",
         repo / "build-debug" / "gprn",

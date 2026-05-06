@@ -12,9 +12,12 @@
 #ifndef PotentialWrapper_h
 #define PotentialWrapper_h
 
+#include <array>
 #include <functional>
+#include <memory>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #ifdef USE_CAPNP
 struct PotClient;
@@ -64,9 +67,44 @@ public:
     template <typename RgPot>
     static PotentialWrapper from_rgpot(RgPot& pot)
     {
+        return from_rgpot_caller(
+            [&pot](const rgpot::types::AtomMatrix& positions,
+                   const std::vector<int>& atmtypes,
+                   const std::array<std::array<double, 3>, 3>& cell) {
+                return pot(positions, atmtypes, cell);
+            });
+    }
+
+    /**
+     * @brief Factory: adapt and own an rgpot PotentialBase subclass.
+     *
+     * Use this when the wrapper outlives the local scope that creates the
+     * rgpot instance.
+     */
+    template <typename RgPot>
+    static PotentialWrapper from_rgpot(std::shared_ptr<RgPot> pot)
+    {
+        if (!pot) {
+            throw std::invalid_argument(
+                "PotentialWrapper: rgpot shared pointer must not be null");
+        }
+        return from_rgpot_caller(
+            [pot = std::move(pot)](
+                const rgpot::types::AtomMatrix& positions,
+                const std::vector<int>& atmtypes,
+                const std::array<std::array<double, 3>, 3>& cell) {
+                return (*pot)(positions, atmtypes, cell);
+            });
+    }
+
+private:
+    template <typename Caller>
+    static PotentialWrapper from_rgpot_caller(Caller caller)
+    {
         return PotentialWrapper(
-            [&pot](long N, const double* R, const int* atomicNrs, double* F,
-                   double* U, double* /*variance*/, const double* box) {
+            [caller = std::move(caller)](
+                long N, const double* R, const int* atomicNrs, double* F,
+                double* U, double* /*variance*/, const double* box) mutable {
                 // Build AtomMatrix from flat array (row-major, N x 3)
                 rgpot::types::AtomMatrix positions(static_cast<size_t>(N), 3);
                 for (long i = 0; i < N; ++i) {
@@ -88,7 +126,7 @@ public:
                 }
 
                 // Call the rgpot potential
-                auto [energy, forces] = pot(positions, atmtypes, cell);
+                auto [energy, forces] = caller(positions, atmtypes, cell);
 
                 // Write back energy
                 if (U) *U = energy;
@@ -104,6 +142,7 @@ public:
             });
     }
 
+public:
 #ifdef USE_CAPNP
     /**
      * @brief Factory: adapt an RPC client.

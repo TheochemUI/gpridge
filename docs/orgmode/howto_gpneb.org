@@ -125,33 +125,13 @@ backends enabled by the =use_readcon= Meson option:
 
 #+BEGIN_SRC bash
 pixi install -e scalapack
-SP=$(pixi run -e scalapack python3 -c 'import site; print(site.getsitepackages()[0])')
-
-cat > torch_native.ini << EOF
-[built-in options]
-cmake_prefix_path = [
-    '$SP/torch/share/cmake',
-    '$SP/metatensor/lib/cmake',
-    '$SP/metatensor/torch/torch-2.7/lib/cmake',
-    '$SP/metatomic/torch/torch-2.7/lib/cmake'
-]
-cpp_args = [
-    '-I$SP/metatensor/include',
-    '-I$SP/metatensor/torch/torch-2.7/include',
-    '-I$SP/metatomic/torch/torch-2.7/include',
-    '-I$SP/vesin/include'
-]
-EOF
-
-LIBRARY_PATH="$SP/vesin/lib:$LIBRARY_PATH" \
-pixi run -e scalapack meson setup bld-gprn \
-    --native-file torch_native.ini \
-    -Dlinalg_backend=scalapack \
-    -Duse_readcon=true \
-    -Duse_capnp=true \
-    -Dwith_tests=true
-pixi run -e scalapack ninja -C bld-gprn gprn
+pixi run -e scalapack build-gprn-external
 #+END_SRC
+
+The task writes a native file under =.pixi/= with the torch,
+metatensor, metatomic, and vesin include/CMake paths from the active
+pixi environment. Override =GPR_GPRN_BUILD_DIR= or
+=GPR_GPRN_NATIVE_FILE= to choose different paths.
 
 Run NEB against built-in and external potentials:
 
@@ -181,6 +161,13 @@ Available =gprn= potential names are =lj=, =cuh2=, =xtb=, =gfn2=,
 =gfnff=, and =metatomic=. =metatomic= requires =--model=; =xtb=,
 =gfn2=, and =gfnff= require the =scalapack= pixi environment or an
 equivalent build environment with the rgpot xTB backend available.
+
+For setup checks:
+
+#+BEGIN_SRC bash
+pixi run -e scalapack smoke-gprn-lj
+pixi run -e scalapack smoke-gprn-xtb
+#+END_SRC
 
 ** CUTLASS RFF normal equations
 
