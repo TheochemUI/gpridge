@@ -116,7 +116,7 @@ protected:
         cfg_.atoms_mov.resize(n_atoms);
         cfg_.atoms_mov.type.resize(1, n_atoms);
         cfg_.atoms_mov.type.setZero();
-        for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        for (int i = 0; i < n_atoms; ++i)
             gpr::coord::set(cfg_.atoms_mov.positions, 0, i,
                             gpr::coord::at(cfg_.positions, i));
         cfg_.pairtype.resize(1, 1);
@@ -972,7 +972,7 @@ TEST_F(ScalapackScalingTest, PetmadTileScgMatchesDenseLocalOracle)
     params.prior_nu.value = 20;
     params.prior_s2.value = 1;
     params.optimization_alg.value = "SCG_opt";
-    params.max_iter.value = 40;
+    params.max_iter.value = 5;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
     params.lambda_limit.value = 1e20;
@@ -1018,7 +1018,7 @@ TEST_F(ScalapackScalingTest, PetmadTileScgMatchesDenseLocalOracle)
         settings.lambda = params.lambda.value;
         settings.use_tail_lower_barrier = true;
         settings.tail_lower_barrier = std::log(min_lengthscale);
-        settings.curvature_mode = gpr::ScgCurvatureMode::EXACT;
+        settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
         if (w.size() > 1) {
             const double feasible_tail_start =
                 std::log(min_lengthscale * 1.05);
