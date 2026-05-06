@@ -67,11 +67,11 @@ public:
     static int recommended_nprow(int nprocs, int block_size)
     {
         int nprow = static_cast<int>(std::sqrt(static_cast<double>(nprocs)));
-        // The dimer/derivative kernels use tiny observation tiles (for example
-        // block_size=7). A square BLACS grid then over-fragments the local
-        // panels and makes >=16-rank training slower than 8 ranks. Keep the
-        // process-row count small for these tiny tiles.
-        if (block_size <= 16) {
+        // Dimer/derivative kernels use compact observation tiles. A square
+        // BLACS grid over-fragments these panels at >=16 ranks; PET-MAD d016
+        // uses a 79-row derivative tile and stays stable on a 2-row process
+        // grid.
+        if (block_size <= 16 || (block_size > 64 && block_size <= 128)) {
             if (nprocs == 2) {
                 nprow = 2;
             } else if (nprocs > 4) {
