@@ -46,6 +46,11 @@ namespace gpr {
  */
 class RFFModel {
 public:
+    enum class NormalEquationBackend {
+        Eigen,
+        Cutlass,
+    };
+
     /**
      * @brief Build the RFF model from trained hyperparameters and data.
      *
@@ -84,10 +89,16 @@ public:
     void calculateVariance(Observation& image) const;
 
     bool isBuilt() const { return built_; }
+    [[nodiscard]] NormalEquationBackend normalEquationBackend() const noexcept
+    {
+        return normal_equation_backend_;
+    }
 
 private:
     bool built_ = false;
     int D_rff_ = 0;
+    NormalEquationBackend normal_equation_backend_ =
+        NormalEquationBackend::Eigen;
 
     EigenMatrix W_;            // (D_rff x d_feat) frequency matrix
     Eigen::VectorXd b_;        // (D_rff,) random phases
