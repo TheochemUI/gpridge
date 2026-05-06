@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "../../../gpr/ml/TrustRadius.h"
+#include "../../../gpr/Enums.h"
 #include "../../../backend/Macros.h"
 
 namespace gpr {
@@ -116,6 +117,33 @@ TEST_F(TrustRadiusTest, EmptyTrainingDataReturnsInfinity)
     Eigen::Vector3d x(1.0, 2.0, 3.0);
     EXPECT_TRUE(std::isinf(empty_tr.distanceToTraining(x)));
     EXPECT_FALSE(empty_tr.isWithinTrust(x, 100.0));
+}
+
+TEST(TrustRadiusAtomicDistanceTest, EMDTrustIsPermutationInvariant)
+{
+    EigenMatrix R_train(1, 9);
+    R_train.row(0) << 0.0, 0.0, 0.0,
+                      1.0, 0.0, 0.0,
+                      1.0, 1.0, 0.0;
+
+    Eigen::VectorXd query(9);
+    query << 1.0, 1.0, 0.0,
+             1.0, 0.0, 0.0,
+             0.0, 0.0, 0.0;
+
+    AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type(0, 0) = 0;
+    atoms_config.atoms_mov.type(0, 1) = 1;
+    atoms_config.atoms_mov.type(0, 2) = 0;
+
+    TrustRadius tr;
+    tr.setTrainingData(R_train);
+    tr.setAtomsConfiguration(atoms_config);
+    tr.setDistanceMetric(DistanceMetricType::EMD);
+
+    EXPECT_NEAR(tr.distanceToTraining(query), 0.0, 1e-9);
+    EXPECT_TRUE(tr.isWithinTrust(query, 1e-12));
 }
 
 }  // namespace tests

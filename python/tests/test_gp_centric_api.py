@@ -9,6 +9,7 @@ first-class object, GPNEB / GPDimer as drivers that consume it.
 """
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 
@@ -146,6 +147,29 @@ def test_gpneb_constructor_accepts_image_list():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_initial_path_matrix_keeps_intermediates():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.0, 0, 0]],
+                     cell=[10, 10, 10])
+    middle = Atoms("Cu2", positions=[[0, 0.4, 0], [2.4, 0.6, 0]],
+                   cell=[10, 10, 10])
+    product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]],
+                    cell=[10, 10, 10])
+
+    neb = GPNEB([reactant, middle, product], oracle=None,
+                gp=GaussianProcess())
+    path = neb._initial_path_matrix()
+
+    assert path.shape == (3, 6)
+    np.testing.assert_allclose(path[0], reactant.positions.reshape(-1))
+    np.testing.assert_allclose(path[1], middle.positions.reshape(-1))
+    np.testing.assert_allclose(path[2], product.positions.reshape(-1))
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_rejects_image_count_mismatch():
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
@@ -188,6 +212,40 @@ def test_gpdimer_constructor_shapes_match_neb():
     assert dimer.gp is gp
     assert dimer.warm_started is False  # gp wasn't pre-fit
     assert "<not yet run>" in repr(dimer)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_force_callback_matches_core_wrapper_contract():
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+    from gpr_optim._core import PotentialWrapper, _test_force_call
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class HarmonicOracle(Calculator):
+        implemented_properties = ["energy", "forces"]
+
+        def calculate(self, atoms=None, properties=None, system_changes=None):
+            super().calculate(atoms, properties, system_changes)
+            positions = self.atoms.get_positions()
+            self.results["energy"] = 0.05 * float(np.sum(positions**2))
+            self.results["forces"] = -0.1 * positions
+
+    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess(template_atoms=atoms)
+    dimer = GPDimer(atoms, oracle=HarmonicOracle(), gp=gp)
+    callback = dimer._make_force_callback()
+    pot = PotentialWrapper(callback)
+
+    positions = atoms.positions.copy()
+    atnrs = atoms.get_atomic_numbers().astype(np.int32)
+    box = atoms.cell.array
+    energy, forces = _test_force_call(pot, positions, atnrs, box)
+
+    np.testing.assert_allclose(energy, 0.05 * np.sum(positions**2))
+    np.testing.assert_allclose(forces, -0.1 * positions)
+    assert gp.n_observations == 1
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
