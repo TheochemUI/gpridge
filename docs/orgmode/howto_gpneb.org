@@ -79,3 +79,77 @@ instead of just image i:
 config.use_triplet = true;
 config.evals_per_iter = 3;
 #+END_SRC
+
+** External potentials via =gprn=
+
+The =gprn= command uses =rgpot= through =PotentialWrapper=. The top-level
+=pixi.toml= exposes the external-potential dependencies in the environments
+that need them:
+
+| Environment | Relevant packages | Use |
+|-------------+-------------------+-----|
+| =python= | =ase=, =nanobind=, =pytest= | Python GP/ASE workflow and tests |
+| =petmad-assets= | =upet=, =pycapnp= | Prepare PET-MAD fixture inputs |
+| =scalapack= | =xtb=, =torch=, =metatomic-torch=, =metatensor=, =vesin=, =openmpi= | =gprd=/=gprn= with xTB, GFN-FF, PET-MAD, and MPI GP linear algebra |
+
+Build =gprn= with =readcon-core= input support and the rgpot optional
+backends enabled by the =use_readcon= Meson option:
+
+#+BEGIN_SRC bash
+pixi install -e scalapack
+SP=$(pixi run -e scalapack python3 -c 'import site; print(site.getsitepackages()[0])')
+
+cat > torch_native.ini << EOF
+[built-in options]
+cmake_prefix_path = [
+    '$SP/torch/share/cmake',
+    '$SP/metatensor/lib/cmake',
+    '$SP/metatensor/torch/torch-2.7/lib/cmake',
+    '$SP/metatomic/torch/torch-2.7/lib/cmake'
+]
+cpp_args = [
+    '-I$SP/metatensor/include',
+    '-I$SP/metatensor/torch/torch-2.7/include',
+    '-I$SP/metatomic/torch/torch-2.7/include',
+    '-I$SP/vesin/include'
+]
+EOF
+
+LIBRARY_PATH="$SP/vesin/lib:$LIBRARY_PATH" \
+pixi run -e scalapack meson setup bld-gprn \
+    --native-file torch_native.ini \
+    -Dlinalg_backend=scalapack \
+    -Duse_readcon=true \
+    -Duse_capnp=true \
+    -Dwith_tests=true
+pixi run -e scalapack ninja -C bld-gprn gprn
+#+END_SRC
+
+Run NEB against built-in and external potentials:
+
+#+BEGIN_SRC bash
+# Built-in rgpot potentials
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential lj --nebmode oie
+
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential cuh2 --nebmode oie
+
+# xTB-backed potentials from the scalapack pixi environment
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential xtb --nebmode oie
+
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential gfnff --nebmode oie
+
+# Metatomic/PET-MAD requires a model path
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential metatomic \
+    --model bench_data/petmad/pet-mad-s-v1.5.0.pt \
+    --nebmode oie
+#+END_SRC
+
+Available =gprn= potential names are =lj=, =cuh2=, =xtb=, =gfn2=,
+=gfnff=, and =metatomic=. =metatomic= requires =--model=; =xtb=,
+=gfn2=, and =gfnff= require the =scalapack= pixi environment or an
+equivalent build environment with the rgpot xTB backend available.
