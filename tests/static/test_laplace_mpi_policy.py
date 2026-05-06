@@ -8,3 +8,10 @@ def test_laplace_mean_does_not_allreduce_pre_summed_rank_vectors():
     gpr = (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
 
     assert "MPI_Allreduce(MPI_IN_PLACE, local_mean.data()" not in gpr
+
+
+def test_laplace_moments_reduce_factor_buffers_in_grid_order():
+    gpr = (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
+
+    assert "reduce_laplace_factor_vectors_in_grid_order" in gpr
+    assert "MPI_Allreduce(MPI_IN_PLACE, values.data()" not in gpr
