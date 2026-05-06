@@ -89,7 +89,7 @@ void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer)
     params.T_anglerot_gp.value = 0.01;
     params.initrot_nogp.value = 1;
     params.num_iter_initrot.value = 0;
-    params.num_iter_rot_gp.value = 2;
+    params.num_iter_rot_gp.value = 0;
     params.divisor_T_dimer_gp.value = 10;
     params.disp_max.value = 0.5;
     params.ratio_at_limit.value = 0.666666666666667;
