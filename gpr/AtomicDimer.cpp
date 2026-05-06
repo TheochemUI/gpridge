@@ -706,7 +706,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     }
     if (debug_level == DEBUG_L2) writeLatticeData(middle_point);
 #ifdef WITH_HDF5
-    // NOTE: debug_levels not yet wired to HDF5 output
+    // HDF5 output follows the tracing sink rather than debug-level filters.
     writeHDF5(middle_point, "outer_loop", outer_iter_idx);
 #endif
 
@@ -714,7 +714,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
 }
 
 #ifdef WITH_HDF5
-// NOTE: openFlags currently hardcoded to OpenOrCreate
+// Dimer traces append to an existing file or create it when absent.
 void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
                             const std::string& addl_group, const size_t& idx)
 {
@@ -854,7 +854,7 @@ double AtomicDimer::performRotationAndTranslationPure(
 void AtomicDimer::pruneObservedData()
 {
     if (use_prune == true) {
-        // NOTE: hardcoded threshold doubling for 2-atom dimer
+        // Grow the pruning window geometrically and tighten the weight cutoff.
         if (all_obs.E.size() > start_prune_at * 2) {
             log_man << "Reached twice pruning size at " << start_prune_at * 2
                     << "\n";

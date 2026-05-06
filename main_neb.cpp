@@ -573,12 +573,8 @@ int main(int argc, char** argv)
     std::cout << "Max-energy image index: " << result.max_energy_image << "\n";
     std::cout << "Converged: " << (result.converged ? "yes" : "no") << "\n";
 
-    // HDF5 single-writer: only rank 0 writes the converged-path file.
-    // The other ranks previously raced rank 0 for the same path and threw
-    // std::runtime_error("H5Dump: failed to open/create file ...") which
-    // libstdc++ unhandled-exception code surfaced as exit 134
-    // (SIGABRT, AFTER the rank-0 'Path written to:' message).
-    // Result content is rank-replicated, so rank 0 has the canonical copy.
+    // HDF5 single-writer: only rank 0 writes the converged-path file. Result
+    // content is rank-replicated, so rank 0 has the canonical copy.
     int writer_rank = 0;
     bool mpi_active = false;
 #ifdef GPR_LINALG_SCALAPACK
