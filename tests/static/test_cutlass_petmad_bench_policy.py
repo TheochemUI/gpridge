@@ -21,3 +21,11 @@ def test_real_scalapack_bench_accepts_cutlass_and_gprd_extra_args():
     assert '"${extra_meson_args[@]}"' in script
     assert "GPR_SCALAPACK_GPRD_EXTRA_ARGS" in script
     assert '"${GPRD_EXTRA_ARGS[@]}"' in script
+
+
+def test_cutlass_petmad_task_uses_shell_driver_for_defaults():
+    pixi = tomllib.loads((ROOT / "pixi.toml").read_text())
+
+    cmd = pixi["feature"]["cutlass"]["tasks"]["bench-cutlass-rff-petmad"]["cmd"]
+
+    assert cmd == "bash scripts/bench_cutlass_rff_petmad.sh"
