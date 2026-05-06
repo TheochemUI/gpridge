@@ -15,18 +15,8 @@ mkdir -p "$(dirname "$native_file")"
 
 cat > "$native_file" <<EOF
 [built-in options]
-cmake_prefix_path = [
-    '$site_packages/torch/share/cmake',
-    '$site_packages/metatensor/lib/cmake',
-    '$site_packages/metatensor/torch/torch-2.7/lib/cmake',
-    '$site_packages/metatomic/torch/torch-2.7/lib/cmake'
-]
-cpp_args = [
-    '-I$site_packages/metatensor/include',
-    '-I$site_packages/metatensor/torch/torch-2.7/include',
-    '-I$site_packages/metatomic/torch/torch-2.7/include',
-    '-I$site_packages/vesin/include'
-]
+cmake_prefix_path = ['$site_packages/torch/share/cmake', '$site_packages/metatensor/lib/cmake', '$site_packages/metatensor/torch/torch-2.7/lib/cmake', '$site_packages/metatomic/torch/torch-2.7/lib/cmake']
+cpp_args = ['-I$site_packages/metatensor/include', '-I$site_packages/metatensor/torch/torch-2.7/include', '-I$site_packages/metatomic/torch/torch-2.7/include', '-I$site_packages/vesin/include']
 EOF
 
 export LIBRARY_PATH="$site_packages/vesin/lib:${LIBRARY_PATH:-}"
