@@ -13,6 +13,26 @@ from gpr_optim._core import (
 )
 
 
+class _ParameterDict(dict):
+    def __eq__(self, other):
+        if not isinstance(other, dict):
+            return NotImplemented
+        if self.keys() != other.keys():
+            return False
+        for key, value in self.items():
+            other_value = other[key]
+            if isinstance(value, np.ndarray) or isinstance(
+                other_value, np.ndarray
+            ):
+                if not np.array_equal(
+                    np.asarray(value), np.asarray(other_value)
+                ):
+                    return False
+            elif value != other_value:
+                return False
+        return True
+
+
 def default_parameters():
     """Return a dict of all InputParameters with their C++ defaults.
 
@@ -28,7 +48,7 @@ def default_parameters():
     params : dict
         A dictionary with all default parameter values.
     """
-    return {
+    return _ParameterDict({
         "i_dist": 0,
         "i_run": 0,
         "dist_sp": np.zeros(4),
@@ -108,7 +128,7 @@ def default_parameters():
         "epsilon": 1e-8,
         "weight_decay": 0.0,
         "amsgrad": True,
-    }
+    })
 
 
 def preset_parameters(name="default"):
