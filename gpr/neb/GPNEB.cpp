@@ -65,20 +65,6 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
 }
 
-// GP-OIE inner loop step clip: bound each image's coordinate update so
-// no single relaxation step displaces an atom by more than max_step
-// Angstrom (matches the legacy AIE clip at line 90 of the original
-// gpNEB body).
-void applyClippedGpStep(NEBPath& path, double step_size, double max_step)
-{
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        Eigen::VectorXd step = step_size * path.nebForce(i);
-        const double sn = step.norm();
-        if (sn > max_step) step *= max_step / sn;
-        path.image(i).positions += step;
-    }
-}
-
 // QuickMin inner step (Sheppard, Terrell, Henkelman 2008; standard
 // optimizer for NEB inner loops in eOn / VTST / ASE). Per image:
 //
@@ -88,13 +74,10 @@ void applyClippedGpStep(NEBPath& path, double step_size, double max_step)
 //                  velocity, restart from rest)
 //   x <- x + dt * v   (clipped at max_step)
 //
-// Per-image velocities are caller-managed so an outer-iter reset (the
-// GP just changed; the surrogate momentum is invalid) is one
-// `velocities[i].setZero()` call away. A pure SD step at the legacy
-// inner_step_size = 0.01 oscillates in narrow valleys and never
-// converges within the 50-step inner cap; QuickMin with dt = 0.05
-// halves the surrogate fixed-point iters in our HCN / Mueller-Brown
-// smokes.
+// Per-image velocities are caller-managed so a GP surrogate update can
+// reset invalid momentum with one `velocities[i].setZero()` call. The
+// QuickMin step damps narrow-valley oscillations while preserving the
+// max_step displacement bound.
 void applyQuickMinStep(NEBPath& path,
                        std::vector<Eigen::VectorXd>& velocities,
                        double dt, double max_step)
@@ -115,13 +98,9 @@ void applyQuickMinStep(NEBPath& path,
         Eigen::VectorXd step = dt * velocities[i];
         const double sn = step.norm();
         if (sn > max_step) {
-            // Clip the actual displacement AND scale velocity down by
-            // the same factor so the next step doesn't keep accumulating
-            // a velocity the system never actually realised. Without the
-            // velocity rescale, max_step caps the displacement but
-            // velocities[i] keeps growing each iter, which manifests as
-            // the chain saturating at max_step every step indefinitely
-            // and never tightening on the GP fixed point.
+            // Clip the actual displacement and scale velocity by the
+            // same factor so max_step bounds the realized update and the
+            // momentum state.
             const double scale = max_step / sn;
             step *= scale;
             velocities[i] *= scale;
@@ -134,7 +113,7 @@ void applyQuickMinStep(NEBPath& path,
 // (LAPLACE / LAPLACE_SLICE / EB / SVGD with non-MAP variance) probe
 // each intermediate image's GP-relaxed position and pick max-variance.
 // Otherwise fall back to max-NEB-force on the GP-predicted forces --
-// the same heuristic the legacy OIE branch uses without an estimator.
+// the same heuristic the plain OIE branch uses without an estimator.
 int pickWorstImage(NEBPath& path,
                    const GPNEBConfig& config,
                    gpr::GaussianProcessRegression& gp)
