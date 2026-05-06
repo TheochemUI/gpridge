@@ -42,6 +42,11 @@ PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-${PETMAD_DIR}/d016_direction.dat}"
 PETMAD_CONFIG="${GPR_SCALAPACK_PETMAD_CONFIG:-${PETMAD_DIR}/d016_params.bin}"
 PETMAD_MODEL="${GPR_SCALAPACK_PETMAD_MODEL:-${PETMAD_DIR}/pet-mad-s-v1.5.0.pt}"
 
+GPRD_EXTRA_ARGS=()
+if [[ -n "${GPR_SCALAPACK_GPRD_EXTRA_ARGS:-}" ]]; then
+    read -r -a GPRD_EXTRA_ARGS <<< "${GPR_SCALAPACK_GPRD_EXTRA_ARGS}"
+fi
+
 export OMP_NUM_THREADS="${GPR_SCALAPACK_OMP_THREADS:-1}"
 export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
 export MKL_NUM_THREADS="${MKL_NUM_THREADS:-1}"
@@ -108,6 +113,8 @@ write_header() {
 # hyperparameter_mode ${HYPERPARAMETER_MODE}
 # uncertainty_mode ${UNCERTAINTY_MODE}
 # curvature_mode ${CURVATURE_MODE:-default}
+# meson_extra_args ${GPR_SCALAPACK_EXTRA_MESON_ARGS:-}
+# gprd_extra_args ${GPR_SCALAPACK_GPRD_EXTRA_ARGS:-}
 EOF
     if [[ "${label}" == "petmad" ]]; then
         cat >> "${log_path}" <<EOF
@@ -211,6 +218,10 @@ configure_build() {
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         meson_args+=(--native-file "${TORCH_NATIVE_FILE}")
     fi
+    local extra_meson_args=()
+    if [[ -n "${GPR_SCALAPACK_EXTRA_MESON_ARGS:-}" ]]; then
+        read -r -a extra_meson_args <<< "${GPR_SCALAPACK_EXTRA_MESON_ARGS}"
+    fi
 
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         LIBRARY_PATH="${TORCH_LIBRARY_PATH_ADD}${LIBRARY_PATH:+:${LIBRARY_PATH}}" \
@@ -224,6 +235,7 @@ configure_build() {
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
+        "${extra_meson_args[@]}" \
         --wipe \
         "${ROOT}"
     else
@@ -236,6 +248,7 @@ configure_build() {
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
+        "${extra_meson_args[@]}" \
         --wipe \
         "${ROOT}"
     fi
@@ -297,7 +310,7 @@ run_real_case() {
     printf 'np=%s\n' "${rank}" >> "${log_path}"
     /usr/bin/time -f 'WALL %e' \
         mpirun "${MPI_LAUNCH_ARGS[@]}" "${MPI_ENV_ARGS[@]}" -np "${rank}" \
-        "$@" "${curvature_args[@]}" \
+        "$@" "${curvature_args[@]}" "${GPRD_EXTRA_ARGS[@]}" \
         >> "${log_path}" 2>&1
 }
 
