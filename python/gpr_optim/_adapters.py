@@ -108,13 +108,13 @@ def atoms_config_from_ase(atoms, frozen_indices=None):
 def observation_from_ase(atoms_list):
     """Create an :class:`Observation` from a list of ASE ``Atoms`` objects.
 
-    Each Atoms object must have energy and forces already computed (e.g.
-    via ``atoms.get_potential_energy()`` / ``atoms.get_forces()``).
+    Each Atoms object supplies energy and forces via
+    ``atoms.get_potential_energy()`` / ``atoms.get_forces()``.
 
     Parameters
     ----------
     atoms_list : list of ase.Atoms
-        Atoms objects with calculators that have been evaluated.
+        Atoms objects with calculators attached.
 
     Returns
     -------
