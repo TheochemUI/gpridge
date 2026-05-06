@@ -106,7 +106,7 @@ es_adaptive_floor = 0.25
 
 % 'num_bigiter_initparam' defines the number of outer iterations where the hyperparameter
 % optimization is started from values initialized based on the range of current data.
-% After that, the optimization is started from the values of the previous round.
+% Later rounds warm-start from stored optimizer values.
 %% num_bigiter_initparam = inf
 
 num_bigiter = 300 % define the maximum number of outer iterations (new sets of observations)
