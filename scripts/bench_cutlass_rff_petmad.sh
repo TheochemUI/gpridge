@@ -4,7 +4,7 @@ set -euo pipefail
 : "${CONDA_PREFIX:?bench-cutlass-rff-petmad must run inside a pixi environment}"
 : "${CUDA_PATH:=${CONDA_PREFIX}}"
 : "${GPR_CUTLASS_CUDA_ARCH:=89}"
-: "${GPR_CUTLASS_RFF_FEATURES:=512}"
+: "${GPR_CUTLASS_RFF_FEATURES:=64}"
 : "${GPR_SCALAPACK_REAL_BUILD_DIR:=build-scalapack-cutlass-real}"
 : "${GPR_SCALAPACK_SYNTH_RANKS:=}"
 : "${GPR_SCALAPACK_CUH2_RANKS:=}"

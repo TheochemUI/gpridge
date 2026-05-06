@@ -129,6 +129,12 @@ The active CUTLASS path uses FP64 SIMT kernels. Tensor-core FP32/TF32
 variants need explicit tolerance and acceptance benchmarks because the
 BLR solve feeds forces and curvature estimates.
 
+The PET-MAD d016 CUTLASS benchmark defaults to =--rff-features 64= so
+the fixture crosses the RFF build guard (=n_design >= 2 * D_rff=) and
+measures the CUTLASS normal-equation path. Larger sweeps remain useful
+for accuracy studies, but =--rff-features 512= leaves this fixture on
+the MAP cross-covariance fallback path through the measured row counts.
+
 * KernelInverse integration
 
 A CUTLASS-aware =KernelInverse= implementation should be a CUDA solver

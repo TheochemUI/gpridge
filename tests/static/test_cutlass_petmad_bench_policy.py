@@ -31,6 +31,13 @@ def test_cutlass_petmad_task_uses_shell_driver_for_defaults():
     assert cmd == "bash scripts/bench_cutlass_rff_petmad.sh"
 
 
+def test_cutlass_petmad_default_feature_count_reaches_active_rff():
+    script = (ROOT / "scripts/bench_cutlass_rff_petmad.sh").read_text()
+
+    assert "GPR_CUTLASS_RFF_FEATURES:=64" in script
+    assert "GPR_CUTLASS_RFF_FEATURES:=512" not in script
+
+
 def test_capnp_loader_keeps_cpp_linker_with_cutlass_enabled():
     meson = (ROOT / "meson.build").read_text()
     capnp_block = meson.split("capnp_fileloader = library(", 1)[1].split(
