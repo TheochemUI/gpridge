@@ -57,6 +57,18 @@ TEST(CapiUqDispatch, DimerConfigDefaultsAreMapAndNoGate)
     EXPECT_EQ(c.report_level, 0);
 }
 
+TEST(CapiUqDispatch, DimerConfigDefaultsUseFixedEmdTrust)
+{
+    const gpr_dimer_config_t c = gpr_dimer_config_defaults();
+    EXPECT_EQ(c.es_use_adaptive_threshold, 0);
+    EXPECT_DOUBLE_EQ(c.es_threshold, 1.2);
+    EXPECT_DOUBLE_EQ(c.es_adaptive_A, 1.3);
+    EXPECT_DOUBLE_EQ(c.es_adaptive_floor, 0.25);
+    EXPECT_DOUBLE_EQ(c.es_t_min, 0.15);
+    EXPECT_DOUBLE_EQ(c.es_delta_explore, 0.35);
+    EXPECT_EQ(c.es_half_life, 50);
+}
+
 TEST(CapiUqDispatch, UncertaintyModeEnumIncludesLaplaceSlice)
 {
     // Pin the enum values: callers depend on the integer encoding to
